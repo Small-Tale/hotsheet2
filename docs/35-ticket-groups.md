@@ -356,6 +356,8 @@ writes it.
   the server writes nothing and logs the skipped candidates. A ticket is considered at most once per server run; tickets
   created while no server runs are grouped only if the server sees them within the 10-minute
   window after it starts.
+- **Automation rules.** Grouping new tickets is the built-in rule of Project Settings ›
+  Automation; a project's other automation rules run on the same new tickets ([39](39-automation-rules.md), HS2-RTPZFT).
 
 ## 35.7 Publishing the registry (HS2-9EGWC4)
 

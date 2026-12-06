@@ -145,7 +145,7 @@ fn work(state: &AppState, pending: &mpsc::Receiver<(String, String)>, ask: &Ask)
 }
 
 /// The project that owns a store: its code checkout root and settings.
-fn project_for(state: &AppState, store_root: &Path) -> Option<(PathBuf, Settings)> {
+pub(crate) fn project_for(state: &AppState, store_root: &Path) -> Option<(PathBuf, Settings)> {
     let checkouts = state.checkout_registry.list().ok()?;
     checkouts
         .into_iter()
@@ -336,7 +336,7 @@ fn validate_reply(
 }
 
 /// One successful reply ends the search; a failed primary never consumes the batch.
-fn try_ordered_tools(
+pub(crate) fn try_ordered_tools(
     order: &[String],
     available: &[String],
     mut attempt: impl FnMut(&str) -> Result<String, String>,
@@ -373,6 +373,35 @@ fn try_ordered_tools(
 fn ask_tool(
     state: &AppState,
     request: &AskRequest<'_>,
+    tool: &str,
+    remaining: Duration,
+) -> Result<String, String> {
+    run_private_turn(
+        state,
+        &PrivateTurn {
+            project_root: request.project_root,
+            store_root: request.store_root,
+            prompt: request.prompt,
+            label: "hotsheet-auto-group",
+        },
+        tool,
+        remaining,
+    )
+}
+
+/// One private, never-displayed AI turn: automatic grouping and automation rules (HS2-RTPZFT).
+pub(crate) struct PrivateTurn<'a> {
+    pub project_root: &'a Path,
+    pub store_root: &'a Path,
+    pub prompt: &'a str,
+    /// Prefix of the turn's connection id, naming the feature that asked.
+    pub label: &'a str,
+}
+
+/// Run one private turn of one installed AI tool within `remaining`.
+pub(crate) fn run_private_turn(
+    state: &AppState,
+    request: &PrivateTurn<'_>,
     tool: &str,
     remaining: Duration,
 ) -> Result<String, String> {
@@ -417,7 +446,7 @@ fn ask_tool(
             effort: None,
             permission_mode: None,
             worker: true,
-            conn_id: format!("hotsheet-auto-group-{}", Ulid::new()),
+            conn_id: format!("{}-{}", request.label, Ulid::new()),
         },
         &mut turns,
         &control,

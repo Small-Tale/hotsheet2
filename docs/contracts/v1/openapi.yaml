@@ -21507,6 +21507,61 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/automation-rules:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: get_checkout_automation_rules
+      responses:
+        '200':
+          description: The project's ordered automation rules (HS2-RTPZFT, docs/39).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutomationRules'
+        '400':
+          description: The rule list failed validation; nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    put:
+      operationId: put_checkout_automation_rules
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutomationRules'
+      responses:
+        '200':
+          description: The project's ordered automation rules (HS2-RTPZFT, docs/39).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutomationRules'
+        '400':
+          description: The rule list failed validation; nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:
@@ -37382,6 +37437,76 @@ components:
             - 300000
             - 900000
             - 3600000
+      additionalProperties: false
+    AutomationRules:
+      type: object
+      description:
+        Project Settings › Automation's ordered rules, stored as the shared automation_rules setting (HS2-RTPZFT).
+      required:
+        - rules
+      properties:
+        rules:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/AutomationRule'
+      additionalProperties: false
+    AutomationRule:
+      type: object
+      required:
+        - id
+        - name
+        - action
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z0-9-]{1,64}$'
+          description: Unique in the project; group-new-tickets is reserved for the built-in grouping rule.
+        name:
+          type: string
+          maxLength: 80
+        enabled:
+          type: boolean
+          default: true
+        when:
+          type: string
+          description: A ticket search in the saved-view query language; empty matches every new ticket.
+        action:
+          oneOf:
+            - type: object
+              required:
+                - kind
+                - instructions
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - triage
+                instructions:
+                  type: string
+                  maxLength: 4000
+              additionalProperties: false
+            - type: object
+              required:
+                - kind
+                - command_id
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - session
+                command_id:
+                  type: string
+                mode:
+                  type: string
+                  enum:
+                    - background
+                    - terminal
+                  default: background
+              additionalProperties: false
+        ai_tool:
+          type: string
+          description: A specific AI tool; absent uses the project's ordered tools with backups.
       additionalProperties: false
     TicketCreationSettings:
       type: object

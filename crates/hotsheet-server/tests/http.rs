@@ -9509,6 +9509,65 @@ async fn source_free_checkout_settings_round_trip_under_the_project_root() {
             .status()
             .is_client_error()
     );
+    // HS2-RTPZFT: automation rules default to none, are stored shared, and are validated.
+    let rules_path = format!("/checkouts/{checkout_id}/automation-rules");
+    let rules_default = body_json(
+        application
+            .clone()
+            .oneshot(authed("GET", &rules_path, None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(rules_default, serde_json::json!({"rules": []}));
+    let rules_body = serde_json::json!({"rules": [
+        {"id": "ux-intake", "name": "UX review intake", "enabled": true, "when": "tag:ux-review",
+         "action": {"kind": "session", "command_id": "ux-intake", "mode": "background"}},
+        {"id": "triage", "name": "Triage new tickets", "enabled": false, "when": "",
+         "action": {"kind": "triage", "instructions": "Tag by area."}}
+    ]});
+    let rules_saved = application
+        .clone()
+        .oneshot(authed("PUT", &rules_path, Some(&rules_body.to_string())))
+        .await
+        .unwrap();
+    assert_eq!(rules_saved.status(), StatusCode::OK);
+    assert_eq!(body_json(rules_saved).await, rules_body);
+    let rules_read = body_json(
+        application
+            .clone()
+            .oneshot(authed("GET", &rules_path, None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(rules_read, rules_body);
+    let shared_rules: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(checkout.join(".hotsheet2/settings.json")).unwrap())
+            .unwrap();
+    assert_eq!(shared_rules["automation_rules"], rules_body["rules"]);
+    for refused in [
+        r#"{"rules":[{"id":"a","name":"A","action":{"kind":"triage","instructions":""}}]}"#,
+        r#"{"rules":[{"id":"group-new-tickets","name":"A","action":{"kind":"session","command_id":"c"}}]}"#,
+        r#"{"rules":"none"}"#,
+    ] {
+        let status = application
+            .clone()
+            .oneshot(authed("PUT", &rules_path, Some(refused)))
+            .await
+            .unwrap()
+            .status();
+        assert!(status.is_client_error(), "{refused}: {status}");
+    }
+    let rules_kept = body_json(
+        application
+            .clone()
+            .oneshot(authed("GET", &rules_path, None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(rules_kept, rules_body, "a refused write changes nothing");
     let commands = application
         .clone()
         .oneshot(command_replace(

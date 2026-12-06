@@ -1960,6 +1960,20 @@ Automated tests drive the grouping turn with a scripted reply; this checks a rea
    once and the server log names the backup without ticket content. Restore the
    first tool afterward.
 
+## Automation rules triage new tickets with a live AI tool (HS2-RTPZFT)
+
+Automated tests drive triage turns with a scripted reply; this checks a real default AI tool.
+
+1. In a project with a drivable default AI tool, set one rule:
+   `hotsheet-cli settings set automation_rules '[{"id":"triage","name":"Triage new bugs","when":"type:bug","action":{"kind":"triage","instructions":"Add one area tag and set a priority."}}]'`.
+2. Create a synthetic bug and a synthetic task with `hotsheet-cli new`.
+3. Within about 30 seconds the bug gains a tag and a priority, with a note from
+   `hotsheet-automation` that names **Triage new bugs** and gives a reason. The task is unchanged.
+4. Create five bugs in quick succession. One turn triages them all (one usage entry).
+5. Try to save a rule with empty instructions, or with the id `group-new-tickets`. The command is
+   refused and the stored rules are unchanged.
+6. Remove the rules with `hotsheet-cli settings unset automation_rules`.
+
 ## Machine-wide WebKit slots across sessions (HS2-M6TZB5)
 
 The automated suite proves the pool with stand-in processes. The IOSurface limit itself cannot be

@@ -536,6 +536,14 @@ impl Settings {
         if key == AUTO_GROUP_NEW_TICKETS_SETTING {
             parse_auto_group_new_tickets(value.clone())?;
         }
+        if key == crate::automation::SETTING {
+            // HS2-RTPZFT: automation rules are project workflow every clone runs the same way.
+            if scope != Scope::Shared {
+                return Err(invalid_value(key, "automation rules must be shared"));
+            }
+            crate::automation::parse_rules(value.clone())
+                .map_err(|reason| invalid_value(key, &reason))?;
+        }
         if key == crate::sync_ai::ASK_AI_SETTING
             && crate::sync_ai::AskAiMode::parse(value).is_none()
         {
@@ -610,6 +618,19 @@ impl Settings {
             .map(parse_auto_group_new_tickets)
             .transpose()
             .map(|value| value.unwrap_or(DEFAULT_AUTO_GROUP_NEW_TICKETS))
+    }
+
+    /// The project's automation rules (HS2-RTPZFT), from the shared scope only; none by default.
+    pub fn automation_rules(
+        &self,
+    ) -> Result<Vec<crate::automation::AutomationRule>, SettingsError> {
+        self.get(crate::automation::SETTING, Scope::Shared)?
+            .map(|value| {
+                crate::automation::parse_rules(value)
+                    .map_err(|reason| invalid_value(crate::automation::SETTING, &reason))
+            })
+            .transpose()
+            .map(Option::unwrap_or_default)
     }
 
     /// Remove a key from a scope; returns whether it was present.

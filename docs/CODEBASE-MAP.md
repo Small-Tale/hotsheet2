@@ -1293,7 +1293,7 @@ MCP Job tool definitions, routing and serverless parity live in
   `<project-root>/.hotsheet/settings*.json` files (unmarked ones belong to HS1 and are
   ignored), are read-through migration inputs. The core-validated keys here are
   `trash_cleanup_days` (Shared, positive whole days, default 30) and
-  `auto_group_new_tickets` (Shared, boolean, default true, HS2-FN018Q); `time_zone` (Shared
+  `auto_group_new_tickets` (Shared, boolean, default true, HS2-FN018Q); `automation_rules` (Shared only, ordered rule list, HS2-RTPZFT); `time_zone` (Shared
   only, IANA name or `UTC`, default `UTC`, coded refusals `time_zone_shared_only` /
   `invalid_time_zone` through `SettingsError::Refused`, HS2-SZF152, in `project_time_zone.rs`); `ticket_store_sync.ask_ai`
   (`off`/`session`/`start`, default `start`, HS2-QR1K8R, in `sync_ai.rs`); `permissions.automation`
@@ -1870,6 +1870,7 @@ Ticket groups (HS2-3XNTSD, HS2-9KZSD4, [35-ticket-groups.md](35-ticket-groups.md
 - Project time zone and due-date deadlines (HS2-SZF152, docs/38 §38.3): `crates/hotsheet-ticketing/src/project_time_zone.rs` (shared-only `time_zone` setting, validation, `project_time_zone`, pure `deadline_instant_ms` / `is_overdue` / `is_due_within` / `due_day_offset`; tests in `project_time_zone_tests.rs`), route `crates/hotsheet-server/src/routes/time_zone_settings.rs`, CLI `settings get|set time_zone` in `crates/hotsheet-cli/src/dispatch/setup.rs`; client `clients/web/src/project-time-zone.ts` (choice labels), `src/features/project-time-zone-settings.ts` (controller + wire helper), `src/components/project-time-zone-setting.tsx` (Project Settings › General › Time Zone), demo `src/ux-demo/project-time-zone-setting-demo.tsx`, spec `tests/project-time-zone.spec.ts`.
 - Announcer Highlights (HS2-G3HJZH, HS2-HR13S8): `crates/hotsheet-ticketing/src/announcer_milestones.rs` (ticket diffing, coalescing, rule scores, shown and spoken templates), `crates/hotsheet-ticketing/src/announcer_ai.rs` (classify and rewrite prompts, reply parsing, budget, cache, `MilestoneAi` trait), `crates/hotsheet-server/src/announcer_milestones.rs` (subscriber, `claude` CLI adapter, `GET`/`PUT /announcer/settings`), client `clients/web/src/announcer-highlight.ts`.
 - Automatic grouping of new tickets (HS2-FN018Q): `crates/hotsheet-ticketing/src/groups/auto.rs` (prompt and reply contract), `crates/hotsheet-server/src/auto_group.rs` (bus subscriber, coalesced default-AI turn), setting `auto_group_new_tickets` in `crates/hotsheet-ticketing/src/settings.rs`, route `routes/ticket_creation_settings.rs`.
+- Automation rules (HS2-RTPZFT, docs/39): `crates/hotsheet-ticketing/src/automation.rs` (rule schema, validation, search matching, triage prompt and reply), `crates/hotsheet-server/src/automation.rs` (bus subscriber, ordered triage turns, writes and notes as `hotsheet-automation`), setting `automation_rules` (shared only) in `crates/hotsheet-ticketing/src/settings.rs`, route `routes/automation_rules.rs`.
   `crates/hotsheet-model/src/group.rs` owns group ids (`is_group_id`, `new_group_id`), the
   legacy-name reader rule (`GroupValue`), name normalization, and the comparison keys every
   reader and writer uses. `crates/hotsheet-ticketing/src/groups.rs` derives the group

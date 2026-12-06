@@ -10,6 +10,7 @@ mod ai_tool_discovery;
 pub mod announcer_milestones;
 mod api_error;
 pub mod auto_group;
+pub mod automation;
 mod blocking_offload;
 pub mod bundled_ticket_sources;
 mod catch_panic;
@@ -2115,6 +2116,12 @@ pub fn app(state: AppState) -> Router {
             "/checkouts/{reference}/ticket-creation-settings",
             get(routes::ticket_creation_settings::get_checkout_ticket_creation_settings)
                 .put(routes::ticket_creation_settings::put_checkout_ticket_creation_settings),
+        )
+        // HS2-RTPZFT: Project Settings › Automation's ordered rules.
+        .route(
+            "/checkouts/{reference}/automation-rules",
+            get(routes::automation_rules::get_checkout_automation_rules)
+                .put(routes::automation_rules::put_checkout_automation_rules),
         )
         // HS2-Y3D3SW: the registered keys' provenance and scoped writes.
         .route(
