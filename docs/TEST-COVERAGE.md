@@ -43,6 +43,10 @@ test, broker and in-process HTTP launch tests, and drawer banner render test cov
 the core transitions. The real-browser drawer flow is reviewed manually at wide
 and phone widths before ticket completion.
 
+HS2-VBFGXR adds a scripted live-to-exited child to the broker test and asserts
+consistent liveness and exit status on both real HTTP paths. The server adapter
+test also covers older broker frames with an absent or newly observed exit code.
+
 HS2-FVWKJC: `crates/hotsheet-ticketing/src/checkouts/link_relink_tests.rs` covers a
 `.hotsheet2/store` relink through setup refresh then the server-style open, relinking back,
 an explicit extra store that survives, missing, empty and dangling links, idempotent

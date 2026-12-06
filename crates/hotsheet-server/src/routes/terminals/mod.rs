@@ -905,11 +905,12 @@ pub(crate) fn term_key(state: &AppState, id: &str) -> hotsheet_terminals::TermKe
 
 pub(crate) fn term_info(term: &hotsheet_terminals::Terminal, id: &str) -> TerminalInfo {
     let osc = term.term_state();
+    let (alive, exit_code) = term.process_status();
     TerminalInfo {
         id: id.to_string(),
         kind: term.kind(),
-        alive: term.is_alive(),
-        exit_code: term.startup_failure_code(),
+        alive,
+        exit_code,
         busy: term.activity() == hotsheet_terminals::Activity::Busy,
         idle_since_ms: term.idle_since_ms(),
         cwd: osc.cwd,
@@ -937,7 +938,8 @@ pub(crate) fn broker_info(bi: hotsheet_terminals::BrokerTermInfo) -> TerminalInf
     TerminalInfo {
         id: bi.id,
         kind: bi.kind,
-        alive: bi.alive,
+        // HS2-VBFGXR: an older broker can observe the exit after its liveness probe.
+        alive: bi.alive && bi.exit_code.is_none(),
         exit_code: bi.exit_code,
         busy: bi.busy,
         idle_since_ms: bi.idle_since_ms,
@@ -957,6 +959,28 @@ pub(crate) fn broker_info(bi: hotsheet_terminals::BrokerTermInfo) -> TerminalInf
         feedback_eligible: false,
         orchestrator: None,
         tool_ready: None,
+    }
+}
+
+#[cfg(test)]
+mod broker_status_tests {
+    use super::broker_info;
+
+    #[test]
+    fn hs2_vbfgxr_http_uses_exit_status_from_an_older_broker() {
+        for (frame, expected) in [
+            (
+                r#"{"id":"launch","kind":"ai","alive":true,"busy":false}"#,
+                (true, None),
+            ),
+            (
+                r#"{"id":"launch","kind":"ai","alive":true,"busy":false,"exit_code":17}"#,
+                (false, Some(17)),
+            ),
+        ] {
+            let info = broker_info(serde_json::from_str(frame).unwrap());
+            assert_eq!((info.alive, info.exit_code), expected);
+        }
     }
 }
 

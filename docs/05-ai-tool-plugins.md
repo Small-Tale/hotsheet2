@@ -1068,6 +1068,8 @@ The **terminal/PTY manager** (in the core, hosted by the server) provides:
 - **Failed AI launch diagnostics (HS2-JRQG1T):** a nonzero AI PTY exit observed in
   the first ten seconds remains in the
   terminal list for up to two minutes after broker housekeeping, with its exit status.
+  A response that includes this exit status reports the terminal as exited, including
+  when the server reads it from an older broker (HS2-VBFGXR).
   The drawer shows a persistent failure banner and retains the terminal tab for the
   user to inspect its existing scrollback through the authenticated terminal view.
   A terminal-exit change event refreshes subscribed clients; no client polling is added.

@@ -21625,6 +21625,8 @@ async fn assert_failed_ai_launch_remains_readable(application: axum::Router) {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+    let opened = body_json(response).await;
+    assert!(opened["exit_code"].is_null() || opened["alive"] == false);
     let mut read = serde_json::Value::Null;
     for _ in 0..50 {
         let response = application
@@ -21634,6 +21636,10 @@ async fn assert_failed_ai_launch_remains_readable(application: axum::Router) {
             .unwrap();
         if response.status() == StatusCode::OK {
             read = body_json(response).await;
+            assert!(
+                read["exit_code"].is_null() || read["alive"] == false,
+                "{read}"
+            );
             if read["exit_code"] == 17
                 && read["scrollback"]
                     .as_str()
@@ -21665,7 +21671,10 @@ async fn assert_failed_ai_launch_remains_readable(application: axum::Router) {
             .as_array()
             .unwrap()
             .iter()
-            .any(|entry| entry["id"] == "failed-ai-launch" && entry["exit_code"] == 17)
+            .any(|entry| entry["id"] == "failed-ai-launch"
+                && entry["exit_code"] == 17
+                && entry["alive"] == false),
+        "{listed}"
     );
     assert_eq!(
         application

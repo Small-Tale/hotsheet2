@@ -1211,26 +1211,30 @@ impl Terminal {
 
     /// Whether the child process is still running.
     pub fn is_alive(&self) -> bool {
-        match self.child.with_lock(|child| child.try_wait().ok()) {
-            Some(None) => true,
-            Some(Some(status)) => {
-                if self.kind == TerminalKind::Ai
-                    && !status.success()
-                    && self.started_at.elapsed() <= std::time::Duration::from_secs(10)
-                {
-                    let mut failure = self.startup_failure_code.lock_or_recover();
-                    failure.get_or_insert(status.exit_code());
-                }
-                false
-            }
-            None => false,
-        }
+        self.process_status().0
     }
 
     /// Nonzero exit status observed in the first ten seconds of an AI launch.
     pub fn startup_failure_code(&self) -> Option<u32> {
-        self.is_alive();
-        *self.startup_failure_code.lock_or_recover()
+        self.process_status().1
+    }
+
+    /// Read liveness and any retained AI startup failure from one process observation.
+    pub fn process_status(&self) -> (bool, Option<u32>) {
+        let mut child = self.child.lock_or_recover();
+        let status = child.try_wait();
+        if matches!(status, Ok(None)) {
+            return (true, None);
+        }
+        let mut failure = self.startup_failure_code.lock_or_recover();
+        if let Ok(Some(status)) = status
+            && self.kind == TerminalKind::Ai
+            && !status.success()
+            && self.started_at.elapsed() <= std::time::Duration::from_secs(10)
+        {
+            failure.get_or_insert(status.exit_code());
+        }
+        (false, *failure)
     }
 
     /// End the live output stream now (HS2-QWT94V): attached viewers receive what was already
@@ -1263,6 +1267,50 @@ fn epoch_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
         .unwrap_or(0)
+}
+
+#[cfg(all(test, unix))]
+pub(super) fn terminal_exits_after_one_probe() -> Terminal {
+    #[derive(Clone, Debug)]
+    struct ExitingChild {
+        running: bool,
+    }
+
+    impl portable_pty::ChildKiller for ExitingChild {
+        fn kill(&mut self) -> std::io::Result<()> {
+            self.running = false;
+            Ok(())
+        }
+
+        fn clone_killer(&self) -> Box<dyn portable_pty::ChildKiller + Send + Sync> {
+            Box::new(self.clone())
+        }
+    }
+
+    impl Child for ExitingChild {
+        fn try_wait(&mut self) -> std::io::Result<Option<portable_pty::ExitStatus>> {
+            if std::mem::replace(&mut self.running, false) {
+                Ok(None)
+            } else {
+                self.wait().map(Some)
+            }
+        }
+
+        fn wait(&mut self) -> std::io::Result<portable_pty::ExitStatus> {
+            self.running = false;
+            Ok(portable_pty::ExitStatus::with_exit_code(17))
+        }
+
+        fn process_id(&self) -> Option<u32> {
+            None
+        }
+    }
+
+    let mut spec = TermSpec::new("true");
+    spec.kind = TerminalKind::Ai;
+    let mut terminal = Terminal::spawn(spec).expect("spawn fixture PTY");
+    terminal.child = Arc::new(Mutex::new(Box::new(ExitingChild { running: true })));
+    terminal
 }
 
 #[cfg(test)]

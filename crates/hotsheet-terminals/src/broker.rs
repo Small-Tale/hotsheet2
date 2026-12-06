@@ -367,12 +367,13 @@ pub struct BrokerTermInfo {
 #[cfg(unix)]
 fn info_of(term: &crate::terminal::Terminal, id: &str) -> BrokerTermInfo {
     let osc = term.term_state();
+    let (alive, exit_code) = term.process_status();
     BrokerTermInfo {
         id: id.to_string(),
         spawned: None,
         kind: term.kind(),
-        alive: term.is_alive(),
-        exit_code: term.startup_failure_code(),
+        alive,
+        exit_code,
         busy: term.activity() == crate::busy::Activity::Busy,
         cwd: osc.cwd,
         launch_cwd: term.launch_cwd().map(str::to_string),
@@ -1277,6 +1278,18 @@ mod hs2_9zmc7n_tests {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn hs2_vbfgxr_broker_reports_one_process_state_across_startup_exit() {
+        let terminal = crate::terminal::terminal_exits_after_one_probe();
+        let running = info_of(&terminal, "launch");
+        assert_eq!((running.alive, running.exit_code), (true, None));
+
+        for _ in 0..2 {
+            let exited = info_of(&terminal, "launch");
+            assert_eq!((exited.alive, exited.exit_code), (false, Some(17)));
+        }
+    }
 
     #[tokio::test]
     async fn push_state_follows_the_live_terminal_and_remembers_its_session() {
