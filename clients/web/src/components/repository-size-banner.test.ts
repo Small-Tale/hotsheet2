@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import type { RepositorySizeEntry, RepositorySizeLevel, RepositorySizeReport } from '../api';
+import { featureSettings, featureSettingsView, resetFeatureSettings } from '../feature-areas';
 import { RepositorySizeBanner, showsRepositorySizeBanner } from './repository-size-banner';
 
 const THRESHOLDS = { warning_bytes: 5_000_000_000, critical_bytes: 10_000_000_000 };
@@ -37,7 +38,10 @@ describe('showsRepositorySizeBanner (HS2-P1GYWH)', () => {
 });
 
 describe('RepositorySizeBanner (HS2-P1GYWH)', () => {
+  afterEach(resetFeatureSettings);
+
   it('names the repository over the soft limit and links to the statistics view', () => {
+    featureSettings.value = featureSettingsView({ 'project-stats': true });
     const html = String(RepositorySizeBanner({ report: WARNING, projectId: 'web-1a2b3c' }));
     expect(html).toContain('data-component="repository-size-banner"');
     expect(html).toContain('data-tone="warning"');
@@ -48,6 +52,18 @@ describe('RepositorySizeBanner (HS2-P1GYWH)', () => {
     expect(html).toContain('data-action="dismiss-repository-size-warning"');
     expect(html).toContain('data-level="warning"');
     expect(html).toContain('triangle-alert');
+  });
+
+  it('offers View Repository Size only while Project statistics is on (HS2-CB0QBX)', () => {
+    const banner = () => String(RepositorySizeBanner({ report: WARNING, projectId: 'web-1a2b3c' }));
+    featureSettings.value = featureSettingsView({ 'project-stats': false });
+    expect(banner()).not.toContain('data-action="open-project-stats"');
+    expect(banner()).not.toContain('View Repository Size');
+    expect(banner()).toContain('data-action="dismiss-repository-size-warning"');
+    featureSettings.value = featureSettingsView({ 'project-stats': true });
+    expect(banner()).toContain('View Repository Size');
+    featureSettings.value = featureSettingsView({ 'project-stats': false });
+    expect(banner()).not.toContain('View Repository Size');
   });
 
   it('names every repository over the hard limit with the push-rejection detail', () => {

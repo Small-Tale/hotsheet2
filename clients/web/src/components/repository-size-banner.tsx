@@ -2,6 +2,7 @@ import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { OctagonAlert, TriangleAlert } from 'lucide';
 
 import type { RepositorySizeLevel, RepositorySizeReport } from '../api';
+import { statsOpenerEnabled } from '../feature-areas';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { PROJECT_LIFECYCLE_ACTIONS } from '../interaction-attrs/project-lifecycle';
 import { formatBytes, limitSubject } from './repository-size';
@@ -25,7 +26,8 @@ export function showsRepositorySizeBanner(
 /**
  * A persistent project-level strip while any of the project's repositories is over a GitHub
  * size limit (HS2-P1GYWH). The server computes the level; this only presents it, links to the
- * project statistics' Repository Size section, and can be dismissed for the current level.
+ * project statistics' Repository Size section (only while Project statistics is on, HS2-CB0QBX), and
+ * can be dismissed for the current level.
  * Renders nothing while every repository is within limits or this level was dismissed.
  */
 export function RepositorySizeBanner({
@@ -68,9 +70,13 @@ export function RepositorySizeBanner({
           >
             Dismiss
           </button>
-          <button type="button" {...NAVIGATION_AND_TABS_ACTIONS.openProjectStats.attrs} data-project-id={projectId}>
-            View Repository Size
-          </button>
+          {statsOpenerEnabled(projectId) ? (
+            <button type="button" {...NAVIGATION_AND_TABS_ACTIONS.openProjectStats.attrs} data-project-id={projectId}>
+              View Repository Size
+            </button>
+          ) : (
+            <></>
+          )}
         </>
       }
     />

@@ -165,6 +165,24 @@ describe('feature areas policy (HS2-3GJZGG)', () => {
     }
   });
 
+  it('gates every statistics opener on its feature (HS2-CB0QBX)', () => {
+    // A component that renders an open-project-stats control consults statsOpenerEnabled, or (the
+    // ProjectSummary tile) takes an `interactive` prop its callers set from it.
+    const openers = sources(`${SRC}/components`).filter((path) =>
+      /NAVIGATION_AND_TABS_ACTIONS\.openProjectStats/.test(readFileSync(path, 'utf8')),
+    );
+    expect(openers.length).toBeGreaterThan(3);
+    for (const path of openers) {
+      const source = readFileSync(path, 'utf8');
+      expect(/statsOpenerEnabled|statsOpenerProps|interactive = true/.test(source), path).toBe(true);
+    }
+    for (const path of sources(`${SRC}/components`)) {
+      const source = readFileSync(path, 'utf8');
+      for (const [summary] of source.matchAll(/<ProjectSummary\b[^>]*?\/>/gs))
+        expect(/interactive=\{/.test(summary), `${path} ProjectSummary`).toBe(true);
+    }
+  });
+
   it('names only registered features in data-feature attributes, and gates every registered feature', () => {
     const all = sources(SRC)
       .map((path) => readFileSync(path, 'utf8'))

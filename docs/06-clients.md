@@ -6618,6 +6618,7 @@ project needs ([05](05-ai-tool-plugins.md), HS2-TJQFNS), setup reports
 - **New defaults reach everyone.** A choice that was never set takes the registered default. On upgrade, every install gets the new defaults with no migration and no notice.
 - **Turning an area off hides it.** Its buttons, view-switcher choices, menu items, shortcuts and settings controls go away.
   - A shortcut, a dashboard request or a restored view, tab or category for an area that is off is ignored. The client falls back to the project, the List view, the Info tab, the Ticket sources category or the Queue.
+  - A statistics opener never stays clickable while its feature is off (HS2-CB0QBX). All projects belongs to Cross-project stats; any single project belongs to Project statistics. The completion charts and Workspace Grid gauge tiles become plain labeled summaries. The Workspace Grid triage rows are disabled, because Kerf `ListItem` has no inert display row yet (KF-0JPY4R, adopted by HS2-YJQWXX). The repository-size banner drops View Repository Size and keeps Dismiss. A stray click opens nothing and does not switch project tabs.
   - Its data is kept. Work that is already running continues: open AI chat tabs stay.
   - The CLI and MCP are unaffected.
 - **The server consults one area itself.** With Automatic ticket grouping off, the server spends no AI turn on new tickets. The per-project "Group new tickets automatically" setting keeps its value and its switch is hidden.

@@ -9,10 +9,12 @@ import { type ProjectRestoreFailure, projectRestoreTabId } from '../components/p
 import type { AppTabMenuState } from '../components/project-tab-context-menu';
 import type { TerminalVisibilityNamePrompt } from '../components/terminal-visibility-dialog';
 import { flushDraftInputs } from '../draft-input-coalescing';
+import { featureSettings, featureSettingsView, resetFeatureSettings } from '../feature-areas';
 import { DETAILS_FEEDBACK_ID } from '../feedback-needed';
 import { createFeedbackResponseDrafts } from '../feedback-response-drafts';
 import type { GalleryAnnotationTool } from '../gallery-annotation-editor';
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
+import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import { KEYBOARD_SHORTCUT_STORAGE_KEY, type ShortcutChord } from '../keyboard-shortcuts';
 import type { TerminalBulkInputState } from '../terminal-bulk-input';
@@ -26,6 +28,7 @@ import {
   type InspectorAndEditorInteractionsDependencies,
   wireInspectorAndEditorInteractions,
 } from './inspector-and-editor';
+import { type NavigationAndTabInteractionsDependencies, wireNavigationAndTabInteractions } from './navigation-and-tabs';
 import {
   type NotificationAndLinkInteractionsDependencies,
   wireNotificationAndLinkInteractions,
@@ -73,6 +76,8 @@ vi.mock('@kerfjs/ui/wire-message-composers', () => ({ wireMessageComposers: () =
 // And Kerf's FilePicker wiring, which TicketAttachments routes its Add trigger and drop zone through
 // (HS2-VHY325).
 vi.mock('@kerfjs/ui/wire-file-pickers', () => ({ wireFilePickers: () => () => undefined }));
+// And Kerf's TabBar wiring, which the navigation handlers register beside their delegates (HS2-CB0QBX).
+vi.mock('@kerfjs/ui/wire-tab-bars', () => ({ wireTabBars: () => () => undefined }));
 // And Kerf's Combobox wiring for provider setup's repository fields (HS2-EN1E76).
 vi.mock('@kerfjs/ui/wire-comboboxes', () => ({ wireComboboxes: () => () => undefined }));
 /** Deliver an event to every still-attached delegate registered for it, as the delegated root would. */
@@ -215,6 +220,44 @@ describe('extracted handlers retain live application bindings', () => {
     edit(new Event('click'), row('other-check'));
     expect(editing.value).toBeUndefined();
     expect(showPopover).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens statistics only while the opener feature is on, without switching tabs otherwise (HS2-CB0QBX)', () => {
+    const statsProjectId = signal<string | undefined>('stale'),
+      setShellMode = vi.fn(),
+      selectProjectTab = vi.fn();
+    const dispose = wireNavigationAndTabInteractions({
+      project: () => ({ id: 'one' }),
+      statsProjectId,
+      setShellMode,
+      selectProjectTab,
+    } as unknown as NavigationAndTabInteractionsDependencies);
+    const open = handler('click', NAVIGATION_AND_TABS_ACTIONS.openProjectStats.selector);
+    try {
+      featureSettings.value = featureSettingsView({ 'project-stats': false, 'cross-project-stats': false });
+      for (const projectId of ['two', 'all']) open(new Event('click'), target({ projectId }));
+      expect(selectProjectTab).not.toHaveBeenCalled();
+      expect(setShellMode).not.toHaveBeenCalled();
+      expect(statsProjectId.value).toBe('stale');
+      // Project statistics on: another project's opener selects its tab, then opens its statistics.
+      featureSettings.value = featureSettingsView({ 'project-stats': true, 'cross-project-stats': false });
+      open(new Event('click'), target({ projectId: 'two' }));
+      expect(selectProjectTab).toHaveBeenCalledWith('two');
+      expect(statsProjectId.value).toBe('two');
+      open(new Event('click'), target({ projectId: 'all' }));
+      expect(setShellMode).toHaveBeenCalledTimes(1);
+      // Cross-project stats on: All projects opens it; the current project's opener does not.
+      featureSettings.value = featureSettingsView({ 'project-stats': false, 'cross-project-stats': true });
+      open(new Event('click'), target({ projectId: 'all' }));
+      expect(statsProjectId.value).toBeUndefined();
+      expect(setShellMode).toHaveBeenCalledTimes(2);
+      open(new Event('click'), target({}));
+      expect(setShellMode).toHaveBeenCalledTimes(2);
+      expect(selectProjectTab).toHaveBeenCalledTimes(1);
+    } finally {
+      resetFeatureSettings();
+      dispose();
+    }
   });
 
   it('synchronizes repeated Kerf project dialog close requests through the original signals', () => {

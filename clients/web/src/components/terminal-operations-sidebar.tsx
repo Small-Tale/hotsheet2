@@ -7,13 +7,14 @@ import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PagedView } from '@kerfjs/ui/paged-view';
 
 import type { SourceCompletion } from '../api';
+import { statsOpenerEnabled } from '../feature-areas';
 import { type GridSidebarLive, liveStateTitle, liveWordColor, triageOrder } from '../grid-sidebar-live';
 import type { HostGaugeReadings } from '../host-gauges';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
 import { GridSidebarGauges } from './grid-sidebar-gauges';
 import { GridSidebarGroup } from './grid-sidebar-group';
-import { GridSidebarTriageRow } from './grid-sidebar-triage-row';
+import { GridSidebarTriageRow, statsOpenerProps } from './grid-sidebar-triage-row';
 import { HostGauges } from './host-gauges';
 import { aggregateAlignedChartValues, chartDomainMaximum, ProjectSummary } from './project-summary';
 import { SidebarPane, type SidebarPanelParts } from './sidebar-panel';
@@ -129,6 +130,7 @@ function completionBody(group: TerminalProjectSummary, aggregate: TerminalProjec
       chartTone={group.id === 'all' ? 'success' : 'brand'}
       chartMaximum={aggregate ? chartDomainMaximum(aggregate.trend) : undefined}
       backgroundTrend={group.id === 'all' ? undefined : aggregate?.trend}
+      interactive={statsOpenerEnabled(group.id)}
     />
   );
 }
@@ -138,6 +140,8 @@ function triageSummaryBody(live: GridSidebarLive | undefined) {
   if (!live) return <GridSidebarTriageRow projectId="all" name="All projects" />;
   const action = NAVIGATION_AND_TABS_ACTIONS.openProjectStats.value;
   const title = liveStateTitle('All projects', live);
+  const waitingTitle = `${live.waiting} ticket${live.waiting === 1 ? '' : 's'} waiting on you`;
+  const opener = statsOpenerProps('all');
   return (
     <>
       {live.waiting > 0 ? (
@@ -157,7 +161,8 @@ function triageSummaryBody(live: GridSidebarLive | undefined) {
               {live.waiting}
             </Badge>
           }
-          title={`${live.waiting} ticket${live.waiting === 1 ? '' : 's'} waiting on you`}
+          title={waitingTitle}
+          {...(statsOpenerEnabled('all') ? {} : { disabled: true })}
         />
       ) : (
         <></>
@@ -174,7 +179,7 @@ function triageSummaryBody(live: GridSidebarLive | undefined) {
         }
         label={`${live.workersLive} of ${live.workersExpected}`}
         title={title}
-        accessibleLabel={`Open project statistics. ${title}`}
+        {...opener(title)}
       />
     </>
   );

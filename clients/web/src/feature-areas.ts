@@ -226,6 +226,25 @@ export function shellModeEnabled(
   return feature === undefined || featureOn(feature, settings);
 }
 
+/**
+ * The feature a statistics opener belongs to: `all` opens cross-project stats, any other project id (or
+ * the current project when absent) opens that project's statistics, as the `open-project-stats` handler
+ * routes it.
+ */
+export const statsOpenerFeature = (projectId: string | undefined): FeatureId =>
+  projectId === 'all' ? 'cross-project-stats' : 'project-stats';
+
+/**
+ * Whether a statistics opener may open its dashboard. While its feature is off the opener renders as a
+ * plain summary instead of a control that does nothing (HS2-CB0QBX).
+ */
+export function statsOpenerEnabled(
+  projectId: string | undefined,
+  settings: FeatureSettingsView | undefined = featureSettings.value,
+): boolean {
+  return featureOn(statsOpenerFeature(projectId), settings);
+}
+
 /** The workspace views that belong to a feature area (HS2-3GJZGG); every other view is core. */
 export const VIEW_MODE_FEATURES: Readonly<Partial<Record<string, FeatureId>>> = { workers: 'workers-view' };
 

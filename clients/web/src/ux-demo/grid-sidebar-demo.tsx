@@ -17,6 +17,7 @@ import {
   TerminalOperationsSidebar,
   type TerminalProjectSummary,
 } from '../components/terminal-operations-sidebar';
+import { allFeaturesOn, FEATURE_AREAS, featureSettings, featureSettingsView } from '../feature-areas';
 import { type GridSidebarLive, LIVE_WORD_LABELS } from '../grid-sidebar-live';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
@@ -97,15 +98,38 @@ export const GRID_SIDEBAR_DEMO_ALL: GridSidebarLive = live('may_be_stuck', {
 });
 
 type DemoLiveSource = 'received' | 'none';
-const DEFAULTS = { page: 'completion' as GridSidebarPage, live: 'received' as DemoLiveSource };
+type DemoStatistics = 'on' | 'off';
+const DEFAULTS = {
+  page: 'completion' as GridSidebarPage,
+  live: 'received' as DemoLiveSource,
+  statistics: 'on' as DemoStatistics,
+};
 export const gridSidebarDemoSettings = {
   page: signal<GridSidebarPage>(DEFAULTS.page),
   live: signal<DemoLiveSource>(DEFAULTS.live),
+  statistics: signal<DemoStatistics>(DEFAULTS.statistics),
 };
+
+/**
+ * Turn both statistics features off or back on in the catalog (every feature is on there), so the
+ * openers show their plain-summary state (HS2-CB0QBX).
+ */
+function applyDemoStatistics(statistics: DemoStatistics): void {
+  gridSidebarDemoSettings.statistics.value = statistics;
+  featureSettings.value =
+    statistics === 'on'
+      ? allFeaturesOn()
+      : featureSettingsView({
+          ...Object.fromEntries(FEATURE_AREAS.map((area) => [area.id, true])),
+          'project-stats': false,
+          'cross-project-stats': false,
+        });
+}
 
 export function resetGridSidebarDemo(root?: ParentNode): void {
   gridSidebarDemoSettings.page.value = DEFAULTS.page;
   gridSidebarDemoSettings.live.value = DEFAULTS.live;
+  if (gridSidebarDemoSettings.statistics.value !== DEFAULTS.statistics) applyDemoStatistics(DEFAULTS.statistics);
   if (root) syncSettingsControls(root, 'grid-sidebar', { values: { ...DEFAULTS } });
 }
 
@@ -124,7 +148,7 @@ export function TerminalOperationsSidebarDemo() {
   return (
     <CatalogExample
       label="Interactive"
-      note="Choose the page and whether live state has arrived in settings. Hover a gauge or state glyph for its value, duration, or cause."
+      note="Choose the page, whether live state has arrived, and whether the statistics features are on in settings. Hover a gauge or state glyph for its value, duration, or cause."
       viewport={{ width: 'sidebar' }}
     >
       <TerminalOperationsSidebar
@@ -169,6 +193,15 @@ export function TerminalOperationsSidebarSettings() {
         choices={[
           { value: 'received', label: 'Received' },
           { value: 'none', label: 'Not Yet Received' },
+        ]}
+      />
+      <Select
+        name="statistics"
+        label="Statistics Features"
+        value={gridSidebarDemoSettings.statistics.value}
+        choices={[
+          { value: 'on', label: 'On' },
+          { value: 'off', label: 'Off' },
         ]}
       />
       <Button type="button" action={'reset-settings'}>
@@ -241,6 +274,7 @@ function wireGridSidebarDemo(root: HTMLElement): () => void {
       const name = control.getAttribute('name');
       if (name === 'page') gridSidebarDemoSettings.page.value = control.value as GridSidebarPage;
       if (name === 'live') gridSidebarDemoSettings.live.value = control.value as DemoLiveSource;
+      if (name === 'statistics') applyDemoStatistics(control.value as DemoStatistics);
     }),
   );
   // The production pager wiring: swipes, trackpad scrolls, dots, and arrow keys change the page, which

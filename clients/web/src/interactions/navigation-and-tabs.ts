@@ -7,6 +7,7 @@ import { corruptTicketKey } from '../components/corrupt-ticket-row';
 import { PROJECT_TAB_BAR_ID, type ProjectTabBarMode } from '../components/project-tab-bar';
 import { TERMINAL_DRAWER_TAB_BAR_ID } from '../components/terminal-drawer';
 import { reorderDrawerTabIds } from '../drawer-tab-order';
+import { statsOpenerEnabled } from '../feature-areas';
 import { NAVIGATION_AND_TABS_ACTIONS, NAVIGATION_AND_TABS_TARGETS } from '../interaction-attrs/navigation-and-tabs';
 import { saveProjectTabOrder } from '../project-tab-order';
 import { reorderTabs } from '../tab-order';
@@ -215,6 +216,8 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
       const current = project();
       if (!current) return;
       const requested = data(target).projectId;
+      // An opener whose statistics feature is off opens nothing and must not switch tabs (HS2-CB0QBX).
+      if (!statsOpenerEnabled(requested)) return;
       if (requested && requested !== 'all' && requested !== current.id) selectProjectTab(requested);
       statsProjectId.value = requested === 'all' ? undefined : requested || current.id;
       setShellMode('stats');

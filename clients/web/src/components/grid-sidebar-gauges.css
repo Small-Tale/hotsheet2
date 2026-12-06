@@ -24,6 +24,13 @@
 .grid-sidebar-gauges:hover {
   background: var(--wa-color-neutral-fill-quiet);
 }
+/* Without the group's statistics feature (HS2-CB0QBX) the tile is a plain summary: no pointer, no hover. */
+.grid-sidebar-gauges[data-interactive='false'] {
+  cursor: default;
+}
+.grid-sidebar-gauges[data-interactive='false']:hover {
+  background: transparent;
+}
 /* An inset focus ring, so the ring stays inside the sidebar's inline inset. */
 .grid-sidebar-gauges:focus-visible {
   outline: 2px solid var(--wa-color-focus);

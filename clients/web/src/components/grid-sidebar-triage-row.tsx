@@ -3,6 +3,7 @@ import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Text } from '@kerfjs/ui/text';
 
+import { statsOpenerEnabled } from '../feature-areas';
 import {
   type GridSidebarLive,
   LIVE_WORD_LABELS,
@@ -25,10 +26,12 @@ export interface GridSidebarTriageRowProps {
  * The triage page's group body (HS2-E1AQE8, mock `m2-grid-sidebar-projects`): the state glyph and
  * state word, then the current ticket and phase. Durations and causes live only in the hover title
  * (§34.4). A stopped project renders quiet (dark cockpit, §34.1). The row opens the project's
- * statistics, like the other pages' bodies.
+ * statistics, like the other pages' bodies. While that statistics feature is off the row is disabled:
+ * Kerf's ListItem has no inert display row yet (HS2-CB0QBX).
  */
 export function GridSidebarTriageRow({ projectId, name, live }: GridSidebarTriageRowProps) {
   const action = NAVIGATION_AND_TABS_ACTIONS.openProjectStats.value;
+  const opener = statsOpenerProps(projectId);
   if (!live) {
     const title = `${name}: no live state from this project's server yet`;
     return (
@@ -41,7 +44,7 @@ export function GridSidebarTriageRow({ projectId, name, live }: GridSidebarTriag
           </Text>
         }
         title={title}
-        accessibleLabel={`Open project statistics. ${title}`}
+        {...opener(title)}
       />
     );
   }
@@ -61,7 +64,19 @@ export function GridSidebarTriageRow({ projectId, name, live }: GridSidebarTriag
       }
       {...(work ? { description: work } : {})}
       title={title}
-      accessibleLabel={`Open project statistics. ${title}`}
+      {...opener(title)}
     />
   );
+}
+
+/**
+ * The opener half of a triage row's props: the "Open project statistics" name while the statistics
+ * feature for `projectId` is on, otherwise a disabled row named by its title alone (HS2-CB0QBX).
+ */
+export function statsOpenerProps(projectId: string) {
+  const enabled = statsOpenerEnabled(projectId);
+  return (title: string) =>
+    enabled
+      ? { accessibleLabel: `Open project statistics. ${title}` }
+      : { accessibleLabel: title, disabled: true as const };
 }

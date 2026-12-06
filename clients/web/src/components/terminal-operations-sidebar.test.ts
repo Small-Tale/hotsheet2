@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import type { LiveWord } from '../api';
+import { allFeaturesOn, featureSettings, featureSettingsView, resetFeatureSettings } from '../feature-areas';
 import { type GridSidebarLive, LIVE_WORD_LABELS } from '../grid-sidebar-live';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
 import {
@@ -31,6 +32,8 @@ function reading(state: LiveWord, overrides: Partial<GridSidebarLive> = {}): Gri
 }
 
 describe('TerminalOperationsSidebar', () => {
+  afterEach(resetFeatureSettings);
+
   const projects = [
     { id: 'one', name: 'One', completedToday: 2, inProgress: 3, trend: [1, 0, 2] },
     { id: 'two', name: 'Two', completedToday: 4, inProgress: 1, trend: [0, 3, 4] },
@@ -225,6 +228,7 @@ describe('TerminalOperationsSidebar', () => {
     });
 
     it('gives each gauge group two bare gauges and its state glyph, the aggregate none', () => {
+      featureSettings.value = allFeaturesOn();
       const markup = String(gridSidebarPageContent('gauges', { projects: live, allLive }));
       expect(markup.match(/data-component="grid-sidebar-gauges"/g)).toHaveLength(3);
       expect(markup.match(/data-variant="bare" data-tone="brand"/g)).toHaveLength(3);
@@ -236,6 +240,62 @@ describe('TerminalOperationsSidebar', () => {
         'aria-label="Open project statistics, 1.2k tokens/min, 6 tickets updated in the last hour, May be stuck"',
       );
       expect(markup).toContain('data-action="open-project-stats"');
+    });
+
+    describe('statistics openers follow their feature (HS2-CB0QBX)', () => {
+      afterEach(resetFeatureSettings);
+      const openers = (markup: string) =>
+        [...markup.matchAll(/data-action="open-project-stats"[^>]*?data-project-id="([^"]+)"/g)].map((m) => m[1]);
+      const markupOf = (page: (typeof GRID_SIDEBAR_PAGES)[number]) =>
+        String(gridSidebarPageContent(page, { projects: live, allLive }));
+      const disabledOpeners = (markup: string) =>
+        [...markup.matchAll(/<button[^>]*>/g)].filter(
+          ([tag]) => tag.includes('data-action="open-project-stats"') && /\sdisabled[\s>=]/.test(tag),
+        ).length;
+
+      it('renders every opener as a plain summary while both statistics features are off', () => {
+        featureSettings.value = featureSettingsView({ 'project-stats': false, 'cross-project-stats': false });
+        const gauges = markupOf('gauges');
+        expect(openers(gauges)).toEqual([]);
+        expect(gauges.match(/data-interactive="false"/g)).toHaveLength(3);
+        expect(gauges).not.toContain('Open project statistics');
+        expect(gauges).toContain(
+          'aria-label="Live gauges: 1.2k tokens/min, 6 tickets updated in the last hour, May be stuck"',
+        );
+        const completion = markupOf('completion');
+        expect(openers(completion)).toEqual([]);
+        expect(completion.match(/data-interactive="false"/g)).toHaveLength(3);
+        // Kerf's ListItem has no inert display row, so each triage row is a disabled native button.
+        const triage = markupOf('triage');
+        expect(triage).not.toContain('Open project statistics');
+        expect(disabledOpeners(triage)).toBe(4);
+      });
+
+      it('opens project statistics only from project groups while cross-project stats is off', () => {
+        featureSettings.value = featureSettingsView({ 'project-stats': true, 'cross-project-stats': false });
+        for (const page of ['completion', 'gauges'] as const)
+          expect(new Set(openers(markupOf(page))), page).toEqual(new Set(['one', 'two']));
+        expect(disabledOpeners(markupOf('triage'))).toBe(2);
+      });
+
+      it('opens cross-project stats only from All projects while project statistics is off', () => {
+        featureSettings.value = featureSettingsView({ 'project-stats': false, 'cross-project-stats': true });
+        for (const page of ['completion', 'gauges'] as const)
+          expect(new Set(openers(markupOf(page))), page).toEqual(new Set(['all']));
+        expect(disabledOpeners(markupOf('triage'))).toBe(2);
+      });
+
+      it('restores every opener when both features return, then removes them again', () => {
+        featureSettings.value = featureSettingsView({ 'project-stats': true, 'cross-project-stats': true });
+        for (const page of ['completion', 'gauges'] as const)
+          expect(new Set(openers(markupOf(page))), page).toEqual(new Set(['all', 'one', 'two']));
+        expect(markupOf('gauges')).not.toContain('data-interactive="false"');
+        expect(disabledOpeners(markupOf('triage'))).toBe(0);
+        expect(markupOf('triage')).toContain('Open project statistics');
+        featureSettings.value = featureSettingsView({ 'project-stats': false, 'cross-project-stats': false });
+        for (const page of ['completion', 'gauges'] as const) expect(openers(markupOf(page)), page).toEqual([]);
+        expect(disabledOpeners(markupOf('triage'))).toBe(4);
+      });
     });
 
     it('scales project gauges to the All projects scale so needles compare (HS2-VFQM4D)', () => {
