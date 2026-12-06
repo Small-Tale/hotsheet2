@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { hostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
-import { HostResourceSummary } from './host-resource-summary';
+import { compactRate, HostResourceSummary } from './host-resource-summary';
 
 describe('Compact availability (HS2-7TCXXW)', () => {
   it('keeps the full metric name and explicit readings when neighboring data is missing', () => {
@@ -63,5 +63,43 @@ describe('HostResourceSummary (HS2-JS0ZQW)', () => {
     expect(compact).toContain('CPU: 42%');
     expect(compact).not.toContain('data-component="cpu-core-meter"');
     expect(compact).not.toContain('Recent CPU usage, percent');
+  });
+});
+
+describe('HS2-GM2JXQ compact AI rate', () => {
+  it('scales the rate with K, M, B and T suffixes at three significant digits', () => {
+    expect(
+      [0, 0.4, 999, 1600, 141075, 697742, 999_950, 2_400_000, 3_250_000_000, 1_200_000_000_000, 4.5e15].map(
+        compactRate,
+      ),
+    ).toEqual(['0', '0', '999', '1.6K', '141K', '698K', '1M', '2.4M', '3.25B', '1.2T', '4500T']);
+  });
+
+  it('shows the scaled value over its unit and keeps the exact rate in the accessible name', () => {
+    const summary = {
+      state: 'active' as const,
+      activity: 'active' as const,
+      tokensPerMinute: 141075,
+      tokensPeakPerMinute: 200000,
+      tokenTrend: [100000, 141075],
+      ticketsUpdatedPerHour: 0,
+      ticketsPeakPerHour: 0,
+      workersLive: 1,
+      workersExpected: 1,
+      waiting: 0,
+      overrunCount: 0,
+      ci: { status: 'unavailable' as const, branch: 'main' },
+      ciRuns: [],
+    };
+    for (const layout of ['compact', 'page'] as const) {
+      const markup = String(HostResourceSummary({ readings: hostGaugeDemoReadings, summary, layout }));
+      expect(markup).toContain('aria-label="AI: 141075 tok/min"');
+      expect(markup).toMatch(/data-ai-rate-value=""[^>]*>141K</);
+      expect(markup).toMatch(/>\s*tok\/min\s*</);
+      expect(markup).not.toContain('141075 tok/min<');
+    }
+    const unavailable = String(HostResourceSummary({ readings: hostGaugeDemoReadings }));
+    expect(unavailable).toContain('aria-label="AI: Unavailable"');
+    expect(unavailable).not.toContain('data-ai-rate-value');
   });
 });

@@ -80,10 +80,20 @@ function Memory({ percent }: { percent: number | undefined }) {
   );
 }
 
+const COMPACT_RATE = new Intl.NumberFormat('en', { notation: 'compact', maximumSignificantDigits: 3 });
+
+/** HS2-GM2JXQ: a rate scaled with K, M, B and T suffixes (`141075` → `141K`), so a busy machine's
+ * reading fits its quarter of the compact box; the accessible name keeps the exact count. */
+export function compactRate(perMinute: number): string {
+  return COMPACT_RATE.format(Math.round(perMinute));
+}
+
+const TOKEN_UNIT = 'tok/min';
+
 function AiUsage({ summary }: { summary?: ProjectLiveSummary }) {
   const values = summary?.tokenTrend ?? [],
     points = glanceSparklinePoints(values);
-  const rate = summary ? `${Math.round(summary.tokensPerMinute)} tok/min` : UNAVAILABLE;
+  const rate = summary ? `${Math.round(summary.tokensPerMinute)} ${TOKEN_UNIT}` : UNAVAILABLE;
   const label = summary
     ? `AI usage over the last ${values.length} minutes: ${values.join(', ')}`
     : 'AI usage unavailable';
@@ -102,7 +112,19 @@ function AiUsage({ summary }: { summary?: ProjectLiveSummary }) {
         <path d="M2 26H118" />
         {points && <polyline points={points} />}
       </svg>
-      <MetricValue text={rate} />
+      {summary ? (
+        // The unit wraps under the scaled value (HS2-GM2JXQ); the section's name reads the exact rate.
+        <span class="host-resource-summary__rate" aria-hidden="true">
+          <Text variant="span" size="compact" align="center" wrap="nowrap" data-ai-rate-value="">
+            {compactRate(summary.tokensPerMinute)}
+          </Text>
+          <Text variant="span" size="compact" tone="quiet" align="center" wrap="nowrap">
+            {TOKEN_UNIT}
+          </Text>
+        </span>
+      ) : (
+        <MetricValue text={rate} />
+      )}
     </section>
   );
 }

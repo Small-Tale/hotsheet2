@@ -139,6 +139,8 @@ export function ProjectSidebarSettings() {
 }
 export const projectSidebarHeight = signal(640);
 const projectSidebarLiveSummary = projectLiveSummary([demoLiveState('quiet')], DEMO_LIVE_NOW_MS);
+/** A busy machine's AI rate, scaled with a suffix over its unit (HS2-GM2JXQ). */
+const busyAiSummary = projectSidebarLiveSummary && { ...projectSidebarLiveSummary, tokensPerMinute: 141_075 };
 const noHostReport = hostGaugeReadings(undefined, undefined, 'Studio', DEMO_LIVE_NOW_MS);
 /** The demo's ResizableRegion id; the catalog's shared wireResizableRegions commit routes it here. */
 export const PROJECT_SIDEBAR_REGION_ID = 'project-sidebar-demo';
@@ -208,6 +210,9 @@ export function HostResourceSummaryDemo() {
           summary={projectSidebarLiveSummary}
           layout="page"
         />
+      </CatalogExample>
+      <CatalogExample label="Busy AI Rate" viewport={{ width: 'sidebar' }}>
+        <HostResourceSummary readings={hostGaugeDemoReadings} summary={busyAiSummary} />
       </CatalogExample>
       <CatalogExample label="Stale and Unavailable Readings" viewport={{ width: 'sidebar' }}>
         <HostResourceSummary readings={remoteHostGaugeDemoReadings} />

@@ -401,7 +401,8 @@ covers anything past the button's end. The demo's Unread chat messages setting s
 - `HostResourceSummary` — **shipped** (HS2-JS0ZQW, `components/host-resource-summary.tsx`). One
   non-interactive framed Kerf `ContentItem` showing the host's CPU, GPU, RAM, and AI usage: four
   columns on the Project sidebar page and two on Host Stats. Unavailable readings say so instead of
-  showing zero. The catalog includes both layouts and stale or unavailable readings.
+  showing zero. The AI rate shows a suffix-scaled value over its unit (HS2-GM2JXQ). The catalog
+  includes both layouts, a busy AI rate, and stale or unavailable readings.
 
 - `HostStatsPage` — **shipped** (HS2-NJE8DW, `components/host-stats-page.tsx`). The project
   sidebar's second `PagedView` page: Resources, a capacity card per present disk (HS2-TB428B), and

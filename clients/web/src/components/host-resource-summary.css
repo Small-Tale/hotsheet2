@@ -51,6 +51,13 @@
   overflow: visible;
 }
 
+/* HS2-GM2JXQ: the scaled AI rate over its unit, each centered on its own line. */
+.host-resource-summary__rate {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+}
+
 .host-resource-summary__ai path {
   fill: none;
   stroke: var(--kui-color-neutral-border-normal);
