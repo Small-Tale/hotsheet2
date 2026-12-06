@@ -790,6 +790,19 @@ impl EventLog {
         event
     }
 
+    #[cfg(test)]
+    pub(crate) fn recent_job_change_cursors(&self, checkout: &str) -> Vec<u64> {
+        self.ring
+            .iter()
+            .rev()
+            .filter_map(|(cursor, event)| {
+                (event.kind == crate::job_watch::CHANGE_KIND && event.store == checkout)
+                    .then_some(*cursor)
+            })
+            .take(8)
+            .collect()
+    }
+
     /// Events with `seq > since`, plus whether `since` fell off the back of the ring
     /// (the caller lost events and should re-sync). `since >= seq` (caught up / future) is
     /// not an overflow — it just yields no events.

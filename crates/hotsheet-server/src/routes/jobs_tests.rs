@@ -460,24 +460,64 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
     use hotsheet_process_journal::{ExitReason, LaunchMeta, ProcessJournal, Purpose};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    async fn next(
-        socket: &mut tokio_tungstenite::WebSocketStream<
-            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-        >,
-    ) -> Value {
-        tokio::time::timeout(Duration::from_secs(30), async {
-            loop {
-                let message = socket.next().await.unwrap().unwrap();
-                if let Ok(text) = message.to_text()
-                    && let Ok(event) = serde_json::from_str::<Value>(text)
-                    && event["kind"] == "jobs_changed"
-                {
+    struct ReceiveEvidence<'a> {
+        state: &'a AppState,
+        checkout: &'a str,
+        clock: &'a ManualClock,
+        requests: &'a AtomicUsize,
+        last_job_cursor: Option<u64>,
+    }
+
+    impl ReceiveEvidence<'_> {
+        async fn next(
+            &mut self,
+            socket: &mut tokio_tungstenite::WebSocketStream<
+                tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+            >,
+            phase: &str,
+            after_cursor: Option<u64>,
+        ) -> Value {
+            let mut ignored_frames = 0;
+            let result = tokio::time::timeout(Duration::from_secs(30), async {
+                loop {
+                    let message = match socket.next().await {
+                        Some(Ok(message)) => message,
+                        Some(Err(_)) => return Err("socket read failed"),
+                        None => return Err("socket ended"),
+                    };
+                    if let Ok(text) = message.to_text()
+                        && let Ok(event) = serde_json::from_str::<Value>(text)
+                        && event["kind"] == "jobs_changed"
+                    {
+                        return Ok(event);
+                    }
+                    ignored_frames += 1;
+                }
+            })
+            .await;
+            let failure = match result {
+                Ok(Ok(event)) => {
+                    self.last_job_cursor = event["cursor"].as_u64();
                     return event;
                 }
-            }
-        })
-        .await
-        .unwrap()
+                Ok(Err(failure)) => failure,
+                Err(_) => "30-second receive timed out",
+            };
+            // HS2-EKK06W: distinguish a missing publication from a missing socket frame
+            // without a request or a watcher scan. Inspect cursor metadata only on failure.
+            let (ring_cursor, recent_job_cursors) = self.state.event_log.try_lock().map_or_else(
+                |_| (None, Vec::new()),
+                |log| (Some(log.seq), log.recent_job_change_cursors(self.checkout)),
+            );
+            panic!(
+                "{phase}: {failure}; clock_ms={}, http_requests={}, ignored_frames={ignored_frames}, \
+                 after_cursor={after_cursor:?}, last_socket_job_cursor={:?}, \
+                 ring_cursor={ring_cursor:?}, recent_checkout_job_cursors={recent_job_cursors:?}",
+                self.clock.now_ms(),
+                self.requests.load(Ordering::SeqCst),
+                self.last_job_cursor,
+            );
+        }
     }
 
     let fx = Fixture::new();
@@ -524,6 +564,13 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
     ))
     .await
     .unwrap();
+    let mut evidence = ReceiveEvidence {
+        state: &fx.state,
+        checkout: &fx.checkout,
+        clock: &clock,
+        requests: &requests,
+        last_job_cursor: None,
+    };
     let job = fx.create(false);
     let (job, _) = store
         .acquire(
@@ -537,7 +584,9 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
             },
         )
         .unwrap();
-    next(&mut socket).await;
+    evidence
+        .next(&mut socket, "reported create/acquire", None)
+        .await;
     // An explicit initial snapshot settles any overlapping native write delivery.
     let initial = http_get(format!("{base}{}", fx.route(""))).await;
     let cursor = initial["cursor"].as_u64().unwrap();
@@ -546,7 +595,9 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
     clock.advance(1_000);
     fx.state.job_watch.wake_deadlines();
     let event = loop {
-        let event = next(&mut socket).await;
+        let event = evidence
+            .next(&mut socket, "reported stalled", Some(cursor))
+            .await;
         if event["cursor"].as_u64().unwrap() > cursor {
             break event;
         }
@@ -563,14 +614,14 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
     assert_eq!(store.revision(&fx.checkout).unwrap(), revision);
     clock.advance(2_000);
     fx.state.job_watch.wake_deadlines();
-    next(&mut socket).await;
+    evidence.next(&mut socket, "reported lost", None).await;
     assert_eq!(
         store.get(&fx.checkout, &job.id).unwrap().status,
         Status::Lost
     );
     clock.advance(4_000);
     fx.state.job_watch.wake_deadlines();
-    next(&mut socket).await;
+    evidence.next(&mut socket, "reported retention", None).await;
     assert!(store.list(&fx.checkout).unwrap().jobs.is_empty());
     assert_eq!(
         requests.load(Ordering::SeqCst),
@@ -623,14 +674,22 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
             },
         )
         .unwrap();
-    next(&mut socket).await;
+    evidence
+        .next(&mut socket, "owned create/acquire", None)
+        .await;
     let initial = http_get(format!("{base}{}", fx.route(""))).await;
     let cursor = initial["cursor"].as_u64().unwrap();
     let before = requests.load(Ordering::SeqCst);
     clock.advance(1_000);
     fx.state.job_watch.wake_deadlines();
     loop {
-        if next(&mut socket).await["cursor"].as_u64().unwrap() > cursor {
+        if evidence
+            .next(&mut socket, "owned stalled", Some(cursor))
+            .await["cursor"]
+            .as_u64()
+            .unwrap()
+            > cursor
+        {
             break;
         }
     }
@@ -641,7 +700,9 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
     journal
         .finish(&launch.launch_id, ExitReason::Completed)
         .unwrap();
-    next(&mut socket).await;
+    evidence
+        .next(&mut socket, "owned journal finish", None)
+        .await;
     assert_eq!(
         store.get(&fx.checkout, &job.id).unwrap().status,
         Status::Lost
