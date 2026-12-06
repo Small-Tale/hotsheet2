@@ -59,6 +59,9 @@
 //! `<report-dir>/<HOTSHEET_TERMINAL_ID>.prompts`, one JSON line each.
 
 use std::io::{Read as _, Write};
+use std::net::TcpListener;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 fn main() {
@@ -170,9 +173,7 @@ fn main() {
                 let port = flag_value("--port").and_then(|port| port.parse::<u16>().ok());
                 let prompts = prompts.clone();
                 match port {
-                    Some(port) => {
-                        std::thread::spawn(move || serve_opencode(port, delay, prompts));
-                    }
+                    Some(port) => start_opencode(port, delay, prompts),
                     None => eprintln!("hs-fake-agent: --serve-opencode needs --port"),
                 }
                 i += 1;
@@ -381,15 +382,32 @@ fn record_prompt(path: &std::path::Path, text: &str) {
     }
 }
 
+/// HS2-9YXCK1: bind at launch, then make the session API available on its ready turn.
+fn start_opencode(port: u16, delay_ms: u64, prompts: Option<std::path::PathBuf>) {
+    let listener = match TcpListener::bind(("127.0.0.1", port)) {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("hs-fake-agent: cannot listen on {port}: {:?}", error.kind());
+            return;
+        }
+    };
+    let ready = Arc::new(AtomicBool::new(false));
+    let serve_ready = Arc::clone(&ready);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(delay_ms));
+        let mut out = std::io::stdout().lock();
+        ready.store(true, Ordering::Release);
+        let _ = write!(out, "\x1b]133;D\x07");
+        let _ = writeln!(out, "listening");
+        let _ = out.flush();
+    });
+    std::thread::spawn(move || serve_opencode(listener, prompts, &serve_ready));
+}
+
 /// HS2-2DPGDY: the part of OpenCode's session API the `opencode-http` push adapter
 /// uses, enough for a host to deliver prompts into this agent.
-fn serve_opencode(port: u16, delay_ms: u64, prompts: Option<std::path::PathBuf>) {
+fn serve_opencode(listener: TcpListener, prompts: Option<std::path::PathBuf>, ready: &AtomicBool) {
     use std::io::{BufRead, BufReader, Read};
-    std::thread::sleep(Duration::from_millis(delay_ms));
-    let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", port)) else {
-        eprintln!("hs-fake-agent: cannot listen on {port}");
-        return;
-    };
     let password = std::env::var("OPENCODE_SERVER_PASSWORD").unwrap_or_default();
     let expected = {
         use base64::Engine as _;
@@ -398,13 +416,6 @@ fn serve_opencode(port: u16, delay_ms: u64, prompts: Option<std::path::PathBuf>)
             base64::engine::general_purpose::STANDARD.encode(format!("opencode:{password}"))
         )
     };
-    {
-        // Ready: one turn ends, which is how the host learns of it.
-        let mut out = std::io::stdout().lock();
-        let _ = write!(out, "\x1b]133;D\x07");
-        let _ = writeln!(out, "listening");
-        let _ = out.flush();
-    }
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
         let mut reader = BufReader::new(match stream.try_clone() {
@@ -431,6 +442,11 @@ fn serve_opencode(port: u16, delay_ms: u64, prompts: Option<std::path::PathBuf>)
         }
         let mut body = vec![0; length];
         let _ = reader.read_exact(&mut body);
+        // A pre-ready probe must remain retryable. An HTTP response would make the
+        // OpenCode adapter treat the session as reachable and any error as a refusal.
+        if !ready.load(Ordering::Acquire) {
+            continue;
+        }
         let mut parts = request_line.split_whitespace();
         let method = parts.next().unwrap_or_default().to_string();
         let path = parts

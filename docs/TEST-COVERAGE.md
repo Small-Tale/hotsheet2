@@ -5368,6 +5368,12 @@ hs2_awb7bx` follows a remote target through the peer's wait and ends on a peer
   After the worker id registers in the target's pool,
   the next sync records the join once. A second test declares `prompt_args` and sees
   the prompt arrive on the command line as `at_launch`.
+- `crates/hotsheet-terminals/tests/fake_agent.rs # hs2_9yxck1` checks that the
+  busy fake OpenCode agent reserves its assigned port before it reaches its launch
+  barrier. During the readiness delay a competing bind fails and a probe sees
+  a closed connection, keeping its delivery retryable. The signed third-clone test in
+  `remote_servers/e2e_sites.rs # hs2_9g7bpd_a_signed_third_clone_push_recovers_the_site_handoff`
+  exercises actual role delivery and webhook-triggered handoff recovery.
 - HS2-NDX3WF: the busy feed is sampled every 500 ms, so a loaded machine could read a
   slow-starting tool idle before it printed anything and next read it idle again after
   its one turn, and the prompt stayed pending with no event left to retry it.

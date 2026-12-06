@@ -3,6 +3,8 @@
 //! with the deterministic `hs-fake-agent` emulator, in one realistic multi-step sequence
 //! (not isolated single-op tests).
 
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
 use hotsheet_terminals::{Activity, TermSpec, Terminal, contains_spinner};
@@ -46,6 +48,60 @@ fn hs2_2tt0yg_fake_agent_reports_v1_for_push_capable_fleet_launches() {
         String::from_utf8_lossy(&output.stdout),
         "hs-fake-agent 1.0.0\n"
     );
+}
+
+#[test]
+fn hs2_9yxck1_fake_agent_reserves_its_port_while_the_session_api_is_unavailable() {
+    let mut spec = TermSpec::new(fake_agent());
+    spec.env
+        .push(("OPENCODE_SERVER_PASSWORD".into(), String::new()));
+    let available = TcpListener::bind(("127.0.0.1", 0)).expect("select a synthetic loopback port");
+    let address = available.local_addr().unwrap();
+    spec.args = vec![
+        "--busy".into(),
+        "--serve-opencode".into(),
+        "30000".into(),
+        "--print".into(),
+        "synthetic launch barrier".into(),
+        "--wait-line".into(),
+        "--port".into(),
+        address.port().to_string(),
+    ];
+    drop(available);
+    let term = Terminal::spawn(spec).expect("spawn hs-fake-agent");
+    let launched = wait_until(
+        || String::from_utf8_lossy(&term.scrollback()).contains("synthetic launch barrier"),
+        5,
+    );
+    let busy = term.activity() == Activity::Busy;
+    let bind_failed = String::from_utf8_lossy(&term.scrollback()).contains("cannot listen on");
+    let probe = (|| -> std::io::Result<String> {
+        let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2))?;
+        stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+        stream.write_all(
+            b"GET /session HTTP/1.1\r\nHost: localhost\r\nAuthorization: Basic b3BlbmNvZGU6\r\n\r\n",
+        )?;
+        let mut status = String::new();
+        BufReader::new(stream).read_line(&mut status)?;
+        Ok(status)
+    })();
+    let bind = TcpListener::bind(address);
+    term.write(b"done\r").expect("release fake agent");
+    if !wait_until(|| !term.is_alive(), 5) {
+        term.kill().expect("stop unresponsive fake agent");
+        panic!("fake agent did not exit after the launch barrier");
+    }
+
+    assert!(
+        launched && busy,
+        "the tool should reach the barrier while busy"
+    );
+    assert!(!bind_failed, "the tool could not reserve its assigned port");
+    assert!(
+        bind.is_err(),
+        "another listener obtained the fixture's port"
+    );
+    assert_eq!(probe.unwrap(), "", "the early probe should see EOF");
 }
 
 #[test]
