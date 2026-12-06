@@ -136,14 +136,14 @@ impl Drop for FixtureBroker {
 }
 
 /// Completion of the in-process terminal launches that can still write into this fixture.
-struct TerminalJournalExit {
+pub(super) struct TerminalJournalExit {
     journal: ProcessJournal,
     pending: Vec<ProcessRecord>,
     waiter: ChangeWaiter,
 }
 
 impl TerminalJournalExit {
-    fn capture(home: &Path, server_store: &Path) -> Option<Self> {
+    pub(super) fn capture(home: &Path, server_store: &Path) -> Option<Self> {
         let journal = ProcessJournal::at(home);
         let project_id = hotsheet_tls::project_id(server_store);
         // A terminal can already be absent from the drawer while its exit write is pending.
@@ -170,7 +170,7 @@ impl TerminalJournalExit {
         })
     }
 
-    fn hold_ai(&self, home: &Path, terminal_id: &str) -> (String, FileLock) {
+    pub(super) fn hold_ai(&self, home: &Path, terminal_id: &str) -> (String, FileLock) {
         let mut launches = self.pending.iter().filter(|record| {
             record.purpose == Purpose::TerminalAi
                 && record.session_id.as_deref() == Some(terminal_id)
@@ -196,7 +196,7 @@ impl TerminalJournalExit {
         (record.launch_id.clone(), hold)
     }
 
-    fn finish_after_close(&self, held: Option<(String, FileLock)>) {
+    pub(super) fn finish_after_close(&self, held: Option<(String, FileLock)>) {
         let held_id = held.map(|(id, lock)| {
             let records = journal_io("read held terminal after close", self.journal.list());
             assert!(
@@ -289,7 +289,7 @@ fn journal_io<T>(phase: &str, result: io::Result<T>) -> T {
     result.unwrap_or_else(|error| panic!("fixture terminal journal {phase}: {:?}", error.kind()))
 }
 
-fn scratch_entry_count(directory: &Path) -> Option<usize> {
+pub(super) fn scratch_entry_count(directory: &Path) -> Option<usize> {
     match fs::read_dir(directory) {
         Ok(entries) => Some(entries.count()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Some(0),

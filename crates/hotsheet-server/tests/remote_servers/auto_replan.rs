@@ -6,7 +6,8 @@
 //! agent; no AI tool is launched and nothing leaves loopback.
 use super::orchestration::api;
 use super::session_work::{
-    PUSH_AGENT, PUSH_PLUGIN, REPORT_TOOL, Roomy, TARGET, received_prompt, report_plugin,
+    PUSH_AGENT, PUSH_PLUGIN, REPORT_TOOL, Roomy, TARGET, TerminalJournalExit, received_prompt,
+    report_plugin, scratch_entry_count,
 };
 use super::sessions::{drawer, git_project};
 use super::*;
@@ -86,8 +87,7 @@ impl TwoProjects {
             .with_plugin_dirs(vec![plugins.to_path_buf()])
     }
 
-    /// HS2-04WW8B: the server stops; the terminals it hosts die with its process.
-    async fn stop(&mut self) {
+    async fn close_terminals(&self) {
         for tab in drawer(&self.router).await {
             let id = tab["id"].as_str().unwrap();
             let (status, _) = api(
@@ -100,16 +100,57 @@ impl TwoProjects {
             .await;
             assert_eq!(status, StatusCode::NO_CONTENT);
         }
-        drain_fixture_states(&mut self._root, &[("planner", &self.host, &self.home)])
-            .await
-            .assert_complete();
     }
 
-    async fn finish(mut self) {
-        self.stop().await;
-        self._root
-            .close()
-            .expect("remove drained planner scratch root");
+    /// HS2-JNM9FF: a terminal journals its exit independently of orchestration.
+    async fn stop(&mut self, held_terminal_id: Option<&str>) {
+        self._root.disable_cleanup(true);
+        let drain =
+            drain_fixture_states(&mut self._root, &[("planner", &self.host, &self.home)]).await;
+        let journal = TerminalJournalExit::capture(&self.home, &self.server_store);
+        let held = held_terminal_id.map(|id| {
+            journal
+                .as_ref()
+                .expect("expected a pending planner terminal launch")
+                .hold_ai(&self.home, id)
+        });
+        if held.is_some() {
+            tokio::time::timeout(std::time::Duration::from_secs(10), self.close_terminals())
+                .await
+                .expect("planner terminal close did not finish while the journal lock was held");
+        } else {
+            self.close_terminals().await;
+        }
+        if let Some(journal) = journal {
+            journal.finish_after_close(held);
+        }
+        drain.assert_complete();
+    }
+
+    async fn finish(mut self, held_terminal_id: Option<&str>) {
+        self.stop(held_terminal_id).await;
+        drop(self.router);
+        drop(self.host);
+        let scratch = self._root.keep();
+        std::fs::remove_dir_all(&scratch).unwrap_or_else(|error| {
+            let residue = [
+                ".",
+                "home",
+                "home/processes",
+                "orchestration",
+                "orchestration-store",
+                "target",
+                "target-store",
+                "server-store",
+                "reports",
+            ]
+            .map(|class| (class, scratch_entry_count(&scratch.join(class))));
+            panic!(
+                "remove drained planner scratch root: {:?} (OS code {:?}), residue entries: {residue:?}",
+                error.kind(),
+                error.raw_os_error(),
+            )
+        });
     }
 
     /// HS2-04WW8B: a new server starts over the same home; its start-up alone follows
@@ -452,7 +493,7 @@ async fn hs2_tzccbj_a_new_target_ticket_replans_the_default_goal_on_a_real_serve
     assert_eq!(shown["update"]["state"], "drafting", "{shown}");
     assert_ne!(shown["update"]["update_id"], update_id.as_str(), "{shown}");
     assert_eq!(drawer(&world.router).await.len(), 1, "no second planner");
-    world.finish().await;
+    world.finish(Some(&terminal)).await;
 }
 
 /// The follower's authorization of its target reads, as the orchestrator: the first
@@ -491,7 +532,7 @@ async fn hs2_tzccbj_the_server_follows_a_target_only_for_the_default_goal() {
             count(audit, is_follower_authorized) >= 2
         })
         .await;
-    world.finish().await;
+    world.finish(None).await;
 }
 
 /// HS2-A0853J: on a real server, a ticket written into the target right after Propose
@@ -526,7 +567,7 @@ async fn hs2_a0853j_a_ticket_written_while_the_follower_seeds_replans() {
     // just after the audit entry, so wait for it).
     world.handed_until(1).await;
     assert_eq!(count(&world.audit().await, is_auto), 1);
-    world.finish().await;
+    world.finish(None).await;
 }
 
 /// HS2-04WW8B: the follower's catch-up listing of the target's open tickets (and any
@@ -581,7 +622,7 @@ async fn hs2_04ww8b_a_ticket_created_while_the_server_was_down_replans_once() {
 
     // The server stops. A ticket is written into the target's store meanwhile, as a
     // headless CLI would; no server sees it happen.
-    world.stop().await;
+    world.stop(None).await;
     let reads = count(&world.audit().await, is_target_read_done);
     world.target_ticket("Synthetic work created while the server was down");
 
@@ -609,7 +650,7 @@ async fn hs2_04ww8b_a_ticket_created_while_the_server_was_down_replans_once() {
 
     // Another restart with nothing new: the next follower lists the target again and
     // starts nothing more.
-    world.stop().await;
+    world.stop(None).await;
     let reads = count(&world.audit().await, is_target_read_done);
     world.start();
     let audit = world
@@ -618,5 +659,5 @@ async fn hs2_04ww8b_a_ticket_created_while_the_server_was_down_replans_once() {
         })
         .await;
     assert_eq!(count(&audit, is_auto), 1, "{audit:?}");
-    world.finish().await;
+    world.finish(None).await;
 }
