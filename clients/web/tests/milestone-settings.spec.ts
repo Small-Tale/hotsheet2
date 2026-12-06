@@ -226,6 +226,84 @@ test('HS2-81Z203 creates a milestone from Settings with the shipped New Mileston
   }
 });
 
+test('HS2-ZVFBV6 edits a milestone from its Settings row with the shipped Edit Milestone dialog', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const seed = (title: string, day: number) =>
+      server.request<MilestoneWrite>(milestonePath(server), 'POST', { title, due_on: `2030-01-0${day}` });
+    const { milestone: beta } = await seed('Public Beta', 1);
+    await seed('Documentation Refresh', 2);
+    await routeProject(page, server);
+    await page.routeWebSocket(/.*/, (route) => void route.close());
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/u, (route) =>
+      route.fulfill({
+        status: 201,
+        json: {
+          id: server.checkoutId,
+          root: server.root,
+          name: 'Release planning',
+          stores: [server.store],
+          apiPath: bridgePath(server),
+        },
+      }),
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    const region = await settings(page);
+    const displayedOrder = () => region.locator('[data-action="show-milestone-order-menu"]').allTextContents();
+    await expect.poll(displayedOrder).toEqual(['Public Beta', 'Documentation Refresh']);
+    const pin = region.getByRole('button', { name: 'Pin Public Beta', exact: true });
+    await pin.click();
+    await expect(pin).toHaveAttribute('aria-pressed', 'true');
+
+    // Click opens the row menu: Edit… first, then the order moves.
+    await region.getByRole('button', { name: 'Reorder Public Beta', exact: true }).click();
+    const menu = page.getByRole('menu', { name: 'Milestone Actions' }).filter({ visible: true });
+    await expect(menu.getByRole('menuitem')).toHaveText(['Edit…', 'Move Up', 'Move Down']);
+    await page.screenshot({ path: testInfo.outputPath('hs2-zvfbv6-menu.png'), animations: 'disabled' });
+    await menu.getByRole('menuitem', { name: 'Edit…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit Milestone' });
+    await expect(dialog.getByLabel('Title')).toHaveValue('Public Beta');
+    await dialog.getByLabel('Title').fill('Public Beta 2');
+    await dialog.getByLabel('Description').fill('Second public beta.');
+    await page.screenshot({ path: testInfo.outputPath('hs2-zvfbv6-dialog.png'), animations: 'disabled' });
+    await dialog.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(dialog).toHaveCount(0);
+    // Settings shows the saved title at once (sockets are closed); pin and order are kept.
+    await expect.poll(displayedOrder).toEqual(['Public Beta 2', 'Documentation Refresh']);
+    await expect(region.getByRole('button', { name: 'Pin Public Beta 2', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const saved = await server.request<{ milestones: { id: string; title: string; description: string | null }[] }>(
+      milestonePath(server),
+    );
+    expect(saved.milestones.find(({ id }) => id === beta.id)).toMatchObject({
+      title: 'Public Beta 2',
+      description: 'Second public beta.',
+    });
+
+    // The context menu offers the same Edit… and it works again after a save.
+    await region.getByRole('button', { name: 'Reorder Documentation Refresh', exact: true }).click({ button: 'right' });
+    await expect(menu.getByRole('menuitem').first()).toHaveText('Edit…');
+    await menu.getByRole('menuitem', { name: 'Edit…' }).click();
+    await expect(dialog.getByLabel('Title')).toHaveValue('Documentation Refresh');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+    for (const [step, width] of [1440, 760, 390, 1440].entries()) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(region.getByRole('button', { name: 'Reorder Public Beta 2', exact: true })).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`hs2-zvfbv6-${step}-${width}.png`), animations: 'disabled' });
+    }
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('HS2-VNQ4AS catalog uses the same pin and order controls', async ({ page }, testInfo) => {
   await page.goto('/ux-demo?component=milestone-settings');
   const pin = page.getByRole('button', { name: 'Pin Documentation Refresh', exact: true });

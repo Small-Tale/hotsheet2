@@ -533,7 +533,10 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   registry changes through the checkout event stream, and offers Retry when an operation fails.
   Its page toolbar carries the Milestones view's primary **New Milestone…** action (compact
   **Milestone…** on narrow layouts), which opens the same New Milestone dialog. The new milestone
-  joins the shared order at once (HS2-81Z203).
+  joins the shared order at once (HS2-81Z203). Each row's menu, opened by clicking the row or by a
+  secondary click, leads with **Edit…**, which opens the same Edit Milestone dialog as the Milestones
+  view (title, due date, description, integration branch, Close Milestone…). Pins and order are kept,
+  and the saved title shows at once (HS2-ZVFBV6).
 - **Project Settings → General** gains the **Time Zone** select (§38.3, HS2-SZF152).
 - **Rows.** No new row element in v1: the shared summary-row contract stays as it is;
   `milestone:` search and the filtered list cover finding members.

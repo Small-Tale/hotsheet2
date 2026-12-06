@@ -8,10 +8,11 @@ import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu } from '@kerfjs/ui/popup-menu';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
-import { ArrowDown, ArrowUp, Pin } from 'lucide';
+import { ArrowDown, ArrowUp, Pencil, Pin } from 'lucide';
 
 import type { MilestoneSettingsListing } from '../api';
 import { MILESTONE_SETTINGS_ACTIONS, milestoneOrderListId } from '../interaction-attrs/milestone-settings';
+import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
 
 export interface MilestoneSettingsProps {
   projectKey?: string;
@@ -77,9 +78,17 @@ export function MilestoneSettings({ projectKey = '', listing, problem, announcem
                   />
                   <PopupMenu
                     context
-                    label={`Reorder ${title}`}
+                    label="Milestone Actions"
                     rootAttributes={{ 'data-milestone-order-menu': '' }}
                     items={[
+                      // The Milestones view's own Edit Milestone dialog (HS2-ZVFBV6).
+                      {
+                        label: 'Edit…',
+                        icon: <LucideIcon name="pencil" icon={Pencil} />,
+                        action: MILESTONE_ACTIONS.edit.value,
+                        attributes: { 'data-milestone-command-id': id },
+                      },
+                      { kind: 'divider' },
                       {
                         label: 'Move Up',
                         icon: <LucideIcon name="arrow-up" icon={ArrowUp} />,

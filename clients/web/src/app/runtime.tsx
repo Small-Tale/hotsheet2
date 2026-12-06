@@ -2469,11 +2469,13 @@ export async function startHotSheetWebClient() {
   const milestoneSettings = createMilestoneSettings((target) => new Api(target.apiPath));
   const settingsMilestoneProject = () =>
     viewMode.value === 'settings' && settingsCategory() === 'milestones' ? project() : undefined;
+  const milestoneRegistry = createMilestoneRegistry(milestoneClient);
   effect(() => {
     const current = settingsMilestoneProject();
     if (current) void milestoneSettings.refresh(current);
+    // Its rows open the shipped Edit Milestone dialog, which reads the full registry (HS2-ZVFBV6).
+    if (current) void milestoneRegistry.refresh(current);
   });
-  const milestoneRegistry = createMilestoneRegistry(milestoneClient);
   const milestoneWorkspace = createMilestoneWorkspace({
     project,
     client: milestoneClient,
@@ -2490,6 +2492,7 @@ export async function startHotSheetWebClient() {
   const refreshMilestoneRegistry = (target: Project) => {
     if (
       isMilestoneWorkspaceOpen(target) ||
+      settingsMilestoneProject()?.id === target.id ||
       milestoneSurfaceProject.peek()?.id === target.id ||
       ticketSchedule.needsRegistry(target.id)
     )

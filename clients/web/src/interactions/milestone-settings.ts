@@ -36,6 +36,16 @@ export function wireMilestoneSettings(root: HTMLElement, bindings: Bindings): ()
       openPopupMenuAt(menu, left, bottom, { opener: target, anchorTo: 'opener' });
     }),
   );
+  // A secondary click opens the same row menu at the pointer, as list rows do (HS2-ZVFBV6).
+  lifetime.add(
+    delegate(root, 'contextmenu', MILESTONE_SETTINGS_ACTIONS.showOrder.selector, (event, target) => {
+      if (!(target instanceof HTMLElement) || !owns(target) || !(event instanceof MouseEvent)) return;
+      const menu = target.parentElement?.querySelector<PopupMenuElement>('[data-milestone-order-menu]');
+      if (!menu) return;
+      event.preventDefault();
+      openPopupMenuAt(menu, event.clientX, event.clientY, { opener: target });
+    }),
+  );
   lifetime.add(
     delegate(root, 'click', MILESTONE_SETTINGS_ACTIONS.move.selector, (_event, target) => {
       if (!(target instanceof HTMLElement)) return;
