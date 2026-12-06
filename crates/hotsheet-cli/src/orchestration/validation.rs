@@ -652,7 +652,12 @@ impl OrchestrationRuntime {
         let exited = match super::validation_runner::launch(&self.home, &spec) {
             Ok(launched) => {
                 if let Some(runner) = launched.identity {
-                    let _ = registry.launching(checkout_id, &execution_id, runner);
+                    best_effort(
+                        "validation_registry_launching",
+                        Some(checkout_id),
+                        Some(&execution_id),
+                        registry.launching(checkout_id, &execution_id, runner),
+                    );
                 }
                 launched.exited
             }

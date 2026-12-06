@@ -8,8 +8,8 @@ use axum::{
 use hotsheet_cli::orchestration::{
     Backoff, BranchFollowState, GateFollowState, MAX_BRANCH_WAIT_MS, MAX_SCHEDULER_WAIT_MS,
     MAX_TARGET_EVENT_WAIT_MS, OrchestrationRuntime, SchedulerFollowState, TargetEventPage,
-    TargetEvents, TargetSessionEvent, TargetTicketEvent, WatchState, error_status, is_fast_step,
-    request_cleanup_now,
+    TargetEvents, TargetSessionEvent, TargetTicketEvent, WatchState, best_effort, error_status,
+    is_fast_step, record_best_effort_failure, request_cleanup_now,
 };
 use hotsheet_sync::{LockExt, atomic::saturating_increment_relaxed};
 use hotsheet_ticketing::orchestration::{OrchestrationError, valid_identifier};
@@ -348,26 +348,39 @@ impl TargetEvents for ServerEvents {
 /// ends when the target has neither. With none, nothing is started and no target is
 /// contacted.
 fn ensure_watchers(state: &AppState, owner: &str) {
-    let Ok(shared) = runtime(state, tokio::runtime::Handle::current()) else {
+    let Some(shared) = best_effort(
+        "target_watchers_runtime",
+        Some(owner),
+        None,
+        runtime(state, tokio::runtime::Handle::current()),
+    ) else {
         return;
     };
-    let runs: Vec<_> = shared
-        .run_list(owner, false)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|run| !run.state.is_terminal())
-        .collect();
+    let runs: Vec<_> = best_effort(
+        "target_watchers_run_list",
+        Some(owner),
+        None,
+        shared.run_list(owner, false),
+    )
+    .unwrap_or_default()
+    .into_iter()
+    .filter(|run| !run.state.is_terminal())
+    .collect();
     let mut targets: std::collections::BTreeSet<String> = shared
         .site_handoff_watch_homes(owner, &runs)
         .into_iter()
         .chain(runs.into_iter().map(|run| run.target.target_id))
         .collect();
     targets.extend(
-        shared
-            .session_list(owner, true)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|session| session.target_id),
+        best_effort(
+            "target_watchers_session_list",
+            Some(owner),
+            None,
+            shared.session_list(owner, true),
+        )
+        .unwrap_or_default()
+        .into_iter()
+        .map(|session| session.target_id),
     );
     // HS2-TMA4YA: a target whose tickets an unfinished plan step names, with or without
     // a run on them.
@@ -568,7 +581,12 @@ fn ensure_gate_follower(state: &AppState, owner: &str) {
 /// transport), delivers what it learned, and backs off after a failure or a step that
 /// neither waited nor learned anything. A loop ends when its trigger stops firing.
 pub(crate) fn ensure_branch_watchers(state: &AppState, owner: &str) {
-    let Ok(shared) = runtime(state, tokio::runtime::Handle::current()) else {
+    let Some(shared) = best_effort(
+        "branch_watchers_runtime",
+        Some(owner),
+        None,
+        runtime(state, tokio::runtime::Handle::current()),
+    ) else {
         return;
     };
     for trigger in shared.branch_triggers(owner) {
@@ -798,12 +816,22 @@ impl AppState {
         self.orchestration_tasks().spawn_loop(async move {
             let _ = tokio::task::spawn_blocking(move || {
                 let Ok(handle) = tokio::runtime::Handle::try_current() else {
+                    record_best_effort_failure(
+                        "run_recovery_runtime",
+                        None,
+                        None,
+                        "runtime_handle_unavailable",
+                    );
                     return;
                 };
-                let Ok(shared) = runtime(&state, handle) else {
+                let Some(shared) =
+                    best_effort("run_recovery_runtime", None, None, runtime(&state, handle))
+                else {
                     return;
                 };
-                for owner in shared.run_owners().unwrap_or_default() {
+                let owners = best_effort("run_recovery_owners", None, None, shared.run_owners())
+                    .unwrap_or_default();
+                for owner in owners {
                     ensure_watchers_blocking(&state, &owner);
                 }
                 // HS2-VVHVF0: and every owner with a gate that still waits on a
@@ -1131,7 +1159,12 @@ impl AppState {
             .orchestration_tasks()
             .threads()
             .spawn("orchestration-line-push", move || {
-                let Ok(shared) = runtime(&state, handle) else {
+                let Some(shared) = best_effort(
+                    "target_line_push_runtime",
+                    None,
+                    None,
+                    runtime(&state, handle),
+                ) else {
                     return;
                 };
                 let home = state.machine_home();
@@ -1224,7 +1257,12 @@ impl AppState {
                             continue;
                         }
                         seen = current;
-                        let Ok(shared) = runtime(&state, handle.clone()) else {
+                        let Some(shared) = best_effort(
+                            "scheduler_wake_runtime",
+                            None,
+                            None,
+                            runtime(&state, handle.clone()),
+                        ) else {
                             continue;
                         };
                         let _guard = handle.enter();
@@ -1484,6 +1522,9 @@ mod follower_exit_tests {
         tracing::subscriber::with_default(subscriber, || {
             executor.block_on(async {
                 let owner = "synthetic-checkout-012345";
+                // HS2-NA5TH8: startup entry points also report an obstructed runtime.
+                ensure_watchers(&state, owner);
+                ensure_branch_watchers(&state, owner);
                 let tasks = state.orchestration_tasks();
                 let key = format!("{}|gates", loop_key(&state, owner));
                 ensure_gate_follower(&state, owner);
@@ -1536,6 +1577,19 @@ mod follower_exit_tests {
             .filter(|line| line.contains("orchestration follower exited"))
             .collect();
         assert_eq!(reports.len(), 3, "{log}");
+        let startups: Vec<_> = log
+            .lines()
+            .filter(|line| line.contains("orchestration best-effort operation failed"))
+            .collect();
+        assert_eq!(startups.len(), 2, "{log}");
+        for (report, operation) in startups
+            .iter()
+            .zip(["target_watchers_runtime", "branch_watchers_runtime"])
+        {
+            assert!(report.contains(operation), "{log}");
+            assert!(report.contains("synthetic-checkout-012345"), "{log}");
+            assert!(report.contains("failure_count="), "{log}");
+        }
         assert!(reports[0].contains("operation=gate_follow"), "{log}");
         assert!(reports[0].contains("code=runtime_unavailable"), "{log}");
         assert!(

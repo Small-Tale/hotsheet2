@@ -1757,6 +1757,11 @@ pin the transitions.
 `crates/hotsheet-cli/src/orchestration/provisional.rs` applies that ledger to
 cross-target work. It qualifies persisted bases and standing gates by target and
 ticket and holds ambiguous legacy records for review (HS2-J3ZDSV).
+`crates/hotsheet-cli/src/orchestration/best_effort.rs` emits counted CLI and server
+warnings for failed registry, projection, link, and follower operations. The
+detached validation runner retains process identity write failures in a separate
+private ledger through `hotsheet-ticketing/src/orchestration/hosted_validations.rs`
+(HS2-NA5TH8).
 `source_support.rs` produces additive, registry-only per-source
 capability/limitation diagnostics without adapter or secret resolution (HS2-FG7ZMF);
 `source_support_tests.rs` and `tests/support/source_support.rs` pin metadata transitions,

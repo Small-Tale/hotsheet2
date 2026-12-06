@@ -506,7 +506,7 @@ pub fn run_validation_step(
                 host_pid: me,
                 host_started: started,
             };
-            let _ = registry.launched(checkout_id, execution_id, runner);
+            record_runner_process(&registry, checkout_id, execution_id, runner);
         }
         run_claimed(home, &registry, &spec);
         Ok(())
@@ -515,6 +515,29 @@ pub fn run_validation_step(
     let _ = fs::remove_file(file(home, checkout_id, execution_id, "cancel"));
     let _ = fs::remove_file(&taken);
     result
+}
+
+fn record_runner_process(
+    registry: &HostedValidationRegistry,
+    checkout_id: &str,
+    execution_id: &str,
+    process: StepProcess,
+) {
+    if let Err(error) = registry.launched(checkout_id, execution_id, process) {
+        super::record_best_effort_failure(
+            "validation_registry_runner_launched",
+            Some(checkout_id),
+            Some(execution_id),
+            error.code(),
+        );
+        // A detached runner has no stderr. Keep bounded evidence outside the registry.
+        super::best_effort(
+            "validation_registry_runner_diagnostic_write",
+            Some(checkout_id),
+            Some(execution_id),
+            registry.record_runner_process_write_failure(checkout_id, execution_id, &error),
+        );
+    }
 }
 
 fn run_claimed(home: &Path, registry: &HostedValidationRegistry, spec: &StepSpec) {
@@ -719,6 +742,71 @@ mod tests {
         let warnings = String::from_utf8(warnings.lock().unwrap().clone()).unwrap();
         assert_eq!(warnings.matches("validation_outcome_write").count(), 3);
         assert!(warnings.contains("corrupt_orchestration_data"));
+        for text in [evidence, warnings] {
+            assert!(!text.contains(PAYLOAD));
+            assert!(!text.contains("/synthetic/private/path"));
+        }
+    }
+
+    #[test]
+    fn hs2_na5th8_runner_process_failures_are_counted_without_raw_fields() {
+        let home = tempfile::tempdir().unwrap();
+        let registry = HostedValidationRegistry::new(home.path());
+        let checkout = "sample-0123456789ab";
+        let execution = ulid::Ulid::from(1_u128).to_string();
+        let diagnostic = home
+            .path()
+            .join("orchestration-validation-runner-process-write-failures.json");
+        let process = StepProcess {
+            pid: 123,
+            started: 456,
+            host_pid: 123,
+            host_started: 456,
+        };
+        let (warnings, subscriber) = capture_warnings();
+        tracing::subscriber::with_default(subscriber, || {
+            registry.accept(checkout, &execution, 10).unwrap();
+            record_runner_process(&registry, checkout, &execution, process);
+            let accepted = registry.record(checkout, &execution).unwrap().unwrap();
+            assert_eq!(accepted.process, Some(process));
+            assert!(!diagnostic.exists());
+            assert!(warnings.lock().unwrap().is_empty());
+
+            fs::write(
+                home.path().join("orchestration-hosted-validations.json"),
+                PAYLOAD,
+            )
+            .unwrap();
+            record_runner_process(&registry, checkout, &execution, process);
+            record_runner_process(
+                &HostedValidationRegistry::new(home.path()),
+                checkout,
+                &execution,
+                process,
+            );
+            record_runner_process(&registry, "/synthetic/private/path", &execution, process);
+        });
+
+        let evidence = fs::read_to_string(diagnostic).unwrap();
+        let record: serde_json::Value = serde_json::from_str(&evidence).unwrap();
+        let executions = record["executions"].as_array().unwrap();
+        assert_eq!(executions.len(), 1);
+        assert_eq!(executions[0]["checkout_id"], checkout);
+        assert_eq!(executions[0]["execution_id"], execution);
+        assert_eq!(executions[0]["count"], 2);
+        assert_eq!(executions[0]["last_error"], "corrupt_orchestration_data");
+
+        let warnings = String::from_utf8(warnings.lock().unwrap().clone()).unwrap();
+        assert_eq!(
+            warnings
+                .matches("validation_registry_runner_launched")
+                .count(),
+            3
+        );
+        assert!(warnings.contains("operation=\"validation_registry_runner_launched\""));
+        assert!(warnings.contains("corrupt_orchestration_data"));
+        assert!(warnings.contains("failure_count="));
+        assert!(warnings.contains(&execution));
         for text in [evidence, warnings] {
             assert!(!text.contains(PAYLOAD));
             assert!(!text.contains("/synthetic/private/path"));

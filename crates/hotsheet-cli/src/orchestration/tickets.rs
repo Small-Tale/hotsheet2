@@ -777,7 +777,7 @@ impl OrchestrationRuntime {
         kind: NoteKind,
         body: String,
         tx: &mut Transaction<'_>,
-    ) {
+    ) -> bool {
         let (stage, error, reported_id, resolved_connection) =
             match self.orchestration_store(owner_id, ticket) {
                 Ok((store, id, connection_id)) => {
@@ -791,7 +791,7 @@ impl OrchestrationRuntime {
                     )
                     .is_ok()
                     {
-                        return;
+                        return true;
                     }
                     (
                         "append",
@@ -834,6 +834,7 @@ impl OrchestrationRuntime {
             failures,
             "orchestration ticket note not written"
         );
+        false
     }
 
     pub(super) fn target_ref(
@@ -984,8 +985,16 @@ impl OrchestrationRuntime {
             let still_planned = store
                 .read_ticket(&source_id)
                 .is_ok_and(|ticket| ticket.orchestration_links.contains(&planned));
-            if still_planned {
-                let _ = ops::remove_orchestration_link(&store, &source_id, &planned, timestamp(tx));
+            if still_planned
+                && ops::remove_orchestration_link(&store, &source_id, &planned, timestamp(tx))
+                    .is_err()
+            {
+                record_best_effort_failure(
+                    "refused_target_ticket_link_remove",
+                    Some(owner_id),
+                    Some(&source_id.to_string()),
+                    "ticket_store_error",
+                );
             }
         }
         self.finish(&target, &authorized, &outcome, tx)?;

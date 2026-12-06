@@ -4,16 +4,16 @@
 //! named worker through the target's claim and lease operations; `dispatcher` marks
 //! the ticket Up Next and lets the target's own dispatcher assign it. Integration and
 //! pushing stay with the target's workflow.
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 
 use hotsheet_model::{NoteKind, OrchestrationLink, OrchestrationRelation, Timestamp, Ulid};
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::DenialReason;
 use hotsheet_ticketing::orchestration::{
-    DispatchMode, NewRun, Run, RunControl, RunError, RunEvent, RunEventJournal, RunEventKind,
-    RunEventPage, RunEventSource, RunObservation, RunOperationGuard, RunRegistry, RunState,
-    RunTarget, RunTicket, RunUnreachable, RunUpdate, TargetAction, TargetFacts, TargetOpError,
-    align,
+    DispatchMode, NewRun, Run, RunControl, RunError, RunEvent, RunEventEntry, RunEventJournal,
+    RunEventKind, RunEventPage, RunEventSource, RunObservation, RunOperationGuard, RunRegistry,
+    RunState, RunTarget, RunTicket, RunUnreachable, RunUpdate, TargetAction, TargetFacts,
+    TargetOpError, align,
 };
 use hotsheet_ticketing::{ApiTicket, FsStore, OpError, ops};
 use serde::{Deserialize, Serialize};
@@ -269,20 +269,32 @@ impl OrchestrationRuntime {
 
     /// HS2-A7QXH9: report a failed best-effort journal write using IDs and codes.
     pub(super) fn record_run_event(&self, owner_id: &str, event: RunEvent) {
+        Self::record_run_event_with(owner_id, event, |event| {
+            RunEventJournal::new(&self.home, owner_id)?.record(event)
+        });
+    }
+
+    /// Reuse a journal for a batch of readiness or provisional events (HS2-NA5TH8).
+    pub(super) fn record_run_event_with(
+        owner_id: &str,
+        event: RunEvent,
+        append: impl FnOnce(RunEvent) -> Result<(RunEventEntry, bool), OrchestrationError>,
+    ) {
         let run_id = event.run_id.clone();
+        let step_id = event.step_id.clone();
         let gate_id = event.gate_id.clone();
         let kind = event.kind;
-        if let Err(error) =
-            RunEventJournal::new(&self.home, owner_id).and_then(|journal| journal.record(event))
-        {
-            let failures = RUN_EVENT_WRITE_FAILURES
-                .fetch_add(1, Ordering::Relaxed)
-                .saturating_add(1);
+        if let Err(error) = append(event) {
+            let failures =
+                hotsheet_sync::atomic::saturating_increment_relaxed(&RUN_EVENT_WRITE_FAILURES);
+            let valid_id =
+                |id: &str| hotsheet_ticketing::orchestration::valid_identifier(id).is_ok();
             tracing::warn!(
                 operation = "run_event_record",
-                owner_checkout_id = owner_id,
-                run_id = run_id.as_deref(),
-                gate_id = gate_id.as_deref(),
+                owner_checkout_id = valid_id(owner_id).then_some(owner_id),
+                run_id = run_id.as_deref().filter(|id| valid_id(id)),
+                step_id = step_id.as_deref().filter(|id| valid_id(id)),
+                gate_id = gate_id.as_deref().filter(|id| valid_id(id)),
                 event = ?kind,
                 error = error.code(),
                 failures,
@@ -758,7 +770,7 @@ impl OrchestrationRuntime {
                 },
                 tx,
             )?;
-            let _ = ops::upsert_orchestration_link(
+            if ops::upsert_orchestration_link(
                 &store,
                 &source_id,
                 OrchestrationLink {
@@ -769,7 +781,16 @@ impl OrchestrationRuntime {
                     operation_id: None,
                 },
                 timestamp(tx),
-            );
+            )
+            .is_err()
+            {
+                record_best_effort_failure(
+                    "dispatched_run_link_upsert",
+                    Some(owner_id),
+                    Some(&run.run_id),
+                    "ticket_store_error",
+                );
+            }
             self.run_note(
                 owner_id,
                 &run,
@@ -1012,18 +1033,23 @@ impl OrchestrationRuntime {
         }
         let actor_id = actor.and_then(|actor| actor.id.clone());
         let unreachable = |reason: &'static str, tx: &mut Transaction<'_>| {
-            let _ = self.run_apply(
-                owner_id,
-                run_id,
-                RunUpdate {
-                    unreachable: Some(Some(RunUnreachable {
-                        since_ms: tx.clock.now_ms(),
-                        reason: reason.into(),
-                    })),
-                    from_target: true,
-                    ..RunUpdate::default()
-                },
-                tx,
+            best_effort(
+                "run_unreachable_projection",
+                Some(owner_id),
+                Some(run_id),
+                self.run_apply(
+                    owner_id,
+                    run_id,
+                    RunUpdate {
+                        unreachable: Some(Some(RunUnreachable {
+                            since_ms: tx.clock.now_ms(),
+                            reason: reason.into(),
+                        })),
+                        from_target: true,
+                        ..RunUpdate::default()
+                    },
+                    tx,
+                ),
             );
         };
         let target = Self::target_ref(owner_id, &run.target.target_id)?;

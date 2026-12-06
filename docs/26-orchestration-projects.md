@@ -1300,6 +1300,12 @@ cannot construct its runtime or join its current step, the server ends that loop
 releases its task key. It warns with the operation, stable error code, validated checkout
 ID when available and process-local failure count (HS2-F9REM5). The warning excludes
 error text and checkout paths. Orderly shutdown stays quiet.
+Follower startup and settings fingerprint failures use the same content-free
+diagnostic fields. A settings watcher reports the same read error once until the
+read recovers or the error code changes. A failed best-effort run or session
+projection, or local ticket link update, reports the operation, error code,
+validated identifiers when available, and process-local count. The calling
+operation keeps its existing result (HS2-NA5TH8).
 
 A change written straight to a target store, such as by a headless `hotsheet-cli` in the
 session's checkout rather than through a server route, reaches the feed through that
@@ -2187,6 +2193,11 @@ at most `wait_ms` (8,000) for it:
   remains authoritative for the result. Tracing reports validated identifiers
   and typed codes. The diagnostic remains useful for detached runners without
   stderr (HS2-NNKBEE).
+  Failed writes of the detached runner's process identity use the same bounded,
+  nonblocking storage pattern in
+  `${HOTSHEET_HOME}/orchestration-validation-runner-process-write-failures.json`.
+  It keeps a count and the last typed error per checkout and execution. This
+  diagnostic remains distinct from the final outcome (HS2-NA5TH8).
 - A step runs as its own process group. While it runs, the record names that group
   and the hosting process, each by pid and start time (HS2-HTS89S). When a later
   host process starts serving (the server at start-up, a CLI host on its first

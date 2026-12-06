@@ -129,6 +129,86 @@ fn setup(actions: &[TargetAction], tx: &mut Transaction<'_>) -> (Machine, Ticket
 const READ_AND_START: [TargetAction; 2] = [TargetAction::TicketsRead, TargetAction::WorkStart];
 
 #[test]
+fn hs2_na5th8_readiness_journal_warns_without_undoing_plan_changes() {
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let (m, goal) = setup(&[TargetAction::TicketsRead], &mut tx);
+    let owner = &m.owner.id;
+    let target = target_ticket(&m, "Synthetic target");
+    let journal = hotsheet_ticketing::orchestration::RunEventJournal::new(&m.home, owner).unwrap();
+    std::fs::create_dir_all(journal.directory()).unwrap();
+    let obstruction = journal.directory().join(format!("{owner}.jsonl"));
+    std::fs::create_dir(&obstruction).unwrap();
+    let trace = tempfile::NamedTempFile::new().unwrap();
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_writer(trace.reopen().unwrap())
+        .finish();
+
+    let removed = tracing::subscriber::with_default(subscriber, || {
+        let step = m
+            .runtime
+            .readiness_define(
+                owner,
+                define(&m, &goal, &target.slug, json!([])),
+                Some(&worker()),
+                &mut tx,
+            )
+            .unwrap()
+            .readiness
+            .step;
+        let reference = PlanStepRef {
+            step_id: step.step_id.clone(),
+            plan_update: None,
+        };
+        let removed = m
+            .runtime
+            .readiness_remove(owner, &reference, Some(&worker()), &mut tx)
+            .unwrap();
+        assert_eq!(removed, step);
+        assert!(
+            m.runtime
+                .readiness_plan(owner, &mut tx)
+                .unwrap()
+                .steps
+                .is_empty()
+        );
+        removed
+    });
+
+    let log = std::fs::read_to_string(trace.path()).unwrap();
+    let reported: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("run event journal entry not written"))
+        .collect();
+    assert_eq!(reported.len(), 2, "{log}");
+    for report in reported {
+        assert!(report.contains("event=Readiness"), "{log}");
+        assert!(report.contains("failures="), "{log}");
+        assert!(report.contains(owner), "{log}");
+        assert!(report.contains(&removed.step_id), "{log}");
+    }
+    assert!(!log.contains(&*m.home.to_string_lossy()), "{log}");
+    assert!(!log.contains("Synthetic target"), "{log}");
+
+    std::fs::remove_dir(obstruction).unwrap();
+    let step = m
+        .runtime
+        .readiness_define(
+            owner,
+            define(&m, &goal, &target.slug, json!([])),
+            Some(&worker()),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(levels(&m, &step.readiness.step.step_id), ["confirmed"]);
+}
+
+#[test]
 fn hs2_42tara_define_reads_through_the_gate_and_stores_canonical_ids() {
     let mut rng = Rng(100);
     let mut tx = Transaction {

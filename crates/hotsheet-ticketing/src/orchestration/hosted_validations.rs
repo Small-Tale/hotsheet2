@@ -20,8 +20,8 @@ use super::*;
 pub const MAX_HOSTED_VALIDATION_RECORDS: usize = 256;
 const MAX_HOSTED_VALIDATION_BYTES: usize = 1024 * 1024;
 const MAX_JOB_RENEWAL_FAILURE_BYTES: usize = 1024;
-const MAX_OUTCOME_WRITE_FAILURES: usize = 64;
-const MAX_OUTCOME_WRITE_FAILURE_BYTES: usize = 32 * 1024;
+const MAX_EXECUTION_WRITE_FAILURES: usize = 64;
+const MAX_EXECUTION_WRITE_FAILURE_BYTES: usize = 32 * 1024;
 
 /// HS2-HTS89S: the process group a running step was launched as, and the hosting
 /// process that launched it, each named by its pid and its start time so a reused pid
@@ -84,14 +84,14 @@ struct JobRenewalFailures {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct OutcomeWriteFailures {
+struct ExecutionWriteFailures {
     schema_version: u32,
-    executions: Vec<OutcomeWriteFailure>,
+    executions: Vec<ExecutionWriteFailure>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct OutcomeWriteFailure {
+struct ExecutionWriteFailure {
     checkout_id: String,
     execution_id: String,
     count: u64,
@@ -104,6 +104,7 @@ pub struct HostedValidationRegistry {
     storage: Storage,
     job_renewal_failures: Storage,
     outcome_write_failures: Storage,
+    runner_process_write_failures: Storage,
 }
 
 impl HostedValidationRegistry {
@@ -117,6 +118,10 @@ impl HostedValidationRegistry {
             outcome_write_failures: Storage::machine_named(
                 home,
                 "orchestration-validation-outcome-write-failures.json",
+            ),
+            runner_process_write_failures: Storage::machine_named(
+                home,
+                "orchestration-validation-runner-process-write-failures.json",
             ),
         }
     }
@@ -163,20 +168,49 @@ impl HostedValidationRegistry {
         execution_id: &str,
         error: &OrchestrationError,
     ) -> Result<u64, OrchestrationError> {
+        Self::record_execution_write_failure(
+            &self.outcome_write_failures,
+            checkout_id,
+            execution_id,
+            error,
+        )
+    }
+
+    /// Retain the failed write of a detached runner's process identity after it
+    /// exits (HS2-NA5TH8). Keep this separate from terminal outcome evidence.
+    pub fn record_runner_process_write_failure(
+        &self,
+        checkout_id: &str,
+        execution_id: &str,
+        error: &OrchestrationError,
+    ) -> Result<u64, OrchestrationError> {
+        Self::record_execution_write_failure(
+            &self.runner_process_write_failures,
+            checkout_id,
+            execution_id,
+            error,
+        )
+    }
+
+    fn record_execution_write_failure(
+        storage: &Storage,
+        checkout_id: &str,
+        execution_id: &str,
+        error: &OrchestrationError,
+    ) -> Result<u64, OrchestrationError> {
         valid_identifier(checkout_id)?;
         valid_identifier(execution_id)?;
-        let storage = &self.outcome_write_failures;
         let Some(_lock) = storage.try_lock()? else {
             return Err(OrchestrationError::Conflict);
         };
-        let mut file = match storage.read(MAX_OUTCOME_WRITE_FAILURE_BYTES)? {
-            Some(bytes) => decode::<OutcomeWriteFailures>(&bytes)?,
-            None => OutcomeWriteFailures {
+        let mut file = match storage.read(MAX_EXECUTION_WRITE_FAILURE_BYTES)? {
+            Some(bytes) => decode::<ExecutionWriteFailures>(&bytes)?,
+            None => ExecutionWriteFailures {
                 schema_version: ORCHESTRATION_VERSION,
                 executions: Vec::new(),
             },
         };
-        if file.executions.len() > MAX_OUTCOME_WRITE_FAILURES
+        if file.executions.len() > MAX_EXECUTION_WRITE_FAILURES
             || file.executions.iter().any(|failure| {
                 failure.count == 0
                     || valid_identifier(&failure.checkout_id).is_err()
@@ -192,17 +226,17 @@ impl HostedValidationRegistry {
         let count = previous.map_or(1, |index| {
             file.executions.remove(index).count.saturating_add(1)
         });
-        if file.executions.len() == MAX_OUTCOME_WRITE_FAILURES {
+        if file.executions.len() == MAX_EXECUTION_WRITE_FAILURES {
             file.executions.remove(0);
         }
-        file.executions.push(OutcomeWriteFailure {
+        file.executions.push(ExecutionWriteFailure {
             checkout_id: checkout_id.into(),
             execution_id: execution_id.into(),
             count,
             last_error: error.code().into(),
         });
         let bytes = serde_json::to_vec(&file).map_err(|_| OrchestrationError::Corrupt)?;
-        storage.write(&bytes, MAX_OUTCOME_WRITE_FAILURE_BYTES)?;
+        storage.write(&bytes, MAX_EXECUTION_WRITE_FAILURE_BYTES)?;
         Ok(count)
     }
 
@@ -430,7 +464,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let registry = HostedValidationRegistry::new(home.path());
         let error = OrchestrationError::Storage(std::io::Error::other("synthetic private path"));
-        for index in 0..MAX_OUTCOME_WRITE_FAILURES {
+        for index in 0..MAX_EXECUTION_WRITE_FAILURES {
             assert_eq!(
                 registry
                     .record_outcome_write_failure(
@@ -462,13 +496,13 @@ mod tests {
         );
         let bytes = restarted
             .outcome_write_failures
-            .read(MAX_OUTCOME_WRITE_FAILURE_BYTES)
+            .read(MAX_EXECUTION_WRITE_FAILURE_BYTES)
             .unwrap()
             .unwrap();
-        let snapshot = decode::<OutcomeWriteFailures>(&bytes).unwrap();
-        assert_eq!(snapshot.executions.len(), MAX_OUTCOME_WRITE_FAILURES);
+        let snapshot = decode::<ExecutionWriteFailures>(&bytes).unwrap();
+        assert_eq!(snapshot.executions.len(), MAX_EXECUTION_WRITE_FAILURES);
         assert_eq!(snapshot.executions[0].execution_id, "execution-2");
-        let updated = &snapshot.executions[MAX_OUTCOME_WRITE_FAILURES - 2];
+        let updated = &snapshot.executions[MAX_EXECUTION_WRITE_FAILURES - 2];
         assert_eq!(updated.checkout_id, "checkout-a");
         assert_eq!(updated.execution_id, "execution-0");
         assert_eq!(updated.count, 2);
@@ -502,7 +536,7 @@ mod tests {
         assert!(
             reopened
                 .outcome_write_failures
-                .read(MAX_OUTCOME_WRITE_FAILURE_BYTES)
+                .read(MAX_EXECUTION_WRITE_FAILURE_BYTES)
                 .unwrap()
                 .is_none()
         );

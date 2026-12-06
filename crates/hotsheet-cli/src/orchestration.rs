@@ -8,6 +8,7 @@ mod auto_replan;
 mod automation;
 // HS2-H1CSSN: the one bounded backoff of the follower loops.
 mod backoff;
+mod best_effort;
 mod cancel_hold;
 mod capacity;
 mod capacity_watch;
@@ -70,6 +71,7 @@ pub use assignment::{Assignment, CLAIMED_FOR_SESSION, REVIEW_RETURNED};
 pub use auto_replan::{AUTO_REPLAN_ACTION, AutoReplan};
 pub use automation::{AutomationMemory, AutomationReport};
 pub use backoff::{BACKOFF_FAST_STEP, BACKOFF_FIRST, BACKOFF_MAX, Backoff, is_fast_step};
+pub use best_effort::{best_effort, record_best_effort_failure};
 pub use cancel_hold::CANCELLED_BY_PERSON;
 pub use capacity::{
     CAPACITY_RESAMPLE_MS, CapacityProbe, LocalServerCapacity, MAX_CAPACITY_WAIT_MS, ReadCapacity,

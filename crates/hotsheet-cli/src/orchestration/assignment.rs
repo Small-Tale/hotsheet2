@@ -676,16 +676,21 @@ impl OrchestrationRuntime {
                 session.role_prompt,
                 pool.as_ref().is_some_and(|reply| reply.joined),
             ) {
-                let _ = self.session_apply(
-                    owner_id,
-                    &session.session_id,
-                    SessionUpdate {
-                        joined_at_ms: Some(tx.clock.now_ms()),
-                        actor_id: actor.id.clone(),
-                        ..SessionUpdate::default()
-                    },
-                    false,
-                    tx,
+                best_effort(
+                    "site_session_join_projection",
+                    Some(owner_id),
+                    Some(&session.session_id),
+                    self.session_apply(
+                        owner_id,
+                        &session.session_id,
+                        SessionUpdate {
+                            joined_at_ms: Some(tx.clock.now_ms()),
+                            actor_id: actor.id.clone(),
+                            ..SessionUpdate::default()
+                        },
+                        false,
+                        tx,
+                    ),
                 );
             }
             // HS2-3JGPDR: the home's pool names the ticket by the home's connection id.
@@ -768,19 +773,29 @@ impl OrchestrationRuntime {
         let stored = site_handoff_waiting(run).and(run.reconciliation.as_ref());
         match (attention, stored) {
             (Some(found), stored) if stored.is_none_or(|stored| !stored.same_facts(found)) => {
-                let _ = self.run_apply(
-                    owner_id,
-                    &run.run_id,
-                    RunUpdate {
-                        reconciliation: Some(found.clone()),
-                        actor_id: actor.id.clone(),
-                        ..RunUpdate::default()
-                    },
-                    tx,
+                best_effort(
+                    "site_handoff_run_projection",
+                    Some(owner_id),
+                    Some(&run.run_id),
+                    self.run_apply(
+                        owner_id,
+                        &run.run_id,
+                        RunUpdate {
+                            reconciliation: Some(found.clone()),
+                            actor_id: actor.id.clone(),
+                            ..RunUpdate::default()
+                        },
+                        tx,
+                    ),
                 );
             }
             (None, Some(_)) if answered => {
-                let _ = self.run_reconcile(owner_id, &run.run_id, Some(actor), tx);
+                best_effort(
+                    "site_handoff_run_reconcile",
+                    Some(owner_id),
+                    Some(&run.run_id),
+                    self.run_reconcile(owner_id, &run.run_id, Some(actor), tx),
+                );
             }
             _ => {}
         }
@@ -808,21 +823,26 @@ impl OrchestrationRuntime {
                     // HS2-R7QH35: the session is told the ticket is now its own.
                     // HS2-ESVYQH: after a return, told to make the corrections, once
                     // per return.
-                    let _ = match &assignment.review_note {
-                        Some(note) => self.session_tell(
-                            owner_id,
-                            &assignment.session_id,
-                            Some((RequestKind::Returned, Some(note.clone()))),
-                            Some(actor),
-                            tx,
-                        ),
-                        None => self.session_tell_ticket(
-                            owner_id,
-                            &assignment.session_id,
-                            Some(actor),
-                            tx,
-                        ),
-                    };
+                    best_effort(
+                        "assigned_session_notification",
+                        Some(owner_id),
+                        Some(&assignment.session_id),
+                        match &assignment.review_note {
+                            Some(note) => self.session_tell(
+                                owner_id,
+                                &assignment.session_id,
+                                Some((RequestKind::Returned, Some(note.clone()))),
+                                Some(actor),
+                                tx,
+                            ),
+                            None => self.session_tell_ticket(
+                                owner_id,
+                                &assignment.session_id,
+                                Some(actor),
+                                tx,
+                            ),
+                        },
+                    );
                 }
                 Err(error) => {
                     assignment.outcome = Some("refused".into());
@@ -838,7 +858,12 @@ impl OrchestrationRuntime {
                     {
                         // Someone took the ticket meanwhile: the run learns who now,
                         // so the next pass does not try again.
-                        let _ = self.run_sync(owner_id, &assignment.run_id, Some(actor), tx);
+                        best_effort(
+                            "assignment_conflict_run_sync",
+                            Some(owner_id),
+                            Some(&assignment.run_id),
+                            self.run_sync(owner_id, &assignment.run_id, Some(actor), tx),
+                        );
                     } else {
                         applied.push((
                             assignment.target_id.clone(),

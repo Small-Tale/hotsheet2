@@ -17,7 +17,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use hotsheet_model::NoteKind;
 use hotsheet_ticketing::TicketRef;
 use hotsheet_ticketing::actor::MutationActor;
-use hotsheet_ticketing::ops;
 use hotsheet_ticketing::orchestration::{
     AuditOutcome, AuditRecord, DenialReason, Gate, GateFacts, GateFilter, GateKind, GateRegistry,
     GateState, PlanFacts, PlanStep, PolicyBody, Prerequisite, ProvisionalBasis,
@@ -30,7 +29,6 @@ use hotsheet_ticketing::provisional::{GateObservation, GateResult, IntegrationRu
 use serde::{Deserialize, Serialize};
 
 use super::milestone_speculation::MilestoneProof;
-use super::tickets::timestamp;
 use super::*;
 use crate::coordination::speculation::{
     PendingGate, QualifiedGateBasis, Rebase, Recovery, SpeculationEventKind, SpeculationLedger,
@@ -641,11 +639,16 @@ impl OrchestrationRuntime {
         if changes.is_empty() {
             return;
         }
-        let Ok(journal) = RunEventJournal::new(&self.home, owner_id) else {
+        let Some(journal) = best_effort(
+            "provisional_journal_open",
+            Some(owner_id),
+            None,
+            RunEventJournal::new(&self.home, owner_id),
+        ) else {
             return;
         };
         for change in changes {
-            let _ = journal.record(RunEvent {
+            let event = RunEvent {
                 at_ms: now_ms,
                 // Like a readiness event: the step may have no run yet.
                 run_id: None,
@@ -658,7 +661,8 @@ impl OrchestrationRuntime {
                 dedupe: Some(change.dedupe),
                 gate_id: change.gate_id,
                 gate_state: None,
-            });
+            };
+            Self::record_run_event_with(owner_id, event, |event| journal.record(event));
         }
     }
 
@@ -673,18 +677,14 @@ impl OrchestrationRuntime {
             connection_id: ticket.connection_id.clone(),
             native_id: ticket.native_id.clone(),
         };
-        let Ok((store, id, _)) = self.orchestration_store(owner_id, &ticket) else {
-            return false;
-        };
-        ops::add_note(
-            &store,
-            &id,
-            hotsheet_ticketing::mint_ulid(tx.clock, tx.rng),
-            timestamp(tx),
+        self.record_best_effort_ticket_note(
+            owner_id,
+            &ticket,
+            "provisional_activity",
             NoteKind::Activity,
             text,
+            tx,
         )
-        .is_ok()
     }
 
     /// HS2-2K0DM8: reopened work whose run is still active is a judgment call: whether

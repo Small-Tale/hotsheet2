@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use hotsheet_model::NoteKind;
 use hotsheet_ticketing::actor::MutationActor;
-use hotsheet_ticketing::ops;
 use hotsheet_ticketing::orchestration::{
     AuditOutcome, AuditRecord, GateFacts, GateFilter, GateRequirement, MAX_STEP_RESOURCES,
     MilestoneFacts, MilestoneKey, MilestoneRule, MilestoneSeen, MilestoneUpdate, NewPlanStep,
@@ -25,7 +24,7 @@ use serde_json::Value;
 
 use super::milestone_speculation::MilestoneScope;
 use super::runs::{field_ms, text};
-use super::tickets::{identifier, native, timestamp};
+use super::tickets::{identifier, native};
 use super::*;
 
 /// HS2-SQS266: the `reason` of the `readiness` event that publishes a step's removal.
@@ -642,7 +641,12 @@ impl OrchestrationRuntime {
     /// `readiness` run event. Best effort, like every event: the operation that
     /// caused it is never failed because its consequence could not be published.
     pub(super) fn readiness_reevaluate(&self, owner_id: &str, now_ms: u64) {
-        let _ = self.readiness_publish(owner_id, now_ms);
+        best_effort(
+            "readiness_publish",
+            Some(owner_id),
+            None,
+            self.readiness_publish(owner_id, now_ms),
+        );
     }
 
     fn readiness_publish(&self, owner_id: &str, now_ms: u64) -> Result<(), OrchestrationError> {
@@ -660,7 +664,7 @@ impl OrchestrationRuntime {
         }
         let journal = RunEventJournal::new(&self.home, owner_id)?;
         for change in changes {
-            let _ = journal.record(RunEvent {
+            let event = RunEvent {
                 at_ms: now_ms,
                 // A step may have no run yet, so the event is about the step itself.
                 run_id: None,
@@ -673,7 +677,8 @@ impl OrchestrationRuntime {
                 dedupe: Some(format!("readiness-{}", change.seq)),
                 gate_id: None,
                 gate_state: None,
-            });
+            };
+            Self::record_run_event_with(owner_id, event, |event| journal.record(event));
         }
         Ok(())
     }
@@ -1192,22 +1197,22 @@ impl OrchestrationRuntime {
     /// above all) would learn of the removal. Best effort, like every event. A step
     /// id is never reused, so the event's dedupe key names one removal.
     pub(super) fn readiness_withdrawn(&self, owner_id: &str, step_id: &str, now_ms: u64) {
-        let Ok(journal) = RunEventJournal::new(&self.home, owner_id) else {
-            return;
-        };
-        let _ = journal.record(RunEvent {
-            at_ms: now_ms,
-            run_id: None,
-            step_id: Some(step_id.into()),
-            kind: RunEventKind::Readiness,
-            source: RunEventSource::Orchestrator,
-            state: None,
-            reason: Some(STEP_REMOVED.into()),
-            actor_id: None,
-            dedupe: Some(format!("removed-{step_id}")),
-            gate_id: None,
-            gate_state: None,
-        });
+        self.record_run_event(
+            owner_id,
+            RunEvent {
+                at_ms: now_ms,
+                run_id: None,
+                step_id: Some(step_id.into()),
+                kind: RunEventKind::Readiness,
+                source: RunEventSource::Orchestrator,
+                state: None,
+                reason: Some(STEP_REMOVED.into()),
+                actor_id: None,
+                dedupe: Some(format!("removed-{step_id}")),
+                gate_id: None,
+                gate_state: None,
+            },
+        );
     }
 
     /// Read again every ticket a step (or the whole plan) names, through the gate as
@@ -1590,21 +1595,19 @@ impl OrchestrationRuntime {
             connection_id: step.ticket.connection_id.clone(),
             native_id: step.ticket.native_id.clone(),
         };
-        // Best effort, like a run's own note; the audit entry above is the record.
-        if let Ok((store, id, _)) = self.orchestration_store(owner_id, &ticket) {
-            let _ = ops::add_note(
-                &store,
-                &id,
-                hotsheet_ticketing::mint_ulid(tx.clock, tx.rng),
-                timestamp(tx),
-                NoteKind::Activity,
-                format!(
-                    "Readiness override: plan step `{}` was `{level}` and is dispatched \
-                     anyway under operation `{operation_id}`, decided {decided_by}.",
-                    step.step_id,
-                ),
-            );
-        }
+        // The audit entry above is the record. This note helps readers of the ticket.
+        self.record_best_effort_ticket_note(
+            owner_id,
+            &ticket,
+            "readiness_override",
+            NoteKind::Activity,
+            format!(
+                "Readiness override: plan step `{}` was `{level}` and is dispatched \
+                 anyway under operation `{operation_id}`, decided {decided_by}.",
+                step.step_id,
+            ),
+            tx,
+        );
         Ok(None)
     }
 }

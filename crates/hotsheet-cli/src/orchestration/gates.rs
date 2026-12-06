@@ -1078,7 +1078,12 @@ impl OrchestrationRuntime {
     /// run reconciled since, or already finished, is left alone; best effort.
     fn gate_settled_reconcile(&self, owner_id: &str, gate_id: &str, tx: &mut Transaction<'_>) {
         use hotsheet_ticketing::orchestration::{ExternalSource, Verification};
-        let Ok(gate) = self.gate(owner_id, gate_id) else {
+        let Some(gate) = best_effort(
+            "settled_gate_read",
+            Some(owner_id),
+            Some(gate_id),
+            self.gate(owner_id, gate_id),
+        ) else {
             return;
         };
         if !matches!(gate.state, GateState::Passed | GateState::Failed) {
@@ -1089,7 +1094,12 @@ impl OrchestrationRuntime {
             GateKind::Deployment => ExternalSource::Deployment,
             _ => return,
         };
-        let Ok(run) = self.run(owner_id, &gate.run_id) else {
+        let Some(run) = best_effort(
+            "settled_gate_run_read",
+            Some(owner_id),
+            Some(&gate.run_id),
+            self.run(owner_id, &gate.run_id),
+        ) else {
             return;
         };
         let unverified = run.reconciliation.as_ref().is_some_and(|found| {
@@ -1098,7 +1108,12 @@ impl OrchestrationRuntime {
             })
         });
         if unverified && !run.state.is_terminal() {
-            let _ = self.run_reconcile(owner_id, &gate.run_id, None, tx);
+            best_effort(
+                "settled_gate_run_reconcile",
+                Some(owner_id),
+                Some(&gate.run_id),
+                self.run_reconcile(owner_id, &gate.run_id, None, tx),
+            );
         }
     }
 

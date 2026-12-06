@@ -14,7 +14,7 @@
 //! appeared (a restart of the platform's event stream that took up to twenty seconds on
 //! a loaded machine). The re-check reads local files only and never makes a request.
 use crate::AppState;
-use hotsheet_cli::orchestration::OrchestrationRuntime;
+use hotsheet_cli::orchestration::{OrchestrationRuntime, best_effort, record_best_effort_failure};
 use hotsheet_jobs::watch::{BackgroundWatcher, Delivery, RecursiveMode, rescan_event};
 use hotsheet_sync::LockExt;
 use std::collections::{HashMap, HashSet};
@@ -92,7 +92,12 @@ pub(super) fn settings_owner(method: &axum::http::Method, path: &str) -> Option<
 /// and announced itself is not announced again by the watcher. Best effort.
 pub(super) fn note_seen(state: &AppState, runtime: &OrchestrationRuntime, owner: &str) {
     let key = super::orchestration::loop_key(state, owner);
-    if let Ok(fingerprint) = runtime.orchestration_fingerprint(owner) {
+    if let Some(fingerprint) = best_effort(
+        "settings_watcher_remember_fingerprint",
+        Some(owner),
+        None,
+        runtime.orchestration_fingerprint(owner),
+    ) {
         SEEN.get_or_init(Default::default)
             .lock_or_recover()
             .insert(key, fingerprint);
@@ -249,11 +254,29 @@ pub(super) fn seen_after_change(state: &AppState, owner: &str) {
         .get_or_init(Default::default)
         .lock_or_recover()
         .contains(&key);
-    if watched
-        && let Ok(handle) = tokio::runtime::Handle::try_current()
-        && let Ok(runtime) = super::orchestration::runtime(state, handle)
-    {
-        note_seen(state, &runtime, owner);
+    if watched {
+        let runtime = match tokio::runtime::Handle::try_current() {
+            Ok(handle) => best_effort(
+                "settings_watcher_remember_runtime",
+                Some(owner),
+                None,
+                super::orchestration::runtime(state, handle),
+            ),
+            Err(_) => {
+                if !state.is_stopping() {
+                    record_best_effort_failure(
+                        "settings_watcher_remember_runtime",
+                        Some(owner),
+                        None,
+                        "runtime_handle_unavailable",
+                    );
+                }
+                None
+            }
+        };
+        if let Some(runtime) = runtime {
+            note_seen(state, &runtime, owner);
+        }
     }
     end_change(&key);
 }
@@ -313,6 +336,7 @@ fn follow(
     (watcher, mut watched): (BackgroundWatcher, Vec<PathBuf>),
     rx: &std::sync::mpsc::Receiver<Delivery>,
 ) {
+    let mut last_fingerprint_error = None;
     while !state.is_stopping() {
         let evented = match rx.recv_timeout(SAFETY_RECHECK) {
             Ok(_) => true,
@@ -341,10 +365,24 @@ fn follow(
         // change made while it restarted. Those are found at the next safety re-check.
         // HS2-F6F42W: the shared background watcher owns that thread.
         let since = begun(key);
-        if let Ok(fingerprint) = runtime.orchestration_fingerprint(owner)
-            && record_unless_changing(key, since, fingerprint)
-        {
-            super::orchestration::note_orchestration_change(state, owner);
+        match runtime.orchestration_fingerprint(owner) {
+            Ok(fingerprint) => {
+                last_fingerprint_error = None;
+                if record_unless_changing(key, since, fingerprint) {
+                    super::orchestration::note_orchestration_change(state, owner);
+                }
+            }
+            Err(error) if !state.is_stopping() && last_fingerprint_error != Some(error.code()) => {
+                last_fingerprint_error = Some(error.code());
+                record_best_effort_failure(
+                    "settings_watcher_read_fingerprint",
+                    Some(owner),
+                    None,
+                    error.code(),
+                );
+            }
+            // The same failure is reported once until the read recovers or changes.
+            Err(_) => {}
         }
         add_watches(&watcher, &mut watched, paths);
     }

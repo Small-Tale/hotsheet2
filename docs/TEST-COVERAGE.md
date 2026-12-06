@@ -5058,6 +5058,12 @@ production persistence defect.
 - Runtime flow: `crates/hotsheet-cli/src/orchestration/tests/hosted_gates.rs # hs2_jgat4h_obstructed_audit_writes_report_codes_without_changing_decisions` exercises both actual call sites and real isolated journal storage. It checks refusing the unrelated repository without starting a watch, saving healthy scheduler evidence, and emitting content-free warnings when storage rejects an append.
 - CLI output: `crates/hotsheet-cli/tests/orchestration_diagnostics.rs # hs2_a7qxh9` covers the CLI stderr tracing path and structured stdout.
 
+### Orchestration best-effort diagnostics (HS2-NA5TH8)
+
+- `crates/hotsheet-cli/src/orchestration/tests/readiness.rs # hs2_na5th8_readiness_journal_warns_without_undoing_plan_changes` uses real plan and journal storage to verify define and remove still succeed while the journal is obstructed, and a later step publishes after the obstruction is cleared.
+- `crates/hotsheet-cli/src/orchestration/validation_runner.rs # hs2_na5th8_runner_process_failures_are_counted_without_raw_fields` records a normal detached runner process, then forces corrupt registry reads across two registry instances. It checks private persistent counts, process-local warnings and omission of unsafe identifiers and raw payloads.
+- `crates/hotsheet-server/src/routes/orchestration.rs # hs2_f9rem5_follower_exits_report_failures_and_keep_orderly_shutdown_quiet` also exercises the target and branch watcher startup entry points against the corrupt runtime fixture.
+
 ### Unexpected orchestration follower exits (HS2-F9REM5)
 
 - Runtime flow: `crates/hotsheet-server/src/routes/orchestration.rs # hs2_f9rem5_follower_exits_report_failures_and_keep_orderly_shutdown_quiet` starts the real gate follower against a corrupt synthetic server identity and verifies its task-key release and structured warning. It also exercises lost CI-branch and hosted-head tasks, successful return values and an orderly stop through the shared wait, and checks that unsafe identifiers, local paths and raw errors stay out of the report.

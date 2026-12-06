@@ -94,7 +94,12 @@ pub(super) fn record_step(
             host_pid,
             host_started,
         };
-        let _ = registry.launched(&checkout_id, &execution_id, process);
+        best_effort(
+            "validation_registry_step_launched",
+            Some(&checkout_id),
+            Some(&execution_id),
+            registry.launched(&checkout_id, &execution_id, process),
+        );
     });
 }
 
@@ -147,7 +152,14 @@ impl OrchestrationRuntime {
     pub fn reap_orphaned_validations(&self) -> usize {
         let registry = HostedValidationRegistry::new(&self.home);
         let mut stopped = 0;
-        for record in registry.with_process().unwrap_or_default() {
+        let records = best_effort(
+            "validation_registry_list_processes",
+            None,
+            None,
+            registry.with_process(),
+        )
+        .unwrap_or_default();
+        for record in records {
             let Some(process) = record.process else {
                 continue;
             };
@@ -157,7 +169,12 @@ impl OrchestrationRuntime {
             if stop_orphan(&process) {
                 stopped += 1;
             }
-            let _ = registry.process_gone(&record.checkout_id, &record.execution_id);
+            best_effort(
+                "validation_registry_orphan_gone",
+                Some(&record.checkout_id),
+                Some(&record.execution_id),
+                registry.process_gone(&record.checkout_id, &record.execution_id),
+            );
         }
         stopped
     }
@@ -166,7 +183,12 @@ impl OrchestrationRuntime {
     /// when its hosting process is gone.
     pub(super) fn stop_orphaned_step(&self, checkout_id: &str, execution_id: &str) {
         let registry = HostedValidationRegistry::new(&self.home);
-        let Ok(Some(record)) = registry.record(checkout_id, execution_id) else {
+        let Some(Some(record)) = best_effort(
+            "validation_registry_read_process",
+            Some(checkout_id),
+            Some(execution_id),
+            registry.record(checkout_id, execution_id),
+        ) else {
             return;
         };
         let Some(process) = record.process else {
@@ -174,7 +196,12 @@ impl OrchestrationRuntime {
         };
         if !host_alive(&process) {
             stop_orphan(&process);
-            let _ = registry.process_gone(checkout_id, execution_id);
+            best_effort(
+                "validation_registry_cancelled_process_gone",
+                Some(checkout_id),
+                Some(execution_id),
+                registry.process_gone(checkout_id, execution_id),
+            );
         }
     }
 
