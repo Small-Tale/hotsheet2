@@ -27,6 +27,8 @@ export interface TicketCollectionMenu {
   readonly x: number;
   readonly y: number;
   readonly ticketSlug: string;
+  /** HS2-9WXBGF: a menu opened on one ticket outside the collection acts on that ticket alone. */
+  readonly qualifiedId?: string;
 }
 /** A field a ticket context menu can set on its targets. */
 export type TicketContextField = 'category' | 'priority' | 'status';
@@ -116,6 +118,7 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
   const lifetime = createScope();
   const rangeOrder = (row: HTMLElement) => (bindings.rangeOrder ?? bindings.selectionOrder)(row);
   const menuTargets = (menu: TicketCollectionMenu) => {
+    if (menu.qualifiedId !== undefined) return [menu.ticketSlug];
     const selected = bindings.selectedSlugs();
     return selected.length ? [...selected] : [menu.ticketSlug];
   };

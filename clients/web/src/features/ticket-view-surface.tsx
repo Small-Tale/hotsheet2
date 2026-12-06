@@ -24,6 +24,7 @@ import {
   type TicketScope,
   type TicketView,
 } from '../ticket-views';
+import { withContextRows } from './milestone-member-rows';
 
 /** Live application bindings createTicketViewSurface reads (HS2-K0VC2C). */
 export interface TicketViewSurfaceDependencies {
@@ -38,9 +39,20 @@ export interface TicketViewSurfaceDependencies {
   status: (value?: string) => TicketStatus;
   ticketCloseDialog: Signal<TicketCloseDialogState | undefined>;
   ticketContextMenu: Signal<
-    { x: number; y: number; ticketSlug: string; hideUpNext?: boolean; group?: string; groupScope?: string } | undefined
+    | {
+        x: number;
+        y: number;
+        ticketSlug: string;
+        hideUpNext?: boolean;
+        group?: string;
+        groupScope?: string;
+        qualifiedId?: string;
+      }
+    | undefined
   >;
   tickets: Signal<WireTicketRow[]>;
+  /** HS2-9WXBGF: the inspected milestone's loaded member rows, for a menu opened on an inspector card. */
+  contextTicketRows?: () => WireTicketRow[];
   /** Every known group in the project, for the Add to Group submenu (HS2-TX17CM, HS2-9KZSD4). */
   ticketGroups: () => readonly TicketGroupOption[];
   /** A stored group value's display name, and whether same-named duplicates can merge into it. */
@@ -140,14 +152,17 @@ export function createTicketViewSurface(dependencies: TicketViewSurfaceDependenc
       );
     }
     if (menu) {
-      const ticket = tickets.value.find((item) => item.slug === menu.ticketSlug),
-        slugs = selectedTicketSlugs.value.length ? selectedTicketSlugs.value : [menu.ticketSlug],
-        selected = tickets.value.filter((item) => slugs.includes(item.slug)),
+      // HS2-9WXBGF: a menu opened on an inspector card acts on that ticket alone, which the ticket
+      // list may not have loaded; the selection and list-only entries do not apply to it.
+      const standalone = menu.qualifiedId !== undefined,
+        rows = standalone ? withContextRows(tickets.value, dependencies.contextTicketRows?.() ?? []) : tickets.value,
+        ticket = rows.find((item) => item.slug === menu.ticketSlug),
+        slugs = !standalone && selectedTicketSlugs.value.length ? selectedTicketSlugs.value : [menu.ticketSlug],
+        selected = rows.filter((item) => slugs.includes(item.slug)),
         onlyCompleted = slugs.length === 1 && ticket?.status === 'completed',
         reopenable = slugs.length === 1 && (ticket?.status === 'verified' || ticket?.status === 'archive'),
         allCompleted =
-          slugs.length > 0 &&
-          slugs.every((slug) => tickets.value.find((item) => item.slug === slug)?.status === 'completed'),
+          slugs.length > 0 && slugs.every((slug) => rows.find((item) => item.slug === slug)?.status === 'completed'),
         capabilities = ticket ? capabilitiesFor(ticket.connection_id) : undefined;
       props = {
         x: menu.x,
@@ -156,11 +171,12 @@ export function createTicketViewSurface(dependencies: TicketViewSurfaceDependenc
         priority: priority(ticket?.priority),
         status: status(ticket?.status),
         upNextEligible: slugs.every((slug) => {
-          const value = tickets.value.find((item) => item.slug === slug)?.status;
+          const value = rows.find((item) => item.slug === slug)?.status;
           return value === 'not_started' || value === 'started';
         }),
         upNextDisabledReason: ticketUpNextDisabledReason(selected, capabilitiesFor, sourceNameFor),
-        hideUpNext: menu.hideUpNext,
+        hideUpNext: standalone || menu.hideUpNext,
+        ...(standalone ? { duplicateDisabledReason: 'Duplicate works on the ticket list’s selection.' } : {}),
         verifyAction: allCompleted && (capabilities?.update ?? true),
         notWorkingAction: onlyCompleted && (capabilities?.not_working_report ?? false) && featureOn('not-working'),
         reopenAction: reopenable && (capabilities?.not_working_report ?? false),
@@ -173,9 +189,10 @@ export function createTicketViewSurface(dependencies: TicketViewSurfaceDependenc
         allInArchive: selected.length > 0 && selected.every(isArchivedTicket),
         allInTrash: selected.length > 0 && selected.every(isTrashedTicket),
         // Ticket groups and saved views is an optional feature area (HS2-3GJZGG).
-        group: featureOn('ticket-groups')
-          ? withAutomaticBusy(ticketGroupMenuModel(selected, ticketGroups(), capabilitiesFor))
-          : undefined,
+        group:
+          !standalone && featureOn('ticket-groups')
+            ? withAutomaticBusy(ticketGroupMenuModel(selected, ticketGroups(), capabilitiesFor))
+            : undefined,
       };
     }
     return <TicketContextMenuSurface menu={props} closeDialog={ticketCloseDialog.value} />;

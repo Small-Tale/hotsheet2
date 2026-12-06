@@ -569,3 +569,84 @@ test('shows inspector signal tickets as the shared ticket cards and opens them (
     await server.stop(page);
   }
 });
+
+test('offers the ticket context menu on inspector cards for that ticket alone (HS2-9WXBGF)', async ({
+  page,
+  browserName,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer();
+  const checkout = `/checkouts/${server.checkoutId}`;
+  try {
+    const { milestone } = await server.request<MilestoneWrite>(`${checkout}/milestones`, 'POST', {
+      title: 'Menu Release',
+    });
+    const blocker = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+      title: 'Sign the installer',
+      priority: 'default',
+    });
+    const blocked = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+      title: 'Publish the release notes',
+      milestone: milestone.id,
+      priority: 'high',
+      blocked_by: [blocker.id],
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await connectProject(page, browserName, server);
+    // A different ticket is selected in the list; the inspector's menu must not act on it.
+    const blockerRow = page.locator(`[data-component="summary-row"][data-ticket-slug="${blocker.slug}"]`);
+    await blockerRow.click();
+    await expect(blockerRow).toHaveAttribute('data-selected', 'true');
+    await page.getByRole('button', { name: 'Milestones', exact: true }).click();
+    const milestoneCard = page.locator(`[data-milestone-id="${milestone.id}"]`);
+    await milestoneCard.click();
+    const card = page
+      .getByRole('listbox', { name: 'Blocked Tickets' })
+      .getByRole('option', { name: `${blocked.slug}: ${blocked.title}` });
+    const menu = page.locator('[data-context-menu="ticket"]');
+    const menuList = menu.getByRole('menu', { name: 'Ticket Actions' });
+    await expect(card.locator('.ticket-list-row__priority')).toHaveAttribute('aria-label', 'high priority');
+    const priorityOf = async (id: string) => (await server.request<FullTicket>(`/tickets/${id}`)).priority;
+    // Each step picks a display priority; the source stores its wire value.
+    for (const [label, width, height, value, shown] of [
+      ['1440', 1440, 900, 'low', 'low'],
+      ['390', 390, 844, 'highest', 'urgent'],
+      ['1440-after-390', 1440, 900, 'default', 'default'],
+    ] as const) {
+      await test.step(label, async () => {
+        await page.setViewportSize({ width, height });
+        if (!(await card.isVisible())) await milestoneCard.click();
+        await expect(card).toBeVisible();
+        await card.click({ button: 'right' });
+        await expect(menuList).toBeVisible();
+        // The card's own ticket: no Up Next, Duplicate disabled with its reason, the rest enabled.
+        await expect(menu.getByRole('menuitem', { name: /Up Next/ })).toHaveCount(0);
+        await expect(menu.getByRole('menuitem', { name: 'Duplicate ticket' })).toBeDisabled();
+        await expect(menu.getByRole('menuitem', { name: 'Archive ticket' })).toBeEnabled();
+        await page.screenshot({ path: testInfo.outputPath(`milestone-card-menu-${label}.png`) });
+        await menu.locator('.kui-popup-menu__item', { hasText: 'Change priority' }).hover();
+        await menu.locator(`[data-context-field="priority"][data-context-value="${shown}"]`).click();
+        await expect(menuList).toHaveCount(0);
+        await expect.poll(() => priorityOf(blocked.id)).toBe(value);
+        expect(await priorityOf(blocker.id)).toBe('default');
+        // The card shows the change once the milestone refreshes its members.
+        await expect(card.locator('.ticket-list-row__priority')).toHaveAttribute('aria-label', `${shown} priority`);
+      });
+    }
+    // A keyboard-invoked menu (the context-menu key) arrives without pointer coordinates and opens at
+    // the card; headless browsers do not synthesize it from a key press, so dispatch that event.
+    await card.focus();
+    await card.dispatchEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 });
+    await expect(menuList).toBeVisible();
+    await menu.getByRole('menuitem', { name: 'Open ticket' }).click();
+    const reader = page.locator('dialog[data-reader-active="true"]');
+    await expect(reader).toBeVisible();
+    await expect(reader.getByText(blocked.title).first()).toBeVisible();
+    await reader.getByRole('button', { name: 'Close Ticket Reader' }).click();
+    // The list selection was never touched.
+    await page.getByLabel('List View').click();
+    await expect(blockerRow).toHaveAttribute('data-selected', 'true');
+  } finally {
+    await server.stop(page);
+  }
+});

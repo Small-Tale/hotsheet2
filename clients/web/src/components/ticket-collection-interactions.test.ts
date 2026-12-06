@@ -255,4 +255,26 @@ describe('wireTicketCollection (HS2-RWY78R)', () => {
     handler('click', rowSelector)(event('click'), row('B'));
     expect(state.select).toHaveBeenCalledOnce();
   });
+
+  it('acts on a single-ticket menu’s own ticket, never the workspace selection (HS2-9WXBGF)', () => {
+    const state = { ...bindings(['A', 'B']), onContextGroup: vi.fn() };
+    wireTicketCollection(root, state);
+    // The milestone inspector opened this menu for C, with A and B selected in the list.
+    state.setContextMenu({ x: 10, y: 20, ticketSlug: 'C', qualifiedId: 'git:c' });
+    handler('click', '[data-context-field]')(event('click'), {
+      dataset: { contextField: 'priority', contextValue: 'high' },
+    } as unknown as Element);
+    expect(state.onContextField).toHaveBeenCalledWith('priority', 'high', ['C']);
+    state.setContextMenu({ x: 10, y: 20, ticketSlug: 'C', qualifiedId: 'git:c' });
+    handler('click', '[data-context-action]')(event('click'), {
+      dataset: { contextAction: 'Archive ticket' },
+    } as unknown as Element);
+    expect(state.onContextAction).toHaveBeenCalledWith('Archive ticket', ['C'], 'C');
+    // A list row's menu still targets the selection.
+    handler('contextmenu', rowSelector)(event('contextmenu', { clientX: 10, clientY: 20 }), row('A'));
+    handler('click', '[data-context-action]')(event('click'), {
+      dataset: { contextAction: 'Archive ticket' },
+    } as unknown as Element);
+    expect(state.onContextAction).toHaveBeenLastCalledWith('Archive ticket', ['A', 'B'], 'A');
+  });
 });

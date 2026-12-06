@@ -515,9 +515,13 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   inspected milestone (HS2-Q4BW16). Each section shows its tickets as the shared ticket cards the
   list and Columns use, on a lowered panel like a ticket group, one card per ticket with its reasons
   on the card's context line (warning, or danger for a red gate or overdue); the cards come from the
-  milestone's member rows, reloaded with each roll-up refresh. Until they load, or for a ticket its
+  milestone's member rows, reloaded with each roll-up refresh and after any ticket change, including this client's own edits (HS2-9WXBGF). Until they load, or for a ticket its
   source cannot read, the section lists the ticket's title and reason. Inspector cards open the
-  reader and never select workspace tickets, offer Up Next or drag (HS2-TB9YAR). The footer shows health and progress. **Show Tickets** and double-clicking the milestone
+  reader and never select workspace tickets, offer Up Next or drag (HS2-TB9YAR). Right-clicking a
+  card, or its keyboard context-menu key, opens the ticket context menu for that ticket alone, even
+  when the ticket list has not loaded it. The workspace selection is unchanged. Up Next is absent,
+  Duplicate is disabled because it copies the list's selection, and group choices are not offered
+  (HS2-9WXBGF). The footer shows health and progress. **Show Tickets** and double-clicking the milestone
   both open the ticket list with a `milestone:` filter. **Edit Milestone…** opens the editor with
   **Close Milestone…** at the start of its footer. Edit and close or reopen also appear in the row's
   context menu. The inspector's menu offers Delete, and a close with open members offers Move Open

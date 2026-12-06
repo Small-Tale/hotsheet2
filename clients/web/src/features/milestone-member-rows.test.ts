@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { MilestoneSummary, TicketRow } from '../api';
-import { createMilestoneMemberRows, milestoneMemberKey } from './milestone-member-rows';
+import { createMilestoneMemberRows, milestoneMemberKey, withContextRows } from './milestone-member-rows';
 
 const summary = (id: string) => ({ id }) as MilestoneSummary;
 const row = (id: string, title = id) => ({ connection_id: 'git', id, qualified_id: `git:${id}`, title }) as TicketRow;
@@ -102,5 +102,84 @@ describe('milestone member rows (HS2-TB9YAR)', () => {
     calls[2].answer.reject(new Error('offline'));
     await settle();
     expect(rows.rowsFor('p1', 'm3')).toEqual({});
+  });
+});
+
+describe('milestone member rows reload (HS2-9WXBGF)', () => {
+  it('rereads the same summary, keeping shown rows until the answer, again after another reload', async () => {
+    const { rows, calls } = harness(),
+      inspected = summary('m1');
+    rows.sync({ id: 'p1' }, inspected);
+    calls[0].answer.resolve([row('a', 'Old')]);
+    await settle();
+    for (const [index, title] of [
+      [1, 'New'],
+      [2, 'Newer'],
+    ] as const) {
+      rows.reload({ id: 'p1' });
+      expect(calls).toHaveLength(index + 1);
+      expect(calls[index].milestoneId).toBe('m1');
+      expect(rows.rowsFor('p1', 'm1')?.['git:a']).toBeDefined();
+      calls[index].answer.resolve([row('a', title)]);
+      await settle();
+      expect(rows.rowsFor('p1', 'm1')?.['git:a'].title).toBe(title);
+    }
+    // The same summary still loads nothing new after the reloads.
+    rows.sync({ id: 'p1' }, inspected);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('ignores a reload with nothing inspected, before the first answer, or for another project', async () => {
+    const { rows, calls } = harness();
+    rows.reload({ id: 'p1' });
+    rows.sync({ id: 'p1' }, summary('m1'));
+    rows.reload({ id: 'p1' });
+    expect(calls).toHaveLength(1);
+    calls[0].answer.resolve([row('a')]);
+    await settle();
+    rows.reload({ id: 'p2' });
+    rows.reload(undefined);
+    expect(calls).toHaveLength(1);
+    rows.reset();
+    rows.reload({ id: 'p1' });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('keeps shown rows when a reload fails, and a newer summary supersedes a pending reload', async () => {
+    const { rows, calls } = harness();
+    rows.sync({ id: 'p1' }, summary('m1'));
+    calls[0].answer.resolve([row('a')]);
+    await settle();
+    rows.reload({ id: 'p1' });
+    calls[1].answer.reject(new Error('offline'));
+    await settle();
+    expect(Object.keys(rows.rowsFor('p1', 'm1') ?? {})).toEqual(['git:a']);
+    rows.reload({ id: 'p1' });
+    rows.sync({ id: 'p1' }, summary('m1'));
+    calls[3].answer.resolve([row('fresh')]);
+    calls[2].answer.resolve([row('stale')]);
+    await settle();
+    expect(Object.keys(rows.rowsFor('p1', 'm1') ?? {})).toEqual(['git:fresh']);
+  });
+});
+
+describe('withContextRows (HS2-9WXBGF)', () => {
+  const ticket = (slug: string, title = slug) => ({ slug, title });
+  it('adds context rows the list has not loaded, after the listed rows', () => {
+    expect(withContextRows([ticket('A-1')], [ticket('B-2'), ticket('C-3')]).map((row) => row.slug)).toEqual([
+      'A-1',
+      'B-2',
+      'C-3',
+    ]);
+  });
+  it('keeps the listed row when both carry the same slug', () => {
+    expect(withContextRows([ticket('A-1', 'listed')], [ticket('A-1', 'context')])).toEqual([ticket('A-1', 'listed')]);
+  });
+  it('answers a copy of the list when there is no context, and the context alone when the list is empty', () => {
+    const listed = [ticket('A-1')];
+    const known = withContextRows(listed, []);
+    expect(known).toEqual(listed);
+    expect(known).not.toBe(listed);
+    expect(withContextRows([], [ticket('B-2')])).toEqual([ticket('B-2')]);
   });
 });

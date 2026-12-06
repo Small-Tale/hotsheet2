@@ -130,3 +130,62 @@ describe('milestone inspector shared ticket cards (HS2-TB9YAR)', () => {
     dispose();
   });
 });
+
+describe('milestone inspector card context menu (HS2-9WXBGF)', () => {
+  function wireMenu(root: HTMLElement) {
+    const openTicketMenu = vi.fn<(member: MilestoneMember, x: number, y: number) => void>();
+    const dispose = wireMilestones(root, {
+      workspace: createMilestoneWorkspace({} as never),
+      enter: () => undefined,
+      inspect: () => undefined,
+      showTickets: () => undefined,
+      openTicket: () => undefined,
+      openTicketMenu,
+      refresh: () => undefined,
+    });
+    return { openTicketMenu, dispose };
+  }
+  const member = { connection_id: 'git', id: '01A', slug: 'HS-1', title: 'Publish the notes' };
+
+  it('opens the ticket menu for the card’s own ticket at the pointer, again after another', () => {
+    const { root, card } = signalCard('git:01A', 'HS-1', 'HS-1: Publish the notes');
+    const { openTicketMenu, dispose } = wireMenu(root);
+    for (const [x, y] of [
+      [120, 340],
+      [40, 60],
+    ]) {
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y });
+      card.querySelector('span')!.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      expect(openTicketMenu).toHaveBeenLastCalledWith(member, x, y);
+    }
+    expect(openTicketMenu).toHaveBeenCalledTimes(2);
+    dispose();
+  });
+
+  it('opens a keyboard-invoked menu at the card, since it has no pointer position', () => {
+    const { root, card } = signalCard('git:01A', 'HS-1', 'HS-1: Publish the notes');
+    card.getBoundingClientRect = () => ({ left: 200, top: 300, height: 72 }) as DOMRect;
+    const { openTicketMenu, dispose } = wireMenu(root);
+    card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    expect(openTicketMenu).toHaveBeenCalledWith(member, 216, 332);
+    dispose();
+  });
+
+  it('leaves the browser menu alone outside the inspector and without the binding', () => {
+    const { root, list, card } = signalCard('git:01A', 'HS-1', 'HS-1: Publish the notes');
+    const { openTicketMenu, dispose } = wireMenu(root);
+    list.removeAttribute('data-milestone-signals');
+    const outside = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 });
+    card.dispatchEvent(outside);
+    expect(outside.defaultPrevented).toBe(false);
+    expect(openTicketMenu).not.toHaveBeenCalled();
+    dispose();
+    list.setAttribute('data-milestone-signals', 'true');
+    const dispose2 = wire(root, () => undefined);
+    const unbound = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 });
+    card.dispatchEvent(unbound);
+    expect(unbound.defaultPrevented).toBe(false);
+    dispose2();
+  });
+});

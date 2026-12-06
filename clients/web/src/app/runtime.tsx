@@ -146,7 +146,7 @@ import {
 } from '../components/workspace-header';
 import { createComposerRestoreIntent } from '../composer-restore-intent';
 import { createConfirmation } from '../confirmation';
-import type { MenuTrigger } from '../context-menu-position';
+import { type MenuTrigger, viewportSafePointerPosition } from '../context-menu-position';
 import { withControlledOpen } from '../controlled-open';
 import { createConversationUnreadTracker, trackDocumentVisibility } from '../conversation-unread';
 import { copyText } from '../copy-text';
@@ -995,6 +995,11 @@ export async function startHotSheetWebClient() {
         hideUpNext?: boolean;
         group?: string;
         groupScope?: string;
+        /**
+         * HS2-9WXBGF: a menu for this one ticket, opened outside the workspace collection (a milestone
+         * inspector card). It acts on that ticket only and never on the workspace selection.
+         */
+        qualifiedId?: string;
       }
     | undefined
   >(undefined);
@@ -2500,6 +2505,8 @@ export async function startHotSheetWebClient() {
       ticketSchedule.needsRegistry(target.id)
     )
       void milestoneRegistry.refresh(target);
+    // A ticket change can alter an inspector card without changing the roll-up (HS2-9WXBGF).
+    if (isMilestoneWorkspaceOpen(target)) milestoneMemberRows.reload(target);
   };
   let activeMilestonesProject: string | undefined;
   const disposeMilestoneActivation = effect(() => {
@@ -2522,6 +2529,13 @@ export async function startHotSheetWebClient() {
     const current = viewMode.value === 'milestones' ? project() : undefined;
     milestoneMemberRows.sync(current, current && milestoneWorkspace.selectedMilestone(current.id));
   });
+  // HS2-9WXBGF: the inspected milestone's loaded member rows, so the ticket context menu opened on
+  // an inspector card acts on its ticket even when the ticket list has not loaded it.
+  const milestoneContextRows = (projectId: string): WireTicketRow[] => {
+    if (viewMode.value !== 'milestones') return [];
+    const milestone = milestoneWorkspace.selectedMilestone(projectId);
+    return milestone ? Object.values(milestoneMemberRows.rowsFor(projectId, milestone.id) ?? {}) : [];
+  };
   const advisoryClaimResource = createAdvisoryClaimResource(api);
   // Created on first advisory use, never at startup: a page whose random source fails must
   // still boot and show its other surfaces (HS2-2MZWZT broke HS2-3ZBQDG by minting it eagerly).
@@ -5679,6 +5693,7 @@ export async function startHotSheetWebClient() {
     flushLinkedReader,
     selectedRows,
     restoreTrashedTickets,
+    knownTicketRows,
     executeBulkTicketAction,
     openEmptyTrash,
     emptyTrash,
@@ -5889,6 +5904,10 @@ export async function startHotSheetWebClient() {
     ticketSnapshot,
     visibleTickets,
     projectTabTicketRows,
+    contextTicketRows: milestoneContextRows,
+    contextTicketRowsChanged: (target) => {
+      milestoneMemberRows.reload(target);
+    },
     projectTicketCounts,
     suppressBulkTicketMotion,
     beginBulkBoardRefill,
@@ -7070,6 +7089,10 @@ export async function startHotSheetWebClient() {
     ticketCloseDialog,
     ticketContextMenu,
     tickets,
+    contextTicketRows: () => {
+      const current = project();
+      return current ? milestoneContextRows(current.id) : [];
+    },
     ticketGroups: () => ticketGroups.groups(),
     ticketGroupName: (group) => ticketGroups.displayName(group),
     ticketGroupMergeable: (group) => ticketGroups.hasDuplicates(group),
@@ -7129,7 +7152,10 @@ export async function startHotSheetWebClient() {
     bulkTargets: (slugs) => {
       const current = project();
       if (current)
-        return { projectId: current.id, tickets: tickets.peek().filter((ticket) => slugs.includes(ticket.slug)) };
+        return {
+          projectId: current.id,
+          tickets: knownTicketRows(current.id, tickets.peek()).filter((ticket) => slugs.includes(ticket.slug)),
+        };
     },
     capabilitiesFor,
     listing: milestoneRegistry.listing,
@@ -8038,6 +8064,15 @@ export async function startHotSheetWebClient() {
       ticketLinkReturnFocus = trigger;
       void openTicketLinkMatch(milestoneMemberLink(current, member));
     },
+    // HS2-9WXBGF: the ticket menu for this one card's ticket; the workspace selection stays as it is.
+    openTicketMenu: (member, x, y) => {
+      ticketContextMenu.value = {
+        ...viewportSafePointerPosition(x, y, window.innerWidth, window.innerHeight),
+        ticketSlug: member.slug,
+        qualifiedId: `${member.connection_id}:${member.id}`,
+        hideUpNext: true,
+      };
+    },
     refresh: () => {
       const current = project();
       if (current) void milestoneRegistry.refresh(current);
@@ -8546,6 +8581,10 @@ export async function startHotSheetWebClient() {
     selectedRows,
     executeBulkTicketAction,
     tickets,
+    contextTicketRows: () => {
+      const current = project();
+      return current ? milestoneContextRows(current.id) : [];
+    },
     openNotWorking,
     openTicketClose,
     copySelection,

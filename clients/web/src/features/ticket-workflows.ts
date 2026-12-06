@@ -152,6 +152,7 @@ import { quietWebAwesomeNativeDialog } from '../wa-dialog-semantics';
 import { reconcileWorkerTicketSelection } from '../worker-ticket-refresh';
 import type { WorkerTicketDetails } from '../worker-view-model';
 import type { StoredPendingAttachment } from '../workspace-session';
+import { withContextRows } from './milestone-member-rows';
 import { pruneSelectionSavingEdits } from './selection-prune';
 
 interface TicketWorkflowMutableState {
@@ -272,6 +273,13 @@ export interface TicketWorkflowDependencies {
   ticketSnapshot: (slug: string) => TicketSnapshot | undefined;
   visibleTickets: () => WireTicketRow[];
   projectTabTicketRows: (projectId: string) => WireTicketRow[];
+  /**
+   * HS2-9WXBGF: rows a ticket action may target beyond the loaded list: the inspected milestone's
+   * members, while the Milestones view shows them. Absent means none.
+   */
+  contextTicketRows?: (projectId: string) => WireTicketRow[];
+  /** HS2-9WXBGF: a bulk change touched context rows; reload them, since local edits skip the change stream. */
+  contextTicketRowsChanged?: (project: Project) => void;
   projectTicketCounts: (projectId: string) => CheckoutTicketCounts;
   suppressBulkTicketMotion: (count: number) => void;
   beginBulkBoardRefill: (
@@ -462,6 +470,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     ticketSnapshot,
     visibleTickets,
     projectTabTicketRows,
+    contextTicketRows,
+    contextTicketRowsChanged,
     projectTicketCounts,
     suppressBulkTicketMotion,
     beginBulkBoardRefill,
@@ -489,6 +499,9 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     ago,
     composerOpened,
   } = dependencies;
+  /** HS2-9WXBGF: the rows ticket actions resolve slugs against: the loaded list, then context rows. */
+  const knownTicketRows = (projectId: string, listed = projectTabTicketRows(projectId)) =>
+    withContextRows(listed, contextTicketRows?.(projectId) ?? []);
   /** Each project's median phase durations for the in-progress timeline stage, loaded once (HS2-ST6RN1). */
   const typicalPhasesByProject = signal<Record<string, Readonly<Record<string, number>>>>({});
   const typicalPhaseLoads = new Set<string>();
@@ -1487,7 +1500,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       }),
       releaseRefresh = beginLocalTicketMutation(),
       slugs = new Set(operations.map((item) => item.slug)),
-      before = projectTabTicketRows(current.id).filter((ticket) => slugs.has(ticket.slug)),
+      before = knownTicketRows(current.id).filter((ticket) => slugs.has(ticket.slug)),
       beforeCounts = Object.hasOwn(ticketCountsByProject.value, current.id)
         ? ticketCountsByProject.value[current.id]
         : undefined,
@@ -1658,6 +1671,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     } finally {
       updateProgress?.finish();
       releaseRefresh();
+      if (contextTicketRows?.(current.id).some((row) => slugs.has(row.slug))) contextTicketRowsChanged?.(current);
       await finishBulkBoardRefill(current.id);
     }
   }
@@ -1666,7 +1680,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     const current = project();
     if (!current) return;
     const api = new Api(current.apiPath),
-      rows = projectTabTicketRows(current.id).filter(
+      rows = knownTicketRows(current.id).filter(
         (ticket) => targetSlugs.includes(ticket.slug) && isTrashedTicket(ticket),
       );
     try {
@@ -1685,7 +1699,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     const projectHistory = history(requestedProject.id);
     const operation = bulkTicketMutationSequencer.enqueue(requestedProject.id, async () => {
       const requestedSet = new Set(requestedSlugs);
-      const selected = projectTabTicketRows(requestedProject.id).filter((ticket) => requestedSet.has(ticket.slug));
+      const selected = knownTicketRows(requestedProject.id).filter((ticket) => requestedSet.has(ticket.slug));
       if (!canBulkUpdate(selected, capabilitiesFor)) {
         reportBulkFailure(requestedProject, 'One or more selected ticket providers do not support ticket updates.');
         return false;
@@ -1794,7 +1808,9 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     }
   }
   function openBulkTicketDialog(kind: 'add-tag' | 'remove-tag' | 'delete', targetSlugs = selectedTicketSlugs.value) {
-    const selected = tickets.value.filter((ticket) => targetSlugs.includes(ticket.slug));
+    const current = project(),
+      listed = current ? knownTicketRows(current.id, tickets.value) : tickets.value,
+      selected = listed.filter((ticket) => targetSlugs.includes(ticket.slug));
     if (!canBulkUpdate(selected, capabilitiesFor)) return;
     state.bulkTicketSlugs = selected.map((ticket) => ticket.slug);
     bulkTicketDialog.value =
@@ -3157,6 +3173,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
   }
 
   return {
+    knownTicketRows,
     feedbackDelivery,
     chooseFeedbackSession,
     dismissFeedbackDelivery,

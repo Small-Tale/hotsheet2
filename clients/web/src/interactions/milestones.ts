@@ -34,6 +34,8 @@ export function wireMilestones(
     showTickets: (id: string) => void;
     /** Open an inspector row's ticket by its source-qualified identity (HS2-Q4BW16). */
     openTicket: (member: MilestoneMember, trigger: HTMLElement) => void;
+    /** Open the ticket context menu for an inspector card's ticket at a viewport point (HS2-9WXBGF). */
+    openTicketMenu?: (member: MilestoneMember, x: number, y: number) => void;
     refresh: () => void;
   },
 ): () => void {
@@ -92,6 +94,19 @@ export function wireMilestones(
       if (!member) return;
       event.preventDefault();
       bindings.openTicket(member, target);
+    }),
+    // HS2-9WXBGF: the inspector card offers the ticket context menu for its own ticket, without
+    // selecting it in the workspace. A keyboard-invoked menu has no pointer, so it opens at the card.
+    delegate<HTMLElement>(root, 'contextmenu', TICKET_SELECTION_ACTIONS.selectTicketRow.selector, (event, target) => {
+      const member = signalCardMember(target);
+      if (!member || !bindings.openTicketMenu) return;
+      event.preventDefault();
+      const pointer = event as MouseEvent,
+        box = target.getBoundingClientRect(),
+        keyboard = pointer.clientX === 0 && pointer.clientY === 0,
+        x = keyboard ? box.left + 16 : pointer.clientX,
+        y = keyboard ? box.top + Math.min(box.height, 32) : pointer.clientY;
+      bindings.openTicketMenu(member, x, y);
     }),
     delegate<HTMLElement>(root, 'click', MILESTONE_ACTIONS.toggleClosed.selector, () => {
       workspace.closedExpanded.value = !workspace.closedExpanded.peek();

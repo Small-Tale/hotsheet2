@@ -30,6 +30,7 @@ import { createCoalescedInput } from '../debounced-autosave';
 import { draftFiles } from '../draft-file-recovery';
 import type { TicketGroupsController } from '../features/ticket-groups';
 import { routeFilePicker } from '../file-picker-routes';
+import { insideMilestoneSignals } from '../interaction-attrs/milestones';
 import { TICKET_GROUP_TARGETS } from '../interaction-attrs/ticket-groups';
 import { TICKET_SELECTION_ACTIONS, TICKET_SELECTION_TARGETS } from '../interaction-attrs/ticket-selection';
 import { matchesShortcut, type ShortcutChord } from '../keyboard-shortcuts';
@@ -72,6 +73,7 @@ export interface TicketSelectionInteractionsDependencies {
         hideUpNext?: boolean;
         group?: string;
         groupScope?: string;
+        qualifiedId?: string;
       }
     | undefined
   >;
@@ -79,6 +81,8 @@ export interface TicketSelectionInteractionsDependencies {
   readonly openBulkMilestone: (slugs: string[]) => void;
   readonly executeBulkTicketAction: (action: BulkTicketAction, targetSlugs?: string[]) => Promise<boolean>;
   readonly tickets: Signal<WireTicketRow[]>;
+  /** HS2-9WXBGF: loaded rows beyond the list (the inspected milestone's members) a menu may act on. */
+  readonly contextTicketRows?: () => WireTicketRow[];
   readonly openNotWorking: (ticket: WireTicketRow, mode?: NotWorkingTarget['mode']) => void;
   readonly openTicketClose: (ticket: WireTicketRow) => void;
   readonly copySelection: (cut: boolean) => void;
@@ -138,6 +142,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
     executeBulkTicketAction,
     openBulkMilestone,
     tickets,
+    contextTicketRows,
     openNotWorking,
     openTicketClose,
     copySelection,
@@ -183,7 +188,8 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
     closeTargetSearchInput.cancel();
     notWorkingNoteInput.cancel();
   });
-  const menuTicket = (slug: string) => tickets.value.find((item) => item.slug === slug);
+  const menuTicket = (slug: string) =>
+    tickets.value.find((item) => item.slug === slug) ?? contextTicketRows?.().find((item) => item.slug === slug);
   /**
    * Select a set of tickets at once, as a column header's Select All does. A hidden inspector stays
    * hidden: it opens on its own only to show one ticket's details, never a multi-selection (HS2-85TR7P).
@@ -296,7 +302,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
         else void ticketGroups.setGroup(slugs, group);
       },
       onContextAction: (action, slugs, menuSlug) => {
-        const selected = tickets.value.filter((item) => slugs.includes(item.slug));
+        const selected = slugs.flatMap((slug) => menuTicket(slug) ?? []);
         if (action === SET_MILESTONE_CONTEXT_ACTION.action) {
           openBulkMilestone(slugs);
           return;
@@ -317,6 +323,12 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
           const row = document.querySelector<HTMLElement>(
             `[data-action="select-ticket-row"][data-ticket-slug="${CSS.escape(menuSlug)}"]`,
           );
+          // HS2-9WXBGF: a milestone inspector card opens its ticket through its own activation, which
+          // reads the ticket by source whether or not the list has loaded it (HS2-Q4BW16).
+          if (row && insideMilestoneSignals(row)) {
+            row.click();
+            return;
+          }
           void openTicketReader(menuSlug, undefined, row ?? undefined);
           return;
         }

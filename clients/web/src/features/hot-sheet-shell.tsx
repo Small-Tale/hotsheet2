@@ -1042,8 +1042,19 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
               : inspectorSkeletonPanel({ slug: selectedSlug })
             : undefined,
         )}
-        overlay={ticketContextMenuSurface()}
-        viewportOverlay={popup}
+        // HS2-9WXBGF: the Milestones view's only ticket menu opens on an inspector card, which a phone
+        // pushes as its own page; the viewport slot keeps that menu and its close dialog visible there.
+        overlay={viewMode.value === 'milestones' ? undefined : ticketContextMenuSurface()}
+        viewportOverlay={
+          viewMode.value === 'milestones' ? (
+            <>
+              {popup}
+              {ticketContextMenuSurface()}
+            </>
+          ) : (
+            popup
+          )
+        }
       />
     );
   }

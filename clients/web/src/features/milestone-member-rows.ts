@@ -27,6 +27,17 @@ export function milestoneMemberKey(ticket: { connection_id: string; id: string }
   return `${ticket.connection_id}:${ticket.id}`;
 }
 
+/**
+ * HS2-9WXBGF: the rows a ticket action can act on: the ticket list's loaded rows, then any context
+ * rows (the inspected milestone's members) the list has not loaded. Actions find tickets by slug, so
+ * a listed row wins over a context row with the same slug, and the list's order is kept.
+ */
+export function withContextRows<T extends { slug: string }>(listed: readonly T[], context: readonly T[]): T[] {
+  if (context.length === 0) return [...listed];
+  const slugs = new Set(listed.map((row) => row.slug));
+  return [...listed, ...context.filter((row) => !slugs.has(row.slug))];
+}
+
 export function createMilestoneMemberRows<P extends { id: string }>(load: MilestoneMemberRowsLoader<P>) {
   const state = signal<MilestoneMemberRowsState | undefined>(undefined);
   let requested: MilestoneSummary | undefined,
@@ -60,6 +71,17 @@ export function createMilestoneMemberRows<P extends { id: string }>(load: Milest
       },
     );
   }
+  /**
+   * Reread the inspected milestone's rows, keeping the shown rows until the answer arrives
+   * (HS2-9WXBGF). A ticket edit that leaves the roll-up unchanged keeps the same summary, and the
+   * client's own edits skip the change stream, so neither would reload the cards otherwise.
+   */
+  function reload(project: P | undefined): void {
+    const summary = requested;
+    if (!project || !summary || state.peek()?.projectId !== project.id) return;
+    requested = undefined;
+    sync(project, summary);
+  }
   function rowsFor(projectId: string, milestoneId: string): Readonly<Record<string, TicketRow>> | undefined {
     const current = state.value;
     return current?.projectId === projectId && current.milestoneId === milestoneId ? current.rows : undefined;
@@ -67,5 +89,5 @@ export function createMilestoneMemberRows<P extends { id: string }>(load: Milest
   function reset(): void {
     sync(undefined, undefined);
   }
-  return { state, sync, rowsFor, reset };
+  return { state, sync, reload, rowsFor, reset };
 }

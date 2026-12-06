@@ -264,6 +264,8 @@ export interface TicketRowContextMenuProps {
   /** Why the targets' providers cannot change Up Next (HS2-Y32T8A); the entry stays, disabled with it. */
   upNextDisabledReason?: string;
   hideUpNext?: boolean;
+  /** HS2-9WXBGF: why Duplicate is unavailable, such as a menu outside the ticket list; absent enables it. */
+  duplicateDisabledReason?: string;
   verifyAction?: boolean;
   notWorkingAction?: boolean;
   reopenAction?: boolean;
@@ -299,6 +301,7 @@ export function TicketRowContextMenu({
   upNextEligible = true,
   upNextDisabledReason,
   hideUpNext = false,
+  duplicateDisabledReason,
   verifyAction = false,
   notWorkingAction = false,
   reopenAction = false,
@@ -382,11 +385,14 @@ export function TicketRowContextMenu({
     if (item.action === 'Create follow-up' && (selectionCount !== 1 || !canCreateFollowUp)) continue;
     const alreadyThere =
       (item.action === 'Move to Backlog' && allInBacklog) || (item.action === 'Archive ticket' && allInArchive);
+    const duplicateBlocked = item.action === 'Duplicate ticket' ? duplicateDisabledReason : undefined;
     entries.push(
       contextEntry(
         item,
-        alreadyThere || (!canBulkUpdate && item.action !== 'Duplicate ticket'),
-        alreadyThere ? `Every selected ticket is already in ${allInBacklog ? 'Backlog' : 'Archive'}.` : undefined,
+        alreadyThere || duplicateBlocked !== undefined || (!canBulkUpdate && item.action !== 'Duplicate ticket'),
+        alreadyThere
+          ? `Every selected ticket is already in ${allInBacklog ? 'Backlog' : 'Archive'}.`
+          : duplicateBlocked,
       ),
     );
   }

@@ -86,6 +86,19 @@ describe('TicketRowContextMenu', () => {
     expect(multiple).not.toContain('data-context-action="Open ticket"');
   });
 
+  it('disables Duplicate with its reason outside the ticket list, leaving the rest enabled (HS2-9WXBGF)', () => {
+    const reason = 'Duplicate works on the ticket list’s selection.';
+    const standalone = String(
+      TicketRowContextMenu({ x: 0, y: 0, status: 'started', duplicateDisabledReason: reason, hideUpNext: true }),
+    );
+    expect(disabledItem(standalone, 'data-context-action="Duplicate ticket"')).toBe(true);
+    expect(standalone).toContain(reason);
+    expect(disabledItem(standalone, 'data-context-action="Archive ticket"')).toBe(false);
+    expect(standalone).not.toContain('data-context-action="Toggle Up Next"');
+    const listed = String(TicketRowContextMenu({ x: 0, y: 0, status: 'started' }));
+    expect(disabledItem(listed, 'data-context-action="Duplicate ticket"')).toBe(false);
+    expect(listed).not.toContain(reason);
+  });
   it('disables destination actions when every selected ticket is already there', () => {
     const backlog = String(TicketRowContextMenu({ x: 0, y: 0, status: 'backlog', allInBacklog: true }));
     expect(disabledItem(backlog, 'data-context-action="Move to Backlog"')).toBe(true);
