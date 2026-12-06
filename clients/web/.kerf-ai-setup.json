@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "setupVersion": "5.0.0-beta.148",
+  "setupVersion": "5.0.0-beta.149",
   "packageManager": "npm",
   "packages": {
     ".": {
@@ -31,10 +31,10 @@
           "sha256": "01d54b2ca5c6d487dff7805f7ba7cb7ac3c69381e491c77b370741c3ac2bea7d"
         },
         "package.json#devDependencies.eslint-plugin-kerfjs": {
-          "sha256": "1e4d2d72ee72c0976429b7152a18f92c043172374e49ba2145f31b0bca279afc"
+          "sha256": "a575b32efe5965aa10a8357e5a2f05a0099168e2017aa0e91d90d5c8d497caee"
         },
         "package.json#devDependencies.create-kerf-component": {
-          "sha256": "1e4d2d72ee72c0976429b7152a18f92c043172374e49ba2145f31b0bca279afc"
+          "sha256": "a575b32efe5965aa10a8357e5a2f05a0099168e2017aa0e91d90d5c8d497caee"
         },
         "package.json#devDependencies.eslint-plugin-simple-import-sort": {
           "sha256": "fa6a7973ae2f660d323bbf0056dadcf9b0472352e2fc75213a5ee709f99a9348"
