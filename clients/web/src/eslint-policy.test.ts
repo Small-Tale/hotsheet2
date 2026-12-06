@@ -442,6 +442,35 @@ describe('web ESLint policy', () => {
     expect(source).toMatch(/import \{ TicketRow, type TicketRowProps \} from '\.\/ticket-row';/);
     expect(source).not.toMatch(/class="milestone-[^"]*(?:card|ticket)/);
   });
+  it('hs2_c8p3dq_ticket_card_context_line has one neutral name everywhere', () => {
+    // Reviewer correction (HS2-C8P3DQ): the ticket card's context line serves the Orchestration view,
+    // the Workers view and the milestone inspector, so it is named for itself, not for Orchestration.
+    const retired =
+      /\bTicketRowOrchestration\b|\bOrchestrationLine\b|ticket-list-row__orchestration|data-row-orchestration|data-orchestration-part/;
+    const offenders: string[] = [];
+    const walk = (directory: string) => {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (
+          /\.(?:tsx?|css)$/.test(entry.name) &&
+          entry.name !== 'eslint-policy.test.ts' &&
+          retired.test(readFileSync(path, 'utf8'))
+        )
+          offenders.push(
+            relative(join(import.meta.dirname, '..'), path)
+              .split(sep)
+              .join('/'),
+          );
+      }
+    };
+    walk(import.meta.dirname);
+    walk(join(import.meta.dirname, '../tests'));
+    expect(offenders).toEqual([]);
+    const row = readFileSync(join(import.meta.dirname, 'components/ticket-row.tsx'), 'utf8');
+    expect(row).toMatch(/\n {2}contextLine\?: TicketRowContextLine;/);
+    expect(row).not.toMatch(/\n {2}orchestration\?:/);
+  });
   it('HS2-GXJTSE insets every shell banner like ShellBanner: 8px around and between', () => {
     // The shell's banner slot (hot-sheet-shell.tsx `banner={…}`) stacks banners 8px from its sides,
     // top, and bottom and 8px apart: each banner takes only the Kerf List's top control inset, and the

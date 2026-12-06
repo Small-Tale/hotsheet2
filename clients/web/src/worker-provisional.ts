@@ -5,7 +5,7 @@
  * ("Provisional on API-12 · CI running", "At risk · repair API-12 first"), with no new TicketRow prop. Pure;
  * a malformed member is left out rather than failing the worker view.
  */
-import type { TicketRowOrchestration } from './components/ticket-row';
+import type { TicketRowContextLine } from './components/ticket-row';
 
 export interface WorkerSpeculationGate {
   slug: string;
@@ -75,7 +75,7 @@ const RESULTS: Readonly<Record<string, string>> = {
 export function provisionalLine(
   record: WorkerSpeculationRecord,
   repairFirst: readonly string[],
-): TicketRowOrchestration | undefined {
+): TicketRowContextLine | undefined {
   const bases = record.gates.map((gate) => gate.slug);
   switch (record.state) {
     case 'provisional': {
@@ -116,8 +116,8 @@ export function provisionalLine(
 /** Every provisional assignment's line, by the qualified ticket the Workers view shows it on. */
 export function provisionalLines(
   speculations: ReadonlyArray<WorkerSpeculation | undefined>,
-): Readonly<Partial<Record<string, TicketRowOrchestration>>> {
-  const lines: Partial<Record<string, TicketRowOrchestration>> = {};
+): Readonly<Partial<Record<string, TicketRowContextLine>>> {
+  const lines: Partial<Record<string, TicketRowContextLine>> = {};
   for (const speculation of speculations) {
     if (!speculation) continue;
     for (const record of speculation.records) {

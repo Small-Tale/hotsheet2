@@ -123,7 +123,7 @@ test('HS2-N8H97X a worker’s provisional ticket turns at risk when its base gat
     await page.locator('[data-segment-value="workers"]').first().click();
     const column = page.locator(`[data-worker-column="${workerId}"]`);
     const line = column.locator(
-      `[data-worker-ticket="${built.connection_id}:${built.id}"] [data-orchestration-part="state"]`,
+      `[data-worker-ticket="${built.connection_id}:${built.id}"] [data-context-line-part="state"]`,
     );
     await expect(line).toHaveText(`Provisional on ${base.slug} · CI running`);
 

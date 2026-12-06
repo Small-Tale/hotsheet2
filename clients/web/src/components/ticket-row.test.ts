@@ -22,7 +22,7 @@ describe('TicketRow', () => {
       priority: 'default',
       category: 'task',
       tags: ['toolchain'],
-      orchestration: {
+      contextLine: {
         state: 'Waits for permission',
         stateTone: 'warning',
         placement: 'Build host · Codex',
@@ -32,24 +32,24 @@ describe('TicketRow', () => {
     };
     for (const presentation of ['list', 'column'] as const) {
       const markup = String(TicketRow({ ...ticket, presentation }));
-      expect(markup).toContain('data-row-orchestration="true"');
-      expect(markup).toMatch(/data-orchestration-part="state"[^>]*>|data-tone="warning"/);
+      expect(markup).toContain('data-row-context-line="true"');
+      expect(markup).toMatch(/data-context-line-part="state"[^>]*>|data-tone="warning"/);
       expect(markup).toContain('Waits for permission');
       expect(markup).toContain('Build host · Codex');
       expect(markup).toContain('title="Goal LCH-3: Upgrade the build toolchain"');
       expect(markup).toContain('data-lucide="goal"');
       // The line follows the row's other metadata and sits before its tags.
-      expect(markup.indexOf('data-row-orchestration')).toBeLessThan(markup.indexOf('data-row-tags'));
+      expect(markup.indexOf('data-row-context-line')).toBeLessThan(markup.indexOf('data-row-tags'));
     }
-    const partial = String(TicketRow({ ...ticket, orchestration: { placement: 'This machine' } }));
-    expect(partial).toContain('data-orchestration-part="placement"');
-    expect(partial).not.toContain('data-orchestration-part="state"');
-    expect(partial).not.toContain('data-orchestration-part="goal"');
-    expect(String(TicketRow({ ...ticket, orchestration: undefined }))).not.toContain('data-row-orchestration');
+    const partial = String(TicketRow({ ...ticket, contextLine: { placement: 'This machine' } }));
+    expect(partial).toContain('data-context-line-part="placement"');
+    expect(partial).not.toContain('data-context-line-part="state"');
+    expect(partial).not.toContain('data-context-line-part="goal"');
+    expect(String(TicketRow({ ...ticket, contextLine: undefined }))).not.toContain('data-row-context-line');
   });
   it('HS2-J89JC7 gives the orchestration line its own full-width line that wraps at narrow card widths', () => {
     const css = readFileSync(resolve(import.meta.dirname, 'ticket-row.css'), 'utf8');
-    const rule = /\.ticket-list-row__orchestration \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    const rule = /\.ticket-list-row__context-line \{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(rule).toContain('flex: 1 0 100%');
     expect(rule).toContain('min-width: 0');
     const markup = String(
@@ -61,7 +61,7 @@ describe('TicketRow', () => {
         category: 'feature',
         tags: [],
         presentation: 'column',
-        orchestration: { state: 'Waits for your decision on LCH-1', placement: 'This machine · Claude', goal: 'LCH-1' },
+        contextLine: { state: 'Waits for your decision on LCH-1', placement: 'This machine · Claude', goal: 'LCH-1' },
       }),
     );
     // Long parts truncate inside their badges rather than widening a narrow card.

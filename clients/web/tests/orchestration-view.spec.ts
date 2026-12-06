@@ -287,7 +287,7 @@ test('HS2-J89JC7 the timeline opens on current work, drives the inspector, and p
     await expect(view).toHaveAttribute('data-phase', 'proposed');
     await expect(page.locator('[data-orchestration-toolbar="proposed"]')).toContainText('This Plan Is a Dry Run');
     expect(await columnTitles(page)).toEqual(['Second · About +1 h Column', 'First · On Start Column']);
-    await expect(view.locator('[data-orchestration-part="state"]').first()).toBeVisible();
+    await expect(view.locator('[data-context-line-part="state"]').first()).toBeVisible();
     const start = page.getByRole('button', { name: 'Start Orchestration' });
     // HS2-D9KP86: with no policy saved, Start saves the default one.
     await expect(start).toBeEnabled();
@@ -320,10 +320,10 @@ test('HS2-J89JC7 the timeline opens on current work, drives the inspector, and p
     // Cards: grouped by project, with the orchestration line.
     const working = view.locator(`[data-ticket-slug="${plan.first.slug}"]`);
     await expect(working).toContainText('Add the synthetic token endpoint');
-    await expect(working.locator('[data-orchestration-part="placement"]')).toHaveText('This machine');
-    await expect(working.locator('[data-orchestration-part="goal"]')).toHaveText(plan.goal.slug);
+    await expect(working.locator('[data-context-line-part="placement"]')).toHaveText('This machine');
+    await expect(working.locator('[data-context-line-part="goal"]')).toHaveText(plan.goal.slug);
     const waiting = view.locator(`[data-ticket-slug="${plan.second.slug}"]`);
-    await expect(waiting.locator('[data-orchestration-part="state"]')).toHaveText(`Waits on ${plan.first.slug}`);
+    await expect(waiting.locator('[data-context-line-part="state"]')).toHaveText(`Waits on ${plan.first.slug}`);
     await expect(view.locator('[data-ticket-group]').first()).toContainText('Self');
 
     // The inspector: where it runs, the run and the person's controls.
@@ -467,7 +467,7 @@ test('HS2-DBQSWB Show Request opens that exact orchestrator request in Pending a
       await page.locator('[data-segment-value="orchestration"]').first().click();
       const view = page.locator('[data-orchestration-view="true"]');
       const card = view.locator(`[data-ticket-slug="${plan.first.slug}"]`);
-      await expect(card.locator('[data-orchestration-part="state"]')).toHaveText('Waits for permission', {
+      await expect(card.locator('[data-context-line-part="state"]')).toHaveText('Waits for permission', {
         timeout: 30_000,
       });
       await card.click();
@@ -645,19 +645,19 @@ test('HS2-S3FKJ7 a target project’s List and Columns show the orchestration li
     await openProject(page, server, 'Launch');
     await page.locator('[data-segment-value="list"]').first().click();
     const row = (slug: string) => page.locator(`[data-ticket-slug="${slug}"]`).first();
-    const line = (slug: string) => row(slug).locator('[data-row-orchestration="true"]');
+    const line = (slug: string) => row(slug).locator('[data-row-context-line="true"]');
     // A proposed plan: the first step is ready, the second comes after it, both from the same goal.
-    await expect(line(plan.first.slug).locator('[data-orchestration-part="state"]')).toHaveText('Ready', {
+    await expect(line(plan.first.slug).locator('[data-context-line-part="state"]')).toHaveText('Ready', {
       timeout: 30_000,
     });
-    await expect(line(plan.first.slug).locator('[data-orchestration-part="placement"]')).toHaveText('This machine');
-    await expect(line(plan.first.slug).locator('[data-orchestration-part="goal"]')).toHaveText(plan.goal.slug);
-    await expect(line(plan.first.slug).locator('[data-orchestration-part="goal"]')).toHaveAttribute(
+    await expect(line(plan.first.slug).locator('[data-context-line-part="placement"]')).toHaveText('This machine');
+    await expect(line(plan.first.slug).locator('[data-context-line-part="goal"]')).toHaveText(plan.goal.slug);
+    await expect(line(plan.first.slug).locator('[data-context-line-part="goal"]')).toHaveAttribute(
       'title',
       // The orchestration project's name as this machine registered it (the fixture's folder).
       `Goal ${plan.goal.slug}: Ship the synthetic sign-on, in project`,
     );
-    await expect(line(plan.second.slug).locator('[data-orchestration-part="state"]')).toHaveText(
+    await expect(line(plan.second.slug).locator('[data-context-line-part="state"]')).toHaveText(
       `After ${plan.first.slug}`,
     );
     // Tickets no plan works, the goal ticket included, have no line.
@@ -668,12 +668,12 @@ test('HS2-S3FKJ7 a target project’s List and Columns show the orchestration li
     // A dispatch reaches the open List through the long poll: the line now waits on nothing and the
     // second step waits on the running one.
     await plan.dispatch();
-    await expect(line(plan.second.slug).locator('[data-orchestration-part="state"]')).toHaveText(
+    await expect(line(plan.second.slug).locator('[data-context-line-part="state"]')).toHaveText(
       `Waits on ${plan.first.slug}`,
       { timeout: 30_000 },
     );
-    await expect(line(plan.first.slug).locator('[data-orchestration-part="state"]')).toHaveCount(0);
-    await expect(line(plan.first.slug).locator('[data-orchestration-part="placement"]')).toHaveText('This machine');
+    await expect(line(plan.first.slug).locator('[data-context-line-part="state"]')).toHaveCount(0);
+    await expect(line(plan.first.slug).locator('[data-context-line-part="placement"]')).toHaveText('This machine');
 
     for (const width of [1100, 390]) {
       await resizeTo(page, { width, height: width === 390 ? 844 : 900 });
@@ -682,7 +682,7 @@ test('HS2-S3FKJ7 a target project’s List and Columns show the orchestration li
     }
     // Columns, narrow then wide again.
     await page.locator('[data-segment-value="board"]').first().click();
-    await expect(line(plan.second.slug).locator('[data-orchestration-part="state"]')).toHaveText(
+    await expect(line(plan.second.slug).locator('[data-context-line-part="state"]')).toHaveText(
       `Waits on ${plan.first.slug}`,
     );
     await capture(page, 'columns-390', 'hs2-s3fkj7');
@@ -757,7 +757,7 @@ test('HS2-HDHT5E remote target tickets show their titles, read once through the 
     const view = page.locator('[data-orchestration-view="true"]');
     const first = view.locator(`[data-ticket-slug="${plan.first.slug}"]`);
     await expect(first).toContainText('Add the synthetic token endpoint', { timeout: 30_000 });
-    await expect(first.locator('[data-orchestration-part="placement"]')).toHaveText('Build host');
+    await expect(first.locator('[data-context-line-part="placement"]')).toHaveText('Build host');
     // A refused read keeps the slug and the fallback title.
     const second = view.locator(`[data-ticket-slug="${plan.second.slug}"]`);
     await expect(second).toContainText(`${plan.second.slug} in Self`);
@@ -837,7 +837,7 @@ test('HS2-6GE7WM a card shows the site its run was placed on and gathers under t
     const placed = view.locator(`[data-component="ticket-group"][data-ticket-group="${otherSite}"]`);
     await expect(placed).toHaveAttribute('aria-label', 'Self on the second Mac group', { timeout: 30_000 });
     const first = placed.locator(`[data-ticket-slug="${plan.first.slug}"]`);
-    await expect(first.locator('[data-orchestration-part="placement"]')).toHaveText('Second Mac');
+    await expect(first.locator('[data-context-line-part="placement"]')).toHaveText('Second Mac');
     const home = view.locator(`[data-component="ticket-group"][data-ticket-group="${TARGET}"]`);
     await expect(home).toHaveAttribute('aria-label', 'Self group');
     const second = home.locator(`[data-ticket-slug="${plan.second.slug}"]`);
@@ -856,7 +856,7 @@ test('HS2-6GE7WM a card shows the site its run was placed on and gathers under t
     }
     await resizeTo(page, { width: 1440, height: 900 });
     await expect.poll(() => visibleShare(page, 'Working Now Column')).toBeGreaterThan(0.95);
-    await expect(first.locator('[data-orchestration-part="placement"]')).toHaveText('Second Mac');
+    await expect(first.locator('[data-context-line-part="placement"]')).toHaveText('Second Mac');
     await capture(page, 'sites-1440-after-narrow', 'hs2-6ge7wm');
   } finally {
     await server.stop(page);

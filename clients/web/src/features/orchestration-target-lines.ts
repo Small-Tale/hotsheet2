@@ -7,7 +7,7 @@
  */
 import { effect, type ReadonlySignal, signal } from 'kerfjs';
 
-import type { TicketRowOrchestration } from '../components/ticket-row';
+import type { TicketRowContextLine } from '../components/ticket-row';
 import type { Project } from '../interactions/types';
 import type { OrchestrationTargetLines } from '../orchestration-timeline';
 import { targetLineKey, targetLineMap } from '../orchestration-timeline-board';
@@ -189,7 +189,7 @@ const afterNextPaint = (run: () => void) => {
 
 export function createOrchestrationTargetLines(dependencies: OrchestrationTargetLinesDependencies) {
   /** The lines last read per project, so returning to a project paints them with its cached tickets. */
-  const lines = signal<Readonly<Partial<Record<string, ReadonlyMap<string, TicketRowOrchestration>>>>>({});
+  const lines = signal<Readonly<Partial<Record<string, ReadonlyMap<string, TicketRowContextLine>>>>>({});
   let stop: (() => void) | undefined;
   const halt = () => {
     stop?.();

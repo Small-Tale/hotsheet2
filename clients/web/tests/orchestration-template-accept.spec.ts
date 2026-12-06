@@ -163,7 +163,7 @@ test('HS2-36XDDX a held template step reads so on its card until Accept Plan rel
     await openOrchestration(page, server);
     const view = page.locator('[data-orchestration-view="true"]');
     const card = view.locator(`[data-ticket-slug="${work.slug}"]`);
-    const line = card.locator('[data-orchestration-part="state"]');
+    const line = card.locator('[data-context-line-part="state"]');
     await expect(line).toContainText(CARD_WAITING);
     // The card's line fits: nothing of it is cut off at this width.
     const [lineBox, cardBox] = [await line.boundingBox(), await card.boundingBox()];
@@ -285,7 +285,7 @@ test('HS2-0YHA2S the header counts held template steps and one Accept Plan relea
     await expect(accept).toBeEnabled();
     await expect(accept).toHaveAttribute('title', /Document a feature and Repair the release \(3 steps\)/);
     for (const work of cards)
-      await expect(view.locator(`[data-ticket-slug="${work.slug}"] [data-orchestration-part="state"]`)).toContainText(
+      await expect(view.locator(`[data-ticket-slug="${work.slug}"] [data-context-line-part="state"]`)).toContainText(
         CARD_WAITING,
       );
     await visualPass(page, 'hs2-0yha2s', 'held-header', {
@@ -305,7 +305,7 @@ test('HS2-0YHA2S the header counts held template steps and one Accept Plan relea
     await expect(header).not.toContainText('wait for an accept');
     for (const work of cards)
       await expect(
-        view.locator(`[data-ticket-slug="${work.slug}"] [data-orchestration-part="state"]`),
+        view.locator(`[data-ticket-slug="${work.slug}"] [data-context-line-part="state"]`),
       ).not.toContainText(CARD_WAITING);
     for (const operation of ['tpl-header-1', 'tpl-header-2']) {
       const shown = (await send(server, 'POST', `${templatesBase(server)}/apply_show`, {

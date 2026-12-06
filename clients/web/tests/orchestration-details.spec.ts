@@ -424,7 +424,7 @@ async function checkBuiltAhead(page: Page, legacy: boolean) {
     const view = page.locator('[data-orchestration-view="true"]');
     const section = page.locator('[data-orchestration-inspector] [data-orchestration-section="Built Ahead"]');
     // HS2-H5H9QP: the timeline card's orchestration line words the ledger record as a worker's card does.
-    const cardLine = view.locator(`[data-ticket-slug="${built.slug}"] [data-orchestration-part="state"]`);
+    const cardLine = view.locator(`[data-ticket-slug="${built.slug}"] [data-context-line-part="state"]`);
     if (legacy) {
       await expect(cardLine).toHaveText('At risk · review prerequisites');
       await expect(cardLine).toHaveAttribute('data-tone', 'warning');
@@ -1241,9 +1241,9 @@ test('HS2-ZRPZJJ a card whose AI tool is signed out on its machine says so in pl
     const card = view.locator(`[data-ticket-slug="${plan.first.slug}"]`);
     const words = 'Hs-synthetic-agent is signed out on this machine';
     // The card says it beside its machine badge; Why It Is Not Running says it in full.
-    const state = card.locator('[data-orchestration-part="state"]');
+    const state = card.locator('[data-context-line-part="state"]');
     await expect(state).toHaveText('Hs-synthetic-agent is signed out', { timeout: 30_000 });
-    await expect(card.locator('[data-orchestration-part="placement"]')).toHaveText('This machine');
+    await expect(card.locator('[data-context-line-part="placement"]')).toHaveText('This machine');
     await card.click();
     const why = page.locator('[data-orchestration-inspector] [data-orchestration-section="Why It Is Not Running"]');
     const row = (label: string) => why.locator('dl > div').filter({ has: page.locator('dt', { hasText: label }) });
@@ -1950,7 +1950,7 @@ test('HS2-ADASY5 a worker that crashes at launch is not restarted without bound 
     const row = (label: string) => why.locator('dl > div').filter({ has: page.locator('dt', { hasText: label }) });
     // HS2-9FS7YX: the card reads held with when it starts again, not Working with the busy spinner, and so do the
     // inspector's badge and its Run section.
-    await expect(card.locator('[data-orchestration-part="state"]')).toHaveText(/^Held until .+/, { timeout: 30_000 });
+    await expect(card.locator('[data-context-line-part="state"]')).toHaveText(/^Held until .+/, { timeout: 30_000 });
     await expect(card).toHaveAttribute('data-busy', 'false');
     await card.click();
     await expect(page.locator('[data-orchestration-inspector] [data-component="badge"]').first()).toHaveText('Held');
@@ -1974,7 +1974,7 @@ test('HS2-ADASY5 a worker that crashes at launch is not restarted without bound 
     // The board re-renders its cards at each width, so the pass scrolls nothing: the held card is in Working Now,
     // the column every width opens on (HS2-3KHE7R).
     await visualPass(page, 'hs2-9fs7yx', 'card-held', {
-      check: () => expect(card.locator('[data-orchestration-part="state"]')).toHaveText(/^Held until .+/),
+      check: () => expect(card.locator('[data-context-line-part="state"]')).toHaveText(/^Held until .+/),
     });
   } finally {
     await server.stop(page);
@@ -2349,7 +2349,7 @@ test('HS2-GPABYY a Done card whose review asks for changes reads as needing repa
     await openOrchestration(page, server);
     const view = page.locator('[data-orchestration-view="true"]');
     const card = view.locator(`[data-ticket-slug="${plan.first.slug}"]`);
-    const line = card.locator('[data-orchestration-part="state"]');
+    const line = card.locator('[data-context-line-part="state"]');
     const inspector = page.locator('[data-orchestration-inspector]');
     const section = inspector.locator('[data-orchestration-section="Run"]');
     const next = 'Its ticket is completed, but its review asks for changes: make them, then request the review again.';
@@ -2445,7 +2445,7 @@ test('HS2-V7C7MM a Done card whose deployment failed reads as needing repair, CI
     await openOrchestration(page, server);
     const view = page.locator('[data-orchestration-view="true"]');
     const card = view.locator(`[data-ticket-slug="${plan.first.slug}"]`);
-    const line = card.locator('[data-orchestration-part="state"]');
+    const line = card.locator('[data-context-line-part="state"]');
     const inspector = page.locator('[data-orchestration-inspector]');
     const section = inspector.locator('[data-orchestration-section="Run"]');
     const gates = inspector.locator('[data-orchestration-section="Gates"]');

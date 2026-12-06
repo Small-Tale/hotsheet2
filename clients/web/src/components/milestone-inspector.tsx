@@ -50,7 +50,7 @@ function signalCard(entry: SignalTicket, cards: MilestoneInspectorCards | undefi
         selected={false}
         upNextEligible={false}
         draggable={false}
-        orchestration={{ state: detail, stateTone: tone }}
+        contextLine={{ state: detail, stateTone: tone }}
       />
     );
   // Before the rows load, or for a ticket its source could not read, the signal keeps its identity.

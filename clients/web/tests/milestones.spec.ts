@@ -542,7 +542,7 @@ test('shows inspector signal tickets as the shared ticket cards and opens them (
             await page.waitForTimeout(150);
             expect(await card.boundingBox()).toEqual(before);
           }).toPass();
-          await expect(card.locator('[data-orchestration-part="state"]')).toHaveText('Waiting on 1 unfinished ticket');
+          await expect(card.locator('[data-context-line-part="state"]')).toHaveText('Waiting on 1 unfinished ticket');
           await expect(card).toHaveAttribute('data-status', 'not_started');
           await expect(card).toContainText(blocked.slug);
           await expect(signals.locator('[data-component="ticket-list-row-container"]')).toHaveCount(1);

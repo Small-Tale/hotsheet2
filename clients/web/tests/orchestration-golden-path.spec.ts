@@ -238,8 +238,8 @@ test('HS2-1DDXNS a new orchestration project goes from Software to a started pla
     await expect(start).toBeEnabled();
     await expect(start).toHaveAttribute('title', 'Save the default policy and place sessions automatically within it');
     const firstCard = view.locator(`[data-ticket-slug="${first.slug}"]`);
-    await expect(firstCard.locator('[data-orchestration-part="state"]')).toHaveText('Ready');
-    await expect(view.locator(`[data-ticket-slug="${second.slug}"] [data-orchestration-part="state"]`)).toHaveText(
+    await expect(firstCard.locator('[data-context-line-part="state"]')).toHaveText('Ready');
+    await expect(view.locator(`[data-ticket-slug="${second.slug}"] [data-context-line-part="state"]`)).toHaveText(
       `After ${first.slug}`,
     );
 
@@ -289,7 +289,7 @@ test('HS2-1DDXNS a new orchestration project goes from Software to a started pla
     // 6. The worker goes away: its card says no worker holds it, and what a person can do (HS2-FXY5QM).
     await server.request(`/tickets/${first.id}/release`, 'POST', { worker: WORKER });
     await server.request(`${base}/runs/${run.run_id}/sync`, 'POST', { actor: { role: 'human', id: 'maintainer' } });
-    const line = firstCard.locator('[data-orchestration-part="state"]');
+    const line = firstCard.locator('[data-context-line-part="state"]');
     await expect(line).toHaveText('No worker holds it', { timeout: 30_000 });
     await expect(runSection).toContainText('Hand it off, record what happened with Correct…, or cancel the run.');
     await widths(page, 'worker-gone');
@@ -301,7 +301,7 @@ test('HS2-1DDXNS a new orchestration project goes from Software to a started pla
     await server.request(`/tickets/${first.id}`, 'PATCH', { status: 'completed' });
     await server.request(`${base}/runs/${run.run_id}/sync`, 'POST', { actor: { role: 'human', id: 'maintainer' } });
     await expect(view.locator('[aria-label="Done Column"]')).toContainText(first.slug, { timeout: 30_000 });
-    await expect(view.locator(`[data-ticket-slug="${second.slug}"] [data-orchestration-part="state"]`)).toHaveText(
+    await expect(view.locator(`[data-ticket-slug="${second.slug}"] [data-context-line-part="state"]`)).toHaveText(
       'Ready',
     );
 
@@ -462,8 +462,8 @@ test('HS2-2751D6 a handoff waits on the integrator, its CI goes red and the fix 
     const view = page.locator('[data-orchestration-view="true"]');
     const inspector = page.locator('[data-orchestration-inspector]');
     const firstCard = view.locator(`[data-ticket-slug="${first.slug}"]`);
-    const firstLine = firstCard.locator('[data-orchestration-part="state"]');
-    const secondLine = view.locator(`[data-ticket-slug="${second.slug}"] [data-orchestration-part="state"]`);
+    const firstLine = firstCard.locator('[data-context-line-part="state"]');
+    const secondLine = view.locator(`[data-ticket-slug="${second.slug}"] [data-context-line-part="state"]`);
     const runSection = inspector.locator('[data-orchestration-section="Run"]');
     const gates = inspector.locator('[data-orchestration-section="Gates"]');
     const integration = inspector.locator('[data-orchestration-section="Integration"]');

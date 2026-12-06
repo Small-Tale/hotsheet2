@@ -361,7 +361,7 @@ export function WorkerColumns({
                             {detail ? (
                               <TicketRow
                                 {...ticketRow(detail)}
-                                {...(provisional[qualified] ? { orchestration: provisional[qualified] } : {})}
+                                {...(provisional[qualified] ? { contextLine: provisional[qualified] } : {})}
                                 qualifiedId={qualified}
                                 selected={selectedQualifiedId === qualified}
                                 presentation="column"

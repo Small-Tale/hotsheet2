@@ -103,16 +103,18 @@ export interface TicketRowProps {
   group?: string;
   /** The group's display name from the project's group registry (HS2-9KZSD4). */
   groupName?: string;
-  /** HS2-J89JC7: the orchestration line; absent for a ticket no orchestration plans. */
-  orchestration?: TicketRowOrchestration;
+  /** HS2-J89JC7, HS2-C8P3DQ: the card's context line; absent when the surface has nothing to add. */
+  contextLine?: TicketRowContextLine;
 }
 
 /**
- * HS2-J89JC7: the orchestration line of a ticket an orchestration project plans: its state in words
- * with a tone, where it runs, and the goal ticket it serves. The Orchestration view's cards set it;
- * List and Columns rows take the same prop, so the one ticket-summary contract carries it everywhere.
+ * HS2-J89JC7: the card's context line: state words with a tone, where the ticket runs, and the goal
+ * ticket it serves. HS2-C8P3DQ named it for every surface that sets it: the Orchestration view's plan
+ * cards, the Workers view's provisional state (HS2-5BNWVN) and the milestone inspector's signal
+ * reasons (HS2-TB9YAR). List and Columns rows take the same prop, so the one ticket-summary contract
+ * carries it everywhere.
  */
-export interface TicketRowOrchestration {
+export interface TicketRowContextLine {
   /** State words, such as "Waits for permission"; absent when the status badge already says it. */
   state?: string;
   stateTone?: SemanticTone;
@@ -166,16 +168,16 @@ function RowClaimIndicator({
   );
 }
 
-function OrchestrationLine({ line }: { line: TicketRowOrchestration }) {
+function ContextLine({ line }: { line: TicketRowContextLine }) {
   const { state, placement, goal } = line;
   return (
-    <span class="ticket-list-row__orchestration" data-row-orchestration="true">
+    <span class="ticket-list-row__context-line" data-row-context-line="true">
       <Row wrap gap="xs" vAlign="middle">
         {state ? (
           <Badge
             tone={line.stateTone ?? 'neutral'}
             size="compact"
-            rootAttributes={{ 'data-orchestration-part': 'state' }}
+            rootAttributes={{ 'data-context-line-part': 'state' }}
           >
             {state}
           </Badge>
@@ -186,7 +188,7 @@ function OrchestrationLine({ line }: { line: TicketRowOrchestration }) {
             appearance="quiet"
             size="compact"
             maxWidth={px(220)}
-            rootAttributes={{ 'data-orchestration-part': 'placement' }}
+            rootAttributes={{ 'data-context-line-part': 'placement' }}
           >
             {placement}
           </Badge>
@@ -199,7 +201,7 @@ function OrchestrationLine({ line }: { line: TicketRowOrchestration }) {
             maxWidth={px(160)}
             title={line.goalTitle ? `Goal ${goal}: ${line.goalTitle}` : `Goal ${goal}`}
             icon={<LucideIcon icon={Goal} name="goal" />}
-            rootAttributes={{ 'data-orchestration-part': 'goal' }}
+            rootAttributes={{ 'data-context-line-part': 'goal' }}
           >
             {goal}
           </Badge>
@@ -442,7 +444,7 @@ export function TicketRow(raw: TicketRowProps) {
             )}
             {props.busy && props.claimEta && <ClaimEta eta={props.claimEta} />}
             {confidence !== undefined && featureOn('confidence') && <ConfidenceBadge value={confidence} />}
-            {props.orchestration && <OrchestrationLine line={props.orchestration} />}
+            {props.contextLine && <ContextLine line={props.contextLine} />}
             {props.tags.length > 0 ? (
               <Row wrap gap="xs" vAlign="middle" rootAttributes={{ 'data-row-tags': 'true' }}>
                 {aiCreator}

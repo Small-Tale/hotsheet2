@@ -4410,7 +4410,7 @@ export async function startHotSheetWebClient() {
     updatedLabel: ago(ticket.updated_at),
     latestConfidence: ticket.latest_confidence,
     aiCreatorLabel: aiCreatorLabel(ticket.created_by),
-    orchestration: orchestrationTargetLines.lineFor(project()?.id, ticket),
+    contextLine: orchestrationTargetLines.lineFor(project()?.id, ticket),
     pendingOperationCount: ticket.pending_operation_ids?.length ?? 0,
     pendingSyncState: pendingOperations(ticket.pending_operation_ids).some((item) => item.state === 'needs_attention')
       ? 'needs_attention'

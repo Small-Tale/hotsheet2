@@ -8,7 +8,7 @@ import type { SemanticTone } from '@kerfjs/ui/badge';
 
 import type { TicketStatus } from './components/status-badge';
 import type { TicketBoardColumnProps } from './components/ticket-board-column';
-import type { TicketRowOrchestration, TicketRowProps } from './components/ticket-row';
+import type { TicketRowContextLine, TicketRowProps } from './components/ticket-row';
 import type {
   OrchestrationTargetLine,
   OrchestrationTimeline,
@@ -390,7 +390,7 @@ export function orchestrationLine(
   item: TimelineItem,
   proposed: boolean,
   clock: ClockFormat = clockTime,
-): TicketRowOrchestration {
+): TicketRowContextLine {
   const words = runNotice(item, clock) ?? doneRepair(item) ?? ledgerWords(item) ?? stateWords(item, proposed),
     tool = toolLabel(item.tool);
   return {
@@ -409,14 +409,14 @@ export const targetLineKey = (connectionId: string, nativeId: string) => `${conn
  * HS2-S3FKJ7: a target ticket's orchestration line in its own project. The goal ticket belongs to the
  * orchestration project, so its tooltip names that project.
  */
-export function targetLineOrchestration(line: OrchestrationTargetLine): TicketRowOrchestration {
+export function targetLineOrchestration(line: OrchestrationTargetLine): TicketRowContextLine {
   const base = orchestrationLine(line.item, line.proposed),
     goalTitle = line.item.goal_title ? `${line.item.goal_title}, in ${line.owner_label}` : `In ${line.owner_label}`;
   return { ...base, goalTitle };
 }
 
 /** HS2-S3FKJ7: a target project's lines by ticket key. */
-export function targetLineMap(lines: readonly OrchestrationTargetLine[]): ReadonlyMap<string, TicketRowOrchestration> {
+export function targetLineMap(lines: readonly OrchestrationTargetLine[]): ReadonlyMap<string, TicketRowContextLine> {
   return new Map(
     lines.map((line) => [
       targetLineKey(line.item.target.connection_id, line.item.target.native_id),
@@ -469,7 +469,7 @@ export function timelineCard(
     // HS2-6GE7WM: cards gather by the site the work runs on, which the group name describes.
     group: item.site_id ?? item.target.target_id,
     groupName: item.project_label,
-    orchestration,
+    contextLine: orchestration,
   };
 }
 

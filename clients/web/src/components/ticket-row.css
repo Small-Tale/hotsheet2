@@ -151,7 +151,7 @@
   color: var(--hs-ticket-state-up-next);
 }
 /* HS2-J89JC7: the orchestration line takes a line of its own below the row's other metadata. */
-.ticket-list-row__orchestration {
+.ticket-list-row__context-line {
   display: block;
   flex: 1 0 100%;
   min-width: 0;

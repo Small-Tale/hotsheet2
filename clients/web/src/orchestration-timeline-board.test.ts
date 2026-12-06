@@ -190,7 +190,7 @@ describe('orchestration timeline on the ticket board (HS2-J89JC7)', () => {
       agentName: 'Claude',
       updatedLabel: 'Since 13:55',
       selected: true,
-      orchestration: {
+      contextLine: {
         state: undefined,
         placement: 'Build host · Claude',
         goal: 'LCH-1',
@@ -199,7 +199,7 @@ describe('orchestration timeline on the ticket board (HS2-J89JC7)', () => {
     });
     const local = timelineCard(item('step-4'), timeline, undefined, demoClock);
     expect(local.remoteClaim).toBe(false);
-    expect(local.orchestration?.placement).toBe('This machine · Codex');
+    expect(local.contextLine?.placement).toBe('This machine · Codex');
     const waiting = timelineCard(item('step-9'), timeline, undefined, demoClock);
     expect(waiting).toMatchObject({ status: 'not_started', blocked: true, busy: false, updatedLabel: 'About 16:30' });
     const done = timelineCard(item('step-1'), timeline, undefined, demoClock);
@@ -211,13 +211,13 @@ describe('orchestration timeline on the ticket board (HS2-J89JC7)', () => {
       undefined,
     );
     expect(bare.title).toBe(`${bare.slug} in Docs`);
-    expect(bare.orchestration?.placement).toBe('This machine');
+    expect(bare.contextLine?.placement).toBe('This machine');
     // A proposed plan reads relative starts and never shows Blocked.
     const proposed = demoTimeline('proposed');
     expect(timelineCard(findTimelineItem(proposed, 'step-9')!.item, proposed, undefined, demoClock)).toMatchObject({
       blocked: false,
       updatedLabel: 'About +2 h',
-      orchestration: { state: 'After API-15' },
+      contextLine: { state: 'After API-15' },
     });
     expect(cardTime(findTimelineItem(proposed, 'step-3')!.item, proposed, demoClock)).toBe('On start');
     expect(cardTime({ ...item('step-9'), estimated_start_ms: undefined }, timeline)).toBe('Not estimated');
@@ -296,7 +296,7 @@ describe('a target ticket’s orchestration line in its own project (HS2-S3FKJ7)
     );
     // The timeline card carries the same line.
     const timeline = demoTimeline('running');
-    expect(timelineCard(waiting, timeline, undefined).orchestration).toEqual(orchestrationLine(waiting, false));
+    expect(timelineCard(waiting, timeline, undefined).contextLine).toEqual(orchestrationLine(waiting, false));
   });
 
   it('keys lines by connection and native id', () => {
@@ -369,7 +369,7 @@ describe('provisional work words its ledger state as a worker’s card does (HS2
 
   it('reaches the timeline card and a target ticket’s line in its own project', () => {
     const atRisk: TimelineItem = { ...provisional, provisional: { state: 'at_risk', gates: [gate('red')] } };
-    expect(timelineCard(atRisk, demoTimeline('running'), undefined).orchestration?.state).toBe(
+    expect(timelineCard(atRisk, demoTimeline('running'), undefined).contextLine?.state).toBe(
       'At risk · repair API-12 first',
     );
     expect(
@@ -417,13 +417,13 @@ describe('HS2-FXY5QM a run nobody is plainly working on says so', () => {
   it('puts it on the card line instead of the busy Working state, and back once the worker returns', () => {
     const timeline = demoTimeline('running');
     const healthy = timelineCard(running, timeline, undefined, demoClock);
-    expect([healthy.busy, healthy.startedPhase, healthy.orchestration?.state]).toEqual([true, 'working', undefined]);
+    expect([healthy.busy, healthy.startedPhase, healthy.contextLine?.state]).toEqual([true, 'working', undefined]);
     const gone = timelineCard(withRun({ state: 'intervened' }), timeline, undefined, demoClock);
     expect([gone.busy, gone.startedPhase, gone.status]).toEqual([false, undefined, 'started']);
-    expect([gone.orchestration?.state, gone.orchestration?.stateTone]).toEqual(['No worker holds it', 'warning']);
+    expect([gone.contextLine?.state, gone.contextLine?.stateTone]).toEqual(['No worker holds it', 'warning']);
     // Its worker claims it again: dispatched, working, no line.
     const back = timelineCard(withRun({ state: 'dispatched' }), timeline, undefined, demoClock);
-    expect([back.busy, back.orchestration?.state]).toEqual([true, undefined]);
+    expect([back.busy, back.contextLine?.state]).toEqual([true, undefined]);
     // Provisional work: the run's condition comes before the ledger's words.
     expect(orchestrationLine(withRun({ paused: true }, 'provisional'), false).state).toBe('Paused');
     // A step that is not running ignores a stale run.
@@ -474,7 +474,7 @@ describe('HS2-9FS7YX a running card whose step the scheduler holds back reads he
     expect(schedulerHold(held, demoClock)?.next).toContain('by 15:00');
     const card = timelineCard(held, timeline, undefined, demoClock);
     expect([card.busy, card.startedPhase, card.status, card.remoteClaim]).toEqual([false, undefined, 'started', false]);
-    expect([card.orchestration?.state, card.orchestration?.stateTone]).toEqual(['Held until 15:00', 'warning']);
+    expect([card.contextLine?.state, card.contextLine?.stateTone]).toEqual(['Held until 15:00', 'warning']);
     expect(stateBadge(held)).toEqual({ label: 'Held', tone: 'warning' });
     // Another reason a step is left unplaced, such as a held resource, holds it too; without a retry it says so.
     const resource = lost({ reason: 'resource_held', detail: undefined, retry_at_ms: undefined });
@@ -487,7 +487,7 @@ describe('HS2-9FS7YX a running card whose step the scheduler holds back reads he
   it('says a kept session that never joined is left for a person', () => {
     const kept = lost({ decision: 'keep', retry_at_ms: undefined }, { session_state: 'running' });
     const card = timelineCard(kept, timeline, undefined, demoClock);
-    expect([card.busy, card.orchestration?.state]).toEqual([false, 'Session did not join']);
+    expect([card.busy, card.contextLine?.state]).toEqual([false, 'Session did not join']);
     expect(schedulerHold(kept)?.next).toContain('left for you');
     // A plain keep, or a never-joined keep that still has replacements, is work going on.
     expect(
@@ -525,7 +525,7 @@ describe('HS2-9FS7YX a running card whose step the scheduler holds back reads he
       { session_state: 'running' },
     );
     const card = timelineCard(again, timeline, undefined, demoClock);
-    expect([card.busy, card.startedPhase, card.orchestration?.state]).toEqual([true, 'working', undefined]);
+    expect([card.busy, card.startedPhase, card.contextLine?.state]).toEqual([true, 'working', undefined]);
     expect(stateBadge(again).label).toBe('Running');
     // It crashes too and is held again.
     expect(
@@ -534,7 +534,7 @@ describe('HS2-9FS7YX a running card whose step the scheduler holds back reads he
         timeline,
         undefined,
         demoClock,
-      ).orchestration?.state,
+      ).contextLine?.state,
     ).toBe('Held until 16:01');
   });
 });
@@ -557,7 +557,7 @@ describe('HS2-2751D6 a card whose prerequisite’s CI failed says so', () => {
     expect(stateWords({ ...waiting, waits_on: [] }, false)?.label).toBe('Waits on a prerequisite');
     // The repair lands: the same card reads plainly again.
     const timeline = demoTimeline('running');
-    const card = (reason: string) => timelineCard(withReason(reason), timeline, undefined, demoClock).orchestration;
+    const card = (reason: string) => timelineCard(withReason(reason), timeline, undefined, demoClock).contextLine;
     expect(card('gate_failed')?.state).toBe(`Waits on ${wait.slug} · CI failed`);
     expect(card('gate_pending')?.stateTone).toBe('neutral');
   });
@@ -567,7 +567,7 @@ describe('HS2-89578K a Done card whose CI gate failed reads as needing repair', 
   const done = item('step-1');
   const withCi = (ci_gate?: string) => ({ ...done, run: { ...done.run!, ci_gate } });
   const timeline = demoTimeline('running');
-  const card = (ci?: string) => timelineCard(withCi(ci), timeline, undefined, demoClock).orchestration;
+  const card = (ci?: string) => timelineCard(withCi(ci), timeline, undefined, demoClock).contextLine;
 
   it('says CI failed with a warning and a next step, and reads plainly done otherwise', () => {
     expect(done.state).toBe('done');
@@ -613,7 +613,7 @@ describe('HS2-GPABYY a Done card whose deployment failed or whose review asks fo
   type Gates = { ci_gate?: string; deployment_gate?: string; review_gate?: string };
   const withGates = (gates: Gates) => ({ ...done, run: { ...done.run!, ...gates } });
   const timeline = demoTimeline('running');
-  const card = (gates: Gates) => timelineCard(withGates(gates), timeline, undefined, demoClock).orchestration;
+  const card = (gates: Gates) => timelineCard(withGates(gates), timeline, undefined, demoClock).contextLine;
 
   it('says Deploy failed or Changes requested with a warning and a next step', () => {
     const deploy = withGates({ deployment_gate: 'failed' });

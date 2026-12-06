@@ -170,7 +170,7 @@ test('HS2-SHBSQF a remote tab shows this machine’s lines and another owner’s
     await page.locator('[data-segment-value="list"]').first().click();
     const row = (slug: string) => page.locator(`[data-ticket-slug="${slug}"]`).first();
     const part = (slug: string, name: string) =>
-      row(slug).locator(`[data-row-orchestration="true"] [data-orchestration-part="${name}"]`);
+      row(slug).locator(`[data-row-context-line="true"] [data-context-line-part="${name}"]`);
     await expect(part(mine.slug, 'state')).toHaveText('Ready', { timeout: 30_000 });
     await expect(part(mine.slug, 'goal')).toHaveText('LCH-1');
     await expect(part(mine.slug, 'placement')).toHaveText('Build host');
@@ -179,7 +179,7 @@ test('HS2-SHBSQF a remote tab shows this machine’s lines and another owner’s
     // HS2-CW8EY3: the other owner's work runs on the remote host, which the remote server calls its own
     // machine; through this tab it reads as that host, never as this machine.
     await expect(part(theirs.slug, 'placement')).toHaveText('Build host');
-    await expect(row(unplanned.slug).locator('[data-row-orchestration="true"]')).toHaveCount(0);
+    await expect(row(unplanned.slug).locator('[data-row-context-line="true"]')).toHaveCount(0);
     // One combined long poll: each half waits on its own cursor.
     await expect
       .poll(() => [...here.asked, ...there.asked].filter((ask) => !ask.endsWith(' -')).sort())

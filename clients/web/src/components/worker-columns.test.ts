@@ -152,15 +152,15 @@ describe('HS2-E9SR7R Workers composition', () => {
     });
     expect(risky).toContain('At risk · repair HS2-BASE first');
     expect(risky).toContain('Provisional on HS2-BASE · CI running');
-    expect(risky.match(/data-row-orchestration="true"/g)).toHaveLength(2);
+    expect(risky.match(/data-row-context-line="true"/g)).toHaveLength(2);
     // Confirmed work, and a view without speculation, carry no line.
     expect(
       markup({
         records: [{ qualified: 'one:same', slug: 'HS2-SAME', state: 'confirmed', gates: [] }],
         repair_first: [],
       }),
-    ).not.toContain('data-row-orchestration');
-    expect(markup(undefined)).not.toContain('data-row-orchestration');
+    ).not.toContain('data-row-context-line');
+    expect(markup(undefined)).not.toContain('data-row-context-line');
   });
 
   it('HS2-D5KXBA removes a completed card and count while keeping its worker header', () => {
