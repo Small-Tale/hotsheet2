@@ -244,8 +244,8 @@ export const demoModule: DemoModule = {
       showTickets: (id) => {
         event.value = `Opened tickets for ${existing(id)?.title ?? 'the milestone'}.`;
       },
-      openTicket: (slug) => {
-        event.value = `Opened ticket ${slug}.`;
+      openTicket: (member) => {
+        event.value = `Opened ticket ${member.slug}.`;
       },
       refresh: reset,
     }),

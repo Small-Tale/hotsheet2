@@ -278,6 +278,7 @@ import { createLiveStateStore } from '../live-state';
 import { localBridge } from '../local-bridge-client';
 import { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
 import { machineSettingsKey, machineSettingsProject } from '../machine-settings-source';
+import { milestoneMemberLink } from '../milestone-display';
 import { loadMinimizedComposers, type MinimizedComposer } from '../minimized-composer';
 import { loadMinimizedReaders, type MinimizedReader } from '../minimized-readers';
 import { isMobileViewport, isSidePanelPortal, MOBILE_BREAKPOINT } from '../mobile-layout';
@@ -8009,8 +8010,12 @@ export async function startHotSheetWebClient() {
       searchOpen.value = true;
       setAllTicketsSearch(true);
     },
-    openTicket: (slug, trigger) => {
-      void openTicketReader(slug, undefined, trigger);
+    // A linked reader by source-qualified identity: inspector members need not be in the loaded list (HS2-Q4BW16).
+    openTicket: (member, trigger) => {
+      const current = project();
+      if (!current) return;
+      ticketLinkReturnFocus = trigger;
+      void openTicketLinkMatch(milestoneMemberLink(current, member));
     },
     refresh: () => {
       const current = project();

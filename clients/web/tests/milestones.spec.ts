@@ -346,3 +346,87 @@ test('keeps an open milestone red on a refused dispatch and clears it on admissi
     await server.stop(page);
   }
 });
+
+test('opens tickets activated in the milestone inspector (HS2-Q4BW16)', async ({ page, browserName }, testInfo) => {
+  test.setTimeout(150_000);
+  const server = await realTicketServer();
+  const checkout = `/checkouts/${server.checkoutId}`;
+  try {
+    const { milestone } = await server.request<MilestoneWrite>(`${checkout}/milestones`, 'POST', {
+      title: 'Inspector Release',
+    });
+    const blocker = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', { title: 'Sign the installer' });
+    const blocked = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+      title: 'Publish the release notes',
+      details: 'Synthetic blocked member.',
+      milestone: milestone.id,
+      blocked_by: [blocker.id],
+    });
+    // A second blocked member; the inspector opens it by keyboard.
+    const parked = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+      title: 'Record the launch video',
+      details: 'Synthetic parked member.',
+      milestone: milestone.id,
+      blocked_by: [blocker.id],
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await connectProject(page, browserName, server);
+    await page.getByRole('button', { name: 'Milestones', exact: true }).click();
+    const card = page.locator(`[data-milestone-id="${milestone.id}"]`);
+    await card.click();
+    const row = (ticket: FullTicket) => page.locator(`[data-milestone-ticket-slug="${ticket.slug}"]`);
+    // Wide: the linked reader is a dialog. Phone: it is pushed onto the compact navigation stack (HS2-AZTESX).
+    const dialogReader = page.locator('dialog[data-reader-active="true"]');
+    const phoneView = page.locator(
+      '#app-compact-navigation [data-nav-key^="reader:"][data-nav-active="true"]:not([data-nav-exiting]):not([data-nav-chrome-copy])',
+    );
+    const phone = () => (page.viewportSize()?.width ?? 1440) < 600;
+    const open = async (ticket: FullTicket, keyboard: boolean) => {
+      await expect(row(ticket)).toBeVisible();
+      if (keyboard) {
+        await row(ticket).focus();
+        await page.keyboard.press('Enter');
+      } else await row(ticket).click();
+      const reader = phone() ? phoneView : dialogReader;
+      // The source-qualified ticket opens with its own identity.
+      await expect(reader).toBeVisible();
+      await expect(reader.getByText(ticket.title).first()).toBeVisible();
+      return reader;
+    };
+    const close = async () => {
+      if (phone()) {
+        await page.locator('#app-compact-navigation [data-nav-back]').first().click();
+        await expect(phoneView).toHaveCount(0);
+      } else {
+        await dialogReader.getByRole('button', { name: 'Close Ticket Reader' }).click();
+        await expect(dialogReader).toHaveCount(0);
+      }
+      // The milestone stays inspected once the reader closes.
+      await expect(page.getByRole('heading', { name: milestone.title, exact: true })).toBeVisible();
+    };
+    for (const [label, width, height] of [
+      ['wide', 1440, 900],
+      ['narrow', 390, 844],
+      ['wide-after-narrow', 1440, 900],
+    ] as const) {
+      await test.step(label, async () => {
+        await page.setViewportSize({ width, height });
+        if (width === 390) await card.click();
+        const reader = await open(blocked, false);
+        // Let the reader finish presenting before the capture.
+        await expect(async () => {
+          const before = await reader.boundingBox();
+          await page.waitForTimeout(150);
+          expect(await reader.boundingBox()).toEqual(before);
+        }).toPass({ timeout: 5_000 });
+        await page.screenshot({ path: testInfo.outputPath(`milestone-inspector-open-${label}.png`) });
+        await close();
+        // Another ticket, by keyboard, then close again.
+        await open(parked, true);
+        await close();
+      });
+    }
+  } finally {
+    await server.stop(page);
+  }
+});

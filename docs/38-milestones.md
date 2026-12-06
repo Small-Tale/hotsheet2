@@ -510,7 +510,9 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   and Integration Branch. The inspector shows the branch when set (HS2-6E0H3X).
 - **Milestone inspector** (HS2-NSVKGE). Selecting a milestone shows its editable due date, read-only
   status counts, and **Blocked**, **At Risk**, and **Needs Answers** sections. Each signal opens its
-  ticket. The footer shows health and progress. **Show Tickets** and double-clicking the milestone
+  ticket by click or keyboard, by its source-qualified identity, in the linked ticket reader (pushed on
+  a phone), whether or not the current ticket list has loaded it; closing the reader returns to the
+  inspected milestone (HS2-Q4BW16). The footer shows health and progress. **Show Tickets** and double-clicking the milestone
   both open the ticket list with a `milestone:` filter. **Edit Milestone…** opens the editor with
   **Close Milestone…** at the start of its footer. Edit and close or reopen also appear in the row's
   context menu. The inspector's menu offers Delete, and a close with open members offers Move Open

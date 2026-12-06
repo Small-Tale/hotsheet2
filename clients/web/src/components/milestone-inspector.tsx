@@ -36,7 +36,10 @@ function signalSection(title: string, signals: readonly MilestoneSignal[]) {
           rootAttributes={{
             'data-key': `${ticket.connection_id}:${ticket.id}:${code}`,
             'data-ticket-qualified-id': `${ticket.connection_id}:${ticket.id}`,
+            'data-ticket-connection-id': ticket.connection_id,
+            'data-ticket-id': ticket.id,
             'data-milestone-ticket-slug': ticket.slug,
+            'data-milestone-ticket-title': ticket.title,
           }}
         />
       ))}

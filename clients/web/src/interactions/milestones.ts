@@ -1,6 +1,7 @@
 import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
+import type { MilestoneMember } from '../api';
 import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
 import { revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';
 import type { createMilestoneWorkspace, MilestoneDialogKind } from '../features/milestone-workspace';
@@ -15,7 +16,8 @@ export function wireMilestones(
     enter: () => void;
     inspect: (id: string, trigger: HTMLElement) => void;
     showTickets: (id: string) => void;
-    openTicket: (slug: string, trigger: HTMLElement) => void;
+    /** Open an inspector row's ticket by its source-qualified identity (HS2-Q4BW16). */
+    openTicket: (member: MilestoneMember, trigger: HTMLElement) => void;
     refresh: () => void;
   },
 ): () => void {
@@ -50,8 +52,17 @@ export function wireMilestones(
       if (id) bindings.showTickets(id);
     }),
     delegate<HTMLElement>(root, 'click', MILESTONE_ACTIONS.openTicket.selector, (_event, target) => {
-      const slug = target.dataset.milestoneTicketSlug;
-      if (slug) bindings.openTicket(slug, target);
+      const { ticketConnectionId, ticketId, milestoneTicketSlug, milestoneTicketTitle } = target.dataset;
+      if (ticketConnectionId && ticketId && milestoneTicketSlug)
+        bindings.openTicket(
+          {
+            connection_id: ticketConnectionId,
+            id: ticketId,
+            slug: milestoneTicketSlug,
+            title: milestoneTicketTitle ?? milestoneTicketSlug,
+          },
+          target,
+        );
     }),
     delegate<HTMLElement>(root, 'click', MILESTONE_ACTIONS.toggleClosed.selector, () => {
       workspace.closedExpanded.value = !workspace.closedExpanded.peek();

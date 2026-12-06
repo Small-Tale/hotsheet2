@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { MilestoneSignal, MilestoneSummary } from './api';
-import { milestoneProgressText, milestoneSignals, splitMilestones, uniqueSignalTickets } from './milestone-display';
+import {
+  milestoneMemberLink,
+  milestoneProgressText,
+  milestoneSignals,
+  splitMilestones,
+  uniqueSignalTickets,
+} from './milestone-display';
 
 function milestone(id: string, state: MilestoneSummary['state'], due?: string): MilestoneSummary {
   return {
@@ -51,5 +57,26 @@ describe('milestone display (HS2-NSVKGE)', () => {
     expect(blocked).toHaveLength(1);
     expect(atRisk).toHaveLength(3);
     expect(uniqueSignalTickets(atRisk)).toBe(2);
+  });
+});
+
+describe('milestoneMemberLink (HS2-Q4BW16)', () => {
+  it('opens a member by its source-qualified identity in the milestone project', () => {
+    const project = { id: 'checkout-a', name: 'Launchpad' };
+    expect(
+      milestoneMemberLink(project, { connection_id: 'git', id: '01ABC', slug: 'HS-1', title: 'Sign the installer' }),
+    ).toEqual({
+      projectId: 'checkout-a',
+      projectName: 'Launchpad',
+      ticketId: '01ABC',
+      qualifiedId: 'git:01ABC',
+      connectionId: 'git',
+      slug: 'HS-1',
+      title: 'Sign the installer',
+    });
+    // The same slug in another source stays distinct.
+    expect(
+      milestoneMemberLink(project, { connection_id: 'github-1', id: '42', slug: 'HS-1', title: 'Other' }).qualifiedId,
+    ).toBe('github-1:42');
   });
 });

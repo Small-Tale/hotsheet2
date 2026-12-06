@@ -1,4 +1,5 @@
-import type { MilestoneHealth, MilestoneSignal, MilestoneSummary } from './api';
+import type { MilestoneHealth, MilestoneMember, MilestoneSignal, MilestoneSummary } from './api';
+import type { TicketLinkMatch } from './ticket-link-resolution';
 
 const healthDisplay = {
   done: { label: 'Done', badge: 'success', progress: 'success' },
@@ -49,5 +50,21 @@ export function splitMilestones(milestones: readonly MilestoneSummary[]) {
   return {
     open: milestones.filter((item) => item.state !== 'closed').sort(compare),
     closed: milestones.filter((item) => item.state === 'closed').sort(compare),
+  };
+}
+
+/**
+ * The ticket link a milestone inspector row opens (HS2-Q4BW16): the member's source-qualified identity in
+ * the milestone's project, so the reader opens it whether or not the current ticket list has loaded it.
+ */
+export function milestoneMemberLink(project: { id: string; name: string }, member: MilestoneMember): TicketLinkMatch {
+  return {
+    projectId: project.id,
+    projectName: project.name,
+    ticketId: member.id,
+    qualifiedId: `${member.connection_id}:${member.id}`,
+    connectionId: member.connection_id,
+    slug: member.slug,
+    title: member.title,
   };
 }
