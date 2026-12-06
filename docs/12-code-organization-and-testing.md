@@ -315,6 +315,19 @@ Three other local environment effects look like regressions but are not:
   and `env!("CARGO_BIN_EXE_…")` anywhere else. Compose the two helpers as
   `first_launch::launched(workspace_bin::path(name), args)`.
 
+Run `node scripts/test-quiet.mjs rust-remote-scratch` to report scratch
+residue for the fixed `hotsheet-server` `remote_servers` Nextest target
+(HS2-AVAHQ2). The ordinary Rust prebuild stages fixture siblings, including
+`hs-fake-agent`, before the tests get a fresh private temporary directory.
+Nextest uses all features and zero retries. The wrapper reports the initial
+and final number of real `.tmp*` directories and other top-level entries
+inside that directory. It retains failed or nonempty scratch for diagnosis.
+Test failures keep their original exit code. Enable `--require-zero`
+explicitly to fail a passing child run that leaves entries. Reporting is the
+default, and the tier takes no runner filters or additional targets. Nextest's
+own leak markers report open process output pipes separately from this
+scratch measurement.
+
 ### 12.6.2 Isolated Clippy artifacts
 
 The repository's `cargo lint` alias supplies the scoped Cargo config

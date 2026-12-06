@@ -31,7 +31,7 @@ fn ticket(store: &FsStore, title: &str) -> hotsheet_model::Ticket {
 async fn hs2_75q254_a_restarted_server_reconciles_ci_validation_and_session_truthfully() {
     assert!(hotsheet_aitools::test_permission_vault_available());
     hotsheet_aitools::enable_test_permission_vault();
-    let root = tempfile::tempdir().unwrap();
+    let mut root = tempfile::tempdir().unwrap();
     let home = root.path().join("home");
     let source = root.path().join("store");
     let plugins = fake_plugins(root.path());
@@ -381,5 +381,14 @@ async fn hs2_75q254_a_restarted_server_reconciles_ci_validation_and_session_trut
     );
     assert_eq!(collected["result"]["state"], "passed", "{collected}");
     assert_eq!(collected["result"]["result_id"], expected_result.as_str());
-    second.begin_stopping();
+    drain_fixture_states(
+        &mut root,
+        &[
+            ("previous server", &first, &home),
+            ("successor", &second, &home),
+        ],
+    )
+    .await
+    .assert_complete();
+    root.close().expect("remove drained scratch root");
 }

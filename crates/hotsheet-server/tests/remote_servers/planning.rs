@@ -821,7 +821,7 @@ async fn hs2_3h51nm_a_drafting_update_survives_a_restart_with_its_planner() {
             .await
             .contains(&"plan_update_planner_ended".to_owned())
     );
-    world.host.begin_stopping();
+    world.finish().await;
 }
 
 /// HS2-3H51NM (HS2-190RDX): the server restarts while a plan update drafts and the
@@ -887,5 +887,5 @@ async fn hs2_3h51nm_a_drafting_update_fails_when_its_planner_is_lost_in_a_restar
         .to_owned();
     assert_ne!(started, terminal, "a new planner");
     assert_eq!(drawer(&world.router).await.len(), 1);
-    world.host.begin_stopping();
+    world.finish().await;
 }

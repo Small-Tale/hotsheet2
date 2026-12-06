@@ -1215,4 +1215,18 @@ async fn hs2_vpd0zv_the_hosted_member_event_releases_the_run_and_its_successor()
             "dependent run stayed held"
         );
     }
+
+    let World {
+        _root: mut root,
+        home,
+        host,
+        router,
+        ..
+    } = world;
+    drain_fixture_states(&mut root, &[("milestone host", &host, &home)])
+        .await
+        .assert_complete();
+    drop(router);
+    drop(host);
+    root.close().expect("remove drained milestone scratch root");
 }

@@ -117,10 +117,22 @@ pub(super) fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
+/// The broker deliberately outlives a World server restart. If a fixture panics,
+/// dropping its broker still stops the serving task.
+struct FixtureBroker {
+    socket: PathBuf,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for FixtureBroker {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
 /// A server whose own store is not the checkout's: the project has its own linked
 /// store, and it orchestrates itself as one target.
 pub(super) struct World {
-    pub(super) _root: tempfile::TempDir,
     pub(super) home: PathBuf,
     pub(super) server_store: PathBuf,
     pub(super) project: PathBuf,
@@ -134,15 +146,9 @@ pub(super) struct World {
     plugins: PathBuf,
     /// HS2-3H51NM: the detached terminal broker's socket, when terminals outlive a
     /// restart of the server, and the in-process broker serving it.
-    broker: Option<(PathBuf, tokio::task::JoinHandle<()>)>,
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        if let Some((_, broker)) = &self.broker {
-            broker.abort();
-        }
-    }
+    broker: Option<FixtureBroker>,
+    // Drop the fixture resources before the scratch root on an assertion failure.
+    pub(super) _root: tempfile::TempDir,
 }
 
 impl World {
@@ -190,13 +196,16 @@ impl World {
                 "planning-restart".into(),
                 Arc::new(hotsheet_terminals::TerminalManager::new()),
             ));
-            (socket, serving)
+            FixtureBroker {
+                socket,
+                task: serving,
+            }
         });
         let host = Self::serving(
             &server_store,
             &home,
             &plugins,
-            broker.as_ref().map(|(socket, _)| socket.as_path()),
+            broker.as_ref().map(|broker| broker.socket.as_path()),
         );
         let project = root.path().join("project");
         git_project(&project);
@@ -248,29 +257,73 @@ impl World {
     /// on and the new server reaches them.
     pub(super) async fn restart(&mut self) {
         if self.broker.is_none() {
-            for tab in drawer(&self.router).await {
-                let id = tab["id"].as_str().unwrap();
-                let (status, _) = api(
-                    self.router.clone(),
-                    "DELETE",
-                    &format!("/terminals/{id}"),
-                    Value::Null,
-                    true,
-                )
-                .await;
-                assert_eq!(status, StatusCode::NO_CONTENT);
-            }
+            self.close_terminals("before session host restart").await;
         }
-        self.host.begin_stopping();
+        // The detached broker belongs to the fixture and remains available to the
+        // successor. The previous server's writers belong to that server.
+        drain_fixture_states(
+            &mut self._root,
+            &[("previous session host", &self.host, &self.home)],
+        )
+        .await
+        .assert_complete();
         let next = Self::serving(
             &self.server_store,
             &self.home,
             &self.plugins,
-            self.broker.as_ref().map(|(socket, _)| socket.as_path()),
+            self.broker.as_ref().map(|broker| broker.socket.as_path()),
         );
         next.spawn_run_recovery();
         self.router = app(next.clone());
         self.host = next;
+    }
+
+    async fn close_terminals(&self, phase: &str) {
+        for tab in drawer(&self.router).await {
+            let id = tab["id"].as_str().unwrap();
+            let (status, _) = api(
+                self.router.clone(),
+                "DELETE",
+                &format!("/terminals/{id}"),
+                Value::Null,
+                true,
+            )
+            .await;
+            assert_eq!(
+                status,
+                StatusCode::NO_CONTENT,
+                "fixture terminal close {phase}"
+            );
+        }
+    }
+
+    pub(super) async fn finish(mut self) {
+        let drain =
+            drain_fixture_states(&mut self._root, &[("session host", &self.host, &self.home)])
+                .await;
+        self.close_terminals("during final teardown").await;
+        if let Some(mut broker) = self.broker.take() {
+            broker.task.abort();
+            let stopped =
+                tokio::time::timeout(std::time::Duration::from_secs(10), &mut broker.task)
+                    .await
+                    .expect("fixture broker did not stop after final session host drain");
+            if let Err(error) = stopped {
+                assert!(error.is_cancelled(), "fixture broker failed: {error}");
+            }
+        }
+        drain.assert_complete();
+        drop(self.router);
+        drop(self.host);
+        // TempDir::close decorates errors with the scratch path and loses the OS code.
+        // Perform the same single removal explicitly and report only the error category.
+        std::fs::remove_dir_all(self._root.keep()).unwrap_or_else(|error| {
+            panic!(
+                "remove drained session scratch root after terminal close: {:?} (OS code {:?})",
+                error.kind(),
+                error.raw_os_error(),
+            )
+        });
     }
 
     pub(super) async fn call(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
@@ -523,6 +576,7 @@ async fn hs2_2dpgdy_a_role_prompt_waits_for_the_tool_and_joining_is_confirmed_by
     let again = world.sync(&started).await;
     assert_eq!(again["joined_at_ms"], joined["joined_at_ms"]);
     assert_eq!(drawer(&world.router).await.len(), 1);
+    world.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -543,6 +597,7 @@ async fn hs2_2dpgdy_a_tool_without_session_push_gets_its_role_at_launch() {
         prompt.contains(started["hosted"]["worker_id"].as_str().unwrap()),
         "{prompt}"
     );
+    world.finish().await;
 }
 
 /// HS2-KK3CCE: Antigravity's own `[launch] prompt_args` (`agy -i <prompt>`, verified on agy
@@ -582,6 +637,7 @@ async fn hs2_kk3cce_antigravity_takes_its_role_prompt_with_dash_i_at_launch() {
         .position(|arg| *arg == "-i")
         .expect("-i on the command line");
     assert_eq!(argv[at + 1], prompt, "{argv:?}");
+    world.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -684,6 +740,7 @@ async fn hs2_wefjv8_a_session_in_another_checkout_starts_with_that_checkouts_con
         "tool_setup_failed"
     );
     assert_eq!(drawer(&world.router).await.len(), 1);
+    world.finish().await;
 }
 
 /// Every decision record of the owner's scheduler, in order.
@@ -995,6 +1052,7 @@ async fn hs2_yc2p7k_an_orchestrator_started_session_works_its_step_end_to_end() 
         1,
         "{log:?}"
     );
+    world.finish().await;
 }
 
 /// HS2-MBDKWQ: an AI terminal a person opens from the drawer in another registered
@@ -1052,4 +1110,5 @@ async fn hs2_mbdkwq_a_drawer_terminal_in_another_checkout_starts_with_its_config
         .map(|tab| tab["id"].clone())
         .collect();
     assert!(!names.contains(&json!("drawer-mbdkwq-hs1")), "{names:?}");
+    world.finish().await;
 }

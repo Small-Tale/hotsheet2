@@ -87,7 +87,7 @@ impl TwoProjects {
     }
 
     /// HS2-04WW8B: the server stops; the terminals it hosts die with its process.
-    async fn stop(&self) {
+    async fn stop(&mut self) {
         for tab in drawer(&self.router).await {
             let id = tab["id"].as_str().unwrap();
             let (status, _) = api(
@@ -100,7 +100,16 @@ impl TwoProjects {
             .await;
             assert_eq!(status, StatusCode::NO_CONTENT);
         }
-        self.host.begin_stopping();
+        drain_fixture_states(&mut self._root, &[("planner", &self.host, &self.home)])
+            .await
+            .assert_complete();
+    }
+
+    async fn finish(mut self) {
+        self.stop().await;
+        self._root
+            .close()
+            .expect("remove drained planner scratch root");
     }
 
     /// HS2-04WW8B: a new server starts over the same home; its start-up alone follows
@@ -443,6 +452,7 @@ async fn hs2_tzccbj_a_new_target_ticket_replans_the_default_goal_on_a_real_serve
     assert_eq!(shown["update"]["state"], "drafting", "{shown}");
     assert_ne!(shown["update"]["update_id"], update_id.as_str(), "{shown}");
     assert_eq!(drawer(&world.router).await.len(), 1, "no second planner");
+    world.finish().await;
 }
 
 /// The follower's authorization of its target reads, as the orchestrator: the first
@@ -481,6 +491,7 @@ async fn hs2_tzccbj_the_server_follows_a_target_only_for_the_default_goal() {
             count(audit, is_follower_authorized) >= 2
         })
         .await;
+    world.finish().await;
 }
 
 /// HS2-A0853J: on a real server, a ticket written into the target right after Propose
@@ -515,7 +526,7 @@ async fn hs2_a0853j_a_ticket_written_while_the_follower_seeds_replans() {
     // just after the audit entry, so wait for it).
     world.handed_until(1).await;
     assert_eq!(count(&world.audit().await, is_auto), 1);
-    world.host.begin_stopping();
+    world.finish().await;
 }
 
 /// HS2-04WW8B: the follower's catch-up listing of the target's open tickets (and any
@@ -607,5 +618,5 @@ async fn hs2_04ww8b_a_ticket_created_while_the_server_was_down_replans_once() {
         })
         .await;
     assert_eq!(count(&audit, is_auto), 1, "{audit:?}");
-    world.host.begin_stopping();
+    world.finish().await;
 }

@@ -209,7 +209,7 @@ async fn hs2_kxka7x_a_schedule_fires_once_per_slot_and_dry_run_writes_nothing() 
     assert_eq!(status, StatusCode::OK, "{removed}");
     let (_, listed) = world.call("POST", "/triggers/list", json!({})).await;
     assert_eq!(listed["triggers"], json!([]));
-    world.host.begin_stopping();
+    world.finish().await;
 }
 
 fn git(root: &std::path::Path, args: &[&str]) -> String {
@@ -457,7 +457,7 @@ async fn hs2_kxka7x_a_ticket_opened_and_a_red_branch_fire_once_through_the_follo
         assert_eq!(status, StatusCode::OK, "{paused}");
         assert_eq!(paused["state"], "paused");
     }
-    world.host.begin_stopping();
+    world.finish().await;
 }
 
 /// HS2-W8S3TV: a `commit_landed` trigger learns a landed commit from the branch's head
@@ -626,5 +626,5 @@ async fn hs2_w8s3tv_a_landed_commit_fires_from_the_branch_head_without_ci() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{paused}");
-    world.host.begin_stopping();
+    world.finish().await;
 }

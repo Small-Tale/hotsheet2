@@ -4306,8 +4306,13 @@ remote transport, which cannot be interrupted, is left to end within its own bou
 wait with its answer dropped while the follow thread is joined. A stop interrupts the
 hosted-session, line-push, scheduler-wake and automation followers' idle file waits
 (HS2-492NHE). While serving, they keep their 1 s safety re-check.
-A scheduling, target or gate loop's blocking step already in flight
-ends within its own bounded wait and does nothing more. Every loop uses one backoff
+When a server starts stopping, its scheduler, target, gate, branch, and head loops
+cancel queued steps. A running blocking step stays owned until it returns, and the
+loop discards its result without starting another step. A drain that reaches the
+two-second grace reports the remaining work. Later or concurrent drains still observe
+that work even if an earlier drain was cancelled. Terminal role retries and session
+change notifications stop accepting callbacks and join any callback already writing
+before the server closes (HS2-AVAHQ2). Every loop uses one backoff
 (`Backoff`: 1 s doubling to 60 s, reset by progress). A step that returns in under
 250 ms without learning anything counts as idle and backs off. A loop step that
 was already waiting when its server began stopping runs no pass either (HS2-VRC0CQ): the

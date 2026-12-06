@@ -104,6 +104,7 @@ async fn hs2_dg0ypa_a_held_run_refuses_a_second_session_until_its_holder_is_gone
         ]
     );
     assert_eq!(super::sessions::drawer(&world.router).await.len(), 1);
+    world.finish().await;
 }
 
 async fn decisions(world: &World) -> Vec<Value> {
@@ -270,6 +271,7 @@ async fn hs2_t16sk0_the_loop_reports_a_run_nobody_assigns_and_claims_it_for_its_
     assert_eq!(sessions.as_array().unwrap().len(), 1, "{sessions}");
     let ticks = log.iter().filter(|entry| entry["kind"] == "tick").count();
     assert!(ticks <= 12, "{ticks} logged passes: {log:?}");
+    world.finish().await;
 }
 
 fn ops_ticket(world: &World, ticket: &hotsheet_model::Ticket) -> hotsheet_model::Ticket {
@@ -372,6 +374,7 @@ async fn hs2_nptks8_the_loop_replaces_a_session_that_never_joins_and_keeps_one_t
         )
         .await;
     assert!(joined["joined_at_ms"].is_u64(), "{joined}");
+    world.finish().await;
 }
 
 /// HS2-R7QH35: on a real server, a session the loop refills with the next step's run
@@ -471,4 +474,5 @@ async fn hs2_r7qh35_a_refilled_session_receives_the_exact_ticket_of_its_new_run(
         1,
         "{prompts}"
     );
+    world.finish().await;
 }

@@ -167,6 +167,7 @@ async fn hs2_36xddx_a_held_template_step_is_placed_once_a_person_accepts() {
         ["template_accepted", "template_accept_existing"],
         "{audit}"
     );
+    fleet.shut_down_drained(&[]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 6)]
@@ -183,6 +184,7 @@ async fn hs2_36xddx_a_template_that_does_not_wait_is_placed_at_once() {
     assert!(!placed.run_id.is_empty());
     let item = item_state(&fleet, &step).await;
     assert_ne!(item["state"], "waits_for_accept", "{item}");
+    fleet.shut_down_drained(&[]).await;
 }
 
 /// HS2-38MFXT: another machine of the same orchestration project: its own home and
@@ -247,16 +249,6 @@ impl OtherMachine {
             .await;
         assert_eq!(bound["usable"], true, "{bound}");
         machine
-    }
-
-    /// Its scheduling loop ends with the test, not at its next bounded wait: the loop
-    /// waits on files, so after the stop its marker is moved to end that wait.
-    async fn stop(self) {
-        self.state.begin_stopping();
-        hotsheet_cli::orchestration::OrchestrationRuntime::scheduler_wake_at(&self.home);
-        self.state
-            .shutdown_orchestration(std::time::Duration::from_secs(10))
-            .await;
     }
 
     async fn call(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
@@ -402,7 +394,9 @@ async fn hs2_38mfxt_another_machine_holds_the_step_and_its_accept_releases_both(
         )
         .await;
     assert_eq!(again["outcome"], "existing", "{again}");
-    other.stop().await;
+    fleet
+        .shut_down_drained(&[("other machine", &other.state, other.home.as_path())])
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 6)]
@@ -436,7 +430,9 @@ async fn hs2_38mfxt_an_accept_on_the_applying_machine_releases_the_other_one() {
         )
         .await;
     assert_eq!(again["outcome"], "existing", "{again}");
-    other.stop().await;
+    fleet
+        .shut_down_drained(&[("other machine", &other.state, other.home.as_path())])
+        .await;
 }
 
 /// HS2-0YHA2S: the Orchestration header's one Accept Plan (`{"all": true}`) releases
@@ -500,6 +496,7 @@ async fn hs2_0yha2s_one_accept_releases_every_held_plan() {
         .await;
     assert_eq!(again["outcome"], "existing", "{again}");
     assert_eq!(again["released"], json!([]), "{again}");
+    fleet.shut_down_drained(&[]).await;
 }
 
 /// HS2-MGG1GM: the checked-in plan as an older Hot Sheet reads it: version 1 and only
@@ -616,5 +613,7 @@ async fn hs2_mgg1gm_a_closed_goals_hold_retires_on_either_machine_and_the_plan_i
         .ok("POST", "/scheduler/tick", json!({"actor":Fleet::ai()}))
         .await;
     assert_eq!(checked_in_plan(&fleet).0, text);
-    other.stop().await;
+    fleet
+        .shut_down_drained(&[("other machine", &other.state, other.home.as_path())])
+        .await;
 }

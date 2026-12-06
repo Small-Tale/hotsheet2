@@ -1419,16 +1419,34 @@ impl Fleet {
         )
     }
 
-    /// Stop everything this fleet started outside the test process.
-    pub(super) async fn shut_down(mut self) {
-        self.controller.begin_stopping();
-        self.peer_state.begin_stopping();
+    async fn stop_fixture_resources(&mut self) {
         if let Some(peer) = self.peer.take() {
             peer.stop().await;
         }
         cli_named(&self.home, &["job", "watch"], &["stop"]);
         drop(std::mem::take(&mut self.watchers));
-        drop(self.root);
+    }
+
+    /// Stop everything this fleet started before removing its scratch root.
+    pub(super) async fn shut_down(self) {
+        self.shut_down_drained(&[]).await;
+    }
+
+    /// Keep a shared scratch root owned until fleet and additional states drain.
+    pub(super) async fn shut_down_drained(mut self, additional: &[(&str, &AppState, &Path)]) {
+        let states = [
+            ("controller", &self.controller, self.home.as_path()),
+            ("peer", &self.peer_state, self.peer_home.as_path()),
+        ]
+        .into_iter()
+        .chain(additional.iter().copied())
+        .collect::<Vec<_>>();
+        let drain = drain_fixture_states(&mut self.root, &states).await;
+        self.stop_fixture_resources().await;
+        drain.assert_complete();
+        self.root
+            .close()
+            .expect("remove drained fleet scratch root");
     }
 }
 

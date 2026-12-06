@@ -620,7 +620,7 @@ async fn hs2_ebhdsb_stdio_mcp_dispatches_and_supervises_a_run() {
 async fn hs2_7qhwhj_a_remote_run_completes_from_the_peers_change_feed_without_polling() {
     assert!(hotsheet_aitools::test_permission_vault_available());
     hotsheet_aitools::enable_test_permission_vault();
-    let root = tempfile::tempdir().unwrap();
+    let mut root = tempfile::tempdir().unwrap();
     let paths = Paths::at(root.path().join("tls"));
     init_ca(&paths, &[]).unwrap();
     let device = issue_device(&paths, "synthetic-orchestrator").unwrap();
@@ -640,7 +640,7 @@ async fn hs2_7qhwhj_a_remote_run_completes_from_the_peers_change_feed_without_po
     // A second router on the same peer state stands in for a worker using the peer's
     // own API; its ticket writes reach the peer's change stream.
     let peer_api = app(peer_state.clone());
-    let peer = serve(peer_state, &paths, None).await;
+    let peer = serve(peer_state.clone(), &paths, None).await;
     let home = root.path().join("controller-home");
     std::fs::create_dir(&home).unwrap();
     let source = root.path().join("controller-store");
@@ -665,7 +665,7 @@ async fn hs2_7qhwhj_a_remote_run_completes_from_the_peers_change_feed_without_po
     let host = host.with_orchestration_runtime(super::orchestration::shared_runtime(
         &source, &home, &memory,
     ));
-    let router = app(host);
+    let router = app(host.clone());
     let base = format!("/checkouts/{}/orchestration", owner.id);
     let added = api(
         router.clone(),
@@ -787,7 +787,8 @@ async fn hs2_7qhwhj_a_remote_run_completes_from_the_peers_change_feed_without_po
     assert_eq!(view["observed"]["status"], "completed");
     // The peer's hosted feed needs the bearer and answers a handshake at once.
     let hosted = format!("/checkouts/{}/target-events", peer_checkout.id);
-    let peer_router = app(state(&peer_source, &peer_home));
+    let handshake_state = state(&peer_source, &peer_home);
+    let peer_router = app(handshake_state.clone());
     assert_eq!(
         api(peer_router.clone(), "GET", &hosted, Value::Null, false)
             .await
@@ -797,7 +798,19 @@ async fn hs2_7qhwhj_a_remote_run_completes_from_the_peers_change_feed_without_po
     let (status, handshake) = api(peer_router, "GET", &hosted, Value::Null, true).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(handshake["events"], json!([]));
+    let drain = drain_fixture_states(
+        &mut root,
+        &[
+            ("controller", &host, &home),
+            ("peer", &peer_state, &peer_home),
+            ("handshake", &handshake_state, &peer_home),
+        ],
+    )
+    .await;
     peer.stop().await;
+    drain.assert_complete();
+    root.close()
+        .expect("remove drained remote-feed scratch root");
 }
 
 /// Follow a hosted target feed from `cursor`, as a run follower does, until a page

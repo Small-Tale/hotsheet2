@@ -39,7 +39,7 @@ fn kinds(page: &Value) -> Vec<String> {
 async fn hs2_wbredm_cli_controls_a_run_and_a_starting_server_reconciles_what_was_left() {
     assert!(hotsheet_aitools::test_permission_vault_available());
     hotsheet_aitools::enable_test_permission_vault();
-    let root = tempfile::tempdir().unwrap();
+    let mut root = tempfile::tempdir().unwrap();
     let home = root.path().join("home");
     std::fs::create_dir(&home).unwrap();
     let source = root.path().join("store");
@@ -321,7 +321,10 @@ async fn hs2_wbredm_cli_controls_a_run_and_a_starting_server_reconciles_what_was
     // Recovery claimed nothing and queued nothing a second time.
     assert_eq!(store.read_ticket(&pooled.id).unwrap().claim_count, 1);
     assert!(store.read_ticket(&direct.id).unwrap().claimed_by.is_none());
-    host.begin_stopping();
+    drain_fixture_states(&mut root, &[("recovering server", &host, &home)])
+        .await
+        .assert_complete();
+    root.close().expect("remove drained scratch root");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

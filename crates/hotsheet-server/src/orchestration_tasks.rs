@@ -8,25 +8,34 @@
 //! starts its threads under [`OrchestrationTasks::threads`], and the async loops are kept
 //! here with the registry that holds one loop per key. `begin_stopping` signals them all;
 //! [`OrchestrationTasks::shutdown`] then waits for them, within a bound.
+use futures_util::FutureExt;
+use futures_util::future::{BoxFuture, Shared, join_all};
 use hotsheet_cli::orchestration::{RuntimeTasks, TasksShutdown};
 use hotsheet_sync::LockExt;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
-use tokio::task::JoinHandle;
+use std::time::Duration;
+use tokio::task::AbortHandle;
+use tokio::time::{Instant, timeout_at};
 
 /// How long a stopping server waits for its orchestration work to end. A step already
-/// in flight (one bounded long poll on a target) may take longer; it is then left to
-/// end on its own and does nothing more.
+/// in flight (one bounded long poll on a target) may take longer and remains
+/// outstanding until it ends.
 pub const ORCHESTRATION_SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
 /// This server's orchestration loops and threads.
 #[derive(Default)]
 pub struct OrchestrationTasks {
     threads: Arc<RuntimeTasks>,
-    loops: Mutex<Vec<JoinHandle<()>>>,
+    loops: Mutex<Vec<OwnedLoop>>,
     /// The keys of the loops running now, one loop per key.
     running: Mutex<HashSet<String>>,
+}
+
+/// Keep one completion even if every current shutdown waiter expires or is dropped.
+struct OwnedLoop {
+    task: AbortHandle,
+    completion: Shared<BoxFuture<'static, ()>>,
 }
 
 /// How an [`OrchestrationTasks::shutdown`] ended.
@@ -81,8 +90,16 @@ impl OrchestrationTasks {
         if self.threads.is_stopping() {
             return false;
         }
-        loops.retain(|handle| !handle.is_finished());
-        loops.push(tokio::spawn(work));
+        loops.retain(|work| !work.task.is_finished());
+        let handle = tokio::spawn(work);
+        loops.push(OwnedLoop {
+            task: handle.abort_handle(),
+            completion: async move {
+                let _ = handle.await;
+            }
+            .boxed()
+            .shared(),
+        });
         true
     }
 
@@ -102,7 +119,7 @@ impl OrchestrationTasks {
         self.loops
             .lock_or_recover()
             .iter()
-            .filter(|handle| !handle.is_finished())
+            .filter(|work| !work.task.is_finished())
             .count()
     }
 
@@ -117,22 +134,38 @@ impl OrchestrationTasks {
     pub async fn shutdown(&self, grace: Duration) -> OrchestrationShutdown {
         self.stop();
         let deadline = Instant::now() + grace;
-        let loops: Vec<JoinHandle<()>> = std::mem::take(&mut *self.loops.lock_or_recover());
-        let mut loops_outstanding = 0;
-        for handle in loops {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if tokio::time::timeout(left, handle).await.is_err() {
-                loops_outstanding += 1;
+        let completions: Vec<_> = self
+            .loops
+            .lock_or_recover()
+            .iter()
+            .map(|work| work.completion.clone())
+            .collect();
+        let _ = timeout_at(deadline, join_all(completions)).await;
+        let loops_outstanding = {
+            let mut loops = self.loops.lock_or_recover();
+            loops.retain(|work| !work.task.is_finished());
+            loops.len()
+        };
+
+        // This helper can itself wait for a blocking-pool slot. It must not extend
+        // the deadline, even when it starts late or a caller drops its wait.
+        let mut threads = TasksShutdown {
+            joined: 0,
+            outstanding: self.threads.running(),
+        };
+        if Instant::now() < deadline {
+            let owner = self.threads.clone();
+            let mut join = tokio::task::spawn_blocking(move || {
+                owner.shutdown(deadline.saturating_duration_since(Instant::now()))
+            });
+            match timeout_at(deadline, &mut join).await {
+                Ok(Ok(report)) => threads = report,
+                _ => {
+                    join.abort();
+                    threads.outstanding = self.threads.running();
+                }
             }
         }
-        let threads = self.threads.clone();
-        let left = deadline.saturating_duration_since(Instant::now());
-        let threads = tokio::task::spawn_blocking(move || threads.shutdown(left))
-            .await
-            .unwrap_or(TasksShutdown {
-                joined: 0,
-                outstanding: self.threads.running(),
-            });
         OrchestrationShutdown {
             loops_outstanding,
             threads,

@@ -243,3 +243,94 @@ for (const outcome of [
     }
   });
 }
+
+test('HS2-AVAHQ2 remote scratch uses one fixed Rust suite and keeps its sibling prebuild', () => {
+  const tier = 'rust-remote-scratch';
+  const [build, run] = TIERS[tier].steps([]);
+  assert.deepEqual(build, TIERS.rust.steps([])[0]);
+  assert.ok(build.args.includes('hotsheet-terminals'));
+  assert.deepEqual(run.args.slice(-13), [
+    '--locked',
+    '--offline',
+    '--all-features',
+    '-p',
+    'hotsheet-server',
+    '--test',
+    'remote_servers',
+    '--profile',
+    'default',
+    '--ignore-default-filter',
+    '--no-tests=fail',
+    '--retries',
+    '0',
+  ]);
+  assert.equal(parseArgs([tier, '--require-zero']).requireZero, true);
+  assert.throws(() => parseArgs([tier, '--', '-E', 'test(example)']), /fixed target/);
+  assert.throws(() => parseArgs([`${tier},rust`]), /runs alone/);
+  assert.throws(() => parseArgs(['rust', '--require-zero']), /applies only/);
+});
+
+test("HS2-AVAHQ2 remote scratch isolates only the test and preserves residue and the runner's status", async () => {
+  const tier = 'rust-remote-scratch';
+  const logDir = tempDir();
+  const ambient = tempDir();
+  const sentry = path.join(ambient, '.tmp-unowned');
+  fs.mkdirSync(sentry);
+  const env = { ...process.env, TMPDIR: ambient, TMP: ambient, TEMP: ambient };
+  const build = node(
+    `const fs = require("node:fs");
+    if (process.env.TMPDIR !== ${JSON.stringify(ambient)}) process.exit(38);
+    fs.writeFileSync(require("node:path").join(process.env.TMPDIR, "build-output"), "synthetic");
+  `,
+    logDir,
+  );
+  for (const [requireZero, runnerCode, expectedCode] of [
+    [false, 0, 0],
+    [true, 0, 1],
+    [true, 37, 37],
+  ]) {
+    const run = node(
+      `const fs = require("node:fs"); const path = require("node:path"); const root = process.env.TMPDIR;
+      if (root === ${JSON.stringify(ambient)} || root !== process.env.TMP || root !== process.env.TEMP) process.exit(39);
+      fs.mkdirSync(path.join(root, ".tmp-owned"));
+      fs.writeFileSync(path.join(root, ".tmp-regular-file"), "synthetic");
+      process.exit(${runnerCode});
+    `,
+      logDir,
+    );
+    const result = await runTier(tier, { logDir, env, steps: [build, run], requireZero });
+    tempDirs.push(result.scratch.root);
+    assert.equal(result.code, expectedCode);
+    assert.deepEqual(result.scratch.before, { roots: 0, otherEntries: 0 });
+    assert.deepEqual(result.scratch.after, { roots: 1, otherEntries: 1 });
+    assert.equal(result.scratch.retained, true);
+    assert.match(result.report, new RegExp(`after 1 roots, 1 other entries \\| test exit ${runnerCode}`));
+    assert.ok(fs.statSync(path.join(result.scratch.root, '.tmp-owned')).isDirectory());
+    assert.ok(fs.statSync(sentry).isDirectory());
+    assert.ok(fs.existsSync(path.join(ambient, 'build-output')));
+  }
+});
+
+test('HS2-AVAHQ2 clean remote scratch removes the owned empty directory', async () => {
+  const logDir = tempDir();
+  const result = await runTier('rust-remote-scratch', {
+    logDir,
+    steps: [node('process.exit(0)', logDir)],
+    requireZero: true,
+  });
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.scratch.after, { roots: 0, otherEntries: 0 });
+  assert.equal(result.scratch.retained, false);
+  assert.equal(fs.existsSync(result.scratch.root), false);
+});
+
+test('HS2-AVAHQ2 failed sibling prebuild never creates a measured test scope', async () => {
+  const logDir = tempDir();
+  const build = node('process.exit(101)', logDir);
+  const run = node("require('node:fs').writeFileSync('ran', '')", logDir);
+  const result = await runTier('rust-remote-scratch', { logDir, steps: [build, run], requireZero: true });
+  assert.equal(result.code, 101);
+  assert.equal(result.scratch, undefined);
+  assert.match(result.report, /scratch: test step did not run/);
+  assert.equal(fs.existsSync(path.join(logDir, 'ran')), false);
+});

@@ -604,7 +604,7 @@ async fn hs2_ecwg50_server_routes_event_loop_and_stdio_mcp_share_the_scheduler()
 async fn hs2_pnca93_cli_policy_set_starts_the_running_servers_loop() {
     assert!(hotsheet_aitools::test_permission_vault_available());
     hotsheet_aitools::enable_test_permission_vault();
-    let root = tempfile::tempdir().unwrap();
+    let mut root = tempfile::tempdir().unwrap();
     let home = root.path().join("home");
     let source = root.path().join("store");
     let host = state(&source, &home);
@@ -758,6 +758,10 @@ async fn hs2_pnca93_cli_policy_set_starts_the_running_servers_loop() {
     assert_eq!(pass["actor_id"], "scheduler-1");
     assert_eq!(pass["tick"]["automatic"], true);
     assert_eq!(pass["tick"]["unplaced"], 1, "{page}");
+    drain_fixture_states(&mut root, &[("scheduler", &host, &home)])
+        .await
+        .assert_complete();
+    root.close().expect("remove drained scratch root");
 }
 
 /// HS2-2FG91X: scheduling around claimable resources, on the same fixtures.
@@ -772,7 +776,7 @@ mod resources;
 async fn hs2_qy5yrn_due_dates_order_dispatch_and_rescore_on_ticket_and_milestone_changes() {
     assert!(hotsheet_aitools::test_permission_vault_available());
     hotsheet_aitools::enable_test_permission_vault();
-    let root = tempfile::tempdir().unwrap();
+    let mut root = tempfile::tempdir().unwrap();
     let home = root.path().join("home");
     let source = root.path().join("store");
     let host = state(&source, &home);
@@ -787,7 +791,7 @@ async fn hs2_qy5yrn_due_dates_order_dispatch_and_rescore_on_ticket_and_milestone
     let plain = ticket(&store, "Synthetic work without a date");
     let overdue = ticket(&store, "Synthetic overdue work");
     let release = ticket(&store, "Synthetic release work");
-    let router = app(host);
+    let router = app(host.clone());
     let base = format!("/checkouts/{}/orchestration", checkout.id);
     bind_due_scheduler(&router, &base, &checkout.id).await;
     // Dates relative to today in UTC (the project's zone, unset): one long past, one
@@ -960,6 +964,14 @@ async fn hs2_qy5yrn_due_dates_order_dispatch_and_rescore_on_ticket_and_milestone
         explained["due"]["time_zone"], "Pacific/Kiritimati",
         "{explained}"
     );
+
+    drain_fixture_states(&mut root, &[("due-date scheduler", &host, &home)])
+        .await
+        .assert_complete();
+    drop(router);
+    drop(host);
+    root.close()
+        .expect("remove drained due-date scheduler scratch root");
 }
 
 /// HS2-WSZ6HY: one scheduler follower, one unchanged dated ticket and no milestone writes.

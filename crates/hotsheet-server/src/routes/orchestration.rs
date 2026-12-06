@@ -393,7 +393,7 @@ fn ensure_watchers(state: &AppState, owner: &str) {
             while !state.is_stopping() {
                 let (task_state, task_owner, task_target) =
                     (state.clone(), owner.clone(), target.clone());
-                let step = tokio::task::spawn_blocking(move || {
+                let step = move || {
                     let step =
                         runtime(&task_state, tokio::runtime::Handle::current()).map(|runtime| {
                             runtime.watch_step_now(
@@ -404,9 +404,8 @@ fn ensure_watchers(state: &AppState, owner: &str) {
                             )
                         });
                     step.map(|step| (step, watch))
-                });
-                // HS2-H1CSSN: a stop ends the loop now; the step in flight ends within
-                // its bounded wait and its result is dropped.
+                };
+                // On stop, keep any running step owned while discarding its result.
                 let Some((step, returned)) =
                     await_follower_step(&state, "target_watch", &owner, step).await
                 else {
@@ -439,15 +438,41 @@ async fn until_stopping<T>(
     }
 }
 
+/// Cancel a queued step on stop. A running blocking step cannot be interrupted,
+/// so keep it in its tracked outer loop until it ends, without using its result.
+pub(super) async fn blocking_step<T: Send + 'static>(
+    state: &AppState,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<Result<T, tokio::task::JoinError>> {
+    if state.is_stopping() {
+        return None;
+    }
+    let worker_state = state.clone();
+    let mut handle = tokio::task::spawn_blocking(move || (!worker_state.is_stopping()).then(work));
+    let outcome = tokio::select! {
+        biased;
+        () = state.stopping() => {
+            handle.abort();
+            let _ = handle.await;
+            return None;
+        }
+        done = &mut handle => done,
+    };
+    outcome.transpose()
+}
+
 /// Distinguish an unexpected follower exit from an orderly stop. The caller
 /// releases the loop key after either outcome.
 async fn await_follower_step<T>(
     state: &AppState,
     operation: &'static str,
     owner: &str,
-    work: tokio::task::JoinHandle<Result<T, OrchestrationError>>,
-) -> Option<T> {
-    let code = match until_stopping(state, work).await? {
+    work: impl FnOnce() -> Result<T, OrchestrationError> + Send + 'static,
+) -> Option<T>
+where
+    T: Send + 'static,
+{
+    let code = match blocking_step(state, work).await? {
         Ok(Ok(result)) => return Some(result),
         Ok(Err(_)) => "runtime_unavailable",
         Err(_) => "blocking_task_join_failed",
@@ -509,12 +534,12 @@ fn ensure_gate_follower(state: &AppState, owner: &str) {
         while !state.is_stopping() {
             let (task_state, task_owner) = (state.clone(), owner.clone());
             let started = std::time::Instant::now();
-            let step = tokio::task::spawn_blocking(move || {
+            let step = move || {
                 let step = runtime(&task_state, tokio::runtime::Handle::current()).map(|runtime| {
                     runtime.gate_follow_step_now(&task_owner, &mut follow, MAX_TARGET_EVENT_WAIT_MS)
                 });
                 step.map(|step| (step, follow))
-            });
+            };
             let Some((step, returned)) =
                 await_follower_step(&state, "gate_follow", &owner, step).await
             else {
@@ -560,7 +585,7 @@ pub(crate) fn ensure_branch_watchers(state: &AppState, owner: &str) {
                 let (task_state, task_owner, task_trigger) =
                     (state.clone(), owner.clone(), trigger.clone());
                 let started = std::time::Instant::now();
-                let step = tokio::task::spawn_blocking(move || {
+                let step = move || {
                     let step =
                         runtime(&task_state, tokio::runtime::Handle::current()).map(|runtime| {
                             runtime.trigger_branch_step_now(
@@ -571,7 +596,7 @@ pub(crate) fn ensure_branch_watchers(state: &AppState, owner: &str) {
                             )
                         });
                     step.map(|step| (step, follow))
-                });
+                };
                 let Some((step, returned)) =
                     await_follower_step(&state, "branch_watch", &owner, step).await
                 else {
@@ -611,7 +636,7 @@ pub(crate) fn ensure_branch_watchers(state: &AppState, owner: &str) {
                 let (task_state, task_owner, task_trigger) =
                     (state.clone(), owner.clone(), trigger.clone());
                 let started = std::time::Instant::now();
-                let step = tokio::task::spawn_blocking(move || {
+                let step = move || {
                     runtime(&task_state, tokio::runtime::Handle::current()).map(|runtime| {
                         runtime.trigger_head_step_now(
                             &task_owner,
@@ -619,7 +644,7 @@ pub(crate) fn ensure_branch_watchers(state: &AppState, owner: &str) {
                             MAX_BRANCH_WAIT_MS,
                         )
                     })
-                });
+                };
                 let Some(step) = await_follower_step(&state, "head_watch", &owner, step).await
                 else {
                     break;
@@ -683,7 +708,7 @@ fn ensure_scheduler(state: &AppState, owner: &str) {
         while !state.is_stopping() {
             let (task_state, task_owner) = (state.clone(), owner.clone());
             let started = std::time::Instant::now();
-            let step = tokio::task::spawn_blocking(move || {
+            let step = move || {
                 let step = runtime(&task_state, tokio::runtime::Handle::current()).map(|runtime| {
                     runtime.scheduler_follow_step_now(
                         &task_owner,
@@ -692,8 +717,8 @@ fn ensure_scheduler(state: &AppState, owner: &str) {
                     )
                 });
                 (step, follow)
-            });
-            let Some(Ok((Ok(step), returned))) = until_stopping(&state, step).await else {
+            };
+            let Some(Ok((Ok(step), returned))) = blocking_step(&state, step).await else {
                 break;
             };
             follow = returned;
@@ -706,10 +731,11 @@ fn ensure_scheduler(state: &AppState, owner: &str) {
                 if !step.failed {
                     note_orchestration_change(&state, &owner);
                 }
-                let (state, owner) = (state.clone(), owner.clone());
-                let _ =
-                    tokio::task::spawn_blocking(move || ensure_watchers_blocking(&state, &owner))
-                        .await;
+                let (task_state, task_owner) = (state.clone(), owner.clone());
+                let _ = blocking_step(&state, move || {
+                    ensure_watchers_blocking(&task_state, &task_owner)
+                })
+                .await;
             }
             if !step.active {
                 break;
@@ -1317,7 +1343,114 @@ pub(crate) async fn write(
 #[cfg(test)]
 mod follower_exit_tests {
     use super::*;
-    use std::{future, time::Duration};
+    use std::time::Duration;
+
+    fn stop_test_state(root: &std::path::Path) -> AppState {
+        let store = hotsheet_ticketing::FsStore::init(
+            root.join("synthetic-store"),
+            &hotsheet_ticketing::StoreMetadata::new("HS"),
+        )
+        .unwrap();
+        AppState::new(store, "synthetic-token".into())
+            .unwrap()
+            .with_machine_home(root.join("synthetic-home"))
+    }
+
+    #[tokio::test]
+    async fn hs2_avahq2_a_writer_remains_owned_through_canceled_and_concurrent_drains() {
+        let root = tempfile::tempdir().unwrap();
+        let state = stop_test_state(root.path());
+        let tasks = state.orchestration_tasks().clone();
+        let output = root.path().join("late-write");
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let (worker, path) = (state.clone(), output.clone());
+        assert!(tasks.spawn_loop(async move {
+            let _ = blocking_step(&worker, move || {
+                entered.send(()).unwrap();
+                wait.recv().unwrap();
+                std::fs::write(path, "synthetic late write").unwrap();
+            })
+            .await;
+        }));
+        started.await.unwrap();
+
+        let grace = Duration::from_secs(5);
+        let mut canceled = Box::pin(state.shutdown_orchestration(grace));
+        assert!(futures_util::poll!(canceled.as_mut()).is_pending());
+        drop(canceled);
+        let expired = state.shutdown_orchestration(Duration::ZERO).await;
+        assert_eq!(expired.loops_outstanding, 1, "{expired:?}");
+        assert!(!expired.is_complete());
+        assert_eq!(tasks.running_loops(), 1);
+        assert!(!output.exists());
+
+        let mut first = Box::pin(state.shutdown_orchestration(grace));
+        let mut second = Box::pin(state.shutdown_orchestration(grace));
+        assert!(futures_util::poll!(first.as_mut()).is_pending());
+        assert!(futures_util::poll!(second.as_mut()).is_pending());
+        release.send(()).unwrap();
+        let (first, second) = tokio::join!(first, second);
+        assert!(
+            first.is_complete() && second.is_complete(),
+            "{first:?} {second:?}"
+        );
+        assert_eq!(tasks.running_loops(), 0);
+        assert_eq!(
+            std::fs::read_to_string(output).unwrap(),
+            "synthetic late write"
+        );
+        let path = root.path().to_owned();
+        root.close().unwrap();
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn hs2_avahq2_a_stopped_server_cancels_a_queued_blocking_step() {
+        let root = tempfile::tempdir().unwrap();
+        let state = stop_test_state(root.path());
+        let executor = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        executor.block_on(async {
+            let (entered, occupied) = tokio::sync::oneshot::channel();
+            let (release, wait) = std::sync::mpsc::channel();
+            let blocker = tokio::task::spawn_blocking(move || {
+                entered.send(()).unwrap();
+                wait.recv().unwrap();
+            });
+            occupied.await.unwrap();
+
+            let output = root.path().join("queued-write");
+            let path = output.clone();
+            let mut step = Box::pin(blocking_step(&state, move || {
+                std::fs::write(path, "must never run").unwrap();
+            }));
+            assert!(futures_util::poll!(step.as_mut()).is_pending());
+            state.begin_stopping();
+            let stopped = futures_util::poll!(step.as_mut());
+            // The thread-join helper also queues behind the occupied blocking slot.
+            let drain = tokio::time::timeout(
+                Duration::from_secs(2),
+                state.shutdown_orchestration(Duration::from_millis(20)),
+            )
+            .await;
+            release.send(()).unwrap();
+            blocker.await.unwrap();
+            assert!(
+                drain
+                    .expect("drain cannot wait for the blocking pool")
+                    .is_complete()
+            );
+            match stopped {
+                std::task::Poll::Ready(result) => assert!(result.is_none()),
+                std::task::Poll::Pending => assert!(step.await.is_none()),
+            }
+            assert!(!output.exists());
+        });
+    }
 
     #[test]
     fn hs2_f9rem5_follower_exits_report_failures_and_keep_orderly_shutdown_quiet() {
@@ -1362,16 +1495,22 @@ mod follower_exit_tests {
                 assert!(tasks.begin_loop(&key), "failed follower freed its key");
                 tasks.end_loop(&key);
 
-                let returned =
-                    tokio::task::spawn_blocking(|| Ok::<_, OrchestrationError>((41, 42)));
+                let successful_step = || Ok((41, 42));
                 assert_eq!(
-                    await_follower_step(&state, "target_watch", "successful-owner", returned).await,
+                    await_follower_step(
+                        &state,
+                        "target_watch",
+                        "successful-owner",
+                        successful_step
+                    )
+                    .await,
                     Some((41, 42))
                 );
 
                 for operation in ["branch_watch", "head_watch"] {
-                    let lost = tokio::spawn(future::pending::<Result<(), OrchestrationError>>());
-                    lost.abort();
+                    let lost = || -> Result<(), OrchestrationError> {
+                        std::panic::resume_unwind(Box::new("synthetic blocking step exit"))
+                    };
                     assert!(
                         await_follower_step(&state, operation, "private/path name", lost)
                             .await
@@ -1380,14 +1519,14 @@ mod follower_exit_tests {
                 }
 
                 state.begin_stopping();
-                let waiting = tokio::spawn(future::pending::<Result<(), OrchestrationError>>());
-                let cleanup = waiting.abort_handle();
+                let waiting = || -> Result<(), OrchestrationError> {
+                    panic!("a stopped server must not start this step")
+                };
                 assert!(
                     await_follower_step(&state, "gate_follow", "stopped-owner", waiting)
                         .await
                         .is_none()
                 );
-                cleanup.abort();
             });
         });
 

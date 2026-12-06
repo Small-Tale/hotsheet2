@@ -3,8 +3,10 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use hotsheet_remotes::{MtlsRemoteTransport, RemoteRuntime};
+use hotsheet_server::orchestration_tasks::OrchestrationShutdown;
 use hotsheet_server::{AppState, app};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::remote_servers::{RemoteCredentials, RemoteIdentity, RemoteRegistry};
@@ -33,6 +35,46 @@ impl SecretStore for Memory {
     fn delete(&self, id: &str) -> Result<bool, SecretError> {
         Ok(self.0.lock_or_recover().remove(id).is_some())
     }
+}
+
+/// The scratch owner can finish stopping its external helpers before checking the
+/// result. If a drain exceeded its grace, the root remains for diagnosis.
+#[must_use]
+pub(super) struct FixtureDrain<'a>(Vec<(&'a str, OrchestrationShutdown)>);
+
+impl FixtureDrain<'_> {
+    pub(super) fn assert_complete(self) {
+        assert!(
+            self.0.iter().all(|(_, report)| report.is_complete()),
+            "fixture orchestration did not drain before scratch cleanup: {:?}",
+            self.0
+        );
+    }
+}
+
+/// HS2-AVAHQ2: stop all cooperating fixture states before joining any of them.
+pub(super) async fn drain_fixture_states<'a>(
+    root: &mut tempfile::TempDir,
+    states: &[(&'a str, &AppState, &Path)],
+) -> FixtureDrain<'a> {
+    for (_, state, _) in states {
+        state.begin_stopping();
+    }
+    for (_, _, home) in states {
+        hotsheet_cli::orchestration::OrchestrationRuntime::scheduler_wake_at(home);
+    }
+    let reports =
+        futures_util::future::join_all(states.iter().copied().map(|(name, state, _)| async move {
+            (
+                name,
+                state.shutdown_orchestration(Duration::from_secs(10)).await,
+            )
+        }))
+        .await;
+    if !reports.iter().all(|(_, report)| report.is_complete()) {
+        root.disable_cleanup(true);
+    }
+    FixtureDrain(reports)
 }
 
 pub(super) struct Running {

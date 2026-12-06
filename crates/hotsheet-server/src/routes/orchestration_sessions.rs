@@ -187,16 +187,14 @@ pub(crate) const SESSION_CHANGE_KIND: &str = "orchestration_session";
 pub(crate) fn note_session_change(state: &AppState, terminal_id: &str) {
     // HS2-2DPGDY: a finished turn is a sign the tool is ready for its role.
     retry_role(state, terminal_id);
-    let state = state.clone();
-    let terminal_id = terminal_id.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let home = state.machine_home().to_path_buf();
-        let registry = hotsheet_ticketing::orchestration::HostedSessionRegistry::new(&home);
-        if !registry.hosts(&terminal_id).unwrap_or(false) {
+    spawn_session_callback(state, terminal_id, |state, terminal_id| {
+        let home = state.machine_home();
+        let registry = hotsheet_ticketing::orchestration::HostedSessionRegistry::new(home);
+        if !registry.hosts(terminal_id).unwrap_or(false) {
             return;
         }
-        hotsheet_cli::orchestration::OrchestrationRuntime::scheduler_wake_at(&home);
-        let Ok(Some(hosted)) = registry.by_session(&terminal_id) else {
+        hotsheet_cli::orchestration::OrchestrationRuntime::scheduler_wake_at(home);
+        let Ok(Some(hosted)) = registry.by_session(terminal_id) else {
             return;
         };
         state.emit(crate::ChangeEvent {
@@ -204,7 +202,7 @@ pub(crate) fn note_session_change(state: &AppState, terminal_id: &str) {
             cursor: None,
             store: hosted.checkout_id,
             kind: SESSION_CHANGE_KIND.into(),
-            id: terminal_id,
+            id: terminal_id.to_owned(),
             slug: String::new(),
             message: None,
             activity: None,
@@ -222,24 +220,174 @@ pub(crate) fn note_session_change(state: &AppState, terminal_id: &str) {
 /// the same events after the role; checking only the role prompt here dropped them.
 /// Any other terminal changes nothing. Never called on a timer.
 pub(crate) fn retry_role(state: &AppState, terminal_id: &str) {
+    retry_role_with(state, terminal_id, |state, terminal_id, handle| {
+        let Ok(runtime) = super::orchestration::server_runtime(state, handle) else {
+            return;
+        };
+        if let Err(error) = runtime.hosted_role_retry_now(terminal_id) {
+            tracing::warn!(code = error.code(), "role prompt retry failed");
+        }
+    });
+}
+
+fn retry_role_with(
+    state: &AppState,
+    terminal_id: &str,
+    retry: impl FnOnce(&AppState, &str, tokio::runtime::Handle) + Send + 'static,
+) {
+    if state.is_stopping() {
+        return;
+    }
+    // Preserve eligibility at the readiness event. This snapshot only reads the registry.
     let hosted =
         hotsheet_ticketing::orchestration::HostedSessionRegistry::new(state.machine_home())
             .by_session(terminal_id)
             .ok()
             .flatten()
             .is_some_and(|session| session.awaits_push());
-    if !hosted {
-        return;
+    if hosted {
+        let handle = tokio::runtime::Handle::current();
+        spawn_session_callback(state, terminal_id, move |state, terminal_id| {
+            retry(state, terminal_id, handle);
+        });
     }
-    let state = state.clone();
+}
+
+/// HS2-AVAHQ2: terminal notifications may write the registry or a wake marker.
+/// Shutdown rejects a new callback and joins a blocking callback already at work.
+fn spawn_session_callback(
+    state: &AppState,
+    terminal_id: &str,
+    callback: impl FnOnce(&AppState, &str) + Send + 'static,
+) {
+    let worker = state.clone();
     let terminal_id = terminal_id.to_owned();
-    let handle = tokio::runtime::Handle::current();
-    tokio::task::spawn_blocking(move || {
-        let Ok(runtime) = crate::routes::orchestration::server_runtime(&state, handle) else {
-            return;
-        };
-        if let Err(error) = runtime.hosted_role_retry_now(&terminal_id) {
-            tracing::warn!(code = error.code(), "role prompt retry failed");
-        }
+    state.orchestration_tasks().spawn_loop(async move {
+        let callback_state = worker.clone();
+        let _ = super::orchestration::blocking_step(&worker, move || {
+            callback(&callback_state, &terminal_id);
+        })
+        .await;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hotsheet_ticketing::orchestration::{
+        HostedSessionRegistry, NewHostedSession, SessionOrigin, SessionRole, Transaction,
+    };
+    use hotsheet_ticketing::{FsStore, StoreMetadata};
+    use std::time::Duration;
+
+    struct TestClock;
+    impl hotsheet_ticketing::Clock for TestClock {
+        fn now_ms(&self) -> u64 {
+            1_000
+        }
+    }
+
+    struct TestRng;
+    impl hotsheet_ticketing::Rng for TestRng {
+        fn next_u128(&mut self) -> u128 {
+            41
+        }
+    }
+
+    #[tokio::test]
+    async fn hs2_avahq2_shutdown_joins_a_replacement_planner_role_retry() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let store = FsStore::init(root.path().join("store"), &StoreMetadata::new("TST")).unwrap();
+        let state = AppState::new(store, "synthetic-token".into())
+            .unwrap()
+            .with_machine_home(home.clone());
+        let registry = HostedSessionRegistry::new(&home);
+        let checkout = "synthetic-project";
+        let operation = "replacement-planner";
+        let (planner, _) = registry
+            .reserve(
+                checkout,
+                &NewHostedSession {
+                    account: None,
+                    operation_id: operation.into(),
+                    tool: "claude".into(),
+                    model: None,
+                    effort: None,
+                    role: SessionRole::Planner,
+                    origin: SessionOrigin {
+                        owner_checkout_id: checkout.into(),
+                        project: "Synthetic project".into(),
+                        run_id: None,
+                        ticket: None,
+                    },
+                },
+                &mut Transaction {
+                    clock: &TestClock,
+                    rng: &mut TestRng,
+                },
+            )
+            .unwrap();
+        registry.mark_started(checkout, operation).unwrap();
+        registry.role_asking(checkout, operation).unwrap();
+        registry
+            .role_attempt(checkout, operation, Some(PushAttempt::NotReady), 1_050)
+            .unwrap();
+
+        let grace = Duration::from_secs(5);
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let expected_terminal = planner.session_id.clone();
+        retry_role_with(&state, &planner.session_id, move |state, terminal_id, _| {
+            assert_eq!(terminal_id, expected_terminal);
+            entered.send(()).unwrap();
+            if wait.recv_timeout(grace).is_err() {
+                return;
+            }
+            HostedSessionRegistry::new(state.machine_home())
+                .role_attempt(checkout, operation, Some(PushAttempt::NotReady), 1_100)
+                .unwrap();
+        });
+        tokio::time::timeout(grace, started).await.unwrap().unwrap();
+
+        let outstanding = state.shutdown_orchestration(Duration::ZERO).await;
+        assert_eq!(outstanding.loops_outstanding, 1, "{outstanding:?}");
+        assert_eq!(
+            registry
+                .get(checkout, operation)
+                .unwrap()
+                .unwrap()
+                .role_delivery
+                .attempts,
+            1,
+        );
+
+        release.send(()).unwrap();
+        assert!(state.shutdown_orchestration(grace).await.is_complete());
+
+        let (unexpected, mut stopped) = tokio::sync::oneshot::channel();
+        retry_role_with(&state, &planner.session_id, move |_, _, _| {
+            let _ = unexpected.send(());
+        });
+        assert!(matches!(
+            stopped.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed)
+        ));
+        assert!(state.shutdown_orchestration(grace).await.is_complete());
+        assert_eq!(
+            registry
+                .get(checkout, operation)
+                .unwrap()
+                .unwrap()
+                .role_delivery
+                .attempts,
+            2,
+        );
+        let path = root.path().to_path_buf();
+        assert!(
+            root.close().is_ok(),
+            "remove drained synthetic scratch root"
+        );
+        assert!(!path.exists());
+    }
 }
