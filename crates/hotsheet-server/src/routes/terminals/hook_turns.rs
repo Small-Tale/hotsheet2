@@ -3,8 +3,10 @@
 //! Terminal busy inference ([`hotsheet_terminals::BusyDetector`]) reads OSC 133 markers,
 //! which neither Claude nor Codex emits, so their terminals would always read idle.
 //! Claude reports each turn through its `UserPromptSubmit` and `Stop`/`StopFailure`
-//! hooks (`claude_usage`), and Codex through its rollout's `task_started` and
-//! `task_complete` (`codex_watch`). Once a terminal's tool has reported a turn boundary,
+//! hooks (`claude_usage`), plus its transcript's interrupt marker for a turn a person
+//! interrupted, which runs no `Stop` hook (HS2-HZ294D), and Codex through its rollout's
+//! `task_started` and `task_complete` (`codex_watch`). Once a terminal's tool has reported
+//! a turn boundary,
 //! that report is the terminal's `busy` and `idle_since_ms`; a terminal whose tool has
 //! never reported keeps the byte-stream inference.
 

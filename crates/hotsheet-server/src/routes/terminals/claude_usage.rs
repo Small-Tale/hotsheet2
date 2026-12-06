@@ -372,6 +372,16 @@ fn record_ready(
     inner
         .reader
         .read_appended(&inner.transcript, Some(&prices))?;
+    // HS2-HZ294D: Claude runs no Stop hook when a person interrupts a turn; the transcript's
+    // interrupt marker ends it. Usage keeps its rules: a late row of the interrupted message
+    // can still follow the marker, so the next prompt makes that message final.
+    if inner.reader.take_interrupt() {
+        super::note_hook_turn(
+            state,
+            &inner.terminal,
+            super::hook_turns::TurnBoundary::Ended,
+        );
+    }
     let mut subagent_ready = Vec::new();
     for (agent, path) in subagent_transcripts(&inner.transcript) {
         // A transcript not followed yet appeared after the follow began: read it from the
@@ -536,15 +546,11 @@ pub(crate) async fn report_claude_turn(
             "Claude transcript unavailable",
         ));
     }
-    // HS2-2AN9C8: UserPromptSubmit opens the turn and Stop or StopFailure ends it.
-    super::note_hook_turn(
-        &state,
-        &terminal,
-        match body.event {
-            TurnEvent::Start => super::hook_turns::TurnBoundary::Started,
-            TurnEvent::Stop | TurnEvent::Failure => super::hook_turns::TurnBoundary::Ended,
-        },
-    );
+    // HS2-2AN9C8: Stop or StopFailure ends the turn; UserPromptSubmit opens one below, once
+    // the transcript read so far has ended any interrupted turn before it (HS2-HZ294D).
+    if body.event != TurnEvent::Start {
+        super::note_hook_turn(&state, &terminal, super::hook_turns::TurnBoundary::Ended);
+    }
     let blocking = state.clone();
     tokio::task::spawn_blocking(move || {
         let state = blocking;
@@ -555,12 +561,16 @@ pub(crate) async fn report_claude_turn(
                 let shell_worker = super::launch::terminal_session_worker_id(&terminal);
                 // Lists the project's tickets for the claim snapshot.
                 let snapshot =
-                    terminal_usage_target(&state, &terminal, &[&ai_worker, &shell_worker])?;
+                    terminal_usage_target(&state, &terminal, &[&ai_worker, &shell_worker]);
                 let mut inner = inner.lock_or_recover();
-                // The previous turn ended at this prompt; its last message is final.
+                // The previous turn ended at this prompt; its last message is final. An
+                // interrupt marker read here ends that turn before this one starts, so a
+                // watcher wake that reads it later cannot end the new turn (HS2-HZ294D).
                 if let Err(error) = record_ready(&state, &mut inner, true) {
                     tracing::warn!(%error, "recording Claude terminal usage failed");
                 }
+                super::note_hook_turn(&state, &terminal, super::hook_turns::TurnBoundary::Started);
+                let snapshot = snapshot?;
                 let offset = inner.reader.resume_offset();
                 // A duplicate prompt hook before the transcript grows keeps its claim.
                 let repeated = !created

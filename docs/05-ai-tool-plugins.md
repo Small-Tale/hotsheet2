@@ -1600,8 +1600,16 @@ declarative.
      every session host's safe-point facts; a repeated boundary keeps the original
      time, and ending the session returns the terminal to byte inference. The state is
      in memory only, so after a server restart a terminal reads inferred busy until its
-     next boundary. Claude runs no `Stop` hook when a person interrupts a turn, so such
-     a terminal reads busy until its next prompt (HS2-HZ294D).
+     next boundary. Claude runs no `Stop` hook when a person interrupts a turn (Esc), so
+     the transcript the usage follow already watches ends it instead (HS2-HZ294D): a
+     main-chain user row whose text starts with `[Request interrupted by user` ends the
+     turn as soon as the watcher reads it, and a later prompt row supersedes it, so a
+     resumed follow re-reading an old marker never ends a newer turn. A prompt report
+     reads the transcript before it opens its turn, so a marker written just before the
+     next prompt ends the old turn first. Only the marker prefix is compared; no content
+     is kept. A Claude version without the marker falls back to busy until its next
+     prompt. The Notification `idle_prompt` hook was rejected because it fires only after
+     about a minute of idleness.
      The registry exposes `isBusy(connection)`; the UI shows "X working / X idle."
 
 **Ticket-level active work.** Connection busy state answers whether a tool connection is

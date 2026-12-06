@@ -3312,6 +3312,144 @@ async fn hs2_2an9c8_claude_hooks_drive_the_terminal_busy_state() {
     send("DELETE", "/terminals/claude-turns".into(), None).await;
 }
 
+/// HS2-HZ294D: Claude runs no Stop hook when a person interrupts a turn (Esc), so the
+/// transcript's interrupt marker ends it: interrupt, repeated interrupts, interrupt then an
+/// immediate prompt, and a normal Stop, through the listing every session host reads.
+#[tokio::test]
+async fn hs2_hz294d_an_interrupted_claude_turn_ends_without_a_stop_hook() {
+    use std::io::Write as _;
+    let (dir, state) = state();
+    let router = app(state);
+    let transcript_dir = dir.path().join("projects").join("fixture");
+    std::fs::create_dir_all(&transcript_dir).unwrap();
+    let transcript = transcript_dir.join("esc-session.jsonl");
+    std::fs::write(&transcript, "").unwrap();
+    let path = transcript.to_string_lossy().to_string();
+    let record = dir
+        .path()
+        .join(".git")
+        .join("hotsheet-test-home")
+        .join("claude-usage")
+        .join("claude-esc.json");
+    let send = |method: &'static str, uri: String, body: Option<String>| {
+        let router = router.clone();
+        async move {
+            router
+                .oneshot(authed(method, &uri, body.as_deref()))
+                .await
+                .unwrap()
+        }
+    };
+    let turn = |event: &str| {
+        Some(
+            serde_json::json!({
+                "event": event, "session_id": "esc-session", "transcript_path": path
+            })
+            .to_string(),
+        )
+    };
+    let append = |row: serde_json::Value| {
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&transcript)
+            .unwrap();
+        writeln!(file, "{row}").unwrap();
+    };
+    let interrupt = || {
+        append(serde_json::json!({
+            "type": "user", "isSidechain": false,
+            "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user]"}]}
+        }));
+    };
+    let listed = || async {
+        let terminals = body_json(send("GET", "/terminals".into(), None).await).await;
+        let terminal = terminals
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|terminal| terminal["id"] == "claude-esc")
+            .unwrap()
+            .clone();
+        (terminal["busy"].clone(), terminal["idle_since_ms"].clone())
+    };
+    // The follow persists its offset after each wake: once it reaches the transcript's end,
+    // the watcher has read every row appended so far.
+    let caught_up = || async {
+        let len = std::fs::metadata(&transcript).unwrap().len();
+        for _ in 0..600 {
+            let offset = std::fs::read(&record)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+                .and_then(|record| record["offset"].as_u64());
+            if offset == Some(len) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the transcript follow never read to {len}");
+    };
+    let busy_until = |want: bool| async move {
+        for _ in 0..600 {
+            if listed().await.0 == want {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("busy never became {want}");
+    };
+    let endpoint = || "/terminals/claude-esc/claude-turn".to_owned();
+    send(
+        "POST",
+        "/terminals".into(),
+        Some(r#"{"command":"cat","id":"claude-esc"}"#.into()),
+    )
+    .await;
+    send(
+        "POST",
+        "/terminals/claude-esc/ai-connection".into(),
+        Some(r#"{"agent":"claude","session_id":"esc-session"}"#.into()),
+    )
+    .await;
+
+    // Interrupt: the marker ends the turn with no Stop.
+    send("POST", endpoint(), turn("start")).await;
+    assert_eq!(listed().await.0, true);
+    append(serde_json::json!({"type": "user", "message": {"content": "synthetic prompt"}}));
+    interrupt();
+    busy_until(false).await;
+    let idle_since = listed().await.1.as_u64().unwrap();
+
+    // Repeated interrupts keep the time the turn really ended.
+    interrupt();
+    caught_up().await;
+    assert_eq!(
+        listed().await,
+        (serde_json::json!(false), idle_since.into())
+    );
+
+    // Interrupt then an immediate prompt: the new turn runs, and a later watcher wake that
+    // reads past the marker does not end it.
+    interrupt();
+    send("POST", endpoint(), turn("start")).await;
+    assert_eq!(listed().await.0, true);
+    append(serde_json::json!({"type": "system", "subtype": "turn_duration"}));
+    caught_up().await;
+    assert_eq!(listed().await.0, true);
+
+    // A prompt row mid-turn is no interrupt; a normal Stop still ends the turn.
+    append(serde_json::json!({"type": "user", "message": {"content": "queued prompt"}}));
+    caught_up().await;
+    assert_eq!(listed().await.0, true);
+    send("POST", endpoint(), turn("stop")).await;
+    assert_eq!(listed().await.0, false);
+    // An interrupt marker after the turn stopped changes nothing.
+    let stopped_at = listed().await.1;
+    interrupt();
+    caught_up().await;
+    assert_eq!(listed().await, (serde_json::json!(false), stopped_at));
+    send("DELETE", "/terminals/claude-esc".into(), None).await;
+}
+
 #[tokio::test]
 async fn native_claude_turn_usage_is_deduplicated_and_bound_to_its_start_claim() {
     let (dir, state) = state();

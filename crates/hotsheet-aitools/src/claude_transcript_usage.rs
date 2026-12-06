@@ -92,7 +92,14 @@ struct MessageRow {
 /// otherwise only main-chain rows count, so a subagent row in the main file is never
 /// mistaken for the session's own response.
 fn message_row(line: &[u8], prices: Option<&Prices>, sidechain: bool) -> Option<MessageRow> {
-    let value = serde_json::from_slice::<Value>(line).ok()?;
+    message_row_of(
+        &serde_json::from_slice::<Value>(line).ok()?,
+        prices,
+        sidechain,
+    )
+}
+
+fn message_row_of(value: &Value, prices: Option<&Prices>, sidechain: bool) -> Option<MessageRow> {
     if value.get("type").and_then(Value::as_str) != Some("assistant")
         || (value.get("isSidechain").and_then(Value::as_bool) == Some(true)) != sidechain
         || value
@@ -246,6 +253,56 @@ struct PendingMessage {
     complete: bool,
 }
 
+/// The text Claude writes as a main-chain user row when a person interrupts a turn (Esc):
+/// `[Request interrupted by user]`, or `... for tool use]` while a tool ran (HS2-HZ294D).
+const INTERRUPT_MARKER: &str = "[Request interrupted by user";
+
+/// What one main-chain user row says about the turn (HS2-HZ294D).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UserRow {
+    /// A person interrupted the turn: Claude runs no `Stop` hook for it.
+    Interrupt,
+    /// A person submitted a prompt: an interrupt read before it belongs to an older turn.
+    Prompt,
+}
+
+/// Classify a main-chain user row. Tool results, meta rows, and sidechain rows say nothing
+/// about the turn. Only the row's shape and the constant marker prefix are compared; no
+/// content is retained.
+fn user_row(value: &Value) -> Option<UserRow> {
+    if value.get("type").and_then(Value::as_str) != Some("user")
+        || value.get("isSidechain").and_then(Value::as_bool) == Some(true)
+        || value.get("isMeta").and_then(Value::as_bool) == Some(true)
+    {
+        return None;
+    }
+    let content = value.get("message")?.get("content")?;
+    let interrupt = |text: &str| text.starts_with(INTERRUPT_MARKER);
+    let interrupted = match content {
+        Value::String(text) => interrupt(text),
+        Value::Array(items) => {
+            let is =
+                |item: &Value, kind: &str| item.get("type").and_then(Value::as_str) == Some(kind);
+            if items.iter().any(|item| is(item, "tool_result")) {
+                return None;
+            }
+            items.iter().any(|item| {
+                is(item, "text")
+                    && item
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .is_some_and(interrupt)
+            })
+        }
+        _ => return None,
+    };
+    Some(if interrupted {
+        UserRow::Interrupt
+    } else {
+        UserRow::Prompt
+    })
+}
+
 /// Bytes read per chunk while following; complete lines only are consumed.
 const FOLLOW_CHUNK: u64 = 8 * 1024 * 1024;
 
@@ -258,6 +315,9 @@ pub struct TranscriptFollower {
     offset: u64,
     pending: Vec<PendingMessage>,
     sidechain: bool,
+    /// The newest main-chain user row read is an interrupt marker not yet taken by
+    /// [`Self::take_interrupt`] (HS2-HZ294D).
+    interrupted: bool,
 }
 
 impl TranscriptFollower {
@@ -268,6 +328,7 @@ impl TranscriptFollower {
             offset,
             pending: Vec::new(),
             sidechain: false,
+            interrupted: false,
         }
     }
 
@@ -306,6 +367,7 @@ impl TranscriptFollower {
         if len < self.offset {
             self.offset = 0;
             self.pending.clear();
+            self.interrupted = false;
         }
         while self.offset < len {
             file.seek(SeekFrom::Start(self.offset))?;
@@ -325,7 +387,16 @@ impl TranscriptFollower {
             for line in bytes[..=end].split_inclusive(|byte| *byte == b'\n') {
                 let at = line_start;
                 line_start += line.len() as u64;
-                let Some(row) = message_row(line, prices, self.sidechain) else {
+                let Ok(value) = serde_json::from_slice::<Value>(line) else {
+                    continue;
+                };
+                if !self.sidechain
+                    && let Some(user) = user_row(&value)
+                {
+                    self.interrupted = user == UserRow::Interrupt;
+                    continue;
+                }
+                let Some(row) = message_row_of(&value, prices, self.sidechain) else {
                     continue;
                 };
                 match self
@@ -379,6 +450,13 @@ impl TranscriptFollower {
             .iter()
             .map(|pending| pending.message.clone())
             .collect()
+    }
+
+    /// Whether the transcript showed a person interrupting the turn (HS2-HZ294D) since the
+    /// last call, with no prompt after it; taking it clears it. Claude runs no `Stop` hook
+    /// on an interrupt, so this marker is the turn's only end. Repeated markers read as one.
+    pub fn take_interrupt(&mut self) -> bool {
+        std::mem::take(&mut self.interrupted)
     }
 
     /// The first `count` messages from [`Self::ready`] were recorded.
@@ -591,6 +669,122 @@ fn watch_transcript_with(
 mod tests {
     use super::*;
     use std::io::Write;
+
+    /// A main-chain user row with `content` (a string or an array of items).
+    fn user(content: serde_json::Value) -> String {
+        serde_json::json!({"type": "user", "isSidechain": false, "message": {"role": "user", "content": content}})
+            .to_string()
+    }
+
+    #[test]
+    fn hs2_hz294d_follower_reports_an_interrupt_until_a_prompt_supersedes_it() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        // An interrupt before the follow began belongs to an older turn.
+        writeln!(
+            file,
+            "{}",
+            user(serde_json::json!("[Request interrupted by user]"))
+        )
+        .unwrap();
+        let start = file.as_file().metadata().unwrap().len();
+        let mut follower = TranscriptFollower::new(start);
+        follower.read_appended(file.path(), None).unwrap();
+        assert!(!follower.take_interrupt(), "empty: nothing read");
+        // A turn runs: prompt, tool use, tool result, more output. No interrupt.
+        writeln!(file, "{}", user(serde_json::json!("synthetic prompt"))).unwrap();
+        writeln!(
+            file,
+            "{}",
+            row("a", "2026-01-01T00:00:01Z", 1, 0, 1, "claude-a")
+        )
+        .unwrap();
+        writeln!(
+            file,
+            "{}",
+            user(serde_json::json!([{"type": "tool_result", "content": "[Request interrupted by user"}]))
+        )
+        .unwrap();
+        follower.read_appended(file.path(), None).unwrap();
+        assert!(!follower.take_interrupt());
+        // Esc while a tool ran: the marker ends the turn, and taking it clears it.
+        writeln!(
+            file,
+            "{}",
+            user(serde_json::json!([{"type": "text", "text": "[Request interrupted by user for tool use]"}]))
+        )
+        .unwrap();
+        follower.read_appended(file.path(), None).unwrap();
+        assert!(follower.take_interrupt());
+        assert!(!follower.take_interrupt(), "taken once");
+        // A late row of the interrupted message does not revive the turn.
+        writeln!(
+            file,
+            "{}",
+            row("b", "2026-01-01T00:00:02Z", 1, 0, 1, "claude-a")
+        )
+        .unwrap();
+        follower.read_appended(file.path(), None).unwrap();
+        assert!(!follower.take_interrupt());
+        // Repeated interrupts read in one pass read as one.
+        writeln!(
+            file,
+            "{}",
+            user(serde_json::json!("[Request interrupted by user]"))
+        )
+        .unwrap();
+        writeln!(
+            file,
+            "{}",
+            user(serde_json::json!("[Request interrupted by user]"))
+        )
+        .unwrap();
+        follower.read_appended(file.path(), None).unwrap();
+        assert!(follower.take_interrupt());
+        assert!(!follower.take_interrupt());
+        // Interrupt then a new prompt read together: the prompt's turn is running.
+        writeln!(
+            file,
+            "{}",
+            user(serde_json::json!("[Request interrupted by user]"))
+        )
+        .unwrap();
+        writeln!(
+            file,
+            "{}",
+            user(serde_json::json!([{"type": "text", "text": "next"}]))
+        )
+        .unwrap();
+        follower.read_appended(file.path(), None).unwrap();
+        assert!(!follower.take_interrupt());
+        // Meta rows and sidechain markers say nothing about the main turn.
+        writeln!(
+            file,
+            "{}",
+            serde_json::json!({"type": "user", "isSidechain": true, "message": {"content": "[Request interrupted by user]"}})
+        )
+        .unwrap();
+        writeln!(
+            file,
+            "{}",
+            serde_json::json!({"type": "user", "isMeta": true, "message": {"content": "[Request interrupted by user]"}})
+        )
+        .unwrap();
+        follower.read_appended(file.path(), None).unwrap();
+        assert!(!follower.take_interrupt());
+        // A subagent follower never reports one.
+        let mut subagent = TranscriptFollower::subagent(0);
+        subagent.read_appended(file.path(), None).unwrap();
+        assert!(!subagent.take_interrupt());
+        // Usage still follows: a and b recorded as before.
+        assert_eq!(
+            follower
+                .ready(true)
+                .iter()
+                .map(|message| message.message_id.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+    }
 
     #[test]
     fn hs2_ssmdq1_follower_finalizes_each_message_once_a_later_one_appears() {
