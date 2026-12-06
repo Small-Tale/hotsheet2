@@ -46,7 +46,8 @@ registry_only_update() {
   git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null || return 1
   [[ -z "$(git rev-list --merges "$remote_sha..$local_sha")" ]] || return 1
   paths=$(git log --format= --name-only --no-renames "$remote_sha..$local_sha")
-  [[ -n "${paths//[[:space:]]/}" ]] || return 1
+  # HS2-ENKHFH: a character-class match avoids rewriting large path lists in Bash 3.2.
+  [[ "$paths" =~ [^[:space:]] ]] || return 1
   ! grep -qvE '^(\.hotsheet2/(groups|milestones)/[^/]+\.json)?$' <<<"$paths"
 }
 while read -r local_ref local_sha remote_ref remote_sha; do

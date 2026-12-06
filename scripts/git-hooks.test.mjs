@@ -292,6 +292,43 @@ test('HS2-9EGWC4 pre-push lets only a registry-only fast-forward skip the gate a
   }
 });
 
+test('HS2-ENKHFH pre-push classifies large registry and mixed changes within its normal reservation path', () => {
+  const f = fixture();
+  try {
+    const bin = resolve(f.root, 'bin');
+    executable(resolve(bin, 'zsh'), '#!/bin/sh\nexit 42\n');
+    const head = () => run('git', ['rev-parse', 'HEAD'], f.repo).trim();
+    const base = head();
+    const invokeHook = (next) =>
+      execFileSync('bash', ['.githooks/pre-push', 'origin', 'synthetic-unused'], {
+        cwd: f.repo,
+        env: { ...testGitEnv(), PATH: `${bin}:${process.env.PATH}` },
+        input: `refs/heads/main ${next} refs/heads/main ${base}\n`,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        timeout: 8000,
+      });
+
+    run('git', ['commit', '-q', '--allow-empty', '-m', 'Empty change'], f.repo);
+    assert.throws(() => invokeHook(head()), { status: 42 });
+
+    for (let index = 0; index < 180; index += 1) {
+      put(resolve(f.repo, `.hotsheet2/groups/${'G'.repeat(110)}-${index}.json`), '{}\n');
+    }
+    run('git', ['add', '--', '.hotsheet2'], f.repo);
+    run('git', ['commit', '-q', '-m', 'Large registry change'], f.repo);
+    const paths = run('git', ['log', '--format=', '--name-only', '--no-renames', `${base}..HEAD`], f.repo);
+    assert.ok(Buffer.byteLength(paths) > 20_850, 'exercise a path list larger than the observed stall');
+    invokeHook(head());
+
+    put(resolve(f.repo, 'code.ts'), 'code\n');
+    run('git', ['add', '--', 'code.ts'], f.repo);
+    run('git', ['commit', '-q', '-m', 'Mix a code change into the same range'], f.repo);
+    assert.throws(() => invokeHook(head()), { status: 42 });
+  } finally {
+    f.dispose();
+  }
+});
+
 test('HS2-9PYNCN milestone registry entries take the registry fast paths like group entries', () => {
   const f = fixture();
   try {

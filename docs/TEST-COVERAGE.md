@@ -1657,6 +1657,9 @@ HS2-CD3D2T provides a checked-in root gate, gate-before-push command, and
 pre-commit/pre-push hooks. `scripts/git-hooks.test.mjs` uses temporary Git
 repositories to verify no duplicate gate during a push, gate failure before
 remote contact, direct main-push rejection, and staged whitespace rejection.
+HS2-ENKHFH sends the real pre-push hook a large synthetic registry-only range
+and then a mixed range. The registry-only range passes within the bound.
+The mixed range and an empty commit both reach the main reservation check.
 HS2-BZ36JS adds two-independent-clone repository tests in
 `scripts/main-integration-window.test.mjs`. They exercise simultaneous first
 ownership, takeover during a held gate and at final transport, recovery from
