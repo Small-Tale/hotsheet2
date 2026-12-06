@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { cargoDebugBinary } from './cargo-debug-binary.mjs';
 import { pruneStaleSnapshots } from './stable-dev.mjs';
+import { removeStoppedStableDevHome, stableDevFixtureServer } from './stable-dev-fixture-shutdown.mjs';
 import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabilities.mjs';
 
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -303,6 +304,7 @@ it.concurrent(
     );
     const output = captureChildOutput(child);
     let browser;
+    let server;
     try {
       await waitForSource(`http://127.0.0.1:${port}/`, { child, output, timeoutMs: 90_000 });
       // A migration job belongs to an open project session, so open the legacy project first (the
@@ -322,6 +324,8 @@ it.concurrent(
               `stable-dev output tail:\n${output().slice(-4096)}`,
             ].join('\n');
       expect(opened.status, openFailure).toBe(201);
+      server = await stableDevFixtureServer(home);
+      expect(server, 'the owned bootstrap server registered after opening the project').toBeDefined();
       expect(session.needsHs1Migration).toBe(true);
       // The dialog the reviewer captured (HS2-P2W5D7) no longer shows a spawn error after
       // "Import project": the job starts and the page reports the import's own progress or outcome.
@@ -371,19 +375,21 @@ it.concurrent(
       expect(started.status, JSON.stringify(body)).toBe(202);
       expect(body.kind).toBe('import');
     } finally {
-      await browser?.close();
-      await stopChild(child);
-      // The bridge's machine server outlives the host by design; stop the one under this home.
-      const cli = fixtureBinaries.HOTSHEET_CLI_BIN;
-      await new Promise((resolveStop) =>
-        spawn(cli, ['serve', '-C', resolve(home, 'server-bootstrap.hs2'), '--stop'], {
-          env: { ...process.env, ...fixtureEnvironment, HOTSHEET_HOME: home },
-          stdio: 'ignore',
-        }).once('exit', resolveStop),
-      );
-      await new Promise((resolveWait) => setTimeout(resolveWait, 500));
-      await rm(home, { recursive: true, force: true });
-      await rm(runtimeTemp, { recursive: true, force: true });
+      try {
+        try {
+          await browser?.close();
+        } finally {
+          await stopChild(child);
+        }
+        await removeStoppedStableDevHome({
+          home,
+          cli: fixtureBinaries.HOTSHEET_CLI_BIN,
+          env: { ...process.env, ...fixtureEnvironment },
+          server: server ?? (await stableDevFixtureServer(home)),
+        });
+      } finally {
+        await rm(runtimeTemp, { recursive: true, force: true });
+      }
     }
   },
   120_000,
