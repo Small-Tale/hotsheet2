@@ -29,6 +29,7 @@
     "catalog:check": "kerf-component-catalog --check",
     "ui:doctor": "node --max-old-space-size=4096 node_modules/@kerfjs/ui/doctor/cli.mjs --full",
     "typecheck": "tsc --noEmit",
+    "kerf:check": "npm run typecheck && npm run lint:web",
     "contract:sync": "node scripts/sync-openapi-routes.mjs",
     "test": "npm run test:unit && npm run test:e2e",
     "test:unit": "vitest run",

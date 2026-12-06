@@ -490,3 +490,16 @@ test('HS2-DJ4BX5 the prettier-ignore scan finds directives but not prose', () =>
   assert.equal(hits(`  /* ${p} */\n{/* ${p} */}\n<!-- ${p} -->\n# ${p}`), 4);
   assert.equal(hits(`// no \`${p}\` escapes\nText about \`// ${p}\` in docs.`), 0);
 });
+
+// HS2-59F69Y: every npm script the instructions name, as `npm run <script>` or as the Kerf root
+// check's `kerf:check`, exists in the root or web package, so guidance never names a missing gate.
+test('HS2-59F69Y names only npm scripts that exist', () => {
+  const agents = read('AGENTS.md');
+  const scripts = new Set(
+    ['package.json', 'clients/web/package.json'].flatMap((name) => Object.keys(JSON.parse(read(name)).scripts ?? {})),
+  );
+  const named = new Set([...agents.matchAll(/npm run ([a-z][a-z0-9:._-]*[a-z0-9])/g)].map((match) => match[1]));
+  if (agents.includes('`kerf:check`')) named.add('kerf:check');
+  assert.ok(named.has('kerf:check'), 'the Kerf root check is named');
+  for (const script of named) assert.ok(scripts.has(script), `AGENTS.md names missing npm script ${script}`);
+});

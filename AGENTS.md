@@ -73,7 +73,10 @@ Tests use isolated homes, data directories, servers, and browser fixtures;
 build artifacts once per suite and wait for events or state rather than fixed
 delays. A flaky test needs a ticket and a retries-off load reproduction.
 Quarantine markers name that ticket. Rust and TypeScript lint and format checks
-are part of the root gate, with no warnings or silent suppressions. See `docs/test-quarantine.md`,
+are part of the root gate, with no warnings or silent suppressions: `cargo lint`,
+`npm run kerf:check` in `clients/web`, `scripts/check-test-coverage.mjs`,
+`scripts/check-test-quarantine.mjs` and `scripts/sync-ai-playbook.mjs --check --fetch`
+(CI); Platforms adds `cargo lint-desktop`. See `docs/test-quarantine.md`,
 `docs/12-code-organization-and-testing.md`, and the package lint configs.
 
 Set exactly one `tier:T0`, `tier:T1`, or `tier:T2` ticket tag when declaring
