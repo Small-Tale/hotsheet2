@@ -34824,12 +34824,18 @@ test('edits inline filters and exposes attachment, lifecycle-date, and syntax he
   await page.screenshot({ path: 'target/visual-captures/hs2-7efj3e-search-help-narrow.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(help).toBeVisible();
-  expect(
-    await help.evaluate((node) => {
-      const box = node.getBoundingClientRect();
-      return box.left >= 0 && box.right <= innerWidth && node.scrollWidth <= node.clientWidth + 1;
-    }),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      help.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        return {
+          leftOverflow: Math.max(0, -box.left),
+          rightOverflow: Math.max(0, box.right - innerWidth),
+          horizontalOverflow: Math.max(0, node.scrollWidth - node.clientWidth - 1),
+        };
+      }),
+    )
+    .toEqual({ leftOverflow: 0, rightOverflow: 0, horizontalOverflow: 0 });
   await page.screenshot({ path: 'target/visual-captures/hs2-mfady0-search-help-phone.png', fullPage: true });
   await help.screenshot({ path: 'target/visual-captures/hs2-pv2ag1-production-help-panel-phone.png' });
   await page.getByRole('button', { name: 'Search Syntax Help' }).click();
