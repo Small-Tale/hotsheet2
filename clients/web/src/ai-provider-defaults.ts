@@ -1,3 +1,5 @@
+import { type ListReorderTarget, reorderListItems } from '@kerfjs/ui/wire-list-reorder';
+
 import type { AiToolDefaults } from './api';
 import type { AiToolDescriptor } from './components/drive-options-menu';
 
@@ -123,6 +125,22 @@ export function withToolOrder(
   const [primary, ...fallback_tools] = order;
   if (!primary) return defaults;
   return { ...withDefaultProvider(defaults, tools, primary), fallback_tools };
+}
+
+/**
+ * Move Backup AI Providers to a dropped row's side (HS2-83KTJF). The default provider stays first;
+ * an unknown or moved target, or no known source, leaves the defaults as they are.
+ */
+export function withBackupOrder(
+  defaults: AiToolDefaults,
+  tools: readonly AiToolDescriptor[],
+  sourceIds: readonly string[],
+  target: ListReorderTarget,
+): AiToolDefaults {
+  const backups = (defaults.fallback_tools ?? []).filter((id) => id !== defaults.tool),
+    next = reorderListItems(backups, (id) => id, sourceIds, target);
+  if (next.every((id, index) => id === backups[index])) return defaults;
+  return withToolOrder(defaults, tools, [defaults.tool, ...next]);
 }
 
 /**

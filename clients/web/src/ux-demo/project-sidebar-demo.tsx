@@ -542,6 +542,17 @@ export function AiToolSettingsDemo() {
       <CatalogExample label="Add Backup">
         <AiToolSettings tools={demoAiTools} selection={{ tool: 'codex', model: 'gpt-5.6' }} />
       </CatalogExample>
+      {/* Reorderable backup rows with their "…" menus, and a provider left to add (HS2-83KTJF, HS2-CKEHAW). */}
+      <CatalogExample label="Ordered Backups">
+        <AiToolSettings
+          tools={[
+            ...demoAiTools,
+            { ...demoAiTools[0], id: 'gemini', display_name: 'Gemini' },
+            { ...demoAiTools[0], id: 'qwen', display_name: 'Qwen' },
+          ]}
+          selection={{ tool: 'codex', fallback_tools: ['qwen', 'claude'], model: 'gpt-5.6' }}
+        />
+      </CatalogExample>
     </>
   );
 }

@@ -4202,6 +4202,23 @@ The Add to Group › Automatic menu action follows the same order in the client
 Sync-repair launches still use the primary only; HS2-ZX9CKC owns their
 fallback and safe asynchronous retry.
 
+In Project Settings → AI tools the **Backup AI Providers** section lists
+the backups as list rows in the order tried (HS2-83KTJF):
+
+- Each row reorders by drag or Option/Alt+Shift+Arrow.
+- Each row's "…" menu, also opened by activating the row, has **Remove**.
+- There are no Up or Down buttons. The Default AI Provider select changes the
+  default.
+
+The section header's "+" (**Add Backup Provider…**) opens a dialog listing the
+installed providers that are neither the default nor a backup, one chosen at a
+time (HS2-CKEHAW):
+
+- **Add Provider** appends the chosen provider to the end of the order.
+- Cancel and Escape save nothing.
+- Focus returns to the "+", or to the first row when nothing is left to add.
+- The "+" is absent while every installed provider is already used.
+
 Each provider also keeps **its own default model and effort** (HS2-EK24KF). The saved value's
 optional `providers` map (`{ "<tool>": { "model": …, "effort": … } }`) records one entry per
 provider; the top-level `tool`/`model`/`effort` stay the default provider's choice and its entry

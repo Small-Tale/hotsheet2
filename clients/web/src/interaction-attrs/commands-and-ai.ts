@@ -7,9 +7,12 @@ import { action } from 'kerfjs/actions';
  * `interactions/commands-and-ai.ts` register `.selector`.
  */
 export const COMMANDS_AND_AI_ACTIONS = {
-  moveAiBackupUp: action('move-ai-backup-up'),
-  moveAiBackupDown: action('move-ai-backup-down'),
+  /** Project Settings › AI tools: a backup row's "…" Remove, and the header "+" and dialog (HS2-83KTJF, HS2-CKEHAW). */
   removeAiBackup: action('remove-ai-backup'),
+  openAiBackupMenu: action('open-ai-backup-menu'),
+  openAiBackupDialog: action('open-ai-backup-dialog'),
+  addAiBackup: action('add-ai-backup'),
+  closeAiBackupDialog: action('close-ai-backup-dialog'),
   toggleCommandGroup: action('toggle-command-group'),
   toggleCommandSection: action('toggle-command-section'),
   /** The project sidebar Live section's compact/detail switch (HS2-F788GW). */

@@ -4,6 +4,7 @@ import {
   compatiblePermissionMode,
   configuredAiToolOrder,
   providerSelection,
+  withBackupOrder,
   withDefaultProvider,
   withProviderSelection,
   withToolOrder,
@@ -191,5 +192,47 @@ describe('configuredAiToolOrder (HS2-G86TV3)', () => {
     expect(
       configuredAiToolOrder({ tool: 'claude', fallback_tools: [], configured_tool_order: ['codex', 'claude'] }),
     ).toEqual(['codex', 'claude']);
+  });
+});
+
+describe('withBackupOrder (HS2-83KTJF)', () => {
+  const defaults: AiToolDefaults = {
+    tool: 'claude',
+    fallback_tools: ['codex', 'gemini', 'qwen'],
+    providers: { codex: { model: 'gpt', effort: 'xhigh' } },
+  };
+
+  it('moves a backup to either side of another, keeping the default first and its choices', () => {
+    const before = withBackupOrder(defaults, tools, ['qwen'], { id: 'codex', position: 'before' });
+    expect(before.tool).toBe('claude');
+    expect(before.fallback_tools).toEqual(['qwen', 'codex', 'gemini']);
+    expect(before.providers?.codex).toEqual({ model: 'gpt', effort: 'xhigh' });
+    // Moving it back again, after the last row, restores a different order (repeated moves).
+    const after = withBackupOrder(before, tools, ['qwen'], { id: 'gemini', position: 'after' });
+    expect(after.fallback_tools).toEqual(['codex', 'gemini', 'qwen']);
+  });
+
+  it('answers the same defaults for a no-op, an unknown target, a moved target, or no sources', () => {
+    for (const [sources, target] of [
+      [['codex'], { id: 'gemini', position: 'before' }],
+      [['codex'], { id: 'missing', position: 'after' }],
+      [['codex'], { id: 'codex', position: 'after' }],
+      [['missing'], { id: 'gemini', position: 'after' }],
+      [[], { id: 'gemini', position: 'after' }],
+    ] as const) {
+      expect(withBackupOrder(defaults, tools, sources, target)).toBe(defaults);
+    }
+    expect(withBackupOrder({ tool: 'claude' }, tools, ['codex'], { id: 'codex', position: 'after' })).toEqual({
+      tool: 'claude',
+    });
+  });
+
+  it('never moves the default provider, even when an old record also lists it as a backup', () => {
+    const listed: AiToolDefaults = { tool: 'claude', fallback_tools: ['claude', 'codex', 'gemini'] };
+    expect(withBackupOrder(listed, tools, ['claude'], { id: 'gemini', position: 'after' })).toBe(listed);
+    expect(withBackupOrder(listed, tools, ['gemini'], { id: 'codex', position: 'before' }).fallback_tools).toEqual([
+      'gemini',
+      'codex',
+    ]);
   });
 });

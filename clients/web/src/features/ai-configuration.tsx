@@ -1,4 +1,5 @@
 import { closePopupMenu } from '@kerfjs/ui/popup-menu';
+import type { ListReorderTarget } from '@kerfjs/ui/wire-list-reorder';
 import type { Signal } from 'kerfjs';
 import { signal } from 'kerfjs';
 
@@ -7,6 +8,7 @@ import { createAiLaunchDialog } from '../ai-launch-dialog';
 import {
   compatiblePermissionMode,
   providerSelection,
+  withBackupOrder,
   withProviderSelection,
   withToolOrder,
 } from '../ai-provider-defaults';
@@ -18,6 +20,7 @@ import {
   type CommandDefinition,
   type ToolConnection,
 } from '../api';
+import { type AiBackupDialogState } from '../components/ai-tool-settings';
 import { COMMAND_EDITOR_DIALOG_ID } from '../components/command-settings-editor';
 import { type ManualModelDialogState } from '../components/manual-model-dialog';
 import type { Confirm } from '../confirmation';
@@ -83,7 +86,9 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
     driveOptionsOpen = signal(false),
     driveOptionsAnchor = signal<{ x: number; y: number } | undefined>(undefined),
     driveOverridesByProject = signal<Record<string, Partial<AiToolDefaults>>>({}),
-    manualModelDialog = signal<ManualModelDialogState | undefined>(undefined);
+    manualModelDialog = signal<ManualModelDialogState | undefined>(undefined),
+    // Project Settings › AI tools › Add Backup Provider (HS2-CKEHAW).
+    addBackupDialog = signal<AiBackupDialogState | undefined>(undefined);
   let aiConfigurationProjectId = '';
   // Per-project AI tool inventory + defaults so a warm project tab switch restores them without a
   // blocking refetch (HS2-AZZ9TF). The runtime drops entries when a project closes or is LRU-evicted.
@@ -212,13 +217,38 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
     void saveAiDefaults(withToolOrder(aiDefaults.value, aiTools.value, [...order, tool]));
   }
 
-  function moveBackupProvider(tool: string, direction: -1 | 1) {
-    const order = [aiDefaults.value.tool, ...(aiDefaults.value.fallback_tools ?? [])],
-      index = order.indexOf(tool),
-      next = index + direction;
-    if (index < 1 || next < 0 || next >= order.length) return;
-    [order[index], order[next]] = [order[next], order[index]];
-    void saveAiDefaults(withToolOrder(aiDefaults.value, aiTools.value, order));
+  /** A dragged or Alt+Shift+Arrow-moved Backup AI Provider row lands beside another (HS2-83KTJF). */
+  function placeBackupProvider(sourceIds: readonly string[], target: ListReorderTarget) {
+    const next = withBackupOrder(aiDefaults.value, aiTools.value, sourceIds, target);
+    if (next !== aiDefaults.value) void saveAiDefaults(next);
+  }
+
+  /** The providers the Add Backup Provider dialog offers: installed, neither default nor backup. */
+  const unusedBackupProviders = () => {
+    const order = [aiDefaults.value.tool, ...(aiDefaults.value.fallback_tools ?? [])];
+    return aiTools.value.filter((tool) => !order.includes(tool.id));
+  };
+  /** Open Add Backup Provider with the first unused provider chosen (HS2-CKEHAW). */
+  function openAddBackupDialog() {
+    const first = unusedBackupProviders().at(0);
+    if (!first) return;
+    addBackupDialog.value = { choice: first.id };
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        syncControlledOpen(document);
+      }),
+    );
+  }
+  function chooseAddBackup(tool: string) {
+    if (addBackupDialog.value && unusedBackupProviders().some((candidate) => candidate.id === tool))
+      addBackupDialog.value = { choice: tool };
+  }
+  function closeAddBackupDialog() {
+    addBackupDialog.value = undefined;
+  }
+  function confirmAddBackup(tool: string) {
+    closeAddBackupDialog();
+    addBackupProvider(tool);
   }
 
   function removeBackupProvider(tool: string) {
@@ -622,8 +652,13 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
     selectDefaultPermissionMode,
     selectDefaultProvider,
     addBackupProvider,
-    moveBackupProvider,
+    placeBackupProvider,
     removeBackupProvider,
+    addBackupDialog,
+    openAddBackupDialog,
+    chooseAddBackup,
+    closeAddBackupDialog,
+    confirmAddBackup,
     selectConversationModel,
     selectConversationEffort,
     selectConversationPermissionMode,

@@ -20,7 +20,7 @@ import {
   type PermissionRule,
 } from '../permission-notifications';
 import type { ThemePreference } from '../theme-preference';
-import { AiToolSettings } from './ai-tool-settings';
+import { type AiBackupDialogState, AiToolSettings } from './ai-tool-settings';
 import type { CommandSettingsEditorProps } from './command-settings-editor';
 import { CommandSettingsEditor } from './command-settings-editor';
 import { DevelopmentStrategySettings, type DevelopmentStrategySettingsProps } from './development-strategy-settings';
@@ -96,6 +96,8 @@ export interface SettingsWorkspaceProps {
     loading: boolean;
     message: string;
     saveError?: string;
+    /** The open Add Backup Provider dialog (HS2-CKEHAW). */
+    addBackupDialog?: AiBackupDialogState;
   };
   guidance?: GuidanceSettingsProps;
   commands: CommandSettingsEditorProps;
@@ -212,6 +214,7 @@ export function SettingsWorkspace({
               loading={ai.loading}
               readError={ai.message}
               saveError={ai.saveError}
+              addBackupDialog={ai.addBackupDialog}
             />
           )}
           {category === 'commands' && <CommandSettingsEditor {...commands} />}

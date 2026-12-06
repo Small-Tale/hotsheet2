@@ -6771,8 +6771,19 @@ mapping, settings rendering, and the shipped parent interaction are covered in
 `clients/web/src/components/ai-tool-settings.test.ts`, and
 `clients/web/tests/providers.spec.ts`. The live quota case remains in
 `docs/manual-test-plan.md` because a real subscription limit is not a
-deterministic fixture. The browser case waits for both overlay rails to settle
-before reviewing the backup controls at 760px in light and dark themes.
+deterministic fixture. The Backup AI Providers list rows and Add Backup Provider
+dialog (HS2-83KTJF, HS2-CKEHAW) are covered by:
+
+- the reorder function in `clients/web/src/ai-provider-defaults.test.ts`;
+- the markup in `clients/web/src/components/ai-tool-settings.test.ts`;
+- the wiring, including Kerf's keyboard reorder, in
+  `clients/web/src/components/ai-backup-providers-interactions.dom.test.ts`;
+- `clients/web/tests/providers.spec.ts # HS2-83KTJF HS2-CKEHAW adds, drags, keyboard-moves, and removes backup providers as list rows`.
+
+That browser case covers Cancel and Escape with focus return, adding three
+providers, the absent "+", a drag, Alt+Shift+ArrowDown, the order after a reload,
+and Remove through the row menu. It captures 1280, 390 and 1280 px plus the dark
+dialog, in Chromium and WebKit.
 
 HS2-ZX9CKC extends ordered fallback to sync repair. The shared
 `sync_ai::tests::hs2_zx9ckc_a_typed_limit_retries_one_backup_after_the_prior_session_ends`

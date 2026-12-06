@@ -1,4 +1,5 @@
 import { wireContentItems } from '@kerfjs/ui/wire-content-items';
+import type { ListReorderTarget } from '@kerfjs/ui/wire-list-reorder';
 import { delegate, delegateCapture, effect, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
@@ -17,6 +18,7 @@ import {
 } from '../api';
 import type { createCommandGroupDialog } from '../command-group-dialog';
 import { type CommandDropTarget } from '../command-order';
+import { wireAiBackupProviders } from '../components/ai-backup-providers-interactions';
 import { wireAiConversation } from '../components/ai-conversation-interactions';
 import { type AiFeedbackDialogState } from '../components/ai-feedback-dialog';
 import { wireAppComboboxes } from '../components/app-combobox-wiring';
@@ -237,9 +239,13 @@ export interface CommandAndAiInteractionsDependencies {
   /** Resolves false when the mode was not saved (unknown, or a warned mode the user declined). */
   readonly selectDefaultPermissionMode: (mode: string, tool?: string) => Promise<boolean>;
   readonly selectDefaultProvider: (tool: string) => void;
-  readonly addBackupProvider: (tool: string) => void;
-  readonly moveBackupProvider: (tool: string, direction: -1 | 1) => void;
   readonly removeBackupProvider: (tool: string) => void;
+  /** Project Settings › AI tools › Backup AI Providers (HS2-83KTJF, HS2-CKEHAW). */
+  readonly placeBackupProvider: (sourceIds: readonly string[], target: ListReorderTarget) => void;
+  readonly openAddBackupDialog: () => void;
+  readonly chooseAddBackup: (tool: string) => void;
+  readonly closeAddBackupDialog: () => void;
+  readonly confirmAddBackup: (tool: string) => void;
   readonly restoreCommandEditorAfterManualModel: (state: ManualModelDialogState | undefined) => void;
   readonly aiDefaults: Signal<AiToolDefaults>;
   readonly ticketSourceSetupProject: Signal<Project | undefined>;
@@ -408,9 +414,12 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     selectDefaultEffort,
     selectDefaultPermissionMode,
     selectDefaultProvider,
-    addBackupProvider,
-    moveBackupProvider,
     removeBackupProvider,
+    placeBackupProvider,
+    openAddBackupDialog,
+    chooseAddBackup,
+    closeAddBackupDialog,
+    confirmAddBackup,
     restoreCommandEditorAfterManualModel,
     ticketSourceSetupProject,
     providerSetupKind,
@@ -1579,23 +1588,13 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     }),
   );
   lifetime.add(
-    delegate(document.body, 'change', 'kui-select[name="ai-add-backup-tool"]', (_event, target) => {
-      addBackupProvider((target as Control).value);
-    }),
-  );
-  lifetime.add(
-    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.moveAiBackupUp.selector, (_event, target) => {
-      moveBackupProvider(data(target).tool ?? '', -1);
-    }),
-  );
-  lifetime.add(
-    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.moveAiBackupDown.selector, (_event, target) => {
-      moveBackupProvider(data(target).tool ?? '', 1);
-    }),
-  );
-  lifetime.add(
-    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.removeAiBackup.selector, (_event, target) => {
-      removeBackupProvider(data(target).tool ?? '');
+    wireAiBackupProviders(document.body, {
+      openAddDialog: openAddBackupDialog,
+      choose: chooseAddBackup,
+      add: confirmAddBackup,
+      closeAddDialog: closeAddBackupDialog,
+      remove: removeBackupProvider,
+      place: placeBackupProvider,
     }),
   );
   lifetime.add(

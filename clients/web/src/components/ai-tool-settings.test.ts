@@ -43,15 +43,53 @@ describe('AiToolSettings (HS2-SW5S13, HS2-EK24KF)', () => {
     expect(refusedSave).not.toContain('role="status"');
   });
 
-  it('HS2-RWA8V6 renders ordered backup actions and add choices', () => {
-    const withBackup = String(AiToolSettings({ tools, selection: { tool: 'claude', fallback_tools: ['codex'] } }));
-    expect(withBackup).toContain('Backup AI Providers');
-    expect(withBackup).toContain('data-action="move-ai-backup-up"');
-    expect(withBackup).toContain('data-action="remove-ai-backup"');
-    expect(withBackup).toContain('data-tool="codex"');
-    expect(withBackup).not.toContain('name="ai-add-backup-tool"');
-    const withoutBackup = String(AiToolSettings({ tools, selection: { tool: 'claude' } }));
-    expect(selectValue(withoutBackup, 'ai-add-backup-tool')).toBe('');
+  it('HS2-83KTJF renders backups as ordered list rows with a "…" Remove and no Up, Down or inline add', () => {
+    const three = [...tools, { ...tools[1], id: 'gemini', display_name: 'Gemini' }];
+    const markup = String(
+      AiToolSettings({ tools: three, selection: { tool: 'claude', fallback_tools: ['gemini', 'codex'] } }),
+    );
+    expect(markup).toContain('data-list-id="ai-backup-providers"');
+    // The order shown is the order tried, and each row is a draggable Kerf list action row.
+    expect(markup.indexOf('data-ai-backup="gemini"')).toBeLessThan(markup.indexOf('data-ai-backup="codex"'));
+    expect(markup.match(/data-component="list-action-row"[^>]*draggable="true"/g)?.length ?? 0).toBe(2);
+    expect(markup).toContain('Actions for Gemini');
+    expect(markup).toMatch(
+      /data-action="remove-ai-backup"[^>]*data-tool="codex"|data-tool="codex"[^>]*data-action="remove-ai-backup"/,
+    );
+    expect(markup).toContain('data-action="open-ai-backup-menu"');
+    for (const gone of ['move-ai-backup-up', 'move-ai-backup-down', 'name="ai-add-backup-tool"']) {
+      expect(markup).not.toContain(gone);
+    }
+    // One backup cannot be reordered.
+    const single = String(AiToolSettings({ tools, selection: { tool: 'claude', fallback_tools: ['codex'] } }));
+    expect(single).not.toMatch(/data-component="list-action-row"[^>]*draggable="true"/);
+  });
+
+  it('HS2-CKEHAW offers the header "+" only while a provider is left to add, and its dialog when open', () => {
+    const none = String(AiToolSettings({ tools, selection: { tool: 'claude' } }));
+    expect(none).toContain('data-action="open-ai-backup-dialog"');
+    expect(none).toContain('Add Backup Provider…');
+    expect(none).not.toContain('data-list-id="ai-backup-providers"');
+    // The dialog is rendered closed until opened, then lists the unused providers with one chosen.
+    expect(none).toMatch(
+      /data-ai-backup-dialog=""[^>]*data-controlled-open="false"|data-controlled-open="false"[^>]*data-ai-backup-dialog/,
+    );
+    const open = String(AiToolSettings({ tools, selection: { tool: 'claude' }, addBackupDialog: { choice: 'codex' } }));
+    expect(open).toMatch(/data-controlled-open="true"/);
+    expect(open).toMatch(/name="ai-backup-choice"[^>]*value="codex"|value="codex"[^>]*name="ai-backup-choice"/);
+    expect(open).toMatch(
+      /data-action="add-ai-backup"[^>]*data-tool="codex"|data-tool="codex"[^>]*data-action="add-ai-backup"/,
+    );
+    // A stale choice falls back to the first unused provider.
+    const stale = String(AiToolSettings({ tools, selection: { tool: 'claude' }, addBackupDialog: { choice: 'gone' } }));
+    expect(stale).toMatch(
+      /data-action="add-ai-backup"[^>]*data-tool="codex"|data-tool="codex"[^>]*data-action="add-ai-backup"/,
+    );
+    // Every installed provider already used: no "+" and no dialog.
+    const full = String(AiToolSettings({ tools, selection: { tool: 'claude', fallback_tools: ['codex'] } }));
+    expect(full).toContain('Backup AI Providers');
+    expect(full).not.toContain('data-action="open-ai-backup-dialog"');
+    expect(full).not.toContain('data-ai-backup-dialog');
   });
   it('renders the default provider, then each provider with its own model, efforts, and Other', () => {
     const markup = String(

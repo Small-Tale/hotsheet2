@@ -28441,54 +28441,119 @@ test('omits effort after selecting a model that does not support it', async ({ p
   await page.screenshot({ path: 'target/visual-captures/hs2-8xrcyx-haiku-without-effort-narrow.png', fullPage: true });
 });
 
-test('HS2-RWA8V6 adds, promotes, and removes a backup provider in Project Settings', async ({ page }) => {
+test('HS2-83KTJF HS2-CKEHAW adds, drags, keyboard-moves, and removes backup providers as list rows', async ({
+  page,
+}) => {
   const saves: Array<{ tool: string; fallback_tools?: string[] }> = [];
   await mockProject(page);
+  // Four installed providers, so the dialog offers a choice and the list has rows to reorder.
+  const providers = [
+    ...aiToolCatalog,
+    { ...aiToolCatalog[0], id: 'gemini', display_name: 'Gemini' },
+    { ...aiToolCatalog[0], id: 'qwen', display_name: 'Qwen' },
+  ];
+  await page.route('**/ai-tools*', (route) => route.fulfill({ json: providers }));
   page.on('request', (request) => {
     if (request.method() === 'PUT' && new URL(request.url()).pathname.endsWith('/ai-settings'))
       saves.push(request.postDataJSON());
   });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await openMockedProject(page);
-  await page.getByLabel('Settings View').click();
-  await page.getByRole('button', { name: /AI tools/ }).click();
+  const openAiTools = async () => {
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: /AI tools/ }).click();
+  };
+  await openAiTools();
   const settings = page.locator('[data-component="ai-tool-settings"]');
-  const shell = page.locator('[data-component="app-shell"]');
+  const section = settings.getByRole('region', { name: 'Backup AI Providers' });
+  const rows = section.locator('[data-ai-backup]');
+  const order = () => rows.evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.aiBackup));
+  const addButton = section.getByRole('button', { name: 'Add Backup Provider…' });
+  const dialog = page.locator('[data-ai-backup-dialog]');
+  // No inline add select and no Up or Down buttons remain.
+  await expect(settings.locator('kui-select[name="ai-add-backup-tool"]')).toHaveCount(0);
+  await expect(settings.getByRole('button', { name: /^Move .* (Up|Down)$/ })).toHaveCount(0);
+  const add = async (name: string) => {
+    await addButton.click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('radio', { name }).check();
+    await dialog.getByRole('button', { name: 'Add Provider' }).click();
+    await expect(dialog).toBeHidden();
+  };
+  // Cancel and Escape close without saving; focus returns to the "+".
+  await addButton.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(addButton).toBeFocused();
+  await addButton.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  expect(saves).toHaveLength(0);
+  await add('Claude');
+  await add('Qwen');
+  await add('Gemini');
+  await expect.poll(() => saves.at(-1)).toMatchObject({ tool: 'codex', fallback_tools: ['claude', 'qwen', 'gemini'] });
+  await expect.poll(order).toEqual(['claude', 'qwen', 'gemini']);
+  // Every installed provider is now used: the "+" is gone.
+  await expect(addButton).toHaveCount(0);
   const leftContent = page.locator('.kui-workbench__rail--left .kui-workbench__panel-content');
-  const rightRail = page.locator('#app-right-rail');
-  const add = settings.locator('kui-select[name="ai-add-backup-tool"]');
-  await add.click();
-  await add.locator('.kui-select__option[data-value="claude"]').click();
-  await expect.poll(() => saves.at(-1)).toMatchObject({ tool: 'codex', fallback_tools: ['claude'] });
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(settings.getByRole('button', { name: 'Move Claude Up' })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('hs2-rwa8v6-backup-wide.png') });
-  await page.setViewportSize({ width: 760, height: 800 });
-  await expect(shell).toHaveAttribute('data-mobile', 'true');
-  await expect.poll(() => leftContent.evaluate((panel) => panel.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
-  await expect(rightRail).toHaveCount(0);
-  await expect(settings.getByRole('button', { name: 'Move Claude Up' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Show Settings Sidebar' })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('hs2-rwa8v6-backup-medium.png') });
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.evaluate(async () => {
-    const transitions = document.getAnimations().filter((animation) => animation.playState === 'running');
-    await Promise.all(transitions.map((animation) => animation.finished.catch(() => undefined)));
+  const settled = () =>
+    page.evaluate(async () => {
+      // Finite motion only: an ambient indicator can loop forever.
+      const running = document
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
+        );
+      await Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
+    });
+  for (const [label, width, height] of [
+    ['wide', 1280, 800],
+    ['narrow', 390, 844],
+    ['wide-again', 1280, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    // A phone hides the settings sidebar; wait for it to leave before the capture.
+    if (width < 600)
+      await expect
+        .poll(() => leftContent.evaluate((panel) => panel.getBoundingClientRect().right))
+        .toBeLessThanOrEqual(1);
+    await expect(rows.first()).toBeVisible();
+    await settled();
+    await page.screenshot({ path: test.info().outputPath(`hs2-83ktjf-backups-${label}.png`) });
+  }
+  // Drag Gemini above Claude.
+  await rows.filter({ hasText: 'Gemini' }).dragTo(rows.filter({ hasText: 'Claude' }), {
+    targetPosition: { x: 24, y: 2 },
   });
-  await page.screenshot({ path: test.info().outputPath('hs2-rwa8v6-backup-medium-dark.png') });
+  await expect.poll(() => saves.at(-1)?.fallback_tools).toEqual(['gemini', 'claude', 'qwen']);
+  // Alt+Shift+ArrowDown moves Claude below Qwen.
+  await rows.filter({ hasText: 'Claude' }).getByRole('button', { name: 'Claude', exact: true }).focus();
+  await page.keyboard.press('Alt+Shift+ArrowDown');
+  await expect.poll(() => saves.at(-1)?.fallback_tools).toEqual(['gemini', 'qwen', 'claude']);
+  // The order survives a reload.
+  await page.reload();
+  // The workspace restores the open project in Settings; the category starts over.
+  await page.getByRole('button', { name: /AI tools/ }).click();
+  await expect(settings).toBeVisible();
+  await expect.poll(order).toEqual(['gemini', 'qwen', 'claude']);
+  // Remove Qwen through its "…" menu; the "+" returns with Qwen to add.
+  await section.getByRole('button', { name: 'Actions for Qwen' }).click();
+  await page.getByRole('menuitem', { name: 'Remove' }).click();
+  await expect.poll(() => saves.at(-1)?.fallback_tools).toEqual(['gemini', 'claude']);
+  await expect.poll(order).toEqual(['gemini', 'claude']);
+  await expect(addButton).toBeVisible();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await addButton.click();
+  await expect(dialog.getByRole('radio', { name: 'Qwen' })).toBeChecked();
+  await settled();
+  await page.screenshot({ path: test.info().outputPath('hs2-ckehaw-add-dialog-dark.png') });
+  await page.keyboard.press('Escape');
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(shell).toHaveAttribute('data-mobile', 'true');
-  await expect.poll(() => leftContent.evaluate((panel) => panel.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
-  await expect(rightRail).toHaveCount(0);
-  await expect(settings.getByRole('button', { name: 'Move Claude Up' })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('hs2-rwa8v6-backup-narrow.png') });
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await settings.getByRole('button', { name: 'Move Claude Up' }).click();
-  await expect.poll(() => saves.at(-1)).toMatchObject({ tool: 'claude', fallback_tools: ['codex'] });
-  await settings.getByRole('button', { name: 'Remove Codex Backup' }).click();
-  await expect.poll(() => saves.at(-1)).toMatchObject({ tool: 'claude', fallback_tools: [] });
-  await expect(settings.getByRole('button', { name: 'Remove Codex Backup' })).toHaveCount(0);
 });
 
 test('HS2-B67JCN keeps Project Settings readable through the medium overlay layout', async ({ page }) => {

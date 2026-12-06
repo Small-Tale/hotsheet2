@@ -3,17 +3,31 @@ import { remify } from '@kerfjs/ui/css-values';
 import { EmptyState } from '@kerfjs/ui/empty-state';
 import { Grid } from '@kerfjs/ui/grid';
 import { List } from '@kerfjs/ui/list';
+import { ListActionRow } from '@kerfjs/ui/list-action-row';
+import { ListHeader } from '@kerfjs/ui/list-header';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
+import { RadioGroup } from '@kerfjs/ui/radio-group';
 import { Row } from '@kerfjs/ui/row';
 import { Select } from '@kerfjs/ui/select';
+import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
 import { Text } from '@kerfjs/ui/text';
-import { Bot, Brain, Pencil, ShieldAlert, ShieldCheck } from 'lucide';
+import { Bot, Brain, MoreHorizontal, Pencil, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide';
 
 import { providerSelection } from '../ai-provider-defaults';
 import type { AiToolDefaults } from '../api';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import type { AiToolDescriptor } from './drive-options-menu';
 import { effortGaugeIcon } from './effort-gauge-icon';
+
+/** The Backup AI Providers list's `data-list-id`, which its reorder wiring matches (HS2-83KTJF). */
+export const AI_BACKUP_LIST_ID = 'ai-backup-providers';
+/** The Add Backup Provider dialog's radio name (HS2-CKEHAW). */
+export const AI_BACKUP_CHOICE_NAME = 'ai-backup-choice';
+
+/** The Add Backup Provider dialog's open state and chosen provider (HS2-CKEHAW). */
+export interface AiBackupDialogState {
+  choice: string;
+}
 
 /** The Select names of one provider's model and effort fields (HS2-EK24KF). */
 export const aiProviderModelName = (tool: string) => `ai-provider-model-${tool}`;
@@ -105,12 +119,15 @@ export function AiToolSettings({
   loading = false,
   readError = '',
   saveError = '',
+  addBackupDialog,
 }: {
   tools: readonly AiToolDescriptor[];
   selection: AiToolDefaults;
   loading?: boolean;
   readError?: string;
   saveError?: string;
+  /** The open Add Backup Provider dialog, if any (HS2-CKEHAW). */
+  addBackupDialog?: AiBackupDialogState;
 }) {
   const feedback = (
     <>
@@ -160,59 +177,62 @@ export function AiToolSettings({
         </Grid>
         <section aria-label="Backup AI Providers">
           <List gap="xs">
-            <Text variant="h3" size="compact">
-              Backup AI Providers
-            </Text>
-            <Text tone="quiet">Automatic grouping tries these in order if an earlier provider cannot finish.</Text>
-            {backups.map((id, index) => {
-              const label = tools.find((tool) => tool.id === id)?.display_name ?? id;
-              return (
-                <Row gap="xs" wrap vAlign="middle" ariaLabel={`${label} backup controls`}>
-                  <Text>{label}</Text>
-                  <Button
-                    action={COMMANDS_AND_AI_ACTIONS.moveAiBackupUp.value}
-                    rootAttributes={{ 'data-tool': id }}
-                    ariaLabel={`Move ${label} Up`}
-                    size="compact"
-                    emphasis="plain"
-                  >
-                    Up
-                  </Button>
-                  <Button
-                    action={COMMANDS_AND_AI_ACTIONS.moveAiBackupDown.value}
-                    rootAttributes={{ 'data-tool': id }}
-                    ariaLabel={`Move ${label} Down`}
-                    size="compact"
-                    emphasis="plain"
-                    disabled={index === backups.length - 1}
-                  >
-                    Down
-                  </Button>
-                  <Button
-                    action={COMMANDS_AND_AI_ACTIONS.removeAiBackup.value}
-                    rootAttributes={{ 'data-tool': id }}
-                    ariaLabel={`Remove ${label} Backup`}
-                    size="compact"
-                    emphasis="plain"
-                  >
-                    Remove
-                  </Button>
-                </Row>
-              );
-            })}
-            {unused.length > 0 && (
-              <Select
-                name="ai-add-backup-tool"
-                label="Add Backup Provider"
-                value=""
-                choices={[
-                  { value: '', label: 'Choose a Provider…' },
-                  ...unused.map((tool) => ({ value: tool.id, label: tool.display_name, icon: Bot, iconName: 'bot' })),
-                ]}
+            {/* HS2-CKEHAW: a ListHeader whose logical-end "+" opens the add dialog, as Commands' group
+                headers carry their action; it is absent when no installed provider is left to add. */}
+            {unused.length > 0 ? (
+              <ListHeader
+                label="Backup AI Providers"
+                headingLevel={3}
+                inline
+                action={COMMANDS_AND_AI_ACTIONS.openAiBackupDialog.value}
+                actionLabel="Add Backup Provider…"
+                actionIcon={<LucideIcon icon={Plus} name="plus" />}
               />
+            ) : (
+              <ListHeader label="Backup AI Providers" headingLevel={3} inline />
+            )}
+            <Text tone="quiet">Automatic grouping tries these in order if an earlier provider cannot finish.</Text>
+            {backups.length > 0 && (
+              // HS2-83KTJF: the Commands list's rows (ListActionRow with a trailing "…" menu), dragged or
+              // moved with Alt+Shift+Arrow through Kerf's wireListReorder; the order shown is the order tried.
+              <List
+                frame
+                surface="base"
+                ariaLabel="Backup AI Providers"
+                rootAttributes={{ 'data-list-id': AI_BACKUP_LIST_ID }}
+              >
+                {backups.map((id) => {
+                  const label = tools.find((tool) => tool.id === id)?.display_name ?? id;
+                  return (
+                    <ListActionRow
+                      label={label}
+                      icon={<LucideIcon icon={Bot} name="bot" />}
+                      // The row's own activation opens the same "…" menu: Remove is its only command.
+                      action={COMMANDS_AND_AI_ACTIONS.openAiBackupMenu.value}
+                      itemId={id}
+                      draggable={backups.length > 1}
+                      rootAttributes={{ 'data-ai-backup': id }}
+                      trailingMenu={{
+                        label: `Actions for ${label}`,
+                        icon: <LucideIcon icon={MoreHorizontal} name="more-horizontal" />,
+                        items: [
+                          {
+                            label: 'Remove',
+                            action: COMMANDS_AND_AI_ACTIONS.removeAiBackup.value,
+                            tone: 'danger',
+                            icon: <LucideIcon icon={Trash2} name="trash-2" />,
+                            attributes: { 'data-tool': id },
+                          },
+                        ],
+                      }}
+                    />
+                  );
+                })}
+              </List>
             )}
           </List>
         </section>
+        {unused.length > 0 && <AddBackupDialog unused={unused} state={addBackupDialog} />}
         {tools.map((tool) => (
           <ProviderDefaults
             tool={tool}
@@ -222,5 +242,44 @@ export function AiToolSettings({
         ))}
       </List>
     </section>
+  );
+}
+
+/**
+ * Add Backup Provider (HS2-CKEHAW): the installed providers that are neither the default nor already a
+ * backup, one chosen at a time; Add appends it to the end of the backups.
+ */
+function AddBackupDialog({ unused, state }: { unused: readonly AiToolDescriptor[]; state?: AiBackupDialogState }) {
+  const chosen = state && unused.some((tool) => tool.id === state.choice) ? state.choice : unused[0].id;
+  return (
+    <DialogSurface
+      label="Add Backup Provider"
+      preferredWidth={remify(480)}
+      viewportGutter={remify(16)}
+      // Controlled open: the post-render pass opens and closes the native dialog (HS2-KMDJRH).
+      rootAttributes={{ 'data-ai-backup-dialog': '', 'data-controlled-open': String(Boolean(state)) }}
+      footer={
+        <Row gap="xs" hAlign="right" wrap>
+          <Button emphasis="plain" action={COMMANDS_AND_AI_ACTIONS.closeAiBackupDialog.value}>
+            Cancel
+          </Button>
+          <Button
+            emphasis="primary"
+            action={COMMANDS_AND_AI_ACTIONS.addAiBackup.value}
+            rootAttributes={{ 'data-tool': chosen }}
+          >
+            Add Provider
+          </Button>
+        </Row>
+      }
+    >
+      {/* Kerf's RadioGroup: one of a few visible choices with native keyboard behavior. */}
+      <RadioGroup
+        name={AI_BACKUP_CHOICE_NAME}
+        label="Provider"
+        value={chosen}
+        choices={unused.map((tool) => ({ value: tool.id, label: tool.display_name }))}
+      />
+    </DialogSurface>
   );
 }
