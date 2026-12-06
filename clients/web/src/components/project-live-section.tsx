@@ -265,7 +265,7 @@ function compactCiLine(ci: ProjectLiveSummary['ci'], content: SafeHtml, insets: 
   return (
     <Row
       vAlign="middle"
-      {...(insets ? { textInsets: 'rl' as const } : {})}
+      {...(insets ? { controlInsets: 'rl' as const } : {})}
       rootAttributes={{ 'data-key': `ci:${ci.branch}:${ci.workflow ?? ''}`, 'data-live-ci-line': '' }}
     >
       {content}
@@ -292,8 +292,9 @@ function compactContent(summary: ProjectLiveSummary, interactive: boolean, showG
         gap="xs"
         vAlign="middle"
         wrap
-        controlInsets={needsDisclosureLabel ? 'tb' : undefined}
-        {...(waiting ? {} : { textInsets: 'rl' as const })}
+        // Chips are bordered controls: their border lines up with the resource box above, so the row
+        // takes control insets, not text insets (HS2-CYA9RD).
+        controlInsets={needsDisclosureLabel ? (waiting ? 'tb' : 'trbl') : waiting ? undefined : 'rl'}
       >
         {showGauges && gauges(summary, false)}
         {badges.map((chip) => compactBadge(chip, summary, naming))}
@@ -306,14 +307,17 @@ function compactContent(summary: ProjectLiveSummary, interactive: boolean, showG
       {passiveRuns.map(({ chip, ci }) => compactCiLine(ci, compactBadge(chip, summary, naming), !waiting))}
     </List>
   );
-  const toggle = interactive ? liveToggle(summary, false, content) : content;
+  // A passive line with only the Needs-you chip renders no empty first slot, whose gap would push
+  // that chip off the resource box's edge (HS2-CYA9RD).
+  const empty = !showGauges && badges.length === 0 && passiveRuns.length === 0 && !needsDisclosureLabel;
+  const toggle = interactive ? liveToggle(summary, false, content) : empty ? undefined : content;
   return (
     <List gap="2xs">
       {waiting ? (
         <Row
           gap="xs"
           vAlign={passiveRuns.length ? 'top' : 'middle'}
-          textInsets="rl"
+          controlInsets="rl"
           rootAttributes={{ 'data-live-compact-row': '' }}
         >
           {toggle}

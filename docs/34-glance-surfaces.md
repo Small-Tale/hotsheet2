@@ -200,7 +200,8 @@ final annotation: the host/update metadata shares the Resources header's left ed
   scaled with K, M, B and T suffixes at three significant digits (141075 reads “141K”), with its
   “tok/min” unit on its own line under the value; the accessible name keeps the exact rate (HS2-GM2JXQ).
   Ticket activity gauges are not resource gauges
-  and no longer appear there (HS2-JS0ZQW). The Live line below it is **passive** (HS2-NJE8DW, maintainer
+  and no longer appear there (HS2-JS0ZQW). The Live line's chips start on the resource card's left border
+  (HS2-CYA9RD). The Live line below it is **passive** (HS2-NJE8DW, maintainer
   decision): its compact chips and linked CI chips stay, the Needs-you and CI chips remain their own actions,
   and right-clicking the line still offers Clear CI Status, but there is no expand/collapse toggle and no
   expanded rows. Chips appear only when non-trivial; the queue runway chip was removed (HS2-5A83MR, TWD45K #6).

@@ -246,6 +246,62 @@ test('project sidebar shows resource and persistent Host Stats pages (HS2-NJE8DW
   }
 });
 
+test('HS2-CYA9RD lines the Live chips up with the resource box border at every width', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    await page.routeWebSocket(/.*/, (route) => void route.close());
+    await page.setViewportSize({ width: 1440, height: 900 });
+    let scenario: 'stalled' | 'attention' = 'stalled';
+    await openProject(page, server, () =>
+      page.route('**/live-state', (route) => {
+        const state = { ...demoLiveState(scenario), store: server.store, checkouts: [server.checkoutId], claims: [] };
+        return route.fulfill({ json: { epoch_ms: state.epoch_ms, stores: [state] } });
+      }),
+    );
+    const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
+    const live = sidebar.locator('[data-component="project-live-section"]');
+    const aligned = async (label: string) => {
+      await expect(live.locator('[data-live-chip]').first()).toBeVisible({ timeout: 30_000 });
+      const { box, chips } = await sidebar.evaluate((root) => ({
+        box: root.querySelector('[data-host-resource-summary="compact"]')!.getBoundingClientRect().left,
+        // The first chip on each line starts the line.
+        chips: Array.from(root.querySelectorAll('[data-component="project-live-section"] [data-live-chip]'))
+          .map((chip) => chip.getBoundingClientRect())
+          .filter((rect, index, all) => index === 0 || all[index - 1].top !== rect.top)
+          .map((rect) => rect.left),
+      }));
+      for (const left of chips)
+        expect(Math.abs(left - box), `${label}: chip ${left} vs box ${box}`).toBeLessThanOrEqual(1);
+    };
+    await aligned('1440 stalled');
+    await live.screenshot({ path: testInfo.outputPath('hs2-cya9rd-stalled-1440.png') });
+    scenario = 'attention';
+    await page.reload();
+    await aligned('1440 attention');
+    await page.screenshot({
+      path: testInfo.outputPath('hs2-cya9rd-attention-1440.png'),
+      clip: { x: 0, y: 0, width: 300, height: 320 },
+    });
+    for (const width of [760, 390, 1440]) {
+      await showProjectSidebarAt(page, width);
+      await aligned(`${width} attention`);
+      await page.screenshot({
+        path: testInfo.outputPath(`hs2-cya9rd-attention-${width}.png`),
+        clip: { x: 0, y: 0, width: 300, height: 320 },
+      });
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await aligned('1440 dark');
+    await page.screenshot({
+      path: testInfo.outputPath('hs2-cya9rd-attention-1440-dark.png'),
+      clip: { x: 0, y: 0, width: 300, height: 320 },
+    });
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('HS2-7NM16H keeps the Network I/O box readings inside the box without overlap at every width', async ({
   page,
 }, testInfo) => {
