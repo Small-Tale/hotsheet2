@@ -1953,6 +1953,12 @@ The prerequisite runs Cargo from the repository root, which is also where the Pl
 real-server harness resolves a relative `CARGO_TARGET_DIR` (HS2-9GT7AQ).
 The required WebKit job installs pinned Rust/native build dependencies and runs that same
 prerequisite in a separate step before the unchanged `npm run test:ci:webkit` command.
+When those WebKit cases fail, the job keeps that verdict and uploads
+`webkit-popup-failure-evidence-attempt-<n>` for 14 days (HS2-FPRQFQ):
+`clients/web/scripts/playwright-failure-evidence.mjs` copies only each failed attempt's
+Playwright `error-context.md` (case name, location, errors and ARIA page snapshot; at most
+20 files of 512 KiB) beside a `manifest.json` naming the run, attempt, commit and cases.
+A passing run, or a failure before any case ran, uploads nothing.
 Focused `npx playwright test` runs can reuse those binaries after this build at the repository root:
 
 ```sh

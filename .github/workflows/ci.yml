@@ -73,9 +73,27 @@ jobs:
         run: npm run test:fixtures
 
       - name: Verify popup anchor recovery in WebKit
+        id: webkit-cases
         working-directory: clients/web
         timeout-minutes: 5
         run: npm run test:ci:webkit
+
+      # HS2-FPRQFQ: keep each failed case's Playwright error context (name, location, errors, ARIA
+      # page snapshot) and a manifest naming the run, attempt and case. Only after the WebKit cases
+      # themselves fail; the job keeps that step's verdict.
+      - name: Collect WebKit failure evidence
+        if: failure() && steps.webkit-cases.outcome == 'failure'
+        working-directory: clients/web
+        run: node scripts/playwright-failure-evidence.mjs --results target/playwright-test-results --out "$RUNNER_TEMP/webkit-failure-evidence" --job webkit-popup
+
+      - name: Upload WebKit failure evidence
+        if: failure() && steps.webkit-cases.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: webkit-popup-failure-evidence-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/webkit-failure-evidence
+          retention-days: 14
+          if-no-files-found: ignore
 
   check:
     name: fmt · clippy · test

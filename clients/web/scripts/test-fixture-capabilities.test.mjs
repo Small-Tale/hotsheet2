@@ -88,6 +88,33 @@ describe('HS2-SFVWN5 unattended credential boundary', () => {
     expect(job).toMatch(/timeout-minutes: 5\n\s+run: npm run test:ci:webkit/);
   });
 
+  it('HS2-FPRQFQ retains bounded evidence only from failed required WebKit cases', () => {
+    const workflow = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    const job = workflow.match(/ {2}webkit-popup:[\s\S]*?(?=\n {2}check:)/)?.[0] ?? '';
+    // The test step itself is unchanged: same command, deadline, browser selection and retries.
+    expect(job).toMatch(
+      /id: webkit-cases\n\s+working-directory: clients\/web\n\s+timeout-minutes: 5\n\s+run: npm run test:ci:webkit\n/,
+    );
+    const steps = job.split(/\n {6}- /).slice(1);
+    const collect = steps.find((step) => step.startsWith('name: Collect WebKit failure evidence')) ?? '';
+    const upload = steps.find((step) => step.startsWith('name: Upload WebKit failure evidence')) ?? '';
+    const failedCases = "if: failure() && steps.webkit-cases.outcome == 'failure'";
+    for (const step of [collect, upload]) expect(step).toContain(failedCases);
+    expect(collect).toContain('node scripts/playwright-failure-evidence.mjs --results target/playwright-test-results');
+    expect(collect).not.toContain('continue-on-error');
+    expect(upload).toContain('uses: actions/upload-artifact@v6');
+    expect(upload).toContain('name: webkit-popup-failure-evidence-attempt-${{ github.run_attempt }}');
+    expect(upload).toContain('path: ${{ runner.temp }}/webkit-failure-evidence');
+    expect(upload).toContain('retention-days: 14');
+    expect(upload).toContain('if-no-files-found: ignore');
+    // Only the collector's allowlisted output is uploaded, never the raw Playwright output directory.
+    expect(job).not.toMatch(/path: .*playwright-test-results/);
+    const order = ['run: npm run test:ci:webkit', 'Collect WebKit failure evidence', 'Upload WebKit failure evidence'];
+    expect(order.map((text) => job.indexOf(text))).toEqual(
+      [...order.map((text) => job.indexOf(text))].sort((left, right) => left - right),
+    );
+  });
+
   it('checks the CLI native capability without assuming permission-vault activation', () => {
     expect(() =>
       assertFixtureCli('fixture', () => ({ status: 0, stdout: '{"isolated_native_credentials":true}' }), noWarm),

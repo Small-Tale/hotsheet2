@@ -694,6 +694,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     scripts/change-stream-worker-profile.mjs # `profile:worker:real`: real local-host + machine-server two-project profile of the change-stream worker vs main thread (delivery lag, click-to-paint, GC heap; HS2-MH5PWD); HS2-N9X6D5 keeps measured click cadence and uses visible streamed rows for post-churn readiness
     scripts/browser-slots.mjs # Machine-wide `browser-engines` WebKit slot pool over `hotsheet-cli resource` (HS2-M6TZB5); specs launch through tests/browser-slot.ts `slotted()`
     scripts/playwright-workers.mjs # Load-aware local Playwright worker count used by playwright.config.ts (HS2-MHPHZB); tested by scripts/playwright-workers.test.mjs
+    scripts/playwright-failure-evidence.mjs # CI `webkit-popup` failure-only evidence: copies each failed attempt's error-context.md (allowlist, size/count caps) plus a run/attempt/case manifest for upload (HS2-FPRQFQ); tested by scripts/playwright-failure-evidence.test.mjs
     scripts/playwright-server-identity.e2e.test.mjs # Two real Vite servers: own-identity readiness, taken-port refusal, independent teardown (HS2-BJ00D1); gated real descendant cleanup regressions (HS2-0BQ8J9; docs/12 §12.7.10)
     scripts/owned-server.mjs # Playwright webServer launcher: stops Vite on runner stdin EOF or signal, sweeps its own live group (HS2-F6F8MA; docs/12 §12.7.10)
     scripts/owned-server.e2e.test.mjs # Real-process runner SIGKILL/SIGTERM, descendants, foreign survival, real Vite tree (HS2-F6F8MA)
