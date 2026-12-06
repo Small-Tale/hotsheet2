@@ -4673,6 +4673,11 @@ pins the exact RFC3339 timestamp and actor and verifies that a typed formatting 
 - End to end: `crates/hotsheet-cli/tests/coordination.rs # hs2_76vmyg_worker_first_handoff_survives_absence_then_refills_from_new_main` asserts status history across separate CLI processes and a restarted integrator.
 - Manual: none; this is headless coordination state and offline baseline analysis.
 
+### Shared-scope lease-expiry fixture (HS2-CHMVTC)
+
+- `crates/hotsheet-cli/tests/coordination_shared_scope.rs` holds the real Git base validation until the synthetic command receives a release line. The test starts the short integrator lease after Git is waiting, verifies the expired publication cannot change the coordinator record, and then verifies the same generation can renew and publish.
+- The adjacent early-child regression verifies an exiting publication produces its diagnostic without waiting indefinitely for a Git reader.
+
 ### Suspended integration after an independent gate failure (HS2-2D3099)
 
 - Behavior: an unpushed integration remains a distinct `suspended_integration` assignment with its source handoff, exact main SHA, qualified prerequisite ticket and failed-gate note. The first transition requires a schema-six participant upgrade; the original cannot enter CI while suspended. A successful local gate receipt and a newer descendant main SHA permit a fenced return to Integrating. Repeated suspension after a new unpushed main commit retains every earlier failure, prerequisite and passed gate in ordered history; code handoffs require a pushed upstream before CI.

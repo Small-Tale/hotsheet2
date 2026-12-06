@@ -5,6 +5,14 @@
 mod support;
 
 use std::fs;
+#[cfg(unix)]
+use std::{
+    io::{self, Write},
+    os::unix::{fs::OpenOptionsExt, process::CommandExt},
+    path::Path,
+    process::{Child, Output, Stdio},
+    time::{Duration, Instant},
+};
 
 use hotsheet_cli::coordination::Phase;
 use hotsheet_cli::coordination::scope::{ScopeReviewError, review_commit};
@@ -745,8 +753,7 @@ fn hs2_yhynj6_handoffs_that_move_unchanged_headings_are_refused() {
     succeeded(&handoff(&f, "two", "op-2", &ticket, &truthful));
 }
 
-/// A `git` first on `PATH` that blocks this process's first `cat-file` on a FIFO until the
-/// test opens it for writing, so a publication's base validation is held at a known point.
+/// HS2-CHMVTC: the first `git cat-file` consumes a release line before proceeding.
 #[cfg(unix)]
 fn held_git(f: &Fixture) -> (std::path::PathBuf, std::path::PathBuf) {
     use std::os::unix::fs::PermissionsExt;
@@ -770,7 +777,17 @@ fn held_git(f: &Fixture) -> (std::path::PathBuf, std::path::PathBuf) {
     fs::write(
         &wrapper,
         format!(
-            "#!/bin/sh\ncase \"$*\" in *cat-file*) if [ -p \"{fifo}\" ]; then cat \"{fifo}\" >/dev/null; rm -f \"{fifo}\"; fi ;; esac\nexec \"{real}\" \"$@\"\n",
+            r#"#!/bin/sh
+case "$*" in
+  *cat-file*)
+    if [ -p "{fifo}" ]; then
+      IFS= read -r release < "{fifo}" && [ "$release" = release ] || exit 70
+      rm -f "{fifo}" || exit 71
+    fi
+    ;;
+esac
+exec "{real}" "$@"
+"#,
             fifo = fifo.display(),
             real = real.trim()
         ),
@@ -778,6 +795,98 @@ fn held_git(f: &Fixture) -> (std::path::PathBuf, std::path::PathBuf) {
     .unwrap();
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
     (bin, fifo)
+}
+
+/// Keep the synthetic command and its Git wrapper owned through fixture failures.
+#[cfg(unix)]
+struct HeldPublication(Option<Child>);
+
+#[cfg(unix)]
+impl HeldPublication {
+    fn start(command: &mut std::process::Command) -> Self {
+        Self(Some(
+            command
+                .process_group(0)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        ))
+    }
+
+    fn connect(&mut self, fifo: &Path) -> io::Result<fs::File> {
+        let child = self.0.as_mut().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if child.try_wait()?.is_some() {
+                return Err(io::Error::other(
+                    "publication exited before Git held the FIFO",
+                ));
+            }
+            match fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(fifo)
+            {
+                Ok(writer) => return Ok(writer),
+                Err(error) if error.raw_os_error() == Some(libc::ENXIO) => {}
+                Err(error) => return Err(error),
+            }
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "Git never opened the FIFO",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn finish(mut self) -> Output {
+        let child = self.0.as_mut().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while child.try_wait().unwrap().is_none() {
+            assert!(
+                Instant::now() < deadline,
+                "publication did not exit after release"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        self.0.take().unwrap().wait_with_output().unwrap()
+    }
+}
+
+#[cfg(unix)]
+impl Drop for HeldPublication {
+    fn drop(&mut self) {
+        if let Some(child) = self.0.as_mut()
+            && matches!(child.try_wait(), Ok(None))
+            && let Ok(group) = libc::pid_t::try_from(child.id())
+        {
+            // SAFETY: this live child was started in its own process group.
+            unsafe { libc::killpg(group, libc::SIGKILL) };
+            // Reap the synthetic publication after terminating its group.
+            let _ = child.wait();
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn hs2_chmvtc_a_failed_publication_exits_without_a_fifo_reader() {
+    let (f, _) = fixture();
+    let (_, fifo) = held_git(&f);
+    let mut command = std::process::Command::new("sh");
+    command.args(["-c", "echo 'synthetic setup refusal' >&2; exit 7"]);
+    let mut blocked = HeldPublication::start(&mut command);
+    let error = blocked.connect(&fifo).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "publication exited before Git held the FIFO"
+    );
+    let output = blocked.finish();
+    assert_eq!(output.status.code(), Some(7));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("synthetic setup refusal"));
 }
 
 #[cfg(unix)]
@@ -790,21 +899,6 @@ fn hs2_yhynj6_an_integrator_expiring_during_base_validation_cannot_publish_share
         "authority",
         &["--mode", "dispatcher", "--all-participants-upgraded"],
     );
-    f.run(&[
-        "register",
-        "--role",
-        "integrator",
-        "--id",
-        "root",
-        "--session",
-        "root-session",
-        "--route",
-        "human",
-        "--lease-seconds",
-        "10",
-    ]);
-    let registered = std::time::Instant::now();
-    let before = state_bytes(&f);
     let (bin, fifo) = held_git(&f);
     let publish = f.coord(&[
         "publish",
@@ -823,18 +917,39 @@ fn hs2_yhynj6_an_integrator_expiring_during_base_validation_cannot_publish_share
         bin.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let blocked = f
-        .command(&publish.iter().map(String::as_str).collect::<Vec<_>>())
-        .env("PATH", path)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    // Only the integrator's real availability lapses while its base validation is held.
-    std::thread::sleep(std::time::Duration::from_secs(12).saturating_sub(registered.elapsed()));
-    // Opening the FIFO for writing waits for the held reader, then releases it.
-    drop(fs::OpenOptions::new().write(true).open(&fifo).unwrap());
-    let output = blocked.wait_with_output().unwrap();
+    let mut blocked = HeldPublication::start(
+        f.command(&publish.iter().map(String::as_str).collect::<Vec<_>>())
+            .env("PATH", path),
+    );
+    let mut writer = match blocked.connect(&fifo) {
+        Ok(writer) => writer,
+        Err(error) if error.kind() == io::ErrorKind::TimedOut => panic!("{error}"),
+        Err(error) => {
+            let output = blocked.finish();
+            panic!("{error}: {}", String::from_utf8_lossy(&output.stderr));
+        }
+    };
+    // Start the short lease after the FIFO writer confirms Git already holds its read.
+    f.run(&[
+        "register",
+        "--role",
+        "integrator",
+        "--id",
+        "root",
+        "--session",
+        "root-session",
+        "--route",
+        "human",
+        "--lease-seconds",
+        "10",
+    ]);
+    let renewed = Instant::now();
+    let before = state_bytes(&f);
+    std::thread::sleep(Duration::from_secs(12).saturating_sub(renewed.elapsed()));
+    writer.write_all(b"release\n").unwrap();
+    // Keep the writer open through child exit. Release comes from data, independent of EOF.
+    let output = blocked.finish();
+    drop(writer);
     assert!(!output.status.success(), "an expired integrator published");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
