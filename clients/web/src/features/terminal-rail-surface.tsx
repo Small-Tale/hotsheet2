@@ -1,3 +1,4 @@
+import { List } from '@kerfjs/ui/list';
 import type { SearchFieldModel } from '@kerfjs/ui/search-field-model';
 import type { Signal } from 'kerfjs';
 
@@ -196,8 +197,12 @@ export function createTerminalRailSurface(dependencies: TerminalRailSurfaceDepen
             />
           );
         case 'list':
+          // The list's segments and groups keep an 8px side inset in the sidebar, so their rounded
+          // corners show as the column view's do (HS2-YPYDV7).
           return (
-            <TicketList tickets={shown.map(row)} label="Project Tickets" {...ticketGroups.collectionProps('list')} />
+            <List controlInsets="rl">
+              <TicketList tickets={shown.map(row)} label="Project Tickets" {...ticketGroups.collectionProps('list')} />
+            </List>
           );
         default:
           return mode satisfies never;

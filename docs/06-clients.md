@@ -2523,7 +2523,8 @@ checkout name>`, where the host is the machine name the peer last reported on th
   notification, and terminal-operations sidebars use `Pane` for their
   header/content/footer structure; settings and notification groups use `ListHeader`
   instead of local heading imitations; and the terminal ticket rail's NavStack view
-  Pane keeps the sidebar's normal surface rather than a lowered one (HS2-ZJX00P).
+  Pane keeps the sidebar's normal surface rather than a lowered one (HS2-ZJX00P), with
+  an 8px side inset around its list view's groups (HS2-YPYDV7).
   Beta.24's `List` owns vertical row layout in settings and notification navigation,
   command groups, connected provider rows, ticket-note cards, and terminal operations
   summaries. It supplies their gap without adding semantic list roles, padding, or

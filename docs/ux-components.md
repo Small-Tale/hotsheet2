@@ -2761,7 +2761,7 @@ vertical layout and explicit gaps. Their existing navigation landmarks, actions,
 pane/workspace scroll owners remain unchanged. `List` adds no list semantics;
 semantic `ul`/`li` collections and ticket listboxes retain their existing structure.
 The terminal rail lists tickets on its NavStack view's Pane, on the sidebar's normal surface
-(HS2-ZJX00P), and divider-free
+(HS2-ZJX00P) with its list groups inset 8px (HS2-YPYDV7), and divider-free
 toolbars use `dividerSides=""`. These compositions are exercised in their existing UX
 demos and production flows.
 
