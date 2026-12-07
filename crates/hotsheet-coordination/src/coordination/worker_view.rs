@@ -1256,6 +1256,13 @@ mod tests {
             root.path().join("home"),
         )
         .unwrap();
+        // HS2-2WBKA9: idle-slice behaviour is consumer logic, so it runs on the in-process
+        // stream. On the real one a backlogged `fseventsd` kept the stream unproven past
+        // the re-check interval (HS2-HQJTR6 reads then, by design) or delivered a late
+        // or dropped-event flag after it went live, and either read looked like an idle
+        // rescan under load. Nothing reports on this stream but its own probe.
+        let stream = hotsheet_jobs::watch::InProcessStream::default();
+        *observer.stream.lock().unwrap() = Some(stream.clone());
         // An hour-long wait can return with an unchanged cursor within the hang
         // guard only through cancellation, so no wall-clock bound is needed to
         // tell cancellation from timeout under host load (HS2-QVWZDP).
@@ -1267,18 +1274,24 @@ mod tests {
         );
         assert_eq!(waiting.next_step(), WatchStep::Armed);
         // HS2-JE63XJ: the stream goes live on its own thread, at any time after the
-        // wait is armed (within the first slice on a quiet machine, seconds later on a
-        // loaded one), and that one read is reported as `StreamStatus`. Wait for it, then
-        // cancel only once the live wait has idled through a check slice, so the flag
-        // interrupts a real wait and the idle slice is shown not to rescan.
+        // wait is armed, and that one read is reported as `StreamStatus`. Until then the
+        // HS2-HQJTR6 re-check may read (`Rescanned`), which is not an idle check. Wait for
+        // it, then cancel only once the live wait has idled through a check slice, so the
+        // flag interrupts a real wait and the idle slice is shown not to rescan.
         let mut before = Vec::new();
         loop {
             let step = waiting.next_step();
-            before.push(step);
             if step == WatchStep::StreamStatus {
                 break;
             }
+            before.push(step);
         }
+        assert!(
+            before
+                .iter()
+                .all(|step| matches!(step, WatchStep::IdleSlice | WatchStep::Rescanned)),
+            "only idle slices and re-checks before the stream is live: {before:?}"
+        );
         assert_eq!(waiting.next_step(), WatchStep::IdleSlice);
         cancelled.store(true, Ordering::Relaxed);
         let (resumed, steps) = waiting.finish();
@@ -1286,12 +1299,10 @@ mod tests {
         let (last, idle) = steps.split_last().expect("cancellation step");
         assert_eq!(*last, WatchStep::Cancelled);
         assert!(
-            before
-                .iter()
-                .chain(idle)
-                .all(|step| matches!(step, WatchStep::IdleSlice | WatchStep::StreamStatus)),
-            "idle checks never rescan the source: {before:?} then {steps:?}"
+            idle.iter().all(|step| *step == WatchStep::IdleSlice),
+            "idle checks of a live wait never rescan the source: {steps:?}"
         );
+        assert_eq!(stream.starts(), 1, "one registration for the whole wait");
     }
 
     /// The wait woke by reading the source: on the change's event, or (HS2-JE63XJ) on
