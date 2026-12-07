@@ -470,12 +470,21 @@ fn start_follow(state: &AppState, inner: FollowInner) -> ClaudeUsageFollow {
     persist(state, &inner);
     let inner = Arc::new(Mutex::new(inner));
     let (watch_state, watch_inner) = (state.clone(), inner.clone());
-    let watch = watch_transcript(&transcript, move || {
+    let on_change = move || {
         let mut inner = watch_inner.lock_or_recover();
         if let Err(error) = record_ready(&watch_state, &mut inner, false) {
             tracing::warn!(%error, "recording Claude terminal usage failed");
         }
-    })
+    };
+    // HS2-1Z17A4: a test's in-process stream, when set, stands in for the platform's.
+    let watch = match &state.transcript_stream {
+        Some(stream) => hotsheet_aitools::claude_transcript_usage::watch_transcript_with(
+            &transcript,
+            on_change,
+            stream.start_stream(),
+        ),
+        None => watch_transcript(&transcript, on_change),
+    }
     .inspect_err(|error| tracing::warn!(%error, "watching a Claude transcript failed"))
     .ok();
     ClaudeUsageFollow {

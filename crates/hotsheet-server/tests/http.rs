@@ -3440,7 +3440,12 @@ async fn hs2_2an9c8_claude_hooks_drive_the_terminal_busy_state() {
 async fn hs2_hz294d_an_interrupted_claude_turn_ends_without_a_stop_hook() {
     use std::io::Write as _;
     let (dir, state) = state();
-    let router = app(state);
+    // HS2-1Z17A4: the follow runs on an in-process stream and each append reports itself, so
+    // the follower's reads never wait on a backlogged `fseventsd` (it missed a 30 s bound
+    // under full-suite load). The transcript watch's real-stream smoke test lives in
+    // `hotsheet-aitools`.
+    let stream = hotsheet_jobs::watch::InProcessStream::default();
+    let router = app(state.with_transcript_stream(stream.clone()));
     let transcript_dir = dir.path().join("projects").join("fixture");
     std::fs::create_dir_all(&transcript_dir).unwrap();
     let transcript = transcript_dir.join("esc-session.jsonl");
@@ -3475,6 +3480,8 @@ async fn hs2_hz294d_an_interrupted_claude_turn_ends_without_a_stop_hook() {
             .open(&transcript)
             .unwrap();
         writeln!(file, "{row}").unwrap();
+        drop(file);
+        stream.changed(&transcript);
     };
     let interrupt = || {
         append(serde_json::json!({

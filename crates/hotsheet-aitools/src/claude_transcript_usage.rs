@@ -550,7 +550,8 @@ pub fn watch_transcript(
 
 /// [`watch_transcript`] with the native stream started by `start` (HS2-F6F42W: the shared
 /// [`hotsheet_jobs::watch::BackgroundWatcher`] owns starting, retrying and stopping it).
-fn watch_transcript_with(
+/// HS2-1Z17A4: public so a server test can follow on an in-process stream.
+pub fn watch_transcript_with(
     transcript: &Path,
     mut on_change: impl FnMut() + Send + 'static,
     start: hotsheet_jobs::watch::StartStream,
@@ -1247,6 +1248,10 @@ mod tests {
     /// later session directory is followed without restarting the stream (a restart took up
     /// to tens of seconds under load), and only this session's files and the transcript
     /// directory's own entries wake the follower, never another session's directory.
+    ///
+    /// HS2-1Z17A4: this is the follower's own filtering, so it runs on the in-process
+    /// stream; a backlogged `fseventsd` delivered the real append past a 10 s wait under
+    /// full-suite load. `hs2_jw6n67_...` keeps this module's real-stream smoke test.
     #[cfg(target_os = "macos")]
     #[test]
     fn hs2_ptk0ck_one_stream_covers_a_later_session_and_ignores_other_sessions() {
@@ -1254,35 +1259,38 @@ mod tests {
         let path = dir.path().join("session.jsonl");
         let other = dir.path().join("other-session").join("subagents");
         std::fs::create_dir_all(&other).unwrap();
-        let starts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let counted = starts.clone();
+        let stream = hotsheet_jobs::watch::InProcessStream::default();
         let (sent, received) = std::sync::mpsc::channel();
-        let (live, started) = std::sync::mpsc::channel();
-        let mut start = starter_telling(live);
         let _watch = watch_transcript_with(
             &path,
             move || {
                 let _ = sent.send(());
             },
-            Box::new(move |paths, handler| {
-                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                start(paths, handler)
-            }),
+            stream.start_stream(),
         )
         .unwrap();
-        started
-            .recv_timeout(STREAM_START)
-            .expect("the stream starts");
+        // The bound only stops a hang: nothing here waits on the platform.
+        let wake = || {
+            received
+                .recv_timeout(HANG_GUARD)
+                .expect("a wake arrives within the hang guard");
+        };
+        // The first read, then the live read and the settle read (at `WATCH_SETTLE`), or
+        // re-check reads if the watcher thread is slow to go live. All are timed reads that
+        // end with the settle read; after it only a reported event wakes the follower.
+        wake();
         let settled = || {
-            // Every wake so far, including the settle read, has arrived.
             while received
                 .recv_timeout(WATCH_SETTLE + std::time::Duration::from_secs(1))
                 .is_ok()
             {}
         };
         settled();
+        assert_eq!(stream.starts(), 1, "the stream started");
         // Another session's subagent writes are not this follower's business.
-        std::fs::write(other.join("agent-x.jsonl"), "x\n").unwrap();
+        let other_agent = other.join("agent-x.jsonl");
+        std::fs::write(&other_agent, "x\n").unwrap();
+        stream.changed(&other_agent);
         assert!(
             received
                 .recv_timeout(std::time::Duration::from_secs(2))
@@ -1292,20 +1300,19 @@ mod tests {
         // This session's later directory and its subagents wake it with the same stream.
         let agents = dir.path().join("session").join("subagents");
         std::fs::create_dir_all(&agents).unwrap();
-        received
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .expect("the session directory's creation wakes the follower");
-        settled();
-        std::fs::write(agents.join("agent-a1.jsonl"), "1\n").unwrap();
-        received
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .expect("a subagent append wakes the follower");
-        assert_eq!(
-            starts.load(std::sync::atomic::Ordering::SeqCst),
-            1,
-            "one stream, never restarted"
-        );
+        stream.changed(&dir.path().join("session"));
+        wake();
+        let agent = agents.join("agent-a1.jsonl");
+        std::fs::write(&agent, "1\n").unwrap();
+        stream.changed(&agent);
+        wake();
+        assert_eq!(stream.starts(), 1, "one stream, never restarted");
     }
+
+    /// Bounds an in-process wake that should come at once, so a regression fails instead of
+    /// hanging; it is not a latency claim.
+    #[cfg(target_os = "macos")]
+    const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(60);
 
     fn row(id: &str, at: &str, input: u64, cached: u64, output: u64, model: &str) -> String {
         serde_json::json!({

@@ -7004,6 +7004,11 @@ Consumer tests on it (no `fseventsd` timing):
   `hotsheet-server/tests/http.rs # an_open_checkout_announces_working_tree_changes_but_not_ignored_output`
   finds the working-tree change through repository-status reads that ask for that catch-up, and
   asserts exactly one announcement for it (HS2-XVRRVY).
+- `hotsheet-aitools/src/claude_transcript_usage.rs # hs2_ptk0ck_one_stream_covers_a_later_session_and_ignores_other_sessions`
+  and `hotsheet-server/tests/http.rs # hs2_hz294d_an_interrupted_claude_turn_ends_without_a_stop_hook`
+  (through `AppState::with_transcript_stream`) follow Claude transcripts on the in-process stream;
+  `hs2_jw6n67_transcript_watch_wakes_on_subagent_appends_in_a_later_session_directory` keeps the
+  transcript watch's real-stream smoke test (HS2-1Z17A4).
 - `hotsheet-jobs/src/watch.rs # hs2_hqjtr6_*` (HS2-HQJTR6): a proven `BackgroundWatcher` on a held
   stream is not live and keeps `recheck` pending until its probe arrives, then delivers the held
   write before `Live` and never a probe path; an unanswered probe is written again and a change is

@@ -466,6 +466,9 @@ pub struct AppState {
     terminal_provider_usage: Arc<routes::terminals::provider_usage::TerminalProviderUsage>,
     /// HS2-6ZBZ9V: each driven connection's latest conversation context.
     drive_provider_usage: Arc<routes::drive_provider_usage::DriveProviderUsage>,
+    /// HS2-1Z17A4: the file-event stream transcript follows start on in a test; `None`
+    /// (always, outside tests) is the platform's own.
+    transcript_stream: Option<hotsheet_jobs::watch::InProcessStream>,
     /// Per-terminal follows of a native Claude session's transcript for continuous usage
     /// (HS2-SSMDQ1). Dropping an entry stops its watcher.
     claude_usage_follows: Arc<
@@ -780,6 +783,7 @@ impl AppState {
             terminal_ai_connections: Arc::new(Mutex::new(std::collections::HashMap::new())),
             terminal_provider_usage: Arc::default(),
             drive_provider_usage: Arc::default(),
+            transcript_stream: None,
             claude_usage_follows: Arc::default(),
             feedback_primary_choices: Arc::default(),
             terminal_ai_last_reports: Arc::new(Mutex::new(std::collections::HashMap::new())),
@@ -1756,6 +1760,15 @@ impl AppState {
             scanner: Arc::new(scanner),
         });
         self.model_catalogs = Arc::default();
+        self
+    }
+
+    /// Follow Claude transcripts on `stream` instead of the platform's file events
+    /// (HS2-1Z17A4), so a test reports each append itself instead of waiting on a
+    /// backlogged `fseventsd`. Applies to follows started after this call.
+    #[must_use]
+    pub fn with_transcript_stream(mut self, stream: hotsheet_jobs::watch::InProcessStream) -> Self {
+        self.transcript_stream = Some(stream);
         self
     }
 
