@@ -17,6 +17,16 @@ import { type WorkspaceSurfaceProps } from '../components/workspace-composition-
 import { type WorkspaceViewMode } from '../components/workspace-header';
 import { type InlineSearchToken, orderedSearchText } from '../inline-search';
 import { type Project } from '../interactions/types';
+import {
+  effectiveMilestoneFocus,
+  type FocusMilestone,
+  isMilestoneFocusView,
+  matchesMilestoneFocus,
+  type MilestoneFocus,
+  milestoneFocusChoices,
+  milestoneLanes,
+  OTHER_MILESTONES_LANE_ID,
+} from '../milestone-focus';
 import type { PermissionHistoryItem, PermissionItem } from '../permission-notifications';
 import { BOARD_COLUMN_PAGE_SIZE } from '../project-ticket-refresh';
 import type { SystemJobColumn } from '../system-jobs';
@@ -78,6 +88,11 @@ export interface WorkspaceSurfaceDependencies {
   /** HS2-J89JC7: the Orchestration view's timeline, selection and planner availability. */
   orchestrationView: () => OrchestrationTimelineViewProps;
   milestoneView?: (projectId: string) => MilestoneListProps;
+  /**
+   * HS2-HC6CVE: the selected project's pinned milestones eligible in `scope`, in lane order, and its
+   * remembered Columns View focus.
+   */
+  milestoneFocus?: (scope: TicketScope) => { pinned: readonly FocusMilestone[]; focus?: MilestoneFocus };
   jobs?: () => JobsListProps | undefined;
   systemJobs?: () => readonly SystemJobColumn[];
 }
@@ -240,7 +255,17 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
             : ticketCountsByProject.value[selectedProjectId.value],
         hideVerified = hideVerifiedColumn(),
         scope = searchScope(),
-        groups = ticketBoardGroups(shown, scope, hideVerified);
+        groups = ticketBoardGroups(shown, scope, hideVerified),
+        // HS2-HC6CVE: Queue's focus strip narrows every status column to the chosen pinned milestones.
+        // Pagination still follows each column's whole status page, so Load more stays truthful.
+        focusState = scope === 'all' ? dependencies.milestoneFocus?.(scope) : undefined,
+        pinned = focusState?.pinned ?? [],
+        focus = effectiveMilestoneFocus(focusState?.focus, pinned),
+        focused = focus !== 'all',
+        focusStrip =
+          current && pinned.length
+            ? { projectId: current.id, value: focus, choices: milestoneFocusChoices(pinned) }
+            : undefined;
       // Per-column pagination (HS2-8NBGBX): each status column gets its own continuation from its own
       // cursor/loaded count, so a short column can load more independently of a long one. Single-column
       // views (backlog/archive/trash) and search keep the global cursor pinned to their one column.
@@ -267,12 +292,18 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
             : !collectionLoading && hasMore && globalColumnId === group.id
               ? { loading: ticketPageLoading.value }
               : undefined;
+        const members = focused
+          ? group.tickets.filter((ticket) => matchesMilestoneFocus(ticket, focus, pinned))
+          : group.tickets;
         return {
           ...group,
           jobs: group.id === 'started' ? dependencies.jobs?.() : undefined,
-          totalCount: total,
-          countPartial: partialSourcesByProject.value[selectedProjectId.value] ?? false,
-          tickets: group.tickets.slice(0, Math.min(renderedTicketLimit.value, perColumn ? visible : Infinity)).map(row),
+          // A focused column counts its loaded matches, at least that many while the status has more.
+          totalCount: focused ? members.length : total,
+          countPartial:
+            (partialSourcesByProject.value[selectedProjectId.value] ?? false) ||
+            (focused && (continuation !== undefined || total > group.tickets.length)),
+          tickets: members.slice(0, Math.min(renderedTicketLimit.value, perColumn ? visible : Infinity)).map(row),
           continuation,
           ...ticketGroups.collectionProps(group.id),
           dropTarget: isTicketDropTarget(columnTicketDropKey(group.id)),
@@ -280,7 +311,43 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
       });
       // Phones page through one snapped column at a time instead of shrinking the grid (HS2-ZYJMDP).
       const layout = viewportMobile.value ? 'paged' : 'grid';
-      return { kind: 'board', board: { columns, label: 'Project board', emptyState, layout } };
+      return { kind: 'board', board: { columns, label: 'Project board', emptyState, layout, focus: focusStrip } };
+    }
+    // HS2-HC6CVE: with an eligible pinned milestone, Queue, Backlog, and Archive in List View show one
+    // lane per pinned milestone, then Other Milestones. The list's one cursor continues in the lane
+    // holding the last loaded ticket, as single-collection boards do.
+    const scope = searchScope(),
+      lanes = isMilestoneFocusView(scope)
+        ? milestoneLanes(shown, dependencies.milestoneFocus?.(scope).pinned ?? [])
+        : [];
+    if (lanes.length) {
+      const lastShown = shown.at(-1),
+        continuationLane = hasMore
+          ? (lanes.find((lane) => lane.tickets.some((ticket) => ticket.id === lastShown?.id)) ?? lanes.at(-1))?.id
+          : undefined,
+        partial = (partialSourcesByProject.value[selectedProjectId.value] ?? false) || hasMore,
+        columns = lanes.map((lane) => ({
+          id: lane.id,
+          title: lane.title,
+          // Running jobs belong to no milestone, so they stay with the tickets outside every pinned lane.
+          jobs: lane.id === OTHER_MILESTONES_LANE_ID ? dependencies.jobs?.() : undefined,
+          totalCount: lane.tickets.length,
+          countPartial: partial,
+          tickets: lane.tickets.slice(0, renderedTicketLimit.value).map(row),
+          continuation: lane.id === continuationLane ? { loading: ticketPageLoading.value } : undefined,
+          ...ticketGroups.collectionProps(lane.id),
+          // A lane is not a status: dropping a ticket on it changes nothing.
+          droppable: false,
+        }));
+      return {
+        kind: 'board',
+        board: {
+          columns,
+          label: 'Pinned milestone lanes',
+          emptyState,
+          layout: viewportMobile.value ? 'paged' : 'grid',
+        },
+      };
     }
     return {
       kind: 'list',

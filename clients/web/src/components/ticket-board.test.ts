@@ -105,6 +105,45 @@ describe('TicketBoard', () => {
     expect(css).not.toContain('webkit-scrollbar');
   });
 
+  it('takes no ticket drop in a milestone lane, which is not a status (HS2-HC6CVE)', () => {
+    const markup = String(TicketBoardColumn({ id: 'milestone:m1', title: '1.2', tickets: [ticket], droppable: false }));
+    expect(markup).not.toContain('data-ticket-drop-status');
+    expect(markup).not.toContain('data-ticket-drop-key');
+    expect(markup).toContain('data-column-id="milestone:m1"');
+    expect(markup).toContain('aria-label="Select all 1.2 tickets"');
+  });
+
+  it('renders the milestone focus strip above a keyed column track (HS2-HC6CVE)', () => {
+    const columns = [{ id: 'started', title: 'Started', tickets: [ticket] }];
+    const plain = String(TicketBoard({ columns }));
+    expect(plain).not.toContain('milestone-focus-strip');
+    expect(plain).toContain('data-key="ticket-board-track"');
+    const markup = String(
+      TicketBoard({
+        columns,
+        focus: {
+          projectId: 'p1',
+          value: 'milestone:m1',
+          choices: [
+            { value: 'all', label: 'All' },
+            { value: 'pinned', label: 'Pinned' },
+            { value: 'milestone:m1', label: '1.2' },
+          ],
+        },
+      }),
+    );
+    expect(markup).toContain('data-component="milestone-focus-strip"');
+    expect(markup).toContain('data-milestone-focus-project="p1"');
+    expect(markup).toContain('data-overflow="scroll"');
+    expect(markup).toContain('data-action="choose-milestone-focus"');
+    expect(markup).toContain('aria-label="Milestone focus"');
+    expect(markup).toMatch(/value="milestone:m1"[^>]*checked/);
+    expect(markup.indexOf('milestone-focus-strip')).toBeLessThan(markup.indexOf('data-key="ticket-board-track"'));
+    // The app sizes only its own wrappers; Kerf's ChoiceChips and ColumnTrack keep their geometry.
+    const css = readFileSync(resolve(import.meta.dirname, 'ticket-board.css'), 'utf8');
+    expect(css).not.toMatch(/kui-|milestone-focus-strip/);
+  });
+
   it('keeps a column total authoritative while progressively rendering rows', () => {
     const markup = String(TicketBoardColumn({ id: 'archive', title: 'Archive', tickets: [ticket], totalCount: 300 }));
     expect(markup).toContain('aria-label="300 tickets"');

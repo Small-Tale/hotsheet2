@@ -14,11 +14,18 @@ import {
   updateTicketSelection,
 } from '../components/ticket-selection';
 import { copyText } from '../copy-text';
+import {
+  matchesMilestoneFocus,
+  milestoneFocusChoices,
+  milestoneLanes,
+  pinnedFocusMilestones,
+} from '../milestone-focus';
 import { DemoEvent } from './components/demo-event';
 import { contextMenu, selectDemo, selectedId } from './components/demo-state';
 import { openDemoTicketReader } from './content-components-demo';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
+import { demoFocusMilestones } from './milestone-focus-strip-demo';
 import { notWorkingDemoOpen } from './not-working-dialog-demo';
 import { ticketRowSettings } from './ticket-row-demo';
 import { terminalRailDemoTicket } from './workspace-components-demo';
@@ -355,6 +362,35 @@ export function TicketBoardDemo() {
       >
         <TicketBoard columns={columns} layout="paged" label="Paged status board" />
       </CatalogExample>
+      <CatalogExample
+        label="Milestone Focus"
+        note="Queue in Columns View: the focus strip above the status columns shows only tickets in a pinned milestone (HS2-HC6CVE)."
+        viewport={{ width: 'full', height: 'app' }}
+      >
+        <TicketBoard
+          columns={columns.map((column) => ({
+            ...column,
+            tickets: column.tickets.filter((ticket) =>
+              matchesMilestoneFocus({ milestone: demoTicketMilestones[ticket.slug] }, 'pinned', demoPins),
+            ),
+          }))}
+          focus={{ projectId: 'ticket-board-demo', value: 'pinned', choices: milestoneFocusChoices(demoPins) }}
+          label="Focused status board"
+        />
+      </CatalogExample>
+      <CatalogExample
+        label="Pinned Milestone Lanes"
+        note="Queue, Backlog, and Archive in List View: one lane per pinned milestone, latest due date first, then Other Milestones with unpinned and unassigned tickets."
+        viewport={{ width: 'full', height: 'app' }}
+      >
+        <TicketBoard
+          columns={milestoneLanes(
+            tickets.map((ticket) => ({ ...ticket, milestone: demoTicketMilestones[ticket.slug] })),
+            demoPins,
+          ).map(({ id, title, tickets: members }) => ({ id, title, tickets: members, droppable: false }))}
+          label="Pinned milestone lanes"
+        />
+      </CatalogExample>
       <CatalogExample label="Empty Search" viewport={{ width: 'full', height: 'tall' }}>
         <TicketBoard
           columns={columns.map((column) => ({ ...column, tickets: [] }))}
@@ -366,6 +402,16 @@ export function TicketBoardDemo() {
     </>
   );
 }
+
+/** Synthetic milestone links for the board's focus and lane examples (HS2-HC6CVE). */
+const demoTicketMilestones: Readonly<Record<string, string | undefined>> = {
+  'HS2-R76MMW': 'later',
+  'HS2-K00QPZ': 'next',
+  'HS2-RPVFA4': 'later',
+  'HS2-SG1BKJ': 'beta-3',
+  'HS2-DEMO01': 'next',
+};
+const demoPins = pinnedFocusMilestones(demoFocusMilestones, ['later', 'next'], 'all');
 
 export function TicketBoardColumnDemo() {
   const tickets = collectionTickets.value.filter((ticket) => ticket.status === 'started');

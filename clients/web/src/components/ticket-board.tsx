@@ -4,6 +4,7 @@ import { ColumnTrack, type ColumnTrackStart } from '@kerfjs/ui/column-track';
 import { px } from '@kerfjs/ui/css-values';
 
 import { VIEWS_AND_SAVED_VIEWS_TARGETS } from '../interaction-attrs/views-and-saved-views';
+import { MilestoneFocusStrip, type MilestoneFocusStripProps } from './milestone-focus-strip';
 import { TicketBoardColumn, type TicketBoardColumnProps } from './ticket-board-column';
 import { TicketEmptyState, type TicketEmptyStateProps } from './ticket-empty-state';
 
@@ -22,9 +23,18 @@ export interface TicketBoardProps {
   emptyState?: TicketEmptyStateProps;
   layout?: TicketBoardLayout;
   start?: ColumnTrackStart;
+  /** The Queue Columns View milestone focus strip above the columns (HS2-HC6CVE). */
+  focus?: MilestoneFocusStripProps;
 }
 
-export function TicketBoard({ columns, label = 'Ticket board', emptyState, layout = 'grid', start }: TicketBoardProps) {
+export function TicketBoard({
+  columns,
+  label = 'Ticket board',
+  emptyState,
+  layout = 'grid',
+  start,
+  focus,
+}: TicketBoardProps) {
   // A layout switch remounts the board so a paged scroll offset never strands the grid mid-column.
   const empty = columns.every(
     (column) =>
@@ -44,17 +54,26 @@ export function TicketBoard({ columns, label = 'Ticket board', emptyState, layou
       role="group"
       aria-label={label}
     >
-      <ColumnTrack layout={layout === 'grid' ? 'scroll' : 'paged'} start={start} minColumnWidth={px(250)} peek={px(24)}>
-        {/* Each column carries its own continuation so every column paginates independently (HS2-8NBGBX). */}
-        {columns.map((column) => (
-          <TicketBoardColumn {...column} selectionRoot={false} />
-        ))}
-      </ColumnTrack>
-      {empty && emptyState && (
-        <div class="ticket-board__empty">
-          <TicketEmptyState {...emptyState} />
-        </div>
-      )}
+      {focus && <MilestoneFocusStrip {...focus} />}
+      {/* Keyed, so the track keeps its node and scroll when the focus strip appears or leaves. */}
+      <div class="ticket-board__track" data-key="ticket-board-track">
+        <ColumnTrack
+          layout={layout === 'grid' ? 'scroll' : 'paged'}
+          start={start}
+          minColumnWidth={px(250)}
+          peek={px(24)}
+        >
+          {/* Each column carries its own continuation so every column paginates independently (HS2-8NBGBX). */}
+          {columns.map((column) => (
+            <TicketBoardColumn {...column} selectionRoot={false} />
+          ))}
+        </ColumnTrack>
+        {empty && emptyState && (
+          <div class="ticket-board__empty">
+            <TicketEmptyState {...emptyState} />
+          </div>
+        )}
+      </div>
     </section>
   );
 }

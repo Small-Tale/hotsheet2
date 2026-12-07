@@ -274,6 +274,7 @@ import { createHostHealthResource } from '../host-health-resource';
 import { effectiveSearch, type InlineSearchToken, orderedSearchText } from '../inline-search';
 import { beginInteractionTiming } from '../interaction-performance';
 import { wireJobs } from '../interactions/jobs';
+import { wireMilestoneFocus } from '../interactions/milestone-focus';
 import { wireMilestoneSettings } from '../interactions/milestone-settings';
 import { wireMilestones } from '../interactions/milestones';
 import type { DetailsFinishTask, NotWorkingTarget, PendingEvidence, Project } from '../interactions/types';
@@ -284,6 +285,14 @@ import { localBridge } from '../local-bridge-client';
 import { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
 import { machineSettingsKey, machineSettingsProject } from '../machine-settings-source';
 import { milestoneMemberLink } from '../milestone-display';
+import {
+  isMilestoneFocusView,
+  loadMilestoneFocus,
+  type MilestoneFocus,
+  pinnedFocusMilestones,
+  saveMilestoneFocus,
+  withMilestoneFocus,
+} from '../milestone-focus';
 import { loadMinimizedComposers, type MinimizedComposer } from '../minimized-composer';
 import { loadMinimizedReaders, type MinimizedReader } from '../minimized-readers';
 import { isMobileViewport, isSidePanelPortal, MOBILE_BREAKPOINT } from '../mobile-layout';
@@ -423,6 +432,7 @@ import {
   isQueuedTicket,
   isTrashedTicket,
   selectionAfterTicketViewChange,
+  type TicketScope,
   ticketsForView,
   type TicketView,
   ticketViewQuery,
@@ -2516,6 +2526,51 @@ export async function startHotSheetWebClient() {
       void milestoneRegistry.refresh(target);
     // A ticket change can alter an inspector card without changing the roll-up (HS2-9WXBGF).
     if (isMilestoneWorkspaceOpen(target)) milestoneMemberRows.reload(target);
+  };
+  // HS2-HC6CVE: pinned milestones save focus in Queue, Backlog, and Archive. Showing one of them reads
+  // the person's pins once per project; only a project with pins also reads the registry for each
+  // pinned milestone's title, due date, and state. Milestone change events refresh both.
+  const milestoneFocusChoice = signal<Record<string, MilestoneFocus>>(loadMilestoneFocus(localStorage));
+  const milestoneFocusProject = computed(() =>
+    (viewMode.value === 'list' || viewMode.value === 'board') && isMilestoneFocusView(selectedView.value)
+      ? project()
+      : undefined,
+  );
+  let milestoneFocusLoaded: string | undefined;
+  const disposeMilestoneFocusPins = effect(() => {
+    const current = milestoneFocusProject.value,
+      key = current && milestoneSettingsKey(current);
+    if (key === milestoneFocusLoaded) return;
+    milestoneFocusLoaded = key;
+    if (current) void milestoneSettings.refresh(current);
+  });
+  const disposeMilestoneFocusRegistry = effect(() => {
+    const current = milestoneFocusProject.value;
+    if (
+      current &&
+      milestoneSettings.view(current).listing?.pinned_ids.length &&
+      !milestoneRegistry.listing(current.id) &&
+      !milestoneRegistry.error(current.id)
+    )
+      void milestoneRegistry.refresh(current);
+  });
+  const milestoneFocusFor = (scope: TicketScope) => {
+    const current = project();
+    if (!current) return { pinned: [] };
+    return {
+      pinned: pinnedFocusMilestones(
+        milestoneRegistry.listing(current.id)?.milestones ?? [],
+        milestoneSettings.view(current).listing?.pinned_ids ?? [],
+        scope,
+      ),
+      focus: milestoneFocusChoice.value[current.id],
+    };
+  };
+  const chooseMilestoneFocus = (focus: MilestoneFocus) => {
+    const current = project();
+    if (!current) return;
+    milestoneFocusChoice.value = withMilestoneFocus(milestoneFocusChoice.peek(), current.id, focus);
+    saveMilestoneFocus(localStorage, milestoneFocusChoice.peek());
   };
   let activeMilestonesProject: string | undefined;
   const disposeMilestoneActivation = effect(() => {
@@ -5643,6 +5698,11 @@ export async function startHotSheetWebClient() {
       refreshMilestoneRegistry(target);
       const current = settingsMilestoneProject();
       if (current?.id === target.id && current.apiPath === target.apiPath) void milestoneSettings.refresh(current);
+      const focused = milestoneFocusProject.peek();
+      if (focused?.id === target.id && focused.apiPath === target.apiPath) {
+        void milestoneSettings.refresh(focused);
+        if (milestoneSettings.view(focused).listing?.pinned_ids.length) void milestoneRegistry.refresh(focused);
+      }
       if (project()?.id === target.id && viewMode.value === 'settings' && settingsCategory() === 'project-general') {
         void projectTimeZoneSettings.reconcile(target.id);
         void settingScopes.refresh(target.id, [TIME_ZONE_KEY], true);
@@ -7481,6 +7541,7 @@ export async function startHotSheetWebClient() {
       return { sources, selection, state: selection ? providerQueueState.value : { kind: 'idle' } };
     },
     selectedTicketQualifiedId: () => selectedTicket.value?.qualified_id,
+    milestoneFocus: milestoneFocusFor,
     milestoneView: (projectId) => ({
       listing: milestoneRegistry.listing(projectId),
       error: milestoneRegistry.error(projectId),
@@ -8102,6 +8163,10 @@ export async function startHotSheetWebClient() {
       const current = settingsMilestoneProject();
       if (current) milestoneSettings.retry(current);
     },
+  });
+  const disposeMilestoneFocus = wireMilestoneFocus(appRoot, {
+    projectId: () => project()?.id,
+    choose: chooseMilestoneFocus,
   });
   const disposeMilestones = wireMilestones(document.body, {
     workspace: milestoneWorkspace,
@@ -9419,6 +9484,9 @@ export async function startHotSheetWebClient() {
       automationRules.reset();
       disposeMilestones();
       disposeMilestoneSettings();
+      disposeMilestoneFocus();
+      disposeMilestoneFocusPins();
+      disposeMilestoneFocusRegistry();
       disposeMilestoneActivation();
       disposeMilestoneMemberRows();
       disposeTicketSchedule();

@@ -29,6 +29,11 @@ export interface TicketBoardColumnProps {
   dropGroup?: string;
   /** Whether a dragged ticket is over this column itself (HS2-G8EK08), rather than over one of its groups. */
   dropTarget?: boolean;
+  /**
+   * Whether a dropped ticket takes this column's status. Milestone lanes (HS2-HC6CVE) are not status
+   * columns, so they set false and accept no ticket drop.
+   */
+  droppable?: boolean;
 }
 
 export function TicketBoardColumn({
@@ -43,6 +48,7 @@ export function TicketBoardColumn({
   collapsedGroups = [],
   dropGroup,
   dropTarget = false,
+  droppable = true,
 }: TicketBoardColumnProps) {
   const dropStatus = id === 'not-started' ? 'not_started' : id;
   return (
@@ -51,8 +57,8 @@ export function TicketBoardColumn({
       data-key={`ticket-column:${id}`}
       data-component="ticket-board-column"
       data-column-id={id}
-      data-ticket-drop-status={dropStatus}
-      data-ticket-drop-key={columnTicketDropKey(id)}
+      data-ticket-drop-status={droppable ? dropStatus : undefined}
+      data-ticket-drop-key={droppable ? columnTicketDropKey(id) : undefined}
       data-dragging-ticket={dropTarget ? 'true' : undefined}
       aria-label={`${title} Column`}
     >

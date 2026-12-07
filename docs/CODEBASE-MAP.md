@@ -1908,6 +1908,13 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
 - `clients/web/src/features/milestone-settings.ts` owns each checkout's saved and pending Settings
   snapshot. `components/milestone-settings.tsx` and `interactions/milestone-settings.ts` render and
   wire the separate pin and relative order controls (HS2-VNQ4AS).
+- Milestone focus in ticket views (HS2-HC6CVE): `clients/web/src/milestone-focus.ts` is the pure
+  lane order, closed-pin eligibility per view, lane partitioning, the Columns View focus and its
+  Pinned union, and the remembered focus (`hotsheet.milestone-focus` in browser storage).
+  `features/workspace-surface.tsx` turns Queue, Backlog and Archive List View into lanes and narrows
+  Queue's status columns; `components/milestone-focus-strip.tsx` and
+  `interactions/milestone-focus.ts` render and wire the strip; `app/runtime.tsx` loads pins and the
+  registry for those views.
 - `crates/hotsheet-ticketing/src/milestones.rs` is the project milestone registry, one
   committed file per milestone under `<checkout>/.hotsheet2/milestones/<id>.json`: the fixed
   key order with unknown keys kept, `milestones.lock`, title normalization and uniqueness

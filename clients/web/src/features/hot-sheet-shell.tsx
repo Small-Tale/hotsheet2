@@ -868,6 +868,8 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
       }
     })();
     const minimizedTicketList = minimizedTickets();
+    // List View lays Queue, Backlog, and Archive out as pinned milestone lanes, a board (HS2-HC6CVE).
+    const workspace = workspaceSurfaceProps();
     return (
       <MainShell
         dashboardsFolded={projectDashboardsFolded.value}
@@ -1003,7 +1005,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
         }
         pageHeader={pageHeader}
         mobileView={mobileView}
-        workspace={<WorkspaceSurface {...workspaceSurfaceProps()} />}
+        workspace={<WorkspaceSurface {...workspace} />}
         workspaceFloating={
           ticketWorkspace && allTicketsSearchAvailable() ? (
             <SearchScopeToolbar allTickets={allTickets} viewLabel={ticketViewTitle(selectedView.value)} />
@@ -1013,9 +1015,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
           minimizedTicketList.length > 0 ? <MinimizedTicketsControl tickets={minimizedTicketList} /> : undefined
         }
         workspacePresentation={
-          (viewMode.value === 'board' && selectedView.value !== 'errors') ||
-          viewMode.value === 'workers' ||
-          viewMode.value === 'orchestration'
+          workspace.kind === 'board' || viewMode.value === 'workers' || viewMode.value === 'orchestration'
             ? 'edge-to-edge'
             : viewMode.value === 'settings' && settingsCategory() === 'guidance'
               ? 'guidance'

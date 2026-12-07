@@ -1511,6 +1511,29 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "milestone-focus-strip",
+      "name": "MilestoneFocusStrip",
+      "kind": "component",
+      "purpose": "Queue Columns View focus strip: All, Pinned, and one choice per pinned milestone, centered while it fits and scrolling sideways from its leading edge when it does not (HS2-HC6CVE).",
+      "useWhen": [
+        "Queue in Columns View narrows its status columns to the person's pinned milestones."
+      ],
+      "avoidWhen": [
+        "The view is not Queue in Columns View, or nothing eligible is pinned."
+      ],
+      "publicClasses": [
+        "milestone-focus-strip"
+      ],
+      "publicTokens": [],
+      "source": "src/components/milestone-focus-strip.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "milestone-inspector",
       "name": "milestoneInspectorPanel",
       "kind": "component",

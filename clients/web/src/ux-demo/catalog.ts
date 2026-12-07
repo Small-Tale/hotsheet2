@@ -143,8 +143,10 @@ export const demoCatalog: DemoCategory[] = [
         id: 'ticket-board',
         name: 'Columns',
         demos: [
-          cataloged('ticket-board', ['ticket-board-column']),
+          cataloged('ticket-board', ['ticket-board-column', 'milestone-focus-strip']),
           cataloged('ticket-board-column', ['ticket-row', 'ticket-page-more']),
+          // HS2-HC6CVE: pinned milestones save focus in Queue's Columns View.
+          cataloged('milestone-focus-strip', ['choice-chips', 'row']),
         ],
       },
       {

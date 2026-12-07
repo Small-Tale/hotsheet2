@@ -2281,6 +2281,18 @@ Shift + Arrow Up/Down, and use the row's Move menu on a touch device. Reload and
 and confirm each project's values. While Settings remains open, change the shared order from a
 second session. Confirm both sessions see the order while their authenticated viewer pins stay private.
 
+### Milestone focus in ticket views (HS2-HC6CVE)
+
+Use synthetic milestones with distinct due dates, one undated milestone, and one closed milestone
+that stays pinned. Pin several of them in **Project Settings → Milestones**. In List View, check
+that Queue and Backlog show one lane per open pin, latest due date first, then **Other Milestones**;
+Archive adds the closed pin's lane. Drag a ticket onto a lane and confirm its status does not change.
+In Queue's Columns View, choose **Pinned** and then one milestone, and check the status columns and
+counts. Pin and unpin from Settings and return to each view. Reload and confirm the pins and the
+chosen focus. Check the strip centered at 1440 px, at 1100 px, and starting at its leading edge
+while scrolling sideways at 390 px, then return to 1440 px, in light and dark schemes and in
+WebKit and Chromium.
+
 ### Ticket milestone assignment and due dates (HS2-Y9V4NB)
 
 Open a linked ticket's Timeline and check the milestone title, date, progress, and effective

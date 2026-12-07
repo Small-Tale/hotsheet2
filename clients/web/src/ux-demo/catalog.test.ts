@@ -102,6 +102,7 @@ describe('UX demo catalog', () => {
       'ticket-row',
       'ticket-board',
       'ticket-board-column',
+      'milestone-focus-strip',
       'worker-columns',
       'provider-queue-preview',
       'orchestration-timeline-view',
@@ -274,7 +275,8 @@ describe('UX demo catalog', () => {
       'ticket-board-column',
       'worker-columns',
     ]);
-    expect(findDemo('ticket-board')?.uses).toEqual(['ticket-board-column']);
+    expect(findDemo('ticket-board')?.uses).toEqual(['ticket-board-column', 'milestone-focus-strip']);
+    expect(findDemo('milestone-focus-strip')?.uses).toEqual(['choice-chips', 'row']);
     expect(findDemo('workspace-header')?.uses).toEqual([
       'toolbar-text',
       'toolbar-control-group',
@@ -365,6 +367,7 @@ describe('UX demo catalog', () => {
               'button',
               'checkbox',
               'chip',
+              'choice-chips',
               'column-track',
               'content-item',
               'gauge',

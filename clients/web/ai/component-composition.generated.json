@@ -4647,6 +4647,80 @@
       }
     },
     {
+      "key": "hotsheet-web:milestone-focus-strip",
+      "package": "hotsheet-web",
+      "id": "milestone-focus-strip",
+      "name": "MilestoneFocusStrip",
+      "kind": "component",
+      "purpose": "Queue Columns View focus strip: All, Pinned, and one choice per pinned milestone, centered while it fits and scrolling sideways from its leading edge when it does not (HS2-HC6CVE).",
+      "publicExports": [
+        {
+          "name": "MilestoneFocusStrip"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/milestone-focus-strip.tsx",
+        "src/milestone-focus.ts",
+        "src/interactions/milestone-focus.ts"
+      ],
+      "source": "src/components/milestone-focus-strip.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "component",
+        "behaviors": [
+          "Centered while it fits; one row scrolling sideways from its leading edge when it does not."
+        ]
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": [
+          "Name the choice group Milestone focus and keep every choice a labeled native radio."
+        ]
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [
+          "milestone-focus-strip"
+        ],
+        "publicTokens": [],
+        "placeableClasses": [
+          "milestone-focus-strip"
+        ]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/milestone-focus-strip.tsx",
+        "composition": "src/components/milestone-focus-strip.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:milestone-inspector",
       "package": "hotsheet-web",
       "id": "milestone-inspector",

@@ -36,6 +36,7 @@ import { demoModule as jobs } from './jobs-demo';
 import { demoModule as list } from './list-demo';
 import { demoModule as listHeader } from './list-header-demo';
 import { demoModule as listItem } from './list-item-demo';
+import { demoModule as milestoneFocusStrip } from './milestone-focus-strip-demo';
 import { demoModule as milestoneSettings } from './milestone-settings-demo';
 import { demoModule as milestones } from './milestones-demo';
 import { demoModule as minimizedTicketsControl } from './minimized-tickets-control-demo';
@@ -143,6 +144,7 @@ export const demoModules: readonly DemoModule[] = [
   groupRegistrySyncBanner,
   milestones,
   milestoneSettings,
+  milestoneFocusStrip,
   ticketGroupSettings,
   automationSettings,
   confidenceBadge,
