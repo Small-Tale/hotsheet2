@@ -484,6 +484,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/context-menu-position.ts # Shared viewport-edge clamping for fixed context menus
     src/components/terminal-drawer.tsx # Drawer create action menu uses Kerf PopupMenu placement and keyboard behavior
     src/components/terminal-visibility-dialog.tsx + terminal-visibility-dialog.css # Workspace visibility group tabs and equal-width type controls stay above one scrolling item list (HS2-AEM9P5, HS2-220DT0)
+    src/components/terminal-visibility-name-dialog.tsx # Add/rename visibility group prompt on a Kerf Form (HS2-FY0D9M)
     src/tab-order.ts         #   Stable same-strip drag reordering plus remembered project-order application
     src/project-tab-order.ts #   Saved combined local-and-remote project tab order and its startup ranks (HS2-NRBWGF, HS2-76EZFJ strip drags over placeholders)
     src/feedback-session-labels.ts # Names Choose an AI Session candidates by tab title, project, and claimed ticket (HS2-5MCAKY)

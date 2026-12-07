@@ -8,7 +8,7 @@ import { SidebarSurface } from './sidebar-surface';
 import {
   statsInspectorPanel,
   statsSidebarPanel,
-  TerminalOperationsSurface,
+  terminalOperationsSurfacePanel,
   WorkspaceSurface,
 } from './workspace-composition-surfaces';
 
@@ -47,9 +47,8 @@ describe('workspace composition surfaces', () => {
     expect(statsInspectorPanel().toggle.action).toBe('toggle-ticket-inspector');
     expect(String(statsInspectorPanel().content)).toContain('data-stats-placeholder="true"');
     expect(String(ProjectTerminalDrawerSurface({}))).toBe('');
-    expect(String(TerminalOperationsSurface({ projects: [] }))).toContain(
-      'class="kui-pane terminal-operations-sidebar"',
-    );
+    expect(terminalOperationsSurfacePanel({ projects: [] }).label).toBe('Terminal operations sidebar');
+    expect(String(terminalOperationsSurfacePanel({ projects: [] }).content)).toContain('id="grid-sidebar-pages"');
   });
 
   it('passes the phone layout to every MainShell branch, including restore failure (HS2-RSX13Q)', () => {

@@ -56,7 +56,7 @@ import { TerminalVisibilityDialog } from '../components/terminal-visibility-dial
 import {
   TerminalVisibilityNameDialog,
   type TerminalVisibilityNamePrompt,
-} from '../components/terminal-visibility-dialog';
+} from '../components/terminal-visibility-name-dialog';
 import { TicketBlockerDialog, type TicketBlockerDialogState } from '../components/ticket-blocker-dialog';
 import { TicketCloseDialog, type TicketCloseDialogState } from '../components/ticket-close-dialog';
 import {

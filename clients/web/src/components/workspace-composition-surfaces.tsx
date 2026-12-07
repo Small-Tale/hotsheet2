@@ -12,11 +12,7 @@ import { OrchestrationTimelineView, type OrchestrationTimelineViewProps } from '
 import { projectSidebarPanel, type ProjectSidebarProps } from './project-sidebar';
 import { type SettingsCategory, settingsNavigationPanel } from './settings-navigation';
 import { inspectorToggle, type NavigationPanelParts, type SidebarPanelParts } from './sidebar-panel';
-import {
-  terminalOperationsPanel,
-  type TerminalOperationsPanelProps,
-  TerminalOperationsSidebar,
-} from './terminal-operations-sidebar';
+import { terminalOperationsPanel, type TerminalOperationsPanelProps } from './terminal-operations-sidebar';
 import { terminalTicketRailPanel, type TerminalTicketRailProps } from './terminal-ticket-rail';
 import { TicketBoard } from './ticket-board';
 import { TicketList } from './ticket-list';
@@ -160,8 +156,4 @@ export function unavailableInspectorPanel(message: UnavailableRegionMessage): Si
 export type TerminalOperationsSurfaceProps = TerminalOperationsPanelProps;
 export function terminalOperationsSurfacePanel(props: TerminalOperationsSurfaceProps): SidebarPanelParts {
   return terminalOperationsPanel(props);
-}
-
-export function TerminalOperationsSurface(props: TerminalOperationsSurfaceProps) {
-  return <TerminalOperationsSidebar {...props} />;
 }

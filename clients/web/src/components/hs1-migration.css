@@ -1,4 +1,0 @@
-/* A slim job progress track: Web Awesome's documented --track-height token, not Kerf anatomy. */
-.hs1-job__progress {
-  --track-height: remify(4px);
-}

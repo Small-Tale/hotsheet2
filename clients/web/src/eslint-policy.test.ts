@@ -887,19 +887,13 @@ describe('web ESLint policy', () => {
     }
 
     /**
-     * Production files that still export more than one component, with the count each may not
+     * Production files that may export more than one component, with the count each may not
      * exceed; the test fails when a file exceeds its count or an entry goes stale, so the list only
-     * shrinks. HS2-MYCPKZ split the other HS2-RFBAQ2 entries. Each part left here would leave a
-     * declared Kerf component source and so expose a Kerf UI doctor finding its parent's source
-     * exempts (a Web Awesome progress bar, a raw form, unwired paged views); HS2-FY0D9M fixes
-     * those findings and splits them. `src/ux-demo/` is held to one registered demo entry per
-     * module instead (HS2-X1083M, below): a `DemoModule` (HS2-HMVBZW) exports its Demo and Settings.
+     * shrinks. HS2-MYCPKZ and HS2-FY0D9M split every HS2-RFBAQ2 entry, so it is empty: a new
+     * multi-component file fails. `src/ux-demo/` is held to one registered demo entry per module
+     * instead (HS2-X1083M, below): a `DemoModule` (HS2-HMVBZW) exports its Demo and Settings.
      */
-    const allowlist: Readonly<Record<string, number>> = {
-      'components/hs1-migration.tsx': 2,
-      'components/terminal-visibility-dialog.tsx': 2,
-      'components/workspace-composition-surfaces.tsx': 2,
-    };
+    const allowlist: Readonly<Record<string, number>> = {};
     const srcRoot = new URL('.', import.meta.url).pathname;
     function componentCounts(): Record<string, number> {
       const counts: Record<string, number> = {};

@@ -544,14 +544,15 @@ test('imports an HS1 project, then offers cleanup only after remote backup', asy
   await expect(dialog).toHaveCount(0);
   const jobBanner = page.locator('[data-component="hs1-job-banner"]');
   await expect(jobBanner).toContainText('Copying database');
-  await expect(jobBanner.locator('wa-progress-bar')).toHaveJSProperty('value', 50);
+  // HS2-FY0D9M: Kerf ProgressBar's native progress element; an indeterminate one reports position -1.
+  await expect(jobBanner.getByRole('progressbar', { name: 'Copying database progress' })).toHaveJSProperty('value', 50);
   await page.screenshot({
     path: testInfo.outputPath('hs1-background-measured-narrow.png'),
     fullPage: true,
     animations: 'disabled',
   });
   advance({ version: 1, phase: 'open_database' });
-  await expect(jobBanner.locator('wa-progress-bar')).toHaveAttribute('indeterminate', '');
+  await expect(jobBanner.getByRole('progressbar')).toHaveJSProperty('position', -1);
   await page.setViewportSize({ width: 1100, height: 800 });
   await page.screenshot({
     path: testInfo.outputPath('hs1-background-unknown-wide.png'),
@@ -570,7 +571,7 @@ test('imports an HS1 project, then offers cleanup only after remote backup', asy
   await page.getByRole('button', { name: 'Connect & push' }).click();
   await expect(page.locator('[data-ticket-source-setup-dialog]')).toHaveJSProperty('open', false);
   await expect(jobBanner).toContainText('Connecting backup');
-  await expect(jobBanner.locator('wa-progress-bar')).toHaveAttribute('indeterminate', '');
+  await expect(jobBanner.getByRole('progressbar')).toHaveJSProperty('position', -1);
   await expect(banner).toHaveCount(0);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(jobBanner).toContainText('Connecting backup');

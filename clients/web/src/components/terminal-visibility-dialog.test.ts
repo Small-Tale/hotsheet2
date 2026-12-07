@@ -9,7 +9,8 @@ import {
   setTerminalTypeVisibleInGroup,
   setTerminalVisibleInGroup,
 } from '../terminal-visibility';
-import { TerminalVisibilityDialog, TerminalVisibilityNameDialog } from './terminal-visibility-dialog';
+import { TerminalVisibilityDialog } from './terminal-visibility-dialog';
+import { TerminalVisibilityNameDialog } from './terminal-visibility-name-dialog';
 
 const groups = [
   {
@@ -143,6 +144,10 @@ describe('TerminalVisibilityDialog', () => {
       rename = String(TerminalVisibilityNameDialog({ prompt: { mode: 'rename', groupId: 'focus', value: 'Focus' } }));
     expect(add).toContain('label="Add Visibility Group"');
     expect(add).toContain('data-action="submit-terminal-visibility-name"');
+    // HS2-FY0D9M: a Kerf Form (wireForms stops navigation), never a raw form.
+    expect(add).toMatch(
+      /<form[^>]*class="kui-form[^"]*"[^>]*data-action="submit-terminal-visibility-name"|<form[^>]*data-action="submit-terminal-visibility-name"[^>]*class="kui-form/,
+    );
     expect(add).toContain('>Add</span></button>');
     expect(rename).toContain('label="Rename Visibility Group"');
     expect(rename).toContain('value="Focus"');

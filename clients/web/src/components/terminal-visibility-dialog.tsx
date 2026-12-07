@@ -13,7 +13,6 @@ import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
 import { TabBar } from '@kerfjs/ui/tab-bar';
 import { TabBarItem } from '@kerfjs/ui/tab-bar-item';
 import { Text } from '@kerfjs/ui/text';
-import { TextField } from '@kerfjs/ui/text-field';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import { Eye, EyeOff, MessageSquare, Pencil, Plus, Sparkles, Terminal, Trash2 } from 'lucide';
 
@@ -282,50 +281,6 @@ export function TerminalVisibilityDialog({
             ]}
           />
         )}
-      </DialogSurface>
-    </div>
-  );
-}
-
-export interface TerminalVisibilityNamePrompt {
-  mode: 'add' | 'rename';
-  groupId?: string;
-  value: string;
-}
-
-export function TerminalVisibilityNameDialog({ prompt }: { prompt?: TerminalVisibilityNamePrompt }) {
-  const adding = prompt?.mode === 'add';
-  return (
-    <div data-key="terminal-visibility-dialog">
-      <DialogSurface
-        label={adding ? 'Add Visibility Group' : 'Rename Visibility Group'}
-        preferredWidth={remify(448)}
-        viewportGutter={remify(16)}
-        rootAttributes={{
-          'data-key': 'terminal-visibility-dialog',
-          'data-terminal-visibility-name-dialog': '',
-          'data-controlled-open': String(Boolean(prompt)),
-        }}
-      >
-        <form {...TERMINALS_ACTIONS.submitTerminalVisibilityName.attrs}>
-          <List gap="l">
-            <TextField
-              name="terminal-visibility-group-name"
-              label="Group Name"
-              value={prompt?.value ?? ''}
-              required
-              autofocus
-            />
-            <Row hAlign="right" vAlign="middle" gap="xs">
-              <Button emphasis="plain" type="button" action={TERMINALS_ACTIONS.cancelTerminalVisibilityName.value}>
-                Cancel
-              </Button>
-              <Button emphasis="primary" type="submit">
-                {adding ? 'Add' : 'Rename'}
-              </Button>
-            </Row>
-          </List>
-        </form>
       </DialogSurface>
     </div>
   );

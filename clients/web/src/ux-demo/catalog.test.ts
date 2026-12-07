@@ -679,6 +679,11 @@ describe('UX demo catalog', () => {
       'sidebar-surface': 'Internal typed composition boundary whose constituent sidebars are cataloged individually.',
       'unavailable-terminal-drawer':
         'Unavailable-project terminal drawer placeholder rendered within the cataloged AppShell.',
+      // HS2-FY0D9M: the last parts split out of the cataloged dialogs' modules.
+      'hs1-job-banner':
+        'Background import/backup job banner demoed in every job state beside the cataloged HS1 migration dialog and banner.',
+      'terminal-visibility-name-dialog':
+        'Add/rename group prompt opened from the cataloged TerminalVisibilityDialog (demoed in its demo).',
     };
     const componentsDir = fileURLToPath(new URL('../components', import.meta.url));
     const files = readdirSync(componentsDir).filter((name) => name.endsWith('.tsx') && !name.endsWith('.test.tsx'));

@@ -139,7 +139,7 @@ import { type TerminalEditMenuState } from '../components/terminal-edit-menu';
 import { GRID_SIDEBAR_PAGED_VIEW_ID } from '../components/terminal-operations-sidebar';
 import { type TerminalPasteState } from '../components/terminal-paste-dialog';
 import { type TerminalRenameTarget } from '../components/terminal-rename-dialog';
-import { type TerminalVisibilityNamePrompt } from '../components/terminal-visibility-dialog';
+import { type TerminalVisibilityNamePrompt } from '../components/terminal-visibility-name-dialog';
 import { type TicketCloseDialogState } from '../components/ticket-close-dialog';
 import { wireTicketGroupSettings } from '../components/ticket-group-settings-interactions';
 import { type InspectorTab } from '../components/ticket-inspector';

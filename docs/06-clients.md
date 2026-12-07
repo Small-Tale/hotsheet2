@@ -1859,7 +1859,8 @@ commands`, and the server's command saves). Switching between Archive and Delete
   inside a modal (`clients/web/src/toast-modal-host.ts`).
   The primary project and terminal layouts follow the same ownership boundary:
   `components/workspace-composition-surfaces.tsx` owns the ticket workspace, terminal ticket
-  rail, and terminal-operations compositions, and one sibling module per surface owns the
+  rail, and terminal-operations panel compositions (the shell renders the operations sidebar
+  through `terminalOperationsSurfacePanel`, HS2-FY0D9M), and one sibling module per surface owns the
   sidebar (`sidebar-surface.tsx`), global terminal/statistics workspace
   (`global-workspace-surface.tsx`), and project terminal drawer
   (`project-terminal-drawer-surface.tsx`, `unavailable-terminal-drawer.tsx`) compositions

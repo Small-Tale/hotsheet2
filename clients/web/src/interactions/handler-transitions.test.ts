@@ -7,7 +7,7 @@ import type { FullTicket, MediaAnnotation } from '../api';
 import { wireHotSheetInteractions } from '../app/wire-interactions';
 import { type ProjectRestoreFailure, projectRestoreTabId } from '../components/project-restore-error';
 import type { AppTabMenuState } from '../components/project-tab-context-menu';
-import type { TerminalVisibilityNamePrompt } from '../components/terminal-visibility-dialog';
+import type { TerminalVisibilityNamePrompt } from '../components/terminal-visibility-name-dialog';
 import { flushDraftInputs } from '../draft-input-coalescing';
 import { featureSettings, featureSettingsView, resetFeatureSettings } from '../feature-areas';
 import { DETAILS_FEEDBACK_ID } from '../feedback-needed';

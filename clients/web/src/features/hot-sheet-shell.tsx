@@ -31,8 +31,8 @@ import type { GlobalWorkspaceSurfaceProps } from '../components/global-workspace
 import { GlobalWorkspaceSurface } from '../components/global-workspace-surface';
 import { GroupRegistrySyncBanner } from '../components/group-registry-sync-banner';
 import { Hs1CleanupBanner } from '../components/hs1-cleanup-banner';
+import { Hs1JobBanner } from '../components/hs1-job-banner';
 import { Hs1JobDetailsDialog } from '../components/hs1-job-details-dialog';
-import { Hs1JobBanner } from '../components/hs1-migration';
 import { Hs1MigrationBanner } from '../components/hs1-migration-banner';
 import { Hs1RegistrationRepairBanner } from '../components/hs1-registration-repair-banner';
 import { MainShell } from '../components/main-shell';

@@ -22,7 +22,7 @@ import { type TerminalDashboardGroup, type TerminalDashboardSession } from '../c
 import { type TerminalEditMenuState } from '../components/terminal-edit-menu';
 import { type TerminalPasteState } from '../components/terminal-paste-dialog';
 import { type TerminalRenameTarget } from '../components/terminal-rename-dialog';
-import { type TerminalVisibilityNamePrompt } from '../components/terminal-visibility-dialog';
+import { type TerminalVisibilityNamePrompt } from '../components/terminal-visibility-name-dialog';
 import { revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';
 import { copyWithSelection } from '../copy-text';
 import { type DrawerTabCloseAction, drawerTabCloseIds } from '../drawer-tab-order';

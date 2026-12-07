@@ -1,21 +1,20 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
 import type { MigrationJob } from '../migration-progress';
 import { Hs1CleanupBanner } from './hs1-cleanup-banner';
+import { Hs1JobBanner } from './hs1-job-banner';
 import { Hs1JobDetailsDialog } from './hs1-job-details-dialog';
-import { Hs1JobBanner, Hs1MigrationDialog } from './hs1-migration';
+import { Hs1MigrationDialog } from './hs1-migration';
 import { Hs1MigrationBanner } from './hs1-migration-banner';
 import { Hs1RegistrationRepairBanner } from './hs1-registration-repair-banner';
 
 describe('HS1 migration presentation', () => {
   it('composes Kerf layout and the shared ShellBanner instead of app layout CSS (HS2-0KZJ2S)', () => {
-    const css = readFileSync(new URL('./hs1-migration.css', import.meta.url), 'utf8');
-    expect(css).not.toContain('.kui-');
-    expect(css).not.toContain('.hs1-migration-dialog');
-    expect(css).not.toContain('.hs1-cleanup-banner');
-    expect(css).toMatchSource(/\.hs1-job__progress \{[^}]*--track-height/);
+    // HS2-FY0D9M: the job banner's slim track is Kerf ProgressBar's compact size, so no app stylesheet remains.
+    expect(existsSync(new URL('./hs1-migration.css', import.meta.url))).toBe(false);
+    expect(readFileSync(new URL('./hs1-job-banner.tsx', import.meta.url), 'utf8')).not.toContain('wa-progress-bar');
     const dialog = String(
       Hs1MigrationDialog({
         projectName: 'Demo',
@@ -123,16 +122,20 @@ it('transitions measured, unknown, failed and warned success with explicit owner
     updatedAt: '',
   };
   let markup = String(Hs1JobBanner({ job }));
-  expect(markup).toContain('value="75"');
+  // HS2-FY0D9M: Kerf ProgressBar on a native progress element, the compact 4px track.
+  expect(markup).toMatch(/<progress[^>]*value="75"/);
+  expect(markup).toContain('max="100"');
+  expect(markup).toContain('aria-label="Copying database progress"');
+  expect(markup).toContain('kui-progress-bar');
   expect(markup).toContain('3 B of 4 B');
   expect(markup).not.toContain('retry-migration-job');
   markup = String(Hs1JobBanner({ job: { ...job, progress: { version: 1, phase: 'open_database' } } }));
-  expect(markup).toContain('indeterminate');
+  expect(markup).toMatch(/<progress(?![^>]*value=)/);
   markup = String(Hs1JobBanner({ job: { ...job, status: 'failed', error: 'Disk full' }, connectionError: 'Offline' }));
   expect(markup).toContain('Disk full');
   expect(markup).toContain('retry-migration-job');
   expect(markup).toContain('reconnect-migration-job');
-  expect(markup).not.toContain('wa-progress-bar');
+  expect(markup).not.toContain('<progress');
   markup = String(Hs1JobBanner({ job: { ...job, status: 'succeeded', warnings: ['Tool setup needs attention'] } }));
   // Details live in a modal dialog, never inline under the banner (HS2-EEBM4W).
   expect(markup).not.toContain('Tool setup needs attention');
