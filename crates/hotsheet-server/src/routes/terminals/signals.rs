@@ -206,7 +206,14 @@ pub(crate) async fn ask_terminal_question(
 pub(crate) struct TerminalQuestionIdentity {
     tool_use_id: String,
     session_id: Option<String>,
+    /// Hold the poll up to this long for an answer (HS2-6D7454), capped at
+    /// [`QUESTION_LONG_POLL_MAX`]. Absent: answer at once, as an older hook expects.
+    #[serde(default)]
+    wait_ms: Option<u64>,
 }
+
+/// The longest a question poll is held (HS2-6D7454).
+const QUESTION_LONG_POLL_MAX: std::time::Duration = std::time::Duration::from_secs(25);
 
 #[derive(Deserialize)]
 pub(crate) struct TerminalQuestionAnswerReq {
@@ -325,6 +332,9 @@ fn record_question_answer(
         )
     });
     current.answer = Some(body.answers);
+    drop(questions);
+    // A Claude hook's long poll waits for this answer (HS2-6D7454).
+    state.terminal_question_changed.notify_waiters();
     Ok(queued)
 }
 
@@ -421,27 +431,52 @@ pub(crate) fn clear_codex_question_on_input(state: &AppState, id: &str, session_
     }
 }
 
-/// A short HTTP poll keeps the PreToolUse hook responsive to server loss without exposing the
-/// answer in the terminal snapshot. Repeated polls return the same answer until resolution.
+/// The PreToolUse hook's wait for an answer, without exposing the answer in the terminal
+/// snapshot. With `wait_ms` it is a long poll (HS2-6D7454): held until the question is
+/// answered, removed or replaced, or the hold runs out, which answers `204` with
+/// `X-Hotsheet-Long-Poll` so the hook renews at once. The question identity is the cursor:
+/// repeated polls return the same answer until resolution, so a lost reply is replayed.
 pub(crate) async fn poll_terminal_question_answer(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Query(query): Query<TerminalQuestionIdentity>,
-) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
-    let questions = state.terminal_questions.lock_or_recover();
-    let current = questions
-        .get(&id)
-        .filter(|current| {
-            current.tool_use_id == query.tool_use_id && current.session_id == query.session_id
-        })
-        .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "question is no longer active"))?;
-    if let Some(answer) = &current.answer {
-        return Ok((
-            StatusCode::OK,
-            Json(serde_json::json!({ "answers": answer })),
-        ));
+) -> Result<axum::response::Response, ApiError> {
+    use axum::response::IntoResponse;
+    let hold = query
+        .wait_ms
+        .map(|ms| std::time::Duration::from_millis(ms).min(QUESTION_LONG_POLL_MAX));
+    let deadline = hold.map(|hold| tokio::time::Instant::now() + hold);
+    loop {
+        // Register for the next change before reading, so a change in between still wakes.
+        let changed = state.terminal_question_changed.notified();
+        tokio::pin!(changed);
+        changed.as_mut().enable();
+        {
+            let questions = state.terminal_questions.lock_or_recover();
+            let current = questions
+                .get(&id)
+                .filter(|current| {
+                    current.tool_use_id == query.tool_use_id
+                        && current.session_id == query.session_id
+                })
+                .ok_or_else(|| {
+                    ApiError::new(StatusCode::CONFLICT, "question is no longer active")
+                })?;
+            if let Some(answer) = &current.answer {
+                return Ok((
+                    StatusCode::OK,
+                    Json(serde_json::json!({ "answers": answer })),
+                )
+                    .into_response());
+            }
+        }
+        let Some(deadline) = deadline else {
+            return Ok(StatusCode::NO_CONTENT.into_response());
+        };
+        if tokio::time::timeout_at(deadline, changed).await.is_err() {
+            return Ok((StatusCode::NO_CONTENT, [("x-hotsheet-long-poll", "1")]).into_response());
+        }
     }
-    Ok((StatusCode::NO_CONTENT, Json(serde_json::Value::Null)))
 }
 
 #[derive(Default, Deserialize)]
@@ -495,6 +530,7 @@ fn forget_terminal_question_for_session(
 }
 
 fn emit_terminal_question(state: &AppState, id: &str) {
+    state.terminal_question_changed.notify_waiters();
     state.emit(ChangeEvent {
         live: None,
         cursor: None,

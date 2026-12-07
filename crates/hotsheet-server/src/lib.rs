@@ -455,6 +455,8 @@ pub struct AppState {
     terminal_halts: Arc<Mutex<std::collections::HashMap<String, TerminalHalt>>>,
     /// Claude questions currently waiting in a terminal (HS2-KP9K85).
     terminal_questions: Arc<Mutex<std::collections::HashMap<String, TerminalQuestion>>>,
+    /// Wakes the hooks' question long polls on every question change (HS2-6D7454).
+    terminal_question_changed: Arc<tokio::sync::Notify>,
     /// AI sessions whose Hot Sheet hooks reported in from a terminal, by terminal id (HS2-EV1XK3).
     terminal_ai_connections: Arc<Mutex<std::collections::HashMap<String, TerminalAiConnection>>>,
     terminal_provider_usage: Arc<routes::terminals::provider_usage::TerminalProviderUsage>,
@@ -769,6 +771,7 @@ impl AppState {
             terminal_server_url: Arc::new(Mutex::new(None)),
             terminal_halts: Arc::new(Mutex::new(std::collections::HashMap::new())),
             terminal_questions: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            terminal_question_changed: Arc::new(tokio::sync::Notify::new()),
             terminal_ai_connections: Arc::new(Mutex::new(std::collections::HashMap::new())),
             terminal_provider_usage: Arc::default(),
             drive_provider_usage: Arc::default(),

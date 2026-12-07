@@ -6,6 +6,7 @@
 //! `/permissions/ask`, block for a human) lives in the `permission-hook` subcommand.
 
 use serde_json::{Value, json};
+use std::time::Duration;
 
 /// A native lifecycle-hook permission decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,6 +284,115 @@ pub fn claude_turn_needs_reconnect(status: u16, body: &str) -> bool {
             == Some("claude_session_not_connected")
 }
 
+/// How long one question poll asks the server to hold the request while nobody has
+/// answered (HS2-6D7454). An idle wait costs one request per this interval.
+pub const QUESTION_LONG_POLL: Duration = Duration::from_secs(25);
+/// The header a server that held a question poll sets on its `204` (HS2-6D7454). A `204`
+/// without it comes from an older server that answers at once, so the hook backs off.
+pub const QUESTION_LONG_POLL_HEADER: &str = "x-hotsheet-long-poll";
+/// The first and the largest delay between an older server's immediate `204` replies.
+const OLD_SERVER_DELAY: (Duration, Duration) = (Duration::from_millis(350), Duration::from_secs(2));
+/// The first and the largest delay before reconnecting after a failed request, and how
+/// many consecutive failures return Claude to its native prompt.
+const RECONNECT_DELAY: (Duration, Duration) = (Duration::from_millis(250), Duration::from_secs(2));
+const RECONNECT_ATTEMPTS: u32 = 4;
+
+/// One reply to a question poll (HS2-6D7454).
+#[derive(Debug, Clone, PartialEq)]
+pub enum QuestionPoll {
+    /// The person answered in Hot Sheet.
+    Answered(Value),
+    /// The person chose to answer in the terminal, or the reply was unreadable.
+    Native,
+    /// No answer yet. `held` when the server held the request for the long poll.
+    Waiting { held: bool },
+    /// The server refused the poll: the question is no longer active.
+    Gone,
+    /// No reply: the server is unreachable, reset the connection, or timed out.
+    Unreachable,
+}
+
+/// How a question wait ended (HS2-6D7454).
+#[derive(Debug, Clone, PartialEq)]
+pub enum QuestionWaitEnd {
+    /// Print these answers for Claude.
+    Answered(Value),
+    /// Claude shows its own prompt; nothing to clear.
+    Native,
+    /// Claude shows its own prompt; clear the notice if the server can still be reached.
+    Abandoned,
+    /// Nobody answered before the hook's budget ran out.
+    TimedOut,
+}
+
+/// The reconnect policy of one question wait (HS2-6D7454): a held poll is renewed at once,
+/// an older server's immediate replies back off to [`OLD_SERVER_DELAY`]'s bound, and a
+/// failed request reconnects with bounded backoff before giving up. The answer stays on the
+/// server until the question resolves, so a poll whose reply was lost replays it.
+#[derive(Debug)]
+struct QuestionWait {
+    old_server_delay: Duration,
+    failures: u32,
+}
+
+impl QuestionWait {
+    fn new() -> Self {
+        Self {
+            old_server_delay: OLD_SERVER_DELAY.0,
+            failures: 0,
+        }
+    }
+
+    /// The end of the wait, or how long to wait before the next poll.
+    fn next(&mut self, poll: QuestionPoll) -> Result<QuestionWaitEnd, Duration> {
+        if poll != QuestionPoll::Unreachable {
+            self.failures = 0;
+        }
+        match poll {
+            QuestionPoll::Answered(answers) => Ok(QuestionWaitEnd::Answered(answers)),
+            QuestionPoll::Native => Ok(QuestionWaitEnd::Native),
+            QuestionPoll::Gone => Ok(QuestionWaitEnd::Abandoned),
+            QuestionPoll::Waiting { held: true } => {
+                self.old_server_delay = OLD_SERVER_DELAY.0;
+                Err(Duration::ZERO)
+            }
+            QuestionPoll::Waiting { held: false } => {
+                let delay = self.old_server_delay;
+                self.old_server_delay = (delay * 2).min(OLD_SERVER_DELAY.1);
+                Err(delay)
+            }
+            QuestionPoll::Unreachable => {
+                self.failures += 1;
+                if self.failures > RECONNECT_ATTEMPTS {
+                    return Ok(QuestionWaitEnd::Abandoned);
+                }
+                Err((RECONNECT_DELAY.0 * 2u32.pow(self.failures - 1)).min(RECONNECT_DELAY.1))
+            }
+        }
+    }
+}
+
+/// Wait for the answer to a question asked in a Hot Sheet terminal (HS2-6D7454): `poll`
+/// makes one long poll, `sleep` waits between polls, and `elapsed` is the time spent so far,
+/// checked against `budget` before each poll. Never a fixed-interval poll: a long-poll
+/// server holds each request for [`QUESTION_LONG_POLL`].
+pub fn wait_for_question_answer(
+    budget: Duration,
+    mut poll: impl FnMut() -> QuestionPoll,
+    mut sleep: impl FnMut(Duration),
+    elapsed: impl Fn() -> Duration,
+) -> QuestionWaitEnd {
+    let mut wait = QuestionWait::new();
+    while elapsed() < budget {
+        match wait.next(poll()) {
+            Ok(end) => return end,
+            Err(delay) if delay.is_zero() => {}
+            Err(delay) => sleep(delay),
+        }
+    }
+    QuestionWaitEnd::TimedOut
+}
+
 /// The part of a Claude tool hook the server needs to narrate an interactive terminal
 /// session's activity (HS2-5YCGH5), or `None` for a hook that is not narrated this way. Only a
 /// `PreToolUse` is: turn boundaries are narrated by the server from the `claude-turn` report the
@@ -361,6 +471,119 @@ pub fn subagent_progress_payload(input: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::{Cell, RefCell};
+
+    /// Run a question wait on a virtual clock: each reply in `replies` takes its duration,
+    /// and sleeps advance the clock. Returns the end, the number of polls, and every sleep.
+    fn virtual_wait(
+        budget: Duration,
+        mut replies: impl FnMut(usize) -> (QuestionPoll, Duration),
+    ) -> (QuestionWaitEnd, usize, Vec<Duration>) {
+        let clock = Cell::new(Duration::ZERO);
+        let polls = Cell::new(0);
+        let sleeps = RefCell::new(Vec::new());
+        let end = wait_for_question_answer(
+            budget,
+            || {
+                let (reply, took) = replies(polls.get());
+                polls.set(polls.get() + 1);
+                clock.set(clock.get() + took);
+                reply
+            },
+            |delay| {
+                sleeps.borrow_mut().push(delay);
+                clock.set(clock.get() + delay);
+            },
+            || clock.get(),
+        );
+        (end, polls.get(), sleeps.into_inner())
+    }
+
+    #[test]
+    fn hs2_6d7454_an_idle_question_wait_costs_one_request_per_long_poll() {
+        // A long-poll server holds each request: an hour of waiting is 144 requests, not
+        // the ~10,000 of the old 350 ms poll, and the hook never sleeps between them.
+        let held = QuestionPoll::Waiting { held: true };
+        let hour = Duration::from_secs(3600);
+        let (end, polls, sleeps) = virtual_wait(hour, |_| (held.clone(), QUESTION_LONG_POLL));
+        assert_eq!(end, QuestionWaitEnd::TimedOut);
+        assert_eq!(polls, 144);
+        assert!(sleeps.is_empty());
+        // The answer arrives during a held poll: it ends the wait at once.
+        let answers = json!({"First?": "A"});
+        let (end, polls, _) = virtual_wait(hour, |index| {
+            if index < 3 {
+                (held.clone(), QUESTION_LONG_POLL)
+            } else {
+                (
+                    QuestionPoll::Answered(answers.clone()),
+                    Duration::from_secs(4),
+                )
+            }
+        });
+        assert_eq!(end, QuestionWaitEnd::Answered(answers));
+        assert_eq!(polls, 4);
+    }
+
+    #[test]
+    fn hs2_6d7454_an_older_server_without_long_poll_is_polled_with_bounded_backoff() {
+        // An older server ignores `wait_ms` and answers at once: back off to 2 s, so a minute
+        // costs at most ~33 requests instead of ~171.
+        let (end, polls, sleeps) = virtual_wait(Duration::from_secs(60), |_| {
+            (QuestionPoll::Waiting { held: false }, Duration::ZERO)
+        });
+        assert_eq!(end, QuestionWaitEnd::TimedOut);
+        let ms = |ms| Duration::from_millis(ms);
+        assert_eq!(
+            sleeps[..5],
+            [ms(350), ms(700), ms(1400), ms(2000), ms(2000)]
+        );
+        assert!(sleeps.iter().all(|delay| *delay <= ms(2000)));
+        assert!(polls <= 33, "{polls} polls in a minute");
+        // A held poll after an older reply (a server upgrade) resets the backoff.
+        let (_, _, sleeps) = virtual_wait(Duration::from_secs(60), |index| match index {
+            0 | 1 => (QuestionPoll::Waiting { held: false }, Duration::ZERO),
+            2 => (QuestionPoll::Waiting { held: true }, QUESTION_LONG_POLL),
+            3 => (QuestionPoll::Waiting { held: false }, Duration::ZERO),
+            _ => (QuestionPoll::Native, Duration::ZERO),
+        });
+        assert_eq!(sleeps, [ms(350), ms(700), ms(350)]);
+    }
+
+    #[test]
+    fn hs2_6d7454_a_lost_connection_reconnects_with_bounded_backoff_then_gives_up() {
+        let ms = |ms| Duration::from_millis(ms);
+        let day = Duration::from_secs(86_400);
+        // Two failed requests, then the server is back: its stored answer is replayed.
+        let answers = json!({"Q?": "yes"});
+        let (end, polls, sleeps) = virtual_wait(day, |index| match index {
+            0 => (QuestionPoll::Waiting { held: true }, QUESTION_LONG_POLL),
+            1 | 2 => (QuestionPoll::Unreachable, Duration::ZERO),
+            _ => (QuestionPoll::Answered(answers.clone()), Duration::ZERO),
+        });
+        assert_eq!(end, QuestionWaitEnd::Answered(answers));
+        assert_eq!((polls, sleeps), (4, vec![ms(250), ms(500)]));
+        // A success resets the count; five consecutive failures return Claude to its prompt.
+        let (end, polls, sleeps) = virtual_wait(day, |index| match index {
+            0 | 1 => (QuestionPoll::Unreachable, Duration::ZERO),
+            2 => (QuestionPoll::Waiting { held: true }, QUESTION_LONG_POLL),
+            _ => (QuestionPoll::Unreachable, Duration::ZERO),
+        });
+        assert_eq!(end, QuestionWaitEnd::Abandoned);
+        assert_eq!(polls, 8);
+        assert_eq!(
+            sleeps,
+            [ms(250), ms(500), ms(250), ms(500), ms(1000), ms(2000)]
+        );
+        // The question is gone, or the person answers in the terminal.
+        let gone = virtual_wait(day, |_| (QuestionPoll::Gone, Duration::ZERO));
+        assert_eq!((gone.0, gone.1), (QuestionWaitEnd::Abandoned, 1));
+        let native = virtual_wait(day, |_| (QuestionPoll::Native, Duration::ZERO));
+        assert_eq!((native.0, native.1), (QuestionWaitEnd::Native, 1));
+        // No budget: no request.
+        let none = virtual_wait(Duration::ZERO, |_| unreachable!());
+        assert_eq!((none.0, none.1), (QuestionWaitEnd::TimedOut, 0));
+    }
 
     #[test]
     fn hs2_x0zsz8_subagent_hooks_map_to_progress_without_content() {

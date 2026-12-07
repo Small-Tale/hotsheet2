@@ -2283,6 +2283,127 @@ async fn terminal_question_tracks_tool_identity_and_clears_on_answer_or_exit() {
     );
 }
 
+/// HS2-6D7454: the hook's answer wait is a long poll. Without `wait_ms` the poll answers at
+/// once (older hooks); a held poll that runs out answers 204 with the long-poll header; an
+/// answer or a removal during the hold wakes it at once; and the stored answer is replayed
+/// to a reconnecting poll.
+#[tokio::test]
+async fn hs2_6d7454_question_poll_is_held_until_an_answer_or_removal() {
+    let (_dir, state) = state();
+    let router = app(state);
+    let send = |method: &'static str, path: String, body: Option<String>| {
+        let router = router.clone();
+        async move {
+            router
+                .oneshot(authed(method, &path, body.as_deref()))
+                .await
+                .unwrap()
+        }
+    };
+    let poll = |tool: &str, wait: Option<u64>| {
+        let mut path =
+            format!("/terminals/long-poll/question?tool_use_id={tool}&session_id=session-1");
+        if let Some(wait) = wait {
+            path.push_str(&format!("&wait_ms={wait}"));
+        }
+        path
+    };
+    let held = "x-hotsheet-long-poll";
+    send(
+        "POST",
+        "/terminals".into(),
+        Some(r#"{"command":"cat","id":"long-poll"}"#.into()),
+    )
+    .await;
+    let ask = |tool: &str| {
+        serde_json::json!({
+            "question": "First?", "tool_use_id": tool, "session_id": "session-1",
+            "questions": [{ "question": "First?", "options": [{"label":"Yes"}] }],
+        })
+        .to_string()
+    };
+    assert_eq!(
+        send(
+            "POST",
+            "/terminals/long-poll/question".into(),
+            Some(ask("tool-1"))
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    // An older hook's poll is answered at once, without the header.
+    let started = std::time::Instant::now();
+    let reply = send("GET", poll("tool-1", None), None).await;
+    assert_eq!(reply.status(), StatusCode::NO_CONTENT);
+    assert!(reply.headers().get(held).is_none());
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    // A held poll that runs out says so.
+    let started = std::time::Instant::now();
+    let reply = send("GET", poll("tool-1", Some(150)), None).await;
+    assert_eq!(reply.status(), StatusCode::NO_CONTENT);
+    assert_eq!(reply.headers()[held], "1");
+    assert!(started.elapsed() >= std::time::Duration::from_millis(150));
+    // An answer during a long hold wakes it at once.
+    let waiting = tokio::spawn(send("GET", poll("tool-1", Some(25_000)), None));
+    tokio::task::yield_now().await;
+    let at =
+        body_json(send("GET", "/terminals/long-poll".into(), None).await).await["question"]["at"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+    let answer = serde_json::json!({
+        "tool_use_id": "tool-1", "at": at, "answers": {"First?": "Yes"},
+    })
+    .to_string();
+    assert_eq!(
+        send(
+            "POST",
+            "/terminals/long-poll/question/answer".into(),
+            Some(answer)
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    let reply = tokio::time::timeout(std::time::Duration::from_secs(10), waiting)
+        .await
+        .expect("the answer wakes the held poll")
+        .unwrap();
+    assert_eq!(reply.status(), StatusCode::OK);
+    assert_eq!(
+        body_json(reply).await["answers"],
+        serde_json::json!({"First?": "Yes"})
+    );
+    // A reconnecting poll gets the same answer again (replay).
+    let reply = send("GET", poll("tool-1", Some(25_000)), None).await;
+    assert_eq!(
+        body_json(reply).await["answers"],
+        serde_json::json!({"First?": "Yes"})
+    );
+    // A removal during the hold ends it at once with the conflict.
+    send(
+        "POST",
+        "/terminals/long-poll/question".into(),
+        Some(ask("tool-2")),
+    )
+    .await;
+    let waiting = tokio::spawn(send("GET", poll("tool-2", Some(25_000)), None));
+    tokio::task::yield_now().await;
+    send(
+        "DELETE",
+        "/terminals/long-poll/question?tool_use_id=tool-2".into(),
+        None,
+    )
+    .await;
+    let reply = tokio::time::timeout(std::time::Duration::from_secs(10), waiting)
+        .await
+        .expect("the removal wakes the held poll")
+        .unwrap();
+    assert_eq!(reply.status(), StatusCode::CONFLICT);
+    send("DELETE", "/terminals/long-poll".into(), None).await;
+}
+
 #[tokio::test]
 async fn terminal_question_answer_is_bound_to_the_live_episode() {
     let (_dir, state) = state();

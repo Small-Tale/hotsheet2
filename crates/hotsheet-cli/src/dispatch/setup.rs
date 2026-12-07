@@ -2429,43 +2429,67 @@ pub(crate) fn wait_for_terminal_question_answer(
         endpoint.push_str("&session_id=");
         endpoint.push_str(&urlencoding_component(session_id));
     }
-    // Claude's installed hook timeout is just over one day. Leave a small margin so Claude
-    // gets its native prompt if nobody answers or the server disappears.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(86_400);
-    while std::time::Instant::now() < deadline {
-        match hotsheet_http::agent()
-            .get(&endpoint)
-            .header("X-Hotsheet-Secret", secret)
-            .config()
-            .timeout_global(Some(std::time::Duration::from_secs(5)))
-            .build()
-            .call()
-        {
-            Ok(response) if response.status().as_u16() == 204 => {}
-            Ok(mut response) => {
-                let reply: serde_json::Value =
-                    serde_json::from_str(&response.body_mut().read_to_string().ok()?).ok()?;
-                if reply["native"] == true {
-                    return None;
-                }
-                return reply.get("answers").cloned();
-            }
-            Err(_) => {
-                // A failed poll returns Claude to its native prompt. Clear the matching notice
-                // when the server is still reachable; a newer session/tool cannot be removed.
-                let _ = hotsheet_http::agent()
-                    .delete(&endpoint)
-                    .header("X-Hotsheet-Secret", secret)
-                    .config()
-                    .timeout_global(Some(std::time::Duration::from_secs(2)))
-                    .build()
-                    .call();
-                return None;
+    use hotsheet_cli::permission_hook::{
+        QUESTION_LONG_POLL, QUESTION_LONG_POLL_HEADER, QuestionPoll, QuestionWaitEnd,
+    };
+    // HS2-6D7454: the server holds each poll until the answer or its long-poll interval; an
+    // older server that ignores `wait_ms` replies at once without the long-poll header.
+    let poll_url = format!("{endpoint}&wait_ms={}", QUESTION_LONG_POLL.as_millis());
+    let poll = || match hotsheet_http::agent()
+        .get(&poll_url)
+        .header("X-Hotsheet-Secret", secret)
+        .config()
+        .timeout_global(Some(
+            QUESTION_LONG_POLL + std::time::Duration::from_secs(10),
+        ))
+        .build()
+        .call()
+    {
+        Ok(response) if response.status().as_u16() == 204 => QuestionPoll::Waiting {
+            held: response.headers().contains_key(QUESTION_LONG_POLL_HEADER),
+        },
+        Ok(mut response) => {
+            let reply = response
+                .body_mut()
+                .read_to_string()
+                .ok()
+                .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok());
+            match reply {
+                Some(reply) if reply["native"] != true => reply
+                    .get("answers")
+                    .cloned()
+                    .map_or(QuestionPoll::Native, QuestionPoll::Answered),
+                _ => QuestionPoll::Native,
             }
         }
-        std::thread::sleep(std::time::Duration::from_millis(350));
+        Err(ureq::Error::StatusCode(_)) => QuestionPoll::Gone,
+        Err(_) => QuestionPoll::Unreachable,
+    };
+    let started = std::time::Instant::now();
+    // Claude's installed hook timeout is just over one day. Leave a small margin so Claude
+    // gets its native prompt if nobody answers or the server disappears.
+    match hotsheet_cli::permission_hook::wait_for_question_answer(
+        std::time::Duration::from_secs(86_400),
+        poll,
+        std::thread::sleep,
+        || started.elapsed(),
+    ) {
+        QuestionWaitEnd::Answered(answers) => Some(answers),
+        QuestionWaitEnd::Native | QuestionWaitEnd::TimedOut => None,
+        QuestionWaitEnd::Abandoned => {
+            // A refused poll, or a server still unreachable after the bounded reconnects,
+            // returns Claude to its native prompt. Clear the matching notice when the server
+            // is still reachable; a newer session/tool cannot be removed.
+            let _ = hotsheet_http::agent()
+                .delete(&endpoint)
+                .header("X-Hotsheet-Secret", secret)
+                .config()
+                .timeout_global(Some(std::time::Duration::from_secs(2)))
+                .build()
+                .call();
+            None
+        }
     }
-    None
 }
 
 pub(crate) fn ask_server(

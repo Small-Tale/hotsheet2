@@ -15699,7 +15699,13 @@ paths:
                       type: string
                 additionalProperties: false
         '204':
-          description: No answer is available yet.
+          description:
+            No answer is available yet. A poll held for `wait_ms` that ran out sets `X-Hotsheet-Long-Poll` (HS2-6D7454).
+          headers:
+            X-Hotsheet-Long-Poll:
+              description: Present when the server held the poll, so the hook renews it at once.
+              schema:
+                type: string
         '400':
           description: The request failed; code is present for errors with a stable machine-readable identifier.
           content:
@@ -15740,6 +15746,14 @@ paths:
           in: query
           schema:
             type: string
+        - name: wait_ms
+          in: query
+          description:
+            With no answer yet, hold the poll up to this long (at most 25000) for an answer, removal or replacement
+            (HS2-6D7454).
+          schema:
+            type: integer
+            minimum: 0
     delete:
       operationId: resolve_terminal_question
       responses:

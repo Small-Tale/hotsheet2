@@ -3415,7 +3415,7 @@ fn permission_hook_returns_all_browser_answers_to_claude() {
     assert_eq!(paths[0], "POST /terminals/claude-7/question HTTP/1.1");
     assert_eq!(
         paths[1],
-        "GET /terminals/claude-7/question?tool_use_id=tool-1&session_id=s-1 HTTP/1.1"
+        "GET /terminals/claude-7/question?tool_use_id=tool-1&session_id=s-1&wait_ms=25000 HTTP/1.1"
     );
 }
 

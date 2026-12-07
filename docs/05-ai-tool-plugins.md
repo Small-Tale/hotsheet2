@@ -2499,6 +2499,19 @@ clear of the exact tool and session. `PostToolUse` or `PostToolUseFailure` clear
 an older completion cannot clear a newer question. Session start/end and terminal removal
 clear stale questions.
 
+The answer wait is a long poll, never a fixed-interval poll (HS2-6D7454). The hook sends
+`GET /terminals/{id}/question?tool_use_id=…&session_id=…&wait_ms=25000`; the server holds
+the request (at most 25 s) until the question is answered, removed or replaced, and a
+hold that runs out answers `204` with `X-Hotsheet-Long-Poll: 1`, so an idle wait costs one
+request per 25 s. The cursor is the question identity: the answer stays on the server
+until the question resolves, so a poll whose reply was lost replays it on reconnect. A
+failed request reconnects with bounded backoff (250 ms doubling to 2 s); after four
+failed retries, or on any refusal such as `409` for a question no longer active, the hook
+returns Claude to its native prompt as before. Mixed versions keep working: a request
+without `wait_ms` (an older hook) is answered at once, and an older server that ignores
+`wait_ms` answers `204` at once without the header, so a newer hook backs off from
+350 ms to 2 s between its polls instead of renewing a held poll.
+
 **Codex questions (HS2-D0QTGB).** Codex asks through its `request_user_input_async` tool,
 which no hook reports and no hook waits on: the turn keeps running and the TUI lists the
 question under queued follow-up inputs. Hot Sheet reads it from the terminal session's own
