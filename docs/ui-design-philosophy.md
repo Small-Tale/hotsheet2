@@ -29,6 +29,15 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   finish, merged against that value. Reopening restores an unsaved copy; discrete
   edits such as tag chips save immediately. See [06-clients.md](06-clients.md)
   §6.3 for the full contract.
+- Ticket cards deviate from Kerf's "Lists and selection" rule that a row's secondary
+  actions appear in a visible "…" menu as well as its context menu (HS2-NVS12M,
+  maintainer choice "Reader actions only"). List rows, board cards and milestone
+  inspector cards keep their context menu (right-click or the keyboard context-menu
+  key) and gain no "…" button, which keeps their density. On touch, where iOS and
+  iPadOS Safari fire no `contextmenu` on long-press, tapping a card opens the ticket's
+  reader. Its Status, Category, Priority and other controls are the route to the
+  card's single-ticket actions. Multi-select bulk actions stay pointer and keyboard
+  only on phones.
 - Correcting a note's metadata (timeline summary, type, confidence, response link)
   deviates from the blur-save rule above and from Kerf's "Actions, feedback, and
   dialogs" preference for direct editing (HS2-K7CZR2, maintainer decision A). The

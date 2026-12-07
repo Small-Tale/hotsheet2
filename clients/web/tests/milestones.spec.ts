@@ -570,6 +570,61 @@ test('shows inspector signal tickets as the shared ticket cards and opens them (
   }
 });
 
+test('a phone tap on an inspector card reaches the ticket actions through the reader (HS2-NVS12M)', async ({
+  browser,
+  browserName,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  // iOS Safari fires no contextmenu on long-press, so the maintainer chose the reader as the touch
+  // route to a card's actions (docs/ui-design-philosophy.md, HS2-NVS12M). Tap, never right-click.
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const server = await realTicketServer();
+  const checkout = `/checkouts/${server.checkoutId}`;
+  try {
+    const { milestone } = await server.request<MilestoneWrite>(`${checkout}/milestones`, 'POST', {
+      title: 'Touch Release',
+    });
+    const blocker = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', { title: 'Sign the installer' });
+    const blocked = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+      title: 'Publish the release notes',
+      milestone: milestone.id,
+      priority: 'high',
+      blocked_by: [blocker.id],
+    });
+    await connectProject(page, browserName, server);
+    await page.getByRole('button', { name: 'Milestones', exact: true }).tap();
+    const milestoneCard = page.locator(`[data-milestone-id="${milestone.id}"]`);
+    await milestoneCard.tap();
+    const card = page
+      .getByRole('listbox', { name: 'Blocked Tickets' })
+      .getByRole('option', { name: `${blocked.slug}: ${blocked.title}` });
+    await expect(card).toBeVisible();
+    // No card-level "…" button: the route is the reader (maintainer choice, HS2-NVS12M).
+    await expect(card.getByRole('button', { name: /actions/i })).toHaveCount(0);
+    await card.tap();
+    const reader = page.locator(
+      '#app-compact-navigation [data-nav-key^="reader:"][data-nav-active="true"]:not([data-nav-exiting]):not([data-nav-chrome-copy])',
+    );
+    await expect(reader).toBeVisible();
+    await expect(reader.getByText(blocked.title).first()).toBeVisible();
+    // The reader offers the card menu's single-ticket actions as its own controls.
+    for (const name of ['Status', 'Category', 'Priority']) {
+      const control = reader.getByRole('combobox', { name });
+      await control.scrollIntoViewIfNeeded();
+      await expect(control).toBeVisible();
+      await expect(control).toBeEnabled();
+    }
+    await page.screenshot({ path: testInfo.outputPath(`hs2-nvs12m-reader-390-${browserName}.png`) });
+    await page.locator('#app-compact-navigation [data-nav-back]').first().tap();
+    await expect(reader).toHaveCount(0);
+    await expect(card).toHaveAttribute('aria-selected', 'false');
+  } finally {
+    await server.stop(page);
+    await context.close();
+  }
+});
+
 test('offers the ticket context menu on inspector cards for that ticket alone (HS2-9WXBGF)', async ({
   page,
   browserName,
