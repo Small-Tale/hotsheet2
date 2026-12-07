@@ -124,7 +124,7 @@ export const gridSidebarDemoSettings = {
 
 /**
  * Turn both statistics features off or back on in the catalog (every feature is on there), so the
- * openers show their plain-summary state (HS2-CB0QBX).
+ * openers show their plain-summary state and the triage rows their display rows (HS2-CB0QBX, HS2-YJQWXX).
  */
 function applyDemoStatistics(statistics: DemoStatistics): void {
   gridSidebarDemoSettings.statistics.value = statistics;

@@ -147,7 +147,6 @@ function completionBody(group: TerminalProjectSummary, aggregate: TerminalProjec
 /** The triage page's All projects body: Needs you only when non-zero, then workers live. */
 function triageSummaryBody(live: GridSidebarLive | undefined) {
   if (!live) return <GridSidebarTriageRow projectId="all" name="All projects" />;
-  const action = NAVIGATION_AND_TABS_ACTIONS.openProjectStats.value;
   const title = liveStateTitle('All projects', live);
   const waitingTitle = `${live.waiting} ticket${live.waiting === 1 ? '' : 's'} waiting on you`;
   const opener = statsOpenerProps('all');
@@ -155,7 +154,6 @@ function triageSummaryBody(live: GridSidebarLive | undefined) {
     <>
       {live.waiting > 0 ? (
         <ListItem
-          action={action}
           rootAttributes={{ 'data-project-id': 'all', 'data-triage-summary': 'waiting' }}
           icon={
             <LucideIcon
@@ -171,13 +169,12 @@ function triageSummaryBody(live: GridSidebarLive | undefined) {
             </Badge>
           }
           title={waitingTitle}
-          {...(statsOpenerEnabled('all') ? {} : { disabled: true })}
+          {...(statsOpenerEnabled('all') ? { action: NAVIGATION_AND_TABS_ACTIONS.openProjectStats.value } : {})}
         />
       ) : (
         <></>
       )}
       <ListItem
-        action={action}
         rootAttributes={{ 'data-project-id': 'all', 'data-triage-summary': 'workers' }}
         icon={
           <LucideIcon

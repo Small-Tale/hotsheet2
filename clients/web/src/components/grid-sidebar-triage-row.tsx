@@ -26,17 +26,15 @@ export interface GridSidebarTriageRowProps {
  * The triage page's group body (HS2-E1AQE8, mock `m2-grid-sidebar-projects`): the state glyph and
  * state word, then the current ticket and phase. Durations and causes live only in the hover title
  * (§34.4). A stopped project renders quiet (dark cockpit, §34.1). The row opens the project's
- * statistics, like the other pages' bodies. While that statistics feature is off the row is disabled:
- * Kerf's ListItem has no inert display row yet (HS2-CB0QBX).
+ * statistics, like the other pages' bodies. While that statistics feature is off the row is Kerf's
+ * full-contrast display row, which keeps its live state undimmed (HS2-CB0QBX, HS2-YJQWXX, KF-0JPY4R).
  */
 export function GridSidebarTriageRow({ projectId, name, live }: GridSidebarTriageRowProps) {
-  const action = NAVIGATION_AND_TABS_ACTIONS.openProjectStats.value;
   const opener = statsOpenerProps(projectId);
   if (!live) {
     const title = `${name}: no live state from this project's server yet`;
     return (
       <ListItem
-        action={action}
         rootAttributes={{ 'data-project-id': projectId, 'data-live-word': 'none' }}
         label={
           <Text variant="span" tone="quiet">
@@ -54,7 +52,6 @@ export function GridSidebarTriageRow({ projectId, name, live }: GridSidebarTriag
   const work = liveWorkSummary(live);
   return (
     <ListItem
-      action={action}
       rootAttributes={{ 'data-project-id': projectId, 'data-live-word': live.state }}
       icon={<LucideIcon icon={icon.icon} name={icon.name} color={liveWordColor(live.state)} />}
       label={
@@ -70,13 +67,13 @@ export function GridSidebarTriageRow({ projectId, name, live }: GridSidebarTriag
 }
 
 /**
- * The opener half of a triage row's props: the "Open project statistics" name while the statistics
- * feature for `projectId` is on, otherwise a disabled row named by its title alone (HS2-CB0QBX).
+ * The opener half of a triage row's props: the open-project-stats action and its "Open project
+ * statistics" name while the statistics feature for `projectId` is on, otherwise no action, so Kerf
+ * renders an undimmed, non-interactive display row named by its title alone (HS2-CB0QBX, HS2-YJQWXX).
  */
 export function statsOpenerProps(projectId: string) {
   const enabled = statsOpenerEnabled(projectId);
-  return (title: string) =>
-    enabled
-      ? { accessibleLabel: `Open project statistics. ${title}` }
-      : { accessibleLabel: title, disabled: true as const };
+  const action = NAVIGATION_AND_TABS_ACTIONS.openProjectStats.value;
+  return (title: string): { action?: string; accessibleLabel: string } =>
+    enabled ? { action, accessibleLabel: `Open project statistics. ${title}` } : { accessibleLabel: title };
 }

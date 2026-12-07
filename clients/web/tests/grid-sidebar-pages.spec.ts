@@ -288,6 +288,16 @@ test('pages the workspace grid sidebar by dot, arrow key, and trackpad scroll an
   await expect(triage.locator('[data-live-word="may_be_stuck"]')).toContainText('May be stuck');
   await expect(triage.locator('[data-live-word="may_be_stuck"]')).toContainText('OTHER-1 · working');
   await expect(triage.getByText('34 minutes')).toHaveCount(0);
+  // Statistics are off by default, so every triage row is Kerf's display row: a named group with no
+  // action, at full contrast rather than a dimmed disabled button (HS2-CB0QBX, HS2-YJQWXX).
+  const stuck = triage.locator('[data-live-word="may_be_stuck"]');
+  await expect(stuck).toHaveAttribute('role', 'group');
+  await expect(stuck).not.toHaveAttribute('data-action');
+  const rows = triage.locator('[data-live-word], [data-triage-summary]');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.and(triage.locator('[role="group"]'))).toHaveCount(4);
+  await expect(triage.locator('button[data-live-word], button[data-triage-summary]')).toHaveCount(0);
+  expect(await stuck.evaluate((node) => getComputedStyle(node).opacity)).toBe('1');
   await page.screenshot({ path: 'target/visual-captures/hs2-ezsqdf-triage-1440.png' });
 
   // A horizontal trackpad scroll settles on the previous page. The arrow key updates data-page at

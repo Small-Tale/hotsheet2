@@ -301,10 +301,14 @@ describe('TerminalOperationsSidebar', () => {
         [...markup.matchAll(/data-action="open-project-stats"[^>]*?data-project-id="([^"]+)"/g)].map((m) => m[1]);
       const markupOf = (page: (typeof GRID_SIDEBAR_PAGES)[number]) =>
         String(gridSidebarPageContent(page, { projects: live, allLive }));
-      const disabledOpeners = (markup: string) =>
-        [...markup.matchAll(/<button[^>]*>/g)].filter(
-          ([tag]) => tag.includes('data-action="open-project-stats"') && /\sdisabled[\s>=]/.test(tag),
+      // A triage row whose statistics feature is off is Kerf's undimmed display row: a non-focusable
+      // named group with no action, never a disabled button (HS2-YJQWXX, KF-0JPY4R).
+      const displayRows = (markup: string) =>
+        [...markup.matchAll(/<div[^>]*data-component="list-item"[^>]*>/g)].filter(
+          ([tag]) => /role="group"/.test(tag) && !tag.includes('data-action') && !/data-kui-disabled/.test(tag),
         ).length;
+      const disabledButtons = (markup: string) =>
+        [...markup.matchAll(/<button[^>]*>/g)].filter(([tag]) => /\sdisabled[\s>=]/.test(tag)).length;
 
       it('renders every opener as a plain summary while both statistics features are off', () => {
         featureSettings.value = featureSettingsView({ 'project-stats': false, 'cross-project-stats': false });
@@ -318,24 +322,26 @@ describe('TerminalOperationsSidebar', () => {
         const completion = markupOf('completion');
         expect(openers(completion)).toEqual([]);
         expect(completion.match(/data-interactive="false"/g)).toHaveLength(3);
-        // Kerf's ListItem has no inert display row, so each triage row is a disabled native button.
+        // Each triage row keeps its live state at full contrast as a display row (HS2-YJQWXX).
         const triage = markupOf('triage');
         expect(triage).not.toContain('Open project statistics');
-        expect(disabledOpeners(triage)).toBe(4);
+        expect(openers(triage)).toEqual([]);
+        expect(displayRows(triage)).toBe(4);
+        expect(disabledButtons(triage)).toBe(0);
       });
 
       it('opens project statistics only from project groups while cross-project stats is off', () => {
         featureSettings.value = featureSettingsView({ 'project-stats': true, 'cross-project-stats': false });
         for (const page of ['completion', 'gauges'] as const)
           expect(new Set(openers(markupOf(page))), page).toEqual(new Set(['one', 'two']));
-        expect(disabledOpeners(markupOf('triage'))).toBe(2);
+        expect(displayRows(markupOf('triage'))).toBe(2);
       });
 
       it('opens cross-project stats only from All projects while project statistics is off', () => {
         featureSettings.value = featureSettingsView({ 'project-stats': false, 'cross-project-stats': true });
         for (const page of ['completion', 'gauges'] as const)
           expect(new Set(openers(markupOf(page))), page).toEqual(new Set(['all']));
-        expect(disabledOpeners(markupOf('triage'))).toBe(2);
+        expect(displayRows(markupOf('triage'))).toBe(2);
       });
 
       it('restores every opener when both features return, then removes them again', () => {
@@ -343,11 +349,12 @@ describe('TerminalOperationsSidebar', () => {
         for (const page of ['completion', 'gauges'] as const)
           expect(new Set(openers(markupOf(page))), page).toEqual(new Set(['all', 'one', 'two']));
         expect(markupOf('gauges')).not.toContain('data-interactive="false"');
-        expect(disabledOpeners(markupOf('triage'))).toBe(0);
+        expect(displayRows(markupOf('triage'))).toBe(0);
         expect(markupOf('triage')).toContain('Open project statistics');
         featureSettings.value = featureSettingsView({ 'project-stats': false, 'cross-project-stats': false });
         for (const page of ['completion', 'gauges'] as const) expect(openers(markupOf(page)), page).toEqual([]);
-        expect(disabledOpeners(markupOf('triage'))).toBe(4);
+        expect(displayRows(markupOf('triage'))).toBe(4);
+        expect(disabledButtons(markupOf('triage'))).toBe(0);
       });
     });
 
