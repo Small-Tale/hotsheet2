@@ -14,7 +14,11 @@ import { type TicketEmptyStateProps } from '../components/ticket-empty-state';
 import { TicketPageMore } from '../components/ticket-page-more';
 import { type TicketRowProps } from '../components/ticket-row';
 import { type WorkspaceSurfaceProps } from '../components/workspace-composition-surfaces';
-import { type WorkspaceViewMode } from '../components/workspace-header';
+import {
+  type WorkspaceSort,
+  type WorkspaceSortDirection,
+  type WorkspaceViewMode,
+} from '../components/workspace-header';
 import { type InlineSearchToken, orderedSearchText } from '../inline-search';
 import { type Project } from '../interactions/types';
 import {
@@ -77,6 +81,8 @@ export interface WorkspaceSurfaceDependencies {
   workspaceSearchActive: () => boolean;
   workerViews: Signal<Record<string, WorkerView>>;
   workerDetails: Signal<WorkerTicketDetails>;
+  /** The Workers view's sort, which orders tickets inside each worker group (HS2-YCYXQ3). */
+  workerSort: () => { sort: WorkspaceSort; sortDirection: WorkspaceSortDirection };
   workerErrors: Signal<Record<string, WorkerSourceError>>;
   /** HS2-7WE7CQ: the project's ticket sources for Workers coverage; undefined while not loaded. */
   workerSources: Signal<WorkerCoverageSource[] | undefined>;
@@ -140,6 +146,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
     workspaceSearchActive,
     workerViews,
     workerDetails,
+    workerSort,
     workerErrors,
     workerSources,
     workerLoading,
@@ -212,6 +219,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
           workers: {
             views: Object.values(workerViews.value),
             details: workerDetails.value,
+            ...workerSort(),
             ticketRow: row,
             selectedQualifiedId: selectedTicketQualifiedId(),
             loading: workerLoading.value,

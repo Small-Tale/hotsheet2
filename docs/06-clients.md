@@ -498,6 +498,15 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   Use the shared column ticket summary and Kerf's column track: horizontally
   reachable columns on desktop and paged columns with a next-column peek on phones.
   Preserve column identity, order, focus, and scroll across updates and size changes.
+  **Sort (HS2-YCYXQ3).** The workspace sort control, in the toolbar and the narrow
+  overflow menu, is enabled on Workers and orders the tickets inside each worker group
+  by Recently Updated, Priority, or Title, toggling direction like List and Columns.
+  Column order and group order stay fixed. Workers, like Columns, offers no Status sort,
+  since every worker-column ticket is Started. **Planned next** keeps its plan order: it
+  is the tentative dispatch order, and a re-sort would misstate what dispatch takes next.
+  A ticket whose details are not loaded keeps its place after the sorted ones. Workers
+  remembers its own sort (default Recently Updated, newest first) beside List's and
+  Columns', and re-sorting re-renders the loaded columns without a refetch.
   HS2-DBECD0 owns the authoritative worker/coverage read model, HS2-XCMAVT owns
   tentative plans, HS2-E9SR7R owns the screen and phone composition, and
   HS2-1Z3T0Z owns lifecycle and rendered verification. The approved synthetic

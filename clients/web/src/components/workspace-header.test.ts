@@ -157,6 +157,34 @@ describe('WorkspaceHeader', () => {
     },
   );
 
+  it('HS2-YCYXQ3 enables the Workers sort in the toolbar and overflow, without Status or selection actions', () => {
+    const markup = String(
+        WorkspaceControls({ mode: 'workers', sort: 'title', sortDirection: 'ascending', selectedTicketCount: 1 }),
+      ),
+      toolbar = markup.slice(0, markup.indexOf('data-workspace-overflow="true"')),
+      overflow = markup.slice(markup.indexOf('data-workspace-overflow="true"'));
+    expect(toolbar).toMatch(/<kui-select[^>]*name="workspace-sort"/);
+    expect(toolbar).not.toMatch(/<kui-select[^>]*name="workspace-sort"[^>]*disabled/);
+    expect(toolbar).toContain('aria-label="Sort Tickets: Title, ascending"');
+    expect(toolbar).not.toMatch(/name="workspace-sort"[\s\S]*data-value="status"[\s\S]*<\/kui-select>/);
+    const sortItems = overflow.match(/<button[^>]*data-workspace-overflow-action="set-workspace-sort"[^>]*>/g) ?? [];
+    expect(sortItems.map((item) => /data-workspace-sort="(\w+)"/.exec(item)?.[1])).toEqual([
+      'updated',
+      'priority',
+      'title',
+    ]);
+    for (const item of sortItems) expect(item).not.toMatch(/\sdisabled|aria-disabled="true"/);
+    // The selection actions keep their own ticket; they stay disabled on Workers.
+    expect(
+      (toolbar.match(/disabled[^>]*data-action="(?:toggle-selected-up-next|open-selected-ticket-actions)"/g) ?? [])
+        .length,
+    ).toBe(2);
+    // An unavailable project still disables the Workers sort.
+    expect(String(WorkspaceControls({ mode: 'workers', unavailableReason: 'Offline' }))).toMatch(
+      /<kui-select[^>]*name="workspace-sort"[^>]*disabled/,
+    );
+  });
+
   it('names the live worker count and last progress on the Workers choice, and nothing at 0 (HS2-6B9S7P)', () => {
     const workersButton = (markup: string) => /<button[^>]*data-segment-value="workers"[^>]*>/.exec(markup)?.[0] ?? '';
     const live = workersButton(

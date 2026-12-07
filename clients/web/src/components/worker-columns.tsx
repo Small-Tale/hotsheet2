@@ -18,6 +18,7 @@ import {
   integrationStrategyLabel,
   mergeWorkerViews,
   qualifiedWorkerTicket,
+  sortWorkerGroups,
   type WorkerCoverage,
   workerCoverage,
   type WorkerCoverageItem,
@@ -33,6 +34,7 @@ import {
 import { JobsList } from './jobs-list';
 import { ProviderQueuePreview, type ProviderQueuePreviewProps } from './provider-queue-preview';
 import { TicketRow, type TicketRowProps } from './ticket-row';
+import type { WorkspaceSort, WorkspaceSortDirection } from './workspace-header';
 
 export interface WorkerColumnsProps {
   views: readonly WorkerView[];
@@ -47,6 +49,9 @@ export interface WorkerColumnsProps {
   layout: 'grid' | 'paged';
   providerQueue?: ProviderQueuePreviewProps;
   systems?: readonly SystemJobColumn[];
+  /** Orders the tickets inside each worker group; columns and groups keep their order (HS2-YCYXQ3). */
+  sort?: WorkspaceSort;
+  sortDirection?: WorkspaceSortDirection;
 }
 
 const sourceCount = (count: number) => `${count} ${count === 1 ? 'source' : 'sources'}`;
@@ -193,6 +198,8 @@ export function WorkerColumns({
   layout,
   providerQueue,
   systems = [],
+  sort = 'updated',
+  sortDirection = 'descending',
 }: WorkerColumnsProps) {
   // HS2-KX87JC: do not render stale availability from a source that failed after its last snapshot.
   const failedSources = new Set(sourceErrors.map((error) => error.connectionId)),
@@ -318,7 +325,12 @@ export function WorkerColumns({
             </List>
           ))}
           {workers.map((worker) => {
-            const groups = workerGroups(worker, Date.now() / 1000, details);
+            const groups = sortWorkerGroups(
+              workerGroups(worker, Date.now() / 1000, details),
+              details,
+              sort,
+              sortDirection,
+            );
             return (
               <section
                 class="worker-columns__column"

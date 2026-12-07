@@ -7653,6 +7653,7 @@ export async function startHotSheetWebClient() {
     workspaceSearchActive,
     workerViews,
     workerDetails,
+    workerSort: () => ({ sort: sort.value, sortDirection: sortDirection.value }),
     workerErrors,
     workerSources,
     workerLoading,

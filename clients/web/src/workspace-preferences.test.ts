@@ -4,6 +4,7 @@ import {
   DEFAULT_WORKSPACE_PREFERENCES,
   loadWorkspacePreferences,
   saveWorkspacePreferences,
+  sortableWorkspaceView,
   toggleCollapsedCommandGroup,
 } from './workspace-preferences';
 
@@ -48,6 +49,8 @@ describe('workspace preferences', () => {
       sorts: {
         list: { sort: 'priority', sortDirection: 'ascending' },
         board: { sort: 'priority', sortDirection: 'ascending' },
+        // Workers sorting is newer than the single legacy sort, so it starts at its default (HS2-YCYXQ3).
+        workers: { sort: 'updated', sortDirection: 'descending' },
       },
       sidebarVisible: false,
       inspectorVisible: false,
@@ -75,6 +78,7 @@ describe('workspace preferences', () => {
         sorts: {
           list: { sort: 'title', sortDirection: 'descending' },
           board: { sort: 'priority', sortDirection: 'ascending' },
+          workers: { sort: 'title', sortDirection: 'ascending' },
         },
         sidebarVisible: false,
         inspectorVisible: true,
@@ -90,6 +94,7 @@ describe('workspace preferences', () => {
       sorts: {
         list: { sort: 'title', sortDirection: 'descending' },
         board: { sort: 'priority', sortDirection: 'ascending' },
+        workers: { sort: 'title', sortDirection: 'ascending' },
       },
       sidebarVisible: false,
       inspectorVisible: true,
@@ -97,6 +102,34 @@ describe('workspace preferences', () => {
       commandGroupsCollapsed: { project: ['Quality', 'Git'] },
       liveSectionExpanded: true,
     });
+  });
+
+  it('HS2-YCYXQ3 remembers a Workers sort without Status and defaults records saved before it', () => {
+    const load = (record: Record<string, unknown>) =>
+      loadWorkspacePreferences({ getItem: () => JSON.stringify(record) }).sorts;
+    expect(sortableWorkspaceView('workers')).toBe('workers');
+    expect(sortableWorkspaceView('board')).toBe('board');
+    expect(sortableWorkspaceView('notifications')).toBe('list');
+    // A record from before Workers sorted keeps its list and board choices and gets the default.
+    expect(
+      load({
+        sorts: {
+          list: { sort: 'status', sortDirection: 'ascending' },
+          board: { sort: 'title', sortDirection: 'ascending' },
+        },
+      }),
+    ).toEqual({
+      list: { sort: 'status', sortDirection: 'ascending' },
+      board: { sort: 'title', sortDirection: 'ascending' },
+      workers: DEFAULT_WORKSPACE_PREFERENCES.sorts.workers,
+    });
+    expect(DEFAULT_WORKSPACE_PREFERENCES.sorts.workers).toEqual({ sort: 'updated', sortDirection: 'descending' });
+    expect(load({ sorts: { workers: { sort: 'priority', sortDirection: 'ascending' } } }).workers).toEqual({
+      sort: 'priority',
+      sortDirection: 'ascending',
+    });
+    // Status is not a Workers sort: every ticket in a worker column is Started.
+    expect(load({ sorts: { workers: { sort: 'status', sortDirection: 'ascending' } } }).workers.sort).toBe('updated');
   });
 
   it('keeps the Live section compact unless a boolean detail choice was saved (HS2-F788GW)', () => {
@@ -154,6 +187,7 @@ describe('workspace preferences', () => {
     expect(loadWorkspacePreferences({ getItem: () => stored }).sorts).toEqual({
       list: { sort: 'status', sortDirection: 'descending' },
       board: { sort: 'updated', sortDirection: 'descending' },
+      workers: { sort: 'updated', sortDirection: 'descending' },
     });
   });
 });

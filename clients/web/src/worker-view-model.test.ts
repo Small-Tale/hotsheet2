@@ -6,6 +6,7 @@ import {
   mergeWorkerViews,
   parseWorkerView,
   qualifiedWorkerTicket,
+  sortWorkerGroups,
   workerCoverage,
   workerGroups,
   workerPreferenceChips,
@@ -292,6 +293,86 @@ describe('HS2-E9SR7R worker view projection', () => {
     expect(ids()).toEqual(['two', 'future']);
     delete (details as Record<string, TicketRow | undefined>)['git:two'];
     expect(ids()).toEqual(['future']);
+  });
+});
+
+describe('HS2-YCYXQ3 Workers sort inside worker groups', () => {
+  const detail = (native_id: string, title: string, priority: string, updated_at: string): TicketRow => ({
+    connection_id: 'git',
+    native_id,
+    qualified_id: `git:${native_id}`,
+    id: native_id,
+    slug: `HS2-${native_id}`,
+    title,
+    category: 'task',
+    priority,
+    status: 'started',
+    up_next: false,
+    feedback_needed: false,
+    tags: [],
+    blocked_by: [],
+    claim_count: 0,
+    updated_at,
+  });
+  const plan = (native_id: string) => ({
+    entry: {
+      operation: `plan-${native_id}`,
+      worker: 'A',
+      generation: 'g1',
+      ticket: ref(native_id),
+      slug: `HS2-${native_id}`,
+    },
+    reasons: [],
+  });
+  const details = {
+    'git:b': detail('b', 'Bravo', 'urgent', '2026-01-01T00:00:01Z'),
+    'git:a': detail('a', 'Alpha', 'low', '2026-01-01T00:00:03Z'),
+    'git:c': detail('c', 'Charlie', 'high', '2026-01-01T00:00:02Z'),
+    'git:p2': detail('p2', 'Zulu plan', 'low', '2026-01-01T00:00:09Z'),
+    'git:p1': detail('p1', 'Alpha plan', 'urgent', '2026-01-01T00:00:08Z'),
+  };
+  const groups = workerGroups(
+    worker('A', {
+      tickets: [ticket('b'), ticket('missing'), ticket('a'), ticket('c')],
+      planned: [plan('p2'), plan('p1')],
+    }),
+    100,
+    { ...details, 'git:missing': undefined },
+  );
+  const slugs = (sorted: ReturnType<typeof sortWorkerGroups>) =>
+    sorted.map((group) => [group.kind, group.tickets.map((item) => item.ref.native_id)]);
+
+  it('orders each group by the chosen sort and direction, keeping groups, plans and unknown details in place', () => {
+    // A ticket whose details are unknown is filtered out of the started-only groups.
+    const known = workerGroups(
+      worker('A', {
+        tickets: [ticket('b'), ticket('a'), ticket('c'), ticket('missing')],
+        planned: [plan('p2'), plan('p1')],
+      }),
+      100,
+    );
+    expect(slugs(sortWorkerGroups(groups, details, 'title', 'ascending'))).toEqual([
+      ['working', ['a', 'b', 'c']],
+      ['planned', ['p2', 'p1']],
+    ]);
+    expect(slugs(sortWorkerGroups(groups, details, 'title', 'descending'))).toEqual([
+      ['working', ['c', 'b', 'a']],
+      ['planned', ['p2', 'p1']],
+    ]);
+    expect(slugs(sortWorkerGroups(groups, details, 'priority', 'descending'))).toEqual([
+      ['working', ['b', 'c', 'a']],
+      ['planned', ['p2', 'p1']],
+    ]);
+    expect(slugs(sortWorkerGroups(groups, details, 'updated', 'descending'))).toEqual([
+      ['working', ['a', 'c', 'b']],
+      ['planned', ['p2', 'p1']],
+    ]);
+    // Without details (no detail map yet) every ticket keeps its assignment order after the sort.
+    expect(slugs(sortWorkerGroups(known, {}, 'title', 'ascending'))).toEqual(slugs(known));
+    // Re-sorting is repeatable and returns new groups without mutating the input.
+    const before = slugs(groups);
+    sortWorkerGroups(groups, details, 'title', 'descending');
+    expect(slugs(groups)).toEqual(before);
   });
 });
 

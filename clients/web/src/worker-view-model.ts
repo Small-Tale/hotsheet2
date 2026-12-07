@@ -1,6 +1,8 @@
 import type { TicketRow } from './api';
+import type { WorkspaceSort, WorkspaceSortDirection } from './components/workspace-header';
 import { ServerResponseShapeError } from './server-response-parsers';
 import { parseWorkerSpeculation, type WorkerSpeculation } from './worker-provisional';
+import { compareWorkspaceTickets } from './workspace-ticket-sort';
 
 export interface WorkerTicketRef {
   connection_id: string;
@@ -512,6 +514,30 @@ export function workerGroups(worker: WorkerRow, now = Date.now() / 1000, details
 }
 
 export type WorkerTicketDetails = Record<string, TicketRow | undefined>;
+
+/**
+ * Order the tickets inside each worker group by the Workers sort (HS2-YCYXQ3). Group and column
+ * order stay fixed. Planned next keeps its plan order: it is the tentative dispatch order, and a
+ * re-sort would misstate what dispatch takes next. Tickets without details keep their relative
+ * order after the sorted ones.
+ */
+export function sortWorkerGroups(
+  groups: readonly WorkerGroup[],
+  details: WorkerTicketDetails,
+  sort: WorkspaceSort,
+  direction: WorkspaceSortDirection,
+): WorkerGroup[] {
+  return groups.map((group) => {
+    if (group.kind === 'planned') return group;
+    const known = group.tickets.flatMap((item) => {
+        const detail = details[qualifiedWorkerTicket(item.ref)];
+        return detail ? [{ item, detail }] : [];
+      }),
+      unknown = group.tickets.filter((item) => !details[qualifiedWorkerTicket(item.ref)]);
+    known.sort((left, right) => compareWorkspaceTickets(left.detail, right.detail, sort, direction));
+    return { ...group, tickets: [...known.map(({ item }) => item), ...unknown] };
+  });
+}
 
 /** A ticket source the Workers view knows about, from the project's provider descriptors. */
 export interface WorkerCoverageSource {

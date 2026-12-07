@@ -323,6 +323,8 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
     sort.value = next.sort;
     sortDirection.value = next.direction;
     persistWorkspacePreferences();
+    // Workers orders the loaded worker groups in place; there is nothing to refetch (HS2-YCYXQ3).
+    if (viewMode.value === 'workers') return;
     if (searchQuery.value.trim() || searchTokens.value.length) scheduleTicketSearch();
     else void refreshProject({ showLoading: false });
   };

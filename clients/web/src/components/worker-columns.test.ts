@@ -125,6 +125,40 @@ describe('HS2-E9SR7R Workers composition', () => {
     expect(markup.match(/data-component="ticket-list-row-container"/g)).toHaveLength(2);
   });
 
+  it('HS2-YCYXQ3 orders the tickets inside a worker group by the Workers sort', () => {
+    const titled = (native_id: string, title: string): WireTicketRow => ({
+        ...rows[0],
+        native_id,
+        qualified_id: `one:${native_id}`,
+        id: native_id,
+        slug: `HS2-${native_id}`,
+        title,
+      }),
+      tickets = [titled('b', 'Bravo'), titled('a', 'Alpha'), titled('c', 'Charlie')],
+      single = {
+        ...worker('A', tickets[0]),
+        tickets: tickets.map((item) => ({ ...worker('A', item).tickets[0], assignment_id: item.native_id })),
+      },
+      order = (sort: 'title' | 'updated', sortDirection: 'ascending' | 'descending') =>
+        [
+          ...String(
+            WorkerColumns({
+              views: [{ ...view, workers: [single] }],
+              details: Object.fromEntries(tickets.map((item) => [item.qualified_id, item])),
+              ticketRow: row,
+              loading: false,
+              sourceErrors: [],
+              sources: [],
+              layout: 'grid',
+              sort,
+              sortDirection,
+            }),
+          ).matchAll(/data-worker-ticket="one:(\w)"/g),
+        ].map((match) => match[1]);
+    expect(order('title', 'ascending')).toEqual(['a', 'b', 'c']);
+    expect(order('title', 'descending')).toEqual(['c', 'b', 'a']);
+  });
+
   it('HS2-N8H97X puts provisional work on the shared orchestration line of the worker’s card', () => {
     const markup = (speculation: WorkerView['speculation']) =>
       String(

@@ -668,6 +668,147 @@ test('HS2-53Q87P previews the selected GitHub Up Next source without counting it
   await expect(page.locator('.worker-columns')).toContainText('Workers not shown for 1 source');
 });
 
+/** One live worker whose Working on group holds `tickets`, each with its own detail read (HS2-YCYXQ3). */
+async function mockWorkerColumnTickets(
+  page: Page,
+  tickets: ReadonlyArray<{ id: string; title: string; priority: string; updated_at: string }>,
+) {
+  const held: Array<() => void> = [];
+  await page.route('**/checkouts/demo-checkout/workers?*', async (route) => {
+    // The first read answers; a long poll after the cursor stays open like an idle server.
+    if (new URL(route.request().url()).searchParams.get('after') === 'workers-sort-1')
+      await new Promise<void>((resolve) => held.push(resolve));
+    await route.fulfill({
+      json: {
+        cursor: 'workers-sort-1',
+        project_id: project.id,
+        source_id: 'git-local',
+        connection_coverage: true,
+        uncovered_sources: [],
+        workers: [
+          {
+            id: 'codex-sort',
+            role: 'worker',
+            generation: 'g1',
+            parent: null,
+            label: 'Codex worker',
+            tool: 'Codex',
+            connection_kind: 'terminal',
+            connection_id: 'terminal-sort',
+            connection_available: true,
+            observed_alive: true,
+            process_busy: true,
+            availability: 'live',
+            lease_expires_at: 1999999999,
+            tickets: tickets.map((ticket) => ({
+              ticket: { connection_id: 'git-local', native_id: ticket.id },
+              slug: `HS2-${ticket.id}`,
+              assignment_id: `assignment-${ticket.id}`,
+              assignment_phase: 'accepted',
+              claim_expires_at: 1999999999,
+              started_phase: 'working',
+              eta_at: null,
+            })),
+            planned: [],
+          },
+        ],
+      },
+    });
+  });
+  for (const ticket of tickets)
+    await page.route(`**/checkouts/demo-checkout/tickets/git-local%3A${ticket.id}`, (route) =>
+      route.fulfill({
+        json: {
+          store: 'git-local',
+          ...full,
+          id: ticket.id,
+          native_id: ticket.id,
+          qualified_id: `git-local:${ticket.id}`,
+          slug: `HS2-${ticket.id}`,
+          title: ticket.title,
+          priority: ticket.priority,
+          status: 'started',
+          updated_at: ticket.updated_at,
+        },
+      }),
+    );
+  return () => {
+    for (const resolve of held.splice(0)) resolve();
+  };
+}
+
+test('sorts the tickets inside each Workers group from the toolbar and overflow (HS2-YCYXQ3)', async ({ page }) => {
+  await mockProject(page);
+  await page.setViewportSize({ width: 1440, height: 844 });
+  const release = await mockWorkerColumnTickets(page, [
+    { id: 'WSB', title: 'Bravo worker ticket', priority: 'urgent', updated_at: '2026-10-30T01:00:01Z' },
+    { id: 'WSA', title: 'Alpha worker ticket', priority: 'low', updated_at: '2026-10-30T01:00:03Z' },
+    { id: 'WSC', title: 'Charlie worker ticket', priority: 'high', updated_at: '2026-10-30T01:00:02Z' },
+  ]);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Workers' }).click();
+  const toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]'),
+    sortSelect = toolbar.locator('kui-select[name="workspace-sort"]'),
+    group = page.locator('.worker-columns').getByRole('region', { name: 'Working on Tickets' }),
+    order = () =>
+      group
+        .locator('[data-worker-ticket]')
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-worker-ticket'))),
+    chooseSort = async (value: string) => {
+      await sortSelect.locator('.kui-select__trigger').click();
+      await sortSelect.locator(`.kui-select__option[data-value="${value}"]`).click();
+    };
+  await expect(group.locator('[data-worker-ticket]')).toHaveCount(3);
+  // The default Workers sort is Updated, newest first.
+  await expect(sortSelect).toBeEnabled();
+  await expect.poll(order).toEqual(['git-local:WSA', 'git-local:WSC', 'git-local:WSB']);
+  await sortSelect.locator('.kui-select__trigger').click();
+  await expect(sortSelect.locator('.kui-select__option[data-value="status"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await chooseSort('title');
+  await expect.poll(order).toEqual(['git-local:WSA', 'git-local:WSB', 'git-local:WSC']);
+  // Choosing the current sort again reverses it, as in List and Columns.
+  await chooseSort('title');
+  await expect(sortSelect.locator('.kui-select__trigger')).toHaveAccessibleName('Sort Tickets: Title, descending');
+  await expect.poll(order).toEqual(['git-local:WSC', 'git-local:WSB', 'git-local:WSA']);
+  // The column and the moved card keep their nodes while they re-sort, so focus and scroll stay put.
+  const column = page.locator('[data-worker-column="codex-sort"]'),
+    bravo = group.locator('[data-worker-ticket="git-local:WSB"]'),
+    probe = (node: Element) => ((node as HTMLElement & { __sortProbe?: boolean }).__sortProbe = true),
+    probed = (node: Element) => (node as HTMLElement & { __sortProbe?: boolean }).__sortProbe === true;
+  await column.evaluate(probe);
+  await bravo.evaluate(probe);
+  await chooseSort('updated');
+  await expect.poll(order).toEqual(['git-local:WSA', 'git-local:WSC', 'git-local:WSB']);
+  expect(await column.evaluate(probed)).toBe(true);
+  expect(await bravo.evaluate(probed)).toBe(true);
+  // The narrow overflow menu offers the same sorts.
+  await page.setViewportSize({ width: 1024, height: 700 });
+  const overflow = toolbar.locator('[data-workspace-overflow]');
+  await expect(overflow).toBeVisible();
+  await overflow.getByRole('button', { name: 'More Workspace Controls' }).click();
+  await expect(overflow.locator('[data-workspace-sort="status"]')).toHaveCount(0);
+  const prioritySort = overflow.locator('[data-workspace-sort="priority"]');
+  await expect(prioritySort).toBeEnabled();
+  await prioritySort.click();
+  await expect.poll(order).toEqual(['git-local:WSA', 'git-local:WSC', 'git-local:WSB']);
+  await overflow.getByRole('button', { name: 'More Workspace Controls' }).click();
+  await overflow.locator('[data-workspace-sort="priority"]').click();
+  await expect.poll(order).toEqual(['git-local:WSB', 'git-local:WSC', 'git-local:WSA']);
+  // Workers remembers its own sort; List keeps its own.
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await page.getByRole('button', { name: 'List View', exact: true }).click();
+  await expect(sortSelect).toHaveJSProperty('value', 'updated');
+  await page.getByRole('button', { name: 'Workers' }).click();
+  await expect(sortSelect).toHaveJSProperty('value', 'priority');
+  release();
+  // The reloaded app reopens the project in Workers with the remembered sort.
+  await page.reload();
+  await expect(sortSelect).toHaveJSProperty('value', 'priority');
+  await expect.poll(order).toEqual(['git-local:WSB', 'git-local:WSC', 'git-local:WSA']);
+});
+
 test('reads Workers coverage from the authenticated real checkout cursor (HS2-E9SR7R)', async ({ page }) => {
   test.setTimeout(120_000);
   const server = await realTicketServer({

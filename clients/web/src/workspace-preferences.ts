@@ -21,8 +21,9 @@ export interface WorkspacePreferences {
   liveSectionExpanded: boolean;
 }
 
-export type SortableWorkspaceViewMode = 'list' | 'board';
-export type TicketWorkspaceViewMode = SortableWorkspaceViewMode | 'workers';
+/** Each ticket view remembers its own sort; Workers sorts inside its worker groups (HS2-YCYXQ3). */
+export type SortableWorkspaceViewMode = 'list' | 'board' | 'workers';
+export type TicketWorkspaceViewMode = SortableWorkspaceViewMode;
 export interface WorkspaceSortPreference {
   sort: WorkspaceSort;
   sortDirection: WorkspaceSortDirection;
@@ -36,6 +37,7 @@ export const DEFAULT_WORKSPACE_PREFERENCES: WorkspacePreferences = {
   sorts: {
     list: { sort: 'updated', sortDirection: 'descending' },
     board: { sort: 'updated', sortDirection: 'descending' },
+    workers: { sort: 'updated', sortDirection: 'descending' },
   },
   sidebarVisible: true,
   inspectorVisible: true,
@@ -57,7 +59,7 @@ const sorts: readonly WorkspaceSort[] = ['updated', 'priority', 'title', 'status
 const directions: readonly WorkspaceSortDirection[] = ['ascending', 'descending'];
 
 export function sortableWorkspaceView(mode: WorkspaceViewMode): SortableWorkspaceViewMode {
-  return mode === 'board' ? 'board' : 'list';
+  return mode === 'board' || mode === 'workers' ? mode : 'list';
 }
 
 function validatedSortPreference(
@@ -141,6 +143,12 @@ export function loadWorkspacePreferences(storage: Pick<Storage, 'getItem'>): Wor
       board: validatedSortPreference(
         storedSorts?.board,
         legacy.sort === 'status' ? DEFAULT_WORKSPACE_PREFERENCES.sorts.board : legacy,
+        sorts.filter((sort) => sort !== 'status'),
+      ),
+      // Every ticket in a worker column is Started, so Workers, like Columns, offers no Status sort.
+      workers: validatedSortPreference(
+        storedSorts?.workers,
+        DEFAULT_WORKSPACE_PREFERENCES.sorts.workers,
         sorts.filter((sort) => sort !== 'status'),
       ),
     },

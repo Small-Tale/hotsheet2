@@ -406,7 +406,7 @@ export function workspaceSortTrigger(sort: WorkspaceSort, direction: WorkspaceSo
 
 function WorkspaceOverflowControls({
   mode,
-  projectActionsDisabled,
+  sortDisabled,
   searchDisabled,
   guidanceSearch,
   guidanceRecommendations,
@@ -428,7 +428,7 @@ function WorkspaceOverflowControls({
   orchestration: boolean;
   unavailableReason?: string;
   mode: WorkspaceViewMode;
-  projectActionsDisabled: boolean;
+  sortDisabled: boolean;
   searchDisabled: boolean;
   guidanceSearch: boolean;
   guidanceRecommendations: boolean;
@@ -506,7 +506,7 @@ function WorkspaceOverflowControls({
           return {
             label: `Sort by ${option.label}${option.value === sort ? `, ${direction}` : ''}`,
             checked: option.value === sort,
-            disabled: projectActionsDisabled,
+            disabled: sortDisabled,
             icon: overflowIcon(icon.icon, icon.iconName),
             attributes: {
               'data-workspace-overflow-kind': 'sort',
@@ -614,9 +614,13 @@ export function WorkspaceControls({
   const searchDisabled =
     unavailable || (projectActionsDisabled && !guidanceSearch) || mode === 'workers' || mode === 'orchestration';
   const visibleSearchOpen = searchOpen && !searchDisabled;
+  // Workers sorts the tickets inside each worker group (HS2-YCYXQ3); its selection actions stay off.
+  const sortDisabled = projectActionsDisabled && !(mode === 'workers' && !unavailable);
   const selectedActionsDisabled = projectActionsDisabled || selectedTicketCount === 0;
   const ticketActionsDisabled = selectedActionsDisabled || !selectedTicketsMutable;
-  const visibleSortOptions = mode === 'board' ? sortOptions.filter((option) => option.value !== 'status') : sortOptions;
+  // Columns and Workers have no Status sort: a column is a status, and worker tickets are all Started.
+  const visibleSortOptions =
+    mode === 'board' || mode === 'workers' ? sortOptions.filter((option) => option.value !== 'status') : sortOptions;
   const sortChoices: ReadonlyArray<SelectChoice<WorkspaceSort>> = visibleSortOptions.map((option) => {
     const choiceIcon = workspaceSortTrigger(
       option.value,
@@ -650,7 +654,7 @@ export function WorkspaceControls({
         ariaLabel={`Sort Tickets: ${sortLabel}, ${sortDirection}`}
         value={sort}
         choices={sortChoices}
-        disabled={projectActionsDisabled}
+        disabled={sortDisabled}
         selectedPresentation="icon-only"
         presentation="toolbar-borderless"
         // A caret-free icon trigger (Kerf beta.62) fills its single pill group like a round action.
@@ -713,7 +717,7 @@ export function WorkspaceControls({
   const overflowControls = (
     <WorkspaceOverflowControls
       mode={mode}
-      projectActionsDisabled={projectActionsDisabled}
+      sortDisabled={sortDisabled}
       searchDisabled={searchDisabled}
       guidanceSearch={guidanceSearch}
       guidanceRecommendations={guidanceRecommendations}
