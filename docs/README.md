@@ -298,7 +298,9 @@ CI run the gate;
 its red-CI manifest builder (HS2-H21PJS) and stricter-gate fallback (HS2-KW2R9T) are
 deferred. Headless CLI, authenticated REST and the Project Settings editor
 use one policy workflow (HS2-NBDXPW); the editor previews session and ticket
-overrides without changing the saved project policy. HS2-0BJ1A3 ships the Steady
+overrides without changing the saved project policy, and allows a selection's
+required integration mode only after explaining it, taking a reason and
+confirming (HS2-N0KNHK, shipped). HS2-0BJ1A3 ships the Steady
 Main green-main cadence in headless batch status and the live Workers view,
 with a target that
 escalates attention without authorizing a red promotion; Project Settings also

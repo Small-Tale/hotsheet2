@@ -45,6 +45,7 @@ import {
   type GuidanceRulePreview,
   type GuidanceSourceReview,
   type GuidanceSourceUpdate,
+  type IntegrationStrategyReport,
   type Note,
   type NoteDoctorReport,
   type PollResponse,
@@ -83,10 +84,15 @@ import { wireAutomationSettings } from '../components/automation-settings-intera
 import { type BulkTicketDialogState } from '../components/bulk-ticket-dialog';
 import type { ConfidenceCalibrationState } from '../components/confidence-calibration';
 import {
+  allowanceReason,
+  allowIntegration,
   changeDevelopmentStrategyField,
   type DevelopmentStrategyDraft,
   draftFromDevelopmentReport,
+  INTEGRATION_LABELS,
+  integrationAllowed,
   policyFromDevelopmentDraft,
+  requiredIntegration,
   selectDevelopmentStrategy,
 } from '../components/development-strategy-settings-interactions';
 import { LiveCiContextMenu, type LiveCiMenuState } from '../components/live-ci-context-menu';
@@ -514,7 +520,9 @@ export async function startHotSheetWebClient() {
     developmentDrafts = signal<Record<string, DevelopmentStrategyDraft | undefined>>({}),
     developmentMessages = signal<Record<string, string>>({}),
     developmentLoading = signal<Record<string, boolean>>({}),
-    developmentSaving = signal<Record<string, boolean>>({});
+    developmentSaving = signal<Record<string, boolean>>({}),
+    // HS2-N0KNHK: the integration policy that decides whether a selection needs an allowance first.
+    integrationReports = signal<Record<string, IntegrationStrategyReport | undefined>>({});
   const { corruptRecovery, revealCorruptTicket, queueCorruptTicketRepair } = createCorruptTicketRecoveryController({
     project: () => project(),
     corruptTickets,
@@ -2318,8 +2326,17 @@ export async function startHotSheetWebClient() {
       version = invalidateDevelopmentReads(id);
     developmentLoading.value = { ...developmentLoading.value, [id]: true };
     developmentMessages.value = { ...developmentMessages.value, [id]: '' };
+    const api = new Api(current.apiPath, '');
+    // The integration policy only adds the upfront allowance notice; the save reads it again before deciding.
+    void api.integrationStrategies(id).then(
+      (integration) => {
+        if (developmentReadVersions.get(id) === version)
+          integrationReports.value = { ...integrationReports.value, [id]: integration };
+      },
+      () => undefined,
+    );
     try {
-      const report = await new Api(current.apiPath, '').developmentStrategy(id);
+      const report = await api.developmentStrategy(id);
       if (developmentReadVersions.get(id) !== version) return;
       developmentReports.value = { ...developmentReports.value, [id]: report };
       developmentDrafts.value = { ...developmentDrafts.value, [id]: draftFromDevelopmentReport(report) };
@@ -2369,24 +2386,62 @@ export async function startHotSheetWebClient() {
       draft = developmentDrafts.value[id];
     if (!report || !draft || developmentSaving.value[id]) return;
     invalidateDevelopmentReads(id);
-    developmentSaving.value = { ...developmentSaving.value, [id]: true };
+    const saving = (value: boolean) => {
+      developmentSaving.value = { ...developmentSaving.value, [id]: value };
+    };
+    saving(true);
     developmentMessages.value = { ...developmentMessages.value, [id]: '' };
+    const api = new Api(current.apiPath, ''),
+      required = requiredIntegration(draft);
+    let allowed: string | undefined;
     try {
-      const policy = policyFromDevelopmentDraft(report.policy, draft),
-        saved = await new Api(current.apiPath, '').saveDevelopmentStrategy(id, policy);
+      const policy = policyFromDevelopmentDraft(report.policy, draft);
+      // HS2-N0KNHK: a selection whose integration mode the project has not allowed is never saved into a
+      // server conflict, and the mode is never allowed silently. Read the policy now (another client may have
+      // changed it since the page loaded), then confirm and record the reason through the same
+      // integration-policy route as the headless strategy-allow command before saving the strategy.
+      if (required !== 'serial') {
+        const integration = await api.integrationStrategies(id);
+        integrationReports.value = { ...integrationReports.value, [id]: integration };
+        if (!integrationAllowed(integration.policy, required)) {
+          const reason = allowanceReason(draft.allowReason),
+            mode = INTEGRATION_LABELS[required];
+          saving(false);
+          const confirmed = await confirmation.request({
+            title: `Allow ${mode} integration for this project?`,
+            message: `This strategy integrates through ${mode}. Allowing it records your reason in the project's shared integration policy. The integration default stays ${INTEGRATION_LABELS[integration.policy.default]}, a running integrator keeps its strategy, and CI gates still decide what reaches main.`,
+            confirmLabel: 'Allow and Save',
+          });
+          if (!confirmed) return;
+          saving(true);
+          const updated = await api.saveIntegrationStrategies(
+            id,
+            allowIntegration(integration.policy, required, reason),
+          );
+          integrationReports.value = { ...integrationReports.value, [id]: updated };
+          allowed = mode;
+        }
+      }
+      const saved = await api.saveDevelopmentStrategy(id, policy);
       invalidateDevelopmentReads(id);
       developmentReports.value = { ...developmentReports.value, [id]: saved };
       if (developmentDrafts.value[id] === draft) {
         developmentDrafts.value = { ...developmentDrafts.value, [id]: draftFromDevelopmentReport(saved) };
       }
       // HS2-1K6122: a save's outcome is a toast; a failure also stays beside the form until the next change.
-      showToast('Development strategy saved.');
+      showToast(
+        allowed ? `${allowed} integration allowed and development strategy saved.` : 'Development strategy saved.',
+      );
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const detail = error instanceof Error ? error.message : String(error),
+        // An allowance that landed stays: the project is valid either way, and saving again only needs the strategy.
+        reason = allowed
+          ? `${allowed} integration is now allowed for this project, but the strategy was not saved. ${detail}`
+          : detail;
       developmentMessages.value = { ...developmentMessages.value, [id]: reason };
       showToast(`The development strategy could not be saved. ${reason}`);
     } finally {
-      developmentSaving.value = { ...developmentSaving.value, [id]: false };
+      saving(false);
     }
   }
   function setSettingsCategory(_projectId: string, category: SettingsCategory) {
@@ -6657,6 +6712,7 @@ export async function startHotSheetWebClient() {
         currentStream = current && workerStreamKey === `${current.id}:${current.apiPath}:${gitSources.join(',')}`;
       return {
         report: developmentReports.value[projectId],
+        integration: integrationReports.value[projectId],
         draft: developmentDrafts.value[projectId],
         loading: developmentLoading.value[projectId] ?? false,
         saving: developmentSaving.value[projectId] ?? false,

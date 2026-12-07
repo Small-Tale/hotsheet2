@@ -481,8 +481,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   The integrator card adds an outline badge naming the session's recorded
   integration strategy (for example **Serial integration**) when the server reports
   one; older servers omit it (HS2-NEY1QH). The policy itself is edited headlessly
-  or through `PUT /checkouts/{id}/integration-strategies`; a settings editor is
-  HS2-SVD5WA.
+  or through `PUT /checkouts/{id}/integration-strategies`; Development strategy settings
+  allow a selection's required mode with a confirmed reason (HS2-N0KNHK), and the full
+  settings editor is HS2-SVD5WA.
   Under a configured Steady Main goal, the Workers view also shows the source's
   last green main promotion, next target, and current staging action (HS2-0BJ1A3).
   The target is an escalation cue: a red or unverified staged SHA never promotes.
@@ -1760,8 +1761,17 @@ commands`, and the server's command saves). Switching between Archive and Delete
   `session` and `ticket` parameters remain for headless use (docs/34). The current project's green-main cadence and last green promotion come
   from the Workers event stream while this category is visible. Switching projects resets
   the stream, so no previous project's status can leak into the new one. No fixed-interval
-  network request is used. The integration-only editor and Workers badge remain
-  HS2-SVD5WA's separate surface.
+  network request is used. A selection whose integration mode the project has not allowed
+  (Steady Main and Risk Guided run CI Staged; a Custom profile may run Batch or CI Staged)
+  shows a warning banner that names the mode and its effect, and a required reason field;
+  the save button reads **Allow and Save…**. Saving re-reads the integration policy, so an
+  allowance made or withdrawn elsewhere is honored, then asks in the app's confirmation
+  dialog. Confirming records the reason through `PUT /checkouts/{id}/integration-strategies`
+  (the same validation as `coordination strategy-allow`, default unchanged) and then saves
+  the strategy; Cancel or a missing reason writes nothing, a refused allowance writes no
+  strategy, and a strategy save that fails after the allowance says the mode is now allowed
+  so saving again saves directly (HS2-N0KNHK). The full integration-policy editor (default,
+  withdraw, staging and circuit settings) and Workers badge QA remain HS2-SVD5WA / HS2-NJZ495.
   The workspace toolbar (or the mobile page header) titles the selected settings category, so
   settings pages never repeat that title as an in-page heading (HS2-FV538C, HS2-QEQ1YB,
   HS2-MF9D1K). The mobile page header belongs to the header area and sits on its default

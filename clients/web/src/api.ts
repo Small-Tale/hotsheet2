@@ -83,6 +83,7 @@ import {
   parseHostedHandBackReply,
   parseHostedOrchestrationProjectChoice,
   parseHostedStop,
+  parseIntegrationStrategyReport,
   parseJobFeed,
   parseJobsPage,
   parseJobView,
@@ -214,6 +215,24 @@ export interface DevelopmentStrategyReport {
     push_without_receipt: boolean;
   };
   presets: DevelopmentPreset[];
+}
+
+/** One non-serial integration strategy the project allows, with its required reason (HS2-NEY1QH). */
+export interface AllowedIntegrationStrategy {
+  strategy: Exclude<IntegrationStrategy, 'serial'>;
+  reason: string;
+  circuit_breaker?: { max_red_batches?: number; max_red_minutes?: number };
+  staging_branch?: string;
+}
+/** The shared `integration_strategies` project policy; `serial` is always allowed and never listed. */
+export interface IntegrationStrategyPolicy {
+  default: IntegrationStrategy;
+  allowed: AllowedIntegrationStrategy[];
+}
+/** `GET`/`PUT /checkouts/{reference}/integration-strategies` (HS2-NEY1QH, HS2-N0KNHK). */
+export interface IntegrationStrategyReport {
+  policy: IntegrationStrategyPolicy;
+  registry: Array<{ name: IntegrationStrategy; implemented: boolean; ticket: string; summary: string }>;
 }
 
 export interface GuidanceOverview {
@@ -3116,6 +3135,15 @@ export class Api {
       `/checkouts/${encodeURIComponent(checkout)}/development-strategy${suffix}`,
     );
   };
+  /** The project's integration-strategy policy, the authority for which modes may run (HS2-N0KNHK). */
+  integrationStrategies = (checkout: string) =>
+    this.parsed(parseIntegrationStrategyReport, `/checkouts/${encodeURIComponent(checkout)}/integration-strategies`);
+  /** Replace the integration-strategy policy through the same validation as `coordination strategy-allow`. */
+  saveIntegrationStrategies = (checkout: string, policy: IntegrationStrategyPolicy) =>
+    this.parsed(parseIntegrationStrategyReport, `/checkouts/${encodeURIComponent(checkout)}/integration-strategies`, {
+      method: 'PUT',
+      body: JSON.stringify(policy),
+    });
   saveDevelopmentStrategy = (checkout: string, policy: DevelopmentStrategyPolicy) =>
     this.parsed(parseDevelopmentStrategyReport, `/checkouts/${encodeURIComponent(checkout)}/development-strategy`, {
       method: 'PUT',

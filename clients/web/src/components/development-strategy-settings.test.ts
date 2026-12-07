@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import type { DevelopmentStrategyReport } from '../api';
+import type { DevelopmentStrategyReport, IntegrationStrategyReport } from '../api';
 import { DevelopmentStrategySettings } from './development-strategy-settings';
-import { draftFromDevelopmentReport, NEW_CUSTOM } from './development-strategy-settings-interactions';
+import {
+  changeDevelopmentStrategyField,
+  draftFromDevelopmentReport,
+  NEW_CUSTOM,
+  selectDevelopmentStrategy,
+} from './development-strategy-settings-interactions';
 
 const report: DevelopmentStrategyReport = {
   policy: { version: 2, default: 'steady-main', green_main_goal_minutes: 360, custom: {} },
@@ -143,5 +148,63 @@ describe('HS2-NBDXPW project strategy settings', () => {
     expect(markup).toContain('title="synthetic-source-0123456789abcdef"');
     expect(markup).toContain('Last green main promotion: No recorded green promotion yet');
     expect(markup).toContain('Next target: No target scheduled');
+  });
+});
+
+describe('HS2-N0KNHK integration allowance notice', () => {
+  const registry: IntegrationStrategyReport['registry'] = [
+    { name: 'serial', implemented: true, ticket: 'HS2-NEY1QH', summary: 'Serial' },
+    { name: 'batch', implemented: true, ticket: 'HS2-9G0M3V', summary: 'Batch' },
+    { name: 'ci-staged', implemented: true, ticket: 'HS2-GT57BQ', summary: 'Staged' },
+  ];
+  const serialOnly: IntegrationStrategyReport = { policy: { default: 'serial', allowed: [] }, registry };
+  const ticketAssured = { ...report, policy: { ...report.policy, default: 'ticket-assured' as const } };
+
+  it('explains the required mode, asks for a reason, and labels the save as opening a dialog', () => {
+    const draft = selectDevelopmentStrategy(
+      draftFromDevelopmentReport(ticketAssured),
+      'risk-guided',
+      ticketAssured.policy,
+    );
+    const markup = String(DevelopmentStrategySettings({ report: ticketAssured, integration: serialOnly, draft }));
+    expect(markup).toContain('data-integration-allowance="required"');
+    expect(markup).toContain('CI Staged Integration Not Allowed Yet');
+    expect(markup).toContain('The integration default stays Serial');
+    expect(markup).toContain('Reason for Allowing CI Staged');
+    expect(markup).toContain('name="development-allowReason"');
+    expect(markup).toContain('Allow and Save…');
+    expect(markup).not.toContain('Save Strategy');
+  });
+
+  it('saves directly for a serial selection, an allowed mode, or an unread policy', () => {
+    const base = draftFromDevelopmentReport(ticketAssured),
+      staged = selectDevelopmentStrategy(base, 'steady-main', ticketAssured.policy),
+      allowed: IntegrationStrategyReport = {
+        policy: { default: 'serial', allowed: [{ strategy: 'ci-staged', reason: 'Synthetic' }] },
+        registry,
+      };
+    for (const props of [
+      { integration: serialOnly, draft: base },
+      { integration: allowed, draft: staged },
+      { integration: undefined, draft: staged },
+    ]) {
+      const markup = String(DevelopmentStrategySettings({ report: ticketAssured, ...props }));
+      expect(markup).not.toContain('data-integration-allowance');
+      expect(markup).not.toContain('development-allowReason');
+      expect(markup).toContain('Save Strategy');
+    }
+  });
+
+  it('names Batch for a custom batch profile', () => {
+    const custom = changeDevelopmentStrategyField(
+      selectDevelopmentStrategy(draftFromDevelopmentReport(ticketAssured), NEW_CUSTOM, ticketAssured.policy),
+      'integration',
+      'batch',
+    );
+    const markup = String(
+      DevelopmentStrategySettings({ report: ticketAssured, integration: serialOnly, draft: custom }),
+    );
+    expect(markup).toContain('Batch Integration Not Allowed Yet');
+    expect(markup).toContain('Reason for Allowing Batch');
   });
 });

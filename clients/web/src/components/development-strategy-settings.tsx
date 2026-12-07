@@ -6,16 +6,25 @@ import { rem } from '@kerfjs/ui/css-values';
 import { Grid } from '@kerfjs/ui/grid';
 import { List } from '@kerfjs/ui/list';
 import { Select } from '@kerfjs/ui/select';
+import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
 
-import type { DevelopmentStrategyReport } from '../api';
+import type { DevelopmentStrategyReport, IntegrationStrategyReport } from '../api';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import type { WorkerCadence } from '../worker-view-model';
-import { type DevelopmentStrategyDraft, NEW_CUSTOM } from './development-strategy-settings-interactions';
+import {
+  type DevelopmentStrategyDraft,
+  INTEGRATION_LABELS,
+  integrationAllowed,
+  NEW_CUSTOM,
+  requiredIntegration,
+} from './development-strategy-settings-interactions';
 
 export interface DevelopmentStrategySettingsProps {
   report?: DevelopmentStrategyReport;
+  /** The project's integration-strategy policy; undefined while unread (HS2-N0KNHK). */
+  integration?: IntegrationStrategyReport;
   draft?: DevelopmentStrategyDraft;
   loading?: boolean;
   saving?: boolean;
@@ -40,6 +49,7 @@ function time(seconds: number | null, empty: string): string {
 /** Project Settings → Development strategy (HS2-NBDXPW). All writes go through the shared policy REST route. */
 export function DevelopmentStrategySettings({
   report,
+  integration,
   draft,
   loading = false,
   saving = false,
@@ -48,7 +58,14 @@ export function DevelopmentStrategySettings({
 }: DevelopmentStrategySettingsProps) {
   const selection = draft?.selection ?? report?.policy.default_custom ?? report?.policy.default ?? 'ticket-assured',
     editingCustom = selection === NEW_CUSTOM || Boolean(report?.policy.custom[selection]),
-    custom = draft?.custom;
+    custom = draft?.custom,
+    // HS2-N0KNHK: the selection runs an integration mode this project has not allowed yet. Say so before the
+    // save, collect the reason the shared policy requires, and confirm before allowing it.
+    required = draft && requiredIntegration(draft),
+    allowance =
+      integration && required && required !== 'serial' && !integrationAllowed(integration.policy, required)
+        ? { mode: INTEGRATION_LABELS[required], projectDefault: INTEGRATION_LABELS[integration.policy.default] }
+        : undefined;
   return (
     <section class="development-strategy-settings" data-component="development-strategy-settings">
       <List gap="l">
@@ -202,8 +219,27 @@ export function DevelopmentStrategySettings({
                 </Text>
               </List>
             )}
+            {allowance && (
+              <StateBanner
+                tone="warning"
+                title={`${allowance.mode} Integration Not Allowed Yet`}
+                detail={`This strategy integrates through ${allowance.mode}, which this project has not allowed. Saving asks you to confirm, records your reason in the project's integration policy, and then saves the strategy. The integration default stays ${allowance.projectDefault}, and a running integrator keeps its strategy.`}
+                copyLayout="stacked"
+                rootAttributes={{ 'data-integration-allowance': 'required' }}
+              />
+            )}
+            {allowance && (
+              <TextField
+                name="development-allowReason"
+                label={`Reason for Allowing ${allowance.mode}`}
+                value={draft.allowReason}
+                maxLength={500}
+                required
+                hint="Shared with everyone working on this project."
+              />
+            )}
             <Button action={COMMANDS_AND_AI_ACTIONS.saveDevelopmentStrategy.value} emphasis="primary" disabled={saving}>
-              {saving ? 'Saving…' : 'Save Strategy'}
+              {saving ? 'Saving…' : allowance ? 'Allow and Save…' : 'Save Strategy'}
             </Button>
             {message ? (
               <Text tone="danger" role="alert">

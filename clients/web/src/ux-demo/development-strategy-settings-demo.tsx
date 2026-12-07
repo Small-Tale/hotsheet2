@@ -1,8 +1,12 @@
-import { CatalogExample } from '@kerfjs/ui/catalog';
+import { CatalogExample, CatalogExampleStack } from '@kerfjs/ui/catalog';
 
-import type { DevelopmentStrategyReport } from '../api';
+import type { DevelopmentStrategyReport, IntegrationStrategyReport } from '../api';
 import { DevelopmentStrategySettings } from '../components/development-strategy-settings';
-import { draftFromDevelopmentReport } from '../components/development-strategy-settings-interactions';
+import {
+  changeDevelopmentStrategyField,
+  draftFromDevelopmentReport,
+  selectDevelopmentStrategy,
+} from '../components/development-strategy-settings-interactions';
 
 /** Synthetic project policy; never reads a running checkout (HS2-NBDXPW). */
 export const DEMO_DEVELOPMENT_REPORT: DevelopmentStrategyReport = {
@@ -20,7 +24,50 @@ export const DEMO_DEVELOPMENT_REPORT: DevelopmentStrategyReport = {
   presets: ['ticket-assured', 'steady-main', 'risk-guided', 'ci-first'],
 };
 
+/** HS2-N0KNHK: a serial-only project choosing Risk Guided, which needs CI Staged allowed first. */
+const ALLOWANCE_REPORT: DevelopmentStrategyReport = {
+  ...DEMO_DEVELOPMENT_REPORT,
+  policy: { ...DEMO_DEVELOPMENT_REPORT.policy, default: 'ticket-assured' },
+};
+const ALLOWANCE_INTEGRATION: IntegrationStrategyReport = {
+  policy: { default: 'serial', allowed: [] },
+  registry: [
+    { name: 'serial', implemented: true, ticket: 'HS2-NEY1QH', summary: 'One handoff at a time.' },
+    { name: 'batch', implemented: true, ticket: 'HS2-9G0M3V', summary: 'Several handoffs per push.' },
+    { name: 'ci-staged', implemented: true, ticket: 'HS2-GT57BQ', summary: 'Staged batches, green SHA to main.' },
+  ],
+};
+
+function AllowanceExample() {
+  return (
+    <CatalogExample label="Risk Guided Needs CI Staged" viewport={{ width: 'full' }}>
+      <DevelopmentStrategySettings
+        report={ALLOWANCE_REPORT}
+        integration={ALLOWANCE_INTEGRATION}
+        draft={changeDevelopmentStrategyField(
+          selectDevelopmentStrategy(
+            draftFromDevelopmentReport(ALLOWANCE_REPORT),
+            'risk-guided',
+            ALLOWANCE_REPORT.policy,
+          ),
+          'allowReason',
+          'Synthetic staged CI review',
+        )}
+      />
+    </CatalogExample>
+  );
+}
+
 export function DevelopmentStrategySettingsDemo() {
+  return (
+    <CatalogExampleStack>
+      <SteadyMainExample />
+      <AllowanceExample />
+    </CatalogExampleStack>
+  );
+}
+
+function SteadyMainExample() {
   return (
     <CatalogExample label="Steady Main" viewport={{ width: 'full' }}>
       <DevelopmentStrategySettings

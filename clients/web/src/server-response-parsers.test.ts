@@ -29,6 +29,7 @@ import {
   parseGuidanceRecommendationReport,
   parseGuidanceRulePreview,
   parseGuidanceSourceUpdates,
+  parseIntegrationStrategyReport,
   parseOpenedCheckout,
   parsePermissionDecision,
   parsePermissionRequest,
@@ -60,6 +61,30 @@ import {
   type ResponseParser,
   ServerResponseShapeError,
 } from './server-response-parsers';
+
+describe('HS2-N0KNHK integration policy response boundary', () => {
+  const registry = [
+    { name: 'serial', implemented: true, ticket: 'HS2-NEY1QH', summary: 'One at a time.' },
+    { name: 'ci-staged', implemented: true, ticket: 'HS2-GT57BQ', summary: 'Staged.' },
+  ];
+  it('accepts an omitted allowed list and allowed entries with optional settings', () => {
+    expect(parseIntegrationStrategyReport({ policy: { default: 'serial' }, registry }).policy.allowed).toEqual([]);
+    const allowed = [{ strategy: 'ci-staged', reason: 'Synthetic', staging_branch: 'integration' }];
+    expect(parseIntegrationStrategyReport({ policy: { default: 'ci-staged', allowed }, registry }).policy).toEqual({
+      default: 'ci-staged',
+      allowed,
+    });
+  });
+  it('refuses an unknown default, a listed serial entry, a missing reason, or a malformed registry', () => {
+    for (const body of [
+      { policy: { default: 'fast', allowed: [] }, registry },
+      { policy: { default: 'serial', allowed: [{ strategy: 'serial', reason: 'x' }] }, registry },
+      { policy: { default: 'serial', allowed: [{ strategy: 'batch' }] }, registry },
+      { policy: { default: 'serial', allowed: [] }, registry: [{ name: 'serial' }] },
+    ])
+      expect(() => parseIntegrationStrategyReport(body)).toThrow();
+  });
+});
 
 describe('HS2-NBDXPW development policy response boundary', () => {
   it('accepts an empty custom map and refuses malformed effective provenance or mandatory gates', () => {

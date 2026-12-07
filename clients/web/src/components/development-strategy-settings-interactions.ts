@@ -3,6 +3,8 @@ import type {
   DevelopmentPreset,
   DevelopmentStrategyPolicy,
   DevelopmentStrategyReport,
+  IntegrationStrategy,
+  IntegrationStrategyPolicy,
 } from '../api';
 
 export const NEW_CUSTOM = '__new_custom__';
@@ -25,6 +27,8 @@ export interface DevelopmentStrategyDraft {
   greenGoal: string;
   /** CI First's best-effort local budget in minutes; blank keeps the 10-minute default. */
   bestEffortBudget: string;
+  /** Why the project should allow the selection's integration mode when it is not allowed yet (HS2-N0KNHK). */
+  allowReason: string;
   custom: {
     integration: CustomDevelopmentStrategy['integration'];
     local_gate: CustomDevelopmentStrategy['local_gate'];
@@ -69,6 +73,7 @@ export function draftFromDevelopmentReport(report: DevelopmentStrategyReport): D
     name: report.policy.default_custom ?? '',
     greenGoal: String(report.policy.green_main_goal_minutes),
     bestEffortBudget: report.policy.best_effort_budget_minutes?.toString() ?? '',
+    allowReason: '',
     custom: customDraft(report.policy.custom[selection]),
   };
 }
@@ -95,6 +100,7 @@ export function changeDevelopmentStrategyField(
   if (field === 'name') return { ...draft, name: String(value) };
   if (field === 'greenGoal') return { ...draft, greenGoal: String(value) };
   if (field === 'bestEffortBudget') return { ...draft, bestEffortBudget: String(value) };
+  if (field === 'allowReason') return { ...draft, allowReason: String(value) };
   if (!(field in draft.custom)) return draft;
   if (field === 'integration' && value !== 'ci-staged')
     return {
@@ -154,4 +160,52 @@ export function policyFromDevelopmentDraft(
   policy.custom[name] = profile;
   policy.default_custom = name;
   return policy;
+}
+
+/** The integration mode each built-in preset runs (docs/34-development-strategies.md). */
+const PRESET_INTEGRATION: Record<DevelopmentPreset, IntegrationStrategy> = {
+  'ticket-assured': 'serial',
+  'steady-main': 'ci-staged',
+  'risk-guided': 'ci-staged',
+  'ci-first': 'serial',
+};
+
+/** User-facing names of the integration modes, as the custom strategy's Integration select shows them. */
+export const INTEGRATION_LABELS: Record<IntegrationStrategy, string> = {
+  serial: 'Serial',
+  batch: 'Batch',
+  'ci-staged': 'CI Staged',
+};
+
+/** The integration mode the draft's selection runs: a preset's fixed mode or the custom profile's (HS2-N0KNHK). */
+export function requiredIntegration(draft: DevelopmentStrategyDraft): IntegrationStrategy {
+  return isBuiltIn(draft.selection) ? PRESET_INTEGRATION[draft.selection] : draft.custom.integration;
+}
+
+/** Whether the project's integration policy already allows `strategy`; serial always is. */
+export function integrationAllowed(policy: IntegrationStrategyPolicy, strategy: IntegrationStrategy): boolean {
+  return strategy === 'serial' || policy.allowed.some((entry) => entry.strategy === strategy);
+}
+
+/** The trimmed allowance reason; the shared policy requires 1-500 characters (HS2-NEY1QH). */
+export function allowanceReason(reason: string): string {
+  const trimmed = reason.trim();
+  if (!trimmed) throw new Error('Give a reason for allowing this integration mode.');
+  if (trimmed.length > 500) throw new Error('The reason must be 500 characters or fewer.');
+  return trimmed;
+}
+
+/**
+ * The integration policy with `strategy` allowed for `reason`, as the headless strategy-allow command
+ * records it: the default and every other entry stay as they are, and the new entry takes the server
+ * defaults for its staging branch and circuit breaker (HS2-N0KNHK). An already allowed strategy returns
+ * the policy unchanged.
+ */
+export function allowIntegration(
+  policy: IntegrationStrategyPolicy,
+  strategy: Exclude<IntegrationStrategy, 'serial'>,
+  reason: string,
+): IntegrationStrategyPolicy {
+  if (integrationAllowed(policy, strategy)) return policy;
+  return { ...policy, allowed: [...policy.allowed, { strategy, reason: allowanceReason(reason) }] };
 }

@@ -8,6 +8,7 @@ import { expect, test } from '@playwright/test';
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, type RealTicketFixtureContext, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 const execute = promisify(execFile);
 
@@ -248,5 +249,192 @@ test('HS2-NBDXPW project switching shows only the selected checkout policy and r
   } finally {
     await first.stop(page);
     await second.stop(page);
+  }
+});
+
+test('HS2-N0KNHK explains, confirms, and allows CI Staged before saving Risk Guided through the real project API', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  // No strategy-allow in the seed: the project allows only serial integration, as in the report.
+  const server = await realTicketServer({
+    seed: async ({ store, root, env, cli }) => {
+      const cleanEnv = withoutGitRepositoryEnv(env),
+        git = (...args: string[]) => execute('git', args, { cwd: root, env: cleanEnv });
+      await git('init', '-q', '-b', 'main');
+      await git('commit', '-q', '--allow-empty', '-m', 'Synthetic base');
+      await git('remote', 'add', 'origin', 'https://example.invalid/synthetic.git');
+      await mkdir(join(root, '.github/workflows'), { recursive: true });
+      await writeFile(join(root, '.github/workflows/ci.yml'), 'name: CI\non: push\n');
+      await execute(cli, ['-C', store, 'coordination', '--project', root, 'setup'], { cwd: root, env: cleanEnv });
+    },
+  });
+  try {
+    const apiPath = `/__hotsheet/project-api/${server.checkoutId}`,
+      integrationPath = `/checkouts/${server.checkoutId}/integration-strategies`,
+      developmentPath = `/checkouts/${server.checkoutId}/development-strategy`;
+    const writes: string[] = [];
+    // One-shot failures injected into the proxied real server; every other request reaches it unchanged.
+    const fail: { integration?: string; development?: string } = {};
+    await page.routeWebSocket(/.*/, (route) => {
+      void route.close();
+    });
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+      route.fulfill({
+        status: 201,
+        json: { id: server.checkoutId, root: server.root, name: 'Synthetic Strategy', stores: [server.store], apiPath },
+      }),
+    );
+    await page.route(`**${apiPath}/**`, async (route) => {
+      const incoming = new URL(route.request().url()),
+        path = incoming.pathname.slice(apiPath.length),
+        method = route.request().method();
+      if (method === 'PUT') {
+        writes.push(path);
+        const injected = path === integrationPath ? fail.integration : path === developmentPath ? fail.development : '';
+        if (injected) {
+          if (path === integrationPath) fail.integration = undefined;
+          else fail.development = undefined;
+          return route.fulfill({ status: 400, json: { error: injected } });
+        }
+      }
+      try {
+        const response = await proxyFetch(route, {
+          url: `${server.url}${path}${incoming.search}`,
+          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+          timeout: 60_000,
+        });
+        await route.fulfill({ response });
+      } catch {
+        await route.abort().catch(() => undefined);
+      }
+    });
+    const integration = () =>
+      server.request<{ policy: { default: string; allowed: Array<{ strategy: string; reason: string }> } }>(
+        integrationPath,
+      );
+    const preset = async () => (await server.request<{ policy: { default: string } }>(developmentPath)).policy.default;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Development strategy' }).click();
+    const settings = page.locator('[data-component="development-strategy-settings"]'),
+      banner = settings.locator('[data-integration-allowance="required"]'),
+      reason = settings.getByLabel('Reason for Allowing CI Staged'),
+      allowAndSave = settings.getByRole('button', { name: 'Allow and Save…' }),
+      dialog = page.getByRole('alertdialog', { name: 'Allow CI Staged integration for this project?' });
+    const choose = async (option: string) => {
+      await settings.getByRole('combobox', { name: 'Project Strategy' }).click();
+      await settings.getByRole('option', { name: option, exact: true }).click();
+    };
+    await expect(settings.getByRole('combobox', { name: 'Project Strategy' })).toBeVisible();
+    // A serial preset needs no allowance.
+    await expect(banner).toHaveCount(0);
+    await expect(settings.getByRole('button', { name: 'Save Strategy' })).toBeVisible();
+
+    // 1. Choosing Risk Guided says upfront that it integrates through CI Staged, which needs approval.
+    await choose('Risk Guided');
+    await expect(banner).toContainText('CI Staged Integration Not Allowed Yet');
+    await expect(banner).toContainText('The integration default stays Serial');
+    await expect(allowAndSave).toBeVisible();
+    for (const [label, width, height] of [
+      ['wide', 1440, 900],
+      ['medium', 1024, 750],
+      ['narrow', 390, 760],
+      ['wide-again', 1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await reason.scrollIntoViewIfNeeded();
+      await expect(banner).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await waitForSettledMotion(page);
+      await page.screenshot({ path: `target/visual-captures/hs2-n0knhk-allowance-${label}.png` });
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(banner).toBeInViewport();
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: 'target/visual-captures/hs2-n0knhk-allowance-dark-wide.png' });
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    // 2. Without a reason nothing is written and the form says what is missing.
+    await allowAndSave.click();
+    await expect(settings.getByRole('alert')).toContainText('Give a reason for allowing this integration mode.');
+    await expect(dialog).toHaveCount(0);
+    expect(writes).toEqual([]);
+
+    // 3. Cancelling the confirmation leaves both policies unchanged.
+    await reason.fill('Synthetic staged CI review');
+    await allowAndSave.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('a running integrator keeps its strategy');
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: 'target/visual-captures/hs2-n0knhk-confirm-wide.png' });
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(writes).toEqual([]);
+    expect((await integration()).policy.allowed).toEqual([]);
+    expect(await preset()).toBe('ticket-assured');
+    await expect(reason).toHaveValue('Synthetic staged CI review');
+
+    // 4. A rejected allowance writes no strategy.
+    fail.integration = 'Synthetic policy rejection';
+    await allowAndSave.click();
+    await dialog.getByRole('button', { name: 'Allow and Save' }).click();
+    await expect(settings.getByRole('alert')).toContainText('Synthetic policy rejection');
+    expect(writes).toEqual([integrationPath]);
+    expect(await preset()).toBe('ticket-assured');
+
+    // 5. A strategy save that fails after the allowance says the mode is now allowed; saving again
+    //    saves directly, without asking a second time.
+    fail.development = 'Synthetic strategy rejection';
+    await allowAndSave.click();
+    await dialog.getByRole('button', { name: 'Allow and Save' }).click();
+    await expect(settings.getByRole('alert')).toContainText(
+      'CI Staged integration is now allowed for this project, but the strategy was not saved. Synthetic strategy rejection',
+    );
+    expect((await integration()).policy).toEqual({
+      default: 'serial',
+      allowed: [{ strategy: 'ci-staged', reason: 'Synthetic staged CI review' }],
+    });
+    expect(await preset()).toBe('ticket-assured');
+    await expect(banner).toHaveCount(0);
+    await settings.getByRole('button', { name: 'Save Strategy' }).click();
+    await expect(page.locator('.app-toast').filter({ hasText: 'Development strategy saved.' })).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(preset).toBe('risk-guided');
+    await expect(settings).toContainText('integration: ci-staged');
+
+    // 6. Stale policy: another client withdraws CI Staged after this page read it. Saving Steady Main reads
+    //    the policy again and asks before allowing it, instead of failing on the server conflict.
+    await server.request(developmentPath, 'PUT', {
+      version: 2,
+      default: 'ticket-assured',
+      green_main_goal_minutes: 360,
+      custom: {},
+    });
+    await server.request(integrationPath, 'PUT', { default: 'serial', allowed: [] });
+    await choose('Steady Main');
+    await expect(banner).toHaveCount(0);
+    writes.length = 0;
+    await settings.getByRole('button', { name: 'Save Strategy' }).click();
+    await expect(settings.getByRole('alert')).toContainText('Give a reason for allowing this integration mode.');
+    expect(writes).toEqual([]);
+    await expect(banner).toBeVisible();
+    await reason.fill('Synthetic staged CI again');
+    await allowAndSave.click();
+    await dialog.getByRole('button', { name: 'Allow and Save' }).click();
+    await expect(
+      page.locator('.app-toast').filter({ hasText: 'CI Staged integration allowed and development strategy saved.' }),
+    ).toBeVisible();
+    expect(writes).toEqual([integrationPath, developmentPath]);
+    await expect.poll(preset).toBe('steady-main');
+    expect((await integration()).policy.allowed).toEqual([
+      { strategy: 'ci-staged', reason: 'Synthetic staged CI again' },
+    ]);
+    await expect(banner).toHaveCount(0);
+    await page.screenshot({ path: 'target/visual-captures/hs2-n0knhk-saved-wide.png' });
+  } finally {
+    await server.stop(page);
   }
 });

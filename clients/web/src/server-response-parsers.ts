@@ -38,6 +38,7 @@ import type {
   GuidanceSourceReview,
   GuidanceSourceUpdate,
   HostedOrchestrationProjectChoice,
+  IntegrationStrategyReport,
   JobFeedEntry,
   JobFeedPage,
   JobsPage,
@@ -188,6 +189,38 @@ export const ignoreBody: ResponseParser<undefined> = () => undefined;
 
 export const parseStringList: ResponseParser<string[]> = (value) =>
   isStringArray(value) ? value : invalid('string list');
+
+/** The shared integration-strategy policy and registry (HS2-NEY1QH, HS2-N0KNHK). */
+export const parseIntegrationStrategyReport: ResponseParser<IntegrationStrategyReport> = (value) => {
+  const what = 'integration strategies',
+    body = record(value, what),
+    policy = record(body.policy, what),
+    names = ['serial', 'batch', 'ci-staged'];
+  if (!names.includes(String(policy.default))) invalid(what);
+  const allowed = list(policy.allowed ?? [], what, (entry) => {
+    const item = record(entry, what);
+    if (
+      !['batch', 'ci-staged'].includes(String(item.strategy)) ||
+      typeof item.reason !== 'string' ||
+      (item.staging_branch !== undefined && typeof item.staging_branch !== 'string') ||
+      (item.circuit_breaker !== undefined && !isRecord(item.circuit_breaker))
+    )
+      invalid(what);
+    return item;
+  });
+  const registry = list(body.registry, what, (entry) => {
+    const item = record(entry, what);
+    if (
+      !names.includes(String(item.name)) ||
+      typeof item.implemented !== 'boolean' ||
+      typeof item.ticket !== 'string' ||
+      typeof item.summary !== 'string'
+    )
+      invalid(what);
+    return item;
+  });
+  return { policy: { ...policy, allowed }, registry } as unknown as IntegrationStrategyReport;
+};
 
 /** Shared development policy with resolved provenance (HS2-NBDXPW). */
 export const parseDevelopmentStrategyReport: ResponseParser<DevelopmentStrategyReport> = (value) => {
