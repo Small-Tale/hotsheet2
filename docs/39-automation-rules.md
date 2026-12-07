@@ -99,13 +99,15 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
 
 The web client's project settings category **Automation** comes right after Milestones.
 
-- **Rule list.** A framed list. Its first row is the built-in **Group new tickets** rule: a
+- **Rule list.** A Kerf `FramedList`: each rule is its own padded row with a divider between rules
+  (HS2-ZTCBEY). Its first row is the built-in **Group new tickets** rule: a
   switch bound to `auto_group_new_tickets` through `/ticket-creation-settings`, with its storage
   scope chip. It can only be switched on or off, and it is hidden while the Automatic ticket
   grouping feature is off. The project's own rules follow in the order they run. Each is a switch
   (the rule's name, with the hint "When … · Then …") and a "…" menu: **Edit…**, **Move Up**,
   **Move Down**, **Delete…** (confirmed). The switch, moves and Delete write the whole list
-  (`PUT /automation-rules`) at once. A refused or failed write keeps the last saved list and shows
+  (`PUT /automation-rules`) at once. Drag to reorder (HS2-6ZC49J) waits on a draggable Kerf settings
+  row that can hold a switch (KF-WYGJVF); until then Move Up and Move Down stay in the menu. A refused or failed write keeps the last saved list and shows
   a banner; a failed read offers Retry.
 - **New Rule…** sits in the settings heading's action slot ("Rule…" when compact), as New
   Milestone… does, and opens **New Automation Rule**.

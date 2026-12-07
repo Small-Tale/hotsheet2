@@ -47,6 +47,16 @@ describe('AutomationSettings (HS2-Q60S9A)', () => {
     expect(markup).not.toContain('Run on Existing Tickets');
   });
 
+  it('gives every rule its own Kerf FramedListRow, so dividers and the row inset separate them (HS2-ZTCBEY)', () => {
+    const markup = String(AutomationSettings({ rules, commands, builtIn }));
+    const list = /<ul [^>]*data-automation-rules[^>]*>/.exec(markup)?.[0];
+    expect(list).toContain('data-component="framed-list"');
+    expect(list).toContain('aria-label="Automation Rules"');
+    const rows = [...markup.matchAll(/<li [^>]*data-automation-rule-row="([^"]+)"[^>]*>/g)];
+    expect(rows.map((match) => match[1])).toEqual(['group-new-tickets', 'ux-a1b2', 'bugs-c3d4']);
+    for (const [row] of rows) expect(row).toContain('data-component="framed-list-row"');
+  });
+
   it('shows loading, the built-in rule alone, no list without the feature, and failures', () => {
     expect(String(AutomationSettings({ builtIn }))).toContain('Loading Automation Rules…');
     const builtInOnly = String(AutomationSettings({ rules: [], builtIn }));

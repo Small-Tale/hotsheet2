@@ -286,6 +286,18 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
         await expect(region).toBeVisible();
         const rows = region.locator('[data-automation-rule-row]');
         await expect(rows).toHaveCount(3);
+        // HS2-ZTCBEY: each rule is its own padded row, and a divider separates it from the rule above.
+        const separation = await rows.evaluateAll((nodes) =>
+          nodes.map((node, index) => ({
+            index,
+            padding: parseFloat(getComputedStyle(node).paddingTop),
+            divider: getComputedStyle(node, '::before').borderTopWidth,
+          })),
+        );
+        for (const row of separation) {
+          expect(row.padding).toBeGreaterThanOrEqual(8);
+          if (row.index > 0) expect(row.divider).toBe('1px');
+        }
         // No horizontal overflow; each rule's "…" stays inside the framed list.
         expect(await region.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
         const frame = await region.locator('[data-automation-rules]').boundingBox();
@@ -295,6 +307,8 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
         ]) {
           const trigger = await region.getByRole('button', { name: `${name} Rule Actions` }).boundingBox();
           expect(trigger && frame && trigger.x + trigger.width <= frame.x + frame.width).toBe(true);
+          // A long rule name never squeezes its "…" trigger (HS2-ZTCBEY).
+          expect(trigger?.width, `${name} trigger at ${String(width)}`).toBeGreaterThanOrEqual(24);
         }
         await page.screenshot({
           path: join(captures, `list-${scheme}-${String(step)}-${String(width)}-${browserName}.png`),
