@@ -263,7 +263,8 @@ mod tests {
 mod monitor_tests {
     use crate::events::{ChangeEvent, EventLog};
     use crate::watcher::{
-        RepositoryMonitorProbe, RepositoryMonitorSignals, run_native_repository_monitor_with,
+        RepositoryCatchUp, RepositoryMonitorProbe, RepositoryMonitorSignals,
+        run_native_repository_monitor_with,
     };
     use std::io::Write;
     use std::path::{Path, PathBuf};
@@ -294,6 +295,7 @@ mod monitor_tests {
 
     struct Monitor {
         root: PathBuf,
+        catch_up: RepositoryCatchUp,
         probe: Arc<RepositoryMonitorProbe>,
         changes: broadcast::Receiver<ChangeEvent>,
         _stop: std::sync::mpsc::Sender<()>,
@@ -304,6 +306,8 @@ mod monitor_tests {
         let (stop_tx, stop_rx) = std::sync::mpsc::channel();
         let probe = Arc::new(RepositoryMonitorProbe::default());
         let checkout_root = root.to_path_buf();
+        let catch_up = RepositoryCatchUp::default();
+        let thread_catch_up = catch_up.clone();
         let (root, thread_probe) = (root.to_path_buf(), probe.clone());
         std::thread::spawn(move || {
             run_native_repository_monitor_with(
@@ -313,7 +317,7 @@ mod monitor_tests {
                     events,
                     event_log: Arc::new(Mutex::new(EventLog::default())),
                     milestone_settings: None,
-                    catch_up: Default::default(),
+                    catch_up: thread_catch_up,
                 },
                 stop_rx,
                 exclude,
@@ -322,6 +326,7 @@ mod monitor_tests {
         });
         Monitor {
             root: checkout_root,
+            catch_up,
             probe,
             changes,
             _stop: stop_tx,
@@ -331,13 +336,25 @@ mod monitor_tests {
     impl Monitor {
         /// Wait for the next `repository_changed` announcement.
         fn announced(&mut self, what: &str) {
-            // HS2-DNVWQT: this test proves that tracked changes still arrive through an
-            // excluding platform stream, so the announcement must come from a real delivery
-            // (no catch-up request). A loaded `fseventsd` was seen holding one past 30 s;
-            // allow the same bound as a stream start or replacement on a loaded Mac.
+            // HS2-6XKF8M (maintainer decision): a saturated `fseventsd` was seen never
+            // delivering an edit beside an excluded tree. The product relies on request-driven
+            // catch-up (HS2-GMYHNT) for that, so after a real-delivery wait the test asks for a
+            // catch-up as a client read would, then requires the announcement.
+            let real_delivery = Instant::now() + Duration::from_secs(30);
             let deadline = Instant::now() + PLATFORM;
+            let mut requested = false;
             while !matches!(self.changes.try_recv(), Ok(event) if event.kind == "repository_changed")
             {
+                if !requested && Instant::now() >= real_delivery {
+                    eprintln!(
+                        "HS2-6XKF8M: no real delivery for {what} in 30 s; requesting catch-up"
+                    );
+                    assert!(
+                        self.catch_up.request(),
+                        "the native monitor connected its catch-up"
+                    );
+                    requested = true;
+                }
                 if Instant::now() >= deadline {
                     // HS2-6XKF8M: say why, so a failure under a loaded full run is diagnosable.
                     let status = hotsheet_ticketing::git::command()
