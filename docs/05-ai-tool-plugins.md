@@ -2932,10 +2932,13 @@ an unconfirmed receipt does not establish that the integrator acted.
 Without a supported recipient, or after failed or unconfirmed delivery, the worker
 reports the delivery state and asks for human relay: resume the integrator and give
 it the ticket slug to read from the shared store. An independent Codex Work/app
-session without an advertised terminal connection uses this fallback; HS2-4H7D8D
-tracks investigating a supported wake route. Shared-store notes and the notification
-feed alone do not wake independent sessions. Automatic note delivery remains
-separate work in HS2-25TP3N; this workflow does not poll the queue on a timer.
+session without an advertised terminal connection uses this fallback: HS2-4H7D8D
+found no general address for an independent app session, so human relay remains
+required. Shared-store notes and the notification feed alone do not wake independent
+sessions. Human notes on a Started Git ticket are delivered to the claimed or
+primary session (HS2-25TP3N, see Human ticket feedback delivery above); AI-written
+handoff notes between independent sessions are not delivered automatically, and
+this workflow does not poll the queue on a timer.
 `crates/hotsheet-plugins/src/tests.rs # hs2_j81y9w_role_skills_require_addressed_handoff_delivery`
 pins the route choices, fallback, and note-before-release-before-cue ordering.
 
@@ -4113,9 +4116,10 @@ A dependent whose open prerequisites were all handed off as code is offered, wit
 `stacks_on` commits, so the worker that handed off a prerequisite can be matched to its
 dependent.
 
-**Not built here.** Automatic `claim-next` does not consult this rule: since
-HS2-E3C530 it ignores dependency edges altogether, and whether it should use them
-under the opt-in is HS2-XYF4YT. The Workers view shows each record on its ticket's card,
+**Not built here.** Automatic `claim-next` does not use this rule to choose work: it
+stays edge-blind (HS2-E3C530), and under the opt-in its answer only names
+prerequisites awaiting CI and their red gates (HS2-XYF4YT, Uncoordinated claims
+above). The Workers view shows each record on its ticket's card,
 through the shared orchestration line ([26](26-orchestration-projects.md) §26.31,
 HS2-N8H97X). The shared playbook wording for
 `final_testing` is proposed in HS2-5BNWVN. The cross-target form is
@@ -4315,7 +4319,7 @@ first installed backup is selected on read when one exists.
 **Ordered automatic-tool preference (HS2-RWA8V6).** The stored
 `ai.defaults.tool` is an ordered array: the first id is the default for
 interactive Drive, shells, and chat; subsequent ids are backups for automatic
-ticket grouping. Existing settings with a single string
+ticket grouping and sync repair. Existing settings with a single string
 remain readable. Every settings update, including a provider model or permission
 change, writes the array. Project Settings → AI tools and repeatable
 `hotsheet-cli ai-settings set --tool <id> [--tool <backup-id>…]` edit the order;
@@ -4326,8 +4330,12 @@ grouping tries the order within one bounded turn window and logs which
 candidate succeeded or that all failed, without copying ticket content.
 The Add to Group › Automatic menu action follows the same order in the client
 (HS2-G86TV3, [35-ticket-groups.md](35-ticket-groups.md)).
-Sync-repair launches still use the primary only; HS2-ZX9CKC owns their
-fallback and safe asynchronous retry.
+Sync-repair launches follow the same order (HS2-ZX9CKC): the server and the
+headless CLI start the first configured, installed and allowed tool not already
+tried for the current stall. A launch that fails moves on to the next candidate
+at once; a session that ends with a typed usage limit is retried with the next
+untried candidate on a later sync pass, and the stall record keeps the tools
+already attempted so none is started twice.
 
 In Project Settings → AI tools the **Backup AI Providers** section lists
 the backups as list rows in the order tried (HS2-83KTJF):
