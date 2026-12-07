@@ -397,3 +397,125 @@ fn hs2_67n8sj_repeated_repairs_are_idempotent() {
     assert_eq!(fs::read(m.pool()).unwrap(), bytes);
     assert_eq!(m.log().lines().count(), 1);
 }
+
+/// HS2-M9AYEA: add assignments naming `connections` (one each) to the pool as it stands.
+fn seed_refs(m: &Moved, connections: &[&str]) {
+    let mut state: State = serde_json::from_slice(&fs::read(m.pool()).unwrap()).unwrap();
+    for (index, connection) in connections.iter().enumerate() {
+        let mut a = super::tests::assignment(
+            &format!("assignment-{index}"),
+            "worker",
+            &format!("01M9AYEA{index:018}"),
+        );
+        a.ticket.connection_id = (*connection).to_owned();
+        a.phase = Phase::Ci;
+        state.assignments.insert(a.id.clone(), a);
+    }
+    fs::write(m.pool(), serde_json::to_vec_pretty(&state).unwrap()).unwrap();
+}
+
+fn connections(m: &Moved) -> Vec<String> {
+    let state: State = serde_json::from_slice(&fs::read(m.pool()).unwrap()).unwrap();
+    state
+        .assignments
+        .values()
+        .map(|a| a.ticket.connection_id.clone())
+        .collect()
+}
+
+#[test]
+fn hs2_m9ayea_automatic_migration_moves_proven_ticket_refs_only() {
+    let m = moved(true);
+    let old = m.old_source_id[..16].to_owned();
+    seed_refs(&m, &[&old, "0123456789abcdef"]);
+    let c = m.open().unwrap();
+    let current = c.source_id[..16].to_owned();
+    let state = c.state().unwrap();
+    assert_eq!(
+        state.assignments["assignment-0"].ticket.connection_id,
+        current
+    );
+    assert_eq!(
+        state.assignments["assignment-1"].ticket.connection_id, "0123456789abcdef",
+        "a connection no alias chain proves is never rewritten"
+    );
+    assert_eq!(state.assignments["assignment-0"].phase, Phase::Ci);
+    let log = m.log();
+    assert_eq!(log.lines().count(), 2, "{log}");
+    assert!(
+        log.contains("automatic ticket reference migration: 1 reference"),
+        "{log}"
+    );
+    assert!(log.contains(&format!("{old} -> {current}")), "{log}");
+    // Reopening finds nothing new to migrate and logs nothing more.
+    let again = m.open().unwrap();
+    assert_eq!(again.state().unwrap().assignments, state.assignments);
+    assert_eq!(m.log().lines().count(), 2);
+}
+
+#[test]
+fn hs2_m9ayea_repair_moves_stale_refs_of_a_pool_whose_ids_are_current() {
+    let m = moved(true);
+    // The ids follow the move first, as a hand edit before HS2-67N8SJ also left them.
+    let current = m.open().unwrap().source_id[..16].to_owned();
+    let old = m.old_source_id[..16].to_owned();
+    seed_refs(&m, &[&old, "0123456789abcdef"]);
+    let ledger = m.project.join(".git/hotsheet-coordination/batches.json");
+    let ticket =
+        serde_json::json!({ "connection_id": old, "native_id": "01M9AYEA000000000000000000" });
+    fs::write(
+        &ledger,
+        serde_json::to_vec(&serde_json::json!({ "version": 1, "batches": { "b": { "tickets": [{ "ticket": ticket }] } } }))
+            .unwrap(),
+    )
+    .unwrap();
+    let (pool_before, ledger_before, log_before) = (
+        fs::read(m.pool()).unwrap(),
+        fs::read(&ledger).unwrap(),
+        m.log(),
+    );
+
+    let report = m.repair(true).unwrap();
+    assert_eq!(report.status, IdentityStatus::Current);
+    assert_eq!(
+        report.ticket_refs_migrated, 2,
+        "one assignment and one ledger reference"
+    );
+    assert_eq!(
+        report.unresolved_ticket_connections,
+        vec!["0123456789abcdef".to_owned()]
+    );
+    assert!(report.ticket_ref_evidence[0].contains(&format!("{old} -> {current}")));
+    assert!(!report.migrated);
+    assert_eq!(
+        fs::read(m.pool()).unwrap(),
+        pool_before,
+        "a dry run never writes"
+    );
+    assert_eq!(fs::read(&ledger).unwrap(), ledger_before);
+    assert_eq!(m.log(), log_before);
+
+    let report = m.repair(false).unwrap();
+    assert!(report.migrated);
+    assert_eq!(report.ticket_refs_migrated, 2);
+    let mut seen = connections(&m);
+    seen.sort();
+    assert_eq!(seen, vec!["0123456789abcdef".to_owned(), current.clone()]);
+    let ledger_value: serde_json::Value =
+        serde_json::from_slice(&fs::read(&ledger).unwrap()).unwrap();
+    assert_eq!(
+        ledger_value["batches"]["b"]["tickets"][0]["ticket"]["connection_id"],
+        current.as_str()
+    );
+    assert!(
+        m.log()
+            .contains("repair ticket reference migration: 2 reference")
+    );
+
+    // Idempotent: a rerun finds nothing to move and writes nothing.
+    let pool_after = fs::read(m.pool()).unwrap();
+    let report = m.repair(false).unwrap();
+    assert!(!report.migrated);
+    assert_eq!(report.ticket_refs_migrated, 0);
+    assert_eq!(fs::read(m.pool()).unwrap(), pool_after);
+}

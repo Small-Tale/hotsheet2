@@ -1608,7 +1608,9 @@ closed with a ticket inspection note and an additive `retirement_note` (HS2-V9BX
 `identity.rs` proves and migrates a pool's pre-move `project_id`/`source_id` from the
 checkout registry (`CheckoutRegistry::checkout_identity_at_root`: relocated durable id,
 `sourceAliases` chain) inside `change()` and backs `coordination repair-identity
-[--dry-run]`, logging to `identity-migrations.log` (HS2-67N8SJ),
+[--dry-run]`, logging to `identity-migrations.log` (HS2-67N8SJ). With the same
+alias proof it also moves records' and the batch ledger's stale ticket `connection_id`s
+(HS2-M9AYEA).
 `snapshot.rs` source-scoped queue facts/cursors (including `finished_assignments`), and `wait.rs` filesystem-event waits
 and known lease deadlines. `authority.rs` owns the single assignment authority
 (integrator or dispatcher), the integrator's published integration report, dispatcher

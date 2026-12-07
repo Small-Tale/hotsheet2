@@ -6,6 +6,38 @@ use time::OffsetDateTime;
 
 use super::{CoordinationError, NextPlanEntry};
 
+/// Why a ticket cannot take a new assignment; empty when it can.
+fn ineligibility(ticket: &Ticket, at: &Timestamp) -> Vec<String> {
+    let mut reasons = Vec::new();
+    if !ticket.up_next {
+        reasons.push("it is not in Up Next".to_owned());
+    }
+    if !ops::auto_selectable(ticket) {
+        reasons.push(format!(
+            "its status {} cannot be selected for work",
+            serde_json::to_value(ticket.status)
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_default()
+        ));
+    }
+    if let Some(reason) = ticket
+        .blocked_reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|reason| !reason.is_empty())
+    {
+        reasons.push(format!("it is blocked: {reason}"));
+    }
+    if !ops::claim_available(ticket, at) {
+        reasons.push(format!(
+            "{} holds a live claim",
+            ticket.claimed_by.as_deref().unwrap_or("another worker")
+        ));
+    }
+    reasons
+}
+
 /// Check a fresh ticket and claims under the reservation transaction. A provisional
 /// caller checks dependency readiness separately through the project's gate policy.
 pub(super) fn check(
@@ -26,18 +58,13 @@ pub(super) fn check(
                 .into(),
         ));
     }
-    if !ticket.up_next
-        || !ops::auto_selectable(ticket)
-        || ticket
-            .blocked_reason
-            .as_ref()
-            .is_some_and(|reason| !reason.trim().is_empty())
-        || !ops::claim_available(ticket, &at)
-    {
-        return Err(CoordinationError::Conflict(
-            "ticket is not eligible for a new assignment; inspect status, blockers and live claim"
-                .into(),
-        ));
+    let reasons = ineligibility(ticket, &at);
+    if !reasons.is_empty() {
+        // HS2-M9AYEA: name every reason, so the caller knows what to change.
+        return Err(CoordinationError::Conflict(format!(
+            "ticket is not eligible for a new assignment: {}",
+            reasons.join("; ")
+        )));
     }
     if let Some(planned) = planned {
         if planned
@@ -155,7 +182,7 @@ mod tests {
             &ticket,
             &tickets,
             &planned,
-            "ticket is not eligible for a new assignment; inspect status, blockers and live claim",
+            "ticket is not eligible for a new assignment: it is not in Up Next",
         );
         ticket.up_next = true;
         verify_conflict(
@@ -184,6 +211,59 @@ mod tests {
         assert!(check(&ticket, &tickets, "worker", now, Some(&planned), false).is_ok());
         ticket.blocked_by = vec![tickets[1].id];
         assert!(check(&ticket, &tickets, "worker", now, Some(&planned), true).is_ok());
+    }
+
+    #[test]
+    fn hs2_m9ayea_an_ineligible_ticket_names_every_reason() {
+        let now = OffsetDateTime::from_unix_timestamp(1_700_000_000).unwrap();
+        let refusal = |ticket: &Ticket| {
+            check(
+                ticket,
+                std::slice::from_ref(ticket),
+                "worker",
+                now,
+                None,
+                false,
+            )
+            .unwrap_err()
+            .to_string()
+        };
+        let mut ticket = Ticket {
+            status: Status::Started,
+            ..Ticket::default()
+        };
+        assert_eq!(
+            refusal(&ticket),
+            "ticket is not eligible for a new assignment: it is not in Up Next"
+        );
+        ticket.up_next = true;
+        ticket.status = Status::Backlog;
+        assert_eq!(
+            refusal(&ticket),
+            "ticket is not eligible for a new assignment: its status backlog cannot be selected for work"
+        );
+        ticket.status = Status::Started;
+        ticket.blocked_reason = Some("  waiting on a host  ".into());
+        ticket.claimed_by = Some("other-worker".into());
+        ticket.claim_lease_expires_at = Some(Timestamp::from_datetime(now + Duration::minutes(5)));
+        assert_eq!(
+            refusal(&ticket),
+            "ticket is not eligible for a new assignment: it is blocked: waiting on a host; other-worker holds a live claim"
+        );
+        // A blank blocker is no blocker, and an expired claim is no claim.
+        ticket.blocked_reason = Some("   ".into());
+        ticket.claim_lease_expires_at = Some(Timestamp::from_datetime(now));
+        assert!(
+            check(
+                &ticket,
+                std::slice::from_ref(&ticket),
+                "worker",
+                now,
+                None,
+                false
+            )
+            .is_ok()
+        );
     }
 
     #[test]

@@ -59,6 +59,7 @@ struct Moved {
     home: PathBuf,
     project: PathBuf,
     store: PathBuf,
+    old_connection: String,
 }
 
 /// Create a pool at the old paths, move both, and record the move through the registry.
@@ -115,6 +116,7 @@ fn moved(record: bool) -> Moved {
         home,
         project,
         store,
+        old_connection,
     }
 }
 
@@ -164,4 +166,65 @@ fn hs2_67n8sj_an_unproven_pool_is_refused_and_named_in_the_error() {
     assert_eq!(report["status"], "refused");
     assert!(String::from_utf8_lossy(&repair.stderr).contains("left unchanged"));
     assert_eq!(fs::read(&pool).unwrap(), bytes);
+}
+
+/// HS2-M9AYEA: a pool whose ids already follow the move still had every assignment on the
+/// old store's connection. The real CLI reports, then moves, the proven references.
+#[test]
+fn hs2_m9ayea_repair_identity_moves_stale_assignment_refs() {
+    use hotsheet_coordination::{Assignment, Phase, ReturnRoute, State};
+    let m = moved(true);
+    ok(cli(&m.home, &m.store, &m.project, &["repair-identity"]));
+    let pool = m.project.join(".git/hotsheet-coordination/state.json");
+    let mut state: State = serde_json::from_slice(&fs::read(&pool).unwrap()).unwrap();
+    let current = state.source_id[..16].to_owned();
+    assert_ne!(current, m.old_connection);
+    state.assignments.insert(
+        "a-1".into(),
+        Assignment {
+            id: "a-1".into(),
+            worker: "w".into(),
+            generation: "w-1".into(),
+            ticket: hotsheet_ticketing::TicketRef {
+                connection_id: m.old_connection.clone(),
+                native_id: "01M9AYEA000000000000000001".into(),
+            },
+            slug: "HS-1".into(),
+            base: "0".repeat(40),
+            phase: Phase::Ci,
+            commit: None,
+            handoff: None,
+            return_route: ReturnRoute::HumanRelay,
+            recovery_note: None,
+            suspension: None,
+            suspension_history: Vec::new(),
+            scope: Vec::new(),
+            transitions: Vec::new(),
+            retirement_note: None,
+            worktree: None,
+        },
+    );
+    fs::write(&pool, serde_json::to_vec_pretty(&state).unwrap()).unwrap();
+    let bytes = fs::read(&pool).unwrap();
+    let dry = ok(cli(
+        &m.home,
+        &m.store,
+        &m.project,
+        &["repair-identity", "--dry-run"],
+    ));
+    assert_eq!(dry["status"], "current");
+    assert_eq!(dry["ticket_refs_migrated"], 1);
+    assert_eq!(dry["migrated"], false);
+    assert_eq!(fs::read(&pool).unwrap(), bytes, "dry run never writes");
+    let repaired = ok(cli(&m.home, &m.store, &m.project, &["repair-identity"]));
+    assert_eq!(repaired["migrated"], true);
+    let status = ok(cli(&m.home, &m.store, &m.project, &["status"]));
+    assert_eq!(
+        status["state"]["assignments"]["a-1"]["ticket"]["connection_id"],
+        current.as_str(),
+        "{status}"
+    );
+    let again = ok(cli(&m.home, &m.store, &m.project, &["repair-identity"]));
+    assert_eq!(again["ticket_refs_migrated"], 0);
+    assert_eq!(again["migrated"], false);
 }

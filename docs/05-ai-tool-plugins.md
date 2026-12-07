@@ -2984,6 +2984,24 @@ checkout registry (`$HOTSHEET_HOME/checkouts.json`, read-only here) proves both.
 
 A migration rewrites only the two ids and appends one provenance line to
 `hotsheet-coordination/identity-migrations.log`; the pool schema does not change.
+
+**Ticket references (HS2-M9AYEA).** Each record names its ticket by
+`(connection_id, native_id)`, and a store move changes the connection id too. The same
+registry proof also moves those references. A record's connection id that differs from
+today's store connection is rewritten only when that checkout's `sourceAliases` chain
+leads from it to today's store; any other connection is left unchanged and reported.
+
+- Both the automatic in-lock migration and `repair-identity` do this. `repair-identity`
+  also handles a pool whose ids are already current but whose records still name an
+  older connection, as a hand-edited pool did.
+- `repair-identity` also rewrites the batch ledger's (`batches.json`) references.
+- It reports `ticket_ref_evidence`, `ticket_refs_migrated` (the count a dry run would
+  move) and `unresolved_ticket_connections`, and logs one provenance line.
+- Without this, `retire-finished` skipped every such record as "another source", and its
+  stale scopes kept refusing overlapping assignments.
+
+An assignment refusal for an ineligible ticket names each reason: not in Up Next, a status
+that cannot be selected for work, a blocker, or another worker's live claim.
 Any other mismatch is refused as before ("incompatible coordination state" or "bound to
 another source"), and the error names the headless recovery:
 `hotsheet-cli -C <store> coordination --project <repo> repair-identity [--dry-run]`.
