@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { openDemoProject } from './mobile-project-fixture';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * Crossing the app's 1024px phone breakpoint and back restores the desktop layout as it was, in the
@@ -184,14 +185,7 @@ test('HS2-XQN8Q2 keeps the toast dismiss control inside its surface across wide 
   ] as const) {
     await page.setViewportSize({ width, height });
     await twoFrames(page);
-    await page.waitForFunction(() =>
-      document
-        .getAnimations()
-        .every(
-          (animation) =>
-            animation.playState !== 'running' || animation.effect?.getComputedTiming().endTime === Infinity,
-        ),
-    );
+    await waitForSettledMotion(page);
     const geometry = await toast.evaluate((item) => {
       const box = (element: Element | null | undefined) => {
         if (!element) return null;

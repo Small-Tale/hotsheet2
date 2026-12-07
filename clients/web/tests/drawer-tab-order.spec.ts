@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openMockedProject } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 import { ticketsJson } from './ticket-page-fixture';
 
 const project = {
@@ -213,14 +214,7 @@ for (const theme of ['light', 'dark'] as const)
         await expect(grid).toHaveAttribute('aria-pressed', String(selected));
         await expect(shell).toHaveAttribute('aria-selected', String(!selected));
         await page.mouse.move(0, 0);
-        await page.waitForFunction(() =>
-          document
-            .getAnimations()
-            .every(
-              (animation) =>
-                animation.playState !== 'running' || animation.effect?.getComputedTiming().endTime === Infinity,
-            ),
-        );
+        await waitForSettledMotion(page);
         await expect(grid).toBeInViewport();
         await expect(drawer.getByRole('button', { name: 'New Drawer Item' })).toBeInViewport();
         await page.screenshot({

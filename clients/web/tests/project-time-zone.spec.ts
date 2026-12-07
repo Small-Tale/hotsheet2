@@ -9,6 +9,7 @@ import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { FullTicket, TimeZoneSettings } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * HS2-SZF152: Project Settings › General › Time Zone in the real app against a private real server. The
@@ -53,19 +54,8 @@ async function openProject(page: Page, server: Server) {
 
 /** Wait until finite layout animations (a rail settling after a resize) have finished. */
 async function settle(page: Page): Promise<void> {
-  await expect
-    .poll(() =>
-      page.evaluate(async () => {
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        return document
-          .getAnimations()
-          .filter(
-            (animation) =>
-              animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-          ).length;
-      }),
-    )
-    .toBe(0);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await waitForSettledMotion(page);
 }
 
 /** Open Project Settings › General and return its region once the zone has been read. */

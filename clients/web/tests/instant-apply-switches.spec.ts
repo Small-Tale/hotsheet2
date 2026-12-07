@@ -7,6 +7,7 @@ import type { FullTicket } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * HS2-1MSTXP: settings toggles that save the moment they change are Kerf switches, in the real app
@@ -55,19 +56,8 @@ async function openProject(page: Page, server: Server) {
 
 /** Wait until finite layout animations (a rail settling after a resize) have finished. */
 async function settle(page: Page): Promise<void> {
-  await expect
-    .poll(() =>
-      page.evaluate(async () => {
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        return document
-          .getAnimations()
-          .filter(
-            (animation) =>
-              animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-          ).length;
-      }),
-    )
-    .toBe(0);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await waitForSettledMotion(page);
 }
 
 /** The left edge of an element's text, as a Range sees it. */

@@ -14,6 +14,7 @@ import {
   realTicketServer,
   routeProjectChangeSocket,
 } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 const execute = promisify(execFile);
 async function seedSystem(fixture: RealTicketFixtureContext) {
@@ -176,19 +177,7 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
       await remote.scrollIntoViewIfNeeded();
       await expect(remote.getByRole('button', { name: 'Cancel Synthetic system checks', exact: true })).toBeVisible();
       await expect(workerStatus).toBeInViewport({ ratio: 1 });
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              document
-                .getAnimations()
-                .filter(
-                  (animation) =>
-                    animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-                ).length,
-          ),
-        )
-        .toBe(0);
+      await waitForSettledMotion(page);
       await workerColumns.screenshot({
         path: testInfo.outputPath(`system-jobs-${label}-${width}.png`),
         animations: 'disabled',

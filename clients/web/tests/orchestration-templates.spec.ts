@@ -6,6 +6,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { openMockedProject } from './open-mocked-project';
 import { resizeTo, syntheticTool } from './orchestration-real-fixtures';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * HS2-A4RVYA: Use Template… through the real shell against a real server. The project orchestrates itself
@@ -110,11 +111,7 @@ async function openProject(page: Page, server: Server) {
 }
 
 const capture = async (page: Page, name: string) => {
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity),
-  );
+  await waitForSettledMotion(page);
   await page.screenshot({ path: test.info().outputPath(`hs2-a4rvya-${name}.png`) });
 };
 

@@ -7,6 +7,7 @@ import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { fakeGithubActions } from './fake-github-actions';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 const execute = promisify(execFile);
 const REPO = 'acme/synthetic-widgets';
@@ -141,15 +142,8 @@ test('HS2-N8H97X a worker’s provisional ticket turns at risk when its base gat
 
     const shot = async (name: string) => {
       // The phone layout replaces the desktop one after a resize; capture once it has, with nothing sliding.
-      await page.waitForFunction(
-        () =>
-          document.documentElement.scrollWidth <= window.innerWidth + 1 &&
-          document
-            .getAnimations()
-            .every(
-              (animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity,
-            ),
-      );
+      await page.waitForFunction(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+      await waitForSettledMotion(page);
       await page.screenshot({ path: test.info().outputPath(`hs2-8kv14y-${name}.png`) });
     };
     const pass = async (narrow: (page: Page) => Promise<void>) => {

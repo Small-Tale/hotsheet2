@@ -4,6 +4,7 @@ import { hostOnlyActionMessage } from '../src/host-only-actions';
 import type { MigrationJob, MigrationProgress } from '../src/migration-progress';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 import { ticketsJson } from './ticket-page-fixture';
 
 async function mockHs1Project(
@@ -534,12 +535,7 @@ test('imports an HS1 project, then offers cleanup only after remote backup', asy
   await expect(dialog).toHaveJSProperty('open', true);
   await expect(dialog).toContainText('tickets, notes, attachments, settings, and AI-tool setup');
   await expect(dialog.getByRole('textbox', { name: 'Ticket Repository Folder' })).toHaveValue('/work/legacy.hs2');
-  await dialog.evaluate(async (node) => {
-    // A cancelled animation's `finished` rejects; it is settled, not a failure (HS2-QVHFMX).
-    await Promise.all(
-      node.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => undefined)),
-    );
-  });
+  await waitForSettledMotion(page);
   await page.screenshot({ path: testInfo.outputPath('hs1-import-wide.png'), fullPage: true, animations: 'disabled' });
   await page.setViewportSize({ width: 520, height: 720 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -768,13 +764,8 @@ test('keeps background import failure and retry owned by its project across navi
     await expect(details).toContainText('destination is full');
     await expect(banner).not.toContainText('Import destination');
     // Let the viewport change and the dialog's enter motion finish so the capture shows the settled state.
-    await page.evaluate(async () => {
-      const finite = document
-        .getAnimations()
-        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
-      await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    });
+    await waitForSettledMotion(page);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `target/visual-captures/hs2-eebm4w-details-${width}.png` });
     if (close === 'escape') await page.keyboard.press('Escape');

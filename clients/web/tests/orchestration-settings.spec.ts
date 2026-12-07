@@ -8,6 +8,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { phoneTopView } from './phone-stack';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * Closes a narrow-width rail through its Hide button when one shows. The rail may already be sliding
@@ -2045,13 +2046,7 @@ test('HS2-E9VVQF adds and separates sites from Settings and asks only for a dupl
     await expect(settings.getByRole('alert')).toHaveCount(0);
     // HS2-1K6122: the outcome is the toast; nothing about it is inlined under + Add Project.
     await expect(settings.getByText('Docs added as a site of Widgets.')).toHaveCount(0);
-    await page.waitForFunction(() =>
-      document
-        .getAnimations()
-        .every(
-          (animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity,
-        ),
-    );
+    await waitForSettledMotion(page);
     await page.screenshot({ path: test.info().outputPath('hs2-1k6122-site-added-toast.png') });
     expect(await declared()).toEqual(['Widgets', 'Docs < Widgets']);
     await expect(rows).toHaveCount(2);
@@ -2369,12 +2364,7 @@ test('HS2-Y737GM HS2-25KT42 HS2-NGP2AK HS2-1X1TXC HS2-NPAZQW the project detail 
  * has Show Project Tab disabled and offers Make <site> the Home Site and Separate from <project>.
  */
 /** Every finite animation (a menu opening) has finished. */
-const settled = (page: Page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity),
-  );
+const settled = (page: Page) => waitForSettledMotion(page);
 
 test('HS2-RD16CQ the catalog shows the project detail toolbar’s Actions menu for a project and a site', async ({
   page,

@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { grantClipboardAccess, readClipboardText } from './clipboard-text';
+import { waitForSettledMotion } from './settled-motion';
 import { editLongTitleThroughWrappingEditor } from './title-editor-geometry';
 
 /** The ticket-row demo's primary example; its Linked Jobs example (HS2-4VK4BN) is a second row. */
@@ -364,11 +365,7 @@ test('previews every ticket-source dialog state at wide and narrow widths (HS2-7
         });
         await expect(dialog.locator('input[type="checkbox"][name="make-default"]')).toHaveJSProperty('checked', false);
       }
-      await dialog.evaluate(async (node) => {
-        await Promise.all(
-          node.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => undefined)),
-        );
-      });
+      await waitForSettledMotion(page);
       await page.screenshot({ path: `target/visual-captures/hs2-7fyyn9-${value}-${width}.png`, fullPage: true });
     }
   }
@@ -10151,9 +10148,7 @@ test('renders the ProjectCloseDialog and ConversationExportDialog demos (HS2-QKK
   // Fixture opens on step 2 (destination + format + bundle options).
   await expect(exportDialog).toHaveAttribute('data-step', '2');
   await expect(exportDialog).toContainText('Bundle contents');
-  await exportDialog.evaluate((node) =>
-    Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => undefined))),
-  );
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-qkks05-conversation-export-dialog.png', fullPage: true });
 });
 

@@ -8,6 +8,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { FullTicket } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * HS2-G3HJZH: ticket highlights reach the shipped announcer from a real server. A headless `hotsheet-cli`
@@ -53,19 +54,8 @@ async function openProject(page: Page, server: Server) {
 
 /** Wait until finite layout animations (a rail settling after a resize, a menu opening) end. */
 async function settle(page: Page): Promise<void> {
-  await expect
-    .poll(() =>
-      page.evaluate(async () => {
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        return document
-          .getAnimations()
-          .filter(
-            (animation) =>
-              animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-          ).length;
-      }),
-    )
-    .toBe(0);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await waitForSettledMotion(page);
 }
 
 /** Append a note as the CLI does for an agent, outside the server. */

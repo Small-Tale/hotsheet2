@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { openDemoProject } from './mobile-project-fixture';
+import { waitForSettledMotion } from './settled-motion';
 
 /** The document's resolved color scheme and the Kerf scope classes pinning it. */
 async function scheme(page: Page) {
@@ -48,13 +49,8 @@ async function openGeneral(page: Page) {
 
 /** Let layout transitions finish so a capture shows the settled state. */
 async function settled(page: Page) {
-  await page.evaluate(async () => {
-    const finite = document
-      .getAnimations()
-      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
-    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
+  await waitForSettledMotion(page);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 // HS2-EFTHS6: App Settings → General → Theme chooses Auto (default, follows the system), Light, or Dark

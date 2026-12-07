@@ -8,6 +8,7 @@ import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { FullTicket } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, type RealTicketFixtureContext, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * Ticket groups in the real app against a private real server (HS2-3XNTSD): rendering in the list
@@ -64,19 +65,8 @@ async function seed(server: Server) {
 
 /** Wait until finite layout animations (such as a rail collapsing after a resize) have finished. */
 async function settle(page: Page): Promise<void> {
-  await expect
-    .poll(() =>
-      page.evaluate(async () => {
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        return document
-          .getAnimations()
-          .filter(
-            (animation) =>
-              animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-          ).length;
-      }),
-    )
-    .toBe(0);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await waitForSettledMotion(page);
 }
 
 async function open(

@@ -1456,6 +1456,11 @@ does not report. `tests/settled-motion.ts` waits for animations in every shadow 
 and `ticket-creator-visual.spec.ts # captures the wide Create ticket modal opaque over the inspector once its
 fade-in settles (HS2-D7QM9D)` pins opacity 1, an opaque panel background and no running panel animation
 at wide, medium, phone and wide again (it fails with the document-only wait).
+HS2-FTQBKP moved every other spec's settle-before-capture or geometry wait onto `waitForSettledMotion`
+(page-wide `document.getAnimations()` waits and the dialog-scoped waits before Web Awesome dialog
+captures, replacing the copy/paste sheets' fixed 400 ms delay). `src/eslint-policy.test.ts # HS2-FTQBKP
+settles browser-test motion through waitForSettledMotion, which sees shadow roots` pins the remaining
+`document.getAnimations()` reads to the specs that seek or finish specific light-DOM motion.
 
 HS2-791W19 covers desktop draft attachment bytes. `clients/web/src/desktop-draft-files-bridge.test.ts`
 covers exact binary and Unicode-name round trips across recreated bridges, one private atomic

@@ -1,16 +1,12 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { openDemoProject } from './mobile-project-fixture';
+import { waitForSettledMotion } from './settled-motion';
 
 /** Let layout transitions finish so geometry and captures show the settled state. */
 async function settled(page: Page) {
-  await page.evaluate(async () => {
-    const finite = document
-      .getAnimations()
-      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
-    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
+  await waitForSettledMotion(page);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 /** Each visible banner's box against the banner slot, plus its corner radius. */

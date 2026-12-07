@@ -53,6 +53,7 @@ import {
   terminalEvent,
   ticketChangeEvent,
 } from './server-event-fixtures';
+import { waitForSettledMotion } from './settled-motion';
 import { printThenEcho } from './terminal-fixture-command';
 import { ticketsJson } from './ticket-page-fixture';
 import { editLongTitleThroughWrappingEditor } from './title-editor-geometry';
@@ -1121,14 +1122,7 @@ test('shows ticket changes an interrupted recovery never restored above a publis
   for (const [pass, width] of [1280, 390, 1280].entries()) {
     await page.setViewportSize({ width, height: 844 });
     // The rails slide as overlays at phone width; capture the settled layout, not the slide.
-    await page.evaluate(() =>
-      Promise.allSettled(
-        document
-          .getAnimations()
-          .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-          .map((animation) => animation.finished),
-      ),
-    );
+    await waitForSettledMotion(page);
     const banner = page.locator('[data-component="ticket-store-sync-banner"]');
     await expect(banner).toBeVisible();
     await expect(banner).toContainText('2 ticket changes in demo.hs2 were never restored');
@@ -1187,14 +1181,7 @@ test('shows the sync strip AI repair state with a working repair-ticket link in 
     await page.emulateMedia({ colorScheme: scheme });
     for (const [pass, width] of [1280, 900, 390, 1280].entries()) {
       await page.setViewportSize({ width, height: 844 });
-      await page.evaluate(() =>
-        Promise.allSettled(
-          document
-            .getAnimations()
-            .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-            .map((animation) => animation.finished),
-        ),
-      );
+      await waitForSettledMotion(page);
       await expect(banner).toBeVisible();
       await expect(banner).toContainText('Ticket store demo.hs2 is not publishing changes');
       // Said once: the server's next step already names the session Hot Sheet started.
@@ -2026,14 +2013,7 @@ test('deduplicates actual server halt episodes, preserves duplicate timestamps, 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(popup).toBeInViewport({ ratio: 1 });
     await expect(page.locator('#app-left-rail')).toHaveAttribute('data-collapsed', 'true');
-    await page.evaluate(async () => {
-      await Promise.all(
-        document
-          .getAnimations()
-          .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-          .map((animation) => animation.finished.catch(() => {})),
-      );
-    });
+    await waitForSettledMotion(page);
     await page.screenshot({ path: test.info().outputPath('hs2-e6kawy-real-server-phone.png') });
     await popup.getByRole('button', { name: 'Dismiss', exact: true }).click();
     await mutateHalt('POST', '/terminals/real-halt/halt', report);
@@ -8272,12 +8252,7 @@ test('HS2-6S1346 asks in app before Bypass permissions: Escape and Cancel keep t
       await expect(confirm).toBeInViewport({ ratio: 1 });
       await expect(cancel).toBeInViewport({ ratio: 1 });
       // Settle the dialog and the app's own resize transitions behind it before each capture.
-      await page.evaluate(async () => {
-        const motion = document
-          .getAnimations()
-          .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime));
-        await Promise.all(motion.map((animation) => animation.finished.catch(() => undefined)));
-      });
+      await waitForSettledMotion(page);
       await page.screenshot({ path: `target/visual-captures/hs2-6s1346-bypass-${scheme}-${state}.png` });
     }
   }
@@ -21618,14 +21593,7 @@ for (const width of [1280, 390]) {
       // Wide to medium to narrow and back: the status and Retry stay visible and keep their state.
       for (const size of [900, 390, 1280]) {
         await page.setViewportSize({ width: size, height: 1000 });
-        await page.waitForFunction(() =>
-          document
-            .getAnimations()
-            .every(
-              (animation) =>
-                animation.playState !== 'running' || animation.effect?.getComputedTiming().endTime === Infinity,
-            ),
-        );
+        await waitForSettledMotion(page);
         // Wait until the settled layout leaves the remembered-answers section's far edge uncovered.
         await expect
           .poll(() =>
@@ -27453,20 +27421,7 @@ async function expectConversationEndClearsComposer(page: Page, host: Locator, sh
     await page.setViewportSize({ width, height });
     await expect(host).toBeInViewport({ ratio: 1 });
     // Measure and capture once the responsive layout transitions have finished.
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            document
-              .getAnimations()
-              .filter(
-                (animation) =>
-                  animation.playState === 'running' &&
-                  Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity),
-              ).length,
-        ),
-      )
-      .toBe(0);
+    await waitForSettledMotion(page);
     await expect.poll(rests, { message: `at ${width}px` }).toBeGreaterThanOrEqual(0);
     await page.screenshot({ path: `target/visual-captures/hs2-4j9qfx-${shot}-resized-${width}.png` });
   }
@@ -28602,17 +28557,7 @@ test('HS2-83KTJF HS2-CKEHAW adds, drags, keyboard-moves, and removes backup prov
   // Every installed provider is now used: the "+" is gone.
   await expect(addButton).toHaveCount(0);
   const leftContent = page.locator('.kui-workbench__rail--left .kui-workbench__panel-content');
-  const settled = () =>
-    page.evaluate(async () => {
-      // Finite motion only: an ambient indicator can loop forever.
-      const running = document
-        .getAnimations()
-        .filter(
-          (animation) =>
-            animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-        );
-      await Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
-    });
+  const settled = () => waitForSettledMotion(page);
   for (const [label, width, height] of [
     ['wide', 1280, 800],
     ['narrow', 390, 844],
@@ -34097,14 +34042,7 @@ test('keeps managed workspace search open and focused through repeated controlle
       await expect(field.locator('[data-component="search-field-token"]')).toHaveCount(0);
       await expect(group).toHaveAttribute('data-expanded', 'true');
     }
-    await page.evaluate(async () => {
-      await Promise.all(
-        document
-          .getAnimations()
-          .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-          .map((animation) => animation.finished.catch(() => {})),
-      );
-    });
+    await waitForSettledMotion(page);
     await expect(editor).toBeVisible();
     await page.screenshot({
       path: `target/visual-captures/hs2-m4bnx5-context-${name}.png`,
@@ -35791,14 +35729,7 @@ test('HS2-RNR35H keeps the project tab and New ticket label in the narrow board 
   await expect(inspector).toHaveCount(0);
   await expect(page.locator('#app-left-rail')).toHaveAttribute('data-collapsed', 'true');
   // Wait until the project sidebar finishes closing before capturing.
-  await page.evaluate(() =>
-    Promise.allSettled(
-      document
-        .getAnimations()
-        .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-        .map((animation) => animation.finished),
-    ),
-  );
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-rnr35h-board-800.png' });
 });
 
@@ -39102,20 +39033,7 @@ test('offers 0 seconds only for Auto-allow and keeps both selects in sync (HS2-E
   await expect(delay).toHaveAttribute('open', '');
   await expect(delay.locator('.kui-select__option[data-value="0"]')).toHaveText('0 seconds');
   // Screenshot only after every finite popup/chevron animation and transition has finished.
-  const settle = () =>
-    expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            document
-              .getAnimations()
-              .filter(
-                (animation) =>
-                  animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-              ).length,
-        ),
-      )
-      .toBe(0);
+  const settle = () => waitForSettledMotion(page);
   await settle();
   await page.screenshot({ path: 'target/visual-captures/hs2-ebgcgw-delay-open-wide.png' });
   await page.keyboard.press('Escape');
@@ -43963,20 +43881,10 @@ test('HS2-4C32A0 groups tickets automatically through a private AI turn and the 
       corner = page.locator('#app-loading-indicator'),
       automatic = menu.getByRole('menuitem', { name: 'Automatic' });
     /** Wait until finite layout animations, such as a rail collapsing after a resize, have finished. */
-    const layoutSettled = () =>
-      expect
-        .poll(() =>
-          page.evaluate(async () => {
-            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            return document
-              .getAnimations()
-              .filter(
-                (animation) =>
-                  animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-              ).length;
-          }),
-        )
-        .toBe(0);
+    const layoutSettled = async () => {
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await waitForSettledMotion(page);
+    };
     const openAutomatic = async (ticket: FullTicket) => {
       await rowFor(ticket).click({ button: 'right' });
       await menu.getByRole('menuitem', { name: 'Add to Group' }).hover();
@@ -45181,19 +45089,7 @@ test('resolves a stale No Response Needed without a doomed write after its reque
         }),
       )
       .toBe(true);
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            document
-              .getAnimations()
-              .filter(
-                (animation) =>
-                  animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-              ).length,
-        ),
-      )
-      .toBe(0);
+    await waitForSettledMotion(page);
     // The after state of the reported capture: the same reader, an honest notice, no error banner.
     await page.screenshot({ path: test.info().outputPath('hs2-vbfszj-after-wide.png') });
     for (const [label, width] of [
@@ -45212,19 +45108,7 @@ test('resolves a stale No Response Needed without a doomed write after its reque
       expect(await page.evaluate(() => window.scrollX)).toBe(0);
       await expect(dismiss).toHaveCount(0);
       // A resize starts fresh notification/surface animations (HS2-VBFSZJ).
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              document
-                .getAnimations()
-                .filter(
-                  (animation) =>
-                    animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-                ).length,
-          ),
-        )
-        .toBe(0);
+      await waitForSettledMotion(page);
       await page.screenshot({ path: test.info().outputPath(`hs2-vbfszj-resolved-${label}.png`) });
     }
     // One stale-token write, refused before any note was added; the dismissal is never resent.

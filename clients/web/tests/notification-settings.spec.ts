@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 import { installTerminalFixture } from './terminal-feedback-fixture';
 
 interface Config {
@@ -40,13 +41,8 @@ async function choose(page: Page, name: string, value: string) {
 
 /** Let layout transitions and dialog motion finish so a capture shows the settled state. */
 async function settled(page: Page) {
-  await page.evaluate(async () => {
-    const finite = document
-      .getAnimations()
-      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
-    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
+  await waitForSettledMotion(page);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 async function rowMenu(page: Page, label: string, item: string) {

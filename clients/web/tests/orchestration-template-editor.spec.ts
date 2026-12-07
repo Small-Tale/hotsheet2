@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { openMockedProject } from './open-mocked-project';
 import { resizeTo } from './orchestration-real-fixtures';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * HS2-1XCW6N: the visual template editor of Settings › Orchestration › Templates through the real shell
@@ -98,11 +99,7 @@ async function showTemplatesSettings(page: Page) {
 }
 
 const capture = async (page: Page, name: string, ticket = 'hs2-1xcw6n') => {
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity),
-  );
+  await waitForSettledMotion(page);
   await page.screenshot({ path: test.info().outputPath(`${ticket}-${name}.png`) });
 };
 

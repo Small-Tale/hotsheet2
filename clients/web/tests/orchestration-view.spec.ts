@@ -7,6 +7,7 @@ import { openMockedProject, projectTab } from './open-mocked-project';
 import { resizeTo, syntheticTool, visibleShare } from './orchestration-real-fixtures';
 import { setLeftRail } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * HS2-J89JC7: the Orchestration view through the real shell against a real server. The project is
@@ -144,11 +145,7 @@ const columnTitles = (page: Page) =>
 
 const capture = async (page: Page, name: string, ticket = 'hs2-j89jc7') => {
   // Rails and sheets slide; capture once every finite animation has finished.
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity),
-  );
+  await waitForSettledMotion(page);
   await page.screenshot({ path: test.info().outputPath(`${ticket}-${name}.png`) });
 };
 

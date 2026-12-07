@@ -34,6 +34,37 @@ describe('web ESLint policy', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('HS2-FTQBKP settles browser-test motion through waitForSettledMotion, which sees shadow roots', () => {
+    // `document.getAnimations()` misses the Web Awesome dialog fade-in inside the `wa-dialog` shadow
+    // root (HS2-D7QM9D), so a capture settled on it can show a half-transparent dialog. Only these
+    // sites read document animations on purpose: they seek or finish specific light-DOM motion.
+    const intentional: Record<string, number> = {
+      // Ticket list motion seeks and finishes row animations at exact times.
+      'providers.spec.ts': 2,
+      'ticket-motion.spec.ts': 2,
+      // Waits only for the Workbench rails' transform transitions.
+      'settings-medium-width.spec.ts': 1,
+    };
+    const tests = new URL('../tests/', import.meta.url);
+    const found = Object.fromEntries(
+      readdirSync(tests)
+        .filter((name) => name.endsWith('.ts'))
+        .map(
+          (name) =>
+            [
+              name,
+              (
+                readFileSync(new URL(name, tests), 'utf8')
+                  .replace(/^\s*(?:\/\/|\*).*$/gm, '')
+                  .match(/\bdocument\s*\.getAnimations\(/g) ?? []
+              ).length,
+            ] as const,
+        )
+        .filter(([, count]) => count > 0),
+    );
+    expect(found).toEqual(intentional);
+  });
+
   it('HS2-6E87E4 proxies routed browser requests only through the shared idempotent-retry helper', () => {
     // A raw `route.fetch` on a reused keep-alive socket fails with ECONNRESET when the server closes
     // it idle (HS2-NWFZ7J); `proxyFetch` retries only GET and HEAD. HS2-QY232J moved the helper to

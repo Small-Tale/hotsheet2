@@ -5,6 +5,7 @@ import { type DesktopCloseHost } from '../src/desktop-close-contract';
 import { isMobileViewport } from '../src/mobile-layout';
 import { desktopApp, dialog, openNewTicket, sessionSaved, stage } from './desktop-draft-files-fixture';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
+import { waitForSettledMotion } from './settled-motion';
 
 async function captureCloseState(page: Page, browser: string, state: string, inspectorDraft?: string) {
   for (const [label, width] of [
@@ -16,14 +17,7 @@ async function captureCloseState(page: Page, browser: string, state: string, ins
     await page.setViewportSize({ width, height: 900 });
     const compact = isMobileViewport(width);
     await expectProjectSidebarLayout(page, !compact);
-    await page.waitForFunction(() =>
-      document
-        .getAnimations()
-        .every(
-          (animation) =>
-            animation.playState !== 'running' || animation.effect?.getComputedTiming().endTime === Infinity,
-        ),
-    );
+    await waitForSettledMotion(page);
     if (inspectorDraft !== undefined) {
       const inspector = page.locator('#app-right-rail');
       if (compact) {

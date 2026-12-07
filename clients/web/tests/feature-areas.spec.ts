@@ -7,6 +7,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { FullTicket } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * App Settings › Features (HS2-3GJZGG) in the real app against a private real server with the shipped
@@ -62,19 +63,8 @@ async function openProject(page: Page, server: Server) {
 
 /** Wait until finite layout animations (a rail settling after a resize) have finished. */
 async function settle(page: Page): Promise<void> {
-  await expect
-    .poll(() =>
-      page.evaluate(async () => {
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        return document
-          .getAnimations()
-          .filter(
-            (animation) =>
-              animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-          ).length;
-      }),
-    )
-    .toBe(0);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await waitForSettledMotion(page);
 }
 
 const shot = async (page: Page, name: string, scheme: string) => {

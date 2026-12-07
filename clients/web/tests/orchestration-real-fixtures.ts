@@ -7,6 +7,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { proxyFetch, type RealTicketFixtureContext, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 import { startScreenOpenProject, waitForStartScreen } from './start-screen';
 
 const execute = promisify(execFile);
@@ -177,11 +178,7 @@ export const visibleShare = (page: Page, label: string) =>
 
 /** Capture once every finite animation (rails and sheets slide) has finished. */
 export async function capture(page: Page, ticket: string, name: string) {
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity),
-  );
+  await waitForSettledMotion(page);
   await page.screenshot({ path: test.info().outputPath(`${ticket}-${name}.png`) });
 }
 

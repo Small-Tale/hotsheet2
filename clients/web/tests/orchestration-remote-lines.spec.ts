@@ -1,6 +1,7 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * HS2-SHBSQF: a remote project's tab on a machine that orchestrates it shows this machine's orchestration lines
@@ -117,11 +118,7 @@ async function openBothTabs(page: Page, server: Server) {
 /** Opens the local project, then the remote tab the same way a second project is added. */
 /** Rails and sheets slide; capture once every finite animation has finished. */
 async function capture(page: Page, name: string) {
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity),
-  );
+  await waitForSettledMotion(page);
   await page.screenshot({ path: `target/visual-captures/hs2-shbsqf-${name}.png` });
 }
 

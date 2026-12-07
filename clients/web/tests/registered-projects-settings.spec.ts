@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import type { RegisteredProject } from '../src/registered-projects-model';
 import { openMockedProject } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 import { installTerminalFixture } from './terminal-feedback-fixture';
 
 const OPEN = 'web-4c1d2e3f4a5b';
@@ -51,13 +52,8 @@ async function routeRegisteredProjects(page: Page) {
 }
 
 async function settled(page: Page) {
-  await page.evaluate(async () => {
-    const finite = document
-      .getAnimations()
-      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
-    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
+  await waitForSettledMotion(page);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 async function remove(page: Page, name: string) {

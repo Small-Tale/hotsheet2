@@ -5,6 +5,7 @@ import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { capabilities, DEFAULT_TERMINALS, openDemoProject, project, ticket } from './mobile-project-fixture';
 import { showProjectSidebarAt } from './project-sidebar-layout';
+import { waitForSettledMotion } from './settled-motion';
 
 type ToastEntranceWindow = Window & {
   __toastEntrance: Promise<{ top: number; viewportHeight: number; coversTop: boolean }[]>;
@@ -91,19 +92,7 @@ test('shows the shared title clamp in real list and column views (HS2-PQGMWX)', 
   ] as const) {
     await page.setViewportSize({ width, height });
     await expect(row).toBeVisible();
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            document
-              .getAnimations()
-              .filter(
-                (animation) =>
-                  animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-              ).length,
-        ),
-      )
-      .toBe(0);
+    await waitForSettledMotion(page);
     await expect.poll(() => row.evaluate((node) => node.getBoundingClientRect().left)).toBeGreaterThanOrEqual(0);
     await expect.poll(() => row.evaluate((node) => node.getBoundingClientRect().right)).toBeLessThanOrEqual(width);
     const clamp = row.locator('.kui-summary-row__title');

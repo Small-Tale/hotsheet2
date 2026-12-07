@@ -6,6 +6,7 @@ import { desktopApp } from './desktop-draft-files-fixture';
 import { openMockedProject } from './open-mocked-project';
 import { orchestrateSelf, scheduler, send, SYNTHETIC_TOOL, syntheticTool, TARGET } from './orchestration-real-fixtures';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
+import { waitForSettledMotion } from './settled-motion';
 
 const person = { role: 'human', id: 'maintainer' };
 
@@ -188,9 +189,7 @@ test('marks an orchestrator session waiting on its tool in the real drawer (HS2-
       await page.emulateMedia({ colorScheme: scheme });
       for (const width of [1440, 1100, 390, 1440]) {
         await page.setViewportSize({ width, height: 900 });
-        await page.waitForFunction(() =>
-          document.getAnimations().every((animation) => animation.playState !== 'running'),
-        );
+        await waitForSettledMotion(page);
         await expect(waiting).toBeVisible();
         // The mark sits inside the tab, on the label's center line.
         const [tabBox, iconBox, nameBox] = await Promise.all([
@@ -215,7 +214,7 @@ test('marks an orchestrator session waiting on its tool in the real drawer (HS2-
       });
     await expect(waiting).toHaveCount(0);
     await page.emulateMedia({ colorScheme: 'light' });
-    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+    await waitForSettledMotion(page);
     await page.screenshot({ path: 'target/visual-captures/hs2-g2x7rt-drawer-ready-light-1440.png' });
   } finally {
     await app.stop();
@@ -268,9 +267,7 @@ test('takes an orchestrator session over from its drawer tab (HS2-6MNMVB)', asyn
     const menu = page.locator('[data-context-menu="app-tab"]');
     for (const width of [1440, 1100, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.waitForFunction(() =>
-        document.getAnimations().every((animation) => animation.playState !== 'running'),
-      );
+      await waitForSettledMotion(page);
       await tab.click({ button: 'right' });
       await expect(menu.getByRole('menuitem', { name: 'Take Over from Orchestrator' })).toBeVisible();
       await expect(menu.getByRole('menuitem', { name: 'Take Over and Pause' })).toBeVisible();
@@ -298,7 +295,7 @@ test('takes an orchestrator session over from its drawer tab (HS2-6MNMVB)', asyn
       await expect(menu.getByRole('menuitem', { name: 'Rename…' })).toBeVisible();
       await expect(menu.getByRole('menuitem', { name: /Take Over/u })).toHaveCount(0, { timeout: 1_000 });
     }).toPass();
-    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-6mnmvb-menu-after-1440.png` });
     await page.keyboard.press('Escape');
   } finally {
@@ -434,9 +431,7 @@ test('hands a taken-over session back to its orchestrator from its drawer tab (H
     // The person's session offers Hand Back to Orchestrator, at every width.
     for (const width of [1440, 1100, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.waitForFunction(() =>
-        document.getAnimations().every((animation) => animation.playState !== 'running'),
-      );
+      await waitForSettledMotion(page);
       await expect(async () => {
         await openMenu();
         await expect(menu.getByRole('menuitem', { name: 'Hand Back to Orchestrator' })).toBeVisible({
@@ -445,9 +440,7 @@ test('hands a taken-over session back to its orchestrator from its drawer tab (H
       }).toPass();
       await expect(menu.getByRole('menuitem', { name: 'Hand Back to Orchestrator' })).toBeInViewport({ ratio: 1 });
       await expect(menu.getByRole('menuitem', { name: /Take Over/u })).toHaveCount(0);
-      await page.waitForFunction(() =>
-        document.getAnimations().every((animation) => animation.playState !== 'running'),
-      );
+      await waitForSettledMotion(page);
       await page.screenshot({ path: `target/visual-captures/hs2-kr28fs-menu-${width}.png` });
       await page.keyboard.press('Escape');
     }
@@ -457,7 +450,7 @@ test('hands a taken-over session back to its orchestrator from its drawer tab (H
     await page.emulateMedia({ colorScheme: 'dark' });
     await openMenu();
     await expect(menu.getByRole('menuitem', { name: 'Hand Back to Orchestrator' })).toBeVisible();
-    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-kr28fs-menu-dark-1440.png` });
     await page.keyboard.press('Escape');
     await page.emulateMedia({ colorScheme: 'light' });
@@ -468,7 +461,7 @@ test('hands a taken-over session back to its orchestrator from its drawer tab (H
     await expect(page.getByRole('status').filter({ hasText: 'Handed back to the orchestrator.' })).toHaveCount(1);
     await expect.poll(hosted).toMatchObject({ owner: 'orchestrator', paused: false });
     expect(await record()).toMatchObject({ owner: 'orchestrator', paused: false });
-    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-kr28fs-handed-back-1440.png` });
     // The tab offers Take Over again, and no hand-back.
     await expect(async () => {
@@ -562,14 +555,14 @@ test('finishes a hand-back once its permission is allowed and reports a denial (
     await choose('Hand Back to Orchestrator');
     await expect(popup).toContainText('Orchestrator', { timeout: 30_000 });
     await expect(toast('It finishes once the request is allowed.')).toHaveCount(1);
-    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-bptq5x-asks-1440.png` });
     expect(await hosted()).toMatchObject({ owner: 'human' });
     // Allowing it finishes the hand-back by itself.
     await popup.getByRole('button', { name: 'Allow Once' }).click();
     await expect(toast('Handed back to the orchestrator.')).toHaveCount(1, { timeout: 30_000 });
     await expect.poll(hosted).toMatchObject({ owner: 'orchestrator', paused: false });
-    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-bptq5x-allowed-1440.png` });
 
     // Taken over again, a new hand-back asks again; Deny is reported and it stays the person's.
@@ -582,7 +575,7 @@ test('finishes a hand-back once its permission is allowed and reports a denial (
       timeout: 30_000,
     });
     expect(await hosted()).toMatchObject({ owner: 'human' });
-    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-bptq5x-denied-1440.png` });
   } finally {
     await app.stop();

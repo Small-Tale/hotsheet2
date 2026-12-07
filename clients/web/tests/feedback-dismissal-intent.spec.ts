@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { FullTicket } from '../src/api';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
 
@@ -608,9 +609,7 @@ test('HS2-NVD36W settles a details pointer once its typed request is answered in
         await page.setViewportSize({ width, height: 900 });
         await expect(reader.getByText('Synthetic option A')).toBeVisible();
         // Capture the settled reader, not its opening transition.
-        await page.waitForFunction(() =>
-          document.getAnimations().every((animation) => animation.playState !== 'running'),
-        );
+        await waitForSettledMotion(page);
         await page.screenshot({ path: test.info().outputPath(`hs2-nvd36w-after-${label}.png`) });
       }
     expect(opened.writes).toEqual([]);

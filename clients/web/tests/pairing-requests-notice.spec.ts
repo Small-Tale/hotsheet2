@@ -1,6 +1,7 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 
 import { openDemoProject } from './mobile-project-fixture';
+import { waitForSettledMotion } from './settled-motion';
 
 /** One pending request in the server's `RemoteDeviceList.pending` shape, made now by the page's (installed)
  * clock with the server's ten-minute pairing window; synthetic content only. */
@@ -102,13 +103,8 @@ const capture = (page: Page, name: string) =>
   page.screenshot({ path: `target/visual-captures/hs2-bzhmev-${name}.png` });
 
 async function settled(page: Page) {
-  await page.evaluate(async () => {
-    const finite = document
-      .getAnimations()
-      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
-    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
+  await waitForSettledMotion(page);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 // HS2-BZHMEV: a host page learns about a new pairing request without opening Settings. The pushed

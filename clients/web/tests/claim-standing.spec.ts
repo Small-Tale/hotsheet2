@@ -9,6 +9,7 @@ import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { FullTicket, TicketRow } from '../src/api';
 import { desktopApp } from './desktop-draft-files-fixture';
 import { openMockedProject } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 
 // HS2-ZR8B4N: a claim this machine took while its claim backend was unreachable (provisional) and a claim
 // it lost to another machine show distinctly from an exclusive claim in the queue and the inspector, read
@@ -85,15 +86,7 @@ test('shows provisional and lost claims distinctly from an exclusive claim (HS2-
     await expect(notice).toContainText('is working on this provisionally.');
     await expect(notice).not.toContainText('is working on this.');
 
-    const settle = () =>
-      page.waitForFunction(() =>
-        document
-          .getAnimations()
-          .every(
-            (animation) =>
-              animation.playState !== 'running' || animation.effect?.getComputedTiming().endTime === Infinity,
-          ),
-      );
+    const settle = () => waitForSettledMotion(page);
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       for (const [label, width] of [

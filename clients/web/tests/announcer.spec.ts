@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { openDemoProject } from './mobile-project-fixture';
 import { activityEvent, type ServerActivity } from './server-event-fixtures';
+import { waitForSettledMotion } from './settled-motion';
 
 /** Choose `choice` in the announcer settings menu's `submenu` (HS2-PRCC6V), or a top-level item. */
 async function chooseAnnouncerSetting(
@@ -1335,11 +1336,7 @@ test('HS2-51X25Z pops the announcer out to a floating dialog and reattaches it t
   await expect.poll(async () => Math.round((await surface.boundingBox())?.x ?? 0)).toBe(Math.round(moved.x + 8));
   await page.screenshot({ path: `${captureDir}/hs2-51x25z-floating-1440.png` });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect
-    .poll(() =>
-      page.evaluate(() => document.getAnimations().filter((motion) => motion instanceof CSSTransition).length),
-    )
-    .toBe(0);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: `${captureDir}/hs2-51x25z-floating-dark-1440.png` });
   await page.emulateMedia({ colorScheme: 'light' });
 
@@ -1393,11 +1390,7 @@ test('HS2-51X25Z pops the announcer out to a floating dialog and reattaches it t
       )
       .toBe(true);
     // Captures wait for the Workbench's rail motion across the desktop/phone boundary to settle.
-    await expect
-      .poll(() =>
-        page.evaluate(() => document.getAnimations().filter((motion) => motion instanceof CSSTransition).length),
-      )
-      .toBe(0);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `${captureDir}/hs2-51x25z-floating-after-${width}.png` });
   }
 

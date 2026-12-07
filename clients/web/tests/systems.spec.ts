@@ -5,6 +5,7 @@ import { expect, type Page, type Request, test } from '@playwright/test';
 
 import { hostHealthFixture, LONG_PROCESS_NAME } from '../src/ux-demo/host-health-fixtures';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * HS2-DR0ZSQ: the Systems screen in the shipped app against a real server. One real server plays this
@@ -189,11 +190,7 @@ const machineRow = (page: Page, id: string) =>
   page.locator(`[data-component="systems-sidebar"] [data-machine-id="${id}"]`);
 
 async function capture(page: Page, name: string) {
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity),
-  );
+  await waitForSettledMotion(page);
   await page.screenshot({ path: `target/visual-captures/hs2-dr0zsq-${name}.png` });
 }
 

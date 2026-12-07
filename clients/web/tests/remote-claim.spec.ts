@@ -7,6 +7,7 @@ import { expect, test } from '@playwright/test';
 import type { FullTicket, TicketRow } from '../src/api';
 import { desktopApp } from './desktop-draft-files-fixture';
 import { openMockedProject } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 
 const execute = promisify(execFile);
 
@@ -66,14 +67,7 @@ test('marks a claim from another Hot Sheet host as remote and keeps local worker
       await page.setViewportSize({ width, height: 844 });
       await expect(owner(remote.slug)).toBeVisible();
       // Let rail transitions settle so the capture shows the resting layout.
-      await page.waitForFunction(() =>
-        document
-          .getAnimations()
-          .every(
-            (animation) =>
-              animation.playState !== 'running' || animation.effect?.getComputedTiming().endTime === Infinity,
-          ),
-      );
+      await waitForSettledMotion(page);
       await page.screenshot({ path: test.info().outputPath(`hs2-dqjpw0-remote-claim-${label}.png`) });
     }
 

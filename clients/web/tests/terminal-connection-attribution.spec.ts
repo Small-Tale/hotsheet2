@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { PermissionRequest, PollResponse, TerminalInfo } from '../src/api';
 import { desktopApp } from './desktop-draft-files-fixture';
 import { openMockedProject } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 import { printThenEcho } from './terminal-fixture-command';
 
 const TARGET = 'codex-synthetic-target';
@@ -121,14 +122,7 @@ test('reconciles independent hook and MCP attribution without guessing terminal 
     };
     const capture = async (label: string) => {
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      await page.waitForFunction(() =>
-        document
-          .getAnimations()
-          .every(
-            (animation) =>
-              animation.playState !== 'running' || animation.effect?.getComputedTiming().endTime === Infinity,
-          ),
-      );
+      await waitForSettledMotion(page);
       await page.screenshot({ path: test.info().outputPath(`hs2-hba9z8-${label}.png`), animations: 'disabled' });
     };
 
@@ -391,14 +385,8 @@ test('chooses the feedback-primary session from a drawer tab and follows it on e
     const item = (action: string) => menu.locator(`[data-tab-action="${action}"]`);
     // Capture an open menu only after its opening transition settles.
     const settled = () =>
-      page.evaluate(() =>
-        Promise.all(
-          document
-            .getAnimations()
-            // Busy indicators loop forever; only finite transitions such as the menu's opening settle.
-            .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-            .map((animation) => animation.finished.catch(() => undefined)),
-        ).then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))),
+      waitForSettledMotion(page).then(() =>
+        page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))),
       );
     const primaries = async () =>
       (await app.server.request<TerminalInfo[]>('/terminals'))

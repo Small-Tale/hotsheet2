@@ -4,6 +4,7 @@ import { matchesSearchExpression } from '../src/advanced-search';
 import type { TicketRow } from '../src/api';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * Wait until the layout's finite animations (the rail-collapse transition after a resize) have
@@ -12,19 +13,8 @@ import { openMockedProject } from './open-mocked-project';
  * next render is already running when it is counted.
  */
 async function settleRunningAnimations(page: Page): Promise<void> {
-  await expect
-    .poll(() =>
-      page.evaluate(async () => {
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        return document
-          .getAnimations()
-          .filter(
-            (animation) =>
-              animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-          ).length;
-      }),
-    )
-    .toBe(0);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await waitForSettledMotion(page);
 }
 
 const base = {
@@ -504,14 +494,7 @@ test('evaluates has: and date filters and lists them in the search syntax help',
   await page.evaluate(() => {
     window.scrollTo(0, 0);
   });
-  await page.evaluate(async () => {
-    await Promise.all(
-      document
-        .getAnimations()
-        .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
-        .map((animation) => animation.finished.catch(() => {})),
-    );
-  });
+  await waitForSettledMotion(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'target/visual-captures/hs2-de9cmp-structured-narrow.png' });
   await page.setViewportSize({ width: 1800, height: 800 });

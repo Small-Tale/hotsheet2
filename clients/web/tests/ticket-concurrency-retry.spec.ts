@@ -8,6 +8,7 @@ import {
 import { openMockedProject } from './open-mocked-project';
 import { backOnPhone, openTicketOnPhone, phoneTicketView } from './phone-stack';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 // HS2-9S8CV1: a real Markdown checkout 409 names the ticket in its message (`ticket '<slug>' changed
 // since it was read`), so the editors recognize the stale-token refusal by its typed `code`. Every
@@ -316,19 +317,7 @@ test('bounds real stale-token retries, keeps the failure through refresh, then s
       ['wide-again', 1440, 900],
     ] as const) {
       await page.setViewportSize({ width, height });
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              document
-                .getAnimations()
-                .filter(
-                  (animation) =>
-                    animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-                ).length,
-          ),
-        )
-        .toBe(0);
+      await waitForSettledMotion(page);
       if (width >= 1024) {
         await expect
           .poll(() => page.locator('#app-left-rail').evaluate((node) => node.getBoundingClientRect().left))
@@ -432,20 +421,7 @@ async function exerciseResponsiveConflict(page: Page, controlledResize: boolean)
           await openTicketOnPhone(page, slug);
         } else await expect(rail).toHaveAttribute('data-collapsed', 'false');
         // Rails slide after a breakpoint change; wait until no finite animation is still running.
-        await expect
-          .poll(() =>
-            page.evaluate(
-              () =>
-                document
-                  .getAnimations()
-                  .filter(
-                    (animation) =>
-                      animation.playState === 'running' &&
-                      animation.effect?.getComputedTiming().iterations !== Infinity,
-                  ).length,
-            ),
-          )
-          .toBe(0);
+        await waitForSettledMotion(page);
         await subject(phone).scrollIntoViewIfNeeded();
         await expect(subject(phone)).toBeInViewport();
         await expect

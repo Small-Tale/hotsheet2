@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
+import { waitForSettledMotion } from './settled-motion';
 
 // HS2-WGTQ6X: switching back to a project keeps its drawer terminal alive — the same emulator
 // and socket, painted on the first frame — instead of rebuilding it and replaying scrollback.
@@ -320,11 +321,7 @@ for (const [width, height] of [
       }),
     ).toHaveCount(0);
     // Let the phone sidebar finish sliding in before the capture.
-    await expect
-      .poll(() =>
-        page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === 'running').length),
-      )
-      .toBe(0);
+    await waitForSettledMotion(page);
     await expect(close).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: `target/visual-captures/hs2-c7gmqn-settings-close-action-${width}.png` });
     await close.click();

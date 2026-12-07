@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { openMockedProject } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 import { installTerminalFixture } from './terminal-feedback-fixture';
 
 // HS2-TWZSZF: a borderless, iconic search button next to the drawer's hide button expands into a field
@@ -245,14 +246,7 @@ test('HS2-HPDX81 the open search, its count, and Hide stay inside a phone-width 
   // Every listed rail control lies inside the drawer's own box (no clipping past its right edge), once
   // the shell's resize transitions have settled.
   const expectInsideDrawer = async (...controls: ReturnType<typeof page.locator>[]) => {
-    await page.evaluate(() =>
-      Promise.all(
-        document
-          .getAnimations()
-          .filter((animation) => animation instanceof CSSTransition)
-          .map((animation) => animation.finished.catch(() => undefined)),
-      ),
-    );
+    await waitForSettledMotion(page);
     const bounds = (await drawer.boundingBox())!;
     for (const control of controls) {
       const box = (await control.boundingBox())!;
@@ -357,14 +351,7 @@ test('HS2-SWY5DQ the active terminal search match survives wide-narrow-wide resi
     await expect
       .poll(async () => (await reports()).length, { message: `re-search at ${width}px` })
       .toBeGreaterThan(before);
-    await page.evaluate(() =>
-      Promise.all(
-        document
-          .getAnimations()
-          .filter((animation) => animation instanceof CSSTransition)
-          .map((animation) => animation.finished.catch(() => undefined)),
-      ),
-    );
+    await waitForSettledMotion(page);
     const since = (await reports()).slice(before);
     expect(since.map((report) => report.resultIndex + 1)).toEqual(since.map(() => index));
     await active(index);

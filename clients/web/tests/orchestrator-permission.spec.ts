@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { desktopApp } from './desktop-draft-files-fixture';
 import { openMockedProject } from './open-mocked-project';
 import { setLeftRail } from './project-sidebar-layout';
+import { waitForSettledMotion } from './settled-motion';
 
 const TARGET = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
 
@@ -152,9 +153,7 @@ test('keeps an orchestrator card out of the project auto-allow (HS2-42WS4Z)', as
       await expect(popup).not.toContainText('Auto-allow in');
       await expect(popup.getByRole('button', { name: 'Stop auto-allow Countdown' })).toHaveCount(0);
       // The popup moves between layers when the width changes; capture once it settles.
-      await page.waitForFunction(() =>
-        document.getAnimations().every((animation) => animation.playState !== 'running'),
-      );
+      await waitForSettledMotion(page);
       await expect(popup).toBeVisible();
       await popup.screenshot({ path: `target/visual-captures/hs2-42ws4z-card-${width}.png` });
     }
@@ -212,9 +211,7 @@ test('keeps orchestrator answers listed and revocable while the vault is locked 
       });
       // Panels slide when the width changes; capture once the list is fully on screen.
       await expect(preview).toBeInViewport({ ratio: 1 });
-      await page.waitForFunction(() =>
-        document.getAnimations().every((animation) => animation.playState !== 'running'),
-      );
+      await waitForSettledMotion(page);
       await expect
         .poll(() => remembered.evaluate((element) => element.getBoundingClientRect().right))
         .toBeLessThanOrEqual(width);
@@ -272,9 +269,7 @@ test('sets an orchestrator rule sentence in body type (HS2-7NGC69)', async ({ co
         }
         await preview.scrollIntoViewIfNeeded();
         await expect(preview).toBeInViewport({ ratio: 1 });
-        await page.waitForFunction(() =>
-          document.getAnimations().every((animation) => animation.playState !== 'running'),
-        );
+        await waitForSettledMotion(page);
         await preview.screenshot({ path: `target/visual-captures/hs2-ay0xpm-rule-${scheme}-${width}.png` });
       }
     }

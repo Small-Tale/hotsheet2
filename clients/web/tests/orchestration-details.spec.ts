@@ -23,6 +23,7 @@ import {
   type Ticket,
   visualPass,
 } from './orchestration-real-fixtures';
+import { waitForSettledMotion } from './settled-motion';
 
 const execute = promisify(execFile);
 const REPO = 'acme/synthetic-widgets';
@@ -1040,14 +1041,7 @@ test('HS2-QDARNW Why It Is Not Running names the chosen site and each site passe
     // Visual QA: 1440, 1100, 390 (the card's inspector sheet), wide again, in both color schemes.
     const directory = join('target', 'visual-captures', 'hs2-qdarnw');
     await mkdir(directory, { recursive: true });
-    const settle = () =>
-      page.waitForFunction(() =>
-        document
-          .getAnimations()
-          .every(
-            (animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity,
-          ),
-      );
+    const settle = () => waitForSettledMotion(page);
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       for (const [index, [width, height]] of (

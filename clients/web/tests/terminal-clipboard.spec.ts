@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { readClipboardText } from './clipboard-text';
 import { openMockedProject } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 import { installTerminalFixture, project } from './terminal-feedback-fixture';
 
 // HS2-FRB545: phone terminals copy their text through a selectable sheet and paste from the clipboard,
@@ -214,11 +215,8 @@ test('copies all terminal text or a selection from the phone copy sheet', async 
   await expect
     .poll(() => field.evaluate((node: HTMLTextAreaElement) => node.scrollHeight - node.scrollTop - node.clientHeight))
     .toBeLessThanOrEqual(2);
-  await sheet.evaluate(async (node) => {
-    await Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => 0)));
-  });
-  // Web Awesome's dialog entrance runs in its shadow root; let it settle before capturing.
-  await page.waitForTimeout(400);
+  // Web Awesome's dialog entrance runs in its shadow root; let it settle before capturing (HS2-FTQBKP).
+  await waitForSettledMotion(page);
   await page.screenshot({ path: test.info().outputPath('hs2-frb545-copy-sheet-390.png') });
 
   // Nothing selected: Copy takes everything.
@@ -311,11 +309,8 @@ test('falls back to a paste sheet when clipboard reading is denied or unavailabl
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('');
   await field.fill('pwd\nwhoami');
-  await sheet.evaluate(async (node) => {
-    await Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => 0)));
-  });
-  // Web Awesome's dialog entrance runs in its shadow root; let it settle before capturing.
-  await page.waitForTimeout(400);
+  // Web Awesome's dialog entrance runs in its shadow root; let it settle before capturing (HS2-FTQBKP).
+  await waitForSettledMotion(page);
   await page.screenshot({ path: test.info().outputPath('hs2-frb545-paste-sheet-390.png') });
   let before = (await sentInput(page)).length;
   await sheet.getByRole('button', { name: 'Paste', exact: true }).tap();

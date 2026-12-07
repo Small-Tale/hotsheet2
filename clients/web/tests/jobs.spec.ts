@@ -9,6 +9,7 @@ import { openMockedProject } from './open-mocked-project';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { seedLocalGitTickets } from './real-ticket-fixture';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 for (const mode of ['List', 'Started'] as const) {
   test(`HS2-KBGVB7 keeps the ${mode} ticket collection when Jobs settles`, async ({ page }, testInfo) => {
@@ -305,19 +306,7 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
         'data-mobile',
         String(isMobileViewport(width)),
       );
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              document
-                .getAnimations()
-                .filter(
-                  (animation) =>
-                    animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-                ).length,
-          ),
-        )
-        .toBe(0);
+      await waitForSettledMotion(page);
       if (width === 1440) await expectProjectSidebarLayout(page, true);
     };
     for (const width of [1440, 900, 390, 1440]) {

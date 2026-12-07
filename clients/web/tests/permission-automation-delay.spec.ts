@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { desktopApp, dialog, openNewTicket } from './desktop-draft-files-fixture';
+import { waitForSettledMotion } from './settled-motion';
 
 for (const action of ['allow', 'deny'] as const) {
   test(`persists 5 seconds and automatically ${action === 'allow' ? 'allows' : 'denies'} a real permission request (HS2-0XF17D)`, async ({
@@ -77,14 +78,7 @@ for (const action of ['allow', 'deny'] as const) {
           await page.setViewportSize({ width, height: 900 });
           await delay.getByRole('combobox').click();
           await expect(delay.getByRole('option', { name: '5 seconds', exact: true })).toBeInViewport();
-          await page.waitForFunction(() =>
-            document
-              .getAnimations()
-              .every(
-                (animation) =>
-                  animation.playState !== 'running' || animation.effect?.getComputedTiming().iterations === Infinity,
-              ),
-          );
+          await waitForSettledMotion(page);
           await page.screenshot({ path: `target/visual-captures/hs2-qagsjk-${name}.png` });
           await page.keyboard.press('Escape');
         }

@@ -5,6 +5,7 @@ import { isMobileViewport } from '../src/mobile-layout';
 import { openMockedProject } from './open-mocked-project';
 import { seedLocalGitTickets } from './real-ticket-fixture';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 test('HS2-4VK4BN linked Jobs in ticket summaries, header and reader @ci-webkit', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
@@ -79,19 +80,7 @@ test('HS2-4VK4BN linked Jobs in ticket summaries, header and reader @ci-webkit',
     await report({ action: 'progress', ...producer, step: 'unit', done: 7 });
     await expect(link).toContainText('70%');
     await expect(summary).toContainText('7/10');
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            document
-              .getAnimations()
-              .filter(
-                (animation) =>
-                  animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-              ).length,
-        ),
-      )
-      .toBe(0);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: testInfo.outputPath('linked-jobs-sidebar-wide.png') });
     // A large feed stays in the existing content scroll owner, never in fixed header chrome.
     for (let index = 0; index < 12; index++)
@@ -115,36 +104,12 @@ test('HS2-4VK4BN linked Jobs in ticket summaries, header and reader @ci-webkit',
       await readerLink.click();
       await expect(reader.getByRole('button', { name: 'Collapse Synthetic linked checks', exact: true })).toBeFocused();
       expect(await readerHeader.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(360);
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              document
-                .getAnimations()
-                .filter(
-                  (animation) =>
-                    animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-                ).length,
-          ),
-        )
-        .toBe(0);
+      await waitForSettledMotion(page);
       await page.screenshot({ path: testInfo.outputPath(`linked-jobs-reader-${width}.png`) });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
     await page.emulateMedia({ colorScheme: 'dark' });
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            document
-              .getAnimations()
-              .filter(
-                (animation) =>
-                  animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
-              ).length,
-        ),
-      )
-      .toBe(0);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: testInfo.outputPath('linked-jobs-reader-dark.png') });
     await report({ action: 'finish', ...producer, status: 'succeeded', summary: 'Synthetic checks passed' });
     await expect(reader.getByRole('button', { name: `Show Job for ${ticket.slug}`, exact: true })).toContainText(
