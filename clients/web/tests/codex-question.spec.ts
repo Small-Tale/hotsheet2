@@ -6,6 +6,7 @@ import { expect, type Locator, test } from '@playwright/test';
 import type { TerminalInfo } from '../src/api';
 import { desktopApp } from './desktop-draft-files-fixture';
 import { openMockedProject } from './open-mocked-project';
+import { expectUnclippedPromptShadow } from './prompt-shadow';
 import { printThenEcho } from './terminal-fixture-command';
 
 // HS2-D0QTGB: a question a Codex session asks through `request_user_input_async` reaches the
@@ -104,6 +105,7 @@ test('shows a Codex rollout question in the app and clears it on terminal input 
       });
       expect(watch, `${label}: the same presented popup`).toEqual({ same: true, presented: true, events: [] });
       await expectFooterActionsApart(popup, width);
+      await expectUnclippedPromptShadow(popup);
       await page.screenshot({ path: test.info().outputPath(`hs2-d0qtgb-codex-question-${label}.png`) });
       await page.screenshot({
         path: `target/visual-captures/hs2-5ev4n9-question-footer-${label}-${browserName}.png`,

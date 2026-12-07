@@ -36,8 +36,10 @@ export function HaltedSessionPopup({ episode }: { episode: HaltedSessionEpisode 
       tabindex={-1}
       aria-label={episode.kind === 'question' ? 'AI waiting for your answer' : 'AI session halted'}
     >
+      {/* The dialog scrolls, so it paints the shadow outside its scrollport and the card keeps only its
+          loud border; a card shadow would be clipped into square corners (HS2-D6T8EH, as HS2-Q3R273). */}
       <NotificationCard
-        elevation="popup"
+        elevation="popup-contained"
         identity={episode.sessionName}
         projectName={episode.projectName}
         summary={{

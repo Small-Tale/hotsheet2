@@ -1,5 +1,7 @@
 /* Native top-layer placement mirrors the permission popup; the shared NotificationCard owns the visible
-   frame and its narrow layout (HS2-XS71FB). */
+   frame and its narrow layout (HS2-XS71FB). The dialog is the scrollport, so it paints the radius and
+   shadow itself, outside that scrollport, and the card (`popup-contained`) paints none: a card shadow
+   was clipped into a squared-off gray halo at every corner (HS2-D6T8EH, as HS2-Q3R273 for permissions). */
 .halted-session-popup {
   position: fixed;
   inset: auto remify(16px) auto auto;
@@ -12,10 +14,10 @@
   padding: 0;
   overflow-y: auto;
   border: 0;
-  border-radius: 0;
+  border-radius: remify(16px);
   color: inherit;
-  background: transparent;
-  box-shadow: none;
+  background: var(--wa-color-surface-default);
+  box-shadow: var(--wa-shadow-l);
   transition: none;
 }
 .halted-session-popup[open] {

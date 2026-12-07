@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { expect, it } from 'vitest';
 
 import { HaltedSessionPopup } from './halted-session-popup';
@@ -19,7 +22,7 @@ it('composes an accessible permission-style halt card with the production action
   expect(markup).toContain('popover="manual"');
   expect(markup).toContain('data-top-layer-overlay');
   expect(markup).toContain('aria-label="AI session halted"');
-  expect(markup).toMatch(/<article class="notification-card" data-elevation="popup"/);
+  expect(markup).toMatch(/<article class="notification-card" data-elevation="popup-contained"/);
   expect(markup).toContain('class="notification-card__details" data-appearance="code"');
   expect(markup).toContain('halted-session-popup__primary');
   expect(markup).toContain('data-action="open-halted-session"');
@@ -80,4 +83,19 @@ it('labels each question above Kerf-owned choices, never as a legend on an app f
   expect(free).toMatch(/<input[^>]*name="other-2"/);
   expect(free).toContain('maxlength="2000"');
   expect(free).not.toContain('name="choice-2"');
+});
+
+it('paints the prompt shadow on the scrolling dialog, never on the card it clips (HS2-D6T8EH)', () => {
+  for (const kind of ['terminal', 'question'] as const) {
+    const markup = String(
+      HaltedSessionPopup({
+        episode: { key: kind, kind, projectId: 'p', projectName: 'P', sessionId: 't', sessionName: 'S', message: 'm' },
+      }),
+    );
+    expect(markup).toContain('data-elevation="popup-contained"');
+  }
+  const css = readFileSync(resolve(import.meta.dirname, 'halted-session-popup.css'), 'utf8');
+  expect(css).toMatchSource(
+    /\.halted-session-popup \{[^}]*overflow-y:auto;[^}]*border-radius:remify\(16px\);[^}]*background:var\(--wa-color-surface-default\);[^}]*box-shadow:var\(--wa-shadow-l\);/,
+  );
 });
