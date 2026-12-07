@@ -32134,6 +32134,10 @@ test('draws all annotation tools and keeps keyboard edits in one markup batch (H
   const box = (await surface.boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.18);
   await expect(gallery.locator('.attachment-gallery__annotation[data-shape="insertion"]')).toBeVisible();
+  // A finished gesture focuses the note field in the next animation frame. Wait for that focus
+  // before returning to the stage, or the frame can land after stage.focus() and the `r` and
+  // Enter below type into the note instead of drawing (HS2-2GTZTJ).
+  await expect(noteField).toBeFocused();
   await stage.focus();
   await page.keyboard.press('r');
   await page.keyboard.press('Enter');
