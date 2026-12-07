@@ -260,3 +260,52 @@ test('HS2-W1XEH7 leaves minimized projects out of each workspace unless it shows
     ['AI', false],
   ]);
 });
+
+test('HS2-VYN8Q0 lists minimized projects after the open ones under a Minimized Projects heading', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const strip = await openTwoProjects(page);
+  // Minimize the first tab, so tab order alone would list it first.
+  await strip.locator('[data-tab-kind="project"]').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Minimize Tab' }).click();
+  await expect(strip.locator('[data-tab-kind="project"]')).toHaveCount(1);
+  const dialog = await openGridVisibility(page);
+  const heading = dialog.locator('[data-terminal-visibility-minimized]');
+  const order = () =>
+    dialog
+      .locator('[data-component="list-header"] [data-project-id]')
+      .evaluateAll((nodes) => nodes.map((node) => node.textContent.trim()));
+  await expect(heading).toHaveCount(0);
+  await dialog.getByRole('checkbox', { name: 'Show minimized' }).check();
+  await expect(heading).toBeVisible();
+  await expect(heading.getByRole('heading', { name: /Minimized Projects/ })).toBeVisible();
+  await expect.poll(order).toEqual(['second', 'demo']);
+  // The minimized project's section sits under the heading, after the open project's.
+  await expect(heading.getByRole('button', { name: /All demo/ })).toBeVisible();
+  await expect(heading.getByRole('button', { name: /All second/ })).toHaveCount(0);
+  // Toggling a minimized project's item still hides and shows its grid tile.
+  const grid = page.getByRole('region', { name: 'Workspace Grid' });
+  const agentRow = heading.locator('[data-action="toggle-terminal-visibility"]', { hasText: 'Demo Agent' });
+  await agentRow.click();
+  await expect(agentRow).toContainText('Hidden');
+  await expect(grid.locator('[data-terminal-key$=":demo-agent"]')).toHaveCount(0);
+  await agentRow.click();
+  await expect(agentRow).toContainText('Visible');
+  await expect(grid.locator('[data-terminal-key$=":demo-agent"]')).toHaveCount(1);
+  const capture = 'target/visual-captures/hs2-vyn8q0';
+  await dialog.screenshot({ path: `${capture}/light-wide.png`, animations: 'disabled' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await dialog.screenshot({ path: `${capture}/dark-wide.png`, animations: 'disabled' });
+  await page.setViewportSize({ width: 960, height: 800 });
+  await dialog.screenshot({ path: `${capture}/dark-medium.png`, animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(heading).toBeVisible();
+  await page.screenshot({ path: `${capture}/dark-narrow.png`, animations: 'disabled' });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.screenshot({ path: `${capture}/light-narrow.png`, animations: 'disabled' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dialog.screenshot({ path: `${capture}/light-wide-return.png`, animations: 'disabled' });
+  // Show minimized off again: the heading and the minimized section leave together.
+  await dialog.getByRole('checkbox', { name: 'Show minimized' }).uncheck();
+  await expect(heading).toHaveCount(0);
+  await expect.poll(order).toEqual(['second']);
+});

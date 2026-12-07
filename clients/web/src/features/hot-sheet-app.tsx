@@ -276,6 +276,8 @@ export interface HotSheetAppDependencies {
   workspaceSearchActive: () => boolean;
   /** The projects a scope's workspace lists: minimized ones only when it shows them (HS2-W1XEH7). */
   terminalScopeGroups: (scope: string) => TerminalDashboardGroup[];
+  /** Minimized project tabs; the visibility dialog lists their sections last (HS2-VYN8Q0). */
+  minimizedProjectIds: () => readonly string[];
 }
 
 /**
@@ -430,6 +432,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
     viewMode,
     workspaceSearchActive,
     terminalScopeGroups,
+    minimizedProjectIds,
   } = dependencies;
   let renderedTicketCollectionKey = initialRenderedTicketCollectionKey;
   function HotSheetApp() {
@@ -626,6 +629,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
           state={terminalVisibility.value}
           scope={visibilityScope ?? TERMINAL_DASHBOARD_VISIBILITY_SCOPE}
           groups={terminalScopeGroups(visibilityScope ?? TERMINAL_DASHBOARD_VISIBILITY_SCOPE)}
+          minimizedProjectIds={minimizedProjectIds()}
           chatFeatureOn={featureOn('ai-chat')}
           contextMenu={terminalVisibilityContextMenu.value}
         />

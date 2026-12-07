@@ -253,4 +253,66 @@ describe('TerminalVisibilityDialog', () => {
     // Show minimized sits in the footer beside the bulk actions.
     expect(on.indexOf('Show minimized')).toBeLessThan(on.indexOf('hide-all-terminals-in-group'));
   });
+  it('lists minimized projects after the open ones under a Minimized Projects heading (HS2-VYN8Q0)', () => {
+    const project = (projectId: string, projectName: string) => ({
+      projectId,
+      projectName,
+      sessions: [
+        {
+          id: 'shell',
+          projectId,
+          projectName,
+          title: `${projectName} shell`,
+          alive: true,
+          busy: false,
+          scrollback: '',
+        },
+      ],
+    });
+    const tabs = [
+      project('alpha', 'Alpha'),
+      project('beta', 'Beta'),
+      project('gamma', 'Gamma'),
+      project('delta', 'Delta'),
+    ];
+    const render = (minimizedProjectIds: string[], list = tabs) =>
+      String(
+        TerminalVisibilityDialog({
+          open: true,
+          state: setShowMinimizedInGroup(initialTerminalVisibilityState(), 'default', true),
+          scope: 'dashboard',
+          groups: list,
+          chatFeatureOn: true,
+          minimizedProjectIds,
+        }),
+      );
+    const sections = (markup: string) => [...markup.matchAll(/data-project-id="([^"]+)"/g)].map((match) => match[1]);
+    const grouped = render(['delta', 'beta']);
+    expect(sections(grouped)).toEqual(['alpha', 'gamma', 'beta', 'delta']);
+    expect(grouped).toContain('data-terminal-visibility-minimized=""');
+    expect(grouped).toContain('Minimized Projects');
+    expect(grouped).toContain('2 minimized projects');
+    expect(grouped).toMatch(/data-divider="before"/);
+    const heading = grouped.indexOf('data-terminal-visibility-minimized');
+    expect(heading).toBeGreaterThan(grouped.indexOf('data-project-id="gamma"'));
+    expect(heading).toBeLessThan(grouped.indexOf('data-project-id="beta"'));
+    // Minimized project headings nest under the group heading; open ones stay at level 2.
+    expect(grouped).toMatch(/<h3[^>]*>[^]*?data-project-id="beta"/);
+    expect(grouped.slice(0, heading)).not.toContain('<h3');
+    // A minimized project's toggle still names and acts on its own items.
+    expect(grouped).toContain('Hide All Beta Terminals');
+    expect(grouped).toContain('data-item-id="beta:shell"');
+    // Nothing minimized, or only stale ids: one flat list in tab order, no heading.
+    for (const ids of [[], ['gone']]) {
+      const flat = render(ids);
+      expect(sections(flat)).toEqual(['alpha', 'beta', 'gamma', 'delta']);
+      expect(flat).not.toContain('data-terminal-visibility-minimized');
+    }
+    // Every listed project minimized: the heading leads without a divider before it.
+    const all = render(['alpha', 'beta', 'gamma', 'delta']);
+    expect(sections(all)).toEqual(['alpha', 'beta', 'gamma', 'delta']);
+    expect(all).toContain('4 minimized projects');
+    expect(all).not.toMatch(/data-divider="before"/);
+    expect(render(['beta'])).toContain('1 minimized project');
+  });
 });

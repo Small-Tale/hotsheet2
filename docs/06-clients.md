@@ -4431,7 +4431,12 @@ listed type, else Items). It is the header's only keyboard stop, with no trailin
 button and no disclosure state. Hide Listed and Show Listed stay in the footer. A **Show minimized** checkbox in the dialog footer
 (HS2-W1XEH7) is off by default and remembered per workspace. Off, items of minimized
 project tabs are left out: they are not listed, not shown in that workspace's grid, and not
-counted by the eye badge. On, they are listed and follow their own visibility. Hide Listed,
+counted by the eye badge. On, they are listed and follow their own visibility: the open
+projects' sections come first in tab order, then a **Minimized Projects** `ListHeader`
+(divider before it, with a count) and the minimized projects' sections in tab order, their
+headings one level below it (HS2-VYN8Q0). The heading is not collapsible because Show minimized
+is already the opt-in; the grouping is the same `partitionMinimizedProjects` the grid sidebar and
+rail switcher use (HS2-RNW1YT, HS2-2609BW). Hide Listed,
 Show Listed and the heading toggles act only on listed items. The choice is stored as
 `showMinimized` on the workspace's group in `localStorage hotsheet.terminals.visibility-groups`
 (absent means off, so older saved groups read as off), and survives reload. Terminal kind comes from the creation request:

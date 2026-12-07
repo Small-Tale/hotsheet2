@@ -129,6 +129,7 @@ export function TerminalVisibilityDialogDemo() {
         scope="dashboard"
         groups={terminalVisibilityDemoProjects()}
         chatFeatureOn={terminalVisibilityDemoChatFeature.value}
+        minimizedProjectIds={[terminalVisibilityDemoMinimizedGroup.projectId]}
         contextMenu={terminalVisibilityDemoContextMenu.value}
       />
       <TerminalVisibilityNameDialog prompt={terminalVisibilityDemoNamePrompt.value} />

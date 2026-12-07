@@ -8118,6 +8118,7 @@ export async function startHotSheetWebClient() {
     viewMode,
     workspaceSearchActive,
     terminalScopeGroups,
+    minimizedProjectIds: () => minimizedProjectIds.value,
   });
   mount(appRoot, withControlledOpen(appRoot, HotSheetApp));
   const disposeStandby = standby.wire();

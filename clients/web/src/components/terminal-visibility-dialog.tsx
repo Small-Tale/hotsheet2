@@ -19,6 +19,7 @@ import { Eye, EyeOff, MessageSquare, Pencil, Plus, Sparkles, Terminal, Trash2 } 
 
 import { contextMenuAnchor } from '../context-menu-position';
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
+import { MINIMIZED_PROJECTS_LABEL, partitionMinimizedProjects } from '../project-minimization';
 import {
   DEFAULT_TERMINAL_VISIBILITY_GROUP_ID,
   effectiveTerminalVisibleTypes,
@@ -39,6 +40,11 @@ export interface TerminalVisibilityDialogProps {
   groups: TerminalDashboardGroup[];
   /** Whether the AI chat feature area is on; off, AI Chats shows only while a chat is listed (HS2-4TKASN). */
   chatFeatureOn: boolean;
+  /**
+   * Minimized project tabs (HS2-VYN8Q0): when the workspace shows them, their sections follow the
+   * open projects' under a Minimized Projects heading.
+   */
+  minimizedProjectIds?: readonly string[];
   contextMenu?: { id: string; x: number; y: number };
 }
 
@@ -108,6 +114,7 @@ export function TerminalVisibilityDialog({
   scope,
   groups,
   chatFeatureOn,
+  minimizedProjectIds = [],
   contextMenu,
 }: TerminalVisibilityDialogProps) {
   const activeId = state.activeByScope[scope] ?? DEFAULT_TERMINAL_VISIBILITY_GROUP_ID;
@@ -116,7 +123,64 @@ export function TerminalVisibilityDialog({
   const types = effectiveTerminalVisibleTypes(active, available);
   const choices = TYPE_CHOICES.filter((choice) => available.includes(choice.value));
   const visibleGroups = terminalVisibilityItems(groups, scope, types);
+  // HS2-VYN8Q0: open projects' sections first, minimized ones after, each in tab order.
+  const { open: openGroups, minimized: minimizedGroups } = partitionMinimizedProjects(
+    visibleGroups,
+    (group) => group.projectId,
+    minimizedProjectIds,
+  );
   const hidden = new Set(active.hiddenKeys);
+  const projectSection = (group: (typeof visibleGroups)[number], headingLevel: 2 | 3) => {
+    const show = projectVisibilityToggleTarget(
+      group.items.map((item) => item.key),
+      active.hiddenKeys,
+    );
+    return (
+      <section data-key={group.projectId}>
+        {/* The project name itself acts on the project's listed items (HS2-HC67SP, HS2-DZH5GH):
+          any hidden shows all, otherwise it hides all. Kerf ListHeader's title-action mode keeps
+          it one named stop inside the heading. */}
+        <ListHeader
+          label={group.projectName}
+          headingLevel={headingLevel}
+          titleAction={TERMINALS_ACTIONS.toggleTerminalVisibilityProject.value}
+          titleActionLabel={`${show ? 'Show' : 'Hide'} All ${group.projectName} ${terminalVisibilityItemsNoun(
+            group.items.map((item) => item.kind),
+          )}`}
+          titleTriggerAttributes={{ 'data-project-id': group.projectId }}
+        />
+        <List className="terminal-visibility-dialog__rows">
+          {group.items.map((item) => {
+            const { key, label } = item;
+            const visible = !hidden.has(key);
+            return (
+              <ListItem
+                action="toggle-terminal-visibility"
+                itemId={key}
+                accessibleLabel={`${visible ? 'Hide' : 'Show'} ${label}`}
+                state={visible ? 'visible' : 'hidden'}
+                icon={<LucideIcon icon={visible ? Eye : EyeOff} name={visible ? 'eye' : 'eye-off'} />}
+                label={
+                  visible ? (
+                    label
+                  ) : (
+                    <Text variant="span" tone="quiet">
+                      {label}
+                    </Text>
+                  )
+                }
+                trailing={
+                  <Text variant="span" size="compact" tone="quiet">
+                    {visible ? 'Visible' : 'Hidden'}
+                  </Text>
+                }
+              />
+            );
+          })}
+        </List>
+      </section>
+    );
+  };
 
   return (
     <div className="terminal-visibility-dialog" data-key="terminal-visibility-dialog-2">
@@ -219,56 +283,21 @@ export function TerminalVisibilityDialog({
           {visibleGroups.length === 0 ? (
             <Text tone="quiet">No workspace items match the selected types.</Text>
           ) : (
-            visibleGroups.map((group) => {
-              const show = projectVisibilityToggleTarget(
-                group.items.map((item) => item.key),
-                active.hiddenKeys,
-              );
-              return (
-                <section data-key={group.projectId}>
-                  {/* The project name itself acts on the project's listed items (HS2-HC67SP, HS2-DZH5GH):
-                    any hidden shows all, otherwise it hides all. Kerf ListHeader's title-action mode keeps
-                    it one named stop inside the heading. */}
+            <>
+              {openGroups.map((group) => projectSection(group, 2))}
+              {minimizedGroups.length > 0 && (
+                <section data-key="minimized-projects" data-terminal-visibility-minimized="">
                   <ListHeader
-                    label={group.projectName}
-                    titleAction={TERMINALS_ACTIONS.toggleTerminalVisibilityProject.value}
-                    titleActionLabel={`${show ? 'Show' : 'Hide'} All ${group.projectName} ${terminalVisibilityItemsNoun(
-                      group.items.map((item) => item.kind),
-                    )}`}
-                    titleTriggerAttributes={{ 'data-project-id': group.projectId }}
+                    label={MINIMIZED_PROJECTS_LABEL}
+                    size="m"
+                    divider={openGroups.length > 0 ? 'before' : 'none'}
+                    count={minimizedGroups.length}
+                    countLabel={`${minimizedGroups.length} minimized project${minimizedGroups.length === 1 ? '' : 's'}`}
                   />
-                  <List className="terminal-visibility-dialog__rows">
-                    {group.items.map((item) => {
-                      const { key, label } = item;
-                      const visible = !hidden.has(key);
-                      return (
-                        <ListItem
-                          action="toggle-terminal-visibility"
-                          itemId={key}
-                          accessibleLabel={`${visible ? 'Hide' : 'Show'} ${label}`}
-                          state={visible ? 'visible' : 'hidden'}
-                          icon={<LucideIcon icon={visible ? Eye : EyeOff} name={visible ? 'eye' : 'eye-off'} />}
-                          label={
-                            visible ? (
-                              label
-                            ) : (
-                              <Text variant="span" tone="quiet">
-                                {label}
-                              </Text>
-                            )
-                          }
-                          trailing={
-                            <Text variant="span" size="compact" tone="quiet">
-                              {visible ? 'Visible' : 'Hidden'}
-                            </Text>
-                          }
-                        />
-                      );
-                    })}
-                  </List>
+                  <List gap="l">{minimizedGroups.map((group) => projectSection(group, 3))}</List>
                 </section>
-              );
-            })
+              )}
+            </>
           )}
         </List>
         {contextMenu && contextMenu.id !== DEFAULT_TERMINAL_VISIBILITY_GROUP_ID && (
