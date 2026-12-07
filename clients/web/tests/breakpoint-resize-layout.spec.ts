@@ -120,3 +120,37 @@ for (const widths of [
     await expect.poll(async () => (await rails(page)).left?.content.x).toBe(0);
   });
 }
+
+test('HS2-5DQAE5 keeps the Code Review inspector inside the viewport across desktop → phone → desktop', async ({
+  page,
+}, testInfo) => {
+  const shell = page.locator('[data-component="app-shell"]');
+  const rightRail = page.locator('#app-right-rail');
+  const codeReview = rightRail.getByRole('tab', { name: 'Code Review' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openDemoProject(page);
+  // The demo fixture serves HS2-M1's detail, so its inspector finishes loading.
+  const row = page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-M1"]');
+  await row.click();
+  await expect(rightRail).toHaveAttribute('data-collapsed', 'false');
+  await codeReview.click();
+  await expect(codeReview).toHaveAttribute('aria-selected', 'true');
+  const initial = await rails(page);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(shell).toHaveAttribute('data-mobile', 'true');
+  await twoFrames(page);
+  // The phone has no right rail to clip: its surfaces push onto the navigation stack (HS2-AZTESX).
+  await expect(rightRail).toHaveCount(0);
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  expect(await overflowingRightEdge(page)).toEqual([]);
+  await page.screenshot({ path: testInfo.outputPath('hs2-5dqae5-390.png') });
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(shell).toHaveAttribute('data-mobile', 'false');
+  await twoFrames(page);
+  expect((await rails(page)).right).toEqual(initial.right);
+  await expect(codeReview).toHaveAttribute('aria-selected', 'true');
+  expect(await overflowingRightEdge(page)).toEqual([]);
+  await page.screenshot({ path: testInfo.outputPath('hs2-5dqae5-1280-return.png') });
+});
