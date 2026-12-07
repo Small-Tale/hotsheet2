@@ -31,6 +31,29 @@ export function setRememberedPermissionPattern(key: string, kind: RememberedPrev
   const preview = rememberedPreviews.get(key);
   if (preview) rememberedPreviews.set(key, { ...preview, kind, expression, selected: [] });
 }
+/**
+ * A new rule type for the confirmation: exact and placeholder rules start from the action itself, and a
+ * regex starts as the action escaped and anchored (HS2-9TA5HH shares this with the catalog demo).
+ */
+export function changeRememberedPermissionPatternKind(key: string, kind: RememberedPreview['kind'], action: string) {
+  if (!rememberedPreviews.has(key)) return false;
+  setRememberedPermissionPattern(
+    key,
+    kind,
+    kind === 'regex' ? `^${action.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$` : action,
+  );
+  return true;
+}
+/**
+ * Replace the selected text of the reviewed pattern with `{{token}}` and keep it as a placeholder rule.
+ * Returns the new pattern text, or undefined when nothing is selected or no confirmation is open.
+ */
+export function insertRememberedPermissionPlaceholder(key: string, value: string, start: number, end: number) {
+  if (!rememberedPreviews.has(key) || start === end) return undefined;
+  const expression = `${value.slice(0, start)}{{token}}${value.slice(end)}`;
+  setRememberedPermissionPattern(key, 'template', expression);
+  return expression;
+}
 export function toggleRememberedPermissionSuggestion(item: PermissionItem, index: number) {
   const preview = rememberedPreviews.get(item.key);
   const suggestions = item.suggestions ?? [];

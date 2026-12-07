@@ -9287,6 +9287,76 @@ test('answers, ignores, and resets the standalone permission and notification de
   }
 });
 
+test('edits the remembered-rule pattern in the standalone permission demos (HS2-9TA5HH)', async ({ page }) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/ux-demo?component=permission-request');
+    const demo = page.locator('[data-permission-request-demo]'),
+      card = demo.locator('[data-component="permission-request-card"]'),
+      report = demo.locator('[data-demo-event]');
+    // The request type control drives the demo whether or not the settings rail is open.
+    await page
+      .locator('[data-settings="permission-request"] [name="request"]')
+      .evaluate((node: HTMLElement & { value: string }) => {
+        node.value = 'secret-command';
+        node.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    await card.getByRole('button', { name: 'Always Allow', exact: true }).click();
+    const kind = card.getByLabel('Permission rule type'),
+      pattern = card.getByLabel('Reviewed permission pattern'),
+      spans = card.locator('[data-permission-suggestion-index]');
+    await expect(kind).toHaveValue('exact');
+    await spans.first().click();
+    await expect(kind).toHaveValue('template');
+    await expect(pattern).toHaveValue(
+      "curl -H 'Authorization: Bearer {{token}}' https://api.example.test --token=demo0secret02",
+    );
+    await expect(spans.first()).toHaveText('Remove');
+    await spans.last().click();
+    await expect(pattern).toHaveValue(
+      "curl -H 'Authorization: Bearer {{token}}' https://api.example.test --token={{token}}",
+    );
+    await page.screenshot({ path: `target/visual-captures/claude/hs2-9ta5hh-request-spans-${width}.png` });
+    await spans.first().click();
+    await spans.last().click();
+    await expect(kind).toHaveValue('exact');
+    await expect(pattern).toHaveCount(0);
+    await kind.selectOption('regex');
+    await expect(pattern).toHaveValue(
+      "^curl -H 'Authorization: Bearer demo0token0001' https://api\\.example\\.test --token=demo0secret02$",
+    );
+    await kind.selectOption('template');
+    // Select the bearer token in the pattern and replace it with the placeholder.
+    await pattern.evaluate((node: HTMLTextAreaElement) => {
+      const start = node.value.indexOf('demo0token0001');
+      node.focus();
+      node.setSelectionRange(start, start + 'demo0token0001'.length);
+    });
+    await card.getByRole('button', { name: 'Replace selected text with {{token}}' }).click();
+    await expect(pattern).toHaveValue(
+      "curl -H 'Authorization: Bearer {{token}}' https://api.example.test --token=demo0secret02",
+    );
+    await expect(pattern).toBeFocused();
+    await pattern.fill("curl -H 'Authorization: Bearer {{token}}' https://api.example.test");
+    // Typing keeps the field under the caret (no re-render, as in production); the confirmed rule carries it.
+    await card.getByRole('button', { name: 'Confirm Always Allow' }).click();
+    await expect(card).toHaveAttribute('data-state', 'allow');
+    await expect(report).toContainText(
+      "Remembered pattern: curl -H 'Authorization: Bearer {{token}}' https://api.example.test",
+    );
+
+    await page.goto('/ux-demo?component=notification-center');
+    const center = page.locator('[data-notification-center-demo]'),
+      queued = center.locator('[data-component="permission-request-card"]:not([data-resolved])');
+    await queued.getByRole('button', { name: 'Allow This AI Session' }).click();
+    await queued.getByLabel('Permission rule type').selectOption('template');
+    await expect(queued.getByLabel('Reviewed permission pattern')).toHaveValue(/^~\/Documents\/hotsheet2/);
+    await page.screenshot({ path: `target/visual-captures/claude/hs2-9ta5hh-center-pattern-${width}.png` });
+    await queued.getByRole('button', { name: 'Confirm Allow This AI Session' }).click();
+    await expect(center.locator('[data-demo-event]')).toContainText('Remembered pattern: ~/Documents/hotsheet2');
+  }
+});
+
 test('top-layer permission popup paints its rounded shadow outside its short-viewport scroller', async ({ page }) => {
   await page.setViewportSize({ width: 1568, height: 832 });
   await page.goto('/ux-demo?component=permission-request');

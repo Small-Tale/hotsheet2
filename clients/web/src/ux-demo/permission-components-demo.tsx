@@ -7,10 +7,16 @@ import { createScope } from 'kerfjs/scope';
 
 import { NotificationCenter } from '../components/notification-center';
 import {
+  changeRememberedPermissionPatternKind,
+  insertRememberedPermissionPlaceholder,
   PermissionRequestCard,
   type PermissionRequestCardState,
   PermissionRequestPopup,
+  rememberedPermissionPreview,
+  reviewedPermissionPattern,
+  setRememberedPermissionPattern,
   setRememberedPermissionPreview,
+  toggleRememberedPermissionSuggestion,
   updatePermissionCountdownText,
 } from '../components/permission-request-card';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
@@ -75,7 +81,18 @@ const history: PermissionHistoryItem[] = [
 ];
 
 export type PermissionDemoVariant = PermissionRequestCardState | 'allowed' | 'denied' | 'external';
-export type PermissionDemoRequest = 'command' | 'edit' | 'read' | 'tool-without-details';
+export type PermissionDemoRequest = 'command' | 'secret-command' | 'edit' | 'read' | 'tool-without-details';
+
+/** Synthetic secrets the server would flag as possible secret spans (HS2-9TA5HH). */
+const secretCommand = "curl -H 'Authorization: Bearer demo0token0001' https://api.example.test --token=demo0secret02";
+const secretSpan = (secret: string, label: string) => {
+  const start = secretCommand.indexOf(secret);
+  return { start, end: start + secret.length, label, placeholder: 'token' as const };
+};
+const secretSuggestions = [
+  secretSpan('demo0token0001', 'Bearer token'),
+  secretSpan('demo0secret02', 'Secret assignment'),
+];
 
 export const permissionRequestSettings = {
   presentation: signal<'popup' | 'flow' | 'top-layer' | 'list'>('popup'),
@@ -142,6 +159,8 @@ function demoItem(): PermissionItem {
     switch (request) {
       case 'command':
         return { tool: 'Bash', action: 'npm run test:unit\nnpm run lint' };
+      case 'secret-command':
+        return { tool: 'Bash', action: secretCommand, suggestions: secretSuggestions };
       case 'edit':
         return {
           tool: 'Edit',
@@ -191,6 +210,12 @@ function clearPermissionRequestOutcome(): void {
   permissionRequestDemoState.revision.value += 1;
 }
 
+/** The reviewed pattern a confirmed rule remembers, named in the report (HS2-9TA5HH). */
+const patternReport = (key: string) => {
+  const pattern = reviewedPermissionPattern(key);
+  return pattern ? ` Remembered pattern: ${pattern.expression}` : '';
+};
+
 const decisionReport = (decision: PermissionDecision, scope: PermissionScope) =>
   decision === 'deny'
     ? 'Denied: the agent receives the answer and the request moves to history.'
@@ -216,11 +241,12 @@ export function resolvePermissionRequestDemo(
     permissionRequestDemoState.revision.value += 1;
     return;
   }
+  const remembered = patternReport(pending.key);
   setRememberedPermissionPreview(pending.key);
   resetPermissionRequestDemoCountdown();
   permissionRequestSettings.variant.value = decision === 'deny' ? 'denied' : 'allowed';
   permissionRequestDemoState.decidedScope.value = scope;
-  permissionRequestDemoState.event.value = decisionReport(decision, scope);
+  permissionRequestDemoState.event.value = decisionReport(decision, scope) + remembered;
   permissionRequestDemoState.revision.value += 1;
   if (root)
     syncSettingsControls(root, 'permission-request', { values: { variant: permissionRequestSettings.variant.value } });
@@ -361,6 +387,7 @@ export function PermissionRequestSettings() {
         value={permissionRequestSettings.request.value}
         choices={[
           { value: 'command', label: 'Run Command' },
+          { value: 'secret-command', label: 'Run Command With Secrets' },
           { value: 'edit', label: 'Edit File' },
           { value: 'read', label: 'Read File' },
           { value: 'tool-without-details', label: 'Tool Without Details' },
@@ -422,13 +449,14 @@ export function resolveNotificationCenterDemo(
     notificationCenterDemo.revision.value += 1;
     return;
   }
+  const remembered = patternReport(key);
   setRememberedPermissionPreview(key);
   notificationCenterDemo.pending.value = notificationCenterDemo.pending.value.filter((value) => value.key !== key);
   notificationCenterDemo.history.value = [
     { ...item, ignored: false, decision, scope, resolvedAt: Date.now() },
     ...notificationCenterDemo.history.value,
   ];
-  notificationCenterDemo.event.value = decisionReport(decision, scope);
+  notificationCenterDemo.event.value = decisionReport(decision, scope) + remembered;
   notificationCenterDemo.revision.value += 1;
 }
 
@@ -473,6 +501,53 @@ export function NotificationCenterSettings() {
       </Button>
     </DemoSettingsForm>
   );
+}
+
+/** The pending request a demo's confirmation belongs to, if that confirmation is open. */
+function demoPendingItem(demo: 'request' | 'center', key: string): PermissionItem | undefined {
+  const item =
+    demo === 'request' ? demoItem() : notificationCenterDemo.pending.value.find((value) => value.key === key);
+  return item && item.key === key && rememberedPermissionPreview(key) ? item : undefined;
+}
+
+function rerenderPermissionDemo(demo: 'request' | 'center'): void {
+  if (demo === 'request') permissionRequestDemoState.revision.value += 1;
+  else notificationCenterDemo.revision.value += 1;
+}
+
+/**
+ * The confirmation's pattern editor (HS2-9TA5HH), through the same preview helpers production wires in
+ * `interactions/notifications-and-links.ts`: a rule type starts from the action (regex escaped and
+ * anchored), Use/Remove on a secret span rewrites the pattern, and the selection becomes `{{token}}`.
+ */
+export function changePermissionDemoPatternKind(
+  demo: 'request' | 'center',
+  key: string,
+  kind: 'exact' | 'template' | 'regex',
+): void {
+  const item = demoPendingItem(demo, key);
+  if (item && changeRememberedPermissionPatternKind(key, kind, item.action)) rerenderPermissionDemo(demo);
+}
+
+export function togglePermissionDemoSuggestion(demo: 'request' | 'center', key: string, index: number): void {
+  const item = demoPendingItem(demo, key);
+  if (!item || !Number.isInteger(index)) return;
+  toggleRememberedPermissionSuggestion(item, index);
+  rerenderPermissionDemo(demo);
+}
+
+/** Typing keeps the pattern without re-rendering the field under the caret, as in production. */
+export function editPermissionDemoPattern(key: string, expression: string): void {
+  setRememberedPermissionPattern(key, rememberedPermissionPreview(key)?.kind ?? 'template', expression);
+}
+
+export function insertPermissionDemoPlaceholder(
+  key: string,
+  value: string,
+  start: number,
+  end: number,
+): string | undefined {
+  return insertRememberedPermissionPlaceholder(key, value, start, end);
 }
 
 /** Which demo a request action belongs to, and its request key, decision, and scope. */
@@ -554,6 +629,49 @@ function wirePermissionComponentsDemo(root: HTMLElement): () => void {
   demoListeners.add(
     delegate(root, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.pauseNotifications.selector, (_event, target) => {
       if (requestAction(target).demo === 'request') hidePermissionRequestDemo('paused');
+    }),
+  );
+  const editorDemo = (target: Element) => requestAction(target).demo;
+  demoListeners.add(
+    delegate(root, 'change', '[data-permission-pattern-kind]', (_event, target) => {
+      const control = target as HTMLSelectElement,
+        demo = editorDemo(control),
+        key = control.dataset.permissionPatternKind;
+      if (demo && key) changePermissionDemoPatternKind(demo, key, control.value as 'exact' | 'template' | 'regex');
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'click', '[data-permission-suggestion-index]', (_event, target) => {
+      const button = target as HTMLElement,
+        demo = editorDemo(button);
+      if (demo)
+        togglePermissionDemoSuggestion(
+          demo,
+          button.dataset.requestKey ?? '',
+          Number(button.dataset.permissionSuggestionIndex),
+        );
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'input', '[data-permission-pattern-expression]', (_event, target) => {
+      const field = target as HTMLTextAreaElement,
+        key = field.dataset.permissionPatternExpression;
+      if (editorDemo(field) && key) editPermissionDemoPattern(key, field.value);
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'click', '[data-permission-insert-placeholder]', (_event, target) => {
+      const key = (target as HTMLElement).dataset.permissionInsertPlaceholder,
+        field =
+          key &&
+          [...root.querySelectorAll<HTMLTextAreaElement>('[data-permission-pattern-expression]')].find(
+            (item) => item.dataset.permissionPatternExpression === key,
+          );
+      if (!editorDemo(target) || !key || !field) return;
+      const expression = insertPermissionDemoPlaceholder(key, field.value, field.selectionStart, field.selectionEnd);
+      if (expression === undefined) return;
+      field.value = expression;
+      field.focus();
     }),
   );
   demoListeners.add(

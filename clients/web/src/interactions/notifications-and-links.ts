@@ -8,6 +8,8 @@ import type { createClientNotifications } from '../client-notifications';
 import { type NotificationView } from '../components/notification-navigation';
 import { wireNotificationSettings } from '../components/notification-settings-interactions';
 import {
+  changeRememberedPermissionPatternKind,
+  insertRememberedPermissionPlaceholder,
   rememberedPermissionPreview,
   reviewedPermissionPattern,
   setRememberedPermissionPattern,
@@ -392,16 +394,9 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
       const control = target as HTMLSelectElement,
         key = control.dataset.permissionPatternKind;
       if (!key) return;
-      const current = rememberedPermissionPreview(key);
-      if (!current) return;
-      const kind = control.value as 'exact' | 'template' | 'regex';
       const action = (pendingPermissions().find((item) => item.key === key) ?? heldReviewItem(key))?.action ?? '';
-      setRememberedPermissionPattern(
-        key,
-        kind,
-        kind === 'regex' ? `^${action.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$` : action,
-      );
-      permissionRevision.value += 1;
+      if (changeRememberedPermissionPatternKind(key, control.value as 'exact' | 'template' | 'regex', action))
+        permissionRevision.value += 1;
     }),
   );
   lifetime.add(
@@ -429,11 +424,15 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
         [...document.querySelectorAll<HTMLTextAreaElement>('[data-permission-pattern-expression]')].find(
           (item) => item.dataset.permissionPatternExpression === key,
         );
-      if (!key || !field || field.selectionStart === field.selectionEnd) return;
-      const start = field.selectionStart,
-        end = field.selectionEnd;
-      field.value = `${field.value.slice(0, start)}{{token}}${field.value.slice(end)}`;
-      setRememberedPermissionPattern(key, 'template', field.value);
+      if (!key || !field) return;
+      const expression = insertRememberedPermissionPlaceholder(
+        key,
+        field.value,
+        field.selectionStart,
+        field.selectionEnd,
+      );
+      if (expression === undefined) return;
+      field.value = expression;
       field.focus();
     }),
   );

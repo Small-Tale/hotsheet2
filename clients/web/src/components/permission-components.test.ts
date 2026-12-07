@@ -14,6 +14,8 @@ import { NotificationCenter } from './notification-center';
 import { NotificationNavigation } from './notification-navigation';
 import { NotificationsPausedBanner } from './notifications-paused-banner';
 import {
+  changeRememberedPermissionPatternKind,
+  insertRememberedPermissionPlaceholder,
   PermissionRequestCard,
   PermissionRequestPopup,
   rememberedPermissionPreview,
@@ -882,6 +884,31 @@ describe('chat-scoped permission answers (HS2-JNHAYB)', () => {
     toggleRememberedPermissionSuggestion(item, 0);
     expect(reviewedPermissionPattern(item.key)).toBeUndefined();
     setRememberedPermissionPreview(item.key);
+  });
+  it('changes the rule type from the action and replaces a selection with {{token}} (HS2-9TA5HH)', () => {
+    const key = 'kind-change',
+      action = 'curl https://site.test/a?b=1';
+    expect(changeRememberedPermissionPatternKind(key, 'regex', action)).toBe(false);
+    expect(insertRememberedPermissionPlaceholder(key, action, 0, 4)).toBeUndefined();
+    setRememberedPermissionPreview(key, 'always', action);
+    expect(changeRememberedPermissionPatternKind(key, 'regex', action)).toBe(true);
+    expect(reviewedPermissionPattern(key)).toEqual({
+      version: 1,
+      kind: 'regex',
+      expression: '^curl https://site\\.test/a\\?b=1$',
+    });
+    changeRememberedPermissionPatternKind(key, 'template', action);
+    expect(reviewedPermissionPattern(key)?.expression).toBe(action);
+    // An empty selection changes nothing; a selection becomes the placeholder and the rule a template.
+    expect(insertRememberedPermissionPlaceholder(key, action, 5, 5)).toBeUndefined();
+    expect(insertRememberedPermissionPlaceholder(key, action, 27, 28)).toBe('curl https://site.test/a?b={{token}}');
+    expect(reviewedPermissionPattern(key)).toMatchObject({
+      kind: 'template',
+      expression: 'curl https://site.test/a?b={{token}}',
+    });
+    changeRememberedPermissionPatternKind(key, 'exact', action);
+    expect(reviewedPermissionPattern(key)).toBeUndefined();
+    setRememberedPermissionPreview(key);
   });
   it('offers Allow This AI Session and announces a group of identical requests', () => {
     const single = String(PermissionRequestCard({ item: pending, presentation: 'popup' }));

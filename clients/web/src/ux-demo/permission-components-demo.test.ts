@@ -4,8 +4,11 @@ import {
   advancePermissionRequestDemoCountdown,
   cancelNotificationCenterDemoRule,
   cancelPermissionRequestDemoRule,
+  changePermissionDemoPatternKind,
+  editPermissionDemoPattern,
   hidePermissionRequestDemo,
   ignoreNotificationCenterDemo,
+  insertPermissionDemoPlaceholder,
   NotificationCenterDemo,
   notificationCenterDemo,
   permissionDemoCountdownRemainingMs,
@@ -17,6 +20,7 @@ import {
   resetPermissionRequestDemo,
   resolveNotificationCenterDemo,
   resolvePermissionRequestDemo,
+  togglePermissionDemoSuggestion,
 } from './permission-components-demo';
 
 describe('PermissionRequestCard demo Settings', () => {
@@ -170,6 +174,63 @@ describe('PermissionRequestCard demo decisions (HS2-RCVZZ9)', () => {
     hidePermissionRequestDemo('paused');
     expect(String(PermissionRequestDemo())).not.toContain('permission-request-popup');
     expect(permissionRequestDemoState.event.value).toContain('until Resume');
+  });
+});
+
+describe('permission demo pattern editor (HS2-9TA5HH)', () => {
+  beforeEach(() => {
+    resetPermissionRequestDemo();
+    resetNotificationCenterDemo();
+  });
+
+  it('uses and removes secret spans, changes the rule type, and confirms the reviewed pattern', () => {
+    permissionRequestSettings.request.value = 'secret-command';
+    resolvePermissionRequestDemo('allow', 'always', false);
+    let markup = String(PermissionRequestDemo());
+    expect(markup).toContain('Possible secret spans');
+    expect(markup).toContain('demo0token0001</mark>');
+    const key = 'hotsheet2:42';
+    togglePermissionDemoSuggestion('request', key, 0);
+    markup = String(PermissionRequestDemo());
+    expect(markup).toContain('Bearer {{token}}');
+    expect(markup).toContain('aria-pressed>Remove');
+    togglePermissionDemoSuggestion('request', key, 1);
+    expect(String(PermissionRequestDemo())).toContain('--token={{token}}');
+    togglePermissionDemoSuggestion('request', key, 0);
+    togglePermissionDemoSuggestion('request', key, 1);
+    expect(String(PermissionRequestDemo())).not.toContain('Reviewed pattern');
+    // Out-of-range indexes and other keys change nothing.
+    togglePermissionDemoSuggestion('request', key, 9);
+    togglePermissionDemoSuggestion('request', 'missing', 0);
+    expect(String(PermissionRequestDemo())).not.toContain('Reviewed pattern');
+
+    changePermissionDemoPatternKind('request', key, 'regex');
+    expect(String(PermissionRequestDemo())).toContain('Constrained regex');
+    expect(String(PermissionRequestDemo())).toContain('^curl -H');
+    changePermissionDemoPatternKind('request', key, 'template');
+    expect(insertPermissionDemoPlaceholder(key, 'curl secret', 5, 11)).toBe('curl {{token}}');
+    editPermissionDemoPattern(key, 'curl {{token}} https://api.example.test');
+    resolvePermissionRequestDemo('allow', 'always', true);
+    expect(permissionRequestSettings.variant.value).toBe('allowed');
+    expect(permissionRequestDemoState.event.value).toContain(
+      'Remembered pattern: curl {{token}} https://api.example.test',
+    );
+  });
+
+  it('wires the same editor in the queue and resets it with the entry', () => {
+    const key = notificationCenterDemo.pending.value[0].key;
+    changePermissionDemoPatternKind('center', key, 'template');
+    expect(String(NotificationCenterDemo())).not.toContain('Reviewed pattern');
+    resolveNotificationCenterDemo(key, 'allow', 'chat', false);
+    changePermissionDemoPatternKind('center', key, 'template');
+    expect(String(NotificationCenterDemo())).toContain('Reviewed pattern');
+    resetNotificationCenterDemo();
+    expect(String(NotificationCenterDemo())).not.toContain('Reviewed pattern');
+    resolveNotificationCenterDemo(key, 'allow', 'chat', false);
+    expect(String(NotificationCenterDemo())).not.toContain('Reviewed pattern');
+    changePermissionDemoPatternKind('center', key, 'regex');
+    resolveNotificationCenterDemo(key, 'allow', 'chat', true);
+    expect(notificationCenterDemo.event.value).toContain('Remembered pattern: ^~/Documents');
   });
 });
 

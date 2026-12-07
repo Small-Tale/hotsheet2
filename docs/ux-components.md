@@ -2032,13 +2032,19 @@ capability-aware sections when their underlying features and data contracts land
   stopping it removes the complete automation presentation and leaves the request pending.
   Its UX demo settings preview popup/list presentations; pending, resolving, failed,
   disconnected, allowed, denied, and externally resolved states; command/edit/read/
-  detail-free tool requests; allow/deny/no countdown; optional explanation; and the
+  detail-free tool requests, plus a command with two synthetic secret-span suggestions
+  (HS2-9TA5HH); allow/deny/no countdown; optional explanation; and the
   Always Allow capability, with a live 13-second countdown that reaches zero and resets
   for continued review, plus a complete settings reset round trip. The card's own actions
   work locally in the demo (HS2-RCVZZ9): Deny and Allow Once answer into history and set
   the State control; Allow This AI Session and Always Allow open their confirmation, with
   Back returning; Ignore and Pause Notifications close the popup and pause its countdown,
-  and a line under the example reports the effect the shipped app would have.
+  and a line under the example reports the effect the shipped app would have. The
+  confirmation's pattern editor works through the card's exported preview helpers that
+  production also calls (HS2-9TA5HH): Rule type starts from the action (a regex escaped and
+  anchored), Use/Remove rewrites the pattern for each secret span, typing edits it, and
+  Replace selected text with `{{token}}` swaps the selection; the confirmed answer's report
+  names the remembered pattern.
 - `PermissionRequestPopup` — non-modal presentation of the shared request card. Its `layer`
   variant anchors it to its host's top-right corner (`inline`), places it in its host's layout so
   the host positions it (`flow`, the AI conversation's sidecar), or lifts it into the browser
@@ -2168,8 +2174,8 @@ capability-aware sections when their underlying features and data contracts land
   (HS2-D38KZF). `inset="page"` (default) pads it as a centered workspace page; `inset="flush"`
   drops that padding where the host already insets content, as the ticket rail's sunken list
   does (HS2-8FS5BJ). Its UX demo answers a pending request into the top of history,
-  confirms remembered scopes first, marks an ignored request without removing it, and
-  Reset restores the fixture queue (HS2-RCVZZ9)
+  confirms remembered scopes first with the same working pattern editor (HS2-9TA5HH), marks
+  an ignored request without removing it, and Reset restores the fixture queue (HS2-RCVZZ9)
 - `AttentionBadge`
 - `NativeNotificationRouter`
 - `NotificationPreferences`

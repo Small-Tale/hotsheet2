@@ -22285,6 +22285,57 @@ test('offers secret spans without changing the exact default and lets each be re
   });
 });
 
+test('starts a regex from the escaped action and replaces a selection with {{token}} (HS2-9TA5HH)', async ({
+  page,
+}) => {
+  await mockProject(page);
+  const action = 'npm test --url=https://site.test/a?b=def456';
+  let pending: Array<Record<string, unknown>> = [
+    pendingPermission({
+      id: 94,
+      project: '/work/demo.hs2',
+      connection: 'chat',
+      tool: 'Bash',
+      action,
+      agent: 'claude',
+      always_allow_supported: true,
+    }),
+  ];
+  const answers: Array<Record<string, unknown>> = [];
+  await page.route('**/permissions', (route) => route.fulfill({ json: pending }));
+  await page.route(/\/permissions\/\d+$/, (route) => {
+    answers.push(route.request().postDataJSON() as Record<string, unknown>);
+    pending = [];
+    return route.fulfill({ json: { connection: 'chat', decision: 'allow', persisted: false } });
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const popup = page.locator('[data-component="permission-request-popup"]'),
+    kind = popup.getByLabel('Permission rule type'),
+    pattern = popup.getByLabel('Reviewed permission pattern');
+  await popup.getByRole('button', { name: 'Allow This AI Session' }).click();
+  await kind.selectOption('regex');
+  await expect(pattern).toHaveValue('^npm test --url=https://site\\.test/a\\?b=def456$');
+  await kind.selectOption('template');
+  await expect(pattern).toHaveValue(action);
+  await pattern.evaluate((node: HTMLTextAreaElement) => {
+    const start = node.value.indexOf('def456');
+    node.focus();
+    node.setSelectionRange(start, start + 'def456'.length);
+  });
+  await popup.getByRole('button', { name: 'Replace selected text with {{token}}' }).click();
+  await expect(pattern).toHaveValue('npm test --url=https://site.test/a?b={{token}}');
+  await expect(pattern).toBeFocused();
+  await popup.getByRole('button', { name: 'Confirm Allow This AI Session' }).click();
+  await expect(popup).toHaveCount(0);
+  expect(answers[0].pattern).toEqual({
+    version: 1,
+    kind: 'template',
+    expression: 'npm test --url=https://site.test/a?b={{token}}',
+  });
+});
+
 test('previews three recent permission answers and searches the scrollable full list (HS2-16XPHH)', async ({
   page,
 }) => {
