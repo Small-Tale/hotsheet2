@@ -35,6 +35,19 @@ describe('feature areas (HS2-3GJZGG)', () => {
     expect(new Set(FEATURE_AREAS.map((area) => area.id)).size).toBe(FEATURE_AREAS.length);
   });
 
+  it('gives every experimental area, and only those, a short maturity line (HS2-TC7GBH)', () => {
+    for (const area of FEATURE_AREAS) {
+      if (area.group === 'experimental') {
+        expect(area.maturity, area.id).toMatch(/^Early/);
+        expect(area.maturity!.length, area.id).toBeLessThanOrEqual(110);
+        expect(area.maturity, area.id).not.toMatch(/functional/i);
+      } else expect(area.maturity, area.id).toBeUndefined();
+    }
+    expect(FEATURE_AREAS.find((area) => area.id === 'code-review')?.maturity).toBe(
+      'Early design concept; only partly works.',
+    );
+  });
+
   it('reads the server choice, falls back to the default while unread, and resets', () => {
     expect(featureOn('drive')).toBe(false);
     featureSettings.value = view({ drive: true, standby: false });

@@ -40,6 +40,7 @@ export function FeatureSettings({ settings, message = '' }: FeatureSettingsProps
           checked={featureOn(area.id, settings)}
           label={area.label}
           hint={area.hint}
+          hintDetail={area.maturity}
           rootAttributes={{ 'data-feature-row': area.id }}
         />
       ))}

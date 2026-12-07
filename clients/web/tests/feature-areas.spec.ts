@@ -134,6 +134,15 @@ for (const scheme of ['light', 'dark'] as const)
       expect(Math.abs(boxX - headingX)).toBeLessThanOrEqual(2);
 
       const drive = features.getByRole('switch', { name: 'Drive with AI' });
+      // Each experimental switch carries its maturity as Kerf's quiet italic second line, and in
+      // its accessible description; optional areas carry none (HS2-TC7GBH).
+      const maturity =
+        'Early; works in limited use, but its options and feedback still need refinement and wider testing.';
+      const driveRow = features.locator('[data-feature-row="drive"]');
+      await expect(driveRow.getByText(maturity)).toBeVisible();
+      expect(await driveRow.getByText(maturity).evaluate((node) => getComputedStyle(node).fontStyle)).toBe('italic');
+      await expect(drive).toHaveAccessibleDescription(new RegExp(maturity.replace(/[.;,]/g, '.')));
+      await expect(features.locator('[data-feature-row="workers-view"]').getByText(/^Early/)).toHaveCount(0);
       await expect(drive).not.toBeChecked();
       await drive.check();
       await expect

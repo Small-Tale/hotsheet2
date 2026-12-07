@@ -49,14 +49,20 @@ export interface FeatureArea {
   label: string;
   /** What the switch turns on or off, in the words of the entry points it hides. */
   hint: string;
+  /**
+   * How far along an experimental area is, shown as the switch's quiet italic second line
+   * (HS2-TC7GBH, Kerf `hintDetail`). Only experimental areas carry one.
+   */
+  maturity?: string;
 }
 
-const experimental = (id: FeatureId, label: string, hint: string): FeatureArea => ({
+const experimental = (id: FeatureId, label: string, hint: string, maturity: string): FeatureArea => ({
   id,
   group: 'experimental',
   defaultOn: false,
   label,
   hint,
+  maturity,
 });
 const optional = (group: Exclude<FeatureGroup, 'experimental'>, id: FeatureId, label: string, hint: string) =>
   ({ id, group, defaultOn: true, label, hint }) satisfies FeatureArea;
@@ -67,30 +73,50 @@ export const FEATURE_AREAS: readonly FeatureArea[] = [
     'ai-chat',
     'AI chat',
     'The chat button in the project sidebar and new AI chats in the terminal drawer. Open chats stay.',
+    'Early; lightly tested by people, and the chat surface still needs design work.',
   ),
-  experimental('drive', 'Drive with AI', 'The Drive button and its options at the foot of the project sidebar.'),
+  experimental(
+    'drive',
+    'Drive with AI',
+    'The Drive button and its options at the foot of the project sidebar.',
+    'Early; works in limited use, but its options and feedback still need refinement and wider testing.',
+  ),
   experimental(
     'project-stats',
     'Project statistics',
     'The statistics page that opens from the completion chart. The chart itself stays.',
+    'Early; lightly tested, and more reports are still being added.',
   ),
   experimental(
     'cross-project-stats',
     'Cross-project stats',
     'The Stats button in the project strip and its shortcut, with Right Now, Overnight, and This Mac.',
+    'Early; lightly tested, and the layout is still being refined.',
   ),
   experimental(
     'auto-grouping',
     'Automatic ticket grouping',
     'An AI turn picks or names a group for each new ticket. Off, no turn runs and the project setting is kept.',
+    'Early; lightly tested, and now also part of Settings › Automation.',
   ),
-  experimental('note-repair', 'Note repair', 'AI-proposed fixes to a note, reviewed before they are saved.'),
+  experimental(
+    'note-repair',
+    'Note repair',
+    'AI-proposed fixes to a note, reviewed before they are saved.',
+    'Early flow; lightly tested, and a redesign is planned.',
+  ),
   experimental(
     'ai-recommendations',
     'AI recommendations',
     'The toolbar action that turns ticket feedback into proposed guidance changes.',
+    'Early; lightly tested, so review every proposal carefully.',
   ),
-  experimental('code-review', 'Code review tab', 'The Code Review tab in the ticket inspector.'),
+  experimental(
+    'code-review',
+    'Code review tab',
+    'The Code Review tab in the ticket inspector.',
+    'Early design concept; only partly works.',
+  ),
   optional(
     'workspace',
     'workspace-grid',

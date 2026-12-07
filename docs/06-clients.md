@@ -6649,7 +6649,7 @@ project needs ([05](05-ai-tool-plugins.md), HS2-TJQFNS), setup reports
 ### Rules
 
 - **One switch per area.** App Settings › Features is the last App Settings category. The maintainer chose one control per area, and Kerf `Switch` because each choice applies the moment it changes (HS2-1MSTXP carries the same change for the General pages).
-  - **Experimental** areas are off by default.
+  - **Experimental** areas are off by default. Each one's switch carries a short maturity line under its hint, rendered by Kerf as quiet italic `hintDetail` (KF-1N7QD5) and joined into the switch's accessible description (HS2-TC7GBH). The lines say how far along the area is and how lightly people have tested it; they never claim it is "functional". Optional areas carry none.
   - **Optional** areas are on by default, so a person can turn them off for a quieter workspace.
   - Core areas are never listed. The foot of the page names them in one line.
   - Restore Defaults clears every choice.
