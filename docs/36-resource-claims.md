@@ -561,7 +561,20 @@ projected attempt. Keep those attempt refs at the claim authority. Compatible wr
 remote for reads and pushes. The receiving restriction for raw and older writers
 and wiring of scheduler and process-exit callers remain separate.
 
-An unbound store, or one bound to a `local` configuration, behaves exactly as before.
+An unbound store, or one bound to a `local` configuration, behaves exactly as before,
+except that a lost claim is still recorded after a pull (below).
+
+**Lost claims on an unbound store (HS2-JKMV7Q).** Without a backend, two machines can
+both claim a ticket; a pull keeps the newer `claimed_by` and unions `claim_history`. After
+every sync pass that pulls, `reconcile` checks each ticket's newest Claim event written by
+this host (`host` = this machine home's host id): when its worker has no later Release,
+its lease (or this host's later renewal) is still live, and the frontmatter now names
+another worker or the same worker on another host, the losing attempt gets a Release
+event (committed, so a later pull never reports it again) and a conflict is recorded
+exactly as for a bound store, with the ticket's `worker_label` (else `claimed_by`) as the
+holder. The renew refusal, session push, and `claim_standing: lost` below then apply
+unchanged. Two clones on the same machine home share a host id, so contention between
+them is not reported; that is not two-machine contention.
 
 **Offline.** With `fail_closed`, a claim, claim-next or renew while the remote cannot be
 reached answers `claim_backend_unreachable` (HTTP 503) and nothing is written. With

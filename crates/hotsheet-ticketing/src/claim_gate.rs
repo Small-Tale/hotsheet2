@@ -778,10 +778,11 @@ pub fn take_conflicts(store: &FsStore) -> Vec<ClaimConflict> {
 
 /// Check every live claim this host holds in `store` against its backend marker: confirm
 /// provisional claims, and repair and report a claim another machine holds. Returns the
-/// conflicts found. Does nothing for an unbound store.
+/// conflicts found. An unbound store has no backend to ask, so its pulled history is
+/// checked instead ([`reconcile_unbound`]).
 pub fn reconcile(store: &FsStore, now: &Timestamp) -> Result<Vec<ClaimConflict>, StoreError> {
     let Some(gate) = ticket_gate(store)? else {
-        return Ok(Vec::new());
+        return reconcile_unbound(store, now);
     };
     let host = crate::claim_host::local_host_id();
     let mut conflicts = Vec::new();
@@ -829,6 +830,92 @@ pub fn reconcile(store: &FsStore, now: &Timestamp) -> Result<Vec<ClaimConflict>,
         }
     }
     Ok(conflicts)
+}
+
+/// HS2-JKMV7Q: claim contention between two machines on a store without a bound claim
+/// backend. A pull merges `claimed_by` by the newer `updated_at` but unions
+/// `claim_history`, so a claim this host lost keeps its open Claim event beside the other
+/// machine's holder. For each such ticket the losing attempt is closed with a Release
+/// event (committed, so a later pull never reports it again, as [`adopt_holder`] does for
+/// a bound store) and a conflict is recorded for the losing session.
+fn reconcile_unbound(store: &FsStore, now: &Timestamp) -> Result<Vec<ClaimConflict>, StoreError> {
+    let Some(host) = crate::claim_host::local_host_id() else {
+        return Ok(Vec::new());
+    };
+    let mut conflicts = Vec::new();
+    for ticket in store.list_tickets()? {
+        if lost_local_claim(&ticket, &host, now).is_none() {
+            continue;
+        }
+        let conflict = store.with_ticket_transaction(|| {
+            let mut current = store.read_ticket(&ticket.id)?;
+            let Some((worker, holder)) = lost_local_claim(&current, &host, now) else {
+                return Ok::<_, StoreError>(None);
+            };
+            crate::ops::append_claim_event(
+                &mut current,
+                ClaimEventKind::Release,
+                &worker,
+                now,
+                None,
+                None,
+            );
+            current.updated_at = now.clone();
+            store.write_ticket_committing(&current)?;
+            Ok(Some(ClaimConflict {
+                ticket: current.id,
+                slug: current.slug.clone(),
+                worker,
+                holder,
+                detected_at: now.clone(),
+            }))
+        })?;
+        if let Some(conflict) = conflict {
+            record_conflict(store, conflict.clone());
+            conflicts.push(conflict);
+        }
+    }
+    Ok(conflicts)
+}
+
+/// The `(losing worker, readable holder)` when `ticket` shows a live claim `host` took
+/// that another machine's claim now overrides: the newest Claim event this host wrote has
+/// no later Release by its worker, its lease (or this host's later renewal) is still live,
+/// and the frontmatter names another worker, or the same worker on another host.
+fn lost_local_claim(ticket: &Ticket, host: &str, now: &Timestamp) -> Option<(String, String)> {
+    let history = &ticket.claim_history;
+    let start = history
+        .iter()
+        .rposition(|e| e.kind == ClaimEventKind::Claim && e.host.as_deref() == Some(host))?;
+    let claim = &history[start];
+    let mut lease = claim.lease_expires_at.clone();
+    for event in history[start + 1..]
+        .iter()
+        .filter(|e| e.worker == claim.worker)
+    {
+        match event.kind {
+            ClaimEventKind::Release => return None,
+            ClaimEventKind::Renew if event.host.as_deref() == Some(host) => {
+                if event.lease_expires_at.is_some() {
+                    lease.clone_from(&event.lease_expires_at);
+                }
+            }
+            ClaimEventKind::Claim | ClaimEventKind::Renew => {}
+        }
+    }
+    if !lease_live(lease.as_ref().map(Timestamp::as_str), now) {
+        return None;
+    }
+    let holder = ticket.claimed_by.as_deref()?;
+    let same_host = ticket.claim_host.as_deref().is_none_or(|h| h == host);
+    if holder == claim.worker && same_host {
+        return None;
+    }
+    let name = ticket
+        .worker_label
+        .clone()
+        .unwrap_or_else(|| holder.to_owned());
+    Some((claim.worker.clone(), name))
 }
 
 #[cfg(test)]

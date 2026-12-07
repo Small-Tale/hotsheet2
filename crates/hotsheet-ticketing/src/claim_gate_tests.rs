@@ -1951,3 +1951,184 @@ fn hs2_xkamkg_local_projection_leaves_republished_claim_and_replacement_advisory
     assert_eq!(refs(), before);
     assert!(provisional_claims(&f.a)[&id].allows_rebind(&replacement, "worker-a"));
 }
+
+// ---- HS2-JKMV7Q: contention on a store without a bound claim backend ----
+
+const OTHER_HOST: &str = "SYNTHETICOTHERHOST";
+
+/// Another machine's claim of `base` by `worker`, written after this host's.
+fn other_machine_claim(base: &Ticket, worker: &str) -> Ticket {
+    let mut theirs = base.clone();
+    let at = now().plus_minutes(1);
+    theirs.claimed_by = Some(worker.into());
+    theirs.claim_lease_expires_at = Some(at.plus_minutes(30));
+    theirs.claim_host = Some(OTHER_HOST.into());
+    theirs.claim_count += 1;
+    theirs.claim_history.push(ClaimEvent {
+        id: Ulid::new(),
+        kind: ClaimEventKind::Claim,
+        worker: worker.into(),
+        at: at.clone(),
+        lease_expires_at: theirs.claim_lease_expires_at.clone(),
+        eta_at: None,
+        worker_label: None,
+        host: Some(OTHER_HOST.into()),
+    });
+    theirs.updated_at = at;
+    theirs
+}
+
+/// HS2-JKMV7Q: on a store without a bound claim backend, a pull that merges another
+/// machine's newer claim over this host's is recorded, surfaced and reported once. The
+/// merge is the semantic driver's own (`merge_tickets`), applied as a pull would.
+#[test]
+fn hs2_jkmv7q_a_merged_claim_lost_on_an_unbound_store_is_recorded_once() {
+    let f = fleet(1, OfflinePolicy::FailClosed);
+    std::fs::remove_file(
+        f.a.root()
+            .join(crate::claim_backends::PROJECT_REGISTRY_FILE),
+    )
+    .unwrap();
+    assert!(ticket_gate(&f.a).unwrap().is_none());
+    let id = f.tickets[0];
+    let base = f.a.read_ticket(&id).unwrap();
+    // Uncontested: this host's own claim is never reported.
+    let ours = claim(&f.a, &id, "worker-a").unwrap();
+    assert!(reconcile(&f.a, &now()).unwrap().is_empty());
+
+    let theirs = other_machine_claim(&base, "worker-b");
+    let merged = crate::merge::merge_tickets(&base, &ours, &theirs).ticket;
+    assert_eq!(merged.claimed_by.as_deref(), Some("worker-b"));
+    f.a.write_ticket_committing(&merged).unwrap();
+
+    let conflicts = reconcile(&f.a, &now()).unwrap();
+    assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+    assert_eq!(
+        (
+            conflicts[0].slug.as_str(),
+            conflicts[0].worker.as_str(),
+            conflicts[0].holder.as_str()
+        ),
+        (base.slug.as_str(), "worker-a", "worker-b")
+    );
+    assert_eq!(pending_conflicts(&f.a), conflicts);
+    let ticket = f.a.read_ticket(&id).unwrap();
+    assert_eq!(ticket.claimed_by.as_deref(), Some("worker-b"));
+    assert_eq!(ticket.claim_host.as_deref(), Some(OTHER_HOST));
+    let last = ticket.claim_history.last().unwrap();
+    assert_eq!(
+        (last.kind, last.worker.as_str()),
+        (ClaimEventKind::Release, "worker-a"),
+        "the lost attempt is closed in the history"
+    );
+    assert!(matches!(
+        standing(&f.a, id),
+        Some(ClaimStanding::Lost { worker, holder, .. })
+            if worker == "worker-a" && holder == "worker-b"
+    ));
+    assert!(matches!(
+        ops::renew(&f.a, &id, now(), lease(60), "worker-a"),
+        Err(OpError::WrongWorker { holder, .. }) if holder == "worker-b"
+    ));
+
+    // A later pass records nothing more, before or after the session was told.
+    assert!(reconcile(&f.a, &now()).unwrap().is_empty());
+    assert_eq!(pending_conflicts(&f.a).len(), 1);
+    acknowledge_conflicts(&f.a, &[id]);
+    assert!(reconcile(&f.a, &now()).unwrap().is_empty());
+    assert!(pending_conflicts(&f.a).is_empty());
+    assert_eq!(standing(&f.a, id), None);
+}
+
+#[test]
+fn hs2_jkmv7q_only_a_live_unreleased_local_claim_overridden_elsewhere_is_lost() {
+    let host = "SYNTHETICLOCALHOST";
+    let at = now();
+    let event = |kind, worker: &str, host: &str, lease: Option<Timestamp>| ClaimEvent {
+        id: Ulid::new(),
+        kind,
+        worker: worker.into(),
+        at: at.clone(),
+        lease_expires_at: lease,
+        eta_at: None,
+        worker_label: None,
+        host: Some(host.into()),
+    };
+    let ticket = |holder: Option<&str>, holder_host: &str, history: Vec<ClaimEvent>| {
+        let mut t = Ticket::new(
+            Ulid::new(),
+            "CL-1",
+            "synthetic",
+            "task",
+            at.clone(),
+            at.clone(),
+        );
+        t.claimed_by = holder.map(str::to_owned);
+        t.claim_host = Some(holder_host.into());
+        t.claim_history = history;
+        t
+    };
+    let live = Some(lease(30));
+    let ours = event(ClaimEventKind::Claim, "worker-a", host, live.clone());
+    let theirs = event(ClaimEventKind::Claim, "worker-b", OTHER_HOST, live.clone());
+
+    // Lost: another machine's worker holds it.
+    let mut lost = ticket(
+        Some("worker-b"),
+        OTHER_HOST,
+        vec![ours.clone(), theirs.clone()],
+    );
+    assert_eq!(
+        lost_local_claim(&lost, host, &at),
+        Some(("worker-a".into(), "worker-b".into()))
+    );
+    lost.worker_label = Some("Synthetic B".into());
+    assert_eq!(
+        lost_local_claim(&lost, host, &at).map(|(_, holder)| holder),
+        Some("Synthetic B".into()),
+        "the readable label names the holder"
+    );
+    // Lost: the same worker id now claims from another host.
+    let same_worker = ticket(Some("worker-a"), OTHER_HOST, vec![ours.clone()]);
+    assert!(lost_local_claim(&same_worker, host, &at).is_some());
+    // Still ours.
+    let held = ticket(Some("worker-a"), host, vec![ours.clone()]);
+    assert_eq!(lost_local_claim(&held, host, &at), None);
+    // Released by its worker (anywhere), or no holder at all.
+    let released = event(ClaimEventKind::Release, "worker-a", OTHER_HOST, None);
+    let after_release = ticket(
+        Some("worker-b"),
+        OTHER_HOST,
+        vec![ours.clone(), released, theirs.clone()],
+    );
+    assert_eq!(lost_local_claim(&after_release, host, &at), None);
+    let unheld = ticket(None, host, vec![ours.clone()]);
+    assert_eq!(lost_local_claim(&unheld, host, &at), None);
+    // An expired lease is not a live loss; this host's later renewal keeps it live.
+    let expired = event(
+        ClaimEventKind::Claim,
+        "worker-a",
+        host,
+        Some(now().plus_minutes(-5)),
+    );
+    let stale = ticket(
+        Some("worker-b"),
+        OTHER_HOST,
+        vec![expired.clone(), theirs.clone()],
+    );
+    assert_eq!(lost_local_claim(&stale, host, &at), None);
+    let renewed = event(ClaimEventKind::Renew, "worker-a", host, live.clone());
+    let kept_live = ticket(
+        Some("worker-b"),
+        OTHER_HOST,
+        vec![expired, renewed, theirs.clone()],
+    );
+    assert!(lost_local_claim(&kept_live, host, &at).is_some());
+    // A newer claim from this host (a local reassignment) is the one that counts.
+    let local_b = event(ClaimEventKind::Claim, "worker-b", host, live);
+    let reassigned = ticket(Some("worker-b"), host, vec![ours, local_b]);
+    assert_eq!(lost_local_claim(&reassigned, host, &at), None);
+    // Claims this host never wrote are never its losses.
+    let foreign = ticket(Some("worker-a"), OTHER_HOST, vec![theirs]);
+    assert_eq!(lost_local_claim(&foreign, host, &at), None);
+}
