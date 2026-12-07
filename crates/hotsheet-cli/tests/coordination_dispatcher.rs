@@ -613,7 +613,9 @@ fn hs2_twzw7x_unregistered_dispatcher_idles_past_half_lease_and_peer_expiry_then
         "the waiter is still waiting"
     );
     assert!(f.run(&["status"]).state.dispatcher.is_none());
-    // The same waiter now receives the authority switch and registers.
+    // The same waiter now receives the authority switch and registers. Its stream was
+    // proven long ago; a backlog that began since (HS2-GE6B3K) no longer delays the wake,
+    // because the writing CLI also wakes the waiter directly (HS2-6YGPF9).
     register_integrator(&f);
     integrator(
         &f,

@@ -62,6 +62,8 @@ mod steps;
 mod store;
 #[cfg(any(target_os = "linux", test))]
 mod tree_plan;
+/// HS2-6YGPF9: writers wake long-lived local waiters directly, beside their file events.
+pub mod wake;
 pub mod watch;
 
 pub use ancestry::{HostRepository, RepositoryHosts, remote_host_path};

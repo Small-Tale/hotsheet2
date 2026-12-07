@@ -360,9 +360,27 @@ by the follower's own requests, never by a timer:
   worker view start `BackgroundWatcher::start_proven`, which reports `Live` only once the stream
   delivers a probe written into the coordination directory after each start or change. Until then
   the existing one-second re-check keeps reading local state, so a backlog delays a write made
-  around the moment a waiter armed by at most that re-check. A backlog that begins after the probe
-  arrived is not detected; HS2-6YGPF9 decides whether long-lived waiters need more. The
-  orchestration settings follower keeps its one-second safety read (HS2-WD475E).
+  around the moment a waiter armed by at most that re-check. The orchestration settings follower
+  keeps its one-second safety read (HS2-WD475E).
+- A backlog that begins after the probe arrived (HS2-GE6B3K) is covered by producer notification
+  (HS2-6YGPF9, `hotsheet_jobs::wake`). Every durable coordination pool write
+  (`Coordinator::persist_pool_json`: `state.json` and the batch and speculation ledgers, from the
+  CLI, server routes and MCP alike) also sends one non-blocking datagram naming the written file to
+  each waiter's socket in the pool's channel, `/tmp/hotsheet2-wake-<euid>/<key>/` (`<key>`: 16 hex
+  of SHA-256 of the canonical coordination directory, so every worktree, the CLI and the server
+  agree; `/tmp` keeps paths under the Unix socket-path limit). The `next` waiter and the worker
+  view bind a datagram socket there (`<pid>-<ulid>.sock`, mode 0600) before their first read and
+  treat a datagram as a change event for that file, so their usual relevance and cursor checks
+  decide and a lease renewal still schedules no queue scan. Both directories must be real
+  directories owned by the effective user with mode 0700, or listening fails and notifying skips;
+  nothing is repaired. A writer never fails or waits: a missing channel has no waiters, a full
+  socket already holds a wake, and a socket that refuses (its waiter was killed) is removed.
+  Starting to listen also removes sockets whose process has exited and channels left empty; a
+  dropped listener removes its socket and an emptied channel. File events remain the fallback and
+  the only path on Windows, where `ReadDirectoryChangesW` delivers per handle in the kernel without
+  a shared daemon that can fall behind. There is no timer and no polling. Ticket-store writes
+  (claims, edits) still wake a dispatcher or integrator `next` through file events only
+  (HS2-WMTD66).
 
 Consumer tests run on `hotsheet_jobs::watch::InProcessStream`, an in-process stand-in for the
 platform service that routes reported events by registered path and depth, in order, and can be

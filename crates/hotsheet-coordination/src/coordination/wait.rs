@@ -5,8 +5,10 @@ use std::fs::OpenOptions;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use hotsheet_jobs::wake::WakeListener;
 use hotsheet_jobs::watch::{
-    BackgroundWatcher, Delivery, EventKind, RecursiveMode, StreamProbe, WatchStatus, rescan_event,
+    BackgroundWatcher, Delivery, Event, EventKind, RecursiveMode, StreamProbe, WatchStatus,
+    event::ModifyKind, rescan_event,
 };
 use hotsheet_ticketing::FileLock;
 use sha2::{Digest, Sha256};
@@ -47,6 +49,32 @@ impl Coordinator {
             );
         }
         BackgroundWatcher::start_proven(paths, probe, handler, status)
+    }
+
+    /// HS2-6YGPF9: listen for this pool's writers, who wake their waiters directly after
+    /// each durable write, and hand `deliver` the file they wrote as a change event. The
+    /// waiter's own relevance and cursor checks then decide, exactly as for a file event,
+    /// so a lease renewal still schedules no queue scan. Bind before the first read. `None`
+    /// (an unsupported platform or an unsafe channel directory) leaves the file events alone.
+    pub(super) fn producer_wake<F>(&self, mut deliver: F) -> Option<WakeListener>
+    where
+        F: FnMut(Delivery) + Send + 'static,
+    {
+        #[cfg(test)]
+        if !self
+            .producer_wake
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return None;
+        }
+        let directory = self.directory.clone();
+        self.wake
+            .listen(move |name| {
+                deliver(Ok(
+                    Event::new(EventKind::Modify(ModifyKind::Any)).add_path(directory.join(name))
+                ));
+            })
+            .ok()
     }
 
     fn lock_waiter(&self, request: &WaitRequest) -> Result<FileLock, CoordinationError> {
@@ -106,6 +134,7 @@ impl Coordinator {
         // HS2-HQJTR6: live only once the stream delivers a probe written after it started,
         // so a lagging stream keeps the re-check below reading instead of trusting events.
         let status = sender.clone();
+        let written = sender.clone();
         let watcher = self.proven_watcher(
             &watched,
             move |event: Delivery| {
@@ -115,6 +144,11 @@ impl Coordinator {
                 let _ = status.send(Ok(rescan_event()));
             },
         );
+        // HS2-6YGPF9: a pool writer also wakes this wait directly, so a stream that falls
+        // behind after it was proven cannot hold a coordination change back.
+        let _producer = self.producer_wake(move |event| {
+            let _ = written.send(event);
+        });
         let mut renew_at = now() + request.lease_seconds / 2;
         // HS2-TWZW7X: a dispatcher may start before dispatcher authority exists. It then
         // waits on genuine state events without registering, and says why.

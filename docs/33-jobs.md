@@ -917,7 +917,12 @@ reported readiness. The measurements and the trace are in
     backlogged `fseventsd` accepts a registration and then holds its events for
     minutes. Until the probe arrives the re-check keeps reading; an unanswered
     probe is written again after 1 s, doubling to 30 s; probes never reach the
-    owner; an unwritable directory trusts the started stream as before;
+    owner; an unwritable directory trusts the started stream as before. A
+    backlog that begins after the proof is covered by producer notification
+    (HS2-6YGPF9): pool writers signal both waiters directly over
+    `hotsheet_jobs::wake` (per-pool datagram sockets in a private `/tmp`
+    channel; `docs/03-indexing-and-query.md` describes it), beside these file
+    events;
   - the Codex rollout follower moves its subscription without waiting, and a
     dropped follower releases its callback at once;
   - the Claude transcript follower (HS2-PTK0CK) keeps its single recursive macOS

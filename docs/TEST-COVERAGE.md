@@ -7062,7 +7062,22 @@ Consumer tests on it (no `fseventsd` timing):
   (held stream; a registration after the wait armed is found by a rescan, never by the stream;
   fails at the hang guard without the proof) and
   `authority_tests::hs2_hqjtr6_a_lagging_stream_delays_a_waiting_dispatcher_only_until_its_recheck`
-  (`next` registers on an authority change the held stream never reports).
+  (`next` registers on an authority change the held stream never reports). Both turn the
+  HS2-6YGPF9 producer wake off, so they still prove the re-check alone.
+- `hotsheet-jobs/src/wake.rs # hs2_6ygpf9_*` (HS2-6YGPF9): a notify wakes a listener with the
+  written file name; the channel is keyed by the canonical directory; notifying without a listener
+  (no channel, emptied channel) is harmless and creates nothing; a stale (refusing) socket is
+  pruned while live ones still wake and non-socket files are left alone; every listener wakes and
+  dropping one removes its socket but keeps the others; repeated writes each wake and invalid
+  names or raw datagrams are dropped; base and channel are 0700 and sockets 0600; an unsafe base
+  (0755) or a symlinked channel is refused and never notified; listening prunes sockets of exited
+  processes and emptied channels but keeps live waiters. `hotsheet-jobs/tests/wake.rs` re-runs its
+  own binary as the writer process (cross-process).
+  `hotsheet-coordination worker_view::tests::hs2_6ygpf9_a_stream_that_lags_after_proof_is_woken_by_the_writer`:
+  the stream is proven live and then held (the HS2-GE6B3K gap), and a registration from another
+  coordinator wakes the view at once with a single rescan. Cross-process through the CLI:
+  `hotsheet-cli::coordination_dispatcher hs2_twzw7x_unregistered_dispatcher_idles_past_half_lease_and_peer_expiry_then_continues`
+  (the writing `integrator authority` process wakes the long-idle waiter directly).
 
 Real-stream smoke tests, one per consumer module, wait for the stream to be live and then for an
 ordered delivery, bounded by `REAL_STREAM_TEST_BOUND` (five minutes):

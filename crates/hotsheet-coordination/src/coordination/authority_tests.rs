@@ -783,6 +783,9 @@ fn hs2_hqjtr6_a_lagging_stream_delays_a_waiting_dispatcher_only_until_its_rechec
     let stream = hotsheet_jobs::watch::InProcessStream::default();
     stream.hold();
     *c.stream.lock().unwrap() = Some(stream.clone());
+    // HS2-6YGPF9: the re-check alone is under test, so the writer's direct wake is off.
+    c.producer_wake
+        .store(false, std::sync::atomic::Ordering::Relaxed);
     let (hook_project, hook_store) = (project.clone(), store.clone());
     *c.waiting_unregistered.lock().unwrap() = Some(Box::new(move || {
         Coordinator::open(&hook_project, &hook_store)

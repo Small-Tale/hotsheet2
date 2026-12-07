@@ -112,6 +112,12 @@ pub struct Coordinator {
     /// waits, so a test holds and releases events as a backlogged `fseventsd` does.
     #[cfg(test)]
     pub(crate) stream: std::sync::Mutex<Option<hotsheet_jobs::watch::InProcessStream>>,
+    /// HS2-6YGPF9: where every durable pool write wakes this pool's waiters directly.
+    wake: hotsheet_jobs::wake::WakeChannel,
+    /// HS2-6YGPF9: whether this coordinator's waits listen on [`Self::wake`]; a test of the
+    /// file-event path alone (the HS2-HQJTR6 re-check) turns it off.
+    #[cfg(test)]
+    pub(crate) producer_wake: std::sync::atomic::AtomicBool,
 }
 
 /// Fresh reservation checks run under the ticket transaction and state lock, after the
@@ -175,6 +181,7 @@ impl Coordinator {
         fs::create_dir_all(&directory)?;
         let source = hotsheet_sync::paths::canonicalize(source)?;
         Ok(Self {
+            wake: hotsheet_jobs::wake::WakeChannel::for_path(&directory),
             directory,
             project: shipping.to_path_buf(),
             source_id: format!("{:x}", Sha256::digest(source.to_string_lossy().as_bytes())),
@@ -189,6 +196,8 @@ impl Coordinator {
             waiting_unregistered: std::sync::Mutex::new(None),
             #[cfg(test)]
             stream: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            producer_wake: std::sync::atomic::AtomicBool::new(true),
         })
     }
 
@@ -212,6 +221,12 @@ impl Coordinator {
         temporary.write_all(b"\n")?;
         temporary.as_file().sync_all()?;
         hotsheet_sync::files::persist(temporary, path)?;
+        // HS2-6YGPF9: once durable, wake this pool's waiters directly as well, so a waiter
+        // whose proven file-event stream has since fallen behind still reads the change.
+        // Best-effort: it never fails or blocks the write.
+        if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+            self.wake.notify(name);
+        }
         Ok(())
     }
 

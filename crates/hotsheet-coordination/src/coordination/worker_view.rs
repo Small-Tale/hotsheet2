@@ -523,6 +523,7 @@ impl Coordinator {
         // happens at once; going live, or a refused start while it is retried, is a
         // rescan that reads again.
         let status = sender.clone();
+        let written = sender.clone();
         // HS2-JE63XJ: the stream's own status is told apart from its events, so the read
         // it calls for is reported as such, never as a change.
         // HS2-HQJTR6: live only once the stream delivers a probe written into the
@@ -546,6 +547,11 @@ impl Coordinator {
                 let _ = status.send(Wake::Status);
             },
         );
+        // HS2-6YGPF9: pool writers also wake this view directly, so a stream that falls
+        // behind after it was proven cannot hold a coordination change back.
+        let _producer = self.producer_wake(move |event| {
+            let _ = written.send(Wake::Event(event));
+        });
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let mut snapshot = self.snapshot(now)?;
         if WorkerView::worker_state_cursor(&snapshot) != after || max_wait.is_zero() {
@@ -1024,6 +1030,10 @@ mod tests {
         let stream = hotsheet_jobs::watch::InProcessStream::default();
         stream.hold();
         *observer.stream.lock().unwrap() = Some(stream.clone());
+        // HS2-6YGPF9: the re-check alone is under test, so the writer's direct wake is off.
+        observer
+            .producer_wake
+            .store(false, std::sync::atomic::Ordering::Relaxed);
         let cursor = WorkerView::worker_state_cursor(&initial);
         // A request deadline far beyond the hang guard: only a rescan can end this wait.
         let wait = ObservedWait::start(observer, cursor, HANG_GUARD * 10, None);
@@ -1046,6 +1056,59 @@ mod tests {
             1,
             "the stream was registered and held throughout"
         );
+    }
+
+    /// HS2-6YGPF9: a stream proven live that then falls behind (held after its probe was
+    /// delivered, as `fseventsd` did under load in HS2-GE6B3K) reports nothing and no longer
+    /// re-checks, so only the writer's direct wake can end this wait before its deadline.
+    #[test]
+    fn hs2_6ygpf9_a_stream_that_lags_after_proof_is_woken_by_the_writer() {
+        let (root, coordinator) = crate::coordination::tests::fixture();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let initial = coordinator.snapshot(now).unwrap();
+        let observer = Coordinator::open_with_registry_home(
+            &root.path().join("project"),
+            &root.path().join("store"),
+            root.path().join("home"),
+        )
+        .unwrap();
+        let stream = hotsheet_jobs::watch::InProcessStream::default();
+        *observer.stream.lock().unwrap() = Some(stream.clone());
+        let cursor = WorkerView::worker_state_cursor(&initial);
+        // A request deadline far beyond the hang guard: only a wake can end this wait.
+        let wait = ObservedWait::start(observer, cursor, HANG_GUARD * 10, None);
+        assert_eq!(wait.next_step(), WatchStep::Armed);
+        // Proven: the probe was delivered and the stream reported itself live. Re-checks
+        // that ran before that read an unchanged pool and kept waiting.
+        loop {
+            let step = wait.next_step();
+            if step == WatchStep::StreamStatus {
+                break;
+            }
+            assert!(
+                matches!(step, WatchStep::IdleSlice | WatchStep::Rescanned),
+                "{step:?}"
+            );
+        }
+        stream.hold();
+        coordinator
+            .register(
+                Role::Worker,
+                "late-worker",
+                "gen-1",
+                now,
+                120,
+                ReturnRoute::HumanRelay,
+            )
+            .unwrap();
+        let (changed, steps) = wait.finish();
+        assert_eq!(
+            steps,
+            vec![WatchStep::Rescanned],
+            "woken by the write itself"
+        );
+        assert!(changed.state.workers.contains_key("late-worker"));
+        assert_eq!(stream.starts(), 1, "the stream stayed registered and held");
     }
 
     #[test]
