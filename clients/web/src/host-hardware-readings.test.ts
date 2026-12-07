@@ -20,7 +20,10 @@ describe('host sidebar hardware', () => {
       {
         kind: 'network',
         summary: [{ value: '8 kB/s' }, { value: '2 kB/s' }],
-        devices: [{ name: 'Wi-Fi (en0)' }, { name: 'utun1', readings: [{ value: '5 kB/s' }, {}] }],
+        devices: [
+          { name: 'Wi-Fi (en0)', counted: true },
+          { name: 'utun1', readings: [{ value: '5 kB/s' }, {}], counted: false },
+        ],
       },
       { kind: 'gpu', summary: [{ value: '0%' }], devices: [{ name: 'GPU 1', readings: [{ value: '0%' }] }] },
     ]);
@@ -52,5 +55,30 @@ describe('host sidebar hardware', () => {
     expect(parseHostHardwareFrame(frame)).toEqual(frame);
     frame.readings!.network.aggregate!.receive_bytes_per_second = Number.NaN;
     expect(() => parseHostHardwareFrame(frame)).toThrow();
+  });
+
+  it('HS2-R2DEM4 carries whether each interface counts toward the total and accepts servers without it', () => {
+    const frame = demoHardwareFrame(now);
+    const [physical, tunnel] = frame.readings!.network.interfaces;
+    expect(hostHardwareRows({ frame: parseHostHardwareFrame(frame) }, now)[1].devices).toMatchObject([
+      { name: physical.name, counted: true },
+      { name: tunnel.name, counted: false },
+    ]);
+    delete physical.counted;
+    delete tunnel.counted;
+    const legacy = hostHardwareRows({ frame: parseHostHardwareFrame(frame) }, now)[1].devices;
+    expect(legacy.every((device) => !('counted' in device))).toBe(true);
+    expect(() =>
+      parseHostHardwareFrame({
+        ...frame,
+        readings: {
+          ...frame.readings!,
+          network: {
+            ...frame.readings!.network,
+            interfaces: [{ ...physical, counted: 'yes' }],
+          },
+        },
+      }),
+    ).toThrow();
   });
 });

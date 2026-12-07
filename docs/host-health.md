@@ -286,8 +286,14 @@ the interface statistics reported by the routing subsystem. They run as the exis
 
 - Disk rates compare cumulative bytes and operations for physical whole devices. Synthesized
   volumes and virtual disk layers do not contribute to the total.
-- Network rates compare receive and transmit byte counters. Each physical interface contributes
-  at most once to the total. Non-loopback virtual interfaces can retain their individual rates.
+- Network rates compare receive and transmit byte counters. The total is the sum of the physical
+  interfaces, the ones an IOKit `IOEthernetInterface` (wired Ethernet or Wi-Fi) backs, each counted
+  once, and is reported only when every physical interface was read. Loopback is left out entirely.
+  Tunnels (`utun`, `ipsec`), bridges, VLANs and other virtual links keep their individual rates but
+  stay out of the total, because their traffic also crosses a physical interface and would be counted
+  twice; so with one active Wi-Fi link and a VPN the total equals the Wi-Fi link. Each row's `counted`
+  says whether the total includes it, and Host Stats shows the rows it leaves out in a quieter tone
+  with "not counted in the total" on hover (HS2-R2DEM4).
 - GPU activity uses the driver's device percent over its own sampling window (HS2-TZBFQN).
   One measured device supplies the summary. Multiple devices are shown individually, with no
   aggregate or inferred engine rates. Verification on Apple M5 Pro observed the counter

@@ -106,6 +106,22 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(card.slice(totals, table)).toContain('8 kB/s');
   });
 
+  it('HS2-R2DEM4 sets interfaces the network total leaves out apart in a quiet tone with a hover reason', () => {
+    const markup = String(HostStatsPage({ readings: hostGaugeDemoReadings }));
+    const tag = (name: string) => {
+      const at = markup.indexOf(`>${name}<`);
+      return markup.slice(markup.lastIndexOf('<', at), at);
+    };
+    expect(tag('Wi-Fi (en0)')).toContain('data-network-counted="true"');
+    expect(tag('Wi-Fi (en0)')).not.toContain('not counted');
+    expect(tag('utun1')).toContain('data-network-counted="false"');
+    expect(tag('utun1')).toContain('title="utun1: not counted in the total"');
+    // The tunnel's name and both of its rates share the quiet tone; the counted row keeps the default.
+    expect(tag('utun1')).toContain('data-tone="quiet"');
+    expect(tag('5 kB/s')).toContain('data-tone="quiet"');
+    expect(tag('Wi-Fi (en0)')).not.toContain('data-tone="quiet"');
+  });
+
   it('keeps individual measurements with no GPU host total (HS2-GJZWAB)', () => {
     const hardware: HostHardwareRow[] = [
       { kind: 'disk', name: 'Disk I/O', status: 'unavailable', summary: [], devices: [] },

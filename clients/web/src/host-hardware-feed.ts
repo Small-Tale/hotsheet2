@@ -20,16 +20,21 @@ interface NamedReading {
   name: string;
 }
 
+/** HS2-R2DEM4: whether the row is part of its frame's total; absent from servers older than the field. */
+interface CountedReading {
+  counted?: boolean;
+}
+
 export interface HostHardwareReadings {
   disk: {
     status: Availability;
     aggregate: HostDiskRates | null;
-    devices: (NamedReading & { rates: HostDiskRates })[];
+    devices: (NamedReading & CountedReading & { rates: HostDiskRates })[];
   };
   network: {
     status: Availability;
     aggregate: HostNetworkRates | null;
-    interfaces: (NamedReading & { rates: HostNetworkRates })[];
+    interfaces: (NamedReading & CountedReading & { rates: HostNetworkRates })[];
   };
   gpu: {
     status: Exclude<Availability, 'warming_up'>;
@@ -73,7 +78,12 @@ function io(value: unknown, rowsField: string, rateFields: readonly string[]) {
     AVAILABILITY.has(value.status) &&
     (value.aggregate === null || rates(value.aggregate, rateFields)) &&
     Array.isArray(value[rowsField]) &&
-    value[rowsField].every((item) => named(item) && rates(item.rates, rateFields))
+    value[rowsField].every(
+      (item) =>
+        named(item) &&
+        rates(item.rates, rateFields) &&
+        (item.counted === undefined || typeof item.counted === 'boolean'),
+    )
   );
 }
 

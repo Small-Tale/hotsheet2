@@ -25,11 +25,13 @@ export function demoHardwareFrame(now: number): HostHardwareFrame {
         status: 'ready',
         aggregate: linkRates,
         interfaces: [
-          { id: 'network-wifi', name: 'Wi-Fi (en0)', rates: linkRates },
+          { id: 'network-wifi', name: 'Wi-Fi (en0)', rates: linkRates, counted: true },
           {
             id: 'network-tunnel',
             name: 'utun1',
             rates: { receive_bytes_per_second: 5_000, transmit_bytes_per_second: 1_000 },
+            // A tunnel's traffic also crosses the physical interface, so the total leaves it out (HS2-R2DEM4).
+            counted: false,
           },
         ],
       },

@@ -15,7 +15,14 @@ export interface HostHardwareRow {
   name: string;
   status: Availability;
   summary: HostHardwareReading[];
-  devices: { id: string; name: string; readings: HostHardwareReading[]; operations?: HostHardwareReading[] }[];
+  devices: {
+    id: string;
+    name: string;
+    readings: HostHardwareReading[];
+    operations?: HostHardwareReading[];
+    /** HS2-R2DEM4: false when the row's traffic stays out of the summary total. */
+    counted?: boolean;
+  }[];
 }
 
 const MAX_AGE = 15_000;
@@ -95,7 +102,12 @@ export function hostHardwareRows(feed: HostHardwareFeedState | undefined, nowMs:
       name: names.network,
       status: metrics.network.status,
       summary: networkRates(metrics.network.aggregate),
-      devices: metrics.network.interfaces.map(({ id, name, rates }) => ({ id, name, readings: networkRates(rates) })),
+      devices: metrics.network.interfaces.map(({ id, name, rates, counted }) => ({
+        id,
+        name,
+        readings: networkRates(rates),
+        ...(counted === undefined ? {} : { counted }),
+      })),
     },
     {
       kind: 'gpu',

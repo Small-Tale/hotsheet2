@@ -100,6 +100,20 @@ fn hs2_y85wkb_tunnel_rates_do_not_inflate_physical_throughput() {
     assert_eq!(rows[2].rates, [Some(0.0), Some(0.0)]);
     assert_eq!(rows[3].name, "utun0");
     assert_eq!(rows[3].rates, [Some(500.0), Some(1_000.0)]);
+    // HS2-R2DEM4: each row says whether the total counts it.
+    let counted: Vec<_> = rows
+        .iter()
+        .map(|row| (row.name.as_str(), row.counted))
+        .collect();
+    assert_eq!(
+        counted,
+        [
+            ("bridge0", false),
+            ("en0", true),
+            ("en1", true),
+            ("utun0", false)
+        ]
+    );
 }
 
 #[test]

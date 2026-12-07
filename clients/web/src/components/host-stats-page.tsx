@@ -152,6 +152,9 @@ function storageCards(disks: HostGaugeReadings['disks'], row: HostHardwareRow | 
   return row?.summary.length ? [<StorageCard name="Storage" rates={row.summary} />] : [];
 }
 
+/** HS2-R2DEM4: what an interface row the network total leaves out says on hover. */
+export const NOT_COUNTED = 'not counted in the total';
+
 export function activeNetworkDevices(row: HostHardwareRow | undefined): HostHardwareRow['devices'] {
   if (!row) return [];
   return row.devices.filter((device) => {
@@ -199,17 +202,30 @@ function NetworkCard({ row }: { row: HostHardwareRow }) {
             <Text variant="span" size="compact" tone="quiet" align="end">
               Up
             </Text>
-            {devices.flatMap((device) => [
-              <Text variant="span" size="compact" wrap="truncate" title={device.name}>
-                {device.name}
-              </Text>,
-              <Text variant="span" size="compact" align="end" wrap="nowrap">
-                {paired(device.readings, 'RX')?.value ?? '—'}
-              </Text>,
-              <Text variant="span" size="compact" align="end" wrap="nowrap">
-                {paired(device.readings, 'TX')?.value ?? '—'}
-              </Text>,
-            ])}
+            {devices.flatMap((device) => {
+              // HS2-R2DEM4: a row the total leaves out (a tunnel or virtual link whose traffic a physical
+              // interface already carries) reads quieter and says so on hover.
+              const excluded = device.counted === false;
+              const tone = excluded ? 'quiet' : 'default';
+              return [
+                <Text
+                  variant="span"
+                  size="compact"
+                  tone={tone}
+                  wrap="truncate"
+                  title={excluded ? `${device.name}: ${NOT_COUNTED}` : device.name}
+                  data-network-counted={String(!excluded)}
+                >
+                  {device.name}
+                </Text>,
+                <Text variant="span" size="compact" tone={tone} align="end" wrap="nowrap">
+                  {paired(device.readings, 'RX')?.value ?? '—'}
+                </Text>,
+                <Text variant="span" size="compact" tone={tone} align="end" wrap="nowrap">
+                  {paired(device.readings, 'TX')?.value ?? '—'}
+                </Text>,
+              ];
+            })}
           </div>
         ) : (
           <Text variant="p" size="compact" tone="quiet" flush>

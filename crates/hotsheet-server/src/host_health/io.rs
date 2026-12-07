@@ -59,6 +59,10 @@ pub(crate) struct IoRow<R> {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) rates: R,
+    /// Whether this row's rates are part of the frame's aggregate (HS2-R2DEM4). Tunnels,
+    /// bridges and other virtual interfaces carry traffic a physical interface already
+    /// counts, so they keep their own rates but stay out of the total.
+    pub(crate) counted: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -196,6 +200,7 @@ impl<const N: usize> CounterSampler<N> {
                 id: row.id,
                 name: row.name,
                 rates: R::from(rates),
+                counted: row.aggregate_member,
             });
         }
         self.previous = Some((now, current));

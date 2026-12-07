@@ -38370,6 +38370,7 @@ components:
               - id
               - name
               - rates
+              - counted
             properties:
               id:
                 type: string
@@ -38377,6 +38378,9 @@ components:
                 type: string
               rates:
                 $ref: '#/components/schemas/HostDiskIoRates'
+              counted:
+                description: Whether this device's rates are part of the aggregate (HS2-R2DEM4).
+                type: boolean
             additionalProperties: false
       additionalProperties: false
     HostDiskIoRates:
@@ -38432,6 +38436,7 @@ components:
               - id
               - name
               - rates
+              - counted
             properties:
               id:
                 type: string
@@ -38439,6 +38444,12 @@ components:
                 type: string
               rates:
                 $ref: '#/components/schemas/HostNetworkIoRates'
+              counted:
+                description: >
+                  Whether this interface's rates are part of the aggregate (HS2-R2DEM4). Physical interfaces count;
+                  tunnels, bridges and other virtual links do not, because their traffic also crosses a physical
+                  interface.
+                type: boolean
             additionalProperties: false
       additionalProperties: false
     HostNetworkIoRates:

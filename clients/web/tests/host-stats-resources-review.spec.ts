@@ -291,3 +291,61 @@ test('HS2-1XG2G9 centers the Network I/O down/up totals on their own line', asyn
     await server.stop(page);
   }
 });
+
+test('HS2-R2DEM4 sets the interfaces the Network I/O total leaves out apart from the counted ones', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const hardware = demoHardwareFrame(now);
+    // The reviewer's capture: the total equals en0 because utun8 is a tunnel over it.
+    hardware.readings!.network = {
+      status: 'ready',
+      aggregate: { receive_bytes_per_second: 106_100, transmit_bytes_per_second: 3_800_000 },
+      interfaces: [
+        {
+          id: 'en0',
+          name: 'en0',
+          counted: true,
+          rates: { receive_bytes_per_second: 106_100, transmit_bytes_per_second: 3_800_000 },
+        },
+        {
+          id: 'utun8',
+          name: 'utun8',
+          counted: false,
+          rates: { receive_bytes_per_second: 1_200, transmit_bytes_per_second: 972.3 },
+        },
+      ],
+    };
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { host } = await openHostStatsPage(page, server, { snapshot: hostSnapshot(now), hardware });
+    const card = host.locator('[aria-label="Active network interfaces"]');
+    const counted = card.getByText('en0', { exact: true });
+    const excluded = card.getByText('utun8', { exact: true });
+    await expect(excluded).toBeVisible({ timeout: 30_000 });
+    await expect(excluded).toHaveAttribute('data-network-counted', 'false');
+    await expect(excluded).toHaveAttribute('title', 'utun8: not counted in the total');
+    await expect(counted).toHaveAttribute('data-network-counted', 'true');
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const [countedColor, excludedColor, excludedRate] = await Promise.all(
+        [counted, excluded, card.getByText('972.3 B/s', { exact: true })].map((text) =>
+          text.evaluate((node) => getComputedStyle(node).color),
+        ),
+      );
+      expect(excludedColor, scheme).not.toBe(countedColor);
+      expect(excludedRate, scheme).toBe(excludedColor);
+      for (const [step, width] of WIDTHS.entries()) {
+        await showProjectSidebarAt(page, width);
+        await settled(page, host);
+        await expectTextsInside(card, `${scheme} ${width}`);
+        await card.screenshot({ path: testInfo.outputPath(`hs2-r2dem4-${scheme}-${step}-${width}.png`) });
+      }
+    }
+  } finally {
+    await server.stop(page);
+  }
+});
