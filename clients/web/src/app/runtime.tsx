@@ -2537,13 +2537,17 @@ export async function startHotSheetWebClient() {
       ? project()
       : undefined,
   );
-  let milestoneFocusLoaded: string | undefined;
+  // Each project's pins load once, never again on a switch back; milestone change events refresh them.
+  // Both reads wait for the next frame, so a warm project switch paints from cache first (HS2-8YHY6V).
+  const milestoneFocusLoaded = new Set<string>();
   const disposeMilestoneFocusPins = effect(() => {
     const current = milestoneFocusProject.value,
       key = current && milestoneSettingsKey(current);
-    if (key === milestoneFocusLoaded) return;
-    milestoneFocusLoaded = key;
-    if (current) void milestoneSettings.refresh(current);
+    if (!current || !key || milestoneFocusLoaded.has(key)) return;
+    milestoneFocusLoaded.add(key);
+    requestAnimationFrame(() => {
+      void milestoneSettings.refresh(current);
+    });
   });
   const disposeMilestoneFocusRegistry = effect(() => {
     const current = milestoneFocusProject.value;
@@ -2553,7 +2557,9 @@ export async function startHotSheetWebClient() {
       !milestoneRegistry.listing(current.id) &&
       !milestoneRegistry.error(current.id)
     )
-      void milestoneRegistry.refresh(current);
+      requestAnimationFrame(() => {
+        if (!milestoneRegistry.listing(current.id)) void milestoneRegistry.refresh(current);
+      });
   });
   const milestoneFocusFor = (scope: TicketScope) => {
     const current = project();
