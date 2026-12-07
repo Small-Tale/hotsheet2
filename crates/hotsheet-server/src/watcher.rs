@@ -4574,6 +4574,113 @@ mod freshness_tests {
         }
     }
 
+    /// HS2-CP4HJ7 measurement: how long a native store registration blocks while sibling
+    /// loops churn files (each creates and then deletes 200 files in its own temporary
+    /// directory, as the HS2-P702Y8 reproducer does). It times the production registration
+    /// (notify 6: `watch` the root, then `watch` the tickets directory, which stops and
+    /// restarts the stream) against one batched start of both paths (`PathWatcher`, which
+    /// commits every path before the stream starts once), and each one's drop. Run
+    /// explicitly: `HS2_CP4HJ7_LOOPS=4 HS2_CP4HJ7_ROUNDS=10 cargo nextest run -p
+    /// hotsheet-server --lib --run-ignored only -E 'test(/hs2_cp4hj7_measure/)' --no-capture`.
+    #[test]
+    #[ignore = "measurement harness for HS2-CP4HJ7; prints registration latencies"]
+    fn hs2_cp4hj7_measure_native_registration_under_churn() {
+        use notify::Watcher as _;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let setting = |name: &str, default: usize| {
+            std::env::var(name)
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(default)
+        };
+        let (loops, rounds) = (
+            setting("HS2_CP4HJ7_LOOPS", 4),
+            setting("HS2_CP4HJ7_ROUNDS", 10),
+        );
+        let stop = Arc::new(AtomicBool::new(false));
+        let churn: Vec<_> = (0..loops)
+            .map(|_| {
+                let stop = stop.clone();
+                std::thread::spawn(move || {
+                    let dir = tempfile::tempdir().unwrap();
+                    while !stop.load(Ordering::Relaxed) {
+                        for index in 0..200 {
+                            let _ = std::fs::write(dir.path().join(format!("f{index}")), b"x");
+                        }
+                        for index in 0..200 {
+                            let _ = std::fs::remove_file(dir.path().join(format!("f{index}")));
+                        }
+                    }
+                })
+            })
+            .collect();
+        let mut rows: Vec<[Duration; 5]> = Vec::new();
+        for round in 0..rounds {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path().join("store");
+            let tickets = root.join("tickets");
+            std::fs::create_dir_all(&tickets).unwrap();
+            let started = Instant::now();
+            let mut sequential = notify::recommended_watcher(|_| {}).unwrap();
+            sequential
+                .watch(&root, notify::RecursiveMode::NonRecursive)
+                .unwrap();
+            let first = started.elapsed();
+            sequential
+                .watch(&tickets, notify::RecursiveMode::Recursive)
+                .unwrap();
+            let both = started.elapsed();
+            let dropping = Instant::now();
+            drop(sequential);
+            let sequential_drop = dropping.elapsed();
+            let started = Instant::now();
+            let batched = hotsheet_jobs::watch::PathWatcher::start(
+                &[
+                    (&root, hotsheet_jobs::watch::RecursiveMode::NonRecursive),
+                    (&tickets, hotsheet_jobs::watch::RecursiveMode::Recursive),
+                ],
+                |_| {},
+            )
+            .unwrap();
+            let batched_start = started.elapsed();
+            let dropping = Instant::now();
+            drop(batched);
+            let batched_drop = dropping.elapsed();
+            eprintln!(
+                "HS2-CP4HJ7 round={round} loops={loops} first_watch_ms={} both_watches_ms={} \
+                 sequential_drop_ms={} batched_start_ms={} batched_drop_ms={}",
+                first.as_millis(),
+                both.as_millis(),
+                sequential_drop.as_millis(),
+                batched_start.as_millis(),
+                batched_drop.as_millis()
+            );
+            rows.push([first, both, sequential_drop, batched_start, batched_drop]);
+        }
+        stop.store(true, Ordering::Relaxed);
+        for worker in churn {
+            worker.join().unwrap();
+        }
+        let names = [
+            "first_watch",
+            "both_watches",
+            "sequential_drop",
+            "batched_start",
+            "batched_drop",
+        ];
+        for (column, name) in names.iter().enumerate() {
+            let mut values: Vec<Duration> = rows.iter().map(|row| row[column]).collect();
+            values.sort();
+            if let (Some(median), Some(max)) = (values.get(values.len() / 2), values.last()) {
+                eprintln!(
+                    "HS2-CP4HJ7 summary loops={loops} {name} median_ms={} max_ms={}",
+                    median.as_millis(),
+                    max.as_millis()
+                );
+            }
+        }
+    }
+
     /// HS2-AZFCB6 (HS2-R6FZ54 transitions through the root watch): a store moved away and
     /// back, its parent renamed away and back, and the parent removed and recreated with a
     /// new store. Writes made while the store was away are reconciled once it returns,
