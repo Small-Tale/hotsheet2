@@ -1678,6 +1678,7 @@ impl Index {
                     connection_id: "git".into(),
                     native_id: id.clone(),
                     qualified_id: format!("git:{id}"),
+                    pending_operation_ids: Vec::new(),
                     id,
                     slug: r.get(1)?,
                     title: r.get(2)?,

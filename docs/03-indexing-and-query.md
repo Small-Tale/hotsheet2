@@ -671,6 +671,12 @@ query(filter, sort, text?, paging) -> TicketRow[]
   unvalidated on both backends. On 27 synthetic tickets with 11 notes and one attachment each, the
   five-field projection through the real MCP binary dropped from 506,457 to 3,979
   characters (41 to 5 keys), and the median call from 78 ms to 15 ms.
+- **checkout pages use the same compact row (HS2-J4G2WA):** `GET /checkouts/{reference}/tickets`
+  (both the `page_size` envelope and the unpaged array) builds each hosted-provider row
+  with the shared compact `TicketRow` when `compact` is on, its default, so provider rows
+  have a Git row's keys and carry no notes, attachments or claim history. `compact=false`
+  keeps the full provider ticket. The row keeps `pending_operation_ids` (omitted when
+  empty, so Git rows never have it) because the list's pending-sync badge reads it.
 - **limit:** an optional `limit` caps the number of rows returned (applied after
   sort, as a SQL `LIMIT` in the index and a truncate in the serverless scan). It is a
   hard cap, never a silent default — a caller asks for it explicitly.

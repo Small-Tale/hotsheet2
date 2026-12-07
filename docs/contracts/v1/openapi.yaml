@@ -31818,6 +31818,10 @@ components:
           type: string
         qualified_id:
           type: string
+        pending_operation_ids:
+          type: array
+          items:
+            type: string
         id:
           type: string
         slug:

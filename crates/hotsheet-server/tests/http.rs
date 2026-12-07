@@ -26970,7 +26970,7 @@ async fn checkout_pages_globally_merge_local_and_provider_sources_across_continu
     ]);
     let transport = Arc::new(FakeGitHub {
         responses: Mutex::new(
-            (0..12)
+            (0..16)
                 .map(|_| github_response(200, remote_rows.clone()))
                 .collect(),
         ),
@@ -27131,6 +27131,44 @@ async fn checkout_pages_globally_merge_local_and_provider_sources_across_continu
             .collect::<Vec<_>>(),
         ["Alpha remote", "Bravo local"]
     );
+    // HS2-J4G2WA: a compact provider row is the shared compact list row, with exactly a
+    // Git row's keys (HS2-DXD7DZ precedent); `compact=false` keeps the full ticket.
+    let key_set = |row: &serde_json::Value| {
+        row.as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let (remote_row, local_row) = (&first["items"][0], &first["items"][1]);
+    assert_eq!(remote_row["connection_id"], "github-mixed");
+    assert_eq!(local_row["store"], local_row["connection_id"]);
+    assert_eq!(key_set(remote_row), key_set(local_row), "{first}");
+    for full_only in ["notes", "attachments", "claim_history", "details", "schema"] {
+        assert!(
+            remote_row.get(full_only).is_none(),
+            "{full_only}: {remote_row}"
+        );
+    }
+    let full = body_json(
+        router
+            .clone()
+            .oneshot(authed(
+                "GET",
+                &format!("/checkouts/{checkout_id}/tickets?page_size=2&sort=title&compact=false"),
+                None,
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(full["items"][0]["connection_id"], "github-mixed");
+    for full_key in ["notes", "attachments", "claim_history", "schema"] {
+        assert!(
+            full["items"][0].get(full_key).is_some(),
+            "{full_key}: {full}"
+        );
+    }
     let cursor = first["next_cursor"].as_str().unwrap();
     let second = body_json(
         router

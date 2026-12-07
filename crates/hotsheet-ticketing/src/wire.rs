@@ -420,6 +420,11 @@ pub struct TicketRow {
     pub connection_id: String,
     pub native_id: String,
     pub qualified_id: String,
+    /// A hosted-provider row's provisional local writes the provider has not yet
+    /// acknowledged (the list's pending-sync badge, HS2-J4G2WA). Always empty, and so
+    /// omitted, for Git rows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_operation_ids: Vec<String>,
     pub id: String,
     pub slug: String,
     pub title: String,
@@ -505,6 +510,7 @@ impl From<&Ticket> for TicketRow {
             connection_id: "git".into(),
             native_id: t.id.to_string(),
             qualified_id: format!("git:{}", t.id),
+            pending_operation_ids: Vec::new(),
             id: t.id.to_string(),
             slug: t.slug.clone(),
             title: t.title.clone(),
@@ -560,6 +566,7 @@ impl From<&ApiTicket> for TicketRow {
             connection_id: t.connection_id.clone(),
             native_id: t.native_id.clone(),
             qualified_id: t.qualified_id.clone(),
+            pending_operation_ids: t.pending_operation_ids.clone(),
             id: t.id.clone(),
             slug: t.slug.clone(),
             title: t.title.clone(),
@@ -1124,6 +1131,30 @@ mod tests {
             ["slug".to_owned(), "title".to_owned()].into(),
             "fields select from the compact row, which has no notes"
         );
+    }
+
+    /// HS2-J4G2WA: the shared compact row keeps a provider ticket's pending write ids, which
+    /// drive the list's pending-sync badge, and omits the field when there are none (so a
+    /// Git row never has it).
+    #[test]
+    fn hs2_j4g2wa_compact_provider_row_keeps_pending_operation_ids() {
+        let ticket = ticket();
+        let mut api = ApiTicket::from_provider(&ticket, "jira-main", None);
+        let idle = serde_json::to_value(TicketRow::compact_from_api(&api)).unwrap();
+        assert!(idle.get("pending_operation_ids").is_none(), "{idle}");
+        assert!(
+            serde_json::to_value(TicketRow::compact(&ticket))
+                .unwrap()
+                .get("pending_operation_ids")
+                .is_none()
+        );
+        api.pending_operation_ids = vec!["op-1".into(), "op-2".into()];
+        let pending = serde_json::to_value(TicketRow::compact_from_api(&api)).unwrap();
+        assert_eq!(
+            pending["pending_operation_ids"],
+            serde_json::json!(["op-1", "op-2"])
+        );
+        assert!(pending.get("notes").is_none(), "{pending}");
     }
 
     #[test]

@@ -20,6 +20,7 @@ use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkout_order::{AfterKey, MergeKey};
 use hotsheet_ticketing::project_time_zone::{ProjectTimeZone, project_time_zone};
 use hotsheet_ticketing::search_expression::{CheckoutSearchContext, CommitReferences, SearchTerm};
+use hotsheet_ticketing::wire::TicketRow;
 use hotsheet_ticketing::{ProviderError, TicketProvider, auto_context, checkout_page, ops};
 use serde::{Deserialize, Serialize};
 use std::path::Path as FsPath;
@@ -501,10 +502,15 @@ fn merge_checkout_page(
                 }
                 ticket.auto_context =
                     auto_context::resolve_fields(&ticket.category, &ticket.tags, &contexts);
-                if compact {
-                    ticket.details.clear();
-                }
-                let mut value = serde_json::to_value(ticket).map_err(|error| {
+                // A compact provider row is the shared compact list row, so it has a Git
+                // row's keys: no notes, attachments or claim history (HS2-J4G2WA, the
+                // provider-list precedent HS2-DXD7DZ). A full read keeps the whole ticket.
+                let value = if compact {
+                    serde_json::to_value(TicketRow::compact_from_api(&ticket))
+                } else {
+                    serde_json::to_value(ticket)
+                };
+                let mut value = value.map_err(|error| {
                     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
                 })?;
                 hotsheet_ticketing::wire::project_fields(std::slice::from_mut(&mut value), &fields);
