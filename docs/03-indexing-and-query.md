@@ -597,7 +597,14 @@ query(filter, sort, text?, paging) -> TicketRow[]
   fractional seconds and equivalent UTC offsets. Date-only and malformed values
   retain their text comparison. A missing lifecycle timestamp fails a range on
   that field. The shared provider fallback uses the same comparison for creation
-  and update times.
+  and update times, and so do the direct GitHub, GitLab and Jira listings
+  (HS2-6QJ59C). Their native pushdown only narrows to a superset of the matching
+  rows: GitHub `since` and GitLab `updated_after` receive the bound as a whole-second
+  UTC instant (a bare date becomes its earliest moment, at UTC+14), and Jira JQL
+  receives `updated >=` the UTC date a day earlier, because Jira reads a date in the
+  user's own time zone. A bound that is neither RFC 3339 nor `YYYY-MM-DD` is not
+  pushed down; the exact filter then reads the full listing. Jira's `+0000` offsets
+  compare as RFC 3339 `+00:00`; the stored value stays as Jira sent it.
   **Completion confidence (HS2-RD4M29):** `min_confidence` / `max_confidence` are
   inclusive 0-100 bounds on the indexed, derived `latest_confidence`. Either bound
   matches only scored (completed/verified) tickets, so `max_confidence=69` lists the

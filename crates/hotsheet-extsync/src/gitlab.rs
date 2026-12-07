@@ -256,9 +256,10 @@ impl GitLabProvider {
             "issues?scope=all&order_by=created_at&sort=asc&per_page={}&page={page}",
             limit.min(100)
         ));
-        if let Some(after) = updated_after {
+        // HS2-6QJ59C: as GitHub's `since`, a UTC superset bound or none.
+        if let Some(after) = updated_after.and_then(crate::native_time::utc_lower_bound) {
             url.push_str("&updated_after=");
-            url.push_str(after);
+            url.push_str(&after);
         }
         let response = self.request("GET", &url, None)?;
         let next = response
@@ -503,28 +504,24 @@ impl TicketProvider for GitLabProvider {
                     .is_none_or(|value| ticket.assignees.iter().any(|a| a == value))
             })
             .filter(|ticket| {
-                query
-                    .created_after
-                    .as_deref()
-                    .is_none_or(|value| ticket.created_at.as_str() >= value)
+                query.created_after.as_deref().is_none_or(|value| {
+                    hotsheet_ticketing::timestamp_in_range(&ticket.created_at, Some(value), None)
+                })
             })
             .filter(|ticket| {
-                query
-                    .created_before
-                    .as_deref()
-                    .is_none_or(|value| ticket.created_at.as_str() <= value)
+                query.created_before.as_deref().is_none_or(|value| {
+                    hotsheet_ticketing::timestamp_in_range(&ticket.created_at, None, Some(value))
+                })
             })
             .filter(|ticket| {
-                query
-                    .updated_after
-                    .as_deref()
-                    .is_none_or(|value| ticket.updated_at.as_str() >= value)
+                query.updated_after.as_deref().is_none_or(|value| {
+                    hotsheet_ticketing::timestamp_in_range(&ticket.updated_at, Some(value), None)
+                })
             })
             .filter(|ticket| {
-                query
-                    .updated_before
-                    .as_deref()
-                    .is_none_or(|value| ticket.updated_at.as_str() <= value)
+                query.updated_before.as_deref().is_none_or(|value| {
+                    hotsheet_ticketing::timestamp_in_range(&ticket.updated_at, None, Some(value))
+                })
             })
             .collect::<Vec<_>>();
         tickets.sort_by(|left, right| {
@@ -1297,6 +1294,41 @@ mod tests {
             },
             fake,
         )
+    }
+
+    /// HS2-6QJ59C: GitLab receives a UTC `updated_after` on every page, and rows are
+    /// kept by instant.
+    #[test]
+    fn hs2_6qj59c_updated_after_is_utc_natively_and_by_instant_locally() {
+        let at = |iid: u64, updated: &str| {
+            let mut row = issue(iid, "row");
+            row["updated_at"] = json!(updated);
+            row
+        };
+        let rows = json!([
+            at(1, "2026-08-01T03:00:00.000Z"),
+            at(2, "2026-08-01T01:00:00.000Z"),
+            at(3, "2026-08-01T05:00:00.000+02:00"),
+        ]);
+        let fake = Arc::new(Fake {
+            responses: Mutex::new(vec![response(200, rows)].into()),
+            requests: Mutex::new(vec![]),
+        });
+        let query = TicketQuery {
+            updated_after: Some("2026-08-01T10:00:00+08:00".into()),
+            ..Default::default()
+        };
+        let mut ids = provider(fake.clone())
+            .query(&query)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.native_id)
+            .collect::<Vec<_>>();
+        ids.sort();
+        assert_eq!(ids, ["1", "3"]);
+        let requests = fake.requests.lock_or_recover();
+        assert!(requests[0].1.contains("updated_after=2026-08-01T02:00:00Z"));
+        assert!(!requests[0].1.contains('+'));
     }
 
     /// HS2-Z3SBRQ: an AI author's FEEDBACK NEEDED comment carries the author in its

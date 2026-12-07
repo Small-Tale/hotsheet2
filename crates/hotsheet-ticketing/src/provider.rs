@@ -995,6 +995,14 @@ pub fn provider_group_matches(ticket: &ApiTicket, query: &TicketQuery) -> bool {
     }) && query.has_group.is_none_or(|want| key.is_some() == want)
 }
 
+/// HS2-6QJ59C: whether a ticket timestamp lies in an inclusive range under the shared
+/// HS2-7T5YT7 rule (RFC 3339 by instant, date-only and malformed values by text), for an
+/// adapter's own post-filter of a full native listing.
+#[must_use]
+pub fn timestamp_in_range(value: &str, after: Option<&str>, before: Option<&str>) -> bool {
+    crate::ops::TimestampRange::new(after, before).contains_text(value)
+}
+
 /// Apply provider-neutral filters to one bounded native page. Adapters remain responsible
 /// for rejecting fields their native records cannot represent and for requesting a stable
 /// native ordering before calling this helper.

@@ -2893,6 +2893,13 @@ precision and offset values cover projection and pagination. The index test chec
 all four fields, nullable lifecycle timestamps, and compatibility for text bounds
 after reopening a durable SQLite cache.
 
+HS2-6QJ59C pins the provider side with stub transports in
+`crates/hotsheet-extsync/src/{github,gitlab,jira}.rs` (`hs2_6qj59c_*`): a
+positive-offset bound reaches GitHub and GitLab as UTC without a `+`, Jira's JQL
+gets the widened date, and mixed-offset rows (including Jira's `+0000`) are kept by
+instant. `native_time.rs` unit tests cover equivalent offsets, sub-second
+truncation, bare and invalid dates.
+
 HS2-6G4M4D exercises timestamp order for direct and value-keyset SQLite and
 file-scan queries in `crates/hotsheet-index/src/tests.rs` and the fallback provider
 pager in `crates/hotsheet-ticketing/src/provider.rs`. Explicit results cover

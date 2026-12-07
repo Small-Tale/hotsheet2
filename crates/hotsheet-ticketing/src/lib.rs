@@ -131,7 +131,7 @@ pub use provider::{
     keyset_page_from_native_pages, keyset_page_from_rows, legacy_store_provider_config_path,
     machine_provider_config_path, migrate_machine_provider_config, move_between,
     provider_group_matches, provider_migration_ledger_path, provider_text_matches,
-    store_config_key, unbounded_query,
+    store_config_key, timestamp_in_range, unbounded_query,
 };
 pub use provider_trash::{
     ProviderPurgeOutcome, ProviderTrashPurge, RetainedTrashTicket, purge_provider_trash,

@@ -881,10 +881,12 @@ impl GitHubProvider {
                 limit.min(100)
             ))
         };
-        if let Some(since) = updated_after {
+        // HS2-6QJ59C: a UTC bound never carries a `+` the query string would decode as a
+        // space; one that cannot be read is left to the exact post-filter.
+        if let Some(since) = updated_after.and_then(crate::native_time::utc_lower_bound) {
             if cursor.is_none() {
                 url.push_str("&since=");
-                url.push_str(since);
+                url.push_str(&since);
             }
         }
         let url = crate::github_pagination::target(&self.config.api_base, &url)
@@ -1074,67 +1076,61 @@ impl TicketProvider for GitHubProvider {
                 capability: "requested query filter",
             });
         }
-        let mut tickets =
-            self.list_issues(query.updated_after.as_deref())?
-                .into_iter()
-                .map(|issue| self.api_ticket(issue, vec![]))
-                .filter(|ticket| provider_text_matches(ticket, query.text.as_deref()))
-                .filter(|ticket| hotsheet_ticketing::provider_group_matches(ticket, query))
-                .filter(|ticket| query.status.is_none_or(|status| ticket.status == status))
-                .filter(|ticket| !query.up_next_only || ticket.up_next)
-                .filter(|ticket| {
-                    query
-                        .priority
-                        .is_none_or(|priority| ticket.priority == priority)
+        let mut tickets = self
+            .list_issues(query.updated_after.as_deref())?
+            .into_iter()
+            .map(|issue| self.api_ticket(issue, vec![]))
+            .filter(|ticket| provider_text_matches(ticket, query.text.as_deref()))
+            .filter(|ticket| hotsheet_ticketing::provider_group_matches(ticket, query))
+            .filter(|ticket| query.status.is_none_or(|status| ticket.status == status))
+            .filter(|ticket| !query.up_next_only || ticket.up_next)
+            .filter(|ticket| {
+                query
+                    .priority
+                    .is_none_or(|priority| ticket.priority == priority)
+            })
+            .filter(|ticket| query.tags.iter().all(|tag| ticket.tags.contains(tag)))
+            .filter(|ticket| {
+                query
+                    .category
+                    .as_deref()
+                    .is_none_or(|category| ticket.category == category)
+            })
+            .filter(|ticket| {
+                if query.open_only {
+                    ticket.close_reason.is_none()
+                } else {
+                    true
+                }
+            })
+            .filter(|ticket| {
+                query
+                    .close_reason
+                    .is_none_or(|reason| ticket.close_reason == Some(reason))
+            })
+            .filter(|ticket| {
+                query
+                    .closed
+                    .is_none_or(|closed| ticket.close_reason.is_some() == closed)
+            })
+            .filter(|ticket| {
+                query
+                    .assignee
+                    .as_deref()
+                    .is_none_or(|assignee| ticket.assignees.iter().any(|value| value == assignee))
+            })
+            .filter(|ticket| {
+                query.created_after.as_deref().is_none_or(|after| {
+                    hotsheet_ticketing::timestamp_in_range(&ticket.created_at, Some(after), None)
+                }) && query.created_before.as_deref().is_none_or(|before| {
+                    hotsheet_ticketing::timestamp_in_range(&ticket.created_at, None, Some(before))
+                }) && query.updated_after.as_deref().is_none_or(|after| {
+                    hotsheet_ticketing::timestamp_in_range(&ticket.updated_at, Some(after), None)
+                }) && query.updated_before.as_deref().is_none_or(|before| {
+                    hotsheet_ticketing::timestamp_in_range(&ticket.updated_at, None, Some(before))
                 })
-                .filter(|ticket| query.tags.iter().all(|tag| ticket.tags.contains(tag)))
-                .filter(|ticket| {
-                    query
-                        .category
-                        .as_deref()
-                        .is_none_or(|category| ticket.category == category)
-                })
-                .filter(|ticket| {
-                    if query.open_only {
-                        ticket.close_reason.is_none()
-                    } else {
-                        true
-                    }
-                })
-                .filter(|ticket| {
-                    query
-                        .close_reason
-                        .is_none_or(|reason| ticket.close_reason == Some(reason))
-                })
-                .filter(|ticket| {
-                    query
-                        .closed
-                        .is_none_or(|closed| ticket.close_reason.is_some() == closed)
-                })
-                .filter(|ticket| {
-                    query.assignee.as_deref().is_none_or(|assignee| {
-                        ticket.assignees.iter().any(|value| value == assignee)
-                    })
-                })
-                .filter(|ticket| {
-                    query
-                        .created_after
-                        .as_deref()
-                        .is_none_or(|after| ticket.created_at.as_str() >= after)
-                        && query
-                            .created_before
-                            .as_deref()
-                            .is_none_or(|before| ticket.created_at.as_str() <= before)
-                        && query
-                            .updated_after
-                            .as_deref()
-                            .is_none_or(|after| ticket.updated_at.as_str() >= after)
-                        && query
-                            .updated_before
-                            .as_deref()
-                            .is_none_or(|before| ticket.updated_at.as_str() <= before)
-                })
-                .collect::<Vec<_>>();
+            })
+            .collect::<Vec<_>>();
         tickets.sort_by(|left, right| {
             compare_provider_tickets(left, right, query.sort, query.descending)
         });
@@ -3000,6 +2996,46 @@ mod tests {
                 .1
                 .contains("state=open&labels=up-next&direction=asc&per_page=41")
         );
+    }
+
+    /// HS2-6QJ59C: a positive-offset bound reaches GitHub as UTC (no `+` to decode as a
+    /// space) and the post-filter keeps rows by instant, whatever offset they carry.
+    #[test]
+    fn hs2_6qj59c_updated_after_is_utc_natively_and_by_instant_locally() {
+        let at = |number: u64, updated: &str| {
+            let mut row = issue(number, "row", "details");
+            row["updated_at"] = json!(updated);
+            row
+        };
+        let rows = json!([
+            at(1, "2026-08-01T03:00:00Z"),
+            at(2, "2026-08-01T01:00:00Z"),
+            at(3, "2026-08-01T05:00:00+02:00"),
+            at(4, "2026-08-01T02:00:00Z"),
+        ]);
+        let transport = FakeTransport::with(vec![response(200, rows.clone()), response(200, rows)]);
+        let github = provider(transport.clone());
+        let query = TicketQuery {
+            updated_after: Some("2026-08-01T10:00:00+08:00".into()),
+            ..Default::default()
+        };
+        let ids = |rows: &[ApiTicket]| {
+            let mut ids = rows
+                .iter()
+                .map(|row| row.native_id.clone())
+                .collect::<Vec<_>>();
+            ids.sort();
+            ids
+        };
+        assert_eq!(ids(&github.query(&query).unwrap()), ["1", "3", "4"]);
+        assert_eq!(
+            ids(&github.query_page(&query, None, 100).unwrap().items),
+            ["1", "3", "4"]
+        );
+        for (_, url, _, _) in transport.requests.lock_or_recover().iter() {
+            assert!(url.contains("since=2026-08-01T02:00:00Z"), "{url}");
+            assert!(!url.contains('+'), "{url}");
+        }
     }
 
     /// HS2-Z3SBRQ: an AI author's FEEDBACK NEEDED comment carries the author in its

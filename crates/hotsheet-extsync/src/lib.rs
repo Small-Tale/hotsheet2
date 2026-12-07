@@ -15,6 +15,7 @@ pub mod gitlab;
 mod http_failure;
 pub mod jira;
 mod native_id;
+mod native_time;
 pub mod plugin_dispatch;
 mod runtime_provider;
 mod source_resolution;

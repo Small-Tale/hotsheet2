@@ -769,6 +769,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/github_attachments.rs #   GitHub assets-repository attachments: HS1 setting keys/defaults, evidence and per-attachment revision-manifest paths, raw link URL, marked link comment write/parse (HS2-HSA64D/HS2-X09EJ1)
       src/github_live_tests.rs #   opt-in (#[ignore]) live GitHub attachment tests: upload round trip, crop-manifest CAS, 1/10/100 batched-manifest measurement (HS2-VQSCA1/HS2-GWY4AK/HS2-QB6XJ4)
       src/native_id.rs         #   unqualified_native_id: offline GitHub/GitLab issue-number and Jira project-key shape check that gates provider probes for unqualified checkout ids (HS2-FXGKBD)
+      src/native_time.rs       #   HS2-6QJ59C: superset native lower bounds (UTC `since`/`updated_after`, widened JQL date) and Jira `+0000` offsets read as RFC 3339 for the shared `timestamp_in_range` filter
       src/note_trailer.rs      #   shared comment encoding for external trackers: note-id marker, strict confidence trailer, linked feedback request/response markers, and latest_confidence for comment-only providers (HS2-5YNASC, HS2-W1ENZD)
     hotsheet-model/          # pure domain model + ticket file format (no I/O)
                             # ticket_ref.rs owns qualified project/source/native ticket references (HS2-2Z11A5)

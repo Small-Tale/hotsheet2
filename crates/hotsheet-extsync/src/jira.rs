@@ -707,28 +707,40 @@ impl TicketProvider for JiraProvider {
                     .is_none_or(|value| ticket.assignees.iter().any(|a| a == value))
             })
             .filter(|ticket| {
-                query
-                    .created_after
-                    .as_deref()
-                    .is_none_or(|value| ticket.created_at.as_str() >= value)
+                query.created_after.as_deref().is_none_or(|value| {
+                    hotsheet_ticketing::timestamp_in_range(
+                        &crate::native_time::rfc3339_offset(&ticket.created_at),
+                        Some(value),
+                        None,
+                    )
+                })
             })
             .filter(|ticket| {
-                query
-                    .created_before
-                    .as_deref()
-                    .is_none_or(|value| ticket.created_at.as_str() <= value)
+                query.created_before.as_deref().is_none_or(|value| {
+                    hotsheet_ticketing::timestamp_in_range(
+                        &crate::native_time::rfc3339_offset(&ticket.created_at),
+                        None,
+                        Some(value),
+                    )
+                })
             })
             .filter(|ticket| {
-                query
-                    .updated_after
-                    .as_deref()
-                    .is_none_or(|value| ticket.updated_at.as_str() >= value)
+                query.updated_after.as_deref().is_none_or(|value| {
+                    hotsheet_ticketing::timestamp_in_range(
+                        &crate::native_time::rfc3339_offset(&ticket.updated_at),
+                        Some(value),
+                        None,
+                    )
+                })
             })
             .filter(|ticket| {
-                query
-                    .updated_before
-                    .as_deref()
-                    .is_none_or(|value| ticket.updated_at.as_str() <= value)
+                query.updated_before.as_deref().is_none_or(|value| {
+                    hotsheet_ticketing::timestamp_in_range(
+                        &crate::native_time::rfc3339_offset(&ticket.updated_at),
+                        None,
+                        Some(value),
+                    )
+                })
             })
             .collect::<Vec<_>>();
         tickets.sort_by(|left, right| {
@@ -1483,11 +1495,18 @@ struct JiraCreated {
 /// mapping is total and locale-independent are pushed: status category ids (`3`
 /// done, `4` in progress) and labels. Text, category, priority, assignee, and date
 /// bounds stay client-side because JQL stemming, unknown-value errors, unmapped
-/// priority names, and timezone-relative dates could otherwise drop real matches.
+/// priority names, and timezone-relative dates could otherwise drop real matches. The one
+/// date clause is the widened `updated` lower bound below.
 fn native_filter(query: &TicketQuery) -> String {
     let mut clauses = Vec::new();
-    if let Some(after) = query.updated_after.as_deref() {
-        clauses.push(format!("updated >= \"{}\"", jql_escape(after)));
+    // HS2-6QJ59C: JQL reads a date in the Jira user's own time zone, which is unknown
+    // here, so the pushed bound is the UTC date a day earlier: a superset in any zone.
+    if let Some(after) = query
+        .updated_after
+        .as_deref()
+        .and_then(crate::native_time::jql_lower_date)
+    {
+        clauses.push(format!("updated >= \"{after}\""));
     }
     match query.status {
         None => {}
@@ -3082,6 +3101,49 @@ mod tests {
                 .contains("updated >=")
         );
         assert_eq!(requests[1].3.as_ref().unwrap()["nextPageToken"], "page-2");
+    }
+
+    /// HS2-6QJ59C: JQL receives a date a day before the bound's UTC date (Jira reads it
+    /// in the user's zone), and Jira's `+0000` offsets compare by instant locally.
+    #[test]
+    fn hs2_6qj59c_jira_bound_is_a_widened_date_and_rows_compare_by_instant() {
+        let at = |key: &str, updated: &str| {
+            let mut row = issue(key, "row");
+            row["fields"]["updated"] = json!(updated);
+            row
+        };
+        let fake = Arc::new(Fake {
+            responses: Mutex::new(
+                vec![response(
+                    200,
+                    json!({"isLast":true,"issues":[
+                        at("ENG-1", "2026-08-01T05:00:00.000+0200"),
+                        at("ENG-2", "2026-08-01T03:00:00.000+0200"),
+                        at("ENG-3", "2026-07-31T23:30:00.000-0500"),
+                    ]}),
+                )]
+                .into(),
+            ),
+            ..Default::default()
+        });
+        let query = TicketQuery {
+            updated_after: Some("2026-08-01T10:00:00+08:00".into()),
+            ..Default::default()
+        };
+        let mut ids = provider(fake.clone())
+            .query(&query)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.native_id)
+            .collect::<Vec<_>>();
+        ids.sort();
+        // 03:00Z and 04:30Z are after 02:00Z; ENG-2 (01:00Z) is not.
+        assert_eq!(ids, ["ENG-1", "ENG-3"]);
+        let jql = fake.requests.lock_or_recover()[0].3.as_ref().unwrap()["jql"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(jql.contains("updated >= \"2026-07-31\""), "{jql}");
     }
 
     /// HS2-5XXM4P: only superset-safe predicates reach JQL, with quoting escaped.
