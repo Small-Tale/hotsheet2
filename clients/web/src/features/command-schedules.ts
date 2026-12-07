@@ -60,9 +60,17 @@ export function createCommandSchedulesController(project: () => Project | undefi
       if (request === previewGeneration) previewBusy.value = false;
     }
   }
-  function open(commandId: string) {
+  let openRequest = 0;
+  async function open(commandId: string) {
     const current = project();
     if (!current) return;
+    const request = ++openRequest;
+    // HS2-D81J9F: before this project's schedules have been read, a command that already has a
+    // schedule would open as a blank new one, and saving it would replace the saved schedule.
+    if (viewsByProject.value[current.id] === undefined) {
+      await refresh(current, true);
+      if (request !== openRequest || project()?.id !== current.id) return;
+    }
     const saved = viewsByProject.value[current.id]?.find((item) => item.schedule.command_id === commandId);
     openCommandId.value = commandId;
     draft.value = saved ? scheduleDraftFromView(saved) : newScheduleDraft();
@@ -73,6 +81,7 @@ export function createCommandSchedulesController(project: () => Project | undefi
     if (!saved) void refreshPreview();
   }
   function close() {
+    openRequest++;
     const dialog = document.querySelector<HTMLDialogElement>(`#${COMMAND_SCHEDULE_DIALOG_ID}`);
     if (dialog) closeDialog(dialog);
     openCommandId.value = undefined;

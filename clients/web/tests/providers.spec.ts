@@ -19527,6 +19527,14 @@ test('schedules selected date ranges and excludes a date range from a daily sche
           `/checkouts/${server.checkoutId}/command-schedules`,
         )
       )[0]?.schedule.recurrence;
+    // Each save is judged by its own PUT: a lost submit or a refused save names itself instead of
+    // leaving only the dialog's visibility to time out (HS2-D81J9F).
+    const savedResponse = () =>
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PUT' &&
+          /\/command-schedules\/review$/.test(new URL(response.url()).pathname),
+      );
     await openSchedule();
     const dialog = page.getByRole('dialog', { name: 'Schedule Command' });
     await dialog.getByRole('radio', { name: 'Repeating' }).check();
@@ -19552,7 +19560,9 @@ test('schedules selected date ranges and excludes a date range from a daily sche
       path: testInfo.outputPath('hs2-63npwz-selected-ranges-wide-light.png'),
       animations: 'disabled',
     });
+    const created = savedResponse();
     await dialog.getByRole('button', { name: 'Create Schedule' }).click();
+    expect((await created).status()).toBe(200);
     await expect(dialog).not.toBeVisible();
     await expect.poll(saved).toMatchObject({ kind: 'selected_dates', dates: ['2027-03-10', '2027-03-01/2027-03-03'] });
     // Reloaded, the range reads back with a dash; it becomes a daily schedule that skips a range.
@@ -19585,7 +19595,9 @@ test('schedules selected date ranges and excludes a date range from a daily sche
       });
     }
     await page.setViewportSize({ width: 1440, height: 900 });
+    const updated = savedResponse();
     await manage.getByRole('button', { name: 'Save Schedule' }).click();
+    expect((await updated).status()).toBe(200);
     await expect(manage).not.toBeVisible();
     await expect
       .poll(saved)

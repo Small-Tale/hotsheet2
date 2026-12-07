@@ -7,7 +7,7 @@ import { scheduleWeekdaysValue } from './schedule-weekdays-value';
 
 export interface CommandScheduleDialogBindings {
   ownsCommand: (id: string) => boolean;
-  open: (id: string) => void;
+  open: (id: string) => void | Promise<void>;
   change: (name: string, value: string | string[]) => void;
   save: (fields: FormData) => void | Promise<void>;
   close: () => void;
@@ -21,7 +21,7 @@ export function wireCommandScheduleDialog(root: HTMLElement, bindings: CommandSc
   scope.add(
     delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.openCommandSchedule.selector, (_event, target) => {
       const id = target.closest<HTMLElement>('[data-command-id]')?.dataset.commandId;
-      if (id && bindings.ownsCommand(id)) bindings.open(id);
+      if (id && bindings.ownsCommand(id)) void bindings.open(id);
     }),
   );
   scope.add(

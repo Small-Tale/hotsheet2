@@ -1,0 +1,134 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { ScheduleView } from '../command-schedules';
+import type { Project } from '../interactions/types';
+import { createCommandSchedulesController } from './command-schedules';
+
+/** Pending schedule reads, answered by each test in the order it chooses. */
+const server = vi.hoisted(() => ({
+  reads: [] as Array<{ checkout: string; answer: (views: unknown[]) => void; fail: (reason: Error) => void }>,
+  previews: 0,
+}));
+
+vi.mock('../api', async (original) => {
+  const actual = await original<typeof import('../api')>();
+  return {
+    ...actual,
+    Api: class extends actual.Api {
+      override commandSchedules = (checkout: string) =>
+        new Promise<ScheduleView[]>((resolve, reject) => {
+          server.reads.push({
+            checkout,
+            answer: (views) => {
+              resolve(views as ScheduleView[]);
+            },
+            fail: reject,
+          });
+        });
+      override previewCommandSchedule = () => {
+        server.previews += 1;
+        return Promise.resolve({ next_runs: [] });
+      };
+    },
+  };
+});
+
+const saved: ScheduleView = {
+  schedule: {
+    command_id: 'review',
+    time_zone: 'UTC',
+    local_time: '09:00',
+    paused: false,
+    recurrence: { kind: 'selected_dates', dates: ['2027-03-10', '2027-03-01/2027-03-03'] },
+  },
+  next_runs: ['2027-03-01T09:00:00Z'],
+  history: [],
+};
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+afterEach(() => {
+  server.reads.length = 0;
+  server.previews = 0;
+});
+
+describe('command schedule controller open (HS2-D81J9F)', () => {
+  it('waits for the first schedule read before choosing between the saved schedule and a new one', async () => {
+    const current = { id: 'p1', apiPath: '/api/p1' } as Project;
+    const controller = createCommandSchedulesController(() => current);
+    // The project's activation read is still in flight when Schedule is chosen.
+    void controller.refresh(current, true);
+    const opening = controller.open('review');
+    await settle();
+    expect(controller.draft.value).toBeUndefined();
+    expect(controller.openCommandId.value).toBeUndefined();
+    // Only the newest read counts; the activation read answering late changes nothing.
+    expect(server.reads).toHaveLength(2);
+    server.reads[1].answer([saved]);
+    await opening;
+    expect(controller.openCommandId.value).toBe('review');
+    expect(controller.currentView()).toEqual(saved);
+    expect(controller.draft.value).toMatchObject({
+      scheduleType: 'repeating',
+      repeats: 'selected_dates',
+      selectedDates: '2027-03-10, 2027-03-01 - 2027-03-03',
+    });
+    expect(controller.preview.value).toEqual(saved.next_runs);
+    // A saved schedule shows its stored runs; no new-schedule preview is requested.
+    expect(server.previews).toBe(0);
+    server.reads[0].answer([]);
+    await settle();
+    expect(controller.currentView()).toEqual(saved);
+  });
+
+  it('opens at once from loaded schedules, then again for a new command after close', async () => {
+    const current = { id: 'p1', apiPath: '/api/p1' } as Project;
+    const controller = createCommandSchedulesController(() => current);
+    const loading = controller.refresh(current);
+    server.reads[0].answer([saved]);
+    await loading;
+    void controller.open('review');
+    expect(controller.openCommandId.value).toBe('review');
+    expect(controller.draft.value?.repeats).toBe('selected_dates');
+    controller.close();
+    expect(controller.draft.value).toBeUndefined();
+    void controller.open('triage');
+    expect(controller.openCommandId.value).toBe('triage');
+    expect(controller.draft.value?.scheduleType).toBe('once');
+    expect(server.reads).toHaveLength(1);
+  });
+
+  it('opens a new schedule when the read fails, and abandons an open closed or replaced while it waits', async () => {
+    const current = { id: 'p1', apiPath: '/api/p1' } as Project;
+    const controller = createCommandSchedulesController(() => current);
+    // Closed while waiting: nothing opens when the read answers.
+    const closed = controller.open('review');
+    controller.close();
+    server.reads[0].answer([saved]);
+    await closed;
+    expect(controller.openCommandId.value).toBeUndefined();
+    expect(controller.draft.value).toBeUndefined();
+
+    const other = createCommandSchedulesController(() => current);
+    // A second open while the first waits wins.
+    const first = other.open('review');
+    const second = other.open('triage');
+    server.reads[1].fail(new Error('scheduler unavailable'));
+    server.reads[2].fail(new Error('scheduler unavailable'));
+    await Promise.all([first, second]);
+    expect(other.openCommandId.value).toBe('triage');
+    expect(other.draft.value?.scheduleType).toBe('once');
+    expect(other.error.value).toBe('');
+  });
+
+  it('abandons the open when the project changes while it waits', async () => {
+    let current = { id: 'p1', apiPath: '/api/p1' } as Project;
+    const controller = createCommandSchedulesController(() => current);
+    const opening = controller.open('review');
+    current = { id: 'p2', apiPath: '/api/p2' } as Project;
+    server.reads[0].answer([saved]);
+    await opening;
+    expect(controller.openCommandId.value).toBeUndefined();
+    expect(controller.draft.value).toBeUndefined();
+  });
+});

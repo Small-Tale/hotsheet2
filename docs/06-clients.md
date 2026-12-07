@@ -1541,6 +1541,8 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   `delivery_uncertain` on the same qualified occurrence ticket; the scheduler does not
   send it again. A person or agent inspects that ticket and the provider session before
   resuming work (HS2-NR0VRF). The schedule editor is tracked by HS2-17663F.
+  Choosing Schedule before the project's schedules have loaded waits for that read, so a
+  command with a saved schedule never opens as a blank new one (HS2-D81J9F).
   A failed delivery records its stage in manual AI command history or the scheduled
   occurrence. The stage distinguishes preparation, a failed accepted turn, and an
   unconfirmed turn. For a typed provider limit, the history and ticket note record
