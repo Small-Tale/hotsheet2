@@ -7001,6 +7001,9 @@ Consumer tests on it (no `fseventsd` timing):
   no announcement, a catch-up request announces the change once, the released event and a
   catch-up with nothing changed are silent) and `hs2_gmyhnt_a_catch_up_needs_a_running_native_monitor`
   (no monitor connected, a stopped monitor) cover the request-driven catch-up (HS2-GMYHNT).
+  `hotsheet-server/tests/http.rs # an_open_checkout_announces_working_tree_changes_but_not_ignored_output`
+  finds the working-tree change through repository-status reads that ask for that catch-up, and
+  asserts exactly one announcement for it (HS2-XVRRVY).
 - `hotsheet-jobs/src/watch.rs # hs2_hqjtr6_*` (HS2-HQJTR6): a proven `BackgroundWatcher` on a held
   stream is not live and keeps `recheck` pending until its probe arrives, then delivers the held
   write before `Live` and never a probe path; an unanswered probe is written again and a change is

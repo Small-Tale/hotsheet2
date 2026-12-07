@@ -10575,6 +10575,13 @@ async fn opening_project_does_not_wait_for_ignored_checkout_traversal() {
 /// ignored-output window and failed the test. The refresh is now held until that window, the
 /// worst case, and the fixture ignores every path except the two the test owns, so only the
 /// test's own writes can change the checkout's Git status.
+///
+/// HS2-XVRRVY: the change is found through the client's own repository-status reads, which
+/// ask the monitor to compare at once (HS2-GMYHNT), so the test does not wait on a backlogged
+/// `fseventsd` (it once missed a 10 s bound under full-suite load). The monitor's native
+/// event path has its own in-process tests in `watcher.rs`. Exactly one announcement, for the
+/// one Git-status change, also shows that the ignored writes compared before it announced
+/// nothing.
 #[tokio::test]
 async fn an_open_checkout_announces_working_tree_changes_but_not_ignored_output() {
     let (_primary, st) = state();
@@ -10635,39 +10642,58 @@ async fn an_open_checkout_announces_working_tree_changes_but_not_ignored_output(
             .await
         }
     };
-    let announced = |polled: &serde_json::Value| {
-        polled["events"].as_array().unwrap().iter().any(|event| {
-            event["kind"] == "repository_changed" && event["id"] == checkout_id.as_str()
-        })
+    let announcements = |polled: &serde_json::Value| {
+        polled["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|event| {
+                event["kind"] == "repository_changed" && event["id"] == checkout_id.as_str()
+            })
+            .count()
+    };
+    // A client reading the checkout's repository status: the monitor compares once more.
+    let read_status = || {
+        let app = app.clone();
+        let path = format!("/checkouts/{checkout_id}/repository/status");
+        async move {
+            let response = app.oneshot(authed("GET", &path, None)).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+        }
     };
     // Let the monitor take its baseline, then start from the current cursor.
     tokio::time::sleep(std::time::Duration::from_millis(1_000)).await;
-    let mut cursor = poll(0).await["cursor"].as_u64().unwrap();
+    let start = poll(0).await["cursor"].as_u64().unwrap();
 
     std::fs::create_dir_all(checkout.join("target/debug")).unwrap();
     std::fs::write(checkout.join("target/debug/artifact"), "build output").unwrap();
     // Hot Sheet's own setup writes land in the same window.
     setup.release_and_finish().await;
+    read_status().await;
     tokio::time::sleep(std::time::Duration::from_millis(2_000)).await;
-    let polled = poll(cursor).await;
-    assert!(
-        !announced(&polled),
+    let polled = poll(start).await;
+    assert_eq!(
+        announcements(&polled),
+        0,
         "ignored output was announced: {polled}"
     );
-    cursor = polled["cursor"].as_u64().unwrap();
 
     std::fs::write(checkout.join("visible.txt"), "working tree").unwrap();
-    let mut seen = false;
-    for _ in 0..100 {
-        let polled = poll(cursor).await;
-        if announced(&polled) {
-            seen = true;
+    // Each round is a client read that asks for a comparison, so the bound only stops a
+    // monitor that never compares; it is not a file-event latency claim.
+    let mut announced = 0;
+    for _ in 0..300 {
+        read_status().await;
+        announced = announcements(&poll(start).await);
+        if announced > 0 {
             break;
         }
-        cursor = polled["cursor"].as_u64().unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    assert!(seen, "the working-tree change was not announced within 10s");
+    assert_eq!(
+        announced, 1,
+        "the one working-tree change is announced once, and nothing before it"
+    );
 }
 
 /// HS2-6H8ZY6: a provider refusal must happen before Git store hosting or maintenance.
