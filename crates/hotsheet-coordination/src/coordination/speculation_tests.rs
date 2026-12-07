@@ -1849,3 +1849,76 @@ fn hs2_p92bem_plan_rows_name_the_handed_off_commits_a_dependent_stacks_on() {
     assert_eq!(shown["planned"][0]["stacks_on"], serde_json::json!([BASE]));
     assert!(shown["planned"][1].get("stacks_on").is_none());
 }
+
+/// HS2-F91313: under dispatcher authority, a worker match offers a dependent whose open
+/// prerequisites are all handed off as code, naming the commits it stacks on. A
+/// prerequisite still offered, or a second open dependency, keeps it out.
+#[test]
+fn hs2_f91313_worker_matches_offer_dependents_that_stack_on_a_handoff() {
+    let (_root, c) = fixture();
+    let store = store_of(&c);
+    let facts = Facts::default();
+    let prerequisite = ticket(&store, "Prerequisite", Vec::new());
+    let other = ticket(&store, "Other open work", Vec::new());
+    let dependent = ticket(&store, "Dependent", vec![prerequisite.id]);
+    let both = ticket(&store, "Depends on both", vec![prerequisite.id, other.id]);
+    register(&c, Role::Integrator, "i", GEN, NOW);
+    register(&c, Role::Worker, "worker-op-pre", GEN, NOW);
+    let mut pre = assignment("op-pre", "worker-op-pre", &prerequisite.id.to_string());
+    pre.ticket.connection_id = git_connection_id(&store);
+    pre.slug = prerequisite.slug.clone();
+    c.assign("i", GEN, NOW, pre).unwrap();
+    c.set_authority("i", GEN, NOW, Authority::Dispatcher, true)
+        .unwrap();
+    register(&c, Role::Dispatcher, "d", GEN, NOW);
+    c.publish("i", GEN, &|| NOW, BASE, Vec::new(), &[], &[], false)
+        .unwrap();
+    c.register_full(
+        Role::Worker,
+        "w",
+        GEN,
+        NOW,
+        120,
+        ReturnRoute::HumanRelay,
+        StrategyRequest::default(),
+        PreferenceRequest::replace(
+            WorkerPreferences::stated(
+                vec!["category:task".parse().unwrap()],
+                Vec::new(),
+                Vec::new(),
+                None,
+            )
+            .unwrap(),
+            true,
+        ),
+    )
+    .unwrap();
+    let candidates = |c: &Coordinator| {
+        c.snapshot_probed(NOW, Some(&facts)).unwrap().worker_matches["w"]
+            .candidates
+            .iter()
+            .map(|candidate| (candidate.slug.clone(), candidate.stacks_on.clone()))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    // Offered, not handed off: neither dependent is offered.
+    let offered = candidates(&c);
+    assert!(!offered.contains_key(&dependent.slug) && !offered.contains_key(&both.slug));
+    assert_eq!(offered.get(&other.slug), Some(&Vec::new()));
+    // Handed off as code: the dependent is offered with the commit; the other stays out.
+    to_handoff(&c, "op-pre");
+    let handed = candidates(&c);
+    assert_eq!(handed.get(&dependent.slug), Some(&vec![BASE.to_owned()]));
+    assert!(!handed.contains_key(&both.slug));
+    let shown = serde_json::to_value(c.snapshot_probed(NOW, Some(&facts)).unwrap()).unwrap();
+    let rows = shown["worker_matches"]["w"]["candidates"]
+        .as_array()
+        .unwrap();
+    for row in rows {
+        let stacks = row.get("stacks_on");
+        if row["slug"] == dependent.slug.as_str() {
+            assert_eq!(stacks, Some(&serde_json::json!([BASE])));
+        } else {
+            assert!(stacks.is_none(), "{row}");
+        }
+    }
+}

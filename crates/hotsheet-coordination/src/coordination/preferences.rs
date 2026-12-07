@@ -347,6 +347,10 @@ pub struct Candidate {
     /// HS2-J77XJA: ready only provisionally, on a prerequisite awaiting CI.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub provisional: bool,
+    /// HS2-F91313: handed-off commits of open prerequisites this candidate stacks on.
+    /// Dispatch accepts it only from a base that contains each one (HS2-0H90R3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stacks_on: Vec<String>,
 }
 
 /// Facts about a worker's pending request. `reasons` is empty when the ticket is
@@ -384,8 +388,36 @@ pub(super) struct QueueFacts<'a> {
 }
 
 impl QueueFacts<'_> {
-    fn open_dependency(&self, ticket: &Ticket) -> bool {
-        !self.provisional.contains(&ticket.id) && self.waits_on_dependency(ticket)
+    fn open_dependency(&self, state: &State, ticket: &Ticket) -> bool {
+        !self.provisional.contains(&ticket.id)
+            && self.waits_on_dependency(ticket)
+            && self.stacks_on(state, ticket).is_none()
+    }
+
+    /// HS2-F91313: the handed-off commits a ticket stacks on when every open prerequisite
+    /// has one (HS2-0H90R3); None when any open prerequisite has none. Empty when no
+    /// prerequisite is open. Reads no Git history: dispatch checks the base.
+    fn stacks_on(&self, state: &State, ticket: &Ticket) -> Option<Vec<String>> {
+        let mut commits = Vec::new();
+        for dependency in &ticket.blocked_by {
+            if self
+                .tickets
+                .iter()
+                .find(|candidate| candidate.id == *dependency)
+                .is_some_and(|candidate| !ops::is_open(candidate))
+            {
+                continue;
+            }
+            let before = commits.len();
+            commits.extend(
+                super::eligibility::stackable_commits(state, self.connection_id, *dependency)
+                    .map(str::to_owned),
+            );
+            if commits.len() == before {
+                return None;
+            }
+        }
+        Some(commits)
     }
 
     fn waits_on_dependency(&self, ticket: &Ticket) -> bool {
@@ -428,7 +460,7 @@ impl QueueFacts<'_> {
             .as_ref()
             .is_some_and(|r| !r.trim().is_empty())
             || integrator_blocked
-            || (state.authority == Authority::Dispatcher && self.open_dependency(ticket))
+            || (state.authority == Authority::Dispatcher && self.open_dependency(state, ticket))
         {
             reasons.push(RefusalReason::Blocked);
         }
@@ -520,6 +552,11 @@ pub(super) fn project(
                     preferred: preferences.prefers(ticket),
                     provisional: q.provisional.contains(&ticket.id)
                         && q.waits_on_dependency(ticket),
+                    stacks_on: if q.provisional.contains(&ticket.id) {
+                        Vec::new()
+                    } else {
+                        q.stacks_on(state, ticket).unwrap_or_default()
+                    },
                 })
                 .collect()
         });

@@ -4085,6 +4085,10 @@ handoff, verifying, integrating or CI. The row then lists those commits in `stac
 Dispatch accepts it only from a base that contains each commit (HS2-0H90R3). A prerequisite
 still being worked, or any other open dependency, keeps the row held with no `stacks_on`. The
 snapshot reads no Git history. `stacks_on` is serialized only when non-empty.
+Under dispatcher authority, worker preference candidates apply the same rule (HS2-F91313).
+A dependent whose open prerequisites were all handed off as code is offered, with its
+`stacks_on` commits, so the worker that handed off a prerequisite can be matched to its
+dependent.
 
 **Not built here.** Automatic `claim-next` does not consult this rule: since
 HS2-E3C530 it ignores dependency edges altogether, and whether it should use them
