@@ -66,7 +66,7 @@ downloads nothing (HS2-D0V2NB).
 
 The newer-than-bundle **fetch** path is validated end-to-end against a real PG18
 (0.5.x) datadir, but isn't in the offline test suite because it downloads an engine
-(tracked as **HS2-82**). Old + current datadirs are covered offline with real on-disk
+(tracked as **HS2-1V0XZB**). Old + current datadirs are covered offline with real on-disk
 clusters (the old one written by a devDependency 0.3.x engine).
 
 ## Tests

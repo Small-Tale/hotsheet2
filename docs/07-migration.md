@@ -10,8 +10,9 @@
 > We chose **shape (B)** over the shape-(A) default because the Rust importer doubles
 > as the CLI's file writer and eliminates format drift. Proven end-to-end against a
 > real HS1 cluster (this project's own snapshot): **81 tickets** exported + imported
-> with notes, dependency edges, and normalized close outcomes intact. HS1 ticket
-> numbers are conversion-only inputs and are not retained in HS2.
+> with notes, dependency edges, and normalized close outcomes intact. Each HS1 ticket
+> number is retained as `legacy_number` provenance (§7.2, HS2-4H2ZR1); the HS2 slug
+> remains the ticket's identity.
 > Headless `init`/`doctor` detect the exact `.hotsheet/db/PG_VERSION` marker and
 > print the close-HS1 warning plus the explicit migrator command without running it
 > (HS2-MNHGT3); the interactive prompt/progress experience remains client-owned.
@@ -43,8 +44,8 @@
 > only — `draft_id IS NULL`), stages the files next to the export JSON, and rewrites
 > each `stored_path` as a slash-separated JSON-relative path on every platform
 > (for example, `attachments/0/shot.png`); the physical staged copy uses the host
-> filesystem's path separators (HS2-2MEZPW). `hotsheet import` copies them into `attachments/<new-ulid>/`
-> (basename-sanitized). Source files resolve by basename under
+> filesystem's path separators (HS2-2MEZPW). `hotsheet import` copies them into the canonical
+> `attachments/<ticket-id>/<attachment-id>/<filename>` layout (basename-sanitized). Source files resolve by basename under
 > `<.hotsheet>/attachments/` so a moved project still works; the exporter uses the
 > recorded HS1 path only when it resolves (after symbolic links) inside that same
 > directory and otherwise refuses before staging. The importer, including explicit
@@ -66,7 +67,7 @@
 > explicit removal of live HS1 artifacts
 > while preserving every backup and the HS2 store link. (The `pglite-migrate` fetch
 > for a newer-than-bundle datadir remains outside offline CI because it downloads an
-> engine — HS2-82.)
+> engine — HS2-1V0XZB.)
 
 ## 7.1 The problem
 
@@ -221,7 +222,8 @@ For each ticket:
   later user edits and deletions remain authoritative. This also conservatively skips
   partial imports made by older versions that never wrote checkpoints: the importer
   cannot distinguish their missing copies from intentional deletions. Explicit legacy
-  diagnostics and selected recovery are tracked separately in HS2-94EB35.
+  diagnostics and selected recovery are built (HS2-94EB35); see "Explicit recovery of
+  older partial attachment imports" below.
 - Rewrite `blocked_by` old-number refs to new ULIDs (**two-pass**: assign all IDs
   first, then resolve edges — including `duplicate_of` if present).
 - Translate every runnable HS1 custom-command leaf into a native HS2 command kind in
@@ -331,7 +333,7 @@ may not have open at once):
    actual export, so a legacy partial import with missing metadata cannot gain proof
    merely because its ticket already exists. Missing exported attachments refuse
    completion without recreating intentional deletions; selected legacy recovery is
-   tracked in HS2-94EB35. It then atomically records that exact revision and
+   the explicit `--diagnose-attachments` flow built in HS2-94EB35 (§7.2). It then atomically records that exact revision and
    source project in Git-local `hotsheet-hs1-import-completed.json`. A new migration
    attempt invalidates earlier import and backup proof before exporting. Older receipts
    without this proof require a repeat import before cleanup can become available.
@@ -546,15 +548,19 @@ is idempotent.
   (rebuilt), generated `worklist.md`/`open-tickets.md` (regenerated), telemetry
   rollups and the Announcer history (HS1-specific; a later, optional export if
   wanted), backups/snapshots (obsolete — git is the new history).
-- **Ticket numbers:** the linear `HS-N` is used only while remapping references and
-  deriving stable HS2 identities. It is not persisted; the new slug is the sole live
-  handle. This discontinuity is inherent to dropping the central sequence.
+- **Ticket numbers:** the linear `HS-N` remaps references and derives stable HS2
+  identities, and is retained as `legacy_number` provenance so old `HS-N` references
+  search and link to the imported ticket (§7.2, HS2-4H2ZR1). The new slug is the
+  ticket's only HS2 identity; no new `HS-N` numbers are issued.
 
 ## 7.5 Bidirectional / rollback
 
-One-way by design (HS2 is a fresh implementation). Safety is the read-only source +
-the renamed backup cluster + the idempotent import — a user can re-run HS1 against
-`db.hs1-backup/` if they abort. No live two-way sync between formats.
+One-way by design (HS2 is a fresh implementation). Safety is the read-only source
+(the import never modifies `.hotsheet/`), the idempotent import, the verified Git
+backup proof, and the backup-gated cleanup (§7.3): HS1 data stays in place, so a user
+can keep running HS1 against it until a verified remote backup enables its explicit
+removal. No migration step renames or copies the HS1 cluster. No live two-way sync
+between formats.
 
 ## 7.6 Cross-references
 
