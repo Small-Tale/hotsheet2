@@ -311,8 +311,12 @@ afterAll(async () => {
  */
 const windowsBudget = process.platform === 'win32' ? 2 : 1;
 
-// Keep the large process fixture readable while changing only its scheduling (HS2-XSP0GJ).
-it.concurrent(
+// HS2-KK3YYS: the two tests run one after the other, not concurrently (HS2-XSP0GJ). Every host
+// start synchronously snapshots about 600 MB of debug binaries, and the ownership test also writes
+// a fresh copy of them. On the CI disk, overlapping those writes stretched one host start to 45 s and
+// left the next one still snapshotting at the 120 s limit, while slowing every other file's IO in
+// the job (HS2-PA1X6E). Each budget now covers only its own test's copies. They still share one build.
+it(
   'serves the production client and the local bridge without Vite',
   async ({ expect, signal }) => {
     const home = resolve(fixture.data, 'home');
@@ -682,8 +686,8 @@ it.concurrent(
 // HOTSHEET_HOME. A dev host must never take that server over, and `server:rebuild`'s stop must not
 // pull it out from under the production host. After every step a fresh browser on the pinned host
 // opens the project without an error or a server-build notice.
-// Keep the large process fixture readable while changing only its scheduling (HS2-XSP0GJ).
-it.concurrent(
+// Runs after the production-client test, not beside it (HS2-KK3YYS).
+it(
   'keeps the pinned host on its own machine server across dev hosts and rebuild stops',
   async ({ expect, signal }) => {
     const home = resolve(fixture.data, 'owner'),

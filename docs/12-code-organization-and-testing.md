@@ -793,7 +793,7 @@ A single literal merged report across Rust + TS + (later) Swift is impractical, 
 - **ACP permission fixtures (HS2-AW2PE0):** the synthetic peer's guard sends
   EOF and waits for its reader to exit at fixture teardown. The peer can still
   send requests after the session ends when a scenario needs that sequence.
-- **Interrupted local-host fixtures (HS2-NDAWVQ):** the two concurrent Vitest
+- **Interrupted local-host fixtures (HS2-NDAWVQ):** the two Vitest
   cases share a detached cleanup owner and keep their machine homes separate.
   The owner learns exact fixture child identities and treats worker IPC closure
   as interruption. It waits for attributable descendants to exit before retiring
@@ -1728,7 +1728,12 @@ which uses real captured runner output and spawns real processes; CI runs it in 
   independent stable-dev process fixtures overlap in bounded pairs. In the comparable
   two-file run, those file times fell to 27.3 s and 15.6 s, respectively (HS2-XSP0GJ),
   a combined 42.9 s versus 66.2 s before. These are observed file times on a loaded
-  machine, not a guaranteed CI wall-time reduction.
+  machine, not a guaranteed CI wall-time reduction. The two local-host cases later went
+  back to running one after the other (HS2-KK3YYS). Each host start snapshots about
+  600 MB of debug binaries, and the ownership case writes another fresh copy. On the CI
+  disk, the overlapping writes left a host still snapshotting at the 120 s test limit
+  and slowed every other file's IO in the same job (HS2-PA1X6E). They still share one
+  production build.
 
 - **Slow-test profiles.** `node scripts/test-profile.mjs --top N` lists the slowest tests
   and files from runner reports. It reads `--nextest target/nextest/default/junit.xml`,
