@@ -132,8 +132,11 @@ describe('TerminalTicketRail', () => {
     expect(String(root.toolbar?.leading)).toContain('data-terminal-rail-project="one"');
     expect(String(root.header)).toContain('class="kui-toolbar terminal-ticket-rail__controls"');
     expect(String(root.header)).toContain('name="terminal-rail-view"');
-    expect(root.pane?.appearance).toBe('sunken');
-    // The sunken Pane's header line is the only line under the pinned header; the stack's chrome
+    // The sidebar keeps its normal surface, not the sunken work surface (HS2-ZJX00P), and the Pane
+    // still draws the one line under the pinned header.
+    expect(root.pane?.appearance).toBeUndefined();
+    expect(root.pane?.chromeDividers).toBe('always');
+    // The Pane's header line is the only line under the pinned header; the stack's chrome
     // separator under the project toolbar doubled it (HS2-VYJQZV).
     expect(parts.navStack.separator).toBe('hidden');
     expect(String(root.content)).toContain('Tickets');
@@ -209,7 +212,7 @@ describe('TerminalTicketRail', () => {
     expect(css).not.toMatch(/__project \.kui-toolbar__/);
     // The controls Toolbar keeps Kerf's own inset; the app adds no rule on that toolbar root (HS2-K9KWJJ).
     expect(css).not.toMatch(/__controls \{/);
-    // The sunken Pane header draws the line under the heading; the heading Toolbar adds none (HS2-2703EK).
+    // The Pane's header divider draws the line under the heading; the heading Toolbar adds none (HS2-2703EK).
     expect(css).not.toContain('__heading');
     expect(css).not.toContain('--kui-sunken-panel-radius');
     // The rail search's row entrance is Kerf's stacked fill-search motion (KF-XFPJSY, HS2-DAMHD1).

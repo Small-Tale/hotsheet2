@@ -2172,7 +2172,7 @@ capability-aware sections when their underlying features and data contracts land
   externally resolved requests remain visible with a neutral outcome message. The canonical
   12px card gap applies within each group and between pending requests and history
   (HS2-D38KZF). `inset="page"` (default) pads it as a centered workspace page; `inset="flush"`
-  drops that padding where the host already insets content, as the ticket rail's sunken list
+  drops that padding where the host already insets content, as the ticket rail's list
   does (HS2-8FS5BJ). Its UX demo answers a pending request into the top of history,
   confirms remembered scopes first with the same working pattern editor (HS2-9TA5HH), marks
   an ignored request without removing it, and Reset restores the fixture queue (HS2-RCVZZ9)
@@ -2760,7 +2760,8 @@ ticket-note cards, and terminal operations summaries use the package `List` for
 vertical layout and explicit gaps. Their existing navigation landmarks, actions, and
 pane/workspace scroll owners remain unchanged. `List` adds no list semantics;
 semantic `ul`/`li` collections and ticket listboxes retain their existing structure.
-The terminal rail lists tickets on its NavStack view's sunken scroll surface, and divider-free
+The terminal rail lists tickets on its NavStack view's Pane, on the sidebar's normal surface
+(HS2-ZJX00P), and divider-free
 toolbars use `dividerSides=""`. These compositions are exercised in their existing UX
 demos and production flows.
 

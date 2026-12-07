@@ -179,7 +179,7 @@ export function terminalTicketRailPanel({
             </Row>
           }
         />
-        {/* The sunken Pane header already draws the line under the pinned header; a toolbar divider
+        {/* The Pane's header divider already draws the line under the pinned header; a toolbar divider
             here stacked a second line and read darker than every other separator (HS2-2703EK). */}
         <Toolbar
           className="terminal-ticket-rail__heading"
@@ -189,8 +189,10 @@ export function terminalTicketRailPanel({
         />
       </div>
     ),
-    // The view's sunken scroll surface replaces the app's own scroller and SunkenPanel.
-    pane: { appearance: 'sunken' },
+    // The view's Pane owns the one scroller. In the sidebar it keeps the sidebar's normal surface,
+    // not the sunken work surface (HS2-ZJX00P); `always` keeps the single line under the pinned
+    // header that the sunken appearance used to draw by default (HS2-2703EK, HS2-VYJQZV).
+    pane: { chromeDividers: 'always' },
     content: (
       <section
         class="terminal-ticket-rail__list"

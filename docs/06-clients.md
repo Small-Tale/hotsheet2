@@ -2522,8 +2522,8 @@ checkout name>`, where the host is the machine name the peer last reported on th
   Shared Kerf layout primitives own common shell geometry. Project, settings,
   notification, and terminal-operations sidebars use `Pane` for their
   header/content/footer structure; settings and notification groups use `ListHeader`
-  instead of local heading imitations; and the terminal ticket rail uses `SunkenPanel`
-  for its lowered content surface, with its explicit square shape at the rail edges.
+  instead of local heading imitations; and the terminal ticket rail's NavStack view
+  Pane keeps the sidebar's normal surface rather than a lowered one (HS2-ZJX00P).
   Beta.24's `List` owns vertical row layout in settings and notification navigation,
   command groups, connected provider rows, ticket-note cards, and terminal operations
   summaries. It supplies their gap without adding semantic list roles, padding, or
