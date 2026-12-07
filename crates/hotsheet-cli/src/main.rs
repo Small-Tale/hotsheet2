@@ -1034,6 +1034,11 @@ enum Cmd {
         /// Only select tickets with no assignee (HS2-NHEJ10).
         #[arg(long)]
         unassigned: bool,
+        /// Claim across every local ticket store linked to this project (a checkout id,
+        /// alias, or root path such as `.`), in source precedence: the default source
+        /// first, then registry order (HS2-7GG5PY). Ignores `-C`.
+        #[arg(long)]
+        checkout: Option<String>,
     },
     /// Claim one exact open ticket by slug or ULID (local lease), even a blocked one:
     /// the output prints its blocked reason to re-evaluate (HS2-BAK4BC).

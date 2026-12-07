@@ -8907,6 +8907,150 @@ fn active_codex_work_refresh_renew_release_and_restart_keep_exact_numeric_usage(
     );
 }
 
+/// HS2-7GG5PY: `claim-next --checkout` claims across the project's linked local stores as
+/// one merged queue (priority before source precedence), names the claiming source, and
+/// reports a provider-only project's unsupported operation instead of an empty queue.
+#[test]
+fn hs2_7gg5py_claim_next_checkout_claims_across_linked_stores() {
+    use hotsheet_ticketing::checkouts::{CheckoutRegistry, TicketSource};
+    use hotsheet_ticketing::{ProviderConfigRegistry, ProviderConnection};
+
+    let fixture = tempfile::tempdir().unwrap();
+    let home = fixture.path().join("home");
+    let project = fixture.path().join("project");
+    let anchor = fixture.path().join("anchor.hs2");
+    let extra = fixture.path().join("extra.hs2");
+    std::fs::create_dir_all(&project).unwrap();
+    for (store, prefix) in [(&anchor, "AN"), (&extra, "EX")] {
+        hotsheet_ticketing::FsStore::init_git(
+            store,
+            &hotsheet_ticketing::StoreMetadata::new(prefix),
+        )
+        .unwrap();
+    }
+    let registry = CheckoutRegistry::new(home.join("checkouts.json"));
+    let checkout = registry
+        .register(
+            &project,
+            Some("pair"),
+            None,
+            vec![anchor.clone(), extra.clone()],
+        )
+        .unwrap();
+    let ordinary = new_ticket(&anchor, "ordinary in the default source");
+    let urgent = new_ticket(&extra, "urgent in the second source");
+    hs(&extra)
+        .args(["edit", &urgent, "--priority", "high"])
+        .assert()
+        .success();
+    let claim_next = |reference: &str, worker: &str| {
+        let output = hs(&project)
+            .env("HOTSHEET_HOME", &home)
+            .current_dir(&project)
+            .args(["claim-next", "--checkout", reference, "--worker", worker])
+            .output()
+            .unwrap();
+        (
+            output.status.success(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    let extra_locator = hotsheet_sync::paths::canonicalize(&extra)
+        .unwrap()
+        .display()
+        .to_string();
+
+    // Priority wins over source precedence; the line names the claiming store.
+    let (ok, stdout, stderr) = claim_next(".", "w1");
+    assert!(ok, "{stderr}");
+    assert!(
+        stdout.contains(&format!("Claimed {urgent} for w1")),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(&format!("Source: {extra_locator}")),
+        "{stdout}"
+    );
+    // HS2-NHEJ10's assignment scope applies across the checkout too: nobody is assigned
+    // the remaining ticket, so a person-scoped claim takes nothing.
+    let scoped = hs(&project)
+        .env("HOTSHEET_HOME", &home)
+        .current_dir(&project)
+        .args([
+            "claim-next",
+            "--checkout",
+            ".",
+            "--worker",
+            "w9",
+            "--assignee",
+            "someone@example.com",
+        ])
+        .output()
+        .unwrap();
+    assert!(scoped.status.success());
+    assert!(
+        String::from_utf8_lossy(&scoped.stdout)
+            .contains("No claimable tickets assigned to someone@example.com."),
+        "{}",
+        String::from_utf8_lossy(&scoped.stdout)
+    );
+    // The alias and the checkout id name the same project.
+    let (ok, stdout, stderr) = claim_next("pair", "w2");
+    assert!(ok, "{stderr}");
+    assert!(
+        stdout.contains(&format!("Claimed {ordinary} for w2")),
+        "{stdout}"
+    );
+    let (ok, stdout, stderr) = claim_next(&checkout.id, "w3");
+    assert!(ok, "{stderr}");
+    assert!(stdout.contains("No claimable tickets."), "{stdout}");
+    hs(&extra)
+        .args(["show", &urgent])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("claimed_by: w1"));
+
+    // A project that links only provider sources names the unsupported operation.
+    let remote = fixture.path().join("remote");
+    std::fs::create_dir(&remote).unwrap();
+    let config = ProviderConfigRegistry::for_machine(&home);
+    let connection = ProviderConnection {
+        id: "synthetic".into(),
+        provider: "github".into(),
+        locator: "synthetic/repo".into(),
+        name: None,
+        default: false,
+        settings: serde_json::Value::Null,
+        disabled: false,
+    };
+    config.save(std::slice::from_ref(&connection)).unwrap();
+    registry
+        .register_registered_sources(
+            &config,
+            &remote,
+            Some("remote-only"),
+            None,
+            vec![TicketSource {
+                connection_id: connection.id.clone(),
+                provider: connection.provider.clone(),
+                locator: connection.locator.clone(),
+            }],
+            None,
+        )
+        .unwrap();
+    let (ok, stdout, stderr) = claim_next("remote-only", "w4");
+    assert!(!ok, "{stdout}");
+    assert!(
+        stderr.contains("claim-next is unsupported by github ticket sources"),
+        "{stderr}"
+    );
+    // An unknown reference fails rather than claiming from the -C store.
+    let (ok, _, stderr) = claim_next("no-such-project", "w5");
+    assert!(!ok);
+    assert!(stderr.contains("no-such-project"), "{stderr}");
+}
+
 #[test]
 fn final_testing_phase_keeps_remote_ci_wait_out_of_claim_next() {
     let dir = tempfile::tempdir().unwrap();

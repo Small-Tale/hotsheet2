@@ -1190,6 +1190,7 @@ hotsheet batch HS-7f3k9q HS-abc123 --priority high --note-file update.md # one u
 hotsheet delete-note HS-7f3k9q <note-ulid>                                # remove a git ticket note
 hotsheet claim-next --worker worker-1                       # self-select + claim + start
 hotsheet claim-next --worker worker-1 --assignee me         # only my assigned tickets (or --unassigned)
+hotsheet claim-next --checkout . --worker worker-1          # across every linked local store (HS2-7GG5PY)
 hotsheet claim HS-7f3k9q --worker orchestrator-1 --label Codex # exact claim + start (blocked too; prints the reason)
 hotsheet renew HS-7f3k9q --worker orchestrator-1             # extend active lease
 hotsheet release HS-7f3k9q --worker orchestrator-1           # stop advertising work

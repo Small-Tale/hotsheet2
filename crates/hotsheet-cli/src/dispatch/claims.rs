@@ -39,6 +39,25 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             eta,
             assignee,
             unassigned,
+            checkout: Some(checkout),
+        } => cmd_claim_next_in_checkout(
+            &hotsheet_plugins::hotsheet_home().join("checkouts.json"),
+            &checkout,
+            &ctx.cwd,
+            &worker_id(worker)?,
+            label,
+            lease(lease_minutes)?,
+            eta.as_deref(),
+            (assignee.as_deref(), unassigned),
+        ),
+        Cmd::ClaimNext {
+            worker,
+            label,
+            lease_minutes,
+            eta,
+            assignee,
+            unassigned,
+            checkout: None,
         } => cmd_claim_next(
             path,
             &ctx.cwd,
@@ -362,13 +381,78 @@ pub(crate) fn cmd_claim_next(
             println!("{}", phase_hint(&ticket));
             print_provisional(&store, cwd, &ticket);
         }
-        None => match assignee {
-            ops::ClaimNextAssignee::Any => println!("No claimable tickets."),
-            ops::ClaimNextAssignee::Person(person) => {
-                println!("No claimable tickets assigned to {person}.")
+        None => no_claimable(assignee),
+    }
+    Ok(())
+}
+
+fn no_claimable(assignee: &ops::ClaimNextAssignee) {
+    match assignee {
+        ops::ClaimNextAssignee::Any => println!("No claimable tickets."),
+        ops::ClaimNextAssignee::Person(person) => {
+            println!("No claimable tickets assigned to {person}.")
+        }
+        ops::ClaimNextAssignee::Unassigned => println!("No claimable unassigned tickets."),
+    }
+}
+
+/// HS2-7GG5PY: headless parity for `POST /checkouts/{reference}/claim-next` and the MCP
+/// checkout claim-next. The project's linked local stores form one merged queue
+/// ([`ops::claim_next_across_with_eta`] in [`Checkout::claim_next_sources`] precedence);
+/// a project linking only provider sources fails with their unsupported-operation error.
+///
+/// [`Checkout::claim_next_sources`]: hotsheet_ticketing::checkouts::Checkout::claim_next_sources
+pub(crate) fn cmd_claim_next_in_checkout(
+    registry: &Path,
+    reference: &str,
+    cwd: &Path,
+    worker: &str,
+    label: Option<String>,
+    lease_minutes: i64,
+    eta: Option<&str>,
+    (assignee, unassigned): (Option<&str>, bool),
+) -> Result<()> {
+    let checkout = hotsheet_ticketing::checkouts::CheckoutRegistry::new(registry)
+        .resolve(reference)
+        .with_context(|| format!("resolving checkout '{reference}'"))?;
+    let sources = checkout.claim_next_sources().map_err(anyhow::Error::msg)?;
+    let stores = sources
+        .iter()
+        .map(|source| {
+            FsStore::open(Path::new(&source.locator))
+                .with_context(|| format!("opening linked ticket store {}", source.locator))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let now_dt = OffsetDateTime::now_utc();
+    let now = Timestamp::from_datetime(now_dt);
+    let lease = lease_until(now_dt, lease_minutes);
+    let eta = eta.map(|raw| ops::parse_claim_eta(&now, raw)).transpose()?;
+    // HS2-NHEJ10: `me` resolves against the checkout root, as the checkout route does.
+    let scope =
+        ops::ClaimNextAssignee::from_request(assignee, unassigned, Path::new(&checkout.root))?;
+    let claimed = ops::claim_next_across_for(
+        &stores.iter().collect::<Vec<_>>(),
+        &now,
+        lease,
+        worker,
+        label,
+        eta,
+        &scope,
+    )?;
+    match claimed {
+        Some((index, ticket)) => {
+            println!(
+                "Claimed {} for {worker} (lease {lease_minutes}m{})",
+                ticket.slug,
+                eta_suffix(&ticket)
+            );
+            if stores.len() > 1 {
+                println!("Source: {}", sources[index].locator);
             }
-            ops::ClaimNextAssignee::Unassigned => println!("No claimable unassigned tickets."),
-        },
+            println!("{}", phase_hint(&ticket));
+            print_provisional(&stores[index], cwd, &ticket);
+        }
+        None => no_claimable(&scope),
     }
     Ok(())
 }

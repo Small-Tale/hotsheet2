@@ -1652,6 +1652,11 @@ refuses an unresolvable `me` and `--assignee` with `--unassigned`. The
 and the serverless `hotsheet-mcp` test
 `hs2_nhej10_corebackend_claim_next_scopes_by_human_assignment` cover the default-store
 and checkout routes, `me`, and the 400 for both filters.
+HS2-7GG5PY's `hotsheet-cli` integration test
+`tests/cli.rs` `hs2_7gg5py_claim_next_checkout_claims_across_linked_stores` claims
+through `claim-next --checkout` by path, alias and id: a high-priority ticket in the
+second source before the default source's ticket, then the drained queue, the
+provider-only unsupported error and an unknown reference.
 
 HS2-KBK83M: `hotsheet-cli` `tests/coordination_findings_return.rs`
 `hs2_kbk83m_open_blocked_findings_route_through_review_return` walks a blocked findings

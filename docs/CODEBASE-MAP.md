@@ -1262,7 +1262,9 @@ MCP Job tool definitions, routing and serverless parity live in
   `POST /checkouts/{reference}/claim-next` (`routes/claims.rs`), which claims across
   the checkout's local stores through `ops::claim_next_across_with_eta` in
   `Checkout::claim_next_sources` precedence and refuses provider-only checkouts
-  (HS2-AV80C4).
+  (HS2-AV80C4). `hotsheet-cli claim-next --checkout <ref>`
+  (`dispatch/claims.rs` `cmd_claim_next_in_checkout`) is the headless equivalent
+  (HS2-7GG5PY).
 - **Migrator:** `migrator/src/export.mjs` → `node src/export.mjs <.hotsheet> [--out …]`.
 - **Library:** `hotsheet_model::{parse_file, to_file_string, Ticket}` is the format
   SSOT; `hotsheet_ticketing::FsStore` is the on-disk store.

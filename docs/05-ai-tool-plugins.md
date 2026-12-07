@@ -2631,7 +2631,12 @@ route. Jobs stay on their host and are never ticket-store sync records.
 >   Each claim re-validates its selection
 >   inside the owning store's transaction, so racing workers never receive the same
 >   ticket and a lost race selects again instead of reporting an empty queue. The
->   serverless backend has the same behavior.
+>   serverless backend has the same behavior. The headless CLI equivalent is
+>   `hotsheet-cli claim-next --checkout <id|alias|path>` (for example `--checkout .`
+>   at the project root, HS2-7GG5PY). It runs the same merged claim directly on the
+>   linked stores, prints a `Source: <store>` line when more than one is linked,
+>   and fails with the same unsupported error for a provider-only project. Without
+>   `--checkout` it still claims from the single `-C` or discovered store.
 > - **`--path <store>` → serverless**, straight to disk over `hotsheet_ticketing::ops`
 >   (no server, no index — reads are a file scan, symmetric with the CLI; `docs/04`
 >   §4.4). The headless default. A running server's watcher still picks up its writes.
