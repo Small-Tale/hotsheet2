@@ -1,6 +1,6 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
 
-import { OrchestrationSettings } from '../components/orchestration-settings';
+import { OrchestrationSettings, type OrchestrationSettingsProps } from '../components/orchestration-settings';
 import { wireOrchestrationSettings } from '../components/orchestration-settings-interactions';
 import { OrchestrationTemplateEditor } from '../components/orchestration-template-editor';
 import { wireOrchestrationTemplateEditor } from '../components/orchestration-template-editor-interactions';
@@ -152,6 +152,18 @@ function TemplateEditorStates() {
  * orchestration project. Add Project adds an open project, a row's menu removes it, and Apply Policy
  * stores the limits.
  */
+/** Projects with several sites, static, for the SettingsWorkspace demo's Orchestration category (HS2-ECXFFG). */
+export function orchestrationSettingsWorkspaceFixture(): OrchestrationSettingsProps {
+  return {
+    rows: DEMO_SITE_ROWS,
+    ownerId: 'demo-sites',
+    selectedTarget: 'demo-api-build',
+    siteChoices: { 'demo-api': [], 'demo-docs': [], 'demo-web': [] },
+    policy: { draft: policyDraftFrom(undefined, ['claude']), toolLabel: demoToolLabel },
+    templates: { rows: [] },
+  };
+}
+
 export function OrchestrationSettingsDemo() {
   const state = demo.settings.settings.value[DEMO_OWNER],
     labels = demo.settings.remoteLabels.value,

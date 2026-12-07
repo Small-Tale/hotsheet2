@@ -10,10 +10,18 @@ import { DEMO_ACTIONS } from './demo-actions';
 import { DemoSettingsForm } from './demo-settings-form';
 import { syncSettingsControls } from './settings-controls';
 
-/** Every SettingsWorkspace category, in navigator order: project categories, then app categories (HS2-PS9BQV). */
+/**
+ * Every SettingsWorkspace category, in navigator order: project categories, then app categories
+ * (HS2-PS9BQV). `settings-workspace-demo.test.ts` pins it to the navigator's own order, so a new
+ * category cannot ship without a demo fixture (HS2-ECXFFG).
+ */
 export const SETTINGS_WORKSPACE_DEMO_CATEGORIES: readonly SettingsCategory[] = [
   'project-general',
+  'orchestration',
   'sources',
+  'milestones',
+  'automation',
+  'groups',
   'ai',
   'guidance',
   'commands',
@@ -23,8 +31,12 @@ export const SETTINGS_WORKSPACE_DEMO_CATEGORIES: readonly SettingsCategory[] = [
   'development-strategy',
   'general',
   'accounts',
+  'notifications',
   'terminal-memory',
+  'devices',
+  'projects',
   'keyboard',
+  'features',
 ];
 
 export const settingsWorkspaceSettings = {

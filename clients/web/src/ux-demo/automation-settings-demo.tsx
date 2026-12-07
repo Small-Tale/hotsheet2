@@ -8,7 +8,7 @@ import { createScope } from 'kerfjs/scope';
 import type { AutomationRule } from '../api';
 import { automationDraftFromRule, emptyAutomationDraft } from '../automation-rules';
 import { AutomationRuleDialog } from '../components/automation-rule-dialog';
-import { AutomationSettings } from '../components/automation-settings';
+import { AutomationSettings, type AutomationSettingsProps } from '../components/automation-settings';
 import { wireAutomationSettings } from '../components/automation-settings-interactions';
 import { type AutomationRuleDialogState, createAutomationRulesSettings } from '../features/automation-rules-settings';
 import { AUTOMATION_ACTIONS } from '../interaction-attrs/automation';
@@ -66,6 +66,11 @@ const STATES = {
   { label: string; rules?: readonly AutomationRule[]; builtIn: boolean; error?: string }
 >;
 type DemoState = keyof typeof STATES;
+
+/** Several rules, static, for the SettingsWorkspace demo's Automation category (HS2-ECXFFG). */
+export function automationSettingsWorkspaceFixture(): AutomationSettingsProps {
+  return { rules: RULES, commands: COMMANDS };
+}
 
 const DIALOGS = {
   triage: { label: 'Triage Rule', state: () => dialogState(RULES[1].id, automationDraftFromRule(RULES[1])) },

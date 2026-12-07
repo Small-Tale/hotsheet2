@@ -2,7 +2,7 @@ import { CatalogExample, CatalogExampleStack } from '@kerfjs/ui/catalog';
 import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { FeatureSettings } from '../components/feature-settings';
+import { FeatureSettings, type FeatureSettingsProps } from '../components/feature-settings';
 import { FEATURE_AREAS, type FeatureSettingsView, isFeatureId } from '../feature-areas';
 import { SHELL_AND_GLOBAL_ACTIONS } from '../interaction-attrs/shell-and-global';
 import type { DemoModule } from './demo-module';
@@ -17,6 +17,11 @@ function view(configured: Readonly<Record<string, boolean | null>>): FeatureSett
       FEATURE_AREAS.map((area) => [area.id, configured[area.id] ?? area.defaultOn] as const),
     ),
   };
+}
+
+/** Every feature at its default, for the SettingsWorkspace demo's Features category (HS2-ECXFFG). */
+export function featureSettingsWorkspaceFixture(): FeatureSettingsProps {
+  return { settings: view({}) };
 }
 
 /** The live example's choices; its switches and Restore Defaults change them as the server would. */

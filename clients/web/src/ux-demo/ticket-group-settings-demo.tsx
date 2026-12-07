@@ -7,7 +7,7 @@ import { createScope } from 'kerfjs/scope';
 
 import { TicketGroupMergeDialog, type TicketGroupMergeDialogState } from '../components/ticket-group-merge-dialog';
 import { TicketGroupOperationBanner } from '../components/ticket-group-operation-banner';
-import { TicketGroupSettings } from '../components/ticket-group-settings';
+import { TicketGroupSettings, type TicketGroupSettingsProps } from '../components/ticket-group-settings';
 import { wireTicketGroupSettings } from '../components/ticket-group-settings-interactions';
 import type { CheckoutGroupSummary } from '../server-response-parsers';
 import { DemoEvent } from './components/demo-event';
@@ -50,6 +50,11 @@ const STATES = {
   { label: string; groups?: readonly CheckoutGroupSummary[]; busyGroup?: string; error?: string }
 >;
 type DemoState = keyof typeof STATES;
+
+/** The group list, static, for the SettingsWorkspace demo's Ticket groups category (HS2-ECXFFG). */
+export function ticketGroupSettingsWorkspaceFixture(): TicketGroupSettingsProps {
+  return { groups: LIST };
+}
 
 const openMerge = action('demo-open-group-merge');
 

@@ -1,6 +1,9 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
 
-import { RegisteredProjectsSettings } from '../components/registered-projects-settings';
+import {
+  RegisteredProjectsSettings,
+  type RegisteredProjectsSettingsProps,
+} from '../components/registered-projects-settings';
 import { wireRegisteredProjectsSettings } from '../components/registered-projects-settings-interactions';
 import { createRegisteredProjects } from '../features/registered-projects';
 import type { RegisteredProject } from '../registered-projects-model';
@@ -19,6 +22,11 @@ function fixtureList(): RegisteredProject[] {
       available: false,
     },
   ];
+}
+
+/** The registered projects, static, for the SettingsWorkspace demo's Projects category (HS2-ECXFFG). */
+export function registeredProjectsSettingsWorkspaceFixture(): RegisteredProjectsSettingsProps {
+  return { state: 'ready', list: fixtureList() };
 }
 
 /**

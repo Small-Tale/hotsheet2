@@ -4022,6 +4022,15 @@ test('switches the SettingsWorkspace demo across every category, then resets (HS
     ['accounts', 'Accounts'],
     ['terminal-memory', 'Terminal memory'],
     ['keyboard', 'Keyboard Shortcuts'],
+    // HS2-ECXFFG: the remaining navigator categories, each over its own catalog entry's fixture.
+    ['orchestration', 'Orchestration'],
+    ['milestones', 'Milestones'],
+    ['automation', 'Automation'],
+    ['groups', 'Ticket groups'],
+    ['notifications', 'Notifications'],
+    ['devices', 'Devices'],
+    ['projects', 'Projects'],
+    ['features', 'Features'],
   ] as const;
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -4057,6 +4066,20 @@ test('switches the SettingsWorkspace demo across every category, then resets (HS
       await choose(category, id);
       await expect(workspace).toHaveAttribute('data-settings-category', id);
       await expect(workspace).toHaveAttribute('aria-label', `${title} Settings`);
+    }
+    // HS2-ECXFFG: the newly covered categories show fixture content, not an empty or loading state.
+    for (const [id, text] of [
+      ['milestones', 'Public Beta'],
+      ['automation', 'Triage incoming bugs'],
+      ['groups', 'Launch readiness'],
+      ['projects', 'archive'],
+    ] as const) {
+      await choose(category, id);
+      await expect(workspace.getByText(text).first()).toBeVisible();
+    }
+    for (const id of ['orchestration', 'notifications', 'devices', 'features'] as const) {
+      await choose(category, id);
+      await shot(id);
     }
 
     await choose(category, 'guidance');

@@ -2,7 +2,7 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 import { reorderListItems } from '@kerfjs/ui/wire-list-reorder';
 
 import type { MilestoneSettingsListing } from '../api';
-import { MilestoneSettings } from '../components/milestone-settings';
+import { MilestoneSettings, type MilestoneSettingsProps } from '../components/milestone-settings';
 import { createMilestoneSettings, milestoneSettingsKey } from '../features/milestone-settings';
 import { wireMilestoneSettings } from '../interactions/milestone-settings';
 import type { DemoModule } from './demo-module';
@@ -38,6 +38,11 @@ const state = createMilestoneSettings(() => ({
     return Promise.resolve(listing);
   },
 }));
+/** The shared order and pins, static, for the SettingsWorkspace demo's Milestones category (HS2-ECXFFG). */
+export function milestoneSettingsWorkspaceFixture(): MilestoneSettingsProps {
+  return { listing: initial };
+}
+
 function MilestoneSettingsDemo() {
   const props = state.view(project);
   return (

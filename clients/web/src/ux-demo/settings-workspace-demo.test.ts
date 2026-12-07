@@ -1,29 +1,33 @@
 import { describe, expect, it } from 'vitest';
 
+import { SETTINGS_CATEGORY_ORDER } from '../components/settings-navigation';
 import {
   resetSettingsWorkspaceDemo,
   SETTINGS_WORKSPACE_DEMO_CATEGORIES,
   SettingsWorkspaceSettings,
   settingsWorkspaceSettings,
 } from './settings-workspace-demo';
+import { SettingsWorkspaceDemo } from './setup-settings-demo';
 
 describe('SettingsWorkspace demo settings (HS2-PS9BQV)', () => {
+  it('HS2-ECXFFG: covers exactly the navigator categories, in navigator order, with none excluded', () => {
+    expect(SETTINGS_WORKSPACE_DEMO_CATEGORIES).toEqual(SETTINGS_CATEGORY_ORDER);
+  });
+
+  it('HS2-ECXFFG: renders each category through the shipped SettingsWorkspace with its fixture', () => {
+    for (const category of SETTINGS_WORKSPACE_DEMO_CATEGORIES) {
+      settingsWorkspaceSettings.category.value = category;
+      const markup = String(SettingsWorkspaceDemo());
+      expect(markup, category).toContain(`data-settings-category="${category}"`);
+    }
+    settingsWorkspaceSettings.category.value = 'orchestration';
+    expect(String(SettingsWorkspaceDemo())).toContain('demo-api');
+    settingsWorkspaceSettings.category.value = 'groups';
+    expect(String(SettingsWorkspaceDemo())).toContain('Launch readiness');
+    settingsWorkspaceSettings.category.value = 'sources';
+  });
+
   it('offers every settings category, the permission automation states, and a reset', () => {
-    expect(SETTINGS_WORKSPACE_DEMO_CATEGORIES).toEqual([
-      'project-general',
-      'sources',
-      'ai',
-      'guidance',
-      'commands',
-      'lifecycle',
-      'terminals',
-      'permissions',
-      'development-strategy',
-      'general',
-      'accounts',
-      'terminal-memory',
-      'keyboard',
-    ]);
     const markup = String(SettingsWorkspaceSettings());
     expect(markup).toContain('name="workspace-category"');
     expect(markup).toContain('name="workspace-permission-action"');

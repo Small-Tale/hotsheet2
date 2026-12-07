@@ -37,11 +37,18 @@ import { type PermissionAutomationAction, type PermissionRule, permissionRuleKey
 import { createPermissionRuleEditorFocus } from '../permission-rule-editor-focus';
 import { remoteProjectId } from '../remote-projects/identity';
 import { parseThemePreference } from '../theme-preference';
+import { automationSettingsWorkspaceFixture } from './automation-settings-demo';
 import { type DemoDevice, DeviceSetting } from './components/device-setting';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
 import { DEMO_DEVELOPMENT_REPORT, DevelopmentStrategySettingsDemo } from './development-strategy-settings-demo';
+import { featureSettingsWorkspaceFixture } from './feature-settings-demo';
 import { DEMO_ACCOUNTS, DEMO_PROJECT_SOURCES, DEMO_TERMINAL_LIMITS, DEMO_TERMINAL_LIMITS_CONFIGURED } from './fixtures';
+import { milestoneSettingsWorkspaceFixture } from './milestone-settings-demo';
+import { notificationSettingsWorkspaceFixture } from './notification-settings-demo';
+import { orchestrationSettingsWorkspaceFixture } from './orchestration-settings-demo';
+import { registeredProjectsSettingsWorkspaceFixture } from './registered-projects-settings-demo';
+import { remoteDevicesSettingsWorkspaceFixture } from './remote-devices-settings-demo';
 import { syncSettingsControls } from './settings-controls';
 import {
   changeDemoSwitchScenario,
@@ -51,6 +58,7 @@ import {
   SettingsWorkspaceSettings,
   settingsWorkspaceSettings,
 } from './settings-workspace-demo';
+import { ticketGroupSettingsWorkspaceFixture } from './ticket-group-settings-demo';
 
 export type TicketSourceScenario =
   | 'root'
@@ -284,6 +292,15 @@ export function SettingsWorkspaceDemo() {
           theme: settingsWorkspaceSettings.theme.value,
         }}
         keyboard={{ overrides: {}, apple: true }}
+        // HS2-ECXFFG: each remaining category shows its own catalog entry's synthetic fixture.
+        orchestration={orchestrationSettingsWorkspaceFixture()}
+        milestones={milestoneSettingsWorkspaceFixture()}
+        automation={automationSettingsWorkspaceFixture()}
+        groups={ticketGroupSettingsWorkspaceFixture()}
+        notifications={notificationSettingsWorkspaceFixture()}
+        devices={remoteDevicesSettingsWorkspaceFixture()}
+        projects={registeredProjectsSettingsWorkspaceFixture()}
+        features={featureSettingsWorkspaceFixture()}
       />
     </CatalogExample>
   );

@@ -99,6 +99,9 @@ const appCategories = [
 
 const allCategories = [...projectCategories, ...appCategories];
 
+/** Every settings category in navigator order: project categories, then app categories. */
+export const SETTINGS_CATEGORY_ORDER: readonly SettingsCategory[] = allCategories.map((item) => item.id);
+
 /**
  * Where a settings control stores its value: a server path as the web client requests it
  * (`{project}` marks the project id; the project bridge decides whether the server sees it

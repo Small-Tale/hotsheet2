@@ -1,6 +1,6 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
 
-import { RemoteDevicesSettings } from '../components/remote-devices-settings';
+import { RemoteDevicesSettings, type RemoteDevicesSettingsProps } from '../components/remote-devices-settings';
 import { wireRemoteDevicesSettings } from '../components/remote-devices-settings-interactions';
 import { createRemoteDevices } from '../features/remote-devices';
 import type { RemoteDeviceList } from '../remote-devices-model';
@@ -86,6 +86,11 @@ function fixtureList(): RemoteDeviceList {
       },
     ],
   };
+}
+
+/** The paired and pending devices, static, for the SettingsWorkspace demo's Devices category (HS2-ECXFFG). */
+export function remoteDevicesSettingsWorkspaceFixture(): RemoteDevicesSettingsProps {
+  return { state: 'ready', list: fixtureList(), formatTime: time };
 }
 
 /**

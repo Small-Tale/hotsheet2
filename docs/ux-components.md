@@ -2505,8 +2505,9 @@ so every setup dialog has one back affordance (HS2-WJ4JDW).
 - `SettingsNavigation`
 - `SettingsWorkspace` — **demo built**: one category-selected settings surface. The
   centered page column and reading inset come from Kerf `List` (HS2-0ZF0KS). The
-  `settings-workspace` UX demo's Category setting covers all ten categories, including the
-  permission grid and its note, terminals, column view, and general. Its Permission automation
+  `settings-workspace` UX demo's Category setting covers every navigator category, project then
+  app, in navigator order, each with its own catalog entry's synthetic fixture; a policy test
+  pins the list to the navigator so a new category needs a demo fixture (HS2-ECXFFG). Its Permission automation
   setting (Off, Auto-allow, Auto-deny) shows the delay select disabled and enabled, and Reset
   returns to Ticket sources with automation off (HS2-PS9BQV).
 - `PermissionRulesSettings` — **production + demo built**: shows the latest three project

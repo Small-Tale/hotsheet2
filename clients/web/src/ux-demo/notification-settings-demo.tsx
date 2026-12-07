@@ -10,7 +10,7 @@ import type {
 } from '../api';
 import { NotificationChannelDialog } from '../components/notification-channel-dialog';
 import { NotificationRuleDialog } from '../components/notification-rule-dialog';
-import { NotificationSettings } from '../components/notification-settings';
+import { NotificationSettings, type NotificationSettingsProps } from '../components/notification-settings';
 import { wireNotificationSettings } from '../components/notification-settings-interactions';
 import { createNotificationSettings, type NotificationSettingsApi } from '../features/notification-settings';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
@@ -162,6 +162,11 @@ const DELIVERIES: NotificationDelivery[] = [
 let config = fixtureConfig();
 
 /** An in-memory server with the admin workflow's shapes, so the demo runs the real controller. */
+/** Channels, rules and deliveries, static, for the SettingsWorkspace demo's Notifications category (HS2-ECXFFG). */
+export function notificationSettingsWorkspaceFixture(): NotificationSettingsProps {
+  return { notifiers: NOTIFIERS, config: fixtureConfig(), deliveries: DELIVERIES };
+}
+
 const demoApi: NotificationSettingsApi = {
   notifiers: () => Promise.resolve(NOTIFIERS),
   notificationConfig: () => Promise.resolve(structuredClone(config)),
