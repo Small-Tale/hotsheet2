@@ -4,9 +4,11 @@ import type { CalibrationReport, LiveStoreState } from '../api';
 import type { AwayWindowUsage } from '../away-digest';
 import { STANDBY_SETTING_FIELDS } from '../components/standby-settings';
 import type { HostHealthSnapshot } from '../host-health';
-import { createLiveStateStore, type LiveStateStore } from '../live-state';
+import { createLiveStateStore } from '../live-state';
+import { allProjectLiveStates, createRemoteLiveStates } from '../remote-live-states';
+import { remoteProjectId } from '../remote-projects/identity';
 import type { StandbySettingsView } from '../standby';
-import { createStandbyController, type StandbyApi } from './standby';
+import { createStandbyController, type StandbyApi, type StandbyLiveStates } from './standby';
 
 const view = (enabled: boolean, idle: number, configured: Partial<StandbySettingsView['configured']> = {}) => ({
   defaults: { enabled: true, idle_minutes: 15 },
@@ -18,7 +20,7 @@ function harness(
   options: {
     api?: StandbyApi;
     touch?: boolean;
-    liveStates?: LiveStateStore;
+    liveStates?: StandbyLiveStates;
     openProjectIds?: () => readonly string[];
     hostHealth?: () => HostHealthSnapshot | undefined;
     completions?: (projectIds: readonly string[]) => Promise<readonly CalibrationReport[]>;
@@ -428,6 +430,33 @@ describe('standby controller (HS2-EQVZTZ)', () => {
       const [stores, sinceMs, untilMs] = windowTokens.mock.calls[0];
       expect(stores).toEqual([{ projectId: 'p1', store: live(1).store }]);
       expect(untilMs).toBeGreaterThanOrEqual(sinceMs);
+    });
+
+    it('HS2-RVQ2J5 keeps remote tabs out of the away window while completions still read every open tab', async () => {
+      const local = createLiveStateStore();
+      local.apply(live(1));
+      const remote = createRemoteLiveStates();
+      const remoteId = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', 'demo-ab12cd');
+      remote.storeFor(remoteId).apply(live(1, { checkouts: ['demo-ab12cd'] }));
+      const liveStates = allProjectLiveStates(local, remote, () => 'build-box');
+      expect(liveStates.forProjects(['p1', remoteId]).map((state) => state.name)).toEqual([
+        'Small Tale Website',
+        'build-box · Small Tale Website',
+      ]);
+      const windowTokens = vi.fn(() => Promise.resolve({ tokens: 10, costUsd: null }));
+      const completions = vi.fn(() => Promise.resolve([] as CalibrationReport[]));
+      const { controller } = harness({ liveStates, openProjectIds: () => ['p1', remoteId], windowTokens, completions });
+      controller.enter();
+      controller.exit();
+      await vi.waitFor(() => {
+        expect(windowTokens).toHaveBeenCalledTimes(1);
+      });
+      expect(windowTokens.mock.calls[0]).toEqual([
+        [{ projectId: 'p1', store: 'stw' }],
+        expect.any(Number),
+        expect.any(Number),
+      ]);
+      expect(completions).toHaveBeenCalledWith(['p1', remoteId]);
     });
 
     it('HS2-ZTRF4Q shows tokens as unknown when the window read fails and nothing was seen', async () => {

@@ -340,7 +340,7 @@ import { createProjectWarmCache } from '../project-warm-cache';
 import { createProviderQueueObservation, type ProviderQueueState } from '../provider-queue-observation';
 import { createRefreshBarrier } from '../refresh-barrier';
 import { createRemoteHostHealth, projectHostHealth } from '../remote-host-health';
-import { createRemoteLiveStates, projectLiveStates } from '../remote-live-states';
+import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates } from '../remote-live-states';
 import {
   desktopRemoteDiscover,
   desktopRemoteForget,
@@ -5679,7 +5679,12 @@ export async function startHotSheetWebClient() {
   const statsOvernight: { resync?: () => Promise<void> } = {};
   const standby = createStandbyController({
     notify: showToast,
-    liveStates,
+    // Every open tab's stores, remote ones labelled with their host (HS2-RVQ2J5).
+    liveStates: allProjectLiveStates(
+      liveStates,
+      remoteLiveStates,
+      (projectId) => projects.value.find((item) => item.id === projectId)?.remoteHost,
+    ),
     openProjectIds: () => projects.value.map((item) => item.id),
     // Machine-wide: this computer's server, even while a remote tab is selected (HS2-N3QBVG).
     api: () => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { LiveStoreState } from './api';
 import { createLiveStateStore } from './live-state';
-import { createRemoteLiveStates, projectLiveStates } from './remote-live-states';
+import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates } from './remote-live-states';
 import { remoteProjectId } from './remote-projects/identity';
 
 const BINDING = '01M7S5JGSGWFWB3A2WHJ0P2NTC';
@@ -88,5 +88,73 @@ describe('remote project live states (HS2-4R99XY)', () => {
   it('reuses one store per remote project', () => {
     const remote = createRemoteLiveStates();
     expect(remote.storeFor(REMOTE)).toBe(remote.storeFor(REMOTE));
+  });
+});
+
+describe('all open projects, local and remote (HS2-RVQ2J5)', () => {
+  const host = (projectId: string) =>
+    projectId === REMOTE ? 'build-box' : projectId.startsWith('remote:') ? 'laptop' : undefined;
+
+  it('includes open remote tabs beside local ones, qualified by binding and labelled with the host', () => {
+    const local = createLiveStateStore();
+    const remote = createRemoteLiveStates();
+    local.apply(snapshot({ store: 's1', name: 'Demo', checkouts: ['demo-ab12'] }));
+    remote.storeFor(REMOTE).apply(snapshot({ store: 's1', name: 'Demo', state: 'stalled' }));
+    const states = allProjectLiveStates(local, remote, host).forProjects(['demo-ab12', REMOTE]);
+    expect(states.map((state) => [state.store, state.name, state.checkouts])).toEqual([
+      ['s1', 'Demo', ['demo-ab12']],
+      [`remote:${BINDING}:s1`, 'build-box · Demo', [REMOTE]],
+    ]);
+    expect(states[1].state).toBe('stalled');
+  });
+
+  it('keeps equal store ids on two machines apart and leaves out closed tabs', () => {
+    const local = createLiveStateStore();
+    const remote = createRemoteLiveStates();
+    const other = remoteProjectId(OTHER_BINDING, 'hotsheet2-ab12cd');
+    remote.storeFor(REMOTE).apply(snapshot({ name: 'Demo' }));
+    remote.storeFor(other).apply(snapshot({ name: 'Demo' }));
+    const all = allProjectLiveStates(local, remote, host);
+    expect(all.forProjects([REMOTE, other]).map((state) => state.name)).toEqual(['build-box · Demo', 'laptop · Demo']);
+    expect(all.forProjects([other]).map((state) => state.store)).toEqual([`remote:${OTHER_BINDING}:s1`]);
+    expect(all.forProjects([])).toEqual([]);
+  });
+
+  it('lists a store two remote tabs on one server share once, naming both tabs', () => {
+    const remote = createRemoteLiveStates();
+    const sibling = remoteProjectId(BINDING, 'hotsheet2-ef34gh');
+    remote.storeFor(REMOTE).apply(snapshot({ checkouts: ['hotsheet2-ab12cd', 'hotsheet2-ef34gh'] }));
+    remote.storeFor(sibling).apply(snapshot({ checkouts: ['hotsheet2-ab12cd', 'hotsheet2-ef34gh'] }));
+    const states = allProjectLiveStates(createLiveStateStore(), remote, host).forProjects([REMOTE, sibling]);
+    expect(states.map((state) => state.checkouts)).toEqual([[REMOTE, sibling]]);
+  });
+
+  it('keeps the name when the host is unknown', () => {
+    const remote = createRemoteLiveStates();
+    remote.storeFor(REMOTE).apply(snapshot({ name: 'Demo' }));
+    expect(allProjectLiveStates(createLiveStateStore(), remote, () => undefined).forProjects([REMOTE])[0].name).toBe(
+      'Demo',
+    );
+  });
+
+  it('notifies on local and remote snapshots, a new remote tab, and a dropped one', () => {
+    const local = createLiveStateStore();
+    const remote = createRemoteLiveStates();
+    const all = allProjectLiveStates(local, remote, host);
+    let runs = 0;
+    const dispose = effect(() => {
+      void all.states.value;
+      runs += 1;
+    });
+    local.apply(snapshot({ checkouts: ['demo-ab12'] }));
+    expect(runs).toBe(2);
+    remote.storeFor(REMOTE);
+    expect(runs).toBe(3);
+    remote.storeFor(REMOTE).apply(snapshot({}));
+    expect(runs).toBe(4);
+    remote.drop(REMOTE);
+    expect(runs).toBe(5);
+    expect(all.forProjects([REMOTE])).toEqual([]);
+    dispose();
   });
 });

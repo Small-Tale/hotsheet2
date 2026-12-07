@@ -1,7 +1,8 @@
 import { expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { test } from '@playwright/test';
 
-import { openDemoProject } from './mobile-project-fixture';
+import { remoteProjectId } from '../src/remote-projects/identity';
+import { openDemoProject, project } from './mobile-project-fixture';
 
 const MINUTE = 60_000;
 
@@ -574,4 +575,72 @@ test.describe('standby (HS2-EQVZTZ)', () => {
     await digest.getByRole('button', { name: 'Dismiss' }).click();
     await expect(digest).toHaveCount(0);
   });
+});
+
+// HS2-RVQ2J5: standby's All projects covers remote project tabs too. A synthetic remote tab hosts a stalled
+// store with the same store id and name as a local one: both rows show, the remote one led by its host, its
+// stall lights an amber callout, the totals add it in, and closing the remote tab removes it again.
+test('standby includes remote project tabs, labelled with their host, until the tab closes (HS2-RVQ2J5)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const host = await openStandbyProject(page);
+  const remoteId = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', 'api-ab12cd'),
+    remotePath = `/__hotsheet/project-api/${encodeURIComponent(remoteId)}`;
+  // The next Add Project opens the remote tab; its server answers live state for its own checkout only.
+  await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+    route.fulfill({
+      status: 201,
+      json: {
+        ...project(remoteId, remoteId),
+        name: 'Build host · API',
+        remoteHost: 'Build host',
+        stores: [],
+        apiPath: remotePath,
+      },
+    }),
+  );
+  await page.route(`**${remotePath}/live-state`, (route) =>
+    route.fulfill({
+      json: { epoch_ms: 1, stores: [store('hs2', 'Hot Sheet 2', 'api-ab12cd', 'stalled', host.now)] },
+    }),
+  );
+  await page.getByRole('button', { name: 'Add Project' }).click();
+  await page.getByRole('button', { name: 'Local Project' }).click();
+  await expect(page.getByRole('tab', { name: /Build host · API/ })).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole('button', { name: 'Enter Standby' }).click();
+  const screen = standby(page),
+    rows = screen.locator('[data-role="standby-row"]');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: 'Build host · Hot Sheet 2' })).toHaveAttribute('data-alert', 'true');
+  await expect(rows.filter({ hasText: /^Hot Sheet 2/ })).toHaveCount(1);
+  const alert = screen.locator('[data-role="standby-alert"]');
+  await expect(alert).toHaveCount(1);
+  await expect(alert).toContainText('Build host · Hot Sheet 2 stalled');
+  // Each synthetic store records 8k tokens this minute and two ticket updates in the last hour.
+  await expect(screen.getByRole('img', { name: 'Tickets updated: 6' })).toBeVisible();
+  for (const [width, height, name] of [
+    [1440, 900, 'wide'],
+    [1024, 768, 'medium'],
+    [390, 844, 'phone'],
+    [1440, 900, 'wide-again'],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(screen).toHaveJSProperty('offsetWidth', width);
+    await expectFits(page);
+    await page.screenshot({ path: `target/visual-captures/hs2-rvq2j5-remote-standby-${name}.png` });
+  }
+  await page.keyboard.press('Escape');
+  await expect(screen).toHaveCount(0);
+
+  // Closing the remote tab removes its row and callout.
+  await page.getByRole('tab', { name: /Build host · API/ }).hover();
+  await page.getByRole('button', { name: 'Close Build host · API' }).click();
+  await page.getByRole('button', { name: 'Close Project' }).click();
+  await expect(page.getByRole('tab', { name: /Build host · API/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Enter Standby' }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(screen).not.toContainText('Build host');
+  await expect(alert).toHaveCount(0);
 });

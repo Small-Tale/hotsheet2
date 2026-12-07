@@ -131,7 +131,13 @@ The original request on HS2-CT5EWR. Mocks: `m4-standby-all-clear-desktop`,
 - **Alerts:** Stalled, Halted, and Waiting on you show an amber callout and light that project's row in
   the strip (`m5`). Nothing else brightens.
 - **Scope:** always all open projects, whichever tab or page it was entered from (HS2-JGW031). The
-  approved `m6` phone mock showed one project; the maintainer replaced that rule.
+  approved `m6` phone mock showed one project; the maintainer replaced that rule. Open remote project tabs
+  count too (HS2-RVQ2J5): their status rows and Stalled/Halted/Waiting callouts show beside local ones, named
+  `<remote host> · <store name>` so equal names on two machines stay distinct, and the tokens/min gauge and
+  tickets-updated count sum every open tab across servers. A store two remote tabs on one server share shows
+  once. Closing a remote tab removes its rows. Host warnings, the away digest's live-state diff and its
+  window tokens stay on this machine (follow-up HS2-C5XSRH); the macOS screen saver page keeps local stores
+  only (HS2-272CJB).
 - **Devices:** request a Screen Wake Lock on phones and tablets, drift content slowly against OLED burn-in,
   and respect `prefers-reduced-motion`.
 - **Requests:** standby issues no requests of its own; it renders the pushed live state model.
@@ -309,8 +315,8 @@ final annotation: the host/update metadata shares the Resources header's left ed
 - **Remote host warnings (HS2-K4DY5G).** The disk, memory, and other callouts describe the machine the project
   runs on, so a remote tab shows its own server's health and never this machine's. Each remote project owns a
   host-health resource read through its bridge path, fed by that tab's `host_health` events and resync; until
-  it has read once the tab shows no callouts rather than the local ones. The local resource, standby, and the
-  away digest keep reading this machine.
+  it has read once the tab shows no callouts rather than the local ones. The local resource and the away
+  digest keep reading this machine; standby's project rows, callouts and totals include remote tabs (HS2-RVQ2J5).
 - **Server host gauges (HS2-EQFKM2).** Live shows CPU utilization and physical memory used on
   0–100% scales. Compact Live puts each reading next to its label and shows the host name for
   remote projects. The accessible region identifies the host in both modes. The fast CPU feed is

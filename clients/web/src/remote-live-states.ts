@@ -48,7 +48,13 @@ export function createRemoteLiveStates() {
     version.value += 1;
   }
 
-  return { storeFor, forProject, drop, reset };
+  /** Read every remote store's snapshots, so a reactive caller re-runs when any of them changes. */
+  function track() {
+    void version.value;
+    for (const store of byProject.values()) void store.states.value;
+  }
+
+  return { storeFor, forProject, track, drop, reset };
 }
 
 export type RemoteLiveStates = ReturnType<typeof createRemoteLiveStates>;
@@ -65,4 +71,55 @@ export function projectLiveStates(
     forProject: (projectId: string): LiveStoreState[] =>
       parseRemoteProjectId(projectId) ? remote.forProject(projectId) : local.forProject(projectId),
   };
+}
+
+/**
+ * All open project tabs' live states, local and remote, for all-projects glance views such as standby
+ * (HS2-RVQ2J5). Local stores come from the local store, as `LiveStateStore.forProjects` returns them.
+ * A remote store is rewritten so it cannot collide with a local one: its `store` key is qualified by
+ * the remote binding, `checkouts` names the open remote project ids that link it (so a store two
+ * remote tabs share appears once), and `name` leads with the remote host so equal project names on two
+ * machines stay distinct. Remote snapshots never enter the local store (HS2-4R99XY).
+ */
+export function allProjectLiveStates(
+  local: Pick<LiveStateStore, 'states' | 'forProjects'>,
+  remote: Pick<RemoteLiveStates, 'forProject' | 'track'>,
+  remoteHost: (projectId: string) => string | undefined,
+) {
+  /** Changes whenever a local or a remote snapshot does; read it to subscribe to both. */
+  const states = {
+    get value() {
+      remote.track();
+      return local.states.value;
+    },
+  };
+
+  function forProjects(projectIds: Iterable<string>): LiveStoreState[] {
+    const ids = [...projectIds],
+      localStates = local.forProjects(ids.filter((id) => !parseRemoteProjectId(id))),
+      remoteStates = new Map<string, LiveStoreState>();
+    for (const projectId of ids) {
+      const parsed = parseRemoteProjectId(projectId);
+      if (!parsed) continue;
+      const host = remoteHost(projectId);
+      for (const state of remote.forProject(projectId)) {
+        const key = `remote:${parsed.bindingId}:${state.store}`,
+          seen = remoteStates.get(key);
+        if (seen) {
+          if (!seen.checkouts.includes(projectId))
+            remoteStates.set(key, { ...seen, checkouts: [...seen.checkouts, projectId] });
+          continue;
+        }
+        remoteStates.set(key, {
+          ...state,
+          store: key,
+          checkouts: [projectId],
+          name: host ? `${host} · ${state.name}` : state.name,
+        });
+      }
+    }
+    return [...localStates, ...remoteStates.values()];
+  }
+
+  return { states, forProjects };
 }
