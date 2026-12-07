@@ -62,6 +62,20 @@ impl ContenderState {
 /// A process the server started to host its broker.
 pub(super) trait StartupContender {
     fn state(&mut self) -> ContenderState;
+    /// The desktop launch relay started it and reports only its PID, so its exit status,
+    /// including a typed ownership contention, is not observable here (HS2-V8M8YB).
+    fn relayed(&self) -> bool {
+        false
+    }
+}
+
+/// Whether a contender lost the broker's ownership lock rather than failing for another reason
+/// (HS2-2ETGGC, HS2-V8M8YB). A direct child says so with its typed exit. A relayed one counts
+/// only when this server positively witnessed the lock held while waiting, because its
+/// PID-only exit cannot tell a short contention from an unrelated failure.
+pub(super) fn lost_ownership(contender: &ContenderState, relayed: bool, saw_owner: bool) -> bool {
+    matches!(contender, ContenderState::OwnershipContended(_))
+        || (relayed && saw_owner && matches!(contender, ContenderState::Exited(_)))
 }
 
 /// An in-process broker or a caller that has no process to observe: the grace window only,

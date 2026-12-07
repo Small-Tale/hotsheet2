@@ -177,9 +177,14 @@ impl TerminalBroker {
     /// Connect, or start a broker and wait for it to accept. The spawned process is kept so
     /// the wait follows it (HS2-KCM23W): a slow first launch that is still running is waited
     /// for up to the startup ceiling, and one that exited fails without waiting it out.
+    ///
+    /// HS2-V8M8YB: like synchronous startup, a contender that lost the ownership lock to an
+    /// owner that then released it without serving (a free lock and an absent socket are
+    /// observed) gets exactly one successor inside the same absolute ceiling. A request that
+    /// restarts a broker while the previous one is still finishing its idle exit is this case.
     async fn connect_or_restart<C: StartupContender>(
         &self,
-        spawn: impl FnOnce() -> std::io::Result<C>,
+        mut spawn: impl FnMut() -> std::io::Result<C>,
     ) -> std::io::Result<BrokerClient> {
         if let Ok(client) = BrokerClient::connect(&self.socket).await {
             return Ok(client);
@@ -192,6 +197,8 @@ impl TerminalBroker {
         let started = std::time::Instant::now();
         let mut attempts = 0;
         let mut foreign_lock = false;
+        let mut saw_owner = false;
+        let mut successor_allowed = true;
         loop {
             let error = match BrokerClient::connect(&self.socket).await {
                 Ok(client) => return Ok(client),
@@ -199,11 +206,28 @@ impl TerminalBroker {
             };
             attempts += 1;
             let lock = hotsheet_terminals::broker_socket::owner_lock_held(&self.socket);
+            saw_owner |= matches!(lock, Ok(true));
             let absent = matches!(
                 error.kind(),
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
             ) && matches!(lock, Ok(false));
             let mut state = contender.state();
+            if successor_allowed
+                && absent
+                && started.elapsed() < BROKER_STARTUP.ceiling
+                && startup::lost_ownership(&state, contender.relayed(), saw_owner)
+            {
+                tracing::info!(
+                    socket = %self.socket.display(),
+                    contender = state.describe(),
+                    "terminal broker lost its ownership lock to an owner that is gone; starting \
+                     one successor (HS2-V8M8YB)"
+                );
+                successor_allowed = false;
+                contender = spawn()?;
+                (attempts, foreign_lock, saw_owner) = (0, false, false);
+                continue;
+            }
             // HS2-2ETGGC: a confirmed owner may still bind after a contender exits.
             if let (
                 ContenderState::Exited(reason) | ContenderState::OwnershipContended(reason),
@@ -215,7 +239,11 @@ impl TerminalBroker {
                     "{reason}; another process holds the broker lock"
                 ));
             }
-            if !keep_waiting(BROKER_STARTUP, attempts, started.elapsed(), &state, absent) {
+            // A successor's fresh grace probes never extend the original absolute ceiling.
+            let elapsed = started.elapsed();
+            if elapsed >= BROKER_STARTUP.ceiling
+                || !keep_waiting(BROKER_STARTUP, attempts, elapsed, &state, absent)
+            {
                 let lock_note = if foreign_lock && !state.describe().contains("broker lock") {
                     "; another process held the broker lock earlier"
                 } else {
@@ -242,6 +270,10 @@ impl StartupContender for SpawnedBroker {
             Self::Direct { child, stderr } => child_state_with_stderr(child, stderr.path()),
             Self::Relayed { pid } => relayed_state(*pid),
         }
+    }
+
+    fn relayed(&self) -> bool {
+        matches!(self, Self::Relayed { .. })
     }
 }
 
@@ -409,8 +441,7 @@ fn observe_blocking_startup(
         let before_ceiling = elapsed < attempt.window.ceiling;
         // The relay owns its child's wait status. Recover only ownership transitions
         // that this process positively witnessed when that status is unavailable.
-        let contended = matches!(contender, ContenderState::OwnershipContended(_))
-            || (attempt.relayed && saw_owner && matches!(contender, ContenderState::Exited(_)));
+        let contended = startup::lost_ownership(&contender, attempt.relayed, saw_owner);
         if contended && absent && attempt.successor_allowed && before_ceiling {
             return Ok(StartupProgress::NeedsSuccessor);
         }

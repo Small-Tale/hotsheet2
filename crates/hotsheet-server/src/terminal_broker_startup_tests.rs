@@ -438,6 +438,7 @@ async fn hs2_kcm23w_a_restart_adopts_a_live_broker_that_binds_after_two_seconds(
     let started = Instant::now();
     let mut client = broker
         .connect_or_restart(move || {
+            let bind_at = bind_at.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(SLOW_BIND).await;
                 let listener = tokio::net::UnixListener::bind(&bind_at).unwrap();
@@ -491,6 +492,7 @@ async fn hs2_2etggc_an_exited_contender_follows_a_lock_holder_that_binds_late() 
     let started = Instant::now();
     let mut client = broker
         .connect_or_restart(move || {
+            let bind_at = bind_at.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(SLOW_BIND).await;
                 let listener = tokio::net::UnixListener::bind(&bind_at).unwrap();
@@ -539,6 +541,7 @@ async fn hs2_2etggc_async_restart_adopts_a_late_owner_after_a_typed_contention_e
     let _owner = private_owner_lock(&socket);
     let broker = TerminalBroker::at(&socket, "proj");
     let (grace, elapsed) = tokio::sync::oneshot::channel();
+    let mut grace = Some(grace);
     let holder = tokio::spawn(async move {
         // Bind only after the actual async loop has failed all its grace probes.
         elapsed.await.unwrap();
@@ -555,7 +558,7 @@ async fn hs2_2etggc_async_restart_adopts_a_late_owner_after_a_typed_contention_e
             Ok(ContenderWithGraceSignal {
                 child: contended_child(home.path()),
                 probes: 0,
-                grace: Some(grace),
+                grace: grace.take(),
             })
         })
         .await
@@ -568,4 +571,207 @@ async fn hs2_2etggc_async_restart_adopts_a_late_owner_after_a_typed_contention_e
         BrokerResponse::Pong
     ));
     holder.abort();
+}
+
+// HS2-V8M8YB: the async request restart (`connect_or_restart`) against the same ownership
+// transitions as the synchronous startup path. Each fixture is private to its temp directory.
+
+/// Count launches and bind a serving broker on the `serve_on`-th one.
+fn counted_spawn<C>(
+    socket: &Path,
+    serve_on: Option<usize>,
+    launches: &Arc<AtomicUsize>,
+    mut contender: impl FnMut() -> C,
+) -> impl FnMut() -> std::io::Result<C> {
+    let socket = socket.to_owned();
+    let launches = launches.clone();
+    move || {
+        let launch = launches.fetch_add(1, Ordering::SeqCst) + 1;
+        if Some(launch) == serve_on {
+            let _ = std::fs::remove_file(&socket);
+            let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+            tokio::spawn(hotsheet_terminals::serve_broker(
+                listener,
+                "proj".into(),
+                Arc::new(hotsheet_terminals::TerminalManager::new()),
+            ));
+        }
+        Ok(contender())
+    }
+}
+
+async fn pong(client: &mut hotsheet_terminals::BrokerClient) -> bool {
+    matches!(
+        client
+            .request(&hotsheet_terminals::BrokerRequest::Ping)
+            .await
+            .unwrap(),
+        BrokerResponse::Pong
+    )
+}
+
+/// A relayed contender whose process is gone: only its reaped PID is known.
+fn relayed_exited(home: &Path) -> SpawnedBroker {
+    SpawnedBroker::Relayed {
+        pid: exited_child(home).id(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_v8m8yb_async_restart_after_an_idle_exit_starts_one_broker() {
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let socket = home.path().join("idle.sock");
+    // The previous broker idles out: its listener closes and leaves a refused socket path.
+    let idle = tokio::spawn(hotsheet_terminals::serve_broker_with_idle(
+        tokio::net::UnixListener::bind(&socket).unwrap(),
+        "proj".into(),
+        Arc::new(hotsheet_terminals::TerminalManager::new()),
+        Some(Duration::from_millis(50)),
+    ));
+    tokio::time::timeout(Duration::from_secs(10), idle)
+        .await
+        .unwrap()
+        .unwrap();
+    let broker = TerminalBroker::at(&socket, "proj");
+    let launches = Arc::new(AtomicUsize::new(0));
+    let mut client = broker
+        .connect_or_restart(counted_spawn(&socket, Some(1), &launches, || ()))
+        .await
+        .unwrap();
+    assert!(pong(&mut client).await);
+    assert_eq!(launches.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_v8m8yb_a_witnessed_held_to_free_transition_starts_one_successor() {
+    // The idle-exit race: the old owner still holds the lock when the new broker binds (typed
+    // exit 86), then releases it without serving. One successor recovers the request.
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let socket = home.path().join("handoff.sock");
+    let owner = private_owner_lock(&socket);
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(owner);
+    });
+    let launches = Arc::new(AtomicUsize::new(0));
+    let contender_home = home.path().to_owned();
+    let mut client = TerminalBroker::at(&socket, "proj")
+        .connect_or_restart(counted_spawn(&socket, Some(2), &launches, || {
+            contended_child(&contender_home)
+        }))
+        .await
+        .unwrap();
+    assert!(pong(&mut client).await);
+    assert_eq!(launches.load(Ordering::SeqCst), 2);
+    release.await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_v8m8yb_a_typed_contention_on_a_free_lock_starts_one_successor() {
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let socket = home.path().join("free.sock");
+    let launches = Arc::new(AtomicUsize::new(0));
+    let contender_home = home.path().to_owned();
+    let mut client = TerminalBroker::at(&socket, "proj")
+        .connect_or_restart(counted_spawn(&socket, Some(2), &launches, || {
+            contended_child(&contender_home)
+        }))
+        .await
+        .unwrap();
+    assert!(pong(&mut client).await);
+    assert_eq!(launches.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_v8m8yb_a_second_contention_never_starts_a_third_broker() {
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let socket = home.path().join("twice.sock");
+    let launches = Arc::new(AtomicUsize::new(0));
+    let contender_home = home.path().to_owned();
+    let started = Instant::now();
+    let error = TerminalBroker::at(&socket, "proj")
+        .connect_or_restart(counted_spawn(&socket, None, &launches, || {
+            contended_child(&contender_home)
+        }))
+        .await
+        .err()
+        .expect("two lost binds do not come up")
+        .to_string();
+    assert_eq!(launches.load(Ordering::SeqCst), 2);
+    assert!(started.elapsed() < Duration::from_secs(5), "{error}");
+    assert!(error.contains("exit status: 86"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_v8m8yb_unrelated_or_uncertain_failures_never_start_a_successor() {
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    // An unrelated direct exit, even after a witnessed hold, fails without a successor.
+    for witnessed in [false, true] {
+        let socket = home.path().join(format!("unrelated-{witnessed}.sock"));
+        let owner = witnessed.then(|| private_owner_lock(&socket));
+        let release = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            drop(owner);
+        });
+        let launches = Arc::new(AtomicUsize::new(0));
+        let contender_home = home.path().to_owned();
+        let error = TerminalBroker::at(&socket, "proj")
+            .connect_or_restart(counted_spawn(&socket, Some(2), &launches, || {
+                HeldChild(exited_child(&contender_home))
+            }))
+            .await
+            .err()
+            .expect("an unrelated exit is terminal")
+            .to_string();
+        assert_eq!(launches.load(Ordering::SeqCst), 1, "{error}");
+        assert!(error.contains("exit status: 17"), "{error}");
+        release.await.unwrap();
+    }
+    // A contender whose state cannot be read gets the grace window only.
+    let socket = home.path().join("unknown.sock");
+    let launches = Arc::new(AtomicUsize::new(0));
+    TerminalBroker::at(&socket, "proj")
+        .connect_or_restart(counted_spawn(&socket, Some(2), &launches, || ()))
+        .await
+        .err()
+        .expect("an unobservable contender is not retried");
+    assert_eq!(launches.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_v8m8yb_a_relayed_exit_recovers_only_a_witnessed_hold() {
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    // Witnessed: the lock was held while the relayed PID ran, then freed with no socket.
+    let socket = home.path().join("relayed-held.sock");
+    let owner = private_owner_lock(&socket);
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(owner);
+    });
+    let launches = Arc::new(AtomicUsize::new(0));
+    let contender_home = home.path().to_owned();
+    let mut client = TerminalBroker::at(&socket, "proj")
+        .connect_or_restart(counted_spawn(&socket, Some(2), &launches, || {
+            relayed_exited(&contender_home)
+        }))
+        .await
+        .unwrap();
+    assert!(pong(&mut client).await);
+    assert_eq!(launches.load(Ordering::SeqCst), 2);
+    release.await.unwrap();
+    // Unwitnessed: the relay reports only a PID, so a short contention that ended before the
+    // first probe is indistinguishable from an unrelated exit and stays terminal.
+    let socket = home.path().join("relayed-free.sock");
+    let launches = Arc::new(AtomicUsize::new(0));
+    let contender_home = home.path().to_owned();
+    let error = TerminalBroker::at(&socket, "proj")
+        .connect_or_restart(counted_spawn(&socket, Some(2), &launches, || {
+            relayed_exited(&contender_home)
+        }))
+        .await
+        .err()
+        .expect("an unwitnessed relayed exit is terminal")
+        .to_string();
+    assert_eq!(launches.load(Ordering::SeqCst), 1, "{error}");
+    assert!(error.contains("relayed broker exited"), "{error}");
 }

@@ -1347,9 +1347,15 @@ install --server <bundled hotsheet-server>` before it starts the local bridge. T
     under the original deadline. With a relayed contender, recovery requires an
     observed held-to-free transition and process exit. Other child exits with a free
     absent socket still fail promptly. Starting or adopting a successor preserves
-    the existing socket namespace and the old owner's cleanup rights. Successor
-    spawning during request restart and relayed exits without observed ownership
-    are investigated under HS2-V8M8YB.
+    the existing socket namespace and the old owner's cleanup rights. A request
+    restart applies the same rule (HS2-V8M8YB): a typed ownership-contention exit, or a
+    relayed exit after an observed held lock, followed by a free lock and an absent socket
+    starts exactly one successor inside the original ceiling. This covers a request that
+    restarts a broker while the previous one is still finishing its idle exit. A relayed
+    exit with no observed hold stays a prompt failure: the relay reports only a PID, so a
+    short contention that ended before the first probe cannot be told from an unrelated
+    exit, and the next request starts a fresh broker. A backwards-compatible typed relay
+    exit outcome would close that gap and needs its own compatibility decision (HS2-97MJXR).
 - Environment scrubbing (drop tool-marker vars like `TSX_*`/`npm_*`, plus the host's `HOT_SHEET_*` build pins, that leak into
   child shells — HS1 §22.13.1). Every launched process also drops the inherited
   repository-locating git variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, …;
