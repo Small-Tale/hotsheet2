@@ -5,7 +5,9 @@ use std::fs::OpenOptions;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use hotsheet_jobs::watch::{BackgroundWatcher, Delivery, EventKind, RecursiveMode, rescan_event};
+use hotsheet_jobs::watch::{
+    BackgroundWatcher, Delivery, EventKind, RecursiveMode, StreamProbe, WatchStatus, rescan_event,
+};
 use hotsheet_ticketing::FileLock;
 use sha2::{Digest, Sha256};
 
@@ -17,6 +19,36 @@ fn now() -> i64 {
 }
 
 impl Coordinator {
+    /// HS2-HQJTR6: a background watcher over `paths`, which must include the coordination
+    /// directory, that reports [`WatchStatus::Live`] only once its stream delivers a probe
+    /// written there. A backlogged `fseventsd` accepts a registration and then holds its
+    /// events for minutes; until the probe arrives, the waiter's re-check reads the local
+    /// state on its own, so a write made around the moment it armed wakes it within that
+    /// re-check instead of the backlog.
+    pub(super) fn proven_watcher<F, S>(
+        &self,
+        paths: &[(&std::path::Path, RecursiveMode)],
+        handler: F,
+        status: S,
+    ) -> BackgroundWatcher
+    where
+        F: FnMut(Delivery) + Send + 'static,
+        S: FnMut(WatchStatus) + Send + 'static,
+    {
+        let probe = StreamProbe::new(&self.directory);
+        #[cfg(test)]
+        if let Some(stream) = self.stream.lock().expect("test stream lock").clone() {
+            return BackgroundWatcher::start_proven_with(
+                paths,
+                probe.reported_by(&stream),
+                handler,
+                status,
+                stream.start_stream(),
+            );
+        }
+        BackgroundWatcher::start_proven(paths, probe, handler, status)
+    }
+
     fn lock_waiter(&self, request: &WaitRequest) -> Result<FileLock, CoordinationError> {
         // The OS releases this lock on SIGKILL too. A duplicate waiter must not renew
         // another process's availability or consume the same assignment.
@@ -71,8 +103,10 @@ impl Coordinator {
         // the stream starts on its own thread (seconds on a loaded Mac), so the first read
         // below happens at once; the stream going live, or a refused start while it is
         // retried, is a rescan that reads again.
+        // HS2-HQJTR6: live only once the stream delivers a probe written after it started,
+        // so a lagging stream keeps the re-check below reading instead of trusting events.
         let status = sender.clone();
-        let watcher = BackgroundWatcher::start(
+        let watcher = self.proven_watcher(
             &watched,
             move |event: Delivery| {
                 let _ = sender.send(event);

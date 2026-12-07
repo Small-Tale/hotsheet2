@@ -907,7 +907,14 @@ reported readiness. The measurements and the trace are in
     still returns only once the stream is live or refused once, share it; going
     live ends the next wait, and dropping a waiter never waits for the stop;
   - `coordination wait` and the worker view watch read at once and treat going
-    live (or a refusal) as a rescan event (`watch::rescan_event`);
+    live (or a refusal) as a rescan event (`watch::rescan_event`). They start
+    `BackgroundWatcher::start_proven` (HS2-HQJTR6): going live waits until the
+    stream delivers a probe (`.hotsheet-watch-probe.*.tmp`, removed at once)
+    written into the coordination directory after each start or change, since a
+    backlogged `fseventsd` accepts a registration and then holds its events for
+    minutes. Until the probe arrives the re-check keeps reading; an unanswered
+    probe is written again after 1 s, doubling to 30 s; probes never reach the
+    owner; an unwritable directory trusts the started stream as before;
   - the Codex rollout follower moves its subscription without waiting, and a
     dropped follower releases its callback at once;
   - the Claude transcript follower (HS2-PTK0CK) keeps its single recursive macOS

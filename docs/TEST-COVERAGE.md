@@ -6991,6 +6991,17 @@ Consumer tests on it (no `fseventsd` timing):
   no announcement, a catch-up request announces the change once, the released event and a
   catch-up with nothing changed are silent) and `hs2_gmyhnt_a_catch_up_needs_a_running_native_monitor`
   (no monitor connected, a stopped monitor) cover the request-driven catch-up (HS2-GMYHNT).
+- `hotsheet-jobs/src/watch.rs # hs2_hqjtr6_*` (HS2-HQJTR6): a proven `BackgroundWatcher` on a held
+  stream is not live and keeps `recheck` pending until its probe arrives, then delivers the held
+  write before `Live` and never a probe path; an unanswered probe is written again and a change is
+  proven again; an unwritable probe directory trusts the started stream; a dropped watcher stops
+  its stream whether proven or waiting. `hs2_hqjtr6_smoke_a_real_stream_proves_itself_and_reports_a_write`
+  is the real-stream smoke test.
+- `hotsheet-coordination`: `worker_view::tests::hs2_hqjtr6_a_lagging_stream_wakes_the_worker_view_by_its_recheck`
+  (held stream; a registration after the wait armed is found by a rescan, never by the stream;
+  fails at the hang guard without the proof) and
+  `authority_tests::hs2_hqjtr6_a_lagging_stream_delays_a_waiting_dispatcher_only_until_its_recheck`
+  (`next` registers on an authority change the held stream never reports).
 
 Real-stream smoke tests, one per consumer module, wait for the stream to be live and then for an
 ordered delivery, bounded by `REAL_STREAM_TEST_BOUND` (five minutes):

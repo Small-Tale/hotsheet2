@@ -768,6 +768,47 @@ fn hs2_twzw7x_waiting_dispatcher_survives_a_revert_between_observation_and_regis
     assert_eq!(snapshot.state.dispatcher.unwrap().generation, "dispatch-1");
 }
 
+/// HS2-HQJTR6: `next` on a stream that lags (held here: a backlogged `fseventsd` accepts the
+/// registration, then delivers neither its probe nor any write) still finds the authority
+/// change published while it waits and registers, though the stream reports nothing. The
+/// worker view's `hs2_hqjtr6_a_lagging_stream_wakes_the_worker_view_by_its_recheck` pins
+/// the change made after the first read, which only the unproven re-check can find.
+#[test]
+fn hs2_hqjtr6_a_lagging_stream_delays_a_waiting_dispatcher_only_until_its_recheck() {
+    let (root, c) = fixture();
+    let project = root.path().join("project");
+    let store = root.path().join("store");
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    register(&c, Role::Integrator, "root", "root-1", now);
+    let stream = hotsheet_jobs::watch::InProcessStream::default();
+    stream.hold();
+    *c.stream.lock().unwrap() = Some(stream.clone());
+    let (hook_project, hook_store) = (project.clone(), store.clone());
+    *c.waiting_unregistered.lock().unwrap() = Some(Box::new(move || {
+        Coordinator::open(&hook_project, &hook_store)
+            .unwrap()
+            .set_authority("root", "root-1", now, Authority::Dispatcher, true)
+            .unwrap();
+    }));
+    let (done_tx, done) = std::sync::mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        let snapshot = c.next(&dispatcher_wait());
+        let _ = done_tx.send(());
+        snapshot
+    });
+    // The integrator's lease (120 s) is the only deadline; the bound stays below it.
+    done.recv_timeout(std::time::Duration::from_secs(60))
+        .expect("the waiter's re-check read the change the held stream did not report");
+    let snapshot = waiter.join().unwrap().expect("the waiter registered");
+    assert!(snapshot.live_dispatcher);
+    assert_eq!(snapshot.state.dispatcher.unwrap().generation, "dispatch-1");
+    assert_eq!(
+        stream.starts(),
+        1,
+        "the stream was registered and held throughout"
+    );
+}
+
 #[test]
 fn hs2_twzw7x_reservation_checks_are_serialized_with_authority_switches() {
     let (root, c) = fixture();

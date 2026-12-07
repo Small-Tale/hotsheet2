@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use hotsheet_jobs::watch::{BackgroundWatcher, Delivery, RecursiveMode};
+use hotsheet_jobs::watch::{Delivery, RecursiveMode};
 use hotsheet_model::StartedPhase;
 use hotsheet_ticketing::TicketRef;
 use serde::{Deserialize, Serialize};
@@ -525,7 +525,9 @@ impl Coordinator {
         let status = sender.clone();
         // HS2-JE63XJ: the stream's own status is told apart from its events, so the read
         // it calls for is reported as such, never as a change.
-        let watcher = BackgroundWatcher::start(
+        // HS2-HQJTR6: live only once the stream delivers a probe written into the
+        // coordination directory, so a lagging stream keeps the re-check reading.
+        let watcher = self.proven_watcher(
             &[
                 (self.directory.as_path(), RecursiveMode::NonRecursive),
                 (self.source.as_path(), RecursiveMode::Recursive),
@@ -1002,6 +1004,48 @@ mod tests {
             .watch_worker_snapshot(&WorkerView::worker_state_cursor(&changed), Duration::ZERO)
             .unwrap();
         assert_eq!(immediate.cursor, changed.cursor);
+    }
+
+    /// HS2-HQJTR6: a worker view whose stream lags (held: the registration is accepted but
+    /// neither its probe nor the write is delivered) still returns the late registration.
+    /// The unproven watcher keeps the re-check reading, so the change is found by a rescan
+    /// rather than at the request deadline, and the stream never reported anything.
+    #[test]
+    fn hs2_hqjtr6_a_lagging_stream_wakes_the_worker_view_by_its_recheck() {
+        let (root, coordinator) = crate::coordination::tests::fixture();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let initial = coordinator.snapshot(now).unwrap();
+        let observer = Coordinator::open_with_registry_home(
+            &root.path().join("project"),
+            &root.path().join("store"),
+            root.path().join("home"),
+        )
+        .unwrap();
+        let stream = hotsheet_jobs::watch::InProcessStream::default();
+        stream.hold();
+        *observer.stream.lock().unwrap() = Some(stream.clone());
+        let cursor = WorkerView::worker_state_cursor(&initial);
+        // A request deadline far beyond the hang guard: only a rescan can end this wait.
+        let wait = ObservedWait::start(observer, cursor, HANG_GUARD * 10, None);
+        assert_eq!(wait.next_step(), WatchStep::Armed);
+        coordinator
+            .register(
+                Role::Worker,
+                "late-worker",
+                "gen-1",
+                now,
+                120,
+                ReturnRoute::HumanRelay,
+            )
+            .unwrap();
+        let (changed, steps) = wait.finish();
+        assert_woken_by_rescan(&steps);
+        assert!(changed.state.workers.contains_key("late-worker"));
+        assert_eq!(
+            stream.starts(),
+            1,
+            "the stream was registered and held throughout"
+        );
     }
 
     #[test]

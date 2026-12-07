@@ -108,6 +108,10 @@ pub struct Coordinator {
     /// so tests never infer that state from elapsed time (HS2-TWZW7X).
     #[cfg(test)]
     pub(crate) waiting_unregistered: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// HS2-HQJTR6: an in-process stream that replaces the platform's for this coordinator's
+    /// waits, so a test holds and releases events as a backlogged `fseventsd` does.
+    #[cfg(test)]
+    pub(crate) stream: std::sync::Mutex<Option<hotsheet_jobs::watch::InProcessStream>>,
 }
 
 /// Fresh reservation checks run under the ticket transaction and state lock, after the
@@ -183,6 +187,8 @@ impl Coordinator {
             after_dispatcher_register: std::sync::Mutex::new(None),
             #[cfg(test)]
             waiting_unregistered: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            stream: std::sync::Mutex::new(None),
         })
     }
 

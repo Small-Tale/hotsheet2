@@ -356,6 +356,13 @@ by the follower's own requests, never by a timer:
   too), through its refresh gate: at most one Git status read per 750 ms, so a burst of requests
   costs one. A change is announced once; the late stream event finds nothing new. The Git-status
   fallback and folder monitors compare on their own and ignore the request.
+- Local waiters prove their stream instead (HS2-HQJTR6): the coordination `next` waiter and the
+  worker view start `BackgroundWatcher::start_proven`, which reports `Live` only once the stream
+  delivers a probe written into the coordination directory after each start or change. Until then
+  the existing one-second re-check keeps reading local state, so a backlog delays a write made
+  around the moment a waiter armed by at most that re-check. A backlog that begins after the probe
+  arrived is not detected; HS2-6YGPF9 decides whether long-lived waiters need more. The
+  orchestration settings follower keeps its one-second safety read (HS2-WD475E).
 
 Consumer tests run on `hotsheet_jobs::watch::InProcessStream`, an in-process stand-in for the
 platform service that routes reported events by registered path and depth, in order, and can be

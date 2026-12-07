@@ -367,6 +367,160 @@ enum Command {
         removed: Vec<std::path::PathBuf>,
         added: Vec<(std::path::PathBuf, RecursiveMode)>,
     },
+    /// HS2-HQJTR6: the stream delivered a probe of the registration with this generation.
+    Proven(u64),
+    /// The owner dropped the watcher. A proven watcher's stream holds a sender too, so the
+    /// channel alone would never close.
+    Stop,
+}
+
+/// HS2-HQJTR6: the file-name prefix of every stream probe. The server's store watcher
+/// uses the same prefix (HS2-190GDZ), so either one's probes are never taken for a change
+/// by the other; a dot-file ending in `.tmp` matches the store's staged-write pattern.
+pub const STREAM_PROBE_PREFIX: &str = ".hotsheet-watch-probe.";
+/// HS2-HQJTR6: how long a proven watcher waits for its first probe before writing another;
+/// each unanswered probe doubles it up to [`STREAM_PROBE_WAIT_MAX`].
+pub const STREAM_PROBE_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+/// HS2-HQJTR6: the longest wait between probes while a stream lags.
+pub const STREAM_PROBE_WAIT_MAX: std::time::Duration = std::time::Duration::from_secs(30);
+static STREAM_PROBE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Told about each probe once written (a test's in-process stream reports it).
+type ProbeWritten = std::sync::Arc<dyn Fn(&Path) + Send + Sync>;
+
+/// HS2-HQJTR6: where a proven [`BackgroundWatcher`] writes the probes that prove its stream.
+///
+/// The platform accepting a registration does not mean it delivers: a backlogged
+/// `fseventsd` held a live stream's events for minutes, with no dropped-event flag. A
+/// probe written after the registration and delivered by it proves that every earlier
+/// write is queued ahead of it (the platform delivers in order), so the owner's read after
+/// [`WatchStatus::Live`] covers whatever the stream had not reported yet. The directory
+/// must be one of the watched paths and writable by this process.
+#[derive(Clone)]
+pub struct StreamProbe {
+    dir: std::path::PathBuf,
+    /// Test seam: told about each probe once written, as an in-process stream must be.
+    written: Option<ProbeWritten>,
+}
+
+impl std::fmt::Debug for StreamProbe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StreamProbe")
+            .field("dir", &self.dir)
+            .finish_non_exhaustive()
+    }
+}
+
+impl StreamProbe {
+    /// Probes written into `dir`, a watched directory.
+    pub fn new(dir: &Path) -> Self {
+        Self {
+            dir: dir.to_path_buf(),
+            written: None,
+        }
+    }
+
+    /// Report each probe on `stream` as it is written, as the platform reports a write.
+    pub fn reported_by(mut self, stream: &InProcessStream) -> Self {
+        let stream = stream.clone();
+        self.written = Some(std::sync::Arc::new(move |path: &Path| stream.changed(path)));
+        self
+    }
+
+    /// Whether `name` is any watcher's probe file.
+    pub fn is_probe(name: &std::ffi::OsStr) -> bool {
+        name.to_str()
+            .is_some_and(|name| name.starts_with(STREAM_PROBE_PREFIX))
+    }
+
+    /// Write (and remove again) one probe file, telling `expect` its name first, since its
+    /// event can arrive before the write returns. False when it cannot be written.
+    fn write(&self, expect: impl FnOnce(&std::ffi::OsStr)) -> bool {
+        let name = format!(
+            "{STREAM_PROBE_PREFIX}w{}.{}.tmp",
+            std::process::id(),
+            STREAM_PROBE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        );
+        expect(std::ffi::OsStr::new(&name));
+        let path = self.dir.join(&name);
+        if std::fs::File::create(&path).is_err() {
+            return false;
+        }
+        if let Some(written) = &self.written {
+            written(&path);
+        }
+        let _ = std::fs::remove_file(&path);
+        true
+    }
+}
+
+/// HS2-HQJTR6: what a proven watcher's stream callback needs: the probes written since the
+/// current registration, and where to say one arrived.
+struct ProbeWatch {
+    pending: std::sync::Mutex<ProbeGeneration>,
+    proven: std::sync::Mutex<std::sync::mpsc::Sender<Command>>,
+}
+
+/// The current registration's generation and the probes written for it. A confirmation
+/// names its generation, so one sent for an earlier registration (a late remove event of
+/// its probe) never proves a later one.
+#[derive(Default)]
+struct ProbeGeneration {
+    generation: u64,
+    names: Vec<std::ffi::OsString>,
+}
+
+impl ProbeWatch {
+    /// A new registration begins: earlier probes prove nothing. Returns its generation.
+    fn begin(&self) -> u64 {
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        pending.generation += 1;
+        pending.names.clear();
+        pending.generation
+    }
+
+    /// Expect a probe named `name` for the current registration.
+    fn expect(&self, name: &std::ffi::OsStr) {
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .names
+            .push(name.to_os_string());
+    }
+
+    /// Remove every probe path from `delivery`; reports a probe of the current registration.
+    /// `None` when nothing else is left to deliver.
+    fn filter(&self, delivery: Delivery) -> Option<Delivery> {
+        let Ok(mut event) = delivery else {
+            return Some(delivery);
+        };
+        let before = event.paths.len();
+        let mut current = None;
+        event.paths.retain(|path| {
+            let Some(name) = path.file_name().filter(|name| StreamProbe::is_probe(name)) else {
+                return true;
+            };
+            let pending = self
+                .pending
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if pending.names.iter().any(|expected| expected == name) {
+                current = Some(pending.generation);
+            }
+            false
+        });
+        if let Some(generation) = current {
+            let _ = self
+                .proven
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .send(Command::Proven(generation));
+        }
+        (event.paths.len() == before || !event.paths.is_empty()).then_some(Ok(event))
+    }
 }
 
 /// HS2-F6F42W: a [`PathWatcher`] whose owner never waits on the platform. On a loaded Mac
@@ -419,6 +573,63 @@ impl BackgroundWatcher {
     pub fn start_with<F, S>(
         paths: &[(&Path, RecursiveMode)],
         handler: F,
+        status: S,
+        start_stream: StartStream,
+    ) -> Self
+    where
+        F: FnMut(Delivery) + Send + 'static,
+        S: FnMut(WatchStatus) + Send + 'static,
+    {
+        Self::run(paths, None, handler, status, start_stream)
+    }
+
+    /// HS2-HQJTR6: [`BackgroundWatcher::start`], except that [`WatchStatus::Live`] (and
+    /// [`BackgroundWatcher::is_live`]) waits until the stream delivers a probe written into
+    /// `probe`'s directory after each start or change. Until then
+    /// [`BackgroundWatcher::recheck`] keeps asking the owner to read on its own, so a
+    /// backlogged platform service delays a change by at most that re-check instead of the
+    /// backlog. An unanswered probe is written again after [`STREAM_PROBE_WAIT`], doubling
+    /// to [`STREAM_PROBE_WAIT_MAX`]; a probe that cannot be written leaves the stream
+    /// trusted once started, as [`BackgroundWatcher::start`] does. Probe paths never reach
+    /// `handler`.
+    pub fn start_proven<F, S>(
+        paths: &[(&Path, RecursiveMode)],
+        probe: StreamProbe,
+        handler: F,
+        status: S,
+    ) -> Self
+    where
+        F: FnMut(Delivery) + Send + 'static,
+        S: FnMut(WatchStatus) + Send + 'static,
+    {
+        Self::run(
+            paths,
+            Some(probe),
+            handler,
+            status,
+            Box::new(PathWatcher::start),
+        )
+    }
+
+    /// [`BackgroundWatcher::start_proven`] with the stream started by `start_stream`.
+    pub fn start_proven_with<F, S>(
+        paths: &[(&Path, RecursiveMode)],
+        probe: StreamProbe,
+        handler: F,
+        status: S,
+        start_stream: StartStream,
+    ) -> Self
+    where
+        F: FnMut(Delivery) + Send + 'static,
+        S: FnMut(WatchStatus) + Send + 'static,
+    {
+        Self::run(paths, Some(probe), handler, status, start_stream)
+    }
+
+    fn run<F, S>(
+        paths: &[(&Path, RecursiveMode)],
+        probe: Option<StreamProbe>,
+        handler: F,
         mut status: S,
         mut start_stream: StartStream,
     ) -> Self
@@ -437,11 +648,27 @@ impl BackgroundWatcher {
         let starts = Arc::new(AtomicUsize::new(0));
         let live = Arc::new(AtomicBool::new(false));
         let (thread_starts, thread_live) = (starts.clone(), live.clone());
+        // HS2-HQJTR6: a proven watcher's callback strips probes and reports its own.
+        let probe_watch = probe.as_ref().map(|_| {
+            Arc::new(ProbeWatch {
+                pending: Mutex::new(ProbeGeneration::default()),
+                proven: Mutex::new(commands.clone()),
+            })
+        });
+        let thread_probe_watch = probe_watch.clone();
         // One handler for every stream this thread starts, including restarts after a refusal.
         let handler = Arc::new(Mutex::new(handler));
         let forward = move || -> Box<dyn FnMut(Delivery) + Send> {
             let handler = handler.clone();
+            let probe_watch = probe_watch.clone();
             Box::new(move |delivery| {
+                let delivery = match &probe_watch {
+                    Some(probe_watch) => match probe_watch.filter(delivery) {
+                        Some(delivery) => delivery,
+                        None => return,
+                    },
+                    None => delivery,
+                };
                 (handler.lock().unwrap_or_else(PoisonError::into_inner))(delivery);
             })
         };
@@ -451,11 +678,16 @@ impl BackgroundWatcher {
                 let mut watcher: Option<PathWatcher> = None;
                 let mut pending: Vec<Command> = Vec::new();
                 let mut retry = START_RETRY_FIRST;
+                // HS2-HQJTR6: the generation of the registration a probe must prove.
+                let mut generation = 0;
                 'run: loop {
                     // Apply what was asked for: a first start, or the changes queued since.
                     let applied = match watcher.as_mut() {
                         None => {
-                            for Command::Change { removed, added } in pending.drain(..) {
+                            for command in pending.drain(..) {
+                                let Command::Change { removed, added } = command else {
+                                    continue;
+                                };
                                 wanted.retain(|(path, _)| !removed.contains(path));
                                 wanted.extend(added);
                             }
@@ -466,6 +698,10 @@ impl BackgroundWatcher {
                             if refs.is_empty() {
                                 true
                             } else {
+                                // HS2-HQJTR6: probes of an earlier registration prove nothing.
+                                if let Some(probe_watch) = &thread_probe_watch {
+                                    generation = probe_watch.begin();
+                                }
                                 match start_stream(&refs, forward()) {
                                     Ok(started) => {
                                         thread_starts.fetch_add(started.starts(), Ordering::SeqCst);
@@ -478,8 +714,13 @@ impl BackgroundWatcher {
                         }
                         Some(current) => {
                             let mut ok = true;
+                            if let Some(probe_watch) = &thread_probe_watch {
+                                generation = probe_watch.begin();
+                            }
                             for command in pending.drain(..) {
-                                let Command::Change { removed, added } = command;
+                                let Command::Change { removed, added } = command else {
+                                    continue;
+                                };
                                 let removed_refs: Vec<&Path> =
                                     removed.iter().map(std::path::PathBuf::as_path).collect();
                                 let added_refs: Vec<(&Path, RecursiveMode)> = added
@@ -501,30 +742,84 @@ impl BackgroundWatcher {
                             ok
                         }
                     };
-                    thread_live.store(applied && watcher.is_some(), Ordering::SeqCst);
-                    if applied {
-                        retry = START_RETRY_FIRST;
-                        if watcher.is_some() {
-                            status(WatchStatus::Live);
+                    // HS2-HQJTR6: a proven watcher is live only once its probe arrives.
+                    let proof = match (&probe, &thread_probe_watch) {
+                        (Some(probe), Some(probe_watch)) if applied && watcher.is_some() => {
+                            Some((probe, probe_watch))
                         }
-                        // Wait for the next change asked for, or the drop.
-                        match received.recv() {
-                            Ok(command) => pending.push(command),
-                            Err(_) => break,
+                        _ => None,
+                    };
+                    let mut proven = true;
+                    if let Some((probe, probe_watch)) = proof {
+                        thread_live.store(false, Ordering::SeqCst);
+                        let mut wait = STREAM_PROBE_WAIT;
+                        proven = loop {
+                            if !probe.write(|name| probe_watch.expect(name)) {
+                                // Nothing to probe with: trust the started stream.
+                                break true;
+                            }
+                            let asked = std::time::Instant::now();
+                            // Wait out this probe's whole wait; a stale confirmation of an
+                            // earlier registration does not end it.
+                            let answer = loop {
+                                let left = wait.saturating_sub(asked.elapsed());
+                                match received.recv_timeout(left) {
+                                    Ok(Command::Proven(of)) if of != generation => {}
+                                    answer => break answer,
+                                }
+                            };
+                            match answer {
+                                Ok(Command::Proven(_)) => break true,
+                                Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => {
+                                    break 'run;
+                                }
+                                Ok(change) => {
+                                    // A change re-registers and is proven again.
+                                    pending.push(change);
+                                    break false;
+                                }
+                                Err(RecvTimeoutError::Timeout) => {
+                                    wait = (wait * 2).min(STREAM_PROBE_WAIT_MAX);
+                                }
+                            }
+                        };
+                    }
+                    // Unproven: apply the change that interrupted the proof, then prove again.
+                    if proven {
+                        thread_live.store(applied && watcher.is_some(), Ordering::SeqCst);
+                        if applied {
+                            retry = START_RETRY_FIRST;
+                            if watcher.is_some() {
+                                status(WatchStatus::Live);
+                            }
+                            // Wait for the next change asked for, or the drop. A late probe
+                            // of an already proven registration asks for nothing.
+                            loop {
+                                match received.recv() {
+                                    Ok(Command::Proven(_)) => {}
+                                    Ok(Command::Stop) | Err(_) => break 'run,
+                                    Ok(command) => {
+                                        pending.push(command);
+                                        break;
+                                    }
+                                }
+                            }
+                        } else {
+                            status(WatchStatus::Refused);
+                            match received.recv_timeout(retry) {
+                                Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+                                Ok(Command::Proven(_)) | Err(RecvTimeoutError::Timeout) => {}
+                                Ok(command) => pending.push(command),
+                            }
+                            retry = (retry * 2).min(START_RETRY_MAX);
                         }
-                    } else {
-                        status(WatchStatus::Refused);
-                        match received.recv_timeout(retry) {
-                            Ok(command) => pending.push(command),
-                            Err(RecvTimeoutError::Timeout) => {}
-                            Err(RecvTimeoutError::Disconnected) => break,
-                        }
-                        retry = (retry * 2).min(START_RETRY_MAX);
                     }
                     // Every change queued meanwhile is applied in one go. A dropped owner ends
                     // the thread here, before another start attempt (HS2-MGX6CW).
                     loop {
                         match received.try_recv() {
+                            Ok(Command::Stop) => break 'run,
+                            Ok(Command::Proven(_)) => {}
                             Ok(command) => pending.push(command),
                             Err(std::sync::mpsc::TryRecvError::Empty) => break,
                             Err(std::sync::mpsc::TryRecvError::Disconnected) => break 'run,
@@ -586,8 +881,11 @@ impl BackgroundWatcher {
 
 impl Drop for BackgroundWatcher {
     fn drop(&mut self) {
-        // Closing the channel ends the thread, which stops the stream itself.
-        drop(self.commands.take());
+        // Closing the channel ends the thread, which stops the stream itself. A proven
+        // watcher's stream holds a sender too (HS2-HQJTR6), so say so as well.
+        if let Some(commands) = self.commands.take() {
+            let _ = commands.send(Command::Stop);
+        }
     }
 }
 
@@ -1047,6 +1345,208 @@ mod tests {
             Box::new(|_, _| Err(Error::generic("refused"))),
         );
         drop(refused);
+    }
+
+    /// Every delivery already queued, without waiting.
+    fn drained(receiver: &Receiver<Delivery>) -> Vec<PathBuf> {
+        receiver
+            .try_iter()
+            .filter_map(Result::ok)
+            .flat_map(|event| event.paths)
+            .collect()
+    }
+
+    /// HS2-HQJTR6: a proven watcher whose stream lags (held here, as a backlogged
+    /// `fseventsd` holds its events) is not live, so its owner keeps re-checking; once the
+    /// probe arrives, every write made before it has been delivered, `Live` follows, and no
+    /// probe path ever reaches the owner.
+    #[test]
+    fn hs2_hqjtr6_a_proven_watcher_is_live_only_once_its_probe_arrives() {
+        let root = tempfile::tempdir().unwrap();
+        let root = real(root.path());
+        let stream = InProcessStream::default();
+        stream.hold();
+        let (status_tx, status) = mpsc::channel();
+        let (sender, receiver) = mpsc::channel();
+        let watcher = BackgroundWatcher::start_proven_with(
+            &[(root.as_path(), RecursiveMode::Recursive)],
+            StreamProbe::new(&root).reported_by(&stream),
+            move |delivery| {
+                let _ = sender.send(delivery);
+            },
+            move |state| {
+                let _ = status_tx.send(state);
+            },
+            stream.start_stream(),
+        );
+        let early = root.join("early");
+        fs::write(&early, b"x").unwrap();
+        stream.changed(&early);
+        let deadline = Instant::now() + PLATFORM;
+        while stream.starts() == 0 {
+            assert!(Instant::now() < deadline, "the stream never started");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Started, but its probe is held: not live, and the owner is asked to re-check.
+        assert_eq!(
+            status.recv_timeout(STREAM_PROBE_WAIT * 2),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
+        assert!(!watcher.is_live());
+        assert_eq!(watcher.recheck(), Some(PENDING_RECHECK));
+
+        stream.release();
+        assert_eq!(status.recv_timeout(PLATFORM).unwrap(), WatchStatus::Live);
+        assert!(watcher.is_live());
+        assert_eq!(watcher.recheck(), None);
+        let delivered = drained(&receiver);
+        assert!(delivered.contains(&early), "the held write came first");
+        assert!(
+            delivered.iter().all(|path| path
+                .file_name()
+                .is_none_or(|name| !StreamProbe::is_probe(name))),
+            "probes never reach the owner: {delivered:?}"
+        );
+        // Afterwards events are trusted as before.
+        let later = root.join("later");
+        fs::write(&later, b"x").unwrap();
+        stream.changed(&later);
+        assert!(sees(&receiver, &later));
+    }
+
+    /// HS2-HQJTR6: an unanswered probe is written again after a wait, the first one the
+    /// stream reports proves it; a later change unproves the watcher until a probe of the
+    /// new registration arrives; a probe that cannot be written trusts the started stream.
+    #[test]
+    fn hs2_hqjtr6_unanswered_probes_repeat_and_each_change_is_proven_again() {
+        let root = tempfile::tempdir().unwrap();
+        let root = real(root.path());
+        let added = root.join("added");
+        fs::create_dir(&added).unwrap();
+        let stream = InProcessStream::default();
+        let writes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (counted, reporter) = (writes.clone(), stream.clone());
+        // The stream loses the first probe, as a registration that misses it would.
+        let probe = StreamProbe {
+            dir: root.clone(),
+            written: Some(std::sync::Arc::new(move |path: &Path| {
+                if counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+                    reporter.changed(path);
+                }
+            })),
+        };
+        let (status_tx, status) = mpsc::channel();
+        let started = Instant::now();
+        let watcher = BackgroundWatcher::start_proven_with(
+            &[(root.as_path(), RecursiveMode::NonRecursive)],
+            probe,
+            |_| {},
+            move |state| {
+                let _ = status_tx.send(state);
+            },
+            stream.start_stream(),
+        );
+        assert_eq!(status.recv_timeout(PLATFORM).unwrap(), WatchStatus::Live);
+        assert!(
+            started.elapsed() >= STREAM_PROBE_WAIT,
+            "it waited for the first"
+        );
+        assert_eq!(writes.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+        watcher.add(&added, RecursiveMode::Recursive);
+        assert!(!watcher.is_live(), "a change is unproven at once");
+        assert_eq!(status.recv_timeout(PLATFORM).unwrap(), WatchStatus::Live);
+        assert!(watcher.is_live());
+        assert_eq!(writes.load(std::sync::atomic::Ordering::SeqCst), 3);
+
+        let unwritable = BackgroundWatcher::start_proven_with(
+            &[(root.as_path(), RecursiveMode::NonRecursive)],
+            StreamProbe::new(&root.join("missing")),
+            |_| {},
+            |_| {},
+            stream.start_stream(),
+        );
+        let deadline = Instant::now() + PLATFORM;
+        while !unwritable.is_live() {
+            assert!(Instant::now() < deadline, "an unprovable stream is trusted");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// HS2-HQJTR6: dropping a proven watcher, proven or still waiting for its probe, ends
+    /// its thread and its stream, although that stream's callback holds a sender too.
+    #[test]
+    fn hs2_hqjtr6_a_dropped_proven_watcher_stops_its_stream() {
+        let root = tempfile::tempdir().unwrap();
+        let root = real(root.path());
+        for held in [false, true] {
+            let stream = InProcessStream::default();
+            if held {
+                stream.hold();
+            }
+            let (status_tx, status) = mpsc::channel();
+            let watcher = BackgroundWatcher::start_proven_with(
+                &[(root.as_path(), RecursiveMode::Recursive)],
+                StreamProbe::new(&root).reported_by(&stream),
+                |_| {},
+                move |state| {
+                    let _ = status_tx.send(state);
+                },
+                stream.start_stream(),
+            );
+            let deadline = Instant::now() + PLATFORM;
+            while stream.watched().is_empty() {
+                assert!(Instant::now() < deadline, "the stream never started");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if !held {
+                assert_eq!(status.recv_timeout(PLATFORM).unwrap(), WatchStatus::Live);
+            }
+            drop(watcher);
+            while !stream.watched().is_empty() {
+                assert!(
+                    Instant::now() < deadline,
+                    "the dropped watcher kept its stream"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+
+    /// HS2-HQJTR6: the proven watcher's real-stream smoke test. The platform reports the
+    /// probe, so the watcher goes live (the bound only fails a probe that never comes), and
+    /// then reports a write without any probe path reaching the owner.
+    #[test]
+    fn hs2_hqjtr6_smoke_a_real_stream_proves_itself_and_reports_a_write() {
+        let root = tempfile::tempdir().unwrap();
+        let root = real(root.path());
+        let (status_tx, status) = mpsc::channel();
+        let (sender, receiver) = mpsc::channel();
+        let watcher = BackgroundWatcher::start_proven(
+            &[(root.as_path(), RecursiveMode::NonRecursive)],
+            StreamProbe::new(&root),
+            move |delivery| {
+                let _ = sender.send(delivery);
+            },
+            move |state| {
+                let _ = status_tx.send(state);
+            },
+        );
+        assert_eq!(
+            status.recv_timeout(REAL_STREAM_TEST_BOUND).unwrap(),
+            WatchStatus::Live
+        );
+        assert!(watcher.is_live());
+        let file = root.join("after-proof");
+        fs::write(&file, b"x").unwrap();
+        assert!(sees(&receiver, &file), "the proven stream reports a write");
+        let delivered = drained(&receiver);
+        assert!(
+            delivered.iter().all(|path| path
+                .file_name()
+                .is_none_or(|name| !StreamProbe::is_probe(name))),
+            "probes never reach the owner: {delivered:?}"
+        );
     }
 
     /// HS2-F6F42W: a path added to a live watcher is live without the owner waiting, and

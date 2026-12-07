@@ -219,10 +219,11 @@ fn route(state: &State, event: &Event) -> Vec<(SharedHandler, Event)> {
                 .paths
                 .iter()
                 .filter(|path| {
-                    watch
-                        .paths
-                        .iter()
-                        .any(|(dir, mode)| admits(dir, *mode, path))
+                    // HS2-HQJTR6: the platform reports canonical paths for a registration
+                    // made through a symlink (macOS `/var`), so either spelling routes.
+                    watch.paths.iter().any(|(dir, mode)| {
+                        admits(dir, *mode, path) || admits(&reported(dir), *mode, path)
+                    })
                 })
                 .cloned()
                 .collect();
