@@ -133,7 +133,12 @@ notification scoped to the checkout. The app's notification inbox shows it, and 
 `GET /notifications?checkout=<id>`. The message is the same error text, naming the file
 and the `hotsheet-cli setup <tool>` rerun. Each checkout and file gets one notification
 until it is acknowledged. Any other refusal still stops that refresh before it writes
-anything and is reported the same way. Explicit `hotsheet-cli setup` and
+anything and is reported the same way. The inbox is the only surface for a refused file
+(HS2-DXTJ51). The local app's bridge runs its own `setup --refresh` before opening the
+project. When that run is refused for a file (its error says "Hot Sheet left the file
+unchanged."), the bridge shows no **Project setup was skipped** banner for it, so one broken
+file is not reported twice. Bridge-only failures, such as a stale development CLI, keep the
+banner. Explicit `hotsheet-cli setup` and
 `setup --refresh` keep the whole-run refusal, so the headless path fails with that message
 and a nonzero exit.
 

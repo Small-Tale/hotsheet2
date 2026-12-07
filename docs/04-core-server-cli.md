@@ -1063,7 +1063,10 @@ instead of being discarded by a background refresh (HS2-EK0B1Z). The refusal nev
 the project itself (HS2-0TXM8S): opening or restoring continues with the setup refresh
 skipped, and the project carries `setupWarning`, shown as a dismissible **Project setup was
 skipped** warning banner with the reason and fix. Bootstrap and post-import setup still stop,
-because they would otherwise leave a project half set up.
+because they would otherwise leave a project half set up. A refused config or instruction
+file is the exception (HS2-DXTJ51): the server's project-open refresh reports that same file
+in the notification inbox (HS2-52X9PN), so the bridge raises no banner for it and the file
+shows once.
 
 The open-time refresh runs in the background, so a user may delete the project folder
 while it is still writing. Setup creates a missing directory inside the project one level at

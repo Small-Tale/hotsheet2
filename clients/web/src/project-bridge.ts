@@ -630,12 +630,34 @@ export async function refreshLocalProjectSetup(
     throw error;
   }
   await restoreLegacyCodexHookCli(root, hookCliBinary());
-  const output = await runner(
-    toolBinary(),
-    ['-C', store, 'setup', '--refresh', '--project', root, '--json'],
-    developmentRepositoryRoot(),
-  );
+  let output: string;
+  try {
+    output = await runner(
+      toolBinary(),
+      ['-C', store, 'setup', '--refresh', '--project', root, '--json'],
+      developmentRepositoryRoot(),
+    );
+  } catch (error) {
+    // HS2-DXTJ51: the server's project-open refresh reports a refused config in the inbox.
+    if (isInboxReportedSetupRefusal(error)) return {};
+    throw error;
+  }
   return setupRefreshNotices(JSON.parse(output));
+}
+
+/** The wording every per-file setup refusal (`SetupError::UnreadableConfig` and `UnreadableFile`
+ * in `crates/hotsheet-plugins/src/setup.rs`) carries; a policy test pins it to that source. */
+export const SETUP_FILE_REFUSAL_MARKER = 'Hot Sheet left the file unchanged.';
+
+/**
+ * Whether a failed `setup --refresh` is a refused config or instruction file (HS2-DXTJ51). The
+ * server's project-open refresh (HS2-52X9PN) runs right after the bridge's, holds only the refused
+ * tool, and publishes the same refusal as a checkout warning in the notification inbox, deduped per
+ * file until acknowledged. The inbox is its one surface, so the bridge raises no setup banner for it.
+ * Bridge-only failures (a stale or missing CLI, an invalid report, any other refusal) keep the banner.
+ */
+export function isInboxReportedSetupRefusal(error: unknown): boolean {
+  return error instanceof Error && error.message.includes(SETUP_FILE_REFUSAL_MARKER);
 }
 
 export async function migrateHs1Project(

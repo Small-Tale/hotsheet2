@@ -28,6 +28,7 @@ import {
   hookCliBinary,
   hs1ChannelSlug,
   hs1MigrationArgs,
+  isInboxReportedSetupRefusal,
   isStableLocalHost,
   linkedTicketStore,
   listServerCheckouts,
@@ -65,6 +66,7 @@ import {
   serverNeedsSelectedBuild,
   ServerOwnedByPinnedHostError,
   serverWaitDelayMs,
+  SETUP_FILE_REFUSAL_MARKER,
   setupRefreshNotices,
   storeNeedsServerUpgrade,
   superviseServer,
@@ -367,6 +369,49 @@ describe('project setup compatibility', () => {
         Promise.reject(new Error('plain failure')),
       ),
     ).toEqual({ warning: 'plain failure' });
+  });
+  it('leaves a refused config to the inbox instead of a second setup banner (HS2-DXTJ51)', async () => {
+    const fingerprint = await developmentSetupAssetsFingerprint(),
+      compatible = JSON.stringify({ ...cli, setup_assets_fingerprint: fingerprint }),
+      refusal =
+        "Error: cannot add Hot Sheet's settings to /work/code/opencode.json for opencode: expected value at line 1 column 3. Hot Sheet left the file unchanged. Fix the file (or move it aside), then rerun `hotsheet-cli setup opencode`",
+      sharedFile =
+        'Error: cannot update /work/code/AGENTS.md: stream did not contain valid UTF-8. Hot Sheet left the file unchanged. Fix the file (or move it aside), then rerun `hotsheet-cli setup --refresh`';
+    for (const message of [refusal, sharedFile]) {
+      const runner = vi.fn().mockResolvedValueOnce(compatible).mockRejectedValueOnce(new Error(message));
+      expect(
+        await refreshProjectSetupOnOpen('/work/code', '/work/tickets.hs2', (root, store) =>
+          refreshLocalProjectSetup(root, store, runner),
+        ),
+      ).toEqual({});
+      expect(runner).toHaveBeenCalledTimes(2);
+    }
+    // Any other refusal or a failed spawn is the bridge's own, so it still explains itself once.
+    for (const failure of [
+      new Error('Error: invalid push_policy in /work/code/.hotsheet/settings.json'),
+      Object.assign(new Error('spawn hotsheet-cli ENOENT'), { code: 'ENOENT' }),
+    ]) {
+      const runner = vi.fn().mockResolvedValueOnce(compatible).mockRejectedValueOnce(failure);
+      expect(
+        await refreshProjectSetupOnOpen('/work/code', '/work/tickets.hs2', (root, store) =>
+          refreshLocalProjectSetup(root, store, runner),
+        ),
+      ).toEqual({ warning: failure.message });
+    }
+    expect(isInboxReportedSetupRefusal(refusal)).toBe(false);
+    expect(isInboxReportedSetupRefusal(new Error(refusal))).toBe(true);
+  });
+  it('pins the refusal marker to both per-file setup refusals in the Rust source (HS2-DXTJ51)', async () => {
+    const source = await readFile(
+      resolve(import.meta.dirname, '../../../crates/hotsheet-plugins/src/setup.rs'),
+      'utf8',
+    );
+    for (const variant of ['UnreadableConfig {', 'UnreadableFile {']) {
+      const at = source.indexOf(`    ${variant}`);
+      expect(at, variant).toBeGreaterThan(0);
+      const attribute = source.slice(source.lastIndexOf('#[error(', at), at);
+      expect(attribute, variant).toContain(SETUP_FILE_REFUSAL_MARKER);
+    }
   });
   it('carries a low Codex instruction budget and ignores malformed ones (HS2-XQPB6Q)', () => {
     const low = { kind: 'codex_instruction_budget_low', path: '.codex/config.toml', value: 40000, needed: 59768 };
