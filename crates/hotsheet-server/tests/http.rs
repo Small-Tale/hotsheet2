@@ -4107,33 +4107,43 @@ async fn hs2_jw6n67_claude_subagent_usage_is_recorded_once_and_resumes_after_res
     let dir = tempfile::tempdir().unwrap();
     let store = FsStore::init_git(dir.path().join("store.hs2"), &StoreMetadata::new("HS")).unwrap();
     let machine_home = dir.path().join("machine-home");
+    // HS2-WJCHVF: the follows run on an in-process stream and each append reports itself, so
+    // a backlogged `fseventsd` (seen holding a delivery past 90 s on a loaded Mac) cannot fail
+    // the test. HS2-SSMDQ1's test keeps a real-stream transcript follow.
+    let stream = hotsheet_jobs::watch::InProcessStream::default();
     let server = || {
         AppState::new(store.clone(), SECRET.into())
             .unwrap()
             .with_default_codex_home(dir.path().join("no-codex-home"))
             .with_machine_home(&machine_home)
+            .with_transcript_stream(stream.clone())
     };
     let transcripts = dir.path().join("claude").join("projects").join("p");
     let agents = transcripts.join("parent").join("subagents");
     std::fs::create_dir_all(&agents).unwrap();
     let transcript = transcripts.join("parent.jsonl");
     let path = transcript.to_string_lossy().to_string();
-    let append =
-        |file: &std::path::Path, id: &str, output: u64, sidechain: bool, stop: Option<&str>| {
-            let row = serde_json::json!({
-                "type":"assistant", "isSidechain": sidechain,
-                "timestamp": time::OffsetDateTime::now_utc()
-                    .format(&time::format_description::well_known::Rfc3339).unwrap(),
-                "message":{"id": id, "model":"claude-opus-4-8", "stop_reason": stop,
-                    "usage":{"input_tokens":1,"output_tokens":output}}
-            });
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(file)
-                .unwrap();
-            writeln!(file, "{row}").unwrap();
-        };
+    let append = |file_path: &std::path::Path,
+                  id: &str,
+                  output: u64,
+                  sidechain: bool,
+                  stop: Option<&str>| {
+        let row = serde_json::json!({
+            "type":"assistant", "isSidechain": sidechain,
+            "timestamp": time::OffsetDateTime::now_utc()
+                .format(&time::format_description::well_known::Rfc3339).unwrap(),
+            "message":{"id": id, "model":"claude-opus-4-8", "stop_reason": stop,
+                "usage":{"input_tokens":1,"output_tokens":output}}
+        });
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(file_path)
+            .unwrap();
+        writeln!(file, "{row}").unwrap();
+        drop(file);
+        stream.changed(file_path);
+    };
     let agent = |id: &str| agents.join(format!("agent-{id}.jsonl"));
     let recorded = || {
         let mut out: Vec<u64> = hotsheet_ticketing::metrics::read_raw(&store)

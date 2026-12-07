@@ -7039,6 +7039,7 @@ Consumer tests on it (no `fseventsd` timing):
   asserts exactly one announcement for it (HS2-XVRRVY).
 - `hotsheet-aitools/src/claude_transcript_usage.rs # hs2_ptk0ck_one_stream_covers_a_later_session_and_ignores_other_sessions`
   and `hotsheet-server/tests/http.rs # hs2_hz294d_an_interrupted_claude_turn_ends_without_a_stop_hook`
+  and `# hs2_jw6n67_claude_subagent_usage_is_recorded_once_and_resumes_after_restart` (HS2-WJCHVF)
   (through `AppState::with_transcript_stream`) follow Claude transcripts on the in-process stream;
   `hs2_jw6n67_transcript_watch_wakes_on_subagent_appends_in_a_later_session_directory` keeps the
   transcript watch's real-stream smoke test (HS2-1Z17A4).
