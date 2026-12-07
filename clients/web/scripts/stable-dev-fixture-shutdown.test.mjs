@@ -8,6 +8,7 @@ import { expect, it } from 'vitest';
 
 import { fixtureProjectId } from './local-host-fixture-owner.mjs';
 import {
+  exitingShortName,
   inspectFixtureProcess,
   matchesStableDevFixture,
   removeStoppedStableDevHome,
@@ -111,6 +112,40 @@ it('HS2-1HRQGR retains the fixture home when the stop fails or the exact writer 
   } finally {
     await rm(home, { recursive: true, force: true });
   }
+});
+
+it('HS2-7JSRW5 keeps waiting while an exiting writer reports only its short ps name', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'hotsheet-stable-home-'));
+  const server = { pid: 12345, started: 'synthetic start', command: '/synthetic/bin/node -e script /synthetic/arg' };
+  // macOS `ps` prints `(node)` once an exiting process has released its arguments (probed: 626
+  // such rows across 360 exits); the same start identity is the same process, still exiting.
+  const states = [server, server, { ...server, command: '(node)' }, { ...server, command: '(node)' }, undefined];
+  let stops = 0;
+  try {
+    await removeStoppedStableDevHome({
+      home,
+      server,
+      registration: async () => (states.length > 0 ? server.pid : undefined),
+      stop: async () => {
+        stops += 1;
+      },
+      inspect: async () => states.shift(),
+    });
+    expect(stops).toBe(1);
+    expect(states).toEqual([]);
+    await expect(readdir(home)).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+it('HS2-7JSRW5 recognizes only the executable short name as an exiting process', () => {
+  const command = '/synthetic/bin/hotsheet-server -C /synthetic/home/server-bootstrap.hs2';
+  expect(exitingShortName('(hotsheet-server)', command)).toBe(true);
+  expect(exitingShortName('(hotsheet-serv)', command)).toBe(true);
+  expect(exitingShortName('(zsh)', command)).toBe(false);
+  expect(exitingShortName('hotsheet-server', command)).toBe(false);
+  expect(exitingShortName('/other/bin/hotsheet-server -C x', command)).toBe(false);
 });
 
 it('HS2-1HRQGR requires the registered PID to belong to the exact bootstrap store', async () => {

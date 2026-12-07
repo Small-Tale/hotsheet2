@@ -90,6 +90,17 @@ async function requestFixtureStop(home, cli, env) {
   }
 }
 
+/**
+ * HS2-7JSRW5: once an exiting macOS process has released its argument area, `ps -o command=`
+ * prints only its parenthesized short name (`(node)`) until it is reaped. With the same start
+ * identity that is the same process still exiting, not a new command.
+ */
+export function exitingShortName(command, original) {
+  const short = /^\((.+)\)$/u.exec(command)?.[1];
+  // The short name is the executable's (possibly truncated) basename.
+  return short !== undefined && (original.startsWith(short) || original.includes(`/${short}`));
+}
+
 /** HS2-1HRQGR: wait for the exact bootstrap writer, not the stop command's exit. */
 export async function removeStoppedStableDevHome({
   home,
@@ -105,7 +116,7 @@ export async function removeStoppedStableDevHome({
     if (!server) return false;
     const running = await inspect(server.pid);
     if (!running || running.started !== server.started) return false;
-    if (running.command !== server.command)
+    if (running.command !== server.command && !exitingShortName(running.command, server.command))
       throw new Error(`Fixture server PID ${server.pid} changed identity; retaining its home`);
     return true;
   };
