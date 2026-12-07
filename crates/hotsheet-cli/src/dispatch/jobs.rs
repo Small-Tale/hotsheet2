@@ -204,6 +204,23 @@ pub(super) fn run(cmd: Cmd, _ctx: &Ctx) -> Result<()> {
         misrouted("jobs")
     };
     let home = hotsheet_plugins::hotsheet_home();
+    // HS2-N60FGT: without a live server, a Job command announces the Job outcomes it
+    // caused (a finish, a run's end, a loss a reconciling read recorded). The monitor
+    // announces from its own loop instead.
+    let outcomes = if matches!(cmd, JobCmd::Monitor(_)) {
+        None
+    } else {
+        hotsheet_notify::jobs::JobOutcomes::before(&home)
+    };
+    let result = dispatch(&home, cmd);
+    if let Some(outcomes) = outcomes {
+        outcomes.after();
+    }
+    result
+}
+
+fn dispatch(home: &Path, cmd: JobCmd) -> Result<()> {
+    let home = home.to_path_buf();
     match cmd {
         JobCmd::Start(args) => super::job_report::start(&home, args),
         JobCmd::Step(args) => super::job_report::step(&home, args),
@@ -546,10 +563,13 @@ fn watch_stop(home: &Path) -> Result<()> {
 struct ProcessControl {
     claim: MonitorClaim,
     waiter: ChangeWaiter,
+    /// HS2-N60FGT: Job outcomes this monitor announces while no server runs.
+    outcomes: hotsheet_notify::jobs::JobOutcomes,
 }
 
 impl MonitorControl for ProcessControl {
     fn wait_until(&mut self, wake_ms: u64) -> Wake {
+        self.outcomes.step();
         loop {
             // HS2-J8ZVCY: a monitor whose machine home was deleted stops instead of serving
             // a slot another monitor may now hold.
@@ -598,7 +618,11 @@ fn monitor(home: &Path, args: MonitorArgs) -> Result<()> {
     // HS2-6RQVFY: the monitor reads its store each step, so its stream starts in the
     // background rather than holding the first step for a start that took seconds.
     let waiter = ChangeWaiter::starting(&[slot.dir()])?;
-    monitor.run(&mut ProcessControl { claim, waiter })?;
+    monitor.run(&mut ProcessControl {
+        claim,
+        waiter,
+        outcomes: hotsheet_notify::jobs::JobOutcomes::new(home),
+    })?;
     Ok(())
 }
 

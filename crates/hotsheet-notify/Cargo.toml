@@ -32,6 +32,7 @@ hotsheet-ticketing.workspace = true
 hotsheet-sync.workspace = true
 hotsheet-index.workspace = true
 hotsheet-process-journal.workspace = true
+hotsheet-jobs.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls", "ring", "webpki-roots", "hostname"] }
 

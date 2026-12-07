@@ -1096,3 +1096,144 @@ fn hs2_9t27wq_quiet_hours_take_a_named_time_zone_from_the_cli() {
     assert_eq!(quiet("fixed")["utc_offset"], "+09:00");
     assert!(quiet("fixed").get("time_zone").is_none());
 }
+
+/// HS2-N60FGT: with no server, `job finish` and the end of `job run` announce their Job's
+/// outcome once, a repeated or cancelled finish says nothing, and a live server on the
+/// machine home leaves the announcement to its router.
+#[test]
+fn hs2_n60fgt_job_outcomes_notify_without_a_server_and_defer_to_a_live_one() {
+    let env = env();
+    let (base, received) = loopback();
+    let checkout = tempfile::tempdir().unwrap();
+    let jobs = |args: &[&str]| {
+        let output = std::process::Command::new(workspace_bin::path("hotsheet-cli"))
+            .arg("--test-fixture-credentials")
+            .args(args)
+            .current_dir(checkout.path())
+            .env("HOTSHEET_HOME", &env.home)
+            .env_remove("HOTSHEET_ACTOR_ROLE")
+            .env_remove("HOTSHEET_ACTOR_ID")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        serde_json::from_str::<Value>(&stdout)
+            .or_else(|_| serde_json::from_str(stdout.lines().last().unwrap_or("null")))
+            .unwrap_or(Value::Null)
+    };
+    let start = |title: &str| jobs(&["job", "start", "--title", title, "--job-key", "synthetic"]);
+    let finish = |job: &Value, status: &str| {
+        jobs(&[
+            "job",
+            "finish",
+            job["id"].as_str().unwrap(),
+            "--owner",
+            job["producer_token"]["owner"].as_str().unwrap(),
+            "--generation",
+            "1",
+            "--status",
+            status,
+            "--summary",
+            "synthetic local output that must not leave the machine",
+        ])
+    };
+    let next = || {
+        let request = received
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .unwrap();
+        serde_json::from_str::<Value>(&request.body).unwrap()
+    };
+    let quiet = |why: &str| {
+        assert!(
+            received
+                .recv_timeout(std::time::Duration::from_millis(800))
+                .is_err(),
+            "{why}"
+        );
+    };
+
+    // No rule yet: a finished Job is part of the baseline and never replays.
+    let early = start("Early build");
+    finish(&early, "failed");
+    hs(&env)
+        .args(["channel", "add", "hook", "--notifier", "webhook"])
+        .assert()
+        .success();
+    hs(&env)
+        .args(["channel", "secret", "hook", "url"])
+        .write_stdin(format!("{base}/hook\n"))
+        .assert()
+        .success();
+    hs(&env)
+        .args([
+            "rule",
+            "add",
+            "jobs",
+            "--event",
+            "job.finished",
+            "--event",
+            "job.failed",
+            "--channel",
+            "hook",
+        ])
+        .assert()
+        .success();
+    jobs(&["jobs", "list"]);
+    quiet("an old outcome is never replayed");
+
+    let build = start("Synthetic build");
+    quiet("a start announces nothing");
+    finish(&build, "failed");
+    let body = next();
+    assert_eq!(body["event"], "job.failed");
+    assert_eq!(body["title"], "Synthetic build failed");
+    assert!(
+        !body.to_string().contains("synthetic local output"),
+        "the outcome summary stays local"
+    );
+    // Finishing again is refused by the store and announces nothing more.
+    let output = std::process::Command::new(workspace_bin::path("hotsheet-cli"))
+        .arg("--test-fixture-credentials")
+        .args([
+            "job",
+            "finish",
+            build["id"].as_str().unwrap(),
+            "--owner",
+            build["producer_token"]["owner"].as_str().unwrap(),
+            "--generation",
+            "1",
+            "--status",
+            "succeeded",
+        ])
+        .current_dir(checkout.path())
+        .env("HOTSHEET_HOME", &env.home)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    quiet("a repeated finish");
+
+    // An owned command announces its own end.
+    let mut run = vec!["job", "run", "--title", "Synthetic command", "--"];
+    run.extend(["sh", "-c", "exit 0"]);
+    assert_eq!(jobs(&run)["status"], "succeeded");
+    let body = next();
+    assert_eq!(body["event"], "job.finished");
+    assert_eq!(body["title"], "Synthetic command succeeded");
+    quiet("one message per outcome");
+
+    // A live server on this machine home announces through its router instead.
+    let instances = env.home.join("instances");
+    std::fs::create_dir_all(&instances).unwrap();
+    std::fs::write(
+        instances.join("live.json"),
+        serde_json::json!({"pid": std::process::id(), "url": "http://127.0.0.1:1", "started_at": "now"}).to_string(),
+    )
+    .unwrap();
+    let served = start("Served build");
+    finish(&served, "failed");
+    quiet("the server would send this");
+}

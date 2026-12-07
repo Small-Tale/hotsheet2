@@ -348,8 +348,26 @@ between two looks is still announced. A Job announces at most once, and a cancel
 and duration (`succeeded after 4m 12s`), the checkout as its project, and the checkout's
 alias as the project name. It never carries feed lines, steps or the producer's outcome
 summary, which may hold local output. Severity is `success` or `error`; the dedupe key is
-`job:<id>:<status>`. The server must be running: Jobs that finish with no server send
-nothing yet (HS2-N60FGT).
+`job:<id>:<status>`.
+
+**Job outcomes without a server (HS2-N60FGT).** The server router and the producers
+that run without it share one observer, `hotsheet_notify::jobs`, so the messages are
+identical. When no live server is registered in the machine home's `instances`:
+
+- A one-shot `hotsheet-cli job` command records the baseline before it runs and announces
+  what changed after it. That covers `job finish`, the end of `job run`, and a `lost` that a
+  reconciling read recorded.
+- The machine's Job monitor (HS2-5TC1GQ) compares on every step. It keeps its baseline
+  silently while a server runs or no rule wants Job events, so neither a server that stops
+  nor a newly added rule replays old outcomes.
+
+Every observer, the server included, first claims an outcome with an exclusive marker,
+`notification-job-outcomes/<checkout>/<job>.<status>` under the machine home. That way a
+monitor and a `job finish`, or a server and a monitor, never both send it. Claims of Jobs
+that left the store are dropped. A delivery problem is reported on stderr and never
+fails the Job command. With neither a server nor a monitor running, a lease that expires
+unobserved is announced only when the next Job command or the next server records it as
+`lost`; no extra producer watches for it.
 
 `digest` (HS2-D33WPH) is reserved for that producer. Until it ships, scripts and agents
 can raise any event with `hotsheet-cli notify send --event <kind>`.
@@ -888,7 +906,7 @@ re-reads from the server when it opens and after each change, and nothing polls.
 | `digest` producer                                                          | Planned | HS2-D33WPH |
 | `project.stopped` producer (claims: finished and stalled)                  | Shipped | HS2-2MM07G |
 | `job.finished` and `job.failed` from the server's Job watcher              | Shipped | HS2-FCBYC8 |
-| Job outcomes without a running server                                      | Planned | HS2-N60FGT |
+| Job outcomes without a running server (CLI and Job monitor)                | Shipped | HS2-N60FGT |
 | Idle-while-claimed and halted-session signals; configurable windows        | Shipped | HS2-P57XHV |
 | Main CI status in the live state, reported locally                         | Shipped | HS2-M8HHEA |
 | Credentials redacted from request `Debug` and transport errors             | Shipped | HS2-CQNE4E |

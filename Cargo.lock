@@ -1327,6 +1327,7 @@ dependencies = [
  "base64 0.22.1",
  "hotsheet-http",
  "hotsheet-index",
+ "hotsheet-jobs",
  "hotsheet-process-journal",
  "hotsheet-sync",
  "hotsheet-ticketing",

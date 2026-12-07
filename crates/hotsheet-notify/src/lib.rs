@@ -14,6 +14,7 @@ mod delivery_log;
 pub mod dispatch;
 pub mod external;
 pub mod http;
+pub mod jobs;
 pub mod links;
 pub mod message;
 pub mod notifier;
