@@ -7,6 +7,7 @@ import {
   draftFromDevelopmentReport,
   selectDevelopmentStrategy,
 } from '../components/development-strategy-settings-interactions';
+import type { DemoModule } from './demo-module';
 
 /** Synthetic project policy; never reads a running checkout (HS2-NBDXPW). */
 export const DEMO_DEVELOPMENT_REPORT: DevelopmentStrategyReport = {
@@ -95,3 +96,11 @@ function SteadyMainExample() {
     </CatalogExample>
   );
 }
+
+/**
+ * The catalog entry this file renders; setup-settings-demo.tsx keeps the settings pages' shared wiring
+ * (registered here by HS2-3QQK5Q).
+ */
+export const demoModule: DemoModule = {
+  entries: { 'development-strategy-settings': { catalogExamples: true, Demo: DevelopmentStrategySettingsDemo } },
+};

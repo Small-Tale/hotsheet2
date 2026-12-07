@@ -38,6 +38,7 @@ import {
   transitionSide,
   transitionStyle,
 } from './content-transition-demo';
+import { QuickTicketComposerSettings } from './quick-ticket-composer-demo';
 import {
   repositoryDemoScenario,
   repositoryStatusForScenario,
@@ -52,7 +53,6 @@ import {
   composerMultipleSources,
   inspectorJobs,
   inspectorLiveClaim,
-  QuickTicketComposerSettings,
   resetQuickTicketComposerDemo,
   resetTicketInspectorDemo,
   TicketInspectorSettings,

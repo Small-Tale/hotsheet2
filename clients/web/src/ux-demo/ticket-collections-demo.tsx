@@ -2,8 +2,6 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 import { signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { TicketBoard, type TicketColumnProps } from '../components/ticket-board';
-import { TicketBoardColumn } from '../components/ticket-board-column';
 import { wireTicketCollection, wireTicketRowUpNextToggle } from '../components/ticket-collection-interactions';
 import { TicketList } from '../components/ticket-list';
 import type { TicketRowProps } from '../components/ticket-row';
@@ -14,18 +12,11 @@ import {
   updateTicketSelection,
 } from '../components/ticket-selection';
 import { copyText } from '../copy-text';
-import {
-  matchesMilestoneFocus,
-  milestoneFocusChoices,
-  milestoneLanes,
-  pinnedFocusMilestones,
-} from '../milestone-focus';
 import { DemoEvent } from './components/demo-event';
 import { contextMenu, selectDemo, selectedId } from './components/demo-state';
 import { openDemoTicketReader } from './content-components-demo';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
-import { demoFocusMilestones } from './milestone-focus-strip-demo';
 import { notWorkingDemoOpen } from './not-working-dialog-demo';
 import { ticketRowSettings } from './ticket-row-demo';
 import { terminalRailDemoTicket } from './workspace-components-demo';
@@ -331,104 +322,6 @@ export function TicketListDemo() {
   );
 }
 
-export function TicketBoardDemo() {
-  const tickets = collectionTickets.value;
-  const columns: TicketColumnProps[] = [
-    {
-      id: 'backlog',
-      title: 'Backlog',
-      tickets: tickets.filter((ticket) => ticket.status === 'backlog' || ticket.status === 'not_started'),
-    },
-    { id: 'in-progress', title: 'In progress', tickets: tickets.filter((ticket) => ticket.status === 'started') },
-    {
-      id: 'done',
-      title: 'Done',
-      tickets: tickets.filter((ticket) => ticket.status === 'completed' || ticket.status === 'verified'),
-    },
-  ];
-  return (
-    <>
-      <CatalogExample
-        label="Interactive"
-        note="Each narrow column activates TicketRow’s own card presentation; no TicketCard component or parallel summary markup is involved."
-        viewport={{ width: 'full', height: 'app' }}
-      >
-        <TicketBoard columns={columns} label="Example status board" />
-      </CatalogExample>
-      <CatalogExample
-        label="Paged Layout"
-        note="Phone widths show one column at a time and snap to the nearest column when a swipe is released."
-        viewport={{ width: 'compact', height: 'app' }}
-      >
-        <TicketBoard columns={columns} layout="paged" label="Paged status board" />
-      </CatalogExample>
-      <CatalogExample
-        label="Milestone Focus"
-        note="Queue in Columns View: the focus strip above the status columns shows only tickets in a pinned milestone (HS2-HC6CVE)."
-        viewport={{ width: 'full', height: 'app' }}
-      >
-        <TicketBoard
-          columns={columns.map((column) => ({
-            ...column,
-            tickets: column.tickets.filter((ticket) =>
-              matchesMilestoneFocus({ milestone: demoTicketMilestones[ticket.slug] }, 'pinned', demoPins),
-            ),
-          }))}
-          focus={{ projectId: 'ticket-board-demo', value: 'pinned', choices: milestoneFocusChoices(demoPins) }}
-          label="Focused status board"
-        />
-      </CatalogExample>
-      <CatalogExample
-        label="Pinned Milestone Lanes"
-        note="Queue, Backlog, and Archive in List View: one lane per pinned milestone, latest due date first, then Other Milestones with unpinned and unassigned tickets."
-        viewport={{ width: 'full', height: 'app' }}
-      >
-        <TicketBoard
-          columns={milestoneLanes(
-            tickets.map((ticket) => ({ ...ticket, milestone: demoTicketMilestones[ticket.slug] })),
-            demoPins,
-          ).map(({ id, title, tickets: members }) => ({ id, title, tickets: members, droppable: false }))}
-          label="Pinned milestone lanes"
-        />
-      </CatalogExample>
-      <CatalogExample label="Empty Search" viewport={{ width: 'full', height: 'tall' }}>
-        <TicketBoard
-          columns={columns.map((column) => ({ ...column, tickets: [] }))}
-          emptyState={{ kind: 'search', query: 'parser' }}
-          label="Empty search board"
-        />
-      </CatalogExample>
-      <DemoEvent>{collectionEvent.value}</DemoEvent>
-    </>
-  );
-}
-
-/** Synthetic milestone links for the board's focus and lane examples (HS2-HC6CVE). */
-const demoTicketMilestones: Readonly<Record<string, string | undefined>> = {
-  'HS2-R76MMW': 'later',
-  'HS2-K00QPZ': 'next',
-  'HS2-RPVFA4': 'later',
-  'HS2-SG1BKJ': 'beta-3',
-  'HS2-DEMO01': 'next',
-};
-const demoPins = pinnedFocusMilestones(demoFocusMilestones, ['later', 'next'], 'all');
-
-export function TicketBoardColumnDemo() {
-  const tickets = collectionTickets.value.filter((ticket) => ticket.status === 'started');
-  return (
-    <>
-      <CatalogExample
-        label="Interactive"
-        note="The column owns its fixed heading, derived count, independently scrollable ticket region, and shared responsive TicketRow composition."
-        viewport={{ width: 'compact', height: 'app' }}
-      >
-        <TicketBoardColumn id="in-progress-demo" title="In progress" tickets={tickets} />
-      </CatalogExample>
-      <DemoEvent>{collectionEvent.value}</DemoEvent>
-    </>
-  );
-}
-
 /** Install this file's demo interactions on the catalog root (HS2-HMVBZW). */
 function wireTicketCollectionsDemo(root: HTMLElement): () => void {
   const demoListeners = createScope();
@@ -569,12 +462,10 @@ function wireTicketCollectionsDemo(root: HTMLElement): () => void {
     demoListeners.dispose();
   };
 }
-/** The catalog entries this file renders (HS2-HMVBZW). */
+/** The catalog entry this file renders (HS2-HMVBZW); its wiring also drives the board and column entries (HS2-3QQK5Q). */
 export const demoModule: DemoModule = {
   entries: {
     'ticket-list': { catalogExamples: true, Demo: TicketListDemo },
-    'ticket-board': { catalogExamples: true, Demo: TicketBoardDemo },
-    'ticket-board-column': { catalogExamples: true, Demo: TicketBoardColumnDemo },
   },
   wire: wireTicketCollectionsDemo,
 };

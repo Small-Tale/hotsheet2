@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { NotificationCenterDemo } from './notification-center-demo';
 import {
   advancePermissionRequestDemoCountdown,
   cancelNotificationCenterDemoRule,
@@ -9,7 +10,6 @@ import {
   hidePermissionRequestDemo,
   ignoreNotificationCenterDemo,
   insertPermissionDemoPlaceholder,
-  NotificationCenterDemo,
   notificationCenterDemo,
   permissionDemoCountdownRemainingMs,
   PermissionRequestDemo,

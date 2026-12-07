@@ -5,7 +5,6 @@ import { Select } from '@kerfjs/ui/select';
 import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { NotificationCenter } from '../components/notification-center';
 import {
   changeRememberedPermissionPatternKind,
   insertRememberedPermissionPlaceholder,
@@ -417,19 +416,19 @@ export function PermissionRequestSettings() {
 }
 
 /** The Notifications queue's own pending request, keyed apart from the popup demo's confirmation. */
-const centerPending: PermissionItem = { ...pending, id: 43, key: 'hotsheet2:43' };
+export const notificationCenterDemoPending: PermissionItem = { ...pending, id: 43, key: 'hotsheet2:43' };
 
 /** The Notifications queue after its actions (HS2-RCVZZ9); Reset restores the fixture. */
 export const notificationCenterDemo = {
-  pending: signal<readonly PermissionItem[]>([centerPending]),
+  pending: signal<readonly PermissionItem[]>([notificationCenterDemoPending]),
   history: signal<readonly PermissionHistoryItem[]>(history),
   event: signal(''),
   revision: signal(0),
 };
 
 export function resetNotificationCenterDemo(): void {
-  setRememberedPermissionPreview(centerPending.key);
-  notificationCenterDemo.pending.value = [centerPending];
+  setRememberedPermissionPreview(notificationCenterDemoPending.key);
+  notificationCenterDemo.pending.value = [notificationCenterDemoPending];
   notificationCenterDemo.history.value = history;
   notificationCenterDemo.event.value = '';
   notificationCenterDemo.revision.value += 1;
@@ -473,34 +472,6 @@ export function ignoreNotificationCenterDemo(key: string): void {
 export function cancelNotificationCenterDemoRule(key: string): void {
   setRememberedPermissionPreview(key);
   notificationCenterDemo.revision.value += 1;
-}
-
-export function NotificationCenterDemo() {
-  void notificationCenterDemo.revision.value;
-  return (
-    <CatalogExample
-      label="Pending and History"
-      viewport={{ width: 'full', height: 'app', layout: 'flex-column' }}
-      rootAttributes={{ 'data-notification-center-demo': '' }}
-    >
-      <NotificationCenter
-        pending={[...notificationCenterDemo.pending.value]}
-        history={[...notificationCenterDemo.history.value]}
-        countdowns={{ [centerPending.key]: '0:13' }}
-      />
-      <DemoEvent>{notificationCenterDemo.event.value}</DemoEvent>
-    </CatalogExample>
-  );
-}
-
-export function NotificationCenterSettings() {
-  return (
-    <DemoSettingsForm settings="notification-center">
-      <Button type="button" action={'reset-settings'}>
-        Reset
-      </Button>
-    </DemoSettingsForm>
-  );
 }
 
 /** The pending request a demo's confirmation belongs to, if that confirmation is open. */
@@ -685,7 +656,7 @@ function wirePermissionComponentsDemo(root: HTMLElement): () => void {
   };
 }
 
-/** The catalog entries this file renders (HS2-HMVBZW). */
+/** The catalog entry this file renders (HS2-HMVBZW); notification-center-demo.tsx renders the queue it also wires. */
 export const demoModule: DemoModule = {
   entries: {
     'permission-request': {
@@ -693,12 +664,6 @@ export const demoModule: DemoModule = {
       Demo: PermissionRequestDemo,
       Settings: PermissionRequestSettings,
       reset: resetPermissionRequestDemo,
-    },
-    'notification-center': {
-      catalogExamples: true,
-      Demo: NotificationCenterDemo,
-      Settings: NotificationCenterSettings,
-      reset: resetNotificationCenterDemo,
     },
   },
   wire: wirePermissionComponentsDemo,

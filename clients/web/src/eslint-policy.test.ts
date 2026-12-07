@@ -951,39 +951,10 @@ describe('web ESLint policy', () => {
     }
 
     /**
-     * HS2-X1083M: a ux-demo module registers one catalog entry (its Demo, Settings and reset). These
-     * modules still register several entries that share demo state and one `wire` function; the
-     * count each may register only goes down, and splitting them is tracked by HS2-3QQK5Q.
+     * HS2-X1083M: a ux-demo module registers one catalog entry (its Demo, Settings and reset).
+     * HS2-3QQK5Q split the last multi-entry modules, so no module is exempt: entries that share demo
+     * state import it from the module that keeps it and its wiring.
      */
-    const demoEntryAllowlist: Readonly<Record<string, number>> = {
-      'ux-demo/app-chrome-demo.tsx': 15,
-      'ux-demo/app-dialogs-demo.tsx': 10,
-      'ux-demo/app-shell-demo.tsx': 5,
-      'ux-demo/automation-settings-demo.tsx': 2,
-      'ux-demo/content-components-demo.tsx': 8,
-      'ux-demo/desktop-remote-dialog-demo.tsx': 2,
-      'ux-demo/dialog-layout-demo.tsx': 4,
-      'ux-demo/grid-sidebar-demo.tsx': 3,
-      'ux-demo/host-disk-settings-demo.tsx': 2,
-      'ux-demo/input-dialogs-demo.tsx': 3,
-      'ux-demo/jobs-demo.tsx': 3,
-      'ux-demo/milestones-demo.tsx': 3,
-      'ux-demo/not-working-dialog-demo.tsx': 2,
-      'ux-demo/notification-settings-demo.tsx': 3,
-      'ux-demo/orchestration-demo.tsx': 3,
-      'ux-demo/permission-components-demo.tsx': 2,
-      'ux-demo/project-sidebar-demo.tsx': 15,
-      'ux-demo/repository-size-demo.tsx': 2,
-      'ux-demo/repository-status-demo.tsx': 2,
-      'ux-demo/setup-settings-demo.tsx': 10,
-      'ux-demo/standby-demo.tsx': 2,
-      'ux-demo/systems-demo.tsx': 3,
-      'ux-demo/terminal-components-demo.tsx': 10,
-      'ux-demo/ticket-collections-demo.tsx': 3,
-      'ux-demo/ticket-group-settings-demo.tsx': 3,
-      'ux-demo/ticket-metadata-demo.tsx': 9,
-      'ux-demo/workspace-components-demo.tsx': 8,
-    };
 
     it('detects the entries a demoModule registers', () => {
       const fixture = [
@@ -995,7 +966,7 @@ describe('web ESLint policy', () => {
       expect(demoEntryIds('fixture.tsx', fixture)).toEqual(['one-thing', 'two']);
     });
 
-    it('HS2-X1083M registers one demo entry per ux-demo module, shrinking the counted allowlist', () => {
+    it('HS2-X1083M registers one demo entry per ux-demo module', () => {
       const counts: Record<string, number> = {};
       const demoRoot = join(srcRoot, 'ux-demo');
       for (const entry of readdirSync(demoRoot, { recursive: true, withFileTypes: true })) {
@@ -1004,7 +975,7 @@ describe('web ESLint policy', () => {
         const count = demoEntryIds(path, readFileSync(path, 'utf8')).length;
         if (count > 1) counts[relative(srcRoot, path).split(sep).join('/')] = count;
       }
-      expect(counts).toEqual(demoEntryAllowlist);
+      expect(counts).toEqual({});
     });
   });
 });

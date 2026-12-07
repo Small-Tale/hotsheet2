@@ -1,12 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import {
-  markdownAppearance,
-  MarkdownEditorDemo,
-  MarkdownEditorSettings,
-  markdownInset,
-  resetMarkdownEditorDemo,
-} from './content-components-demo';
+import { markdownAppearance, markdownInset, resetMarkdownEditorDemo } from './content-components-demo';
+import { MarkdownEditorDemo, MarkdownEditorSettings } from './markdown-editor-demo';
 
 function fakeRoot() {
   const controls: Record<string, { value: string; checked: boolean }> = {

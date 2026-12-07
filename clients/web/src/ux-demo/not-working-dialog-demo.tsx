@@ -4,7 +4,7 @@ import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { NotWorkingDialog } from '../components/not-working-dialog';
-import { PENDING_ATTACHMENT_PICKER, PendingAttachmentPicker } from '../components/pending-attachment-picker';
+import { PENDING_ATTACHMENT_PICKER } from '../components/pending-attachment-picker';
 import { routeFilePicker } from '../file-picker-routes';
 import { DemoEvent } from './components/demo-event';
 import { DEMO_ACTIONS, DEMO_COMPONENTS, DEMO_FIELDS, DEMO_MARKERS } from './demo-actions';
@@ -45,13 +45,6 @@ export function NotWorkingDialogDemo() {
       </CatalogExample>
       <DemoEvent>{notWorkingDemoEvent.value}</DemoEvent>
     </>
-  );
-}
-export function PendingAttachmentPickerDemo() {
-  return (
-    <CatalogExample label="Interactive" viewport={{ width: 'medium' }}>
-      <PendingAttachmentPicker attachments={notWorkingDemoFiles.value} />
-    </CatalogExample>
   );
 }
 
@@ -147,7 +140,6 @@ function wireNotWorkingDialogDemo(root: HTMLElement): () => void {
 export const demoModule: DemoModule = {
   entries: {
     'not-working-dialog': { catalogExamples: true, Demo: NotWorkingDialogDemo },
-    'pending-attachment-picker': { catalogExamples: true, Demo: PendingAttachmentPickerDemo },
   },
   wire: wireNotWorkingDialogDemo,
 };

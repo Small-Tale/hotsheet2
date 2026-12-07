@@ -6,6 +6,7 @@ import {
   PROJECT_SIDEBAR_MAX_HEIGHT,
   PROJECT_SIDEBAR_MIN_HEIGHT,
 } from './project-sidebar-demo';
+import { TerminalTicketRailDemo } from './terminal-ticket-rail-demo';
 import { collectionTickets, resetTicketCollections } from './ticket-collections-demo';
 import {
   composerCategory,
@@ -18,12 +19,10 @@ import {
   ignoreWorkspaceDemoPermission,
   resetWorkspaceDemoNotifications,
   resolveWorkspaceDemoPermission,
-  TerminalTicketRailDemo,
   toggleWorkspaceDemoUpNext,
   workspaceColumns,
   workspaceDemoNotifications,
   workspaceDemoSelection,
-  WorkspaceHeaderDemo,
   workspaceMode,
   workspaceSearchHelpOpen,
   workspaceSearchOpen,
@@ -31,6 +30,7 @@ import {
   workspaceSort,
   workspaceSortDirection,
 } from './workspace-components-demo';
+import { WorkspaceHeaderDemo } from './workspace-header-demo';
 
 describe('connected workspace demo state', () => {
   beforeEach(() => {

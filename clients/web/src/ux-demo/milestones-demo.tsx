@@ -1,23 +1,14 @@
-import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { List } from '@kerfjs/ui/list';
 import { signal } from 'kerfjs';
 
-import type {
-  MilestoneDraft,
-  MilestoneListing,
-  MilestoneMember,
-  MilestoneSummary,
-  TicketRow as WireTicketRow,
-} from '../api';
+import type { MilestoneDraft, MilestoneListing, MilestoneMember, MilestoneSummary } from '../api';
 import { assessCompatibility } from '../compatibility';
 import { MilestoneDialog } from '../components/milestone-dialog';
 import { milestoneInspectorPanel } from '../components/milestone-inspector';
 import { MilestoneList } from '../components/milestone-list';
 import { SidebarPane } from '../components/sidebar-panel';
-import type { TicketRowProps } from '../components/ticket-row';
 import { createMilestoneWorkspace } from '../features/milestone-workspace';
-import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
 import { wireMilestones } from '../interactions/milestones';
 import type { Project } from '../interactions/types';
 import { DemoEvent } from './components/demo-event';
@@ -176,6 +167,9 @@ function reset() {
   created = 0;
 }
 
+/** The milestone demo state the inspector and dialog entries share; this module wires them (HS2-3QQK5Q). */
+export const milestonesDemo = { event, installer, listing, reset, workspace };
+
 function MilestoneWorkspaceDemo() {
   const active = workspace.selectedMilestone(project.id);
   return (
@@ -213,65 +207,9 @@ function MilestoneWorkspaceDemo() {
   );
 }
 
-/** The inspector's member rows, as the ticket list endpoint returns them (HS2-TB9YAR). */
-const memberRows: Record<string, WireTicketRow> = {
-  [`${installer.connection_id}:${installer.id}`]: {
-    connection_id: installer.connection_id,
-    id: installer.id,
-    native_id: installer.id,
-    qualified_id: `${installer.connection_id}:${installer.id}`,
-    slug: installer.slug,
-    title: installer.title,
-    status: 'started',
-    priority: 'high',
-    category: 'task',
-    tags: ['release'],
-  } as WireTicketRow,
-};
-
-/** The production row mapping reduced to what the demo's fixture carries. */
-const demoRow = (ticket: WireTicketRow): TicketRowProps => ({
-  slug: ticket.slug,
-  title: ticket.title,
-  status: ticket.status as TicketRowProps['status'],
-  priority: ticket.priority as TicketRowProps['priority'],
-  category: ticket.category ?? 'issue',
-  tags: ticket.tags,
-});
-
-function MilestoneInspectorDemo() {
-  const inspected = listing.value.milestones[0];
-  return (
-    <>
-      <CatalogExample label="Milestone Inspector" viewport={{ width: 'full' }}>
-        <List gap="m">
-          <SidebarPane side="right" parts={milestoneInspectorPanel(inspected, { rows: memberRows, row: demoRow })} />
-          <MilestoneDialog state={workspace.dialog.value} milestones={listing.value.milestones} />
-          <DemoEvent>{event.value}</DemoEvent>
-        </List>
-      </CatalogExample>
-      <CatalogExample label="Member Rows Loading" viewport={{ width: 'full' }}>
-        <SidebarPane side="right" parts={milestoneInspectorPanel(inspected, { row: demoRow })} />
-      </CatalogExample>
-    </>
-  );
-}
-
-function MilestoneDialogDemo() {
-  return (
-    <CatalogExample label="Milestone Editor" viewport={{ width: 'full' }}>
-      <Button action={MILESTONE_ACTIONS.create.value}>New Milestone…</Button>
-      <MilestoneDialog state={workspace.dialog.value} milestones={listing.value.milestones} />
-      <DemoEvent>{event.value}</DemoEvent>
-    </CatalogExample>
-  );
-}
-
 export const demoModule: DemoModule = {
   entries: {
     'milestone-list': { catalogExamples: true, Demo: MilestoneWorkspaceDemo, reset },
-    'milestone-inspector': { catalogExamples: true, Demo: MilestoneInspectorDemo, reset },
-    'milestone-dialog': { catalogExamples: true, Demo: MilestoneDialogDemo, reset },
   },
   wire: (root) =>
     wireMilestones(root, {

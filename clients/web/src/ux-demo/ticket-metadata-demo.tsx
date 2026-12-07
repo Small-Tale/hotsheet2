@@ -18,211 +18,30 @@ import {
   type AttachmentContextMenuOrigin,
   wireAttachmentContextMenuOpeners,
 } from '../components/attachment-context-menu-interactions';
-import { AttachmentGallery, attachmentGalleryZoomModel } from '../components/attachment-gallery';
+import { attachmentGalleryZoomModel } from '../components/attachment-gallery';
 import {
   type AttachmentGalleryControlBindings,
   wireAttachmentGalleryControls,
   wireGalleryVolumeSurface,
 } from '../components/attachment-gallery-interactions';
-import { BulkTicketDialog } from '../components/bulk-ticket-dialog';
 import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
 import { GalleryVolumePanel } from '../components/gallery-volume-panel';
 import { type TicketAttachmentItem, TicketAttachments } from '../components/ticket-attachments';
 import { wireTicketAttachmentActions } from '../components/ticket-attachments-interactions';
-import { TicketBlockers } from '../components/ticket-blockers';
-import { TicketCategorySelect } from '../components/ticket-category-select';
-import { TicketCodeReview } from '../components/ticket-code-review';
-import { TicketInfoPanel } from '../components/ticket-info-panel';
-import { TicketPrioritySelect } from '../components/ticket-priority-select';
-import { TicketStatusMenu } from '../components/ticket-status-menu';
-import { TicketTimeline } from '../components/ticket-timeline';
 import type { MenuTrigger, TriggeredMenuState } from '../context-menu-position';
 import { ticketDraftKey } from '../ticket-draft-store';
-import { timelineMilestoneDemoFields, timelineScheduleDemo } from './bulk-ticket-dialog-demo';
 import { selectedId } from './components/demo-state';
-import { readerAttachments, readerFeedbackChoiceSelections, SIDEBAR_FEEDBACK_DETAILS } from './content-components-demo';
+import { readerAttachments } from './content-components-demo';
 import { DEMO_ACTIONS, DEMO_MARKERS } from './demo-actions';
 import type { DemoModule } from './demo-module';
 import { listen } from './demo-module';
 import { recordCollectionEvent } from './ticket-collections-demo';
 
-export function TicketCategorySelectDemo() {
-  return (
-    <CatalogExample label="Interactive" viewport={{ width: 'control' }}>
-      <TicketCategorySelect name="demo-category" value="feature" />
-    </CatalogExample>
-  );
-}
-export function TicketPrioritySelectDemo() {
-  return (
-    <CatalogExample label="Interactive" viewport={{ width: 'control' }}>
-      <TicketPrioritySelect name="demo-priority" value="urgent" />
-    </CatalogExample>
-  );
-}
-export function TicketStatusMenuDemo() {
-  return (
-    <>
-      <CatalogExample align="glyph" label="Status" rootAttributes={{ 'data-status-menu-demo': '' }}>
-        <TicketStatusMenu
-          value={statusMenuDemoStatus.value}
-          startedPhase={statusMenuDemoStartedPhase.value || undefined}
-          canEditStartedPhase
-        />
-      </CatalogExample>
-      <CatalogExample align="glyph" label="Read-Only Provider">
-        <TicketStatusMenu value="started" startedPhase="final_testing" disabled />
-      </CatalogExample>
-    </>
-  );
-}
 export const statusMenuDemoStatus = signal<
   'not_started' | 'started' | 'completed' | 'verified' | 'backlog' | 'archive'
 >('started');
 export const statusMenuDemoStartedPhase = signal<StartedPhase | ''>('planning');
-export function TicketInfoPanelDemo() {
-  return (
-    <>
-      <CatalogExample
-        label="Loaded"
-        viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
-      >
-        <TicketInfoPanel
-          status="started"
-          priority="high"
-          category="feature"
-          tags={['client', 'ux']}
-          details={
-            '## Implementation notes\n\nBuild the reusable metadata and details presentation independently from the inspector shell.'
-          }
-          blockedReason="Waiting for final design review."
-          notes={[
-            {
-              id: 'review',
-              kind: 'regular',
-              author: 'Claude',
-              time: '10 minutes ago',
-              body: 'The metadata and notes now share the inspector’s controlled state.',
-            },
-          ]}
-          providerName="Hot Sheet Git"
-          updatedLabel="Updated 2 minutes ago"
-        />
-      </CatalogExample>
-      <CatalogExample
-        label="Sidebar Description Feedback Choices (HS2-0MET3B)"
-        note="A description marked FEEDBACK NEEDED: selectable groups inside the click-to-edit Details surface."
-        viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
-      >
-        <TicketInfoPanel
-          status="started"
-          priority="default"
-          category="task"
-          tags={[]}
-          details={SIDEBAR_FEEDBACK_DETAILS}
-          feedbackNeeded
-          feedbackChoiceSelections={readerFeedbackChoiceSelections.value}
-          providerName="Hot Sheet Git"
-          updatedLabel="Updated 5 minutes ago"
-        />
-      </CatalogExample>
-      <CatalogExample
-        label="Placeholder"
-        note="The value-free loading state the inspector skeleton composes."
-        viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
-      >
-        <TicketInfoPanel placeholder />
-      </CatalogExample>
-    </>
-  );
-}
-export function TicketTimelineDemo() {
-  return (
-    <>
-      <CatalogExample
-        label="Interactive"
-        viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
-      >
-        <TicketTimeline milestoneFields={timelineMilestoneDemoFields()} />
-        <BulkTicketDialog state={timelineScheduleDemo.value} />
-      </CatalogExample>
-      <CatalogExample
-        label="With AI Usage"
-        note="Elapsed time follows the time column; tokens and models align with each step name. Usage by model and in total sits under the rail (HS2-ZA7W6E, HS2-J14225, HS2-XQTCBA)."
-        viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
-      >
-        <TicketTimeline
-          usage={[
-            { label: 'opus', value: '176K tokens · ≈$1.52' },
-            { label: 'sonnet', value: '38K tokens · ≈$0.32' },
-            { label: 'Total', value: '214K tokens · ≈$1.84' },
-          ]}
-          entries={[
-            { id: 'created', time: '2h ago', title: 'Ticket created', durationToNext: '48m', emphasized: true },
-            {
-              id: 'analyzing',
-              time: '1h ago',
-              title: 'Analyzing',
-              durationToNext: '12m',
-              usageToNext: '38K tokens · opus',
-              emphasized: true,
-            },
-            {
-              id: 'working',
-              time: '58m ago',
-              title: 'Working',
-              durationToNext: '41m',
-              usageToNext: '162K tokens · opus, sonnet',
-              emphasized: true,
-            },
-            {
-              id: 'testing',
-              time: '17m ago',
-              title: 'Initial testing',
-              usageToNext: '14K tokens · sonnet',
-              emphasized: true,
-            },
-          ]}
-        />
-      </CatalogExample>
-      <CatalogExample
-        label="Work Under Way"
-        note="While a worker holds the ticket, the last stage shows a spinner and its time left; each step's bar is its share of the estimated total (HS2-ST6RN1, HS2-TE86WX)."
-        viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
-      >
-        <TicketTimeline
-          entries={[
-            {
-              id: 'created',
-              time: '45m ago',
-              title: 'Ticket created',
-              durationToNext: '5m',
-              emphasized: true,
-              share: { start: 0, size: 5 / 60 },
-            },
-            {
-              id: 'analyzing',
-              time: '40m ago',
-              title: 'Analyzing',
-              durationToNext: '30m',
-              emphasized: true,
-              share: { start: 5 / 60, size: 30 / 60 },
-            },
-            {
-              id: 'working',
-              time: '10m ago',
-              title: 'Working',
-              emphasized: true,
-              inProgress: { label: '~15m left', title: 'This phase typically takes about 25m' },
-              share: { start: 35 / 60, size: 10 / 60, estimate: 15 / 60 },
-            },
-          ]}
-        />
-      </CatalogExample>
-    </>
-  );
-}
-const demoImages = [
+export const demoImages = [
   {
     id: 'wide',
     name: 'wide-layout.svg',
@@ -264,10 +83,10 @@ export const galleryDemoMarkup = signal(false),
   galleryDemoVolume = signal(1),
   galleryDemoMuted = signal(false),
   galleryDemoVolumeOpen = signal(false);
-const imageAnnotations = [
+export const imageAnnotations = [
   { id: 'demo-annotation', x: 900, y: 1100, width: 3000, height: 2400, text: 'Review this alignment' },
 ];
-const shapeShowcaseAnnotations: MediaAnnotation[] = [
+export const shapeShowcaseAnnotations: MediaAnnotation[] = [
   { id: 'comment', x: 900, y: 1000, width: 1800, height: 1700, text: 'General **comment**' },
   { id: 'bug', x: 3300, y: 1000, width: 1800, height: 1700, text: 'Broken', intents: ['comment', 'bug'] },
   {
@@ -326,7 +145,7 @@ export const galleryDemoVideoAnnotations = signal([
     text: 'Transition is abrupt',
   },
 ]);
-function galleryDemoGeometry() {
+export function galleryDemoGeometry() {
   const width = typeof window === 'undefined' ? 1140 : window.innerWidth,
     height = typeof window === 'undefined' ? 820 : window.innerHeight;
   return {
@@ -564,259 +383,6 @@ export function TicketAttachmentsDemo() {
     </>
   );
 }
-export function AttachmentGalleryDemo() {
-  const galleryMenu = attachmentDemoMenu.value,
-    video = galleryDemoUrl.value === demoImages[2].url,
-    animatedSvg = galleryDemoUrl.value === demoImages[1].url,
-    timed = video || animatedSvg,
-    showcase = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('annotation-shapes'),
-    annotations = showcase
-      ? shapeShowcaseAnnotations.map((annotation) =>
-          timed ? { ...annotation, start_ms: 1000, end_ms: 3000 } : annotation,
-        )
-      : timed
-        ? galleryDemoVideoAnnotations.value
-        : imageAnnotations;
-  return (
-    <CatalogExample
-      align={galleryDemoUrl.value ? undefined : 'inline-control'}
-      label="Interactive"
-      note="The gallery is a full-screen overlay; closing it leaves a control that reopens it."
-    >
-      {galleryDemoUrl.value ? (
-        <AttachmentGallery
-          images={demoImages}
-          activeUrl={galleryDemoUrl.value}
-          geometry={galleryDemoGeometry()}
-          selectedScale={galleryDemoScale.value}
-          annotations={annotations}
-          markup={galleryDemoMarkup.value}
-          drawMode={galleryDemoDrawMode.value}
-          selectedAnnotation={showcase ? 'insert' : galleryDemoSelectedAnnotation.value}
-          playheadMs={timed ? galleryDemoPlayhead.value : 0}
-          durationMs={video ? 6000 : animatedSvg ? 4000 : 0}
-          playing={galleryDemoPlaying.value}
-          volume={galleryDemoVolume.value}
-          muted={galleryDemoMuted.value}
-          volumeOpen={galleryDemoVolumeOpen.value}
-        />
-      ) : (
-        <button type="button" data-action="open-gallery-demo">
-          Open Gallery
-        </button>
-      )}
-      {galleryMenu?.origin === 'gallery' && (
-        <AttachmentContextMenu x={galleryMenu.x} y={galleryMenu.y} kind={galleryMenu.kind} />
-      )}
-    </CatalogExample>
-  );
-}
-/** The Info tab's Blocked By section: open, done, and unavailable blockers, an empty section, and an unsupported source (HS2-CHH28E). */
-export function TicketBlockersDemo() {
-  const viewport = { width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true } as const;
-  return (
-    <>
-      <CatalogExample label="Blockers" viewport={viewport}>
-        <TicketBlockers
-          slug="HS2-29MDFH"
-          availability={{ enabled: true }}
-          rows={[
-            {
-              nativeId: 'open',
-              reference: '@hotsheet2/hs2-git:open',
-              slug: 'HS2-8WG3W9',
-              title: 'Measure render cost after the stability fix',
-              state: 'open',
-            },
-            {
-              nativeId: 'done',
-              reference: '@hotsheet2/hs2-git:done',
-              slug: 'HS2-4QK2PA',
-              title: 'Land the shared list virtualization',
-              state: 'done',
-            },
-            { nativeId: '01JZZZZZZZZZZZZZZZZZZZZZZZ', reference: '@hotsheet2/hs2-git:missing', state: 'unavailable' },
-          ]}
-        />
-      </CatalogExample>
-      <CatalogExample label="Removing" viewport={viewport}>
-        <TicketBlockers
-          slug="HS2-29MDFH"
-          availability={{ enabled: true }}
-          removing={['open']}
-          rows={[
-            {
-              nativeId: 'open',
-              reference: '@hotsheet2/hs2-git:open',
-              slug: 'HS2-8WG3W9',
-              title: 'Measure render cost after the stability fix',
-              state: 'open',
-            },
-          ]}
-        />
-      </CatalogExample>
-      <CatalogExample label="No Blockers" viewport={viewport}>
-        <TicketBlockers slug="HS2-29MDFH" availability={{ enabled: true }} rows={[]} />
-      </CatalogExample>
-      <CatalogExample label="Unsupported Source" viewport={viewport}>
-        <TicketBlockers
-          slug="GH-42"
-          availability={{
-            enabled: false,
-            disabledReason: 'GitHub Issues tickets cannot record blocking dependencies.',
-          }}
-          rows={[]}
-        />
-      </CatalogExample>
-    </>
-  );
-}
-export function TicketCodeReviewDemo() {
-  return (
-    <>
-      <CatalogExample
-        label="Configured — Disjoint Bundles"
-        viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
-      >
-        <TicketCodeReview
-          review={{
-            difftool: 'Glassbox',
-            truncated: false,
-            summary: {
-              files: { total: 9, docs: 2, tests: 3, source: 3, other: 1 },
-              tests_added: 2,
-              tests_modified: 1,
-            },
-            ranges: [
-              { from: 'aaa1111', to: 'bbb2222', count: 2 },
-              { from: 'ccc3333', to: 'ddd4444', count: 2 },
-            ],
-            commits: [
-              {
-                sha: 'eee5555',
-                short_sha: 'eee5555',
-                subject: 'HS2-DEMO: follow-up still in a worktree',
-                committed_at: '2026-09-02T11:00:00Z',
-                unmerged: { branch: 'worktree-review-follow-up', worktree: '/repo/.worktrees/review-follow-up' },
-              },
-              {
-                sha: 'ddd4444',
-                short_sha: 'ddd4444',
-                subject: 'HS2-DEMO: complete the later review bundle',
-                committed_at: '2026-09-02T10:00:00Z',
-              },
-              {
-                sha: 'ccc3333',
-                short_sha: 'ccc3333',
-                subject: 'HS2-DEMO: begin the later review bundle',
-                committed_at: '2026-09-02T09:00:00Z',
-              },
-              {
-                sha: 'bbb2222',
-                short_sha: 'bbb2222',
-                subject: 'HS2-DEMO: complete the initial review bundle',
-                committed_at: '2026-09-02T08:00:00Z',
-              },
-              {
-                sha: 'aaa1111',
-                short_sha: 'aaa1111',
-                subject: 'HS2-DEMO: begin the initial review bundle',
-                committed_at: '2026-09-02T07:00:00Z',
-              },
-            ],
-          }}
-        />
-      </CatalogExample>
-      <CatalogExample
-        label="Remote Device"
-        viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
-      >
-        <TicketCodeReview
-          hostActionsAvailable={false}
-          review={{
-            difftool: 'Meld',
-            truncated: false,
-            ranges: [],
-            commits: [
-              {
-                sha: 'bbb',
-                short_sha: 'bbbbbbb',
-                subject: 'HS2-DEMO: diff tool opens only on the host',
-                committed_at: '2026-09-02T07:00:00Z',
-              },
-            ],
-          }}
-        />
-      </CatalogExample>
-      <CatalogExample
-        label="Not Configured"
-        viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
-      >
-        <TicketCodeReview
-          review={{
-            truncated: false,
-            ranges: [],
-            commits: [
-              {
-                sha: 'aaa',
-                short_sha: 'aaaaaaa',
-                subject: 'HS2-DEMO: readable without a tool',
-                committed_at: '2026-09-02T07:00:00Z',
-              },
-            ],
-          }}
-        />
-      </CatalogExample>
-      <CatalogExample
-        label="Empty"
-        viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
-      >
-        <TicketCodeReview review={{ difftool: 'Meld', truncated: false, ranges: [], commits: [] }} />
-      </CatalogExample>
-      <CatalogExample
-        label="Follow-Ups — Link Existing Ticket"
-        viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
-      >
-        {/* The Inspector's Follow-Ups header action opens the link dialog (HS2-MCGCPQ). */}
-        <TicketCodeReview
-          followUpLink={{ enabled: true }}
-          review={{
-            difftool: 'Meld',
-            truncated: false,
-            ranges: [],
-            commits: [],
-            follow_ups: [
-              {
-                target: { project_id: 'hotsheet2', connection_id: 'hs2-git', native_id: 'follow-up' },
-                state: 'resolved',
-                slug: 'HS2-8WG3W9',
-                title: 'Measure render cost after the stability fix',
-              },
-            ],
-          }}
-        />
-      </CatalogExample>
-      <CatalogExample
-        label="Follow-Ups — Unsupported Provider"
-        viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
-      >
-        <TicketCodeReview
-          followUpLink={{
-            enabled: false,
-            disabledReason: 'GitHub Issues tickets cannot record follow-up links. Only Hot Sheet Git tickets can.',
-          }}
-          review={{ difftool: 'Meld', truncated: false, ranges: [], commits: [] }}
-        />
-      </CatalogExample>
-      <CatalogExample
-        label="Loading / Error"
-        viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
-      >
-        <TicketCodeReview loading message="The repository is temporarily unavailable." />
-      </CatalogExample>
-    </>
-  );
-}
 
 /** Install this file's demo interactions on the catalog root (HS2-HMVBZW). */
 function wireTicketMetadataDemo(root: HTMLElement): () => void {
@@ -985,15 +551,7 @@ function wireTicketMetadataDemo(root: HTMLElement): () => void {
 /** The catalog entries this file renders (HS2-HMVBZW). */
 export const demoModule: DemoModule = {
   entries: {
-    'ticket-category-select': { catalogExamples: true, Demo: TicketCategorySelectDemo },
-    'ticket-priority-select': { catalogExamples: true, Demo: TicketPrioritySelectDemo },
-    'ticket-status-menu': { catalogExamples: true, Demo: TicketStatusMenuDemo },
-    'ticket-info-panel': { catalogExamples: true, Demo: TicketInfoPanelDemo },
-    'ticket-timeline': { catalogExamples: true, Demo: TicketTimelineDemo },
-    'ticket-code-review': { catalogExamples: true, Demo: TicketCodeReviewDemo },
-    'ticket-blockers': { catalogExamples: true, Demo: TicketBlockersDemo },
     'ticket-attachments': { catalogExamples: true, Demo: TicketAttachmentsDemo },
-    'attachment-gallery': { catalogExamples: true, Demo: AttachmentGalleryDemo },
   },
   wire: wireTicketMetadataDemo,
 };

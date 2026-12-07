@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { SETTINGS_CATEGORY_ORDER } from '../components/settings-navigation';
+import { SettingsWorkspaceDemo } from './settings-workspace-catalog-demo';
 import {
   resetSettingsWorkspaceDemo,
   SETTINGS_WORKSPACE_DEMO_CATEGORIES,
   SettingsWorkspaceSettings,
   settingsWorkspaceSettings,
 } from './settings-workspace-demo';
-import { SettingsWorkspaceDemo } from './setup-settings-demo';
 
 describe('SettingsWorkspace demo settings (HS2-PS9BQV)', () => {
   it('HS2-ECXFFG: covers exactly the navigator categories, in navigator order, with none excluded', () => {

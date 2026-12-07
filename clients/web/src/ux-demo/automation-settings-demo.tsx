@@ -2,7 +2,6 @@ import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { Select } from '@kerfjs/ui/select';
 import { delegate, signal } from 'kerfjs';
-import { action } from 'kerfjs/actions';
 import { createScope } from 'kerfjs/scope';
 
 import type { AutomationRule } from '../api';
@@ -48,11 +47,11 @@ const RULES: AutomationRule[] = [
     action: { kind: 'instructions', instructions: 'Move to Backlog unless it is a regression.', mode: 'terminal' },
   },
 ];
-const COMMANDS = [
+export const AUTOMATION_DEMO_COMMANDS = [
   { id: 'cmd-ux', title: 'Process UX review intake' },
   { id: 'cmd-queue', title: 'Work the Up Next queue' },
 ];
-const TOOLS = [
+export const AUTOMATION_DEMO_TOOLS = [
   { id: 'claude', display_name: 'Claude Code' },
   { id: 'codex', display_name: 'Codex' },
 ];
@@ -70,10 +69,10 @@ type DemoState = keyof typeof STATES;
 
 /** Several rules, static, for the SettingsWorkspace demo's Automation category (HS2-ECXFFG). */
 export function automationSettingsWorkspaceFixture(): AutomationSettingsProps {
-  return { rules: RULES, commands: COMMANDS };
+  return { rules: RULES, commands: AUTOMATION_DEMO_COMMANDS };
 }
 
-const DIALOGS = {
+export const AUTOMATION_DEMO_DIALOGS = {
   instructions: {
     label: 'Instructions Rule',
     state: () => dialogState(RULES[1].id, automationDraftFromRule(RULES[1])),
@@ -88,9 +87,8 @@ const DIALOGS = {
     }),
   },
 } as const;
-type DemoDialog = keyof typeof DIALOGS;
+export type AutomationDemoDialog = keyof typeof AUTOMATION_DEMO_DIALOGS;
 
-const openDialog = action('demo-open-automation-rule-dialog');
 let session = 0;
 function dialogState(ruleId: string | undefined, draft: AutomationRuleDialogState['draft']): AutomationRuleDialogState {
   return { projectId: 'demo', session: ++session, ...(ruleId ? { ruleId } : {}), draft };
@@ -110,10 +108,13 @@ const controller = createAutomationRulesSettings({
 
 export const automationSettingsDemo = {
   state: signal<DemoState>('several'),
-  dialog: signal<DemoDialog>('instructions'),
+  dialog: signal<AutomationDemoDialog>('instructions'),
   builtIn: signal(true),
   event: signal(''),
 };
+
+/** The Edit Automation Rule entry's fixed dialog; the page's dialog controls close it (HS2-3QQK5Q). */
+export const fixedAutomationRuleDialog = signal<AutomationRuleDialogState | undefined>(undefined);
 
 export function resetAutomationSettingsDemo(root?: ParentNode): void {
   automationSettingsDemo.state.value = 'several';
@@ -155,45 +156,18 @@ export function AutomationSettingsDemo() {
         <AutomationSettings
           {...view}
           {...(state.error ? { failed: 'read' as const } : {})}
-          commands={COMMANDS}
+          commands={AUTOMATION_DEMO_COMMANDS}
           {...(state.builtIn
             ? { builtIn: { checked: automationSettingsDemo.builtIn.value, readError: '', saveError: '' } }
             : {})}
         />
-        {live && <AutomationRuleDialog state={controller.dialog.value} commands={COMMANDS} aiTools={TOOLS} />}
-      </CatalogExample>
-      <DemoEvent>{automationSettingsDemo.event.value}</DemoEvent>
-    </>
-  );
-}
-
-export function AutomationRuleDialogSettings() {
-  return (
-    <DemoSettingsForm settings="automation-rule-dialog">
-      <Select
-        name="dialog"
-        label="Dialog"
-        value={automationSettingsDemo.dialog.value}
-        choices={Object.entries(DIALOGS).map(([value, { label }]) => ({ value, label }))}
-      />
-      <Button type="button" action={DEMO_ACTIONS.resetSettings.value}>
-        Reset
-      </Button>
-    </DemoSettingsForm>
-  );
-}
-
-const fixedDialog = signal<AutomationRuleDialogState | undefined>(undefined);
-
-/** Each dialog state, opened from a visible trigger; Cancel, Escape and Save Changes close it. */
-export function AutomationRuleDialogDemo() {
-  return (
-    <>
-      <CatalogExample label="Edit Automation Rule">
-        <Button action={openDialog.value}>{`Open ${DIALOGS[automationSettingsDemo.dialog.value].label}…`}</Button>
-        <div data-demo-automation-fixed="">
-          <AutomationRuleDialog state={fixedDialog.value} commands={COMMANDS} aiTools={TOOLS} />
-        </div>
+        {live && (
+          <AutomationRuleDialog
+            state={controller.dialog.value}
+            commands={AUTOMATION_DEMO_COMMANDS}
+            aiTools={AUTOMATION_DEMO_TOOLS}
+          />
+        )}
       </CatalogExample>
       <DemoEvent>{automationSettingsDemo.event.value}</DemoEvent>
     </>
@@ -205,7 +179,7 @@ function wireAutomationSettingsDemo(root: HTMLElement): () => void {
   const report = (message: string) => {
     automationSettingsDemo.event.value = message;
   };
-  const inFixed = () => fixedDialog.value !== undefined;
+  const inFixed = () => fixedAutomationRuleDialog.value !== undefined;
   void controller.refresh();
   scope.add(
     wireAutomationSettings(root, {
@@ -226,24 +200,24 @@ function wireAutomationSettingsDemo(root: HTMLElement): () => void {
       },
       changeDraft: (form) => {
         if (inFixed()) {
-          const open = fixedDialog.value;
+          const open = fixedAutomationRuleDialog.value;
           const kind = form.get('automation-then') === 'session' ? 'session' : 'instructions';
-          if (open) fixedDialog.value = { ...open, draft: { ...open.draft, kind } };
+          if (open) fixedAutomationRuleDialog.value = { ...open, draft: { ...open.draft, kind } };
         } else controller.changeDraft(form);
       },
       submit: (form) => {
         if (inFixed()) {
-          fixedDialog.value = undefined;
+          fixedAutomationRuleDialog.value = undefined;
           report('Save Changes: writes the whole rule list.');
         } else void controller.submit(form);
       },
       cancel: () => {
-        if (inFixed()) fixedDialog.value = undefined;
+        if (inFixed()) fixedAutomationRuleDialog.value = undefined;
         else controller.cancel();
       },
       removeFromDialog: () => {
         if (inFixed()) {
-          fixedDialog.value = undefined;
+          fixedAutomationRuleDialog.value = undefined;
           report('Delete Rule…: asks to confirm, then removes the rule.');
         } else void controller.removeFromDialog();
       },
@@ -259,20 +233,9 @@ function wireAutomationSettingsDemo(root: HTMLElement): () => void {
     }),
   );
   scope.add(
-    delegate(root, 'click', openDialog.selector, () => {
-      fixedDialog.value = DIALOGS[automationSettingsDemo.dialog.value].state();
-    }),
-  );
-  scope.add(
     delegate(root, 'change', '[data-settings="automation-settings"] [name="state"]', (_event, target) => {
       const value = (target as FormControl).value;
       if (Object.hasOwn(STATES, value)) automationSettingsDemo.state.value = value as DemoState;
-    }),
-  );
-  scope.add(
-    delegate(root, 'change', '[data-settings="automation-rule-dialog"] [name="dialog"]', (_event, target) => {
-      const value = (target as FormControl).value;
-      if (Object.hasOwn(DIALOGS, value)) automationSettingsDemo.dialog.value = value as DemoDialog;
     }),
   );
   return () => {
@@ -280,7 +243,7 @@ function wireAutomationSettingsDemo(root: HTMLElement): () => void {
   };
 }
 
-/** Project Settings › Automation and its Edit Automation Rule dialog (HS2-Q60S9A). */
+/** Project Settings › Automation (HS2-Q60S9A); its dialog entry is automation-rule-dialog-demo.tsx. */
 export const demoModule: DemoModule = {
   entries: {
     'automation-settings': {
@@ -288,15 +251,6 @@ export const demoModule: DemoModule = {
       Demo: AutomationSettingsDemo,
       Settings: AutomationSettingsSettings,
       reset: resetAutomationSettingsDemo,
-    },
-    'automation-rule-dialog': {
-      catalogExamples: true,
-      Demo: AutomationRuleDialogDemo,
-      Settings: AutomationRuleDialogSettings,
-      reset: () => {
-        fixedDialog.value = undefined;
-        automationSettingsDemo.dialog.value = 'instructions';
-      },
     },
   },
   wire: wireAutomationSettingsDemo,

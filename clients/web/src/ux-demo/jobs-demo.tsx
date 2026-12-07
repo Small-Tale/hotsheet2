@@ -3,27 +3,20 @@ import { signal } from 'kerfjs';
 
 import type { JobsPage } from '../api';
 import { JobsList, type JobsListProps } from '../components/jobs-list';
-import { TicketJobIndicator } from '../components/ticket-job-indicator';
 import { wireJobs } from '../interactions/jobs';
 import { createJobsResource, type JobsResource } from '../jobs-resource';
-import { ticketJobIndicator } from '../ticket-jobs';
 import type { DemoModule } from './demo-module';
 import { demoJob } from './jobs-fixtures';
 
-const active = signal<JobsResource | undefined>(undefined);
+/** The demo's in-memory jobs resource, shared by the jobs entries (HS2-3QQK5Q). */
+export const jobsDemoResource = signal<JobsResource | undefined>(undefined);
 const now = 1_800_000_010_000;
 export function demoJobsProps(): JobsListProps | undefined {
-  const resource = active.value;
+  const resource = jobsDemoResource.value;
   return resource ? { projectId: 'demo-jobs', state: resource.state.value, now } : undefined;
 }
-function TicketJobIndicatorDemo() {
-  const indicator = ticketJobIndicator(active.value?.state.value.page?.jobs ?? []);
-  return (
-    <CatalogExample label="Linked Jobs">{indicator && <TicketJobIndicator indicator={indicator} />}</CatalogExample>
-  );
-}
-function JobsDemo() {
-  const resource = active.value;
+export function JobsDemo() {
+  const resource = jobsDemoResource.value;
   if (!resource) return <></>;
   return (
     <>
@@ -44,8 +37,9 @@ function JobsDemo() {
     </>
   );
 }
-function reset() {
-  active.peek()?.dispose();
+/** Restore the demo jobs fixture and its resource. */
+export function resetJobsDemo() {
+  jobsDemoResource.peek()?.dispose();
   let jobs = [
     demoJob(),
     demoJob({
@@ -102,22 +96,20 @@ function reset() {
       return Promise.resolve(undefined);
     },
   });
-  active.value = resource;
+  jobsDemoResource.value = resource;
   void resource.refresh();
 }
 export const demoModule: DemoModule = {
   entries: {
-    'ticket-job-indicator': { Demo: TicketJobIndicatorDemo, catalogExamples: true, reset },
-    'job-summary': { Demo: JobsDemo, catalogExamples: true, reset },
-    'jobs-list': { Demo: JobsDemo, catalogExamples: true, reset },
+    'jobs-list': { Demo: JobsDemo, catalogExamples: true, reset: resetJobsDemo },
   },
   wire(root) {
-    reset();
-    const stop = wireJobs(root, (id) => (id === 'demo-jobs' ? active.peek() : undefined));
+    resetJobsDemo();
+    const stop = wireJobs(root, (id) => (id === 'demo-jobs' ? jobsDemoResource.peek() : undefined));
     return () => {
       stop();
-      active.peek()?.dispose();
-      active.value = undefined;
+      jobsDemoResource.peek()?.dispose();
+      jobsDemoResource.value = undefined;
     };
   },
 };

@@ -1,30 +1,23 @@
 import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { Checkbox } from '@kerfjs/ui/checkbox';
-import { px } from '@kerfjs/ui/css-values';
 import { EmptyState } from '@kerfjs/ui/empty-state';
-import { Grid } from '@kerfjs/ui/grid';
-import { List } from '@kerfjs/ui/list';
-import { LucideIcon } from '@kerfjs/ui/lucide-icon';
-import { clampRegionSize, ResizableRegion } from '@kerfjs/ui/resizable-region';
-import { Row } from '@kerfjs/ui/row';
+import { clampRegionSize } from '@kerfjs/ui/resizable-region';
 import { Select } from '@kerfjs/ui/select';
-import { Text } from '@kerfjs/ui/text';
 import { wireResizableRegions } from '@kerfjs/ui/wire-resizable-regions';
 import { reorderTabs, wireTabBars } from '@kerfjs/ui/wire-tab-bars';
 import { wireWorkbench } from '@kerfjs/ui/wire-workbench';
 import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
-import { PanelLeftClose, PanelLeftOpen } from 'lucide';
 
 import { AppShell } from '../components/app-shell';
 import { type ConnectionState, ConnectionStateBanner } from '../components/connection-state-banner';
 import { OrchestrationTimelineView } from '../components/orchestration-timeline-view';
 import { ProjectRestoreError } from '../components/project-restore-error';
 import { projectSidebarPanel } from '../components/project-sidebar';
-import { ProjectTab, type ProjectTabProps } from '../components/project-tab';
+import { type ProjectTabProps } from '../components/project-tab';
 import { PROJECT_TAB_BAR_ID } from '../components/project-tab-bar';
-import { ProjectTabBar, type ProjectTabBarMode } from '../components/project-tab-bar';
+import { type ProjectTabBarMode } from '../components/project-tab-bar';
 import { QuickTicketComposer } from '../components/quick-ticket-composer';
 import { systemsInspectorPanel } from '../components/systems-inspector';
 import { systemsSidebarPanel } from '../components/systems-sidebar';
@@ -314,7 +307,7 @@ export function minimizeDemoProjectTab(id: string): void {
   shellEvent.value = 'Project tab minimized.';
 }
 
-function demoMinimizedProjects() {
+export function demoMinimizedProjects() {
   // A Restore Project row carries its tab's status, as the app passes it (HS2-R64JXA).
   return projectTabs.value.filter((tab) => minimizedProjectTabs.value.includes(tab.id));
 }
@@ -346,268 +339,6 @@ export function addDemoProject(): void {
     { id, name: `New Project ${addedProject++}`, location: 'local', selected: true },
   ];
   shellEvent.value = 'Project added.';
-}
-
-export function ProjectTabDemo() {
-  return (
-    <CatalogExample
-      label="States"
-      viewport={{ width: 'full', frame: 'solid', surface: 'lowered' }}
-      note="Selected, remote, busy, still opening, active queue, active work, attention, unavailable, disconnected, and fixed states."
-    >
-      <div role="tablist" aria-label="ProjectTab states">
-        <Grid minColumnWidth={px(240)} gap="xs" controlInsets="trbl">
-          <ProjectTab id="selected" name="Selected local" location="local" selected />
-          <ProjectTab id="remote" name="Remote project" location="remote" />
-          <ProjectTab id="busy" name="Busy project" location="local" busy />
-          <ProjectTab id="pending" name="Still opening" location="local" pending />
-          <ProjectTab id="active" name="Active queue" location="local" upNextCount={3} activeTicketCount={2} />
-          <ProjectTab id="working" name="Active work" location="local" activeTicketCount={1} />
-          <ProjectTab id="three" name="Three active" location="local" activeTicketCount={3} />
-          <ProjectTab id="four" name="Four active" location="local" activeTicketCount={4} />
-          <ProjectTab id="capped" name="Capped active" location="local" upNextCount={7} activeTicketCount={12} />
-          <ProjectTab
-            id="migration"
-            name="Copying database"
-            location="local"
-            upNextCount={3}
-            operation={{ label: 'Copying database, 50 percent', state: 'running', percent: 50 }}
-          />
-          <ProjectTab
-            id="migration-unknown"
-            name="Opening database"
-            location="local"
-            operation={{ label: 'Opening database', state: 'running' }}
-          />
-          <ProjectTab
-            id="migration-retry"
-            name="Import failed"
-            location="local"
-            operation={{ label: 'Import needs attention', state: 'failed' }}
-          />
-          <ProjectTab
-            id="migration-complete"
-            name="Imported"
-            location="local"
-            operation={{ label: 'Import complete, connect backup', state: 'succeeded' }}
-          />
-          <ProjectTab id="attention" name="Needs attention" location="remote" attention />
-          <ProjectTab
-            id="unavailable"
-            name="Unavailable project"
-            location="local"
-            attention
-            restoreFailure
-            draggable={false}
-          />
-          <ProjectTab id="offline" name="Disconnected" location="remote" disconnected />
-          <ProjectTab id="fixed" name="Not closable" location="local" closable={false} upNextCount={100} />
-        </Grid>
-      </div>
-    </CatalogExample>
-  );
-}
-
-export function ProjectTabBarDemo() {
-  return (
-    <>
-      <CatalogExample label="Default" viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}>
-        <ProjectTabBar
-          tabs={projectTabs.value.filter((tab) => !minimizedProjectTabs.value.includes(tab.id))}
-          minimizedProjects={demoMinimizedProjects()}
-          mode={shellMode.value}
-        />
-      </CatalogExample>
-      {/* Restore Project rows reuse the project tab's location icon and status indicators (HS2-R64JXA)
-          inside the default popup inset (HS2-7DWS3S). */}
-      <CatalogExample
-        label="Restore Project Menu"
-        note="Open Minimized Projects: active work, a remote project, a disconnected remote, attention, notifications, and a duplicate name."
-        viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}
-      >
-        <ProjectTabBar
-          tabs={[{ id: 'restore-demo-open', name: 'Hot Sheet 2', location: 'local', selected: true }]}
-          label="Open Projects with Minimized Projects"
-          minimizedProjects={[
-            { id: 'restore-demo-active', name: 'Overview', location: 'local', upNextCount: 2, activeTicketCount: 3 },
-            { id: 'restore-demo-queue', name: 'Orchestration', location: 'local', upNextCount: 5 },
-            { id: 'restore-demo-remote', name: 'Build host · Domotion', location: 'remote', activeTicketCount: 1 },
-            { id: 'restore-demo-offline', name: 'Build host · Vitween', location: 'remote', disconnected: true },
-            {
-              id: 'restore-demo-attention',
-              name: 'AI Playbook',
-              location: 'local',
-              attention: true,
-              attentionLabel: 'An AI session needs your attention',
-              notificationCount: 2,
-            },
-            { id: 'restore-demo-duplicate', name: 'Apple FM', location: 'local', description: '/work/apple-fm' },
-          ]}
-          mode={shellMode.value}
-        />
-      </CatalogExample>
-      <CatalogExample label="With Workspace Action" viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}>
-        <ProjectTabBar
-          tabs={projectTabs.value}
-          label="Open Projects with Workspace Action"
-          mode={shellMode.value}
-          workspaceAction={{ kind: 'new-ticket' }}
-        />
-      </CatalogExample>
-      {/* While the tabs overflow, the Global Dashboards buttons fold into one menu before the launcher
-          compacts, and the compact "Ticket…" launcher follows if they still overflow (HS2-B0RJBY). */}
-      <CatalogExample
-        label="Folded Dashboards"
-        note="Open Global Dashboards: Workspace Grid, Systems, and Cross-Project Stats, the current one checked."
-        viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}
-      >
-        <ProjectTabBar
-          tabs={projectTabs.value}
-          label="Open Projects with Folded Dashboards"
-          mode={shellMode.value}
-          workspaceAction={{ kind: 'new-ticket' }}
-          dashboardsFolded
-        />
-      </CatalogExample>
-      <CatalogExample
-        label="Folded Dashboards and Compact Launcher"
-        viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}
-      >
-        <ProjectTabBar
-          tabs={projectTabs.value}
-          label="Open Projects with Folded Dashboards and a Compact Launcher"
-          mode={shellMode.value}
-          workspaceAction={{ kind: 'new-ticket', label: 'Ticket…', size: 'compact' }}
-          dashboardsFolded
-        />
-      </CatalogExample>
-      {/* The Trash view swaps the far-edge action for the outlined danger Empty Trash button (HS2-PNCDAE). */}
-      <CatalogExample label="Trash View Action" viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}>
-        <ProjectTabBar
-          tabs={projectTabs.value}
-          label="Open Projects with the Trash View Action"
-          mode={shellMode.value}
-          workspaceAction={{ kind: 'empty-trash' }}
-        />
-      </CatalogExample>
-      {/* The shell-column presentation (HS2-DR549A): the strip shares the column surface and leaves the
-          separator to the content below it, as AppShell composes it in project mode. */}
-      <CatalogExample label="Shell Column" viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}>
-        <ProjectTabBar
-          tabs={projectTabs.value}
-          label="Open Projects in the Shell Column"
-          mode={shellMode.value}
-          surface="default"
-          divider={false}
-        />
-      </CatalogExample>
-      <CatalogExample label="Phone Project Picker" viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}>
-        <ProjectTabBar
-          tabs={projectTabs.value.filter((tab) => !minimizedProjectTabs.value.includes(tab.id))}
-          minimizedProjects={demoMinimizedProjects()}
-          mode={shellMode.value}
-          mobile
-        />
-        <DemoEvent>{shellEvent.value}</DemoEvent>
-      </CatalogExample>
-    </>
-  );
-}
-
-export function ResizableRegionDemo() {
-  const tokens = { '--kui-resizable-region-background': 'var(--wa-color-neutral-fill-quiet)' };
-  const panel = (title: string, size: number) => (
-    <List fill hAlign="center" vAlign="middle" gap="xs">
-      <Text variant="span">
-        <strong>{title}</strong>
-      </Text>
-      <Text variant="span" size="compact" tone="quiet">{`${size}px`}</Text>
-    </List>
-  );
-  const remainder = (copy: string) => (
-    <Row flex hAlign="center" vAlign="middle">
-      <Text variant="span" tone="quiet">
-        {copy}
-      </Text>
-    </Row>
-  );
-  return (
-    <>
-      <CatalogExample
-        label="Horizontal, Collapsible"
-        note="Drag either handle or use arrow keys while it is focused."
-        align="inline-control"
-      >
-        <Button
-          emphasis="secondary"
-          action={'toggle-resizable-collapse'}
-          icon={
-            <LucideIcon
-              size="s"
-              icon={resizeDemoCollapsed.value ? PanelLeftOpen : PanelLeftClose}
-              name={resizeDemoCollapsed.value ? 'panel-left-open' : 'panel-left-close'}
-            />
-          }
-        >
-          {resizeDemoCollapsed.value ? 'Restore horizontal region' : 'Collapse horizontal region'}
-        </Button>
-      </CatalogExample>
-      <CatalogExample
-        viewport={{ width: 'full', height: 'short', layout: 'flex', frame: 'solid', overflow: 'hidden', tokens }}
-      >
-        <ResizableRegion
-          id="resize-demo-horizontal"
-          label="Example Sidebar"
-          size={resizeDemoWidth.value}
-          min={250}
-          max={420}
-          collapsed={resizeDemoCollapsed.value}
-        >
-          {panel('Horizontal region', resizeDemoWidth.value)}
-        </ResizableRegion>
-        {remainder('Remaining workspace')}
-      </CatalogExample>
-      <CatalogExample
-        label="Vertical"
-        viewport={{ width: 'full', height: 'tall', layout: 'flex-column', frame: 'solid', overflow: 'hidden', tokens }}
-      >
-        <ResizableRegion
-          id="resize-demo-vertical"
-          label="Example Drawer"
-          size={resizeDemoHeight.value}
-          min={120}
-          max={260}
-          axis="vertical"
-        >
-          {panel('Vertical region', resizeDemoHeight.value)}
-        </ResizableRegion>
-        {remainder('Remaining height')}
-      </CatalogExample>
-    </>
-  );
-}
-
-export function ConnectionStateBannerDemo() {
-  return (
-    <>
-      <CatalogExample label="Connecting">
-        <ConnectionStateBanner state="connecting" detail="Establishing a secure session." />
-      </CatalogExample>
-      <CatalogExample label="Reconnecting">
-        <ConnectionStateBanner state="reconnecting" detail="Showing the latest cached project state." />
-      </CatalogExample>
-      <CatalogExample label="Offline">
-        <ConnectionStateBanner state="offline" detail="Changes will remain local until reconnection." />
-      </CatalogExample>
-      <CatalogExample label="Incompatible">
-        <ConnectionStateBanner state="incompatible" detail="This client requires Hot Sheet Server 2.4 or later." />
-      </CatalogExample>
-      <CatalogExample label="Authentication">
-        <ConnectionStateBanner state="authentication" detail="Your saved credential is no longer accepted." />
-        <DemoEvent>{shellEvent.value}</DemoEvent>
-      </CatalogExample>
-    </>
-  );
 }
 
 function shellSidebarPanel() {
@@ -1103,10 +834,6 @@ function wireAppShellDemo(root: HTMLElement): () => void {
 /** The catalog entries this file renders (HS2-HMVBZW). */
 export const demoModule: DemoModule = {
   entries: {
-    'project-tab': { catalogExamples: true, stackWidth: 'full', Demo: ProjectTabDemo },
-    'project-tabs': { catalogExamples: true, stackWidth: 'full', Demo: ProjectTabBarDemo },
-    'resizable-region': { catalogExamples: true, stackWidth: 'full', Demo: ResizableRegionDemo },
-    'connection-state-banner': { catalogExamples: true, Demo: ConnectionStateBannerDemo },
     'app-shell': { catalogExamples: true, Demo: AppShellDemo, Settings: AppShellSettings, reset: resetAppShellDemo },
   },
   wire: wireAppShellDemo,

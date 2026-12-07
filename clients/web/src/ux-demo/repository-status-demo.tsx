@@ -6,8 +6,8 @@ import { wireNavStack } from '@kerfjs/ui/wire-nav-stack';
 import { computed, delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import type { CodeReview, MilestoneSearchSummary, RepositoryStatus } from '../api';
-import { ChangeEvidenceDialog, type ChangeEvidenceView } from '../components/change-evidence-dialog';
+import type { MilestoneSearchSummary, RepositoryStatus } from '../api';
+import type { ChangeEvidenceView } from '../components/change-evidence-dialog';
 import { wireRepositoryBrowser } from '../components/repository-status-interactions';
 import {
   repositoryAbsolutePath,
@@ -175,36 +175,6 @@ export function RepositoryStatusPopoverDemo() {
   );
 }
 
-const evidence: CodeReview = {
-  difftool: 'Glassbox',
-  truncated: false,
-  ranges: [],
-  commits: [],
-  summary: { files: { total: 4, docs: 1, tests: 1, source: 1, other: 1 }, tests_added: 1, tests_modified: 0 },
-  files: [
-    { path: 'docs/06-clients.md', change: 'modified', category: 'docs' },
-    { path: 'clients/web/src/change-evidence.test.ts', change: 'added', category: 'tests' },
-    { path: 'clients/web/src/components/change-evidence.tsx', change: 'modified', category: 'source' },
-    { path: 'Cargo.toml', change: 'modified', category: 'other' },
-  ],
-};
-export function ChangeEvidenceDialogDemo() {
-  return (
-    <CatalogExample label="Interactive" viewport={{ width: 'full' }}>
-      <ChangeEvidenceDialog
-        embedded
-        review={evidence}
-        view={changeEvidenceDemoView.value}
-        fileMenu={repositoryDemoFileMenu.value}
-        selectedFiles={repositoryDemoSelectedFiles.value}
-        platform="macos"
-        hostActionsAvailable={repositoryDemoClient.value === 'host'}
-      />
-      <DemoEvent>{repositoryDemoEvent.value}</DemoEvent>
-    </CatalogExample>
-  );
-}
-
 export function RepositoryStatusPopoverSettings() {
   return (
     <DemoSettingsForm settings="repository-status-popover">
@@ -223,23 +193,6 @@ export function RepositoryStatusPopoverSettings() {
       </Button>
     </DemoSettingsForm>
   );
-}
-
-export function ChangeEvidenceDialogSettings() {
-  return (
-    <DemoSettingsForm settings="change-evidence-dialog">
-      <DeviceSetting value={repositoryDemoClient.value} />
-      <Button type="button" action={'reset-settings'}>
-        Reset
-      </Button>
-    </DemoSettingsForm>
-  );
-}
-
-/** Restore the change evidence dialog's device setting (HS2-NWWF1Z). */
-export function resetChangeEvidenceDemo(root?: ParentNode): void {
-  repositoryDemoClient.value = 'host';
-  if (root) syncSettingsControls(root, 'change-evidence-dialog', { values: { device: 'host' } });
 }
 
 /** Install this file's demo interactions on the catalog root (HS2-HMVBZW). */
@@ -332,7 +285,7 @@ function wireRepositoryStatusDemo(root: HTMLElement): () => void {
   };
 }
 
-/** The catalog entries this file renders (HS2-HMVBZW). */
+/** The catalog entry this file renders (HS2-HMVBZW); its wiring also drives change-evidence-dialog-demo.tsx. */
 export const demoModule: DemoModule = {
   entries: {
     'repository-status-popover': {
@@ -340,12 +293,6 @@ export const demoModule: DemoModule = {
       Demo: RepositoryStatusPopoverDemo,
       Settings: RepositoryStatusPopoverSettings,
       reset: resetRepositoryStatusDemo,
-    },
-    'change-evidence-dialog': {
-      catalogExamples: true,
-      Demo: ChangeEvidenceDialogDemo,
-      Settings: ChangeEvidenceDialogSettings,
-      reset: resetChangeEvidenceDemo,
     },
   },
   wire: wireRepositoryStatusDemo,

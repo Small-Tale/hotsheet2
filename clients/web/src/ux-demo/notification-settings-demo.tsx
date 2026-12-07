@@ -1,4 +1,3 @@
-import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
 
 import type {
@@ -8,12 +7,9 @@ import type {
   NotifierDescriptor,
   NotifierList,
 } from '../api';
-import { NotificationChannelDialog } from '../components/notification-channel-dialog';
-import { NotificationRuleDialog } from '../components/notification-rule-dialog';
 import { NotificationSettings, type NotificationSettingsProps } from '../components/notification-settings';
 import { wireNotificationSettings } from '../components/notification-settings-interactions';
 import { createNotificationSettings, type NotificationSettingsApi } from '../features/notification-settings';
-import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import type { DemoModule } from './demo-module';
 
 const capabilities = (formats: string[], body: number): NotifierDescriptor['capabilities'] => ({
@@ -209,7 +205,8 @@ const demoApi: NotificationSettingsApi = {
   },
 };
 
-const settings = createNotificationSettings({
+/** The production controller over the in-memory server; the dialog entries share it (HS2-3QQK5Q). */
+export const notificationSettingsDemoController = createNotificationSettings({
   api: () => demoApi,
   savedViews: () =>
     Promise.resolve([
@@ -224,25 +221,25 @@ const settings = createNotificationSettings({
     ]),
 });
 
-function resetNotificationSettingsDemo() {
+export function resetNotificationSettingsDemo() {
   config = fixtureConfig();
-  settings.closeChannelEditor();
-  settings.closeRuleEditor();
-  settings.message.value = '';
-  settings.status.value = '';
-  void settings.refresh();
+  notificationSettingsDemoController.closeChannelEditor();
+  notificationSettingsDemoController.closeRuleEditor();
+  notificationSettingsDemoController.message.value = '';
+  notificationSettingsDemoController.status.value = '';
+  void notificationSettingsDemoController.refresh();
 }
 
 function liveProps() {
   return {
-    notifiers: settings.notifiers.value,
-    config: settings.config.value,
-    deliveries: settings.deliveries.value,
-    message: settings.message.value,
-    busyChannels: settings.busyChannels.value,
-    channelEditor: settings.channelEditor.value,
-    ruleEditor: settings.ruleEditor.value,
-    viewChoices: settings.viewChoices.value,
+    notifiers: notificationSettingsDemoController.notifiers.value,
+    config: notificationSettingsDemoController.config.value,
+    deliveries: notificationSettingsDemoController.deliveries.value,
+    message: notificationSettingsDemoController.message.value,
+    busyChannels: notificationSettingsDemoController.busyChannels.value,
+    channelEditor: notificationSettingsDemoController.channelEditor.value,
+    ruleEditor: notificationSettingsDemoController.ruleEditor.value,
+    viewChoices: notificationSettingsDemoController.viewChoices.value,
   };
 }
 
@@ -262,51 +259,10 @@ export function NotificationSettingsDemo() {
   );
 }
 
-export function NotificationChannelDialogDemo() {
-  const editor = settings.channelEditor.value;
-  return (
-    <CatalogExample align="glyph" label="Interactive">
-      <Button action={NOTIFICATIONS_AND_LINKS_ACTIONS.addNotificationChannel.value}>Add Channel…</Button>
-      <Button
-        action={NOTIFICATIONS_AND_LINKS_ACTIONS.editNotificationChannel.value}
-        rootAttributes={{ 'data-channel-id': 'phone' }}
-      >
-        Edit My Phone…
-      </Button>
-      {editor && settings.notifiers.value ? (
-        <NotificationChannelDialog
-          editor={editor}
-          notifiers={settings.notifiers.value.notifiers}
-          channel={settings.config.value?.channels.find((channel) => channel.id === editor.id)}
-        />
-      ) : null}
-    </CatalogExample>
-  );
-}
-
-export function NotificationRuleDialogDemo() {
-  const editor = settings.ruleEditor.value;
-  return (
-    <CatalogExample align="glyph" label="Interactive">
-      <Button action={NOTIFICATIONS_AND_LINKS_ACTIONS.addNotificationRule.value}>Add Rule…</Button>
-      <Button
-        action={NOTIFICATIONS_AND_LINKS_ACTIONS.editNotificationRule.value}
-        rootAttributes={{ 'data-rule-id': 'attention' }}
-      >
-        Edit Attention Rule…
-      </Button>
-      {editor ? (
-        <NotificationRuleDialog
-          editor={editor}
-          channels={settings.config.value?.channels ?? []}
-          rule={settings.config.value?.rules.find((rule) => rule.id === editor.id)}
-        />
-      ) : null}
-    </CatalogExample>
-  );
-}
-
-/** The catalog entries this file renders (HS2-DPBJJA): the production controller and handlers over fixtures. */
+/**
+ * The catalog entry this file renders (HS2-DPBJJA): the production controller and handlers over
+ * fixtures. Its wiring also drives the channel and rule dialog entries (HS2-3QQK5Q).
+ */
 export const demoModule: DemoModule = {
   entries: {
     'notification-settings': {
@@ -314,19 +270,9 @@ export const demoModule: DemoModule = {
       Demo: NotificationSettingsDemo,
       reset: resetNotificationSettingsDemo,
     },
-    'notification-channel-dialog': {
-      catalogExamples: true,
-      Demo: NotificationChannelDialogDemo,
-      reset: resetNotificationSettingsDemo,
-    },
-    'notification-rule-dialog': {
-      catalogExamples: true,
-      Demo: NotificationRuleDialogDemo,
-      reset: resetNotificationSettingsDemo,
-    },
   },
   wire: (root) => {
-    void settings.refresh();
-    return wireNotificationSettings(root, settings);
+    void notificationSettingsDemoController.refresh();
+    return wireNotificationSettings(root, notificationSettingsDemoController);
   },
 };

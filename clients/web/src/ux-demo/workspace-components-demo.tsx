@@ -1,12 +1,8 @@
 import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { Checkbox } from '@kerfjs/ui/checkbox';
-import { Grid } from '@kerfjs/ui/grid';
 import { openPopupMenuAt, type PopupMenuElement } from '@kerfjs/ui/popup-menu';
 import { Select } from '@kerfjs/ui/select';
-import { SunkenPanel } from '@kerfjs/ui/sunken-panel';
-import { Toolbar } from '@kerfjs/ui/toolbar';
-import { ToolbarText } from '@kerfjs/ui/toolbar-text';
 import { wireNavStack } from '@kerfjs/ui/wire-nav-stack';
 import { wireSearchFields } from '@kerfjs/ui/wire-search-fields';
 import { delegate, effect, signal } from 'kerfjs';
@@ -14,41 +10,23 @@ import { createScope } from 'kerfjs/scope';
 
 import type { CodeReview, DuplicateBacklink } from '../api';
 import type { LiveClaimNoticeProps } from '../components/active-claim';
-import { AdvisoryClaimNotice } from '../components/advisory-claim-notice';
 import {
   chooseNewTicketDestination,
   type NewTicketDestination,
   type NewTicketDestinationState,
   toggleNewTicketDestination,
 } from '../components/new-ticket-destination';
-import { NotificationCenter } from '../components/notification-center';
-import { OrchestrationTimelineView } from '../components/orchestration-timeline-view';
 import { type TicketPriority, ticketPriorityValue } from '../components/priority-presentation';
-import {
-  QuickTicketComposer,
-  showQuickTicketComposer,
-  strandedNewTicketAttachments,
-} from '../components/quick-ticket-composer';
+import { showQuickTicketComposer, strandedNewTicketAttachments } from '../components/quick-ticket-composer';
 import { wireQuickTicketComposer } from '../components/quick-ticket-composer-interactions';
-import { QuickTicketLauncher } from '../components/quick-ticket-launcher';
-import { TerminalTicketRail } from '../components/terminal-ticket-rail';
-import { TicketBoard, type TicketColumnProps } from '../components/ticket-board';
+import { type TicketColumnProps } from '../components/ticket-board';
 import { DEFAULT_TICKET_CATEGORIES } from '../components/ticket-category-select';
-import {
-  type InspectorTab,
-  TicketInspector,
-  ticketInspectorPanel,
-  type TicketInspectorProps,
-} from '../components/ticket-inspector';
-import { TicketInspectorSkeleton } from '../components/ticket-inspector-skeleton';
-import { TicketList } from '../components/ticket-list';
+import { type InspectorTab, TicketInspector, type TicketInspectorProps } from '../components/ticket-inspector';
 import type { TicketRowProps } from '../components/ticket-row';
 import { statusMenuAnchorY } from '../components/ticket-status-menu';
 import {
   applyWorkspaceSortDirection,
   defaultWorkspaceSortDirection,
-  WorkspaceControls,
-  WorkspaceHeader,
   type WorkspaceSort,
   type WorkspaceSortDirection,
   workspaceUpNextState,
@@ -83,10 +61,8 @@ import {
 } from './content-components-demo';
 import { DEMO_ACTIONS, DEMO_FIELDS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
-import { DemoSettingsForm, DemoSettingsPreview } from './demo-settings-form';
+import { DemoSettingsForm } from './demo-settings-form';
 import { demoJobsProps } from './jobs-demo';
-import { demoClock, demoTimeline } from './orchestration-fixtures';
-import { ProviderQueuePreviewCatalogDemo } from './provider-queue-preview-catalog-demo';
 import { syncSettingsControls } from './settings-controls';
 import { terminalSearchDemoModel, terminalSearchDemoOpen } from './terminal-components-demo';
 import { collectionEvent, collectionTickets, recordCollectionEvent } from './ticket-collections-demo';
@@ -101,11 +77,10 @@ import {
   ticketSearchDemoRowOpen,
   toggleDemoHelp,
 } from './ticket-search-field-demo';
-import { WorkerColumnsCatalogDemo } from './worker-columns-catalog-demo';
-import { DemoWorkerColumns, wireWorkerQueueDemo } from './worker-columns-demo';
+import { wireWorkerQueueDemo } from './worker-columns-demo';
 
 export const workspaceMode = signal<WorkspaceViewMode>('list');
-function workspaceHeadingTitle(mode: WorkspaceViewMode): string {
+export function workspaceHeadingTitle(mode: WorkspaceViewMode): string {
   switch (mode) {
     case 'settings':
       return 'Project Settings';
@@ -149,14 +124,14 @@ export const composerCategory = signal('task');
 export const composerUpNext = signal(false);
 /** The demo composer.s priority and Backlog destination (HS2-V72HCC, HS2-SMH0K5). */
 export const composerPriority = signal<TicketPriority>('default');
-const composerMilestone = signal('');
-const composerDemoMilestones = [
+export const composerMilestone = signal('');
+export const composerDemoMilestones = [
   { value: '', label: 'No milestone' },
   { value: 'public-beta', label: 'Public beta' },
   { value: 'stable', label: '1.0 Stable' },
 ];
 export const composerBacklog = signal(false);
-const composerLastDestination = signal<NewTicketDestination>('up-next');
+export const composerLastDestination = signal<NewTicketDestination>('up-next');
 /** The demo composer's destination control (HS2-SMH0K5), mirroring the app's handler. */
 function applyDemoDestination({ upNext, backlog, last }: NewTicketDestinationState) {
   composerUpNext.value = upNext;
@@ -174,13 +149,13 @@ export const composerSources = [
 export const composerAttachments = signal<readonly { id: string; name: string }[]>([]);
 /** Whether the demo project has several writable sources (the Select) or one (plain text). */
 export const composerMultipleSources = signal(true);
-const composerRecoveryBlocked = signal(false);
+export const composerRecoveryBlocked = signal(false);
 /** The demo's in-memory "most recently used" source, which the next composer preselects. */
 export const composerSource = signal<string>(composerSources[0].value);
 /** The source picked in the open composer; creating remembers it, cancelling forgets it. */
 export const composerSourcePick = signal<string | undefined>(undefined);
 export const demoComposerTarget = () => composerSourcePick.value ?? composerSource.value;
-const demoComposerSource = () =>
+export const demoComposerSource = () =>
   composerMultipleSources.value
     ? composerSources.find((item) => item.value === demoComposerTarget())!
     : composerSources[0];
@@ -298,110 +273,6 @@ export function focusWorkspaceSearch(root: ParentNode): boolean {
   return true;
 }
 
-export function TerminalTicketRailDemo() {
-  const mode = (() => {
-    switch (workspaceMode.value) {
-      case 'notifications':
-        return 'notifications';
-      case 'board':
-        return 'board';
-      case 'settings':
-      case 'workers':
-      case 'milestones':
-      case 'orchestration':
-      case 'list':
-        return 'list';
-      default:
-        return workspaceMode.value satisfies never;
-    }
-  })();
-  const content = (() => {
-    switch (mode) {
-      case 'notifications':
-        return <NotificationCenter title="Notifications" pending={[]} history={[]} inset="flush" />;
-      case 'board':
-        return (
-          <TicketBoard
-            columns={railDemoColumns(filteredWorkspaceTickets())}
-            label="Demo project board"
-            layout="paged"
-          />
-        );
-      case 'list':
-        return <TicketList tickets={filteredWorkspaceTickets().slice(0, 7)} label="Demo project tickets" />;
-      default:
-        return mode satisfies never;
-    }
-  })();
-  return (
-    <CatalogExample
-      label="Interactive"
-      viewport={{ width: 'compact', height: 'app', frame: 'solid', overflow: 'hidden', layout: 'grid' }}
-    >
-      <TerminalTicketRail
-        collapseControl
-        projects={[
-          { id: 'demo', name: 'Demo project' },
-          { id: 'docs', name: 'Documentation and release planning' },
-          { id: 'site', name: 'Marketing site' },
-          { id: 'remote:mini', name: 'Mac mini · Demo project' },
-        ]}
-        selectedProjectId="demo"
-        // Minimized projects leave the switcher's top level for its Minimized Projects submenu, drawn
-        // like Restore Project rows (HS2-2609BW, HS2-R64JXA).
-        minimizedProjects={[
-          { id: 'site', name: 'Marketing site', location: 'local', upNextCount: 3, activeTicketCount: 1 },
-          { id: 'remote:mini', name: 'Mac mini · Demo project', location: 'remote', notificationCount: 2 },
-        ]}
-        views={[
-          { id: 'all', label: 'Queue' },
-          { id: 'backlog', label: 'Backlog' },
-          { id: 'archive', label: 'Archive' },
-        ]}
-        selectedViewId="all"
-        controls={
-          <WorkspaceControls
-            {...workspaceDemoSelection()}
-            mode={mode}
-            presentation="rail"
-            searchOpen={workspaceSearchOpen.value}
-            searchModel={workspaceSearchModel}
-            searchHelpOpen={workspaceSearchHelpOpen.value}
-            sort={workspaceSort.value}
-            sortDirection={workspaceSortDirection.value}
-          />
-        }
-        content={content}
-        // Selecting a ticket pushes its detail onto the rail's NavStack; Back pops it (HS2-FY06N4).
-        detail={
-          terminalRailDemoTicket.value
-            ? {
-                key: `ticket:${terminalRailDemoTicket.value}`,
-                parts: ticketInspectorPanel(demoInspectorProps(terminalRailDemoTicket.value)),
-              }
-            : undefined
-        }
-        action={{ kind: 'new-ticket', label: 'Ticket…', size: 'compact' }}
-      />
-    </CatalogExample>
-  );
-}
-
-/** The rail's paged columns for the demo tickets: one status column per group, every ticket shown. */
-function railDemoColumns(tickets: readonly TicketRowProps[]) {
-  return (
-    [
-      ['not-started', 'Not Started', 'not_started'],
-      ['started', 'Started', 'started'],
-      ['completed', 'Completed', 'completed'],
-      ['verified', 'Verified', 'verified'],
-    ] as const
-  ).map(([id, title, status]) => {
-    const rows = tickets.filter((ticket) => ticket.status === status);
-    return { id, title, tickets: rows, totalCount: rows.length };
-  });
-}
-
 export function filteredWorkspaceTickets(): TicketRowProps[] {
   const query = workspaceSearchQuery.value.trim().toLocaleLowerCase();
   const tickets = query
@@ -472,78 +343,6 @@ export function createDemoTicket(): boolean {
   return true;
 }
 
-function WorkspaceContent() {
-  if (workspaceMode.value === 'notifications')
-    return (
-      <>
-        <NotificationCenter {...workspaceDemoNotifications.value} />
-        <Button action={'reset-workspace-notifications'}>Reset Notifications</Button>
-      </>
-    );
-  const tickets = filteredWorkspaceTickets();
-  if (workspaceMode.value === 'settings')
-    return (
-      <DemoSettingsPreview description="Configure ticket providers, project defaults, commands, and local checkout behavior for Hot Sheet 2.">
-        <Select
-          name="default-ticket-provider"
-          label="Default Ticket Provider"
-          value="git"
-          choices={[
-            { value: 'git', label: 'Hot Sheet Git' },
-            { value: 'github', label: 'GitHub Issues' },
-          ]}
-        />
-      </DemoSettingsPreview>
-    );
-  if (workspaceMode.value === 'workers') return <DemoWorkerColumns />;
-  if (workspaceMode.value === 'orchestration')
-    return <OrchestrationTimelineView timeline={demoTimeline('running')} clock={demoClock} />;
-  return workspaceMode.value === 'list' ? (
-    <TicketList tickets={tickets} label="Workspace tickets" />
-  ) : (
-    <TicketBoard columns={workspaceColumns(tickets)} label="Workspace board" />
-  );
-}
-
-export function WorkspaceHeaderDemo() {
-  return (
-    <CatalogExample
-      label="Interactive"
-      viewport={{ width: 'full' }}
-      rootAttributes={{ 'data-demo-scope': 'workspace-header' }}
-    >
-      <Grid columns={1} gap="m">
-        <WorkspaceHeader
-          {...workspaceDemoSelection()}
-          projectName="Hot Sheet 2"
-          mode={workspaceMode.value}
-          searchOpen={workspaceSearchOpen.value}
-          searchModel={workspaceSearchModel}
-          searchHelpOpen={workspaceSearchHelpOpen.value}
-          sort={workspaceSort.value}
-          sortDirection={workspaceSortDirection.value}
-          notificationCount={workspaceDemoNotifications.value.pending.length}
-        />
-        <Toolbar
-          dividerSides=""
-          leading={
-            <ToolbarText
-              text={workspaceHeadingTitle(workspaceMode.value)}
-              id="workspace-demo-page-title"
-              size="xlarge"
-              headingLevel={1}
-            />
-          }
-        />
-        <SunkenPanel>
-          <WorkspaceContent />
-        </SunkenPanel>
-        <DemoEvent>{collectionEvent.value}</DemoEvent>
-      </Grid>
-    </CatalogExample>
-  );
-}
-
 /** Restore the canonical composer settings and sync the live controls (HS2-X1SM48). */
 export function resetQuickTicketComposerDemo(root?: ParentNode): void {
   composerMultipleSources.value = true;
@@ -552,75 +351,6 @@ export function resetQuickTicketComposerDemo(root?: ParentNode): void {
     syncSettingsControls(root, 'quick-ticket-composer', {
       values: { 'composer-source-count': 'several', 'composer-recovery': 'ready' },
     });
-}
-
-export function QuickTicketComposerSettings() {
-  return (
-    <DemoSettingsForm settings="quick-ticket-composer">
-      <Select
-        name="composer-source-count"
-        label="Writable Ticket Sources"
-        value={composerMultipleSources.value ? 'several' : 'one'}
-        choices={[
-          { value: 'one', label: 'One (Plain Text)' },
-          { value: 'several', label: 'Several (Source Select)' },
-        ]}
-      />
-      <Select
-        name="composer-recovery"
-        label="Attachment Recovery"
-        value={composerRecoveryBlocked.value ? 'blocked' : 'ready'}
-        choices={[
-          { value: 'ready', label: 'Ready' },
-          { value: 'blocked', label: 'Recovery Failed' },
-        ]}
-      />
-      <Button type="button" action={'reset-settings'}>
-        Reset
-      </Button>
-    </DemoSettingsForm>
-  );
-}
-
-export function QuickTicketComposerDemo() {
-  return (
-    <CatalogExample label="Interactive" viewport={{ width: 'full' }}>
-      <Grid columns={1} gap="m">
-        <QuickTicketLauncher />
-        <QuickTicketComposer
-          expanded={composerExpanded.value}
-          title={composerTitle.value}
-          details={composerDetails.value}
-          category={composerCategory.value}
-          upNext={composerUpNext.value}
-          priority={composerPriority.value}
-          milestone={composerMilestone.value}
-          milestoneChoices={composerDemoMilestones}
-          backlog={composerBacklog.value}
-          lastDestination={composerLastDestination.value}
-          providerName={demoComposerSource().label}
-          defaultSourceName={composerSources[0].label}
-          sourceIsDefault={demoComposerSource().value === composerSources[0].value}
-          sources={composerMultipleSources.value ? composerSources : composerSources.slice(0, 1)}
-          source={demoComposerSource().value}
-          attachments={[
-            ...composerAttachments.value,
-            ...(composerRecoveryBlocked.value ? [{ id: 'unrestored-demo', name: 'unrestored-diagnostic.txt' }] : []),
-          ]}
-          recoveryBlocked={composerRecoveryBlocked.value}
-          attachmentError={composerRecoveryBlocked.value}
-          attachmentMessage={
-            composerRecoveryBlocked.value
-              ? 'Could not restore unrestored-diagnostic.txt. Recover or remove it before creating the ticket.'
-              : ''
-          }
-          attachmentsEnabled={demoComposerSource().attachments}
-        />
-        <TicketList tickets={collectionTickets.value.slice(0, 3)} label="Recently updated tickets" />
-        <DemoEvent>{collectionEvent.value}</DemoEvent>
-      </Grid>
-    </CatalogExample>
-  );
 }
 
 /** Live-claim header states the TicketInspector demo exposes (HS2-QKNQXC). */
@@ -788,7 +518,7 @@ export function TicketInspectorSettings() {
 
 /** `collapseControl` mirrors the rail's standard toggle; the terminal rail's pushed detail omits it. */
 /** The demo inspector's props for `slug` (the selected demo ticket by default). */
-function demoInspectorProps(slug?: string): TicketInspectorProps {
+export function demoInspectorProps(slug?: string): TicketInspectorProps {
   const ticket =
     collectionTickets.value.find((item) => item.slug === slug) ??
     collectionTickets.value.find((item) => item.selected) ??
@@ -838,41 +568,6 @@ export function TicketInspectorDemo({ collapseControl = true }: { collapseContro
         <Button action={'toggle-ticket-inspector'}>Open Ticket Inspector</Button>
       )}
       <DemoEvent>{collectionEvent.value}</DemoEvent>
-    </CatalogExample>
-  );
-}
-
-export function AdvisoryClaimNoticeDemo() {
-  return (
-    <CatalogExample label="External Advisory State">
-      <AdvisoryClaimNotice
-        worker="demo-worker"
-        loading={false}
-        busy={false}
-        status={{
-          projection: {
-            claims: [
-              { worker: 'demo-worker', operation_id: 'demo-one', expires_unix_ms: 2_000_000_000_000 },
-              { worker: 'other-worker', operation_id: 'demo-two', expires_unix_ms: 2_000_000_000_000 },
-            ],
-            conflicted: true,
-            invalid_markers: 0,
-          },
-          provisional: true,
-          remote_verified: false,
-          automatic_handoff_safe: false,
-          pending_operation_ids: ['demo-one'],
-          pending_operations: [{ operation_id: 'demo-one', state: 'needs_attention' }],
-        }}
-      />
-    </CatalogExample>
-  );
-}
-
-export function TicketInspectorSkeletonDemo() {
-  return (
-    <CatalogExample label="Loading">
-      <TicketInspectorSkeleton slug="HS2-4J50K3" collapseControl />
     </CatalogExample>
   );
 }
@@ -1262,24 +957,12 @@ function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
 /** The catalog entries this file renders (HS2-HMVBZW). */
 export const demoModule: DemoModule = {
   entries: {
-    'worker-columns': { catalogExamples: true, Demo: WorkerColumnsCatalogDemo },
-    'provider-queue-preview': { catalogExamples: true, Demo: ProviderQueuePreviewCatalogDemo },
-    'workspace-header': { catalogExamples: true, Demo: WorkspaceHeaderDemo },
-    'quick-ticket-composer': {
-      catalogExamples: true,
-      Demo: QuickTicketComposerDemo,
-      Settings: QuickTicketComposerSettings,
-      reset: resetQuickTicketComposerDemo,
-    },
     'ticket-inspector': {
       catalogExamples: true,
       Demo: TicketInspectorDemo,
       Settings: TicketInspectorSettings,
       reset: resetTicketInspectorDemo,
     },
-    'advisory-claim-notice': { catalogExamples: true, Demo: AdvisoryClaimNoticeDemo },
-    'ticket-inspector-skeleton': { catalogExamples: true, Demo: TicketInspectorSkeletonDemo },
-    'terminal-ticket-rail': { catalogExamples: true, Demo: TerminalTicketRailDemo },
   },
   wire: wireWorkspaceComponentsDemo,
 };

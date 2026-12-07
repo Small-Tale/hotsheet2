@@ -2,7 +2,6 @@ import { CatalogExample, CatalogExampleStack } from '@kerfjs/ui/catalog';
 import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { AddHostDiskDialog } from '../components/add-host-disk-dialog';
 import { HostDiskSettings } from '../components/host-disk-settings';
 import { createHostDiskChoices } from '../host-disk-choices';
 import { SHELL_AND_GLOBAL_ACTIONS, SHELL_AND_GLOBAL_TARGETS } from '../interaction-attrs/shell-and-global';
@@ -53,19 +52,9 @@ export function HostDiskSettingsDemo() {
   );
 }
 
-/** The Add Disk dialog (HS2-KBVZV1) opens from Add Disk… in the settings demo. */
-export function AddHostDiskDialogDemo() {
-  return (
-    <CatalogExample label="Closed" note="Open it with Add Disk… in the Host Health Disks demo.">
-      <AddHostDiskDialog />
-    </CatalogExample>
-  );
-}
-
 export const demoModule: DemoModule = {
   entries: {
     'host-disk-settings': { catalogExamples: true, Demo: HostDiskSettingsDemo },
-    'add-host-disk-dialog': { catalogExamples: true, Demo: AddHostDiskDialogDemo },
   },
   wire(root) {
     const scope = createScope();

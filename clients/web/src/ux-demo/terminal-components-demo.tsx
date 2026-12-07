@@ -8,7 +8,6 @@ import { createScope } from 'kerfjs/scope';
 
 import { AIConversationToolbar } from '../components/ai-conversation-toolbar';
 import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
-import { FixedAspectTerminalCard } from '../components/fixed-aspect-terminal-card';
 import { TerminalBulkInputDialog } from '../components/terminal-bulk-input-dialog';
 import { wireTerminalBulkInput } from '../components/terminal-bulk-input-interactions';
 import {
@@ -21,13 +20,10 @@ import {
   wireTerminalTextSizeControl,
 } from '../components/terminal-component-interactions';
 import { TerminalCopyDialog, type TerminalCopyState } from '../components/terminal-copy-dialog';
-import { TerminalDashboard } from '../components/terminal-dashboard';
 import { TerminalDrawer } from '../components/terminal-drawer';
-import { TerminalEditMenu, type TerminalEditMenuState } from '../components/terminal-edit-menu';
-import { TerminalFocusSearch } from '../components/terminal-focus-search';
-import { TerminalKeyBar } from '../components/terminal-key-bar';
+import { type TerminalEditMenuState } from '../components/terminal-edit-menu';
 import { TerminalPasteDialog, type TerminalPasteState } from '../components/terminal-paste-dialog';
-import { TerminalRenameDialog, type TerminalRenameTarget } from '../components/terminal-rename-dialog';
+import { type TerminalRenameTarget } from '../components/terminal-rename-dialog';
 import { viewportSafePointerPosition } from '../context-menu-position';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
 import { nextMobileTerminalColumns } from '../mobile-terminal-columns';
@@ -55,7 +51,7 @@ export const drawerFocusDemoColumns = signal(60);
 export const keyBarDemoModifiers = signal<TerminalModifiers>(NO_TERMINAL_MODIFIERS),
   keyBarDemoFunctionRow = signal(false),
   keyBarDemoOutput = signal('');
-const bulkInputDemo = signal<TerminalBulkInputState | undefined>(undefined);
+export const bulkInputDemo = signal<TerminalBulkInputState | undefined>(undefined);
 // HS2-FRB545 clipboard sheets: deterministic snapshot text; actions report what production would do.
 export const CLIPBOARD_DEMO_TEXT = Array.from(
     { length: 40 },
@@ -98,7 +94,7 @@ const TERMINAL_SEARCH_DEMO_STATES = {
   { label: string; open: boolean; query: string; results: TerminalSearchResults | undefined }
 >;
 export type TerminalSearchDemoState = keyof typeof TERMINAL_SEARCH_DEMO_STATES;
-const TERMINAL_SEARCH_DEMO_CHOICES: SelectChoice[] = Object.entries(TERMINAL_SEARCH_DEMO_STATES).map(
+export const TERMINAL_SEARCH_DEMO_CHOICES: SelectChoice[] = Object.entries(TERMINAL_SEARCH_DEMO_STATES).map(
   ([value, { label }]) => ({ value, label }),
 );
 /** The terminal search demo's field model and open state, registered with the catalog's `wireSearchFields`. */
@@ -143,46 +139,6 @@ export function resetTerminalDrawerDemo(root?: ParentNode): void {
 export function resetTerminalFocusSearchDemo(root?: ParentNode): void {
   applyTerminalSearchDemoState('count');
   if (root) syncSettingsControls(root, 'terminal-focus-search', { values: { 'search-state': 'count' } });
-}
-
-/** The phone search bar's states share the rail demo's fixtures (HS2-7HPXCY); Collapsed shows the bar before typing. */
-export function TerminalFocusSearchSettings() {
-  return (
-    <DemoSettingsForm settings="terminal-focus-search">
-      <Select
-        name="search-state"
-        label="Terminal Search"
-        value={terminalSearchDemoState.value}
-        choices={TERMINAL_SEARCH_DEMO_CHOICES}
-      />
-      <Button type="button" action={'reset-settings'}>
-        Reset
-      </Button>
-    </DemoSettingsForm>
-  );
-}
-
-/** The phone full-screen search bar (HS2-7HPXCY) over the shared demo model, with production's drawer mapping. */
-export function TerminalFocusSearchDemo() {
-  const search = terminalDrawerSearch(
-    terminalSearchDemoModel,
-    true,
-    terminalSearchDemoModel.state.value.query ? terminalSearchDemoResults.value : undefined,
-  );
-  return (
-    <CatalogExample
-      label="Phone Search Bar"
-      note="Choose a search state in Settings. Previous and Next step the reported match; the results line shows once there is a query."
-      viewport={{ width: 'compact', frame: 'solid', overflow: 'hidden' }}
-    >
-      <TerminalFocusSearch
-        model={search.model}
-        count={search.count}
-        hasMatches={search.hasMatches}
-        hasQuery={search.hasQuery}
-      />
-    </CatalogExample>
-  );
 }
 
 export function TerminalDrawerSettings() {
@@ -597,277 +553,6 @@ export function TerminalDrawerDemo() {
   );
 }
 
-export function TerminalDashboardDemo() {
-  return (
-    <>
-      <CatalogExample
-        label="Interactive"
-        viewport={{ width: 'full', height: 'app', frame: 'solid', overflow: 'hidden' }}
-      >
-        <TerminalDashboard
-          groups={[
-            {
-              projectId: 'demo',
-              projectName: 'Demo project',
-              sessions: [
-                {
-                  id: 'shell',
-                  projectId: 'demo',
-                  projectName: 'Demo project',
-                  title: 'Development',
-                  tool: 'codex',
-                  ai_connection: { agent: 'codex', at: '2026-10-05T08:00:00Z' },
-                  last_hook_report: {
-                    agent: 'codex',
-                    at: '2026-10-05T08:00:00Z',
-                    source: 'session_start',
-                  },
-                  mcp_connected: true,
-                  feedback_primary: terminalDashboardFeedbackChosen.value === undefined,
-                  aiConnection: 'connected',
-                  alive: true,
-                  busy: true,
-                  cwd: '/work/demo',
-                  progress: 68,
-                  scrollback: 'npm run dev\nready on http://127.0.0.1',
-                },
-                {
-                  id: 'tests',
-                  projectId: 'demo',
-                  projectName: 'Demo project',
-                  title: 'Tests',
-                  kind: 'ai',
-                  tool: 'codex',
-                  aiConnection: 'missing',
-                  alive: true,
-                  busy: false,
-                  cwd: '/work/demo',
-                  scrollback: '42 tests passed\nwaiting for changes',
-                },
-                {
-                  id: 'mcp-missing',
-                  projectId: 'demo',
-                  projectName: 'Demo project',
-                  title: 'Review',
-                  kind: 'ai',
-                  tool: 'claude',
-                  ai_connection: { agent: 'claude', at: '2026-10-05T08:00:00Z' },
-                  mcp_connected: false,
-                  // HS2-H3S7YQ: an eligible session the tile menu can choose for feedback notifications.
-                  feedback_eligible: true,
-                  feedback_primary: terminalDashboardFeedbackChosen.value === 'mcp-missing',
-                  feedback_primary_chosen: terminalDashboardFeedbackChosen.value === 'mcp-missing',
-                  aiConnection: 'mcp_missing',
-                  alive: true,
-                  busy: false,
-                  cwd: '/work/demo',
-                  scrollback: 'Reviewing the diff',
-                },
-                {
-                  id: 'halted',
-                  projectId: 'demo',
-                  projectName: 'Demo project',
-                  title: 'Halted AI',
-                  tool: 'claude',
-                  alive: true,
-                  busy: false,
-                  aiConnection: 'connected',
-                  halt: terminalDashboardHaltCleared.value
-                    ? undefined
-                    : {
-                        error_type: 'overloaded',
-                        message: 'Selected model is at capacity.',
-                        at: '2026-10-05T08:00:00Z',
-                      },
-                  scrollback: 'Selected model is at capacity.',
-                },
-              ],
-              chats: [
-                {
-                  id: 'chat:review',
-                  projectId: 'demo',
-                  projectName: 'Demo project',
-                  name: 'Review chat',
-                  tool: 'Codex',
-                  busy: true,
-                  summary: 'Reviewing the latest workspace changes and test results.',
-                },
-              ],
-            },
-          ]}
-          width={900}
-          height={560}
-          fitAcross={3}
-          fitHigh={3}
-          contextMenu={terminalDashboardContextMenu.value}
-        />
-      </CatalogExample>
-      <TerminalDashboardStates />
-      <OrchestratorCaptionsDemo />
-    </>
-  );
-}
-
-/**
- * Orchestrator tiles too narrow for their whole caption: the role or run suffix stays whole and the
- * head collapses to an ellipsis (HS2-4BY5TT, Kerf KF-0VGEKH suffix priority).
- */
-function OrchestratorCaptionsDemo() {
-  const orchestrator = {
-      checkout_id: 'demo-checkout',
-      operation_id: 'demo-op',
-      project: 'Release train',
-      owner: 'orchestrator' as const,
-      paused: false,
-    },
-    session = (id: string, title: string) => ({
-      id,
-      projectId: 'demo-captions',
-      projectName: 'Demo project',
-      title,
-      kind: 'ai' as const,
-      tool: 'claude',
-      alive: true,
-      busy: false,
-      orchestrator,
-      scrollback: 'Waiting for the dispatcher',
-    });
-  return (
-    <CatalogExample
-      label="Orchestrator Captions, Narrow Tiles"
-      viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}
-    >
-      <div style="height: 200px" data-demo-orchestrator-captions="">
-        <TerminalDashboard
-          groups={[
-            {
-              projectId: 'demo-captions',
-              projectName: 'Demo project',
-              sessions: [
-                session('integrator', 'Release train: integrator'),
-                session('run', 'Release train: run Q69G5FB0'),
-                session('dispatcher', 'Release train: dispatcher'),
-              ],
-            },
-          ]}
-          width={480}
-          height={200}
-          fitAcross={3}
-          fitHigh={3}
-          layoutMode="drawer"
-        />
-      </div>
-    </CatalogExample>
-  );
-}
-
-/** The dashboard's empty, loading, and message states, including a short drawer grid (HS2-1Q6GER). */
-function TerminalDashboardStates() {
-  const state = (props: Partial<Parameters<typeof TerminalDashboard>[0]>, height: number) => (
-    <TerminalDashboard groups={[]} width={640} height={height} fitAcross={3} fitHigh={3} {...props} />
-  );
-  return (
-    <>
-      <CatalogExample label="Empty" viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}>
-        <div style="height: 240px">{state({}, 240)}</div>
-      </CatalogExample>
-      <CatalogExample label="Loading" viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}>
-        <div style="height: 240px">{state({ loading: true }, 240)}</div>
-      </CatalogExample>
-      <CatalogExample label="Message" viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}>
-        <div style="height: 240px">{state({ message: 'Terminals are unavailable on this device.' }, 240)}</div>
-      </CatalogExample>
-      <CatalogExample label="Empty, Short Drawer" viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}>
-        <div style="height: 100px">{state({ layoutMode: 'drawer' }, 100)}</div>
-      </CatalogExample>
-    </>
-  );
-}
-
-export function TerminalKeyBarDemo() {
-  return (
-    <>
-      <CatalogExample label="Keys" viewport={{ width: 'compact', overflow: 'hidden' }}>
-        <TerminalKeyBar modifiers={keyBarDemoModifiers.value} functionRow={keyBarDemoFunctionRow.value} />
-        <DemoEvent live={false} attributes={{ 'data-key-bar-demo-output': '' }}>
-          {keyBarDemoOutput.value || 'Tap a key to see the bytes it sends.'}
-        </DemoEvent>
-      </CatalogExample>
-      <CatalogExample label="Function Row" viewport={{ width: 'compact', overflow: 'hidden' }}>
-        <TerminalKeyBar modifiers={{ ctrl: 'once', alt: 'locked', shift: 'off' }} functionRow />
-      </CatalogExample>
-      <TerminalBulkInputDialog state={bulkInputDemo.value} />
-    </>
-  );
-}
-
-export function FixedAspectTerminalCardDemo() {
-  const session = {
-    id: 'shell',
-    projectId: 'demo',
-    projectName: 'Demo project',
-    title: 'Development',
-    alive: true,
-    busy: true,
-    cwd: '/work/demo',
-    progress: 68,
-    scrollback: 'GNU nano 8.4\n80 columns × 24 rows\n^X Exit',
-  };
-  return (
-    <>
-      <CatalogExample label="Grid Preview" viewport={{ width: 'text', surface: 'lowered' }}>
-        <FixedAspectTerminalCard session={session} fit="aspect" />
-      </CatalogExample>
-      <CatalogExample label="Magnified Interactive" viewport={{ width: 'full', surface: 'lowered' }}>
-        <FixedAspectTerminalCard session={session} mode="magnified" fit="aspect" />
-      </CatalogExample>
-      <CatalogExample label="Magnified, Touch-First Desktop" viewport={{ width: 'full', surface: 'lowered' }}>
-        <FixedAspectTerminalCard session={session} mode="magnified" fit="aspect" touchClipboard />
-      </CatalogExample>
-      <CatalogExample label="Magnified Phone Toolbar" viewport={{ width: 'compact', surface: 'lowered' }}>
-        <FixedAspectTerminalCard
-          session={session}
-          mode="magnified"
-          fit="aspect"
-          mobile={{ viewport: { left: 0, top: 0, width: 390, height: 844 }, keyboardVisible: false, columns: 60 }}
-        />
-      </CatalogExample>
-      <CatalogExample label="Magnified Phone, Keyboard Presented" viewport={{ width: 'compact', surface: 'lowered' }}>
-        <FixedAspectTerminalCard
-          session={session}
-          mode="magnified"
-          fit="aspect"
-          mobile={{ viewport: { left: 0, top: 0, width: 390, height: 500 }, keyboardVisible: true, columns: 60 }}
-        />
-      </CatalogExample>
-    </>
-  );
-}
-
-export function TerminalBulkInputDialogDemo() {
-  return (
-    <CatalogExample label="Interactive">
-      <Button action={TERMINALS_ACTIONS.prepareTerminalText.value}>Prepare Terminal Text…</Button>
-      <TerminalBulkInputDialog state={bulkInputDemo.value} />
-    </CatalogExample>
-  );
-}
-
-export function TerminalEditMenuDemo() {
-  return (
-    <CatalogExample label="Interactive">
-      <Row gap="xs">
-        <Button rootAttributes={{ 'data-edit-menu-demo-open': '' }}>Long-Press Here</Button>
-        <Button rootAttributes={{ 'data-edit-menu-demo-open': 'selection' }}>Long-Press a Word</Button>
-      </Row>
-      <DemoEvent live={false} attributes={{ 'data-edit-menu-demo-output': '' }}>
-        {editMenuDemoOutput.value || 'Open the menu, then choose an action.'}
-      </DemoEvent>
-      <TerminalEditMenu state={editMenuDemo.value} />
-    </CatalogExample>
-  );
-}
-
 export function terminalClipboardDemo(copy: boolean) {
   return (
     <CatalogExample label="Interactive">
@@ -889,21 +574,6 @@ export function terminalClipboardDemo(copy: boolean) {
       ) : (
         <TerminalPasteDialog state={clipboardDemoPaste.value} />
       )}
-    </CatalogExample>
-  );
-}
-
-export function TerminalRenameDialogDemo() {
-  return (
-    <CatalogExample label="Interactive">
-      <Row gap="xs">
-        <Button rootAttributes={{ 'data-rename-demo-open': 'renamed' }}>Rename a Renamed Terminal</Button>
-        <Button rootAttributes={{ 'data-rename-demo-open': 'default' }}>Rename a Default-Named Terminal</Button>
-      </Row>
-      <DemoEvent live={false} attributes={{ 'data-rename-demo-output': '' }}>
-        {renameDemoOutput.value || 'Reset to default appears only while a rename applies.'}
-      </DemoEvent>
-      <TerminalRenameDialog target={renameDemoTarget.value} />
     </CatalogExample>
   );
 }
@@ -1189,7 +859,10 @@ function wireTerminalComponentsDemo(root: HTMLElement): () => void {
   };
 }
 
-/** The catalog entries this file renders: terminal drawer, dashboard, keyboard, and clipboard surfaces over deterministic sessions (HS2-HMVBZW). */
+/**
+ * The terminal drawer's catalog entry over deterministic sessions (HS2-HMVBZW). Its wiring also drives
+ * the dashboard, keyboard, and clipboard entries split into their own modules (HS2-3QQK5Q).
+ */
 export const demoModule: DemoModule = {
   entries: {
     'terminal-drawer': {
@@ -1198,20 +871,6 @@ export const demoModule: DemoModule = {
       Settings: TerminalDrawerSettings,
       reset: resetTerminalDrawerDemo,
     },
-    'terminal-dashboard': { catalogExamples: true, Demo: TerminalDashboardDemo },
-    'terminal-key-bar': { catalogExamples: true, Demo: TerminalKeyBarDemo },
-    'terminal-focus-search': {
-      catalogExamples: true,
-      Demo: TerminalFocusSearchDemo,
-      Settings: TerminalFocusSearchSettings,
-      reset: resetTerminalFocusSearchDemo,
-    },
-    'fixed-aspect-terminal-card': { catalogExamples: true, Demo: FixedAspectTerminalCardDemo },
-    'terminal-edit-menu': { catalogExamples: true, Demo: TerminalEditMenuDemo },
-    'terminal-bulk-input-dialog': { catalogExamples: true, Demo: TerminalBulkInputDialogDemo },
-    'terminal-copy-dialog': { catalogExamples: true, Demo: () => terminalClipboardDemo(true) },
-    'terminal-paste-dialog': { catalogExamples: true, Demo: () => terminalClipboardDemo(false) },
-    'terminal-rename-dialog': { catalogExamples: true, Demo: TerminalRenameDialogDemo },
   },
   wire: wireTerminalComponentsDemo,
 };

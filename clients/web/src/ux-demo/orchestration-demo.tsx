@@ -3,49 +3,18 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 import { Checkbox } from '@kerfjs/ui/checkbox';
 import { Select } from '@kerfjs/ui/select';
 import { wireWorkbench } from '@kerfjs/ui/wire-workbench';
-import { Workbench } from '@kerfjs/ui/workbench';
 import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { OrchestrationDecisionsDialog } from '../components/orchestration-decisions-dialog';
-import { OrchestrationInspector, orchestrationInspectorPanel } from '../components/orchestration-inspector';
-import {
-  OrchestrationTemplateDialog,
-  type OrchestrationTemplateDialogState,
-} from '../components/orchestration-template-dialog';
 import { wireOrchestrationTimeline } from '../components/orchestration-timeline-interactions';
 import { OrchestrationTimelineView } from '../components/orchestration-timeline-view';
-import { OrchestrationToolbar } from '../components/orchestration-toolbar';
-import {
-  OrchestrationTriggerDialog,
-  type OrchestrationTriggerDialogState,
-} from '../components/orchestration-trigger-dialog';
-import { panelNavigationView } from '../components/ticket-reader-view';
 import { TicketRow } from '../components/ticket-row';
 import { CI_WATCH_REASONS } from '../orchestration-run-checks';
 import type { OrchestrationTimeline, TimelineItem, TimelinePhase } from '../orchestration-timeline';
 import { findTimelineItem, timelineCard } from '../orchestration-timeline-board';
-import { newTriggerForm } from '../orchestration-triggers';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
-import {
-  DEMO_NOW,
-  demoClock,
-  demoContention,
-  demoDecisions,
-  demoHomeOutages,
-  demoIntegrator,
-  demoOverlapTrigger,
-  demoRoles,
-  demoSummary,
-  demoTemplateApply,
-  demoTemplateHeld,
-  demoTemplatePreview,
-  demoTemplates,
-  demoTimeline,
-  demoTriggerReview,
-  demoTriggers,
-} from './orchestration-fixtures';
+import { DEMO_NOW, demoClock, demoHomeOutages, demoTemplateHeld, demoTimeline } from './orchestration-fixtures';
 import { syncSettingsControls } from './settings-controls';
 
 /** HS2-J89JC7: the Orchestration view's production components with synthetic timelines. */
@@ -82,7 +51,7 @@ export const orchestrationDemoSettings = {
   collapsed: signal<string[]>([]),
 };
 
-const PHASES: ReadonlyArray<{ value: TimelinePhase; label: string }> = [
+export const ORCHESTRATION_DEMO_PHASES: ReadonlyArray<{ value: TimelinePhase; label: string }> = [
   { value: 'running', label: 'Running' },
   { value: 'paused', label: 'Paused' },
   { value: 'proposed', label: 'Proposed Plan' },
@@ -167,7 +136,7 @@ function withDoneCi(timeline: OrchestrationTimeline): OrchestrationTimeline {
 }
 
 /** HS2-36XDDX: DOC-9 held for its template's accept, when the settings choose that wait. */
-function withHeldTemplate(timeline: OrchestrationTimeline): OrchestrationTimeline {
+export function withHeldTemplate(timeline: OrchestrationTimeline): OrchestrationTimeline {
   if (orchestrationDemoSettings.docWait.value !== 'template_plan_not_accepted') return timeline;
   return {
     ...timeline,
@@ -179,7 +148,7 @@ function withHeldTemplate(timeline: OrchestrationTimeline): OrchestrationTimelin
 }
 
 /** HS2-FXY5QM: the running timeline with API-12's run in the chosen condition. */
-function runningTimeline(phase: TimelinePhase = 'running') {
+export function runningTimeline(phase: TimelinePhase = 'running') {
   const timeline = withSignedOut(withHeldTemplate(withDoneCi(demoTimeline(phase)))),
     condition = orchestrationDemoSettings.runCondition.value;
   if (orchestrationDemoSettings.basisReview.value) {
@@ -246,7 +215,7 @@ const DOC_WAITS = [
 ];
 
 /** HS2-ZRPZJJ: the scheduler's detail when DOC-9's AI tool is signed out on its machine. */
-const DEMO_SIGNED_OUT = 'tool_signed_out:claude';
+export const DEMO_SIGNED_OUT = 'tool_signed_out:claude';
 
 /** HS2-ZRPZJJ: DOC-9's last pass found Claude signed out, when the settings choose that wait. */
 function withSignedOut(timeline: OrchestrationTimeline): OrchestrationTimeline {
@@ -276,7 +245,7 @@ const CI_GATES = [
 ];
 
 /** HS2-A7YCB2: API-12's CI gate in the chosen state, as the view parses it. */
-function demoCiGate() {
+export function demoCiGate() {
   const reason = orchestrationDemoSettings.ciGate.value,
     commit = '3f9c2a1d00';
   if (!reason) return { kind: 'ci', state: 'pending', provider: 'github-actions', commit, gate_id: 'gate-ci' };
@@ -362,7 +331,8 @@ export function resetOrchestrationDemo(root?: ParentNode): void {
     });
 }
 
-const propose = () =>
+/** The planner's availability, as the settings choose it. */
+export const orchestrationDemoPropose = () =>
   orchestrationDemoSettings.proposeAvailable.value
     ? { available: true }
     : { available: false, reason: 'Choose an AI tool for this project in Settings first' };
@@ -381,7 +351,7 @@ export function OrchestrationTimelineViewDemo() {
         layout={layout}
         selectedStep={orchestrationDemoSettings.selected.value}
         collapsedGroups={orchestrationDemoSettings.collapsed.value}
-        propose={propose()}
+        propose={orchestrationDemoPropose()}
         planning={orchestrationDemoSettings.planning.value}
         showPlanner={orchestrationDemoSettings.planning.value === 'waiting'}
         busy={orchestrationDemoSettings.busy.value}
@@ -434,7 +404,7 @@ export function OrchestrationTimelineViewDemo() {
       >
         <OrchestrationTimelineView
           timeline={{ ...timeline, home_outages: demoHomeOutages() }}
-          propose={propose()}
+          propose={orchestrationDemoPropose()}
           clock={demoClock}
         />
       </CatalogExample>
@@ -445,7 +415,7 @@ export function OrchestrationTimelineViewDemo() {
         <OrchestrationTimelineView
           timeline={{ ...timeline, home_outages: demoHomeOutages().slice(0, 1) }}
           layout="paged"
-          propose={propose()}
+          propose={orchestrationDemoPropose()}
           clock={demoClock}
         />
       </CatalogExample>
@@ -459,7 +429,7 @@ export function OrchestrationTimelineViewDemo() {
         <OrchestrationTimelineView
           timeline={timeline}
           error="The server did not answer."
-          propose={propose()}
+          propose={orchestrationDemoPropose()}
           clock={demoClock}
         />
       </CatalogExample>
@@ -467,387 +437,13 @@ export function OrchestrationTimelineViewDemo() {
   );
 }
 
-const PHONE_OVERVIEW_DEMO_ID = 'orchestration-phone-overview-demo';
-
-/** The page header: status and the one kick-off action of each phase. */
-export function OrchestrationToolbarDemo() {
-  const phoneTimeline = demoTimeline('no_plan');
-  const overview = orchestrationInspectorPanel({
-    compact: true,
-    timeline: phoneTimeline,
-    projectName: 'Launch',
-    clock: demoClock,
-    overview: { decisions: demoDecisions(), summary: demoSummary(), roles: demoRoles() },
-  });
-  return (
-    <>
-      {PHASES.map(({ value, label }) => (
-        <CatalogExample label={label}>
-          <OrchestrationToolbar
-            timeline={{
-              // HS2-0YHA2S: with DOC-9 held for its template's accept, the running header counts it and
-              // offers Accept Plan (a held step exists only while placement is on).
-              ...(value === 'running' ? withHeldTemplate(demoTimeline(value)) : demoTimeline(value)),
-              automatic_by_default: value === 'running' && orchestrationDemoSettings.autoPlacement.value,
-              never_started: value === 'paused' && orchestrationDemoSettings.neverStarted.value,
-              ...((value === 'proposed' || value === 'paused') && orchestrationDemoSettings.policyAbsent.value
-                ? { kick_off: { ...demoTimeline(value).kick_off, default_policy: true } }
-                : {}),
-            }}
-            propose={propose()}
-            update={propose()}
-            question={orchestrationDemoSettings.planning.value === 'asked' ? 'LCH-1' : undefined}
-            defaultGoal={orchestrationDemoSettings.defaultGoal.value}
-            busy={orchestrationDemoSettings.busy.value}
-            planning={orchestrationDemoSettings.planning.value || undefined}
-            showPlanner={orchestrationDemoSettings.planning.value === 'waiting'}
-            templates
-            triggers
-            clock={demoClock}
-          />
-        </CatalogExample>
-      ))}
-      <CatalogExample label="Phone Overview" viewport={{ width: 'compact', height: 'app', frame: 'solid' }}>
-        <Workbench
-          id={PHONE_OVERVIEW_DEMO_ID}
-          label="Orchestration"
-          main={<OrchestrationToolbar timeline={phoneTimeline} clock={demoClock} showOverview />}
-          compactNavigation={{
-            active: true,
-            backLabel: 'Back to Orchestration',
-            views: orchestrationDemoSettings.phoneOverviewOpen.value ? [panelNavigationView('overview', overview)] : [],
-          }}
-        />
-      </CatalogExample>
-      <OrchestrationTemplateDialogDemo />
-      <OrchestrationTriggerDialogDemo />
-    </>
-  );
-}
-
-/** HS2-A4RVYA: the Use Template… dialog the header opens, in place, in each of its states. */
-function templateState(change: Partial<OrchestrationTemplateDialogState> = {}): OrchestrationTemplateDialogState {
-  const templates = demoTemplates();
-  return {
-    loading: false,
-    templates,
-    selected: templates[0].template_id,
-    mode: 'template',
-    detailActive: false,
-    inputs: { feature: 'Rate limits', priority: 'high', api: 'api', web: 'web', contract: true },
-    changed: [],
-    choices: {},
-    preview: demoTemplatePreview(),
-    previewing: false,
-    busy: false,
-    projects: [
-      { target_id: 'api', label: 'API · Build host' },
-      { target_id: 'web', label: 'Web · This computer' },
-      { target_id: 'docs', label: 'Docs · This computer' },
-    ],
-    save: { goal: 'ticket-LCH-1', name: '', description: '', targetsAsInputs: true },
-    goals: [
-      {
-        connection_id: 'launch-tickets',
-        native_id: 'ticket-LCH-1',
-        slug: 'LCH-1',
-        title: 'Launch the synthetic sign-on',
-        steps: 3,
-      },
-    ],
-    session: 1,
-    ...change,
-  };
-}
-
-function OrchestrationTemplateDialogDemo() {
-  const milestonePreview = demoTemplatePreview();
-  milestonePreview.steps = milestonePreview.steps.map((step) =>
-    step.key === 'web'
-      ? {
-          ...step,
-          milestones: [
-            { target: 'api', milestone_id: 'API readiness', rule: 'members_finished', gates: 'ci' },
-            { target: 'web', milestone_id: 'Release checklist', rule: 'closed' },
-          ],
-        }
-      : step,
-  );
-  const examples: Array<[string, OrchestrationTemplateDialogState, boolean]> = [
-    ['Use Template…', templateState(), false],
-    ['Use Template…: Milestone Prerequisites', templateState({ preview: milestonePreview }), false],
-    [
-      'Use Template…: Problems',
-      templateState({
-        inputs: { feature: '', priority: 'high', api: 'api', web: 'docs', contract: true },
-        preview: { ...demoTemplatePreview(), problems: [{ code: 'target_unknown', at: 'steps[1].target' }] },
-        choices: { web: 'create' },
-      }),
-      false,
-    ],
-    [
-      'Use Template…: Test Profile Problems',
-      templateState({
-        preview: {
-          ...demoTemplatePreview(),
-          problems: [{ code: 'validation_profile_unknown', at: 'steps[0].validation[0]' }],
-        },
-      }),
-      false,
-    ],
-    [
-      'Use Template…: Test Profiles Not Checked',
-      templateState({
-        preview: {
-          ...demoTemplatePreview(),
-          targets: demoTemplatePreview().targets.map((target) =>
-            target.target_id === 'api' ? { ...target, profiles: 'unverified' as const } : target,
-          ),
-        },
-      }),
-      false,
-    ],
-    ['Use Template…: Applied', templateState({ mode: 'result', result: demoTemplateApply('planning') }), false],
-    [
-      'Use Template…: Waiting for the Planner',
-      templateState({ mode: 'result', result: demoTemplateApply('waiting_planner') }),
-      false,
-    ],
-    [
-      // HS2-4BQACQ: the machine refused the planner's admission; the banner says why, with its numbers.
-      'Use Template…: Machine Refused the Planner',
-      templateState({
-        mode: 'result',
-        result: {
-          ...demoTemplateApply('waiting_planner'),
-          reason: 'session_admission_refused',
-          admission: { reason: 'above_cpu_ceiling', setting: 'max_cpu_percent', limit: 90, observed: 96 },
-        },
-      }),
-      false,
-    ],
-    [
-      'Save a Goal as Template…',
-      templateState({
-        mode: 'save',
-        save: { goal: 'ticket-LCH-1', name: 'Rate limits again', description: '', targetsAsInputs: true },
-      }),
-      false,
-    ],
-    [
-      'Use Template…: No Templates Yet',
-      templateState({ templates: [], selected: undefined, preview: undefined }),
-      false,
-    ],
-    ['Use Template…: Loading', templateState({ loading: true, templates: [], selected: undefined }), false],
-    ['Use Template…: Phone', templateState({ detailActive: true }), true],
-  ];
-  return (
-    <>
-      {examples.map(([label, state, compact]) => (
-        <CatalogExample label={label} viewport={{ width: compact ? 'compact' : 'full' }}>
-          <OrchestrationTemplateDialog state={state} compact={compact} embedded />
-        </CatalogExample>
-      ))}
-    </>
-  );
-}
-
-/** The inspector of the selected card, in the state the settings choose. */
-export function OrchestrationInspectorDemo() {
-  const timeline = runningTimeline(),
-    found = findTimelineItem(timeline, orchestrationDemoSettings.selected.value),
-    basisReview = orchestrationDemoSettings.basisReview.value,
-    milestoneSuccessor = findTimelineItem(timeline, 'step-9')?.item;
-  return (
-    <>
-      <CatalogExample label="Selected Card" viewport={{ width: 'compact', height: 'app', frame: 'solid' }}>
-        <OrchestrationInspector
-          item={found?.item}
-          timeline={timeline}
-          busy={orchestrationDemoSettings.busy.value}
-          clock={demoClock}
-          details={{
-            loading: false,
-            ci: 'pending',
-            gates: [
-              demoCiGate(),
-              // HS2-GD3NNK: a requested code review, in the review's own words.
-              { kind: 'review', state: 'requested', provider: 'review', commit: '3f9c2a1d00' },
-            ],
-            validations: [
-              {
-                step_id: 'contract-check',
-                check: 'profile',
-                state: 'passed',
-                at_ms: timeline.now_ms - 120_000,
-                exit_code: 0,
-                evidence: '4f2a91c',
-              },
-              {
-                step_id: 'smoke',
-                check: 'command',
-                state: 'failed',
-                reason: 'exit_code_mismatch',
-                at_ms: timeline.now_ms - 60_000,
-                exit_code: 1,
-                evidence: '9c03be1',
-              },
-              { step_id: 'e2e-login', check: 'profile', state: 'skipped', reason: 'prerequisite_not_passed' },
-            ],
-            runRead: true,
-            // HS2-65AD6J: the project's integrator for a card with a run.
-            integrator: demoIntegrator(orchestrationDemoSettings.integrator.value),
-            // HS2-9FS7YX: what the scheduler says of API-12 while it holds it back.
-            held:
-              orchestrationDemoSettings.selected.value === 'step-3' &&
-              orchestrationDemoSettings.runCondition.value === 'held'
-                ? {
-                    standing: 'not_placed',
-                    reason: 'never_joined',
-                    detail: 'replacements_exhausted',
-                    retry_at_ms: DEMO_NOW + 58 * 60_000,
-                  }
-                : undefined,
-            // HS2-77SRHC, HS2-5GRXFN: DOC-9 is ready and waits for the VM someone holds.
-            explanation:
-              orchestrationDemoSettings.selected.value !== 'step-8'
-                ? undefined
-                : orchestrationDemoSettings.docWait.value === 'template_plan_not_accepted'
-                  ? { standing: 'not_placed', reason: 'template_plan_not_accepted' }
-                  : orchestrationDemoSettings.docWait.value === 'tool_signed_out'
-                    ? {
-                        // HS2-ZRPZJJ: Claude is signed out on this machine and on API's Build host.
-                        standing: 'not_placed',
-                        reason: 'no_tool_available',
-                        detail: DEMO_SIGNED_OUT,
-                        sites: [{ target_id: 'api', reason: 'no_tool_available', detail: DEMO_SIGNED_OUT }],
-                      }
-                    : orchestrationDemoSettings.docWait.value !== 'resource_held'
-                      ? {
-                          // HS2-747WQA: a pattern-only Models list on both of Docs's sites resolves to no model.
-                          standing: 'not_placed',
-                          reason: 'no_tool_available',
-                          detail: orchestrationDemoSettings.docWait.value,
-                          retry_at_ms: timeline.now_ms + 10 * 60_000,
-                          sites: [{ target_id: 'api', reason: 'no_tool_available', detail: 'model_unresolved' }],
-                        }
-                      : {
-                          standing: 'not_placed',
-                          reason: 'resource_held',
-                          retry_at_ms: timeline.now_ms + 40 * 60_000,
-                          now_ms: timeline.now_ms,
-                          due: {
-                            due_on: '2026-11-14',
-                            source: 'milestone',
-                            time_zone: 'UTC',
-                            at_ms: Date.UTC(2026, 10, 15) - 1,
-                          },
-                          resources: [
-                            {
-                              namespace: 'vm',
-                              resource: 'macos-vm',
-                              state: 'held',
-                              expires_at_ms: timeline.now_ms + 40 * 60_000,
-                            },
-                          ],
-                        },
-            // HS2-0D60T8: DOC-7 was built ahead of WEB-33's CI, which failed.
-            builtAhead:
-              orchestrationDemoSettings.selected.value === 'step-5'
-                ? {
-                    state: 'at_risk',
-                    depth: 1,
-                    max_depth: 2,
-                    recovery: basisReview ? undefined : 'rebase_onto_fix',
-                    basis_review_required: basisReview,
-                    held: true,
-                    gates: [
-                      {
-                        target_id: basisReview ? '' : 'web',
-                        connection_id: basisReview ? '' : 'web-tickets',
-                        native_id: 'ticket-WEB-33',
-                        commit: '3f9c2a1d00',
-                        result: basisReview ? 'unknown' : 'red',
-                      },
-                    ],
-                  }
-                : undefined,
-            reconciliation: {
-              at_ms: timeline.now_ms - 120_000,
-              disposition: 'continue',
-              findings: [{ source: 'ci_run', verification: 'unverifiable', reason: 'provider_unreachable' }],
-            },
-            events: [
-              // HS2-7NJN7S: a gate event says which gate and the state it entered.
-              {
-                at_ms: timeline.now_ms - 60_000,
-                kind: 'gate',
-                gate_state: 'pending',
-                gate_kind: 'ci',
-                source: 'target',
-              },
-              // HS2-N9BFHW: a reconciliation reads its disposition in words.
-              { at_ms: timeline.now_ms - 120_000, kind: 'reconciled', reason: 'continue', source: 'orchestrator' },
-              { at_ms: timeline.now_ms - 300_000, kind: 'session', reason: 'started', source: 'orchestrator' },
-              { at_ms: timeline.now_ms - 300_000, kind: 'state', state: 'dispatched', source: 'orchestrator' },
-            ],
-          }}
-        />
-      </CatalogExample>
-      {milestoneSuccessor && (
-        <CatalogExample label="Waiting for Milestone Confirmation" viewport={{ width: 'compact', height: 'app' }}>
-          <OrchestrationInspector
-            item={{
-              ...milestoneSuccessor,
-              reasons: ['prerequisite_speculation_held'],
-              waits_on: milestoneSuccessor.waits_on?.map((wait) => ({
-                ...wait,
-                reason: 'prerequisite_speculation_held',
-              })),
-            }}
-            timeline={timeline}
-            clock={demoClock}
-            details={{ loading: false }}
-          />
-        </CatalogExample>
-      )}
-      <CatalogExample label="Nothing Selected: Overview" viewport={{ width: 'compact', height: 'app', frame: 'solid' }}>
-        <OrchestrationInspector
-          timeline={timeline}
-          projectName="Launch"
-          clock={demoClock}
-          overview={{
-            decisions: demoDecisions(),
-            contention: demoContention(),
-            summary: demoSummary(),
-            roles: demoRoles(),
-            // HS2-X3FZJE: the Triggers row, with the next scheduled run.
-            triggers: demoTriggers(),
-          }}
-        />
-      </CatalogExample>
-      <CatalogExample label="No Timeline Yet" viewport={{ width: 'compact', height: 'app', frame: 'solid' }}>
-        <OrchestrationInspector />
-      </CatalogExample>
-      {/* HS2-77SRHC: Show All Decisions… opens this dialog over the view; the catalog shows it in place. */}
-      <CatalogExample label="Show All Decisions…" viewport={{ width: 'full' }}>
-        <OrchestrationDecisionsDialog
-          presentation="embedded"
-          state={{ entries: demoDecisions().entries, more: true, loading: false }}
-          timeline={timeline}
-          clock={demoClock}
-        />
-      </CatalogExample>
-    </>
-  );
-}
+export const PHONE_OVERVIEW_DEMO_ID = 'orchestration-phone-overview-demo';
 
 export function OrchestrationDemoSettings() {
   const settings = orchestrationDemoSettings;
   return (
     <DemoSettingsForm settings="orchestration">
-      <Select name="phase" label="Phase" value={settings.phase.value} choices={PHASES} />
+      <Select name="phase" label="Phase" value={settings.phase.value} choices={ORCHESTRATION_DEMO_PHASES} />
       <Select name="selected" label="Selected Card" value={settings.selected.value} choices={SELECTIONS} />
       <Checkbox name="propose-available" checked={settings.proposeAvailable.value} label="Planner Available" />
       <Select name="planning" label="Planning Session" value={settings.planning.value} choices={PLANNING} />
@@ -957,7 +553,7 @@ function wireOrchestrationDemo(root: HTMLElement): () => void {
   };
 }
 
-/** The catalog entries this file renders (HS2-J89JC7). */
+/** The catalog entry this file renders (HS2-J89JC7); its wiring also drives the toolbar and inspector entries (HS2-3QQK5Q). */
 export const demoModule: DemoModule = {
   entries: {
     'orchestration-timeline-view': {
@@ -967,119 +563,6 @@ export const demoModule: DemoModule = {
       Settings: OrchestrationDemoSettings,
       reset: resetOrchestrationDemo,
     },
-    'orchestration-toolbar': {
-      catalogExamples: true,
-      stackWidth: 'full',
-      Demo: OrchestrationToolbarDemo,
-      Settings: OrchestrationDemoSettings,
-      reset: resetOrchestrationDemo,
-    },
-    'orchestration-inspector': {
-      catalogExamples: true,
-      Demo: OrchestrationInspectorDemo,
-      Settings: OrchestrationDemoSettings,
-      reset: resetOrchestrationDemo,
-    },
   },
   wire: wireOrchestrationDemo,
 };
-
-/** HS2-KXKA7X: the Triggers… dialog the header opens, in place, in each of its states. */
-function triggerState(change: Partial<OrchestrationTriggerDialogState> = {}): OrchestrationTriggerDialogState {
-  const triggers = demoTriggers();
-  return {
-    loading: false,
-    triggers,
-    selected: triggers[1].trigger_id,
-    mode: 'detail',
-    detailActive: false,
-    form: newTriggerForm({ tool: 'claude', target: 'api' }),
-    fixedInputs: {},
-    templates: demoTemplates(),
-    projects: [
-      { target_id: 'api', label: 'API · Build host' },
-      { target_id: 'web', label: 'Web · This computer' },
-      { target_id: 'docs', label: 'Docs · This computer' },
-    ],
-    ownerName: 'Launch',
-    review: demoTriggerReview(),
-    reviewing: false,
-    busy: false,
-    now: DEMO_NOW,
-    session: 1,
-    ...change,
-  };
-}
-
-function OrchestrationTriggerDialogDemo() {
-  const triggers = demoTriggers();
-  const setup = {
-    ...newTriggerForm({ tool: 'claude', target: 'api' }),
-    name: 'Repair API main CI',
-    when: 'event' as const,
-    event: 'branch_ci_failed' as const,
-    repository: 'small/api',
-    workflow: 'ci.yml',
-    template: demoTemplates()[0].template_id,
-    eventInputs: { feature: 'commit' as const },
-  };
-  // HS2-SEEMXR: a schedule trigger offers every recurrence field the command-schedule dialog has.
-  const base = newTriggerForm({ tool: 'claude', target: 'api' });
-  const scheduled = {
-    ...base,
-    name: 'Dependency bump on weekdays',
-    placement: 'start' as const,
-    schedule: {
-      ...base.schedule,
-      repeats: 'weekly' as const,
-      startDate: '2026-11-02',
-      weekdays: [1, 3, 5],
-      time: '06:30',
-      timeZone: 'UTC',
-      endDate: '2027-03-01',
-      excludeDates: '2026-12-25, 2027-01-01',
-    },
-  };
-  const examples: Array<[string, OrchestrationTriggerDialogState, boolean]> = [
-    // HS2-40GPZK: fixed values in Use Template…'s typed controls (a priority, projects and a checkbox).
-    [
-      'Triggers…: New Trigger',
-      triggerState({
-        mode: 'setup',
-        form: setup,
-        detailActive: true,
-        fixedInputs: { priority: 'low', web: 'api', contract: false },
-      }),
-      false,
-    ],
-    [
-      'Triggers…: New Schedule Trigger',
-      triggerState({ mode: 'setup', form: scheduled, detailActive: true, review: undefined }),
-      false,
-    ],
-    ['Triggers…: On', triggerState({ selected: triggers[0].trigger_id }), false],
-    ['Triggers…: Dry Run', triggerState(), false],
-    [
-      'Triggers…: Overlapping Run Skipped',
-      triggerState({
-        triggers: [demoOverlapTrigger(), ...triggers.slice(1)],
-        selected: triggers[0].trigger_id,
-      }),
-      false,
-    ],
-    ['Triggers…: Needs Review', triggerState({ selected: triggers[3].trigger_id }), false],
-    ['Triggers…: Paused', triggerState({ selected: triggers[2].trigger_id }), false],
-    ['Triggers…: No Triggers Yet', triggerState({ triggers: [], selected: undefined, review: undefined }), false],
-    ['Triggers…: Loading', triggerState({ loading: true, triggers: [], selected: undefined }), false],
-    ['Triggers…: Phone', triggerState({ detailActive: true }), true],
-  ];
-  return (
-    <>
-      {examples.map(([label, state, compact]) => (
-        <CatalogExample label={label} viewport={{ width: compact ? 'compact' : 'full' }}>
-          <OrchestrationTriggerDialog state={state} compact={compact} embedded />
-        </CatalogExample>
-      ))}
-    </>
-  );
-}

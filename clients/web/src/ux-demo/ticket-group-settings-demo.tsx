@@ -2,11 +2,9 @@ import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { Select } from '@kerfjs/ui/select';
 import { delegate, signal } from 'kerfjs';
-import { action } from 'kerfjs/actions';
 import { createScope } from 'kerfjs/scope';
 
-import { TicketGroupMergeDialog, type TicketGroupMergeDialogState } from '../components/ticket-group-merge-dialog';
-import { TicketGroupOperationBanner } from '../components/ticket-group-operation-banner';
+import type { TicketGroupMergeDialogState } from '../components/ticket-group-merge-dialog';
 import { TicketGroupSettings, type TicketGroupSettingsProps } from '../components/ticket-group-settings';
 import { wireTicketGroupSettings } from '../components/ticket-group-settings-interactions';
 import type { CheckoutGroupSummary } from '../server-response-parsers';
@@ -56,8 +54,6 @@ export function ticketGroupSettingsWorkspaceFixture(): TicketGroupSettingsProps 
   return { groups: LIST };
 }
 
-const openMerge = action('demo-open-group-merge');
-
 export const ticketGroupSettingsDemo = {
   state: signal<DemoState>('list'),
   merge: signal<TicketGroupMergeDialogState | undefined>(undefined),
@@ -101,40 +97,13 @@ export function TicketGroupSettingsDemo() {
   );
 }
 
-const mergeState = (): TicketGroupMergeDialogState => ({
+/** The Merge into… dialog over the fixture groups, opened from the list or the dialog demo (HS2-3QQK5Q). */
+export const ticketGroupMergeDemoState = (): TicketGroupMergeDialogState => ({
   group: { id: LIST[0].id, name: LIST[0].name, count: LIST[0].count },
   destinations: LIST.slice(1).map(({ id, name }) => ({ id, name })),
   into: LIST[1].id,
   session: Date.now(),
 });
-
-/** Merge into…, opened from a visible trigger and dismissed by Cancel, Escape, or Merge groups. */
-export function TicketGroupMergeDialogDemo() {
-  return (
-    <>
-      <CatalogExample label="Merge Into…">
-        <Button action={openMerge.value}>Merge Group…</Button>
-        <TicketGroupMergeDialog state={ticketGroupSettingsDemo.merge.value} />
-      </CatalogExample>
-      <DemoEvent>{ticketGroupSettingsDemo.event.value}</DemoEvent>
-    </>
-  );
-}
-
-export function TicketGroupOperationBannerDemo() {
-  return (
-    <>
-      <CatalogExample label="Merge Running" viewport={{ width: 'full' }}>
-        {TicketGroupOperationBanner({
-          operation: { projectId: 'demo', title: 'Merging Launch readiness into Design system' },
-        })}
-      </CatalogExample>
-      <CatalogExample label="Delete Running" viewport={{ width: 'full' }}>
-        {TicketGroupOperationBanner({ operation: { projectId: 'demo', title: 'Deleting Research' } })}
-      </CatalogExample>
-    </>
-  );
-}
 
 const name = (id: string) => LIST.find((item) => item.id === id)?.name ?? id;
 
@@ -155,7 +124,10 @@ function wireTicketGroupSettingsDemo(root: HTMLElement): () => void {
         report(`Rename: opens Rename Group for “${name(id)}”.`);
       },
       merge: (id) => {
-        ticketGroupSettingsDemo.merge.value = { ...mergeState(), group: { ...mergeState().group, id } };
+        ticketGroupSettingsDemo.merge.value = {
+          ...ticketGroupMergeDemoState(),
+          group: { ...ticketGroupMergeDemoState().group, id },
+        };
       },
       remove: (id) => {
         report(`Delete group: asks to confirm deleting “${name(id)}”.`);
@@ -176,11 +148,6 @@ function wireTicketGroupSettingsDemo(root: HTMLElement): () => void {
     }),
   );
   scope.add(
-    delegate(root, 'click', openMerge.selector, () => {
-      ticketGroupSettingsDemo.merge.value = mergeState();
-    }),
-  );
-  scope.add(
     delegate(root, 'change', '[data-settings="ticket-group-settings"] [name="state"]', (_event, target) => {
       const value = (target as FormControl).value;
       if (Object.hasOwn(STATES, value)) ticketGroupSettingsDemo.state.value = value as DemoState;
@@ -191,7 +158,7 @@ function wireTicketGroupSettingsDemo(root: HTMLElement): () => void {
   };
 }
 
-/** Project Settings › Ticket groups, its Merge into… dialog, and its running-operation banner (HS2-GXKX1Q). */
+/** Project Settings › Ticket groups (HS2-GXKX1Q); its wiring also drives the Merge into… dialog entry. */
 export const demoModule: DemoModule = {
   entries: {
     'ticket-group-settings': {
@@ -200,14 +167,6 @@ export const demoModule: DemoModule = {
       Settings: TicketGroupSettingsSettings,
       reset: resetTicketGroupSettingsDemo,
     },
-    'ticket-group-merge-dialog': {
-      catalogExamples: true,
-      Demo: TicketGroupMergeDialogDemo,
-      reset: () => {
-        ticketGroupSettingsDemo.merge.value = undefined;
-      },
-    },
-    'ticket-group-operation-banner': { catalogExamples: true, Demo: TicketGroupOperationBannerDemo },
   },
   wire: wireTicketGroupSettingsDemo,
 };

@@ -1,5 +1,6 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
 
+import type { DemoModule } from './demo-module';
 import { DemoWorkerColumns } from './worker-columns-demo';
 
 /** Wide and phone specimens use the same production WorkerColumns component. */
@@ -28,3 +29,11 @@ export function WorkerColumnsCatalogDemo() {
     </>
   );
 }
+
+/**
+ * The catalog entry this file renders; workspace-components-demo.tsx keeps the worker queue's wiring
+ * (registered here by HS2-3QQK5Q).
+ */
+export const demoModule: DemoModule = {
+  entries: { 'worker-columns': { catalogExamples: true, Demo: WorkerColumnsCatalogDemo } },
+};

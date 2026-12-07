@@ -219,14 +219,9 @@ export function wireDesktopRemoteDialogDemo(root: HTMLElement): () => void {
   };
 }
 
-/** The catalog entries this file renders (HS2-BT4KN6). */
+/** The catalog entry this file renders (HS2-BT4KN6); project-source-choice-dialog-demo.tsx shares its demo. */
 export const demoModule: DemoModule = {
   entries: {
-    'project-source-choice-dialog': {
-      catalogExamples: true,
-      Demo: DesktopRemoteDialogDemo,
-      reset: resetDesktopRemoteDialogDemo,
-    },
     'desktop-remote-dialog': {
       catalogExamples: true,
       Demo: DesktopRemoteDialogDemo,

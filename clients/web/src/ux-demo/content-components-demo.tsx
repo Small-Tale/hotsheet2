@@ -1,19 +1,11 @@
-import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
-import { List } from '@kerfjs/ui/list';
-import { Select } from '@kerfjs/ui/select';
 import { wireDialogStack } from '@kerfjs/ui/surface-scaffold';
 import { wireContentItems } from '@kerfjs/ui/wire-content-items';
-import { delegate, effect, type SafeHtml, signal } from 'kerfjs';
+import { delegate, effect, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { AIContentLabel } from '../components/ai-content-label';
-import { MarkdownEditor, type MarkdownEditorMode } from '../components/markdown-editor';
-import { MarkdownPreview, type MarkdownPreviewProps } from '../components/markdown-preview';
-import { NoteCard, type NoteCardProps, type NoteKind } from '../components/note-card';
-import { NoteComposer } from '../components/note-composer';
-import { NoteMetadataDialog } from '../components/note-metadata-dialog';
-import { NoteRepairReview } from '../components/note-repair-review';
+import { type MarkdownEditorMode } from '../components/markdown-editor';
+import { type NoteCardProps, type NoteKind } from '../components/note-card';
 import {
   wireMarkdownDetailsEditor,
   wireNoteComposer,
@@ -32,11 +24,9 @@ import { parseFeedbackChoices, updateFeedbackChoiceDocumentSelection } from '../
 import { DETAILS_FEEDBACK_ID } from '../feedback-needed';
 import { beginFeedbackPromptEdit } from '../feedback-prompt-edits';
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
-import { DemoEvent } from './components/demo-event';
 import { selectDemo, selectedId } from './components/demo-state';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
-import { DemoSettingsForm } from './demo-settings-form';
 import {
   blockedReasonAutosave,
   markdownAutosave,
@@ -140,188 +130,7 @@ export function latestDemoConfidence(notes: readonly NoteCardProps[]): number | 
   return [...notes].reverse().find((note) => note.confidence !== undefined)?.confidence;
 }
 
-export function NoteCardDemo() {
-  const longCode = `\`\`\`text\n${'unbroken-path-segment/'.repeat(32)}\n\`\`\``;
-  return (
-    <>
-      <CatalogExample label="Every Note Kind" viewport={{ layout: 'flex-column' }}>
-        <List gap="xs">
-          {noteDemoNotes.value.map((note) => (
-            <NoteCard
-              {...note}
-              editing={editingNoteId.value === note.id}
-              draft={editingNoteId.value === note.id ? noteDraft.value : undefined}
-            />
-          ))}
-        </List>
-      </CatalogExample>
-      <CatalogExample label='density="compact"' note="The TicketNotes list inset." viewport={{ layout: 'flex-column' }}>
-        <List gap="xs">
-          {noteDemoNotes.value
-            .filter((note) => note.kind === 'regular' || note.kind === 'activity')
-            .slice(0, 2)
-            .map((note) => (
-              <NoteCard {...note} id={`compact-${note.id}`} density="compact" editable={false} deletable={false} />
-            ))}
-        </List>
-      </CatalogExample>
-      <CatalogExample
-        label="Sidebar Feedback Choices (HS2-08EAH1)"
-        note="The inspector's compact prompt: selectable groups, plain prose, and Respond to Feedback."
-        viewport={{ layout: 'flex-column', width: 'compact' }}
-      >
-        <NoteCard
-          {...SIDEBAR_FEEDBACK_NOTE}
-          density="compact"
-          respondToFeedback
-          selectedChoices={readerFeedbackChoiceSelections.value[SIDEBAR_FEEDBACK_NOTE.id]}
-        />
-      </CatalogExample>
-      <CatalogExample label="Unsent Response After Request Changes (HS2-VBFSZJ)" viewport={{ layout: 'flex-column' }}>
-        <List gap="xs">
-          <NoteCard
-            id="changed-response"
-            kind="regular"
-            author="Hot Sheet"
-            time="Now"
-            body="Captured request context"
-            readerMode
-            editing
-            responseDraft
-            draft="An unsent reply"
-          />
-          <NoteCard
-            id="removed-response"
-            kind="regular"
-            author="Hot Sheet"
-            time="Now"
-            title="Unsent response to removed request"
-            body="Captured request context"
-            readerMode
-            editing
-            responseDraft
-            responseRemoved
-            draft="An unsent reply"
-          />
-        </List>
-      </CatalogExample>
-      <CatalogExample label="Long Note Code" viewport={{ layout: 'flex-column' }}>
-        <List gap="xs">
-          <NoteCard id="long-regular" kind="regular" author="Codex" time="Now" body={longCode} />
-          <NoteCard id="long-feedback" kind="feedback_needed" author="Codex" time="Now" body={longCode} readerMode />
-        </List>
-      </CatalogExample>
-      <CatalogExample label="Stored Note Actions" viewport={{ layout: 'flex-column' }}>
-        <NoteCard
-          id="repairable-note"
-          kind="regular"
-          author="Codex"
-          time="Now"
-          body="FEEDBACK NEEDED: choose a synthetic option"
-          repairable
-        />
-      </CatalogExample>
-    </>
-  );
-}
-
-export function NoteRepairReviewDemo() {
-  return (
-    <CatalogExample label="Reviewed AI Proposal" viewport={{ layout: 'flex-column' }}>
-      <NoteRepairReview
-        noteId="synthetic-note"
-        report={{
-          ticket_id: 'synthetic-ticket',
-          findings: [
-            {
-              id: 'explicit_regular_feedback_marker',
-              note_id: 'synthetic-note',
-              description: 'A regular note contains a feedback request marker.',
-              proposed_operation: 'note_kind feedback_needed',
-            },
-          ],
-        }}
-        before="FEEDBACK NEEDED: choose a synthetic option"
-        beforeKind="regular"
-        response="{}"
-        preview={{
-          proposal: { note_id: 'synthetic-note', kind: 'feedback_needed', explanation: 'Correct the note type.' },
-          unavailable: [],
-          patch: { note_id: 'synthetic-note', note_kind: 'feedback_needed' },
-          changed: true,
-        }}
-      />
-    </CatalogExample>
-  );
-}
-
-export function NoteMetadataDialogDemo() {
-  const note = {
-    noteId: 'synthetic-note',
-    ticketId: 'synthetic-ticket',
-    projectId: 'synthetic-project',
-    token: 'synthetic-token',
-    hasResponses: false,
-  };
-  return (
-    <>
-      <CatalogExample label="Timeline Summary Correction">
-        <NoteMetadataDialog
-          activeReaderId="synthetic-reader"
-          state={{
-            ...note,
-            mode: 'summary',
-            kind: 'activity',
-            summary: 'Verified the synthetic result',
-            textDraft: 'Verified the result after restarting',
-          }}
-        />
-      </CatalogExample>
-      <CatalogExample label="Pending Type Change">
-        <NoteMetadataDialog
-          activeReaderId="synthetic-reader"
-          state={{
-            ...note,
-            mode: 'kind',
-            kind: 'regular',
-            kindChoice: 'feedback_needed',
-          }}
-        />
-      </CatalogExample>
-      <CatalogExample label="Confidence Correction">
-        <NoteMetadataDialog
-          activeReaderId="synthetic-reader"
-          state={{ ...note, mode: 'confidence', kind: 'activity', confidence: 80, textDraft: '73' }}
-        />
-      </CatalogExample>
-      <CatalogExample label="Pending Feedback Response Link">
-        <NoteMetadataDialog
-          activeReaderId="synthetic-reader"
-          state={{
-            ...note,
-            mode: 'response',
-            kind: 'regular',
-            responseTo: 'synthetic-request-a',
-            responseChoice: 'synthetic-request-b',
-            responseTargets: [
-              { value: 'synthetic-request-a', label: 'Which layout works?' },
-              { value: 'synthetic-request-b', label: 'Which color works?' },
-            ],
-          }}
-        />
-      </CatalogExample>
-    </>
-  );
-}
-
 export const noteComposerValue = signal('Summarize the design decision and link the verification evidence.');
-export function NoteComposerDemo() {
-  return (
-    <CatalogExample label="Interactive">
-      <NoteComposer value={noteComposerValue.value} />
-    </CatalogExample>
-  );
-}
 
 export const READER_NOTES: NoteCardProps[] = [
   {
@@ -383,7 +192,7 @@ export const READER_NOTES: NoteCardProps[] = [
 ];
 export const readerNotes = signal(READER_NOTES);
 /** A pending prompt as the sidebar inspector shows it (HS2-08EAH1); it shares the reader's selection state. */
-const SIDEBAR_FEEDBACK_NOTE = {
+export const SIDEBAR_FEEDBACK_NOTE = {
   id: 'sidebar-feedback-groups',
   kind: 'feedback_needed' as const,
   author: 'Codex',
@@ -571,132 +380,6 @@ export function resetMarkdownEditorDemo(root: ParentNode): void {
   syncSettingsControls(root, 'markdown-editor', {
     values: { 'markdown-appearance': 'standalone', 'markdown-inset': 'padded' },
   });
-}
-
-/** The MarkdownEditor's public appearance and inset variants (HS2-MGVE50). */
-export function MarkdownEditorSettings() {
-  return (
-    <DemoSettingsForm settings="markdown-editor">
-      <Select
-        name="markdown-appearance"
-        label="Appearance"
-        value={markdownAppearance.value}
-        choices={[
-          { value: 'standalone', label: 'Standalone' },
-          { value: 'embedded', label: 'Embedded' },
-        ]}
-      />
-      <Select
-        name="markdown-inset"
-        label="Inset"
-        value={markdownInset.value}
-        choices={[
-          { value: 'padded', label: 'Padded' },
-          { value: 'flush', label: 'Flush (Host Owns the Inset)' },
-        ]}
-      />
-      <Button type="button" action={DEMO_ACTIONS.resetSettings.value}>
-        Reset
-      </Button>
-    </DemoSettingsForm>
-  );
-}
-
-export function MarkdownEditorDemo() {
-  return (
-    <CatalogExample label="Interactive">
-      <MarkdownEditor
-        value={markdownValue.value}
-        mode={markdownMode.value}
-        expanded={markdownExpanded.value}
-        dirty={markdownValue.value !== markdownSavedValue.value}
-        appearance={markdownAppearance.value}
-        inset={markdownInset.value}
-      />
-      <DemoEvent>{markdownEvent.value}</DemoEvent>
-    </CatalogExample>
-  );
-}
-
-const PREVIEW_DEMO_SOURCE =
-  'The **shared row** keeps metadata readable. See the [component notes](/ux-demo?component=note-card).\n\n- Block rhythm follows the density.\n- Inline `code` keeps its chip.';
-// The fragment carries the attachment path, so the preview renders its attachment-image button while
-// the demo still loads a real public asset.
-const PREVIEW_DEMO_IMAGE =
-  '![Wide layout](/ux-gallery-preview.svg#/tickets/HS2-DEMO/attachments/by-name/wide-layout.svg)';
-
-type ToneSurfaceKind = 'muted' | 'accent' | 'heading';
-interface PreviewVariant {
-  label: string;
-  surface?: ToneSurfaceKind;
-  source?: string;
-  props: Partial<Pick<MarkdownPreviewProps, 'tone' | 'size' | 'density' | 'media' | 'format'>>;
-}
-
-/** Every public MarkdownPreview presentation variant, each on the surface it is designed for. */
-export const PREVIEW_VARIANTS: readonly PreviewVariant[] = [
-  { label: 'Default', props: {} },
-  { label: 'tone="inherit" (muted container)', surface: 'muted', props: { tone: 'inherit' } },
-  { label: 'tone="inverse" (brand fill)', surface: 'accent', props: { tone: 'inverse' } },
-  { label: 'size="small"', props: { size: 'small' } },
-  { label: 'size="inherit"', surface: 'muted', props: { size: 'inherit' } },
-  { label: 'density="compact"', props: { density: 'compact' } },
-  { label: 'density="flush"', props: { density: 'flush' } },
-  { label: 'media="full"', source: PREVIEW_DEMO_IMAGE, props: {} },
-  { label: 'media="thumbnail"', source: PREVIEW_DEMO_IMAGE, props: { media: 'thumbnail' } },
-  {
-    label: 'format="plain" (blocked reason)',
-    source: 'Waits on HS2-DEMO01 and @beta-02/HS2-REMOTE1; *stars* stay literal.\nA second line keeps its break.',
-    props: { format: 'plain', density: 'flush' },
-  },
-  { label: 'Empty', source: '', props: {} },
-];
-
-/** A demo-owned container that supplies the color context the inherit/inverse tones are designed for;
- * Kerf's CatalogExample surfaces cover only the default and lowered fills. */
-function ToneSurface({ surface, children }: { surface?: ToneSurfaceKind; children: SafeHtml }) {
-  return surface ? (
-    <div class="demo-tone-surface" data-surface={surface}>
-      {children}
-    </div>
-  ) : (
-    children
-  );
-}
-
-export function MarkdownPreviewDemo() {
-  return (
-    <>
-      {PREVIEW_VARIANTS.map((variant) => (
-        <CatalogExample label={variant.label}>
-          <ToneSurface surface={variant.surface}>
-            <MarkdownPreview source={variant.source ?? PREVIEW_DEMO_SOURCE} {...variant.props} />
-          </ToneSurface>
-        </CatalogExample>
-      ))}
-    </>
-  );
-}
-
-export function AIContentLabelDemo() {
-  return (
-    <>
-      <CatalogExample label="Default (Quiet)" align="glyph">
-        <AIContentLabel tool="Claude" />
-      </CatalogExample>
-      <CatalogExample label="mayContainErrors" align="glyph">
-        <AIContentLabel mayContainErrors />
-      </CatalogExample>
-      <CatalogExample label="With Feedback" align="glyph">
-        <AIContentLabel tool="Codex" feedbackTarget="demo:label" />
-      </CatalogExample>
-      <CatalogExample label='tone="inherit" (Heading Color)'>
-        <ToneSurface surface="heading">
-          <AIContentLabel tool="Codex" tone="inherit" feedbackTarget="demo:inherit" />
-        </ToneSurface>
-      </CatalogExample>
-    </>
-  );
 }
 
 export function openDemoTicketReader(): void {
@@ -1001,19 +684,7 @@ function wireContentComponentsDemo(root: HTMLElement): () => void {
 /** The catalog entries this file renders (HS2-HMVBZW). */
 export const demoModule: DemoModule = {
   entries: {
-    'note-card': { catalogExamples: true, Demo: NoteCardDemo },
-    'note-repair-review': { catalogExamples: true, Demo: NoteRepairReviewDemo },
-    'note-metadata-dialog': { catalogExamples: true, Demo: NoteMetadataDialogDemo },
-    'note-composer': { catalogExamples: true, Demo: NoteComposerDemo },
     'ticket-reader': { catalogExamples: true, Demo: TicketReaderDemo },
-    'markdown-editor': {
-      catalogExamples: true,
-      Demo: MarkdownEditorDemo,
-      Settings: MarkdownEditorSettings,
-      reset: resetMarkdownEditorDemo,
-    },
-    'markdown-preview': { catalogExamples: true, Demo: MarkdownPreviewDemo },
-    'ai-content-label': { catalogExamples: true, Demo: AIContentLabelDemo },
   },
   wire: wireContentComponentsDemo,
 };

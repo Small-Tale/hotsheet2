@@ -5,8 +5,8 @@ import {
   Hs1MigrationDialogDemo,
   hs1MigrationDialogDemoOpen,
   openHs1MigrationDialogDemo,
-  ValueTableDemo,
 } from './dialog-layout-demo';
+import { ValueTableDemo } from './value-table-demo';
 
 describe('dialog UX demos', () => {
   beforeEach(() => {

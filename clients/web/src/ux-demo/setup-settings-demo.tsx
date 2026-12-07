@@ -1,33 +1,18 @@
 import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
-import { List } from '@kerfjs/ui/list';
 import { openPopupMenuAt } from '@kerfjs/ui/popup-menu';
-import { Row } from '@kerfjs/ui/row';
 import { attr, delegate, delegateCapture, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { AccountsSettings } from '../components/accounts-settings';
-import { draftFromDevelopmentReport } from '../components/development-strategy-settings-interactions';
-import { KeyboardSettings } from '../components/keyboard-settings';
 import {
   PERMISSION_RULE_BATCH_SIZE,
   type PermissionRuleEditorState,
   type PermissionRuleFilters,
   permissionRulesList,
-  PermissionRulesSettings,
 } from '../components/permission-rules-settings';
-import { ProviderSetupForm } from '../components/provider-setup-form';
 import { type SettingsCategory } from '../components/settings-navigation';
-import { SettingsWorkspace } from '../components/settings-workspace';
-import { TerminalMemorySettings } from '../components/terminal-memory-settings';
 import { TicketSourceSetupDialog } from '../components/ticket-source-setup-dialog';
-import { TicketSourcesSettings } from '../components/ticket-sources-settings';
-import {
-  trashDraftIsDirty,
-  type TrashRetentionDraft,
-  type TrashRetentionFeedback,
-  TrashSettings,
-} from '../components/trash-settings';
+import { trashDraftIsDirty, type TrashRetentionDraft, type TrashRetentionFeedback } from '../components/trash-settings';
 import { wireTrashSettings } from '../components/trash-settings-interactions';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import {
@@ -36,30 +21,18 @@ import {
 } from '../interaction-attrs/notifications-and-links';
 import { type PermissionAutomationAction, type PermissionRule, permissionRuleKey } from '../permission-notifications';
 import { createPermissionRuleEditorFocus } from '../permission-rule-editor-focus';
-import { remoteProjectId } from '../remote-projects/identity';
 import { parseThemePreference } from '../theme-preference';
-import { automationSettingsWorkspaceFixture } from './automation-settings-demo';
 import { type DemoDevice, DeviceSetting } from './components/device-setting';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
-import { DEMO_DEVELOPMENT_REPORT, DevelopmentStrategySettingsDemo } from './development-strategy-settings-demo';
-import { featureSettingsWorkspaceFixture } from './feature-settings-demo';
-import { DEMO_ACCOUNTS, DEMO_PROJECT_SOURCES, DEMO_TERMINAL_LIMITS, DEMO_TERMINAL_LIMITS_CONFIGURED } from './fixtures';
-import { milestoneSettingsWorkspaceFixture } from './milestone-settings-demo';
-import { notificationSettingsWorkspaceFixture } from './notification-settings-demo';
-import { orchestrationSettingsWorkspaceFixture } from './orchestration-settings-demo';
-import { registeredProjectsSettingsWorkspaceFixture } from './registered-projects-settings-demo';
-import { remoteDevicesSettingsWorkspaceFixture } from './remote-devices-settings-demo';
+import { DEMO_ACCOUNTS } from './fixtures';
 import { syncSettingsControls } from './settings-controls';
 import {
   changeDemoSwitchScenario,
   demoAutoGrouping,
   demoTerminalHistory,
-  resetSettingsWorkspaceDemo,
-  SettingsWorkspaceSettings,
   settingsWorkspaceSettings,
 } from './settings-workspace-demo';
-import { ticketGroupSettingsWorkspaceFixture } from './ticket-group-settings-demo';
 
 export type TicketSourceScenario =
   | 'root'
@@ -94,14 +67,6 @@ export function TicketSourceSetupDialogSettings() {
 export function resetTicketSourceSetupDemo(root?: ParentNode): void {
   ticketSourceDevice.value = 'host';
   if (root) syncSettingsControls(root, 'ticket-source-setup-dialog', { values: { device: 'host' } });
-}
-
-export function KeyboardSettingsDemo() {
-  return (
-    <CatalogExample label="Apple Keyboard">
-      <KeyboardSettings overrides={{}} apple={true} />
-    </CatalogExample>
-  );
 }
 
 export function TicketSourceSetupDialogDemo() {
@@ -190,123 +155,6 @@ export function TicketSourceSetupDialogDemo() {
   );
 }
 
-export function ProviderSetupFormDemo() {
-  return (
-    <CatalogExample label="GitHub, Authorized">
-      <ProviderSetupForm
-        kind="github"
-        defaultChoice
-        auth={{
-          session: 'demo',
-          userCode: 'ABCD-EFGH',
-          verificationUri: 'https://github.com/login/device',
-          state: 'authorized',
-          repositories: ['small-tale/hotsheet2'],
-        }}
-      />
-    </CatalogExample>
-  );
-}
-
-export function TicketSourcesSettingsDemo() {
-  return (
-    <CatalogExample label="Connected Sources">
-      <TicketSourcesSettings sources={DEMO_PROJECT_SOURCES} />
-    </CatalogExample>
-  );
-}
-
-export function AccountsSettingsDemo() {
-  return (
-    <>
-      <CatalogExample label="Signed-In Accounts">
-        <AccountsSettings accounts={DEMO_ACCOUNTS} signingOut={undefined} />
-      </CatalogExample>
-      <CatalogExample label="Server Unreachable">
-        <AccountsSettings accounts={[]} error="Could not reach the Hot Sheet server." />
-      </CatalogExample>
-    </>
-  );
-}
-
-export function SettingsWorkspaceDemo() {
-  return (
-    <CatalogExample label="Interactive" viewport={{ width: 'full' }}>
-      <SettingsWorkspace
-        category={settingsWorkspaceSettings.category.value}
-        sources={{ sources: DEMO_PROJECT_SOURCES.slice(0, 1) }}
-        accounts={{ accounts: DEMO_ACCOUNTS }}
-        ai={{ tools: [], selection: { tool: 'codex' }, loading: false, message: '' }}
-        guidance={{
-          loading: false,
-          message: '',
-          query: '',
-          repository: 'https://github.com/Small-Tale/ai-playbook.git',
-          sourceRef: 'v1.2.0',
-          sourceId: 'ai-playbook',
-          ownerFilter: '',
-          tagFilter: '',
-          overview: {
-            owner: 'builtin',
-            explicit_selection: settingsWorkspaceSettings.guidanceSource.value === 'registered',
-            default_repository: 'https://github.com/Small-Tale/ai-playbook.git',
-            sources:
-              settingsWorkspaceSettings.guidanceSource.value === 'registered'
-                ? [
-                    {
-                      id: 'ai-playbook',
-                      repository: 'https://github.com/Small-Tale/ai-playbook.git',
-                      requested_ref: 'v1.2.0',
-                      commit: '7cb9499a655a15213666d684a6659db43f840acf',
-                      rules: [
-                        {
-                          name: 'hotsheet-visual-qa',
-                          version: 2,
-                          installed_version: 1,
-                          description: 'Visual review of rendered changes',
-                          owner: 'hotsheet',
-                          tags: ['ui', 'testing'],
-                          selected: true,
-                        },
-                      ],
-                      skills: [{ name: 'example-skill', selected: false }],
-                    },
-                  ]
-                : [],
-          },
-        }}
-        commands={{ commands: [] }}
-        lifecycle={{ days: 30 }}
-        terminals={demoTerminalHistory.view()}
-        terminalMemory={{ limits: DEMO_TERMINAL_LIMITS }}
-        permissions={{
-          automation: { action: settingsWorkspaceSettings.permissionAction.value, delayMs: 60_000 },
-          delays: [0, 15_000, 60_000, 120_000],
-        }}
-        columns={{ hideVerified: false, autoGroup: demoAutoGrouping.view() }}
-        developmentStrategy={{
-          report: DEMO_DEVELOPMENT_REPORT,
-          draft: draftFromDevelopmentReport(DEMO_DEVELOPMENT_REPORT),
-        }}
-        general={{
-          showLoadingActivity: settingsWorkspaceSettings.showLoadingActivity.value,
-          theme: settingsWorkspaceSettings.theme.value,
-        }}
-        keyboard={{ overrides: {}, apple: true }}
-        // HS2-ECXFFG: each remaining category shows its own catalog entry's synthetic fixture.
-        orchestration={orchestrationSettingsWorkspaceFixture()}
-        milestones={milestoneSettingsWorkspaceFixture()}
-        automation={automationSettingsWorkspaceFixture()}
-        groups={ticketGroupSettingsWorkspaceFixture()}
-        notifications={notificationSettingsWorkspaceFixture()}
-        devices={remoteDevicesSettingsWorkspaceFixture()}
-        projects={registeredProjectsSettingsWorkspaceFixture()}
-        features={featureSettingsWorkspaceFixture()}
-      />
-    </CatalogExample>
-  );
-}
-
 type TrashDemoExample = 'default' | 'unapplied' | 'refused' | 'leaving';
 interface TrashDemoState {
   days: number;
@@ -324,9 +172,9 @@ const TRASH_DEMO_INITIAL: Record<TrashDemoExample, TrashDemoState> = {
   leaving: { days: 14, draft: { value: '7', purgeCount: 3 } },
 };
 /** Per-example fixture retention state, driven through production's wireTrashSettings helper (HS2-WFFDAA). */
-const trashDemo = signal<Record<TrashDemoExample, TrashDemoState>>(TRASH_DEMO_INITIAL);
-const TRASH_DEMO_EXAMPLE = attr<'data-demo-trash', TrashDemoExample>('data-demo-trash');
-const TRASH_DEMO_LEAVE = attr('data-action', 'demo-leave-trash-settings');
+export const trashDemo = signal<Record<TrashDemoExample, TrashDemoState>>(TRASH_DEMO_INITIAL);
+export const TRASH_DEMO_EXAMPLE = attr<'data-demo-trash', TrashDemoExample>('data-demo-trash');
+export const TRASH_DEMO_LEAVE = attr('data-action', 'demo-leave-trash-settings');
 
 function trashDemoExample(element: Element): TrashDemoExample | undefined {
   return element.closest<HTMLElement>('[data-demo-trash]')?.dataset.demoTrash as TrashDemoExample | undefined;
@@ -347,7 +195,7 @@ function applyTrashDemo(state: TrashDemoState, value: string): TrashDemoState {
     : { ...state, feedback: { saveError: 'Enter a positive whole number of days.' } };
 }
 
-const PERMISSION_RULES_DEMO_ORCHESTRATOR: PermissionRule = {
+export const PERMISSION_RULES_DEMO_ORCHESTRATOR: PermissionRule = {
   project: 'checkout:demo',
   tool: 'Orchestrator',
   action: 'orchestrator:01ARZ3NDEKTSV4RRFFQ69G5FB0',
@@ -365,7 +213,7 @@ const PERMISSION_RULES_DEMO_ORCHESTRATOR: PermissionRule = {
     action: 'tickets_write',
   },
 };
-const PERMISSION_RULES_DEMO = [
+export const PERMISSION_RULES_DEMO = [
   {
     project: 'checkout:demo',
     connection: 'hotsheet-drawer-chat-1',
@@ -420,7 +268,7 @@ const PERMISSION_RULES_DEMO = [
   },
 ] as const;
 
-const permissionRulesDemoDialog = signal<
+export const permissionRulesDemoDialog = signal<
   | {
       query: string;
       visibleCount: number;
@@ -433,10 +281,10 @@ const permissionRulesDemoDialog = signal<
     }
   | undefined
 >(undefined);
-const permissionRulesDemoRules = signal<PermissionRule[]>([...PERMISSION_RULES_DEMO]);
-const legacyPermissionDemoOpen = signal(false);
-const permissionRulesDemoEditor = signal<PermissionRuleEditorState | undefined>(undefined);
-const permissionRulesDemoPreview = signal<
+export const permissionRulesDemoRules = signal<PermissionRule[]>([...PERMISSION_RULES_DEMO]);
+export const legacyPermissionDemoOpen = signal(false);
+export const permissionRulesDemoEditor = signal<PermissionRuleEditorState | undefined>(undefined);
+export const permissionRulesDemoPreview = signal<
   | {
       selected: readonly string[];
       expandedActions?: readonly string[];
@@ -470,154 +318,8 @@ function updateDemoSelection(
     permissionRulesDemoDialog.value = { ...dialog, ...update({ ...dialog, selected: dialog.selected ?? [] }) };
 }
 
-/** Remembered permission answers: Kerf ListHeader with empty, listed, and revoke-error states. */
-export function PermissionRulesSettingsDemo() {
-  const remote = remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', 'demo');
-  return (
-    <>
-      <CatalogExample label="No Remembered Answers">
-        <PermissionRulesSettings rules={[]} />
-      </CatalogExample>
-      <CatalogExample label="Loading Remembered Answers">
-        <PermissionRulesSettings rules={[]} loading />
-      </CatalogExample>
-      <CatalogExample label="Failed Initial Read and Retry">
-        <PermissionRulesSettings rules={[]} message="Could not load remembered answers." refreshFailed />
-      </CatalogExample>
-      <CatalogExample label="Command Titles, Flowing Badges, and a Dedicated Reviewed-Match Dialog">
-        <div data-demo-permission-rules>
-          <PermissionRulesSettings
-            rules={permissionRulesDemoRules.value}
-            owner={{ id: remote, name: 'Studio · Demo Code Project', root: remote }}
-            editor={permissionRulesDemoEditor.value}
-            preview={permissionRulesDemoPreview.value}
-            dialog={permissionRulesDemoDialog.value}
-          />
-        </div>
-      </CatalogExample>
-      <CatalogExample label="Revoking, with a Failure Message">
-        <PermissionRulesSettings
-          rules={PERMISSION_RULES_DEMO}
-          owner={{ id: 'demo', name: 'Demo Code Project', root: '/work/demo-code' }}
-          revoking={[JSON.stringify(['/work/demo.hs2', '', 'Bash', 'rm -rf build'])]}
-          message="Could not revoke the rule. The server is unavailable."
-        />
-      </CatalogExample>
-      <CatalogExample label="Saved Match with a Failed List Refresh and Retry">
-        <PermissionRulesSettings
-          rules={PERMISSION_RULES_DEMO}
-          owner={{ id: 'demo', name: 'Demo Code Project', root: '/work/demo-code' }}
-          message="The list could not be refreshed. The server is unavailable."
-          refreshFailed
-        />
-      </CatalogExample>
-      {/* HS2-4K43DK: the orchestrator's rules are stored outside the locked vault. */}
-      <CatalogExample label="Locked, with Orchestrator Answers">
-        <PermissionRulesSettings
-          rules={[PERMISSION_RULES_DEMO_ORCHESTRATOR]}
-          owner={{ id: 'demo', name: 'Demo Code Project', root: '/work/demo-code' }}
-          message="Remembered answers are locked. Restore the host credential store and encrypted rule file, then reload this page to retry."
-          locked
-        />
-      </CatalogExample>
-      <CatalogExample label="Discard Legacy Permission Answers">
-        <div data-demo-permission-migration>
-          <PermissionRulesSettings
-            rules={[]}
-            legacy={{
-              sources: [{ id: 'git-legacy', name: 'Legacy Git', locator: '/work/demo.hs2' }],
-              review: legacyPermissionDemoOpen.value
-                ? {
-                    projectId: 'demo',
-                    sourceId: 'git-legacy',
-                    busy: false,
-                    preview: {
-                      checkout: 'checkout:demo',
-                      project_name: 'Demo',
-                      source: 'git-legacy',
-                      count: 1,
-                    },
-                  }
-                : undefined,
-            }}
-          />
-        </div>
-      </CatalogExample>
-    </>
-  );
-}
-
-/** App Settings → Terminal memory (HS2-Y5DYC0): every state the settings page renders. */
-export function TerminalMemorySettingsDemo() {
-  return (
-    <>
-      <CatalogExample label="Memory-Derived Defaults">
-        <TerminalMemorySettings limits={DEMO_TERMINAL_LIMITS} />
-      </CatalogExample>
-      {/* A value set from the CLI outside the presets is still listed and selected. */}
-      <CatalogExample label="Explicit Limits">
-        <TerminalMemorySettings limits={DEMO_TERMINAL_LIMITS_CONFIGURED} />
-      </CatalogExample>
-      <CatalogExample label="Another Device">
-        <TerminalMemorySettings
-          limits={DEMO_TERMINAL_LIMITS}
-          deviceDefaults={{ historyLines: 5_000, warmTerminals: 12 }}
-        />
-      </CatalogExample>
-      <CatalogExample label="Unknown Memory">
-        <TerminalMemorySettings limits={{ ...DEMO_TERMINAL_LIMITS, physical_memory_bytes: null }} />
-      </CatalogExample>
-      <CatalogExample label="Loading">
-        <TerminalMemorySettings />
-      </CatalogExample>
-      <CatalogExample label="Save Failed">
-        <TerminalMemorySettings
-          limits={DEMO_TERMINAL_LIMITS}
-          saveError="Could not save terminal memory settings. The changes could not be written."
-        />
-      </CatalogExample>
-      <CatalogExample label="Read Unavailable">
-        <TerminalMemorySettings readError="Terminal memory settings are unavailable on this server." />
-      </CatalogExample>
-    </>
-  );
-}
-
 export function resetTrashSettingsDemo() {
   trashDemo.value = TRASH_DEMO_INITIAL;
-}
-
-export function TrashSettingsDemo() {
-  const state = trashDemo.value;
-  return (
-    <>
-      <CatalogExample label="Default" rootAttributes={TRASH_DEMO_EXAMPLE('default')}>
-        <TrashSettings {...state.default} />
-      </CatalogExample>
-      {/* An unapplied shorter window enables "Apply now" and previews the purge (HS2-KPD942). */}
-      <CatalogExample label="Unapplied Change" rootAttributes={TRASH_DEMO_EXAMPLE('unapplied')}>
-        <TrashSettings {...state.unapplied} />
-      </CatalogExample>
-      <CatalogExample label="Refused Apply" rootAttributes={TRASH_DEMO_EXAMPLE('refused')}>
-        <TrashSettings {...state.refused} />
-      </CatalogExample>
-      {/* Leaving Lifecycle with an unapplied value asks to apply or revert it (HS2-F55956, HS2-WFFDAA). */}
-      <CatalogExample
-        label="Leaving with an Unapplied Change"
-        note="Leave Lifecycle stands in for choosing another settings category or project tab."
-        rootAttributes={TRASH_DEMO_EXAMPLE('leaving')}
-      >
-        <List gap="m">
-          <TrashSettings {...state.leaving} />
-          <Row gap="xs">
-            <Button emphasis="secondary" type="button" action={TRASH_DEMO_LEAVE.value}>
-              Leave Lifecycle
-            </Button>
-          </Row>
-        </List>
-      </CatalogExample>
-    </>
-  );
 }
 
 /** Install this file's demo interactions on the catalog root (HS2-HMVBZW). */
@@ -1281,34 +983,17 @@ function wireSetupSettingsDemo(root: HTMLElement): () => void {
   };
 }
 
-/** The catalog entries this file renders: ticket-source setup and settings surfaces over the demo connection fixtures (HS2-HMVBZW). */
+/**
+ * The ticket-source setup dialog's catalog entry over the demo connection fixtures (HS2-HMVBZW). Its
+ * wiring also drives the settings pages split into their own modules (HS2-3QQK5Q).
+ */
 export const demoModule: DemoModule = {
   entries: {
-    'keyboard-settings': { catalogExamples: true, Demo: KeyboardSettingsDemo },
     'ticket-source-setup-dialog': {
       catalogExamples: true,
       Demo: TicketSourceSetupDialogDemo,
       Settings: TicketSourceSetupDialogSettings,
       reset: resetTicketSourceSetupDemo,
-    },
-    'provider-setup-form': { catalogExamples: true, Demo: ProviderSetupFormDemo },
-    'ticket-sources-settings': { catalogExamples: true, Demo: TicketSourcesSettingsDemo },
-    'accounts-settings': { catalogExamples: true, Demo: AccountsSettingsDemo },
-    'settings-workspace': {
-      catalogExamples: true,
-      Demo: SettingsWorkspaceDemo,
-      Settings: SettingsWorkspaceSettings,
-      reset: resetSettingsWorkspaceDemo,
-    },
-    'development-strategy-settings': { catalogExamples: true, Demo: DevelopmentStrategySettingsDemo },
-    'trash-settings': { catalogExamples: true, Demo: TrashSettingsDemo, reset: resetTrashSettingsDemo },
-    'terminal-memory-settings': { catalogExamples: true, Demo: TerminalMemorySettingsDemo },
-    'permission-rules-settings': {
-      catalogExamples: true,
-      Demo: PermissionRulesSettingsDemo,
-      reset: () => {
-        permissionRulesDemoDialog.value = undefined;
-      },
     },
   },
   wire: wireSetupSettingsDemo,
