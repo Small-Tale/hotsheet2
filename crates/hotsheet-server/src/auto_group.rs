@@ -71,7 +71,12 @@ pub fn spawn_auto_grouper_with(state: AppState, ask: Ask) -> tokio::task::JoinHa
         .expect("spawn the automatic grouping worker");
     tokio::spawn(async move {
         loop {
-            match events.recv().await {
+            // HS2-SDDD2A: end with the server; dropping the channel ends the worker too.
+            let event = tokio::select! {
+                event = events.recv() => event,
+                () = state.stopping() => break,
+            };
+            match event {
                 Ok(event) => {
                     if (event.kind == "created" || event.kind == "changed")
                         && !event.id.is_empty()
@@ -121,9 +126,20 @@ fn work(state: &AppState, pending: &mpsc::Receiver<(String, String)>, ask: &Ask)
             .map(|(store, _)| store.clone())
             .collect();
         for store in due {
-            if let Some((_, ids)) = batches.remove(&store) {
-                group_batch(state, &store, &ids, ask);
+            if state.is_stopping() {
+                return;
             }
+            let Some((_, ids)) = batches.remove(&store) else {
+                continue;
+            };
+            // HS2-SDDD2A: an AI turn and its group writes are server-owned work, so a safe
+            // restart waits for them. While a restart or compaction check holds admission
+            // closed the batch keeps its tickets and is tried again after the quiet window.
+            let Some(_work) = state.begin_background_work() else {
+                batches.insert(store, (Instant::now() + COALESCE, ids));
+                continue;
+            };
+            group_batch(state, &store, &ids, ask);
         }
     }
 }
@@ -500,6 +516,7 @@ mod tests {
         entry: crate::multistore::StoreEntry,
         code: PathBuf,
         prompts: Arc<Mutex<Vec<String>>>,
+        bus: tokio::task::JoinHandle<()>,
     }
 
     /// A served Git store linked to a registered checkout, with the grouper running on a
@@ -524,19 +541,20 @@ mod tests {
         let entry = state.default_entry();
         let prompts = Arc::new(Mutex::new(Vec::new()));
         let seen = prompts.clone();
-        drop(spawn_auto_grouper_with(
+        let bus = spawn_auto_grouper_with(
             state.clone(),
             Arc::new(move |request: &AskRequest<'_>| {
                 seen.lock().unwrap().push(request.prompt.to_owned());
                 Ok(reply(request.prompt))
             }),
-        ));
+        );
         Harness {
             _dir: dir,
             state,
             entry,
             code,
             prompts,
+            bus,
         }
     }
 
@@ -714,5 +732,89 @@ mod tests {
         assert!(!eligible(&ticket(0, Some("g1"), Status::NotStarted), now));
         assert!(!eligible(&ticket(0, None, Status::Deleted), now));
         assert!(!eligible(&ticket(0, None, Status::Moved), now));
+    }
+
+    /// HS2-SDDD2A: the grouper's bus task ends when the server stops, and a ticket created
+    /// afterwards is never offered to the AI tool.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_sddd2a_the_grouper_ends_when_the_server_stops() {
+        let mut harness = harness(|_| "{}".into());
+        harness.state.begin_stopping();
+        tokio::time::timeout(Duration::from_secs(10), &mut harness.bus)
+            .await
+            .expect("the bus task ends when the server stops")
+            .unwrap();
+        let late = create(&harness, "Created while stopping", None);
+        harness.state.changed_in(&harness.entry, "created", &late);
+        tokio::time::sleep(COALESCE + Duration::from_millis(500)).await;
+        assert!(harness.prompts.lock().unwrap().is_empty());
+    }
+
+    /// Wait on a blocking receiver without stalling the runtime.
+    async fn received(
+        receiver: std::sync::mpsc::Receiver<()>,
+        within: Duration,
+    ) -> std::sync::mpsc::Receiver<()> {
+        tokio::task::spawn_blocking(move || {
+            receiver
+                .recv_timeout(within)
+                .expect("a grouping turn started");
+            receiver
+        })
+        .await
+        .unwrap()
+    }
+
+    /// HS2-SDDD2A: a grouping turn counts as background work, so a safe restart refuses
+    /// while it runs. While admission is closed a new batch waits, then runs once it reopens.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_sddd2a_grouping_counts_for_quiescence_and_waits_for_admission() {
+        let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+        let (finish, finish_rx) = std::sync::mpsc::channel::<()>();
+        let entered_tx = Mutex::new(entered_tx);
+        let finish_rx = Mutex::new(finish_rx);
+        let harness = harness(move |_| {
+            entered_tx.lock().unwrap().send(()).unwrap();
+            finish_rx.lock().unwrap().recv().unwrap();
+            "not a grouping reply".into()
+        });
+        let held = create(&harness, "Held turn", None);
+        harness.state.changed_in(&harness.entry, "created", &held);
+        let entered = received(entered, Duration::from_secs(20)).await;
+        let report = harness.state.quiescence_report();
+        assert!(
+            report
+                .blockers
+                .iter()
+                .any(|blocker| blocker.kind == "background_tasks" && blocker.count == 1),
+            "{report:?}"
+        );
+
+        // A restart check closes admission while the turn runs; the turn then ends.
+        harness
+            .state
+            .lifecycle
+            .quiescing
+            .store(true, std::sync::atomic::Ordering::Release);
+        finish.send(()).unwrap();
+        let waiting = create(&harness, "Waits for admission", None);
+        harness
+            .state
+            .changed_in(&harness.entry, "created", &waiting);
+        tokio::time::sleep(COALESCE * 2 + Duration::from_millis(500)).await;
+        assert_eq!(
+            harness.prompts.lock().unwrap().len(),
+            1,
+            "no turn while admission is closed"
+        );
+        assert!(harness.state.quiescence_report().quiescent);
+
+        // Reopening admission runs the waiting batch once.
+        finish.send(()).unwrap();
+        harness.state.lifecycle.reopen_admission();
+        received(entered, COALESCE * 3).await;
+        let prompts = harness.prompts.lock().unwrap().clone();
+        assert_eq!(prompts.len(), 2, "{prompts:?}");
+        assert!(prompts[1].contains("Waits for admission"));
     }
 }

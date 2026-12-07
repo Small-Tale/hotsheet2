@@ -262,7 +262,13 @@ issues per page, so request counts are the same in both modes.
 
 ### Phase 3 Jira dispatch and pending controls (HS2-YSF8TV)
 
-When the same flag is set, the server starts a two-second dispatch loop. Each pass
+When the same flag is set, the server starts a dispatch loop. It has no fixed
+interval (HS2-SDDD2A): a new admission, manual retry or discard wakes it, and
+otherwise it sleeps until the outbox's earliest retry time or `sending` lease expiry,
+or indefinitely while nothing can be claimed. A failed pass backs off from 2 s to
+about a minute. Each pass counts as background work in `/lifecycle/restart`
+quiescence, no pass starts while a restart or compaction check holds admission
+closed, and the loop ends as soon as the server starts stopping. Each pass
 claims at most four ready operations, only the oldest unconfirmed operation for a
 ticket. Claims and states are persisted in the outbox; a `sending` operation returns
 to the queue for readback before any new write. A Jira rate limit defers its connection

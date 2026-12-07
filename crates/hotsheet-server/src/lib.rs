@@ -328,6 +328,8 @@ pub struct AppState {
     github_deliveries: github_webhooks::DeliveryState,
     /// Experimental durable Jira field-edit admission. None keeps every existing write synchronous.
     jira_outbox: Option<Arc<Mutex<ProviderOutbox>>>,
+    /// Wakes the Jira dispatch loop on admission, retry, or discard (HS2-SDDD2A).
+    jira_dispatch_wake: Arc<tokio::sync::Notify>,
     advisory_claim_ledger: Option<Arc<Mutex<AdvisoryClaimLedger>>>,
     /// One Keychain read per managed sign-in per metadata revision, shared by requests.
     managed_secrets: ManagedSecretCache,
@@ -722,6 +724,7 @@ impl AppState {
             live_providers: Arc::default(),
             github_deliveries: github_webhooks::DeliveryState::default(),
             jira_outbox: None,
+            jira_dispatch_wake: Arc::default(),
             advisory_claim_ledger: None,
             managed_secrets: ManagedSecretCache::default(),
             watchers: Arc::default(),

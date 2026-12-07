@@ -822,6 +822,8 @@ and mTLS tiers, and long waits end at once:
 - a parked `POST /permissions/ask` answers `503`, so the permission hook falls back to the
   tool's native prompt, and its pending prompt is removed;
 - an idle `GET /ws/poll` returns its normal empty reply.
+- the Jira write-behind dispatch loop, the notification router and the automatic grouper
+  end (HS2-SDDD2A), as the unhost sweeper already did (HS2-CT4RBG).
 
 Open connections then get a drain of 5 s (the hidden `--shutdown-drain-ms` flag changes it
 for tests). The process force-exits when that deadline passes or a **second** stop signal
@@ -1027,7 +1029,8 @@ checkout or worktree (HS2-6C7NQ7); neither does any non-PTY process launched thr
 external apps, `hotsheet-cli launch`; HS2-CGVHTM). Missing or invalid metadata is an
 explicit unknown state. The server advertises authenticated restart and quiescence only
 with its admission gate active. A restart first refuses new mutations/background passes,
-then proceeds only when mutations, sync/drive passes, commands, setup refreshes, AI turns,
+then proceeds only when mutations, sync/drive passes, Jira write-behind dispatch passes,
+automatic-grouping turns (HS2-SDDD2A), commands, setup refreshes, AI turns,
 permission requests, in-flight authentication flows, and server-owned terminals are
 quiescent. A GitHub device flow counts only while it is pending and before GitHub's
 `expires_in` deadline; denied, expired, failed, cancelled, and authorized flows never block,

@@ -1281,3 +1281,20 @@ async fn saved_view_rules_answer_has_commit_from_the_checkout_repository() {
         "the ticket without a commit sends nothing"
     );
 }
+
+/// HS2-SDDD2A: the router's bus task ends when the server starts stopping, while idle and
+/// with its minute timer pending, so it cannot hold shutdown open.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_router_ends_when_the_server_stops_hs2_sddd2a() {
+    let h = harness();
+    let router = app(h.state.clone());
+    configure(&router, json!(["ticket.blocked"])).await;
+    let task =
+        hotsheet_server::notification_router::spawn_notification_router(h.state.clone()).await;
+    assert!(!task.is_finished());
+    h.state.begin_stopping();
+    tokio::time::timeout(Duration::from_secs(10), task)
+        .await
+        .expect("the notification router stops with the server")
+        .unwrap();
+}

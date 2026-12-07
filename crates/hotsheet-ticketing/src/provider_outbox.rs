@@ -778,6 +778,37 @@ impl ProviderOutbox {
         Ok(claimed)
     }
 
+    /// When a dispatch pass can next claim something (unix seconds): the earliest
+    /// `next_attempt_at` among rows [`Self::claim_ready`] would take, or the earliest lease
+    /// expiry of a `sending` row, which then returns to the queue. `None` means no pass can
+    /// claim anything until a new admission, retry, or discard, so the dispatcher waits for
+    /// one instead of polling (HS2-SDDD2A).
+    pub fn next_dispatch_at(&self) -> Result<Option<i64>, OutboxError> {
+        let ready: Option<i64> = self.db.query_row(
+            "SELECT MIN(next_attempt_at) FROM provider_outbox AS candidate
+             WHERE state = 'queued'
+               AND dispatch_state IN ('queued', 'rate_limited')
+               AND NOT EXISTS (
+                 SELECT 1 FROM provider_outbox AS earlier
+                 WHERE earlier.connection_id = candidate.connection_id
+                   AND earlier.native_id = candidate.native_id
+                   AND earlier.state = 'queued' AND earlier.sequence < candidate.sequence
+               )",
+            [],
+            |row| row.get(0),
+        )?;
+        let lease: Option<i64> = self.db.query_row(
+            "SELECT MIN(COALESCE(lease_expires_at, 0)) FROM provider_outbox
+             WHERE state = 'queued' AND dispatch_state = 'sending'",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(match (ready, lease) {
+            (Some(ready), Some(lease)) => Some(ready.min(lease)),
+            (ready, lease) => ready.or(lease),
+        })
+    }
+
     pub fn defer(
         &mut self,
         operation_id: &str,
@@ -1549,6 +1580,44 @@ mod tests {
         assert_eq!(deferred.dispatch_state, DispatchState::Queued);
         assert_eq!(deferred.next_attempt_at, 5);
         assert_eq!(lease(&path, "one").1, None);
+    }
+
+    #[test]
+    fn next_dispatch_at_follows_claimable_rows_and_leases_hs2_sddd2a() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("outbox.sqlite");
+        let mut outbox = ProviderOutbox::open(&path, 20).unwrap();
+        assert_eq!(outbox.next_dispatch_at().unwrap(), None, "empty outbox");
+        outbox
+            .admit_batch(&[
+                admission("first", "42", "first"),
+                admission("later", "42", "later"),
+                admission("other", "43", "other"),
+            ])
+            .unwrap();
+        assert_eq!(outbox.next_dispatch_at().unwrap(), Some(0), "ready now");
+
+        // A deferred row wakes at its retry time; the later edit for the same ticket stays
+        // behind it and never counts on its own.
+        let claimed = outbox.claim_ready(0, 4).unwrap();
+        assert_eq!(claimed.len(), 2);
+        outbox.defer("first", 500, "Jira 503", false).unwrap();
+        outbox.defer("other", 300, "rate limited", true).unwrap();
+        assert_eq!(outbox.next_dispatch_at().unwrap(), Some(300));
+        outbox.discard("other").unwrap();
+        assert_eq!(outbox.next_dispatch_at().unwrap(), Some(500));
+
+        // A held send wakes when its lease would expire.
+        let held = outbox.claim_ready(500, 4).unwrap();
+        assert_eq!(held[0].operation_id, "first");
+        let lease_end = lease(&path, "first").2.unwrap();
+        assert_eq!(outbox.next_dispatch_at().unwrap(), Some(lease_end));
+
+        // A row needing attention blocks its ticket until a retry: nothing to wake for.
+        outbox.needs_attention("first", "denied", None).unwrap();
+        assert_eq!(outbox.next_dispatch_at().unwrap(), None);
+        outbox.retry("first").unwrap();
+        assert_eq!(outbox.next_dispatch_at().unwrap(), Some(0));
     }
 
     #[test]

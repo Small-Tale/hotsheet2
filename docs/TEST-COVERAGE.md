@@ -4297,6 +4297,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `crates/hotsheet-ticketing/src/provider_outbox.rs # open_during_a_live_send_keeps_the_row_with_its_dispatcher_hs2_njqvqf`, `crash_mid_send_recovers_once_after_the_lease_expires_hs2_njqvqf`, `claim_ready_takes_over_an_expired_lease_and_fences_the_stale_holder_hs2_njqvqf`, `graceful_drop_releases_only_its_own_rows_hs2_njqvqf`, `racing_dispatchers_never_claim_the_same_row_hs2_njqvqf`, `a_pre_lease_outbox_migrates_and_requeues_its_unleased_sending_rows_hs2_njqvqf`.
 - End to end: `crates/hotsheet-server/tests/jira_outbox_http.rs # overlapping_server_start_leaves_a_live_dispatchers_send_alone_hs2_njqvqf`, `a_crashed_servers_send_is_retried_by_readback_after_its_lease_hs2_njqvqf` (fake Jira transport; one PUT each), `stale_dispatchers_provider_error_after_takeover_yields_quietly_hs2_n1987w` (takeover during readback, then a provider error: no dispatch error, no PUT, new owner's row unchanged).
 
+### Background loops honor shutdown and quiescence (HS2-SDDD2A)
+
+- Behavior: The Jira dispatch loop wakes on admission, retry or discard and otherwise sleeps until the outbox's next retry time or lease expiry; a pass counts as background work for `/lifecycle/restart`, no pass starts while admission is closed, and the loop ends on stop. The notification router and automatic grouper end on stop; a grouping turn counts as background work and waits while admission is closed.
+- Unit: `crates/hotsheet-ticketing/src/provider_outbox.rs # next_dispatch_at_follows_claimable_rows_and_leases_hs2_sddd2a`; `crates/hotsheet-server/src/provider_write_behind_tests.rs # hs2_sddd2a_*` (fake Jira transport: stop while idle and while a row is deferred, wake on admission, restart refusal during a held pass, closed admission holds dispatch until reopen); `crates/hotsheet-server/src/auto_group.rs # hs2_sddd2a_the_grouper_ends_when_the_server_stops`, `hs2_sddd2a_grouping_counts_for_quiescence_and_waits_for_admission`.
+- End to end: `crates/hotsheet-server/tests/notification_delivery.rs # the_router_ends_when_the_server_stops_hs2_sddd2a`. The unhost sweeper keeps its HS2-CT4RBG coverage in `checkout_source_hosting_tests.rs`.
+
 ### Bounded live ticket refreshes (HS2-B5SJMJ)
 
 - Behavior: Each project's change-stream ticket invalidations batch for 180 ms of quiet or at most 900 ms of continuous events. An event during an in-flight read schedules one trailing read. Closing the project cancels a queued read, and activation still performs an authoritative refresh.

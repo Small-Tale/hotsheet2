@@ -99,6 +99,7 @@ pub(super) async fn retry_jira_operation(
             .expect("retried row exists"),
     );
     drop(guard);
+    state.wake_jira_dispatch();
     emit_operation_event(&state, &connection_id, &current.native_id);
     Ok(Json(result))
 }
@@ -152,6 +153,7 @@ pub(super) async fn discard_jira_operation(
             .expect("settled row exists"),
     );
     drop(guard);
+    state.wake_jira_dispatch();
     emit_operation_event(&state, &connection_id, &current.native_id);
     Ok(Json(result))
 }
@@ -234,6 +236,7 @@ pub(super) async fn queue_jira_updates(
             ticket: serde_json::from_value(projected).map_err(internal_json_error)?,
         });
     }
+    state.wake_jira_dispatch();
     for admission in &admissions {
         emit_operation_event(&state, &admission.connection_id, &admission.native_id);
     }
@@ -286,16 +289,84 @@ pub async fn dispatch_jira_at(state: &AppState, now: i64) -> Result<usize, ApiEr
     Ok(count)
 }
 
+/// Start the Jira dispatch loop when the outbox is configured.
+///
+/// HS2-SDDD2A: the loop sleeps until it has work instead of on a fixed interval. A new
+/// admission, retry, or discard wakes it, and the outbox's next retry time or lease expiry
+/// sets its timer. Each pass counts as background work, so a safe restart refuses while
+/// it runs; while a restart or compaction check holds admission closed no pass starts. Every
+/// wait ends when the server starts stopping.
 pub fn spawn_jira_dispatch_loop(state: AppState) -> Option<tokio::task::JoinHandle<()>> {
     state.jira_outbox.as_ref()?;
-    Some(tokio::spawn(async move {
-        loop {
-            if let Err(error) = dispatch_jira_once(&state).await {
-                tracing::warn!(error = %error.message, "Jira outbox dispatch failed");
-            }
-            tokio::time::sleep(Duration::from_secs(2)).await;
+    Some(tokio::spawn(run_jira_dispatch_loop(state)))
+}
+
+async fn run_jira_dispatch_loop(state: AppState) {
+    let mut failures: u32 = 0;
+    loop {
+        if state.is_stopping() {
+            return;
         }
-    }))
+        let Some(work) = state.begin_background_work() else {
+            tokio::select! {
+                () = state.admission_open() => continue,
+                () = state.stopping() => return,
+            }
+        };
+        let pass = dispatch_jira_once(&state).await;
+        drop(work);
+        let wait = match pass.and_then(|claimed| next_dispatch_wait(&state, claimed)) {
+            Ok(wait) => {
+                failures = 0;
+                wait
+            }
+            Err(error) => {
+                tracing::warn!(error = %error.message, "Jira outbox dispatch failed");
+                failures = failures.saturating_add(1);
+                // Bounded backoff: 2 s doubling to about a minute.
+                Some(Duration::from_secs(1 << failures.min(6)))
+            }
+        };
+        tokio::select! {
+            () = state.jira_dispatch_wake.notified() => {}
+            () = sleep_for(wait) => {}
+            () = state.stopping() => return,
+        }
+    }
+}
+
+/// How long to wait before the next pass: none while the last pass claimed work (more may
+/// be ready), until the outbox's next retry or lease expiry otherwise, and indefinitely (until
+/// a wake) when nothing is pending. A due time that the pass could not claim waits a second,
+/// so the loop never spins.
+fn next_dispatch_wait(state: &AppState, claimed: usize) -> Result<Option<Duration>, ApiError> {
+    if claimed > 0 {
+        return Ok(Some(Duration::ZERO));
+    }
+    let Some(outbox) = &state.jira_outbox else {
+        return Ok(None);
+    };
+    let next = outbox
+        .lock_or_recover()
+        .next_dispatch_at()
+        .map_err(outbox_error)?;
+    let now = OffsetDateTime::now_utc().unix_timestamp();
+    Ok(next.map(|at| Duration::from_secs(at.saturating_sub(now).max(1).unsigned_abs())))
+}
+
+async fn sleep_for(wait: Option<Duration>) {
+    match wait {
+        Some(wait) => tokio::time::sleep(wait).await,
+        None => std::future::pending().await,
+    }
+}
+
+impl AppState {
+    /// Wake the Jira dispatch loop for new or newly retryable work (HS2-SDDD2A). A wake
+    /// that arrives during a pass is kept, so the loop runs once more right after it.
+    pub(crate) fn wake_jira_dispatch(&self) {
+        self.jira_dispatch_wake.notify_one();
+    }
 }
 
 fn patch_fields(patch: &ProviderPatch) -> Result<Map<String, Value>, ApiError> {
@@ -521,3 +592,7 @@ fn outbox_error(error: OutboxError) -> ApiError {
 fn internal_json_error(error: serde_json::Error) -> ApiError {
     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
 }
+
+#[cfg(test)]
+#[path = "provider_write_behind_tests.rs"]
+mod tests;

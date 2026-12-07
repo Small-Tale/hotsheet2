@@ -153,6 +153,9 @@ pub async fn spawn_notification_router(state: AppState) -> tokio::task::JoinHand
         FlushHeld,
     }
     let (queued, mut pending) = tokio::sync::mpsc::unbounded_channel::<Work>();
+    // HS2-SDDD2A: the bus task ends when the server stops; the worker then drains what was
+    // already queued and ends with it.
+    let router = state.clone();
     tokio::task::spawn_blocking(move || {
         while let Some(work) = pending.blocking_recv() {
             match work {
@@ -188,6 +191,7 @@ pub async fn spawn_notification_router(state: AppState) -> tokio::task::JoinHand
                     }
                     continue;
                 }
+                () = router.stopping() => break,
             };
             match event {
                 Ok(event) => {
