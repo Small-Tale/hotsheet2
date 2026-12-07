@@ -3,6 +3,8 @@
 //! (HS2-YMG48C).
 
 mod attach;
+#[cfg(all(test, unix))]
+mod broker_error_tests;
 pub(crate) mod claude_usage;
 pub(crate) mod codex_watch;
 pub(crate) mod hook_turns;
@@ -984,16 +986,24 @@ mod broker_status_tests {
     }
 }
 
-/// Map a non-success broker response to an `ApiError`.
+/// Map a non-success broker response to an `ApiError` (HS2-FW64Z1). An op the running broker
+/// predates is `501`, an unknown terminal `404`, and an op failure `400` like the in-process
+/// path. A reply the route did not expect is a bad upstream reply (`502`), never a bare 500.
 pub(crate) fn broker_err(resp: hotsheet_terminals::BrokerResponse) -> ApiError {
     use hotsheet_terminals::BrokerResponse as R;
     match resp {
+        unsupported if unsupported.is_unsupported_request() => {
+            ApiError::terminal_broker_unsupported(
+                "the running terminal broker predates this operation; it applies after the broker \
+             restarts",
+            )
+        }
         R::Err { message } => ApiError::new(StatusCode::BAD_REQUEST, message),
         R::NotFound => ApiError::new(StatusCode::NOT_FOUND, "no such terminal"),
-        other => ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
+        other => ApiError::terminal_broker(&std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
             format!("unexpected broker response: {other:?}"),
-        ),
+        )),
     }
 }
 

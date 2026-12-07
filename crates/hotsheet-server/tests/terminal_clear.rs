@@ -337,4 +337,9 @@ async fn hs2_ha0z3a_an_older_broker_reports_the_shared_clear_as_unsupported() {
     let (status, body) = request("POST", fixture.addr, "/terminals/old/clear".into(), None).await;
     assert_eq!(status, 501, "{body}");
     assert!(body.contains("predates the shared clear"), "{body}");
+    // HS2-FW64Z1: clients branch on the stable code, never on the message text.
+    assert!(
+        body.contains(r#""code":"terminal_broker_unsupported""#),
+        "{body}"
+    );
 }

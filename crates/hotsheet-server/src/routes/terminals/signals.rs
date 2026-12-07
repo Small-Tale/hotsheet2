@@ -1275,9 +1275,7 @@ pub(crate) async fn read_terminal(
                 bytes: hotsheet_terminals::BytesEncoding::Base64,
             })
             .await
-            .map_err(|e| {
-                ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("broker: {e}"))
-            })?;
+            .map_err(|e| ApiError::terminal_broker(&e))?;
         return match resp {
             hotsheet_terminals::BrokerResponse::Read { info, scrollback } => {
                 Ok(Json(TerminalRead {
@@ -1317,9 +1315,7 @@ pub(crate) async fn write_terminal(
                 data: body.data.into_bytes(),
             })
             .await
-            .map_err(|e| {
-                ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("broker: {e}"))
-            })?;
+            .map_err(|e| ApiError::terminal_broker(&e))?;
         return match resp {
             hotsheet_terminals::BrokerResponse::Ok => Ok(StatusCode::NO_CONTENT),
             other => Err(broker_err(other)),
@@ -1349,16 +1345,11 @@ pub(crate) async fn clear_terminal(
         let resp = tb
             .call(hotsheet_terminals::BrokerRequest::ClearReplay { id: id.clone() })
             .await
-            .map_err(|e| {
-                ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("broker: {e}"))
-            })?;
+            .map_err(|e| ApiError::terminal_broker(&e))?;
         return match resp {
             hotsheet_terminals::BrokerResponse::Ok => Ok(StatusCode::NO_CONTENT),
-            hotsheet_terminals::BrokerResponse::Err { message }
-                if message.starts_with("bad request") =>
-            {
-                Err(ApiError::new(
-                    StatusCode::NOT_IMPLEMENTED,
+            unsupported if unsupported.is_unsupported_request() => {
+                Err(ApiError::terminal_broker_unsupported(
                     "the running terminal broker predates the shared clear; it applies after the \
                      broker restarts",
                 ))
@@ -1382,9 +1373,7 @@ pub(crate) async fn kill_terminal(
         let resp = tb
             .call(hotsheet_terminals::BrokerRequest::Kill { id: id.clone() })
             .await
-            .map_err(|e| {
-                ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("broker: {e}"))
-            })?;
+            .map_err(|e| ApiError::terminal_broker(&e))?;
         return match resp {
             hotsheet_terminals::BrokerResponse::Ok
             | hotsheet_terminals::BrokerResponse::NotFound => {

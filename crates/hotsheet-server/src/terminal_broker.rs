@@ -36,8 +36,13 @@ pub struct TerminalBroker {
     legacy_list_only: Arc<AtomicBool>,
 }
 
+/// A reply this server did not expect is `InvalidData`, which routes report as a bad broker
+/// reply rather than an unreachable broker (HS2-FW64Z1).
 fn unexpected(response: BrokerResponse) -> std::io::Error {
-    std::io::Error::other(format!("unexpected terminal broker response: {response:?}"))
+    std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        format!("unexpected terminal broker response: {response:?}"),
+    )
 }
 
 impl TerminalBroker {
@@ -155,7 +160,7 @@ impl TerminalBroker {
             {
                 BrokerResponse::Terminal { info } => return Ok(Some(info)),
                 BrokerResponse::NotFound => return Ok(None),
-                BrokerResponse::Err { message } if message.starts_with("bad request") => {
+                response if response.is_unsupported_request() => {
                     self.legacy_list_only.store(true, Ordering::Relaxed);
                 }
                 other => return Err(unexpected(other)),
@@ -474,7 +479,7 @@ fn broker_health(socket: &Path) -> std::io::Result<Option<hotsheet_terminals::Bo
     std::io::BufReader::new(stream).read_line(&mut reply)?;
     match serde_json::from_str::<BrokerResponse>(&reply) {
         Ok(BrokerResponse::Health { bootstrap }) => Ok(Some(bootstrap)),
-        Ok(BrokerResponse::Err { message }) if message.starts_with("bad request") => Ok(None),
+        Ok(response) if response.is_unsupported_request() => Ok(None),
         Ok(other) => Err(unexpected(other)),
         Err(error) => Err(std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
     }
@@ -540,9 +545,7 @@ pub(crate) fn runs_other_build(identity: &BrokerIdentity, own: &BrokerBuild) -> 
 fn hand_off_other_build(socket: &Path, own: &BrokerBuild) -> bool {
     let identity = match probe_request(socket, &BrokerRequest::Identity) {
         Ok(BrokerResponse::Identity { identity }) => identity,
-        Ok(BrokerResponse::Err { message }) if message.starts_with("bad request") => {
-            return false;
-        }
+        Ok(response) if response.is_unsupported_request() => return false,
         Ok(other) => {
             tracing::debug!(?other, "unexpected terminal broker identity reply");
             return false;

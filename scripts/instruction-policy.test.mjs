@@ -503,3 +503,21 @@ test('HS2-59F69Y names only npm scripts that exist', () => {
   assert.ok(named.has('kerf:check'), 'the Kerf root check is named');
   for (const script of named) assert.ok(scripts.has(script), `AGENTS.md names missing npm script ${script}`);
 });
+
+// HS2-FW64Z1: the broker protocol module owns the one classification of an "unsupported" reply
+// (`Response::is_unsupported_request`), and terminal routes report broker failures through
+// `ApiError::terminal_broker` with a stable code instead of a bare 500.
+test('HS2-FW64Z1 no Rust caller matches broker reply text or returns an untyped broker 500', () => {
+  const owner = 'crates/hotsheet-terminals/src/broker.rs';
+  const textMatch = /starts_with\(\s*"bad request/;
+  const untyped = /INTERNAL_SERVER_ERROR,\s*format!\(\s*"broker: /;
+  const found = [];
+  for (const file of trackedFiles('*.rs')) {
+    if (file === owner) continue;
+    const text = trackedText(file);
+    if (text === null) continue;
+    if (textMatch.test(text)) found.push(`${file}: matches broker reply text`);
+    if (untyped.test(text)) found.push(`${file}: untyped broker 500`);
+  }
+  assert.deepEqual(found, [], 'use Response::is_unsupported_request and ApiError::terminal_broker');
+});

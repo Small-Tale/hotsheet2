@@ -74,7 +74,33 @@ impl ApiError {
     pub(crate) fn write_behind_unavailable(message: impl Into<String>) -> Self {
         Self::new(StatusCode::CONFLICT, message).with_code(WRITE_BEHIND_UNAVAILABLE_CODE)
     }
+    /// A failed round trip to the detached terminal broker (HS2-FW64Z1). The broker is this
+    /// server's upstream, so its failure is never a bare 500: a reply the server could not
+    /// decode or did not expect (`InvalidData`) is `502` [`TERMINAL_BROKER_BAD_REPLY_CODE`],
+    /// and any other failure to reach, start or hear from it is `503`
+    /// [`TERMINAL_BROKER_UNAVAILABLE_CODE`].
+    pub(crate) fn terminal_broker(error: &std::io::Error) -> Self {
+        let message = format!("terminal broker: {error}");
+        if error.kind() == std::io::ErrorKind::InvalidData {
+            Self::new(StatusCode::BAD_GATEWAY, message).with_code(TERMINAL_BROKER_BAD_REPLY_CODE)
+        } else {
+            Self::new(StatusCode::SERVICE_UNAVAILABLE, message)
+                .with_code(TERMINAL_BROKER_UNAVAILABLE_CODE)
+        }
+    }
+    /// The running detached broker predates the requested op (HS2-FW64Z1): `501` with
+    /// [`TERMINAL_BROKER_UNSUPPORTED_CODE`]. It applies once the broker restarts.
+    pub(crate) fn terminal_broker_unsupported(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_IMPLEMENTED, message).with_code(TERMINAL_BROKER_UNSUPPORTED_CODE)
+    }
 }
+
+/// The detached terminal broker could not be reached, started, or heard from (HS2-FW64Z1).
+pub(crate) const TERMINAL_BROKER_UNAVAILABLE_CODE: &str = "terminal_broker_unavailable";
+/// The detached terminal broker answered with a reply the server could not use (HS2-FW64Z1).
+pub(crate) const TERMINAL_BROKER_BAD_REPLY_CODE: &str = "terminal_broker_bad_reply";
+/// The running detached terminal broker predates the requested op (HS2-FW64Z1).
+pub(crate) const TERMINAL_BROKER_UNSUPPORTED_CODE: &str = "terminal_broker_unsupported";
 
 /// The `code` of every expected-token 409, whatever its message names (HS2-9S8CV1).
 pub(crate) const TICKET_CHANGED_CODE: &str = "ticket_changed";

@@ -1,6 +1,7 @@
 //! The live terminal attach WebSocket and its control-frame protocol.
 
 use crate::AppState;
+use crate::api_error::ApiError;
 use crate::dto::WsParams;
 use crate::routes::terminals::replay::{ReplayKind, ReplayOptions, ReplayParams, replay_messages};
 use crate::routes::terminals::term_key;
@@ -63,7 +64,7 @@ pub(crate) async fn attach_terminal(
                 return (StatusCode::NOT_FOUND, "no such terminal").into_response();
             }
             Err(e) => {
-                return (StatusCode::INTERNAL_SERVER_ERROR, format!("broker: {e}")).into_response();
+                return ApiError::terminal_broker(&e).into_response();
             }
         }
         let socket_path = tb.socket.clone();

@@ -1142,6 +1142,15 @@ The **terminal/PTY manager** (in the core, hosted by the server) provides:
   frame. The shell is not told. The route answers `204`, `404` for an unknown terminal, and
   `501` when a detached broker predates the op (it answers `bad request` and its terminal is
   unchanged).
+- **Typed broker errors (HS2-FW64Z1).** The protocol module owns the one classification of a
+  broker's "unsupported" reply (`Response::is_unsupported_request`); servers never match reply
+  text themselves. Brokers outlive servers, so the wire keeps the `bad request` reply rather
+  than a new variant an older server could not decode. Terminal routes answer a broker
+  failure with a stable `code`: `501 terminal_broker_unsupported` when the running broker
+  predates the op, `503 terminal_broker_unavailable` when it cannot be reached, started, or
+  heard from, and `502 terminal_broker_bad_reply` for a reply the server cannot decode or did
+  not expect. An unknown terminal stays `404`, and an op the broker ran and failed stays `400`
+  like the in-process path. Clients branch on the code, never on the message.
 - **A killed terminal never strands its input writer (HS2-RA494E).** The PTY master is
   non-blocking: the writer thread waits for input room in `poll(2)` with a short local
   timeout and, once the child has exited or the terminal is gone, fails the in-progress and

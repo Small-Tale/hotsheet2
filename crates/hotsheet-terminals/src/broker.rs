@@ -266,6 +266,21 @@ pub enum Response {
     },
 }
 
+/// The reply prefix every broker sends for a request line it cannot parse, including an op
+/// it predates (HS2-FW64Z1). Brokers outlive the servers that start them, so this text is the
+/// wire contract for "unsupported" and never a new [`Response`] variant an older server could
+/// not decode. Callers classify with [`Response::is_unsupported_request`], never by text.
+pub const UNSUPPORTED_REQUEST_PREFIX: &str = "bad request";
+
+impl Response {
+    /// Whether the broker rejected the request as one it cannot parse: a broker that predates
+    /// the op answers this way, so callers fall back or report the op as unsupported
+    /// (HS2-FW64Z1). It is the one place that reads the [`UNSUPPORTED_REQUEST_PREFIX`] text.
+    pub fn is_unsupported_request(&self) -> bool {
+        matches!(self, Self::Err { message } if message.starts_with(UNSUPPORTED_REQUEST_PREFIX))
+    }
+}
+
 /// The build a broker process runs (HS2-H0WFJG). A broker outlives the server that started
 /// it, so a server compares this with its own broker build before adopting it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -619,7 +634,7 @@ async fn handle_connection(
                 write_line(
                     &mut write,
                     &Response::Err {
-                        message: format!("bad request: {e}"),
+                        message: format!("{UNSUPPORTED_REQUEST_PREFIX}: {e}"),
                     },
                 )
                 .await?;
@@ -986,7 +1001,10 @@ impl BrokerClient {
         self.writer.write_all(line.as_bytes()).await?;
         self.writer.flush().await?;
         match self.reader.next_line().await? {
-            Some(l) => serde_json::from_str(&l).map_err(std::io::Error::other),
+            // A reply this client cannot decode is typed as `InvalidData`, so callers tell a
+            // malformed reply from an unreachable broker (HS2-FW64Z1).
+            Some(l) => serde_json::from_str(&l)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
             None => Err(std::io::Error::new(
                 std::io::ErrorKind::UnexpectedEof,
                 "broker closed the connection",
@@ -1299,6 +1317,70 @@ mod tests {
             let exited = info_of(&terminal, "launch");
             assert_eq!((exited.alive, exited.exit_code), (false, Some(17)));
         }
+    }
+
+    /// HS2-FW64Z1: an op the broker cannot parse comes back as a reply the typed predicate
+    /// classifies as unsupported, and every other reply, including an ordinary op failure,
+    /// does not. The text an older broker sends is classified the same way.
+    #[tokio::test]
+    async fn hs2_fw64z1_unparseable_op_is_classified_unsupported_not_by_callers_text() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("broker.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+        tokio::spawn(serve_broker(
+            listener,
+            "proj".into(),
+            Arc::new(TerminalManager::new()),
+        ));
+        let (read, mut write) = UnixStream::connect(&sock).await.unwrap().into_split();
+        write
+            .write_all(b"{\"op\":\"op_from_a_newer_server\"}\n")
+            .await
+            .unwrap();
+        let mut reply = String::new();
+        BufReader::new(read).read_line(&mut reply).await.unwrap();
+        let reply: Response = serde_json::from_str(&reply).unwrap();
+        assert!(reply.is_unsupported_request(), "{reply:?}");
+
+        let older = r#"{"result":"err","message":"bad request: unknown variant `info`"}"#;
+        let older: Response = serde_json::from_str(older).unwrap();
+        assert!(older.is_unsupported_request());
+        for other in [
+            Response::Err {
+                message: "spawn failed: no such file".into(),
+            },
+            Response::NotFound,
+            Response::Ok,
+        ] {
+            assert!(!other.is_unsupported_request(), "{other:?}");
+        }
+    }
+
+    /// HS2-FW64Z1: a reply line the client cannot decode is `InvalidData`, distinct from a
+    /// connection the broker closed (`UnexpectedEof`).
+    #[tokio::test]
+    async fn hs2_fw64z1_malformed_reply_is_invalid_data() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("broker.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+        let broker = tokio::spawn(async move {
+            for reply in [&b"not json\n"[..], &b""[..]] {
+                let (stream, _) = listener.accept().await.unwrap();
+                let (read, mut write) = stream.into_split();
+                let mut request = String::new();
+                BufReader::new(read).read_line(&mut request).await.unwrap();
+                write.write_all(reply).await.unwrap();
+            }
+        });
+        let mut client = BrokerClient::connect(&sock).await.unwrap();
+        let error = client.request(&Request::Ping).await.unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        let mut client = BrokerClient::connect(&sock).await.unwrap();
+        let error = client.request(&Request::Ping).await.unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+        broker.await.unwrap();
     }
 
     #[tokio::test]

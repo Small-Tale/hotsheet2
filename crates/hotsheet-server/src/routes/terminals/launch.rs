@@ -78,9 +78,7 @@ pub(crate) async fn open_terminal(
                 push: broker_push.map(Box::new),
             })
             .await
-            .map_err(|e| {
-                ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("broker: {e}"))
-            })?;
+            .map_err(|e| ApiError::terminal_broker(&e))?;
         let info = match resp {
             hotsheet_terminals::BrokerResponse::Terminal { info } => info,
             other => return Err(broker_err(other)),
