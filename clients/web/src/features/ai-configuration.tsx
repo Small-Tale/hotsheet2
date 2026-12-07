@@ -26,7 +26,7 @@ import { type ManualModelDialogState } from '../components/manual-model-dialog';
 import type { Confirm } from '../confirmation';
 import { syncControlledOpen } from '../controlled-open';
 import { conversationTranscriptMarkdown } from '../conversation-export';
-import { syncConversationScroll } from '../conversation-scroll';
+import { pinConversationsAfterSend } from '../conversation-scroll';
 import type { Control, Project } from '../interactions/types';
 import { isPopupMenuOpen } from '../popup-menu-state';
 import { compatibleAiEffort, type DrawerAIChat, keptEffort } from '../project-drive';
@@ -384,9 +384,8 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
       ...(descriptor.actions?.includes('change_effort') && selection.effort ? { effort: selection.effort } : {}),
     };
     const start = beginConversation(newConnectionId, seed);
-    requestAnimationFrame(() => {
-      syncConversationScroll(document, true);
-    });
+    // Follow the seeded turn at the next frame unless the reader scrolls back first (HS2-M3QF19).
+    pinConversationsAfterSend(document);
     try {
       const updated = await new Api(current.apiPath).sendToolTurn(
         newConnectionId,

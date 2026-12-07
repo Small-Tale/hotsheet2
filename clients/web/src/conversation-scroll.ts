@@ -91,33 +91,60 @@ function trackedState(transcript: HTMLElement): TranscriptScrollState {
  * scrolled-back reader, and returning to the bottom pins again.
  */
 export function syncConversationScroll(root: ParentNode = document, force = false): void {
-  for (const transcript of root.querySelectorAll<HTMLElement>('.ai-conversation__transcript')) {
-    const state = trackedState(transcript);
-    const offset = parentOffset(transcript),
-      width = transcript.clientWidth,
-      reflowed = width !== state.width,
-      chromeMoved = !reflowed && Math.abs(offset - state.offset) > 0.5;
-    // Adopt a reader scroll whose event is still pending, and after a reflow the position the browser
-    // anchored. Only a selection-bar move leaves the old position as the one to compensate from.
-    if (!force && !chromeMoved && !clampedBelow(transcript, state)) observeReaderScroll(transcript, state);
-    if (!force && !state.pinned) {
-      // The selection bar is a row above the scroller. Offset its movement so the
-      // message under the reader's eye stays at the same screen position.
-      const target = (state.wanted ?? state.top) + (chromeMoved ? offset - state.offset : 0);
-      transcript.scrollTop = target;
-      state.offset = offset;
-      state.width = width;
-      state.top = transcript.scrollTop;
-      state.wanted = state.top < target - 0.5 ? target : undefined;
-      continue;
-    }
-    transcript.scrollTop = transcript.scrollHeight;
-    state.pinned = true;
-    state.wanted = undefined;
-    state.top = transcript.scrollTop;
+  for (const transcript of root.querySelectorAll<HTMLElement>('.ai-conversation__transcript'))
+    syncTranscript(transcript, force);
+}
+
+function syncTranscript(transcript: HTMLElement, force: boolean): void {
+  const state = trackedState(transcript);
+  const offset = parentOffset(transcript),
+    width = transcript.clientWidth,
+    reflowed = width !== state.width,
+    chromeMoved = !reflowed && Math.abs(offset - state.offset) > 0.5;
+  // Adopt a reader scroll whose event is still pending, and after a reflow the position the browser
+  // anchored. Only a selection-bar move leaves the old position as the one to compensate from.
+  if (!force && !chromeMoved && !clampedBelow(transcript, state)) observeReaderScroll(transcript, state);
+  if (!force && !state.pinned) {
+    // The selection bar is a row above the scroller. Offset its movement so the
+    // message under the reader's eye stays at the same screen position.
+    const target = (state.wanted ?? state.top) + (chromeMoved ? offset - state.offset : 0);
+    transcript.scrollTop = target;
     state.offset = offset;
     state.width = width;
+    state.top = transcript.scrollTop;
+    state.wanted = state.top < target - 0.5 ? target : undefined;
+    return;
   }
+  transcript.scrollTop = transcript.scrollHeight;
+  state.pinned = true;
+  state.wanted = undefined;
+  state.top = transcript.scrollTop;
+  state.offset = offset;
+  state.width = width;
+}
+
+/**
+ * After a chat send, follow each conversation to its end at the next frame, unless the reader scrolls
+ * back before that frame runs (HS2-M3QF19). A transcript mounted at send time is marked as following
+ * now, so the deferred frame is an ordinary sync: it adopts a reader scroll the listener already saw or
+ * whose event is still pending, instead of overriding it. A transcript the send itself mounts (a first
+ * turn) has no reader position yet and is pinned unconditionally, as before.
+ */
+export function pinConversationsAfterSend(
+  root: ParentNode = document,
+  frame: (callback: () => void) => unknown = requestAnimationFrame,
+): void {
+  const following = new Set<HTMLElement>();
+  for (const transcript of root.querySelectorAll<HTMLElement>('.ai-conversation__transcript')) {
+    const state = trackedState(transcript);
+    state.pinned = true;
+    state.wanted = undefined;
+    following.add(transcript);
+  }
+  frame(() => {
+    for (const transcript of root.querySelectorAll<HTMLElement>('.ai-conversation__transcript'))
+      syncTranscript(transcript, !following.has(transcript));
+  });
 }
 
 /**

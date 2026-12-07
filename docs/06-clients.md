@@ -2842,7 +2842,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   re-render drops it, so a completed turn's final message and a growing pill or banner never leave
   the end beneath the composer at the default drawer height or across a wide-narrow-wide resize; a
   reader who scrolled back is never moved or pinned by a clearance change, even when a selection
-  re-render briefly shortens the end (HS2-4J9QFX). A short drawer chat (the default drawer
+  re-render briefly shortens the end (HS2-4J9QFX). Sending a message follows the new turn to the
+  end at the next frame, but a reader who scrolls back before that frame runs (or on a slow host
+  where it is delayed) stays where they scrolled (HS2-M3QF19). A short drawer chat (the default drawer
   gives it about 262 px at 390x844 and at 1280x800) compacts that floating form so the transcript
   keeps room (HS2-SZZGC6): below a 480 px chat height the stuck banner shows its one-line short form
   (same warning tone, icon, and Stop), and the draft grows to 3 rows; below

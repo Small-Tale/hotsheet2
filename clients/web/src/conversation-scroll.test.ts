@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { followConversationEnd, syncConversationScroll } from './conversation-scroll';
+import { followConversationEnd, pinConversationsAfterSend, syncConversationScroll } from './conversation-scroll';
 
 interface FakeTranscript {
   scrollTop: number;
@@ -301,7 +301,97 @@ describe('conversation scroll', () => {
     expect(view.scrollTop).toBe(1_500);
   });
 
+  describe('the deferred pin after a send (HS2-M3QF19)', () => {
+    /** Holds frame callbacks, as a slow host or a held requestAnimationFrame does. */
+    function heldFrames() {
+      const pending: Array<() => void> = [];
+      return {
+        frame: (callback: () => void) => pending.push(callback),
+        release: () => {
+          for (const callback of pending.splice(0)) callback();
+        },
+        get count() {
+          return pending.length;
+        },
+      };
+    }
+
+    it('yields to a reader who scrolls back before the frame, whether or not the event has arrived', () => {
+      for (const dispatched of [true, false]) {
+        const view = transcript(525, 1_219),
+          root = rootOf(view),
+          frames = heldFrames();
+        syncConversationScroll(root);
+        expect(view.scrollTop).toBe(1_219);
+        pinConversationsAfterSend(root, frames.frame);
+        // The reader scrolls back up before the pin frame runs.
+        if (dispatched) view.scroll(298);
+        else view.scrollTop = 298;
+        frames.release();
+        expect(view.scrollTop, `dispatched=${String(dispatched)}`).toBe(298);
+        // Later growth and renders keep the reader in place.
+        view.resize(1_400);
+        syncConversationScroll(root);
+        expect(view.scrollTop).toBe(298);
+      }
+    });
+
+    it('follows the new turn to the end when the reader does not scroll', () => {
+      const view = transcript(525, 1_219),
+        root = rootOf(view),
+        frames = heldFrames();
+      syncConversationScroll(root);
+      pinConversationsAfterSend(root, frames.frame);
+      view.resize(1_500);
+      expect(frames.count).toBe(1);
+      frames.release();
+      expect(view.scrollTop).toBe(1_500);
+    });
+
+    it('brings a scrolled-back sender to the end, then yields to a scroll back after the send', () => {
+      const view = transcript(525, 1_219),
+        root = rootOf(view),
+        frames = heldFrames();
+      syncConversationScroll(root);
+      view.scroll(298);
+      syncConversationScroll(root);
+      expect(view.scrollTop).toBe(298);
+      // Sending from a scrolled-back position follows the new turn, at the next render or frame.
+      pinConversationsAfterSend(root, frames.frame);
+      view.resize(1_400);
+      syncConversationScroll(root);
+      expect(view.scrollTop).toBe(1_400);
+      frames.release();
+      expect(view.scrollTop).toBe(1_400);
+      // A second send whose frame is held: the reader scrolls back again and the frame leaves them.
+      pinConversationsAfterSend(root, frames.frame);
+      view.scrollTop = 600;
+      frames.release();
+      expect(view.scrollTop).toBe(600);
+    });
+
+    it('pins a transcript the send mounts, which has no reader position yet', () => {
+      const existing = transcript(525, 1_219),
+        mounted = transcript(400, 900),
+        mountedList: FakeTranscript[] = [existing],
+        root = { querySelectorAll: () => mountedList } as unknown as ParentNode,
+        frames = heldFrames();
+      syncConversationScroll(root);
+      pinConversationsAfterSend(root, frames.frame);
+      existing.scroll(298);
+      mountedList.push(mounted);
+      frames.release();
+      expect(mounted.scrollTop).toBe(900);
+      expect(existing.scrollTop).toBe(298);
+    });
+  });
+
   it('is a no-op when no conversation is mounted', () => {
+    expect(() => {
+      pinConversationsAfterSend(rootOf(), (callback) => {
+        callback();
+      });
+    }).not.toThrow();
     expect(() => {
       syncConversationScroll(rootOf());
     }).not.toThrow();

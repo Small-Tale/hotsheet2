@@ -26,7 +26,7 @@ import {
   saveConversationStates,
 } from '../conversation-persistence';
 import { createConversationRenderScheduler } from '../conversation-render-scheduler';
-import { syncConversationScroll } from '../conversation-scroll';
+import { pinConversationsAfterSend, syncConversationScroll } from '../conversation-scroll';
 import { mergeInterruptReply } from '../drive-interrupt-reply';
 import type { Project } from '../interactions/types';
 import {
@@ -397,9 +397,8 @@ export function createDriveConversationsController(dependencies: DriveConversati
     // Kerf keeps a focused field's live value through a render, so clear the field directly. Only this
     // conversation's composers: the drawer chat can stay mounted beside the dialog (HS2-YNCQ36).
     for (const composer of conversationComposers(document, connectionId)) composer.value = '';
-    requestAnimationFrame(() => {
-      syncConversationScroll(document, true);
-    });
+    // Follow the new turn at the next frame unless the reader scrolls back first (HS2-M3QF19).
+    pinConversationsAfterSend(document);
     try {
       const updated = await new Api(current.apiPath).sendToolTurn(
         connectionId,
