@@ -1448,6 +1448,13 @@ HS2-XXP9MM covers browser storage write failures in `workspace-session.test.ts`,
 startup browser test switches tabs while storage rejects the workspace writes, then
 checks that the next switch persists after writes recover.
 
+HS2-D7QM9D: the wide Create ticket modal is opaque above the inspector; the inspector text once seen
+through it came from captures taken during the panel's shadow-root fade-in, which `document.getAnimations()`
+does not report. `tests/settled-motion.ts` waits for animations in every shadow root, `captureWidths` uses it,
+and `ticket-creator-visual.spec.ts # captures the wide Create ticket modal opaque over the inspector once its
+fade-in settles (HS2-D7QM9D)` pins opacity 1, an opaque panel background and no running panel animation
+at wide, medium, phone and wide again (it fails with the document-only wait).
+
 HS2-791W19 covers desktop draft attachment bytes. `clients/web/src/desktop-draft-files-bridge.test.ts`
 covers exact binary and Unicode-name round trips across recreated bridges, one private atomic
 record, project/kind/root isolation, removal, a removal sent during a held-stream save, 411 for

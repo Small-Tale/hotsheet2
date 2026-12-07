@@ -13,6 +13,7 @@ import { projectScopedServerPath } from '../src/project-bridge';
 import { projectTab } from './open-mocked-project';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 import { startScreenOpenProject, waitForStartScreen } from './start-screen';
 
 // HS2-791W19: the packaged desktop app serves each launch from a new ephemeral loopback origin.
@@ -357,15 +358,9 @@ export async function captureWidths(page: Page, state: string, surface = dialog(
   ] as const) {
     await page.setViewportSize({ width, height: 900 });
     await expectProjectSidebarLayout(page, width >= 1024);
-    // Review the settled layout, not a rail still sliding after the resize.
-    await page.waitForFunction(() =>
-      document
-        .getAnimations()
-        .every(
-          (animation) =>
-            animation.playState !== 'running' || animation.effect?.getComputedTiming().endTime === Infinity,
-        ),
-    );
+    // Review the settled layout, not a rail still sliding after the resize nor a dialog panel still
+    // fading in from its shadow root, which let the inspector paint through it (HS2-D7QM9D).
+    await waitForSettledMotion(page);
     const box = await surface.boundingBox();
     expect(box?.width).toBeGreaterThan(0);
     expect((box?.x ?? -1) + (box?.width ?? 0)).toBeLessThanOrEqual(width + 1);

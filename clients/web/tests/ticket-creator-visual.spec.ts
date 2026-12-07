@@ -1,8 +1,10 @@
 import { expect, type Locator, test } from '@playwright/test';
 
 import type { FullTicket } from '../src/api';
+import { mockLayeredProjects } from './layered-projects-fixture';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 // HS2-1NBJZH: compare the actual painted list/column surfaces with a private real server.
 test('quietly paints ordinary AI ticket surfaces without dimming content', async ({ page }, testInfo) => {
@@ -102,5 +104,60 @@ test('quietly paints ordinary AI ticket surfaces without dimming content', async
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await server.stop();
+  }
+});
+
+// HS2-D7QM9D: the wide Create ticket modal once showed the inspector's empty-state text through its
+// right side. The panel is opaque and above the backdrop; the text came from captures taken while the
+// panel's shadow-root fade-in was still running, which `document.getAnimations()` does not report.
+test('captures the wide Create ticket modal opaque over the inspector once its fade-in settles (HS2-D7QM9D)', async ({
+  page,
+}) => {
+  await mockLayeredProjects(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const empty = page.getByText('Select a ticket to see and edit its details');
+  await expect(empty).toBeVisible();
+  await page
+    .getByRole('button', { name: /New ticket/ })
+    .first()
+    .click();
+  const host = page.locator('wa-dialog.quick-ticket-dialog');
+  await expect(page.getByRole('dialog', { name: 'Create ticket' })).toBeVisible();
+  const panel = () =>
+    host.evaluate((node) => {
+      const dialog = node.shadowRoot!.querySelector('dialog')!,
+        style = getComputedStyle(dialog),
+        canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext('2d')!;
+      context.fillStyle = style.backgroundColor;
+      context.fillRect(0, 0, 1, 1);
+      const box = dialog.getBoundingClientRect();
+      return {
+        opacity: style.opacity,
+        alpha: context.getImageData(0, 0, 1, 1).data[3],
+        right: box.right,
+        animating: dialog.getAnimations().some((animation) => animation.playState === 'running'),
+      };
+    });
+  for (const [label, width] of [
+    ['wide', 1280],
+    ['medium', 900],
+    ['narrow', 390],
+    ['wide-again', 1280],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await waitForSettledMotion(page);
+    const settled = await panel();
+    // The shared settle wait sees the shadow-root fade-in: the panel is fully opaque when captured.
+    expect(settled).toMatchObject({ opacity: '1', alpha: 255, animating: false });
+    if (width === 1280) {
+      // The wide panel overlaps the inspector's empty state, which it hides rather than shows through.
+      const text = (await empty.boundingBox())!;
+      expect(settled.right).toBeGreaterThan(text.x);
+    }
+    await page.screenshot({ path: `target/visual-captures/hs2-d7qm9d-create-ticket-${label}-${String(width)}.png` });
   }
 });
