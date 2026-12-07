@@ -293,6 +293,7 @@ mod monitor_tests {
     }
 
     struct Monitor {
+        root: PathBuf,
         probe: Arc<RepositoryMonitorProbe>,
         changes: broadcast::Receiver<ChangeEvent>,
         _stop: std::sync::mpsc::Sender<()>,
@@ -302,6 +303,7 @@ mod monitor_tests {
         let (events, changes) = broadcast::channel(1024);
         let (stop_tx, stop_rx) = std::sync::mpsc::channel();
         let probe = Arc::new(RepositoryMonitorProbe::default());
+        let checkout_root = root.to_path_buf();
         let (root, thread_probe) = (root.to_path_buf(), probe.clone());
         std::thread::spawn(move || {
             run_native_repository_monitor_with(
@@ -319,6 +321,7 @@ mod monitor_tests {
             );
         });
         Monitor {
+            root: checkout_root,
             probe,
             changes,
             _stop: stop_tx,
@@ -332,11 +335,29 @@ mod monitor_tests {
             // excluding platform stream, so the announcement must come from a real delivery
             // (no catch-up request). A loaded `fseventsd` was seen holding one past 30 s;
             // allow the same bound as a stream start or replacement on a loaded Mac.
-            wait_for(
-                what,
-                PLATFORM,
-                || matches!(self.changes.try_recv(), Ok(event) if event.kind == "repository_changed"),
-            );
+            let deadline = Instant::now() + PLATFORM;
+            while !matches!(self.changes.try_recv(), Ok(event) if event.kind == "repository_changed")
+            {
+                if Instant::now() >= deadline {
+                    // HS2-6XKF8M: say why, so a failure under a loaded full run is diagnosable.
+                    let status = hotsheet_ticketing::git::command()
+                        .arg("-C")
+                        .arg(&self.root)
+                        .args(["status", "--porcelain", "--ignored"])
+                        .output()
+                        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+                        .unwrap_or_default();
+                    panic!(
+                        "timed out waiting for {what}: streams={} excluded={:?} ignored={:?} \
+                         dropped_as_ignored(last 64)={:?} status:\n{status}",
+                        self.probe.streams(),
+                        self.probe.excluded(),
+                        self.probe.ignored(),
+                        self.probe.dropped_as_ignored(),
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
         }
     }
 

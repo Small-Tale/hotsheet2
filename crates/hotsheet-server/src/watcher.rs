@@ -1840,6 +1840,10 @@ pub(crate) struct RepositoryMonitorProbe {
     /// Rescans and coalesced events, more frequent under an `fseventsd` backlog, name no
     /// such path, so these, not `delivered`, show whether exclusion works.
     inside_excluded: Mutex<Vec<std::path::PathBuf>>,
+    /// HS2-6XKF8M: the last 64 event paths the filter dropped as ignored, and the ignored set
+    /// it last read, so a test that misses an announcement can say why.
+    dropped_as_ignored: Mutex<std::collections::VecDeque<std::path::PathBuf>>,
+    ignored: Mutex<Vec<std::path::PathBuf>>,
     /// Streams started (the first one and each replacement).
     streams: AtomicU64,
     /// The directories the live stream leaves out.
@@ -1863,6 +1867,30 @@ impl RepositoryMonitorProbe {
     #[cfg(all(test, unix))]
     pub(crate) fn delivered(&self) -> u64 {
         self.delivered.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn dropped_as_ignored(&self) -> Vec<std::path::PathBuf> {
+        self.dropped_as_ignored
+            .lock_or_recover()
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ignored(&self) -> Vec<std::path::PathBuf> {
+        self.ignored.lock_or_recover().clone()
+    }
+
+    fn note_dropped(&self, paths: &[std::path::PathBuf]) {
+        let mut dropped = self.dropped_as_ignored.lock_or_recover();
+        for path in paths {
+            if dropped.len() == 64 {
+                dropped.pop_front();
+            }
+            dropped.push_back(path.clone());
+        }
     }
 
     #[cfg(test)]
@@ -2217,10 +2245,13 @@ pub(crate) fn run_native_repository_monitor_with(
                     gate.note_event(Instant::now());
                 } else if filter.is_relevant(&result) {
                     gate.note_event(Instant::now());
-                } else if exclude && let Ok(event) = &result {
-                    for path in &event.paths {
-                        if let Some(entry) = filter.ignored_entry(path) {
-                            *churn.entry(entry.clone()).or_default() += 1;
+                } else if let Ok(event) = &result {
+                    probe.note_dropped(&event.paths);
+                    if exclude {
+                        for path in &event.paths {
+                            if let Some(entry) = filter.ignored_entry(path) {
+                                *churn.entry(entry.clone()).or_default() += 1;
+                            }
                         }
                     }
                 }
@@ -2250,6 +2281,7 @@ pub(crate) fn run_native_repository_monitor_with(
         // be a `.gitignore` edit or a forced add that stops Git ignoring a directory. Either
         // way, learn the ignored set again (HS2-2HZN2C; before, only the first case).
         filter.refresh_ignored(&root);
+        (*probe.ignored.lock_or_recover()).clone_from(&filter.ignored);
         if exclude && replacement.is_none() {
             let desired = desired_repository_exclusions(&root, &filter, &churn);
             let still_ignored =
