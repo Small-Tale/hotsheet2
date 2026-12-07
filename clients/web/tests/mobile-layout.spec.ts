@@ -4,8 +4,11 @@ import type { HostCpuFrame } from '../src/host-cpu-feed';
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { capabilities, DEFAULT_TERMINALS, openDemoProject, project, ticket } from './mobile-project-fixture';
-import { showProjectSidebarAt } from './project-sidebar-layout';
+import { expectProjectSidebarLayout, showProjectSidebarAt } from './project-sidebar-layout';
 import { waitForSettledMotion } from './settled-motion';
+
+/** The pixel size a PNG capture records in its IHDR header. */
+const pngSize = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
 
 type ToastEntranceWindow = Window & {
   __toastEntrance: Promise<{ top: number; viewportHeight: number; coversTop: boolean }[]>;
@@ -1710,6 +1713,8 @@ test('keeps the Project Pane until the selected host reports and remembers Host 
     // The header states the report's real freshness (HS2-34KY0D).
     await expect(hostHeader).toContainText('This computer · updated just now');
     await sidebar.screenshot({ path: testInfo.outputPath('host-stats-first-report-phone.png') });
+    const shell = page.locator('[data-component="app-shell"]'),
+      scale = await page.evaluate(() => devicePixelRatio);
     for (const [label, width] of [
       ['wide', 1440],
       ['medium', 1024],
@@ -1719,7 +1724,16 @@ test('keeps the Project Pane until the selected host reports and remembers Host 
       await showProjectSidebarAt(page, width);
       await expect(pager).toHaveAttribute('data-page', 'host-stats');
       await expect(hostStats.getByRole('region', { name: 'CPU: 42%', exact: true })).toBeVisible();
-      await sidebar.screenshot({ path: testInfo.outputPath(`host-stats-report-${label}.png`) });
+      // The sidebar crop is the same at every width, so capture the whole viewport: the image then
+      // shows the shell at this width, including the narrow-to-wide return (HS2-CBC8BA).
+      await expect.poll(async () => Math.round((await shell.boundingBox())!.width)).toBe(width);
+      await expectProjectSidebarLayout(page, true);
+      await waitForSettledMotion(page);
+      const capture = await page.screenshot({
+        path: testInfo.outputPath(`host-stats-report-${label}.png`),
+        animations: 'disabled',
+      });
+      expect(pngSize(capture)).toEqual({ width: width * scale, height: 900 * scale });
     }
     const disconnected = page.waitForResponse(
       (response) => cpuEndpoint.test(response.url()) && response.status() === 503,
