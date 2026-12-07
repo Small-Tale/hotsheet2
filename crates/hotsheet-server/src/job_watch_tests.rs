@@ -74,10 +74,25 @@ async fn hs2_wpfws8_native_job_changes_reach_the_replay_ring() {
     fx.start(Box::new(PathWatcher::start));
     fx.ready().await;
     fx.create("synthetic-checkout");
-    let event = tokio::time::timeout(Duration::from_secs(30), events.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    // HS2-BCKGBW: a saturated `fseventsd` can hold or drop the single create event, so
+    // rewrite the same revision file each half second until the watcher reports (the
+    // HS2-G64AHV pattern). The rewrite changes no job state, so a delivered change still
+    // carries cursor 1; a watcher that never reports still fails at the loaded-Mac bound.
+    let revision = fx.home.path().join("jobs/synthetic-checkout/revision");
+    let contents = std::fs::read(&revision).unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+    let event = loop {
+        match tokio::time::timeout(Duration::from_millis(500), events.recv()).await {
+            Ok(event) => break event.unwrap(),
+            Err(_) => {
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "no native change in 120 s"
+                );
+                std::fs::write(&revision, &contents).unwrap();
+            }
+        }
+    };
     assert_eq!(event.kind, CHANGE_KIND);
     assert_eq!(event.store, "synthetic-checkout");
     assert_eq!(event.cursor, Some(1));

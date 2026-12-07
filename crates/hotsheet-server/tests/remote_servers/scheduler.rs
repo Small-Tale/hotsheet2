@@ -1080,11 +1080,12 @@ async fn hs2_wsz6hy_offline_and_git_time_zone_edits_wake_the_existing_follower_o
     .await;
     assert_eq!(status, StatusCode::OK, "{start}");
     let start_cursor = start["cursor"].as_u64().unwrap();
+    let settings = project.join(".hotsheet2/settings.json");
 
     // The target feed establishes the checkout observation even before a hosted
     // settings request has ever opened the watcher.
     offline_setting("time_zone", "America/Los_Angeles");
-    let offline = next_zone_change(&mut changes, &checkout.id).await;
+    let offline = resent_zone_change(&mut changes, &checkout.id, &settings).await;
     plan_until(router.clone(), &base, &home, deadline_is(1_577_951_999_999)).await;
 
     let zone_path = format!("/checkouts/{}/time-zone-settings", checkout.id);
@@ -1096,11 +1097,11 @@ async fn hs2_wsz6hy_offline_and_git_time_zone_edits_wake_the_existing_follower_o
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let hosted = next_zone_change(&mut changes, &checkout.id).await;
+    let hosted = resent_zone_change(&mut changes, &checkout.id, &settings).await;
     plan_until(router.clone(), &base, &home, deadline_is(1_577_872_799_999)).await;
 
     git(&["restore", "--source=HEAD", "--", ".hotsheet2/settings.json"]);
-    let restored = next_zone_change(&mut changes, &checkout.id).await;
+    let restored = resent_zone_change(&mut changes, &checkout.id, &settings).await;
     plan_until(router.clone(), &base, &home, deadline_is(1_577_923_199_999)).await;
 
     let (status, body) = call(
@@ -1152,16 +1153,30 @@ async fn receive_zone_change(
     }
 }
 
-async fn next_zone_change(
+/// HS2-BCKGBW: a saturated `fseventsd` can drop a project settings event outright, so rewrite
+/// the same settings bytes each half second until the zone change is announced (the
+/// HS2-G64AHV pattern). An unchanged zone emits nothing, so the rewrites add no wake; a
+/// watcher that never announces still fails at the loaded-Mac bound.
+async fn resent_zone_change(
     changes: &mut tokio::sync::broadcast::Receiver<hotsheet_server::ChangeEvent>,
     checkout_id: &str,
+    settings: &std::path::Path,
 ) -> u64 {
-    tokio::time::timeout(
-        hotsheet_jobs::watch::REAL_STREAM_TEST_BOUND,
-        receive_zone_change(changes, checkout_id),
-    )
-    .await
-    .expect("project time-zone change was never announced")
+    let deadline = tokio::time::Instant::now() + hotsheet_jobs::watch::REAL_STREAM_TEST_BOUND;
+    loop {
+        let wait = std::time::Duration::from_millis(500);
+        if let Ok(cursor) =
+            tokio::time::timeout(wait, receive_zone_change(changes, checkout_id)).await
+        {
+            return cursor;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "project time-zone change was never announced"
+        );
+        let contents = std::fs::read(settings).unwrap();
+        std::fs::write(settings, contents).unwrap();
+    }
 }
 
 async fn bind_due_scheduler(router: &axum::Router, base: &str, checkout_id: &str) {
