@@ -25,7 +25,6 @@ import {
   listRegisteredProjects,
   listServerCheckouts,
   machineServerRequest,
-  migrateHs1Project,
   openLocalProject,
   openRegisteredProject,
   openReviewedRemoteProject,
@@ -153,7 +152,6 @@ export function createDevApp(
   chooseFolder: () => Promise<string | undefined> = () => chooseLocalFolder(),
   setupGit = prepareLocalGitTicketStore,
   connectRemote: (store: string, remote: string) => Promise<void> = connectGitTicketStoreRemote,
-  migrate: (root: string, location?: string) => Promise<unknown> = migrateHs1Project,
   removeHs1: (project: string) => Promise<string[]> = removeImportedHs1Data,
   recover: (value: UnhealthyServerRecovery) => Promise<unknown> = recoverUnhealthyServer,
   listCheckouts: () => Promise<Checkout[]> = listServerCheckouts,
@@ -526,18 +524,6 @@ export function createDevApp(
       return context.json({ connected: true });
     } catch (error) {
       return context.json({ error: error instanceof Error ? error.message : 'Could not connect the Git remote.' }, 400);
-    }
-  });
-  app.post('/__hotsheet/projects/migrate-hs1', async (context) => {
-    if (!local) return context.notFound();
-    try {
-      const body = await context.req.json<{ root: string; location?: string }>();
-      return context.json(await migrate(body.root, body.location), 201);
-    } catch (error) {
-      return context.json(
-        { error: error instanceof Error ? error.message : 'Could not import the Hot Sheet 1 project.' },
-        400,
-      );
     }
   });
   app.post('/__hotsheet/projects/migration-jobs', async (context) => {

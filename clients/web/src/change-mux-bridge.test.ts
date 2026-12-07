@@ -205,7 +205,6 @@ describe('dev bridge endpoint', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       forward,
     );
   const post = (body: string) =>

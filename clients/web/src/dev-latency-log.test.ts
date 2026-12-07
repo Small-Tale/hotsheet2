@@ -73,27 +73,15 @@ describe('dev latency log', () => {
 
 describe('dev bridge latency route', () => {
   const app = (dev: BridgeMode, recorded: unknown[] = []) =>
-    createDevApp(
-      dev,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      {
-        file: '/tmp/dev-latency.jsonl',
-        record: (body: unknown) => {
-          recorded.push(body);
-          if (!(body as { reports?: unknown }).reports) return Promise.reject(new Error('reports must be an array'));
-          return Promise.resolve(1);
-        },
-        recent: () => [{ ...report('click a'), page: '/' }],
+    createDevApp(dev, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+      file: '/tmp/dev-latency.jsonl',
+      record: (body: unknown) => {
+        recorded.push(body);
+        if (!(body as { reports?: unknown }).reports) return Promise.reject(new Error('reports must be an array'));
+        return Promise.resolve(1);
       },
-    );
+      recent: () => [{ ...report('click a'), page: '/' }],
+    });
 
   it('records posted reports and lists recent ones', async () => {
     const recorded: unknown[] = [];

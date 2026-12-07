@@ -81,8 +81,7 @@ describe('HS2-3HC9HT remote project open', () => {
     checkRemoteSession?: (headers: Headers) => Promise<Response>,
   ) {
     // Every injectable between `dev` and `openRemote` keeps its default.
-    const defaults = Array.from({ length: 11 }, () => undefined) as [
-      undefined,
+    const defaults = Array.from({ length: 10 }, () => undefined) as [
       undefined,
       undefined,
       undefined,
@@ -147,8 +146,7 @@ describe('HS2-CD8YNK remote writes behind a TLS-terminating proxy', () => {
   function app(check: (headers: Headers) => Promise<Response>) {
     vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
     const openRemote = vi.fn<(root: string) => Promise<unknown>>(async () => ({ id: 'synthetic' }));
-    const defaults = Array.from({ length: 11 }, () => undefined) as [
-      undefined,
+    const defaults = Array.from({ length: 10 }, () => undefined) as [
       undefined,
       undefined,
       undefined,
@@ -209,8 +207,7 @@ describe('HS2-ZVSMTZ remote change-poll multiplexer', () => {
     const check = vi.fn<(headers: Headers) => Promise<Response>>(async () =>
       ok ? Response.json({ origin: PAIRED }) : Response.json({ error: 'no' }, { status: 401 }),
     );
-    const defaults = Array.from({ length: 10 }, () => undefined) as [
-      undefined,
+    const defaults = Array.from({ length: 9 }, () => undefined) as [
       undefined,
       undefined,
       undefined,
@@ -273,8 +270,7 @@ describe('HS2-9FWETT remote HS1 migration status', () => {
     const check = vi.fn<(headers: Headers) => Promise<Response>>(async () =>
       Response.json({ origin: 'https://synthetic-host.example.ts.net' }),
     );
-    const before = Array.from({ length: 7 }, () => undefined) as [
-      undefined,
+    const before = Array.from({ length: 6 }, () => undefined) as [
       undefined,
       undefined,
       undefined,
@@ -329,8 +325,7 @@ describe('HS2-85W6BE / HS2-DXM0YN session grants on a remote-mode bridge', () =>
     vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
     const chooseFolder = vi.fn<() => Promise<string | undefined>>(async () => '/synthetic/chosen');
     // `chooseFolder` is the third injectable; the nine after it and `openRemote` keep their defaults.
-    const defaults = Array.from({ length: 9 }, () => undefined) as [
-      undefined,
+    const defaults = Array.from({ length: 8 }, () => undefined) as [
       undefined,
       undefined,
       undefined,
@@ -414,8 +409,7 @@ describe('HS2-85W6BE / HS2-DXM0YN session grants on a remote-mode bridge', () =>
     function target(device: Record<string, unknown>) {
       vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
       const forward = vi.fn<(project: string) => Promise<Response>>(async () => Response.json({ events: [] }));
-      const defaults = Array.from({ length: 8 }, () => undefined) as [
-        undefined,
+      const defaults = Array.from({ length: 7 }, () => undefined) as [
         undefined,
         undefined,
         undefined,
@@ -529,8 +523,7 @@ describe('HS2-85W6BE / HS2-DXM0YN session grants on a remote-mode bridge', () =>
 describe('HS2-4B0KSD session failures reach the page by kind', () => {
   function app(check: (headers: Headers) => Promise<Response>) {
     vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
-    const defaults = Array.from({ length: 11 }, () => undefined) as [
-      undefined,
+    const defaults = Array.from({ length: 10 }, () => undefined) as [
       undefined,
       undefined,
       undefined,

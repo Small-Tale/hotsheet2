@@ -1227,29 +1227,15 @@ describe('Hot Sheet 1 project import bridge', () => {
       await rm(parent, { recursive: true, force: true });
     }
   });
-  it('exposes explicit import and cleanup actions only through the local bridge', async () => {
-    const migrate = vi.fn().mockResolvedValue({
-        ticketStore: '/tickets/demo.hs2',
-        connectionId: 'source',
-        tickets: 12,
-        attachments: 3,
-        toolsConfigured: true,
-      }),
-      remove = vi.fn().mockResolvedValue(['db', 'settings.json']),
-      app = createDevApp(true, undefined, undefined, undefined, undefined, migrate, remove);
-    const imported = await app.request('/__hotsheet/projects/migrate-hs1', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{"root":"/work/demo","location":"/tickets/demo.hs2"}',
-    });
-    expect(imported.status).toBe(201);
-    expect(await imported.json()).toMatchObject({ tickets: 12, attachments: 3 });
-    expect(migrate).toHaveBeenCalledWith('/work/demo', '/tickets/demo.hs2');
+  it('exposes the explicit cleanup action only through the local bridge', async () => {
+    const remove = vi.fn().mockResolvedValue(['db', 'settings.json']),
+      app = createDevApp(true, undefined, undefined, undefined, undefined, remove);
+    // HS2-P1T6BC: HS1 import runs only as a migration job; the synchronous route is gone.
+    expect((await app.request('/__hotsheet/projects/migrate-hs1', { method: 'POST' })).status).toBe(404);
     const cleaned = await app.request('/__hotsheet/projects/demo/hs1-data', { method: 'DELETE' });
     expect(await cleaned.json()).toEqual({ removed: ['db', 'settings.json'] });
     expect(remove).toHaveBeenCalledWith('demo');
-    const disabled = createDevApp(false, undefined, undefined, undefined, undefined, migrate, remove);
-    expect((await disabled.request('/__hotsheet/projects/migrate-hs1', { method: 'POST' })).status).toBe(404);
+    const disabled = createDevApp(false, undefined, undefined, undefined, undefined, remove);
     expect((await disabled.request('/__hotsheet/projects/demo/hs1-data', { method: 'DELETE' })).status).toBe(404);
   });
 });
@@ -1432,7 +1418,6 @@ describe('remote project checkouts (HS2-QMR41J, HS2-VFNCXG)', () => {
         undefined,
         undefined,
         undefined,
-        undefined,
         list,
       ).request('/__hotsheet/checkouts');
       expect(response.status).toBe(200);
@@ -1444,7 +1429,6 @@ describe('remote project checkouts (HS2-QMR41J, HS2-VFNCXG)', () => {
     const list = vi.fn().mockRejectedValue(new Error('server unreachable'));
     const response = await createDevApp(
       true,
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -1789,22 +1773,16 @@ describe('machine server supervision', () => {
     const recover = vi.fn().mockResolvedValue(replacement),
       body = { store: '/tickets', expected: { pid: running.pid, url: running.url, started_at: running.started_at } },
       request = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
-    const response = await createDevApp(
-      true,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      recover,
-    ).request('/__hotsheet/server/recover-unhealthy', request);
+    const response = await createDevApp(true, undefined, undefined, undefined, undefined, undefined, recover).request(
+      '/__hotsheet/server/recover-unhealthy',
+      request,
+    );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ recovered: true });
     expect(recover).toHaveBeenCalledWith(body);
     expect(
       (
-        await createDevApp(false, undefined, undefined, undefined, undefined, undefined, undefined, recover).request(
+        await createDevApp(false, undefined, undefined, undefined, undefined, undefined, recover).request(
           '/__hotsheet/server/recover-unhealthy',
           request,
         )
