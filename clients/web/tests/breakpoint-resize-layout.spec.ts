@@ -154,3 +154,67 @@ test('HS2-5DQAE5 keeps the Code Review inspector inside the viewport across desk
   expect(await overflowingRightEdge(page)).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath('hs2-5dqae5-1280-return.png') });
 });
+
+test('HS2-XQN8Q2 keeps the toast dismiss control inside its surface across wide → medium → narrow → wide', async ({
+  page,
+}, testInfo) => {
+  // Keep the toast up while the viewport changes: stretch only its reading-time timer.
+  await page.addInitScript(() => {
+    const original = window.setTimeout.bind(window);
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...rest: unknown[]) =>
+      original(
+        handler,
+        new Error().stack?.includes('toast-lifetime') ? 600_000 : delay,
+        ...rest,
+      )) as typeof window.setTimeout;
+  });
+  await page.setViewportSize({ width: 2048, height: 1128 });
+  await openDemoProject(page);
+  // The reader is a modal dialog, so the toast stack is hosted inside it (HS2-M2G31B).
+  await page.locator('[data-component="summary-row"][data-ticket-slug="HS2-M1"]').dblclick();
+  const reader = page.locator('dialog[data-reader-dialog][open]');
+  await reader.getByRole('button', { name: 'Copy ticket number HS2-M1' }).first().click();
+  const toast = page.locator('wa-toast-item:has(.app-toast)');
+  await expect(toast).toBeVisible();
+  for (const [width, height] of [
+    [2048, 1128],
+    [1100, 900],
+    [390, 844],
+    [2048, 1128],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await twoFrames(page);
+    await page.waitForFunction(() =>
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            animation.playState !== 'running' || animation.effect?.getComputedTiming().endTime === Infinity,
+        ),
+    );
+    const geometry = await toast.evaluate((item) => {
+      const box = (element: Element | null | undefined) => {
+        if (!element) return null;
+        const { left, right } = element.getBoundingClientRect();
+        return { left, right };
+      };
+      return {
+        viewport: window.innerWidth,
+        item: box(item),
+        button: box(item.shadowRoot?.querySelector('[part~="close-button"]')),
+        icon: box(item.shadowRoot?.querySelector('[part~="close-icon"]')),
+      };
+    });
+    expect(geometry.item && geometry.button && geometry.icon).toBeTruthy();
+    const { item, button, icon } = geometry as Record<'item' | 'button' | 'icon', { left: number; right: number }>;
+    expect(item.left).toBeGreaterThanOrEqual(0);
+    expect(item.right).toBeLessThanOrEqual(geometry.viewport);
+    expect(button.left).toBeGreaterThanOrEqual(item.left);
+    expect(button.right).toBeLessThanOrEqual(item.right);
+    // The glyph keeps a clear inset from the surface's trailing edge.
+    expect(item.right - icon.right).toBeGreaterThanOrEqual(8);
+    await page.screenshot({ path: testInfo.outputPath(`hs2-xqn8q2-${width}.png`) });
+  }
+  await toast.locator('[part~="close-button"]').click();
+  await expect(toast).toHaveCount(0);
+});
