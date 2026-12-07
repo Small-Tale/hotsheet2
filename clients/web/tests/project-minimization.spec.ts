@@ -72,17 +72,21 @@ test('HS2-4Q9DVS minimizes selected and background desktop tabs, then restores i
   await expect(strip.locator('[data-tab-kind="project"]')).toHaveCount(1);
   await strip.locator('[data-project-id="demo-checkout"]').first().click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Minimize Tab' }).click();
-  await expect(page.getByRole('button', { name: 'Minimized Projects' })).toBeVisible();
+  // The tab strip's trigger, by exact name: the grid sidebar's Minimized Projects headers (HS2-RNW1YT) are
+  // named with their count and repeat on each PagedView page; Kerf makes the off-screen pages `inert`,
+  // which Playwright's role queries still match.
+  const minimizedTrigger = page.getByRole('button', { name: 'Minimized Projects', exact: true });
+  await expect(minimizedTrigger).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add Project' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('HS2-4Q9DVS-all-minimized-wide.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 960, height: 900 });
-  await expect(page.getByRole('button', { name: 'Minimized Projects' })).toBeVisible();
+  await expect(minimizedTrigger).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('HS2-4Q9DVS-all-minimized-medium.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole('button', { name: 'Minimized Projects' })).toBeVisible();
+  await expect(minimizedTrigger).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('HS2-4Q9DVS-all-minimized-narrow.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(page.getByRole('button', { name: 'Minimized Projects' })).toBeVisible();
+  await expect(minimizedTrigger).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath('HS2-4Q9DVS-all-minimized-wide-return.png'),
     animations: 'disabled',
