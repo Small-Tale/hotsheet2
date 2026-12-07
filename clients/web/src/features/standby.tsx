@@ -18,7 +18,6 @@ import { withControlledOpen } from '../controlled-open';
 import { syncDesktopCursorHidden } from '../desktop-cursor';
 import { featureOn } from '../feature-areas';
 import type { HostHealthSnapshot } from '../host-health';
-import { parseRemoteProjectId } from '../remote-projects/identity';
 import {
   createStandbyCursor,
   createStandbyIdleTimer,
@@ -37,9 +36,6 @@ export interface StandbyLiveStates {
   states: { readonly value: unknown };
   forProjects(projectIds: Iterable<string>): LiveStoreState[];
 }
-
-/** The away digest's live-state diff and window tokens read this machine's stores only (HS2-RVQ2J5). */
-const localProjectIds = (ids: readonly string[]) => ids.filter((id) => !parseRemoteProjectId(id));
 
 /** The server calls standby makes: only its machine-wide settings. The display itself reads nothing. */
 export interface StandbyApi {
@@ -74,7 +70,10 @@ export interface StandbyControllerDependencies {
    * what completed meanwhile (HS2-JJ9RYN). A failed read counts none.
    */
   completions?: (projectIds: readonly string[]) => Promise<readonly CalibrationReport[]>;
-  /** Tokens the open projects' stores recorded in the standby window, read once on exit (HS2-ZTRF4Q). */
+  /**
+   * Tokens the open projects' stores recorded in the standby window, read once on exit (HS2-ZTRF4Q).
+   * A remote tab's store comes with its qualified key, as standby shows it (HS2-C5XSRH).
+   */
   windowTokens?: (
     stores: ReadonlyArray<{ projectId: string; store: string }>,
     sinceMs: number,
@@ -185,7 +184,8 @@ export function createStandbyController(dependencies: StandbyControllerDependenc
     const host = dependencies.hostHealth?.();
     const record = away;
     if (!record) return;
-    const open = localProjectIds(dependencies.openProjectIds()),
+    // Every open tab's stores, local and remote (HS2-C5XSRH), as standby itself shows them.
+    const open = dependencies.openProjectIds(),
       visible = dependencies.liveStates.forProjects(open),
       at = now();
     observeAwayStates(record, awaySeen, visible, open, at);
@@ -197,7 +197,7 @@ export function createStandbyController(dependencies: StandbyControllerDependenc
   });
 
   function beginAway() {
-    const open = localProjectIds(dependencies.openProjectIds()),
+    const open = dependencies.openProjectIds(),
       visible = dependencies.liveStates.forProjects(open);
     awayDigest.value = undefined;
     awaySeen = new Map(visible.map((state) => [state.store, state]));
@@ -211,7 +211,7 @@ export function createStandbyController(dependencies: StandbyControllerDependenc
       exitedAt = now(),
       open = dependencies.openProjectIds(),
       // Need you counts what waits at the moment standby exits.
-      current = dependencies.liveStates.forProjects(localProjectIds(open));
+      current = dependencies.liveStates.forProjects(open);
     let reports: readonly CalibrationReport[] = [];
     let windowTokens: AwayWindowUsage | undefined;
     const stores = current.flatMap((state) => {

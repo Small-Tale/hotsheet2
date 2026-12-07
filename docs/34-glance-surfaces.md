@@ -135,9 +135,9 @@ The original request on HS2-CT5EWR. Mocks: `m4-standby-all-clear-desktop`,
   count too (HS2-RVQ2J5): their status rows and Stalled/Halted/Waiting callouts show beside local ones, named
   `<remote host> · <store name>` so equal names on two machines stay distinct, and the tokens/min gauge and
   tickets-updated count sum every open tab across servers. A store two remote tabs on one server share shows
-  once. Closing a remote tab removes its rows. Host warnings, the away digest's live-state diff and its
-  window tokens stay on this machine (follow-up HS2-C5XSRH); the macOS screen saver page keeps local stores
-  only (HS2-272CJB).
+  once. Closing a remote tab removes its rows. The away digest covers remote tabs the same way (§34.9,
+  HS2-C5XSRH). Host warnings stay on this machine; the macOS screen saver page keeps local stores only
+  (HS2-272CJB).
 - **Devices:** request a Screen Wake Lock on phones and tablets, drift content slowly against OLED burn-in,
   and respect `prefers-reduced-motion`.
 - **Requests:** standby issues no requests of its own; it renders the pushed live state model.
@@ -316,7 +316,8 @@ final annotation: the host/update metadata shares the Resources header's left ed
   runs on, so a remote tab shows its own server's health and never this machine's. Each remote project owns a
   host-health resource read through its bridge path, fed by that tab's `host_health` events and resync; until
   it has read once the tab shows no callouts rather than the local ones. The local resource and the away
-  digest keep reading this machine; standby's project rows, callouts and totals include remote tabs (HS2-RVQ2J5).
+  digest's host rows keep reading this machine; standby's project rows, callouts and totals, and the away
+  digest's project rows and tiles, include remote tabs (HS2-RVQ2J5, HS2-C5XSRH).
 - **Server host gauges (HS2-EQFKM2).** Live shows CPU utilization and physical memory used on
   0–100% scales. Compact Live puts each reading next to its label and shows the host name for
   remote projects. The accessible region identifies the host in both modes. The fast CPU feed is
@@ -535,6 +536,15 @@ Shown on leaving standby, approved as `m7-away-digest-light`, composed with Kerf
     (HS2-9V4CGN). The tile reads `Tokens · $6.20` when every store reported a cost and priced all its
     usage, and the window read's tokens are the ones shown; otherwise it shows tokens alone (an
     unpriced model, an older server, or the snapshot fallback).
+- **Remote project tabs (HS2-C5XSRH).** The digest covers every open tab, as standby does (§34.5).
+  A remote tab's stores are recorded under their binding-qualified keys and named
+  `<remote host> · <store name>`, so their stalled, waiting, usage-limit and finished-run rows, Need
+  you, and the snapshot token fallback count beside local ones. The window token read for a remote
+  store goes through that tab's bridge path with the remote server's native store id, one read per
+  store; a key that belongs to another binding is never sent. Completions already read every open
+  tab. Open and Answer on a remote row open the ticket in that remote tab: the row's project id is
+  passed beside the slug, because a `remote:<binding>:<checkout>` id is not valid `@project/` link text.
+  Host rows stay this machine's.
 - **Silent exit.** The digest shows only when some row, completion, or token was recorded; otherwise
   standby exits silently. Re-entering standby while the exit's completions load drops that digest.
 - **Dialog.** Kerf `DialogSurface`, named "While you were away" and described by the time range. Need

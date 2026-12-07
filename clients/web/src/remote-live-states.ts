@@ -103,7 +103,7 @@ export function allProjectLiveStates(
       if (!parsed) continue;
       const host = remoteHost(projectId);
       for (const state of remote.forProject(projectId)) {
-        const key = `remote:${parsed.bindingId}:${state.store}`,
+        const key = qualifiedRemoteStore(parsed.bindingId, state.store),
           seen = remoteStates.get(key);
         if (seen) {
           if (!seen.checkouts.includes(projectId))
@@ -122,4 +122,22 @@ export function allProjectLiveStates(
   }
 
   return { states, forProjects };
+}
+
+/** A remote store's key among all open projects' stores: qualified by its binding (HS2-RVQ2J5). */
+function qualifiedRemoteStore(bindingId: string, store: string): string {
+  return `remote:${bindingId}:${store}`;
+}
+
+/**
+ * The store id to send to the server a project tab talks to (HS2-C5XSRH). A local store's key is its
+ * id; a remote tab's store is keyed `remote:<binding>:<store>` among all open projects, and its server
+ * knows only the native id. `undefined` when the key belongs to another binding, so a read never
+ * reaches the wrong server.
+ */
+export function projectStoreId(projectId: string, store: string): string | undefined {
+  const parsed = parseRemoteProjectId(projectId);
+  if (!parsed) return store;
+  const prefix = qualifiedRemoteStore(parsed.bindingId, '');
+  return store.startsWith(prefix) && store.length > prefix.length ? store.slice(prefix.length) : undefined;
 }

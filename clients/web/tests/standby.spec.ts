@@ -644,3 +644,107 @@ test('standby includes remote project tabs, labelled with their host, until the 
   await expect(screen).not.toContainText('Build host');
   await expect(alert).toHaveCount(0);
 });
+
+// HS2-C5XSRH: the away digest covers remote project tabs too. While standby shows, only the remote tab's
+// store starts waiting on the user; leaving standby lists that row under its host's name, counts it in
+// Need you, and reads the window's tokens for the remote store through that tab's bridge path with the
+// remote server's native store id.
+test('the away digest includes remote project tabs and reads their window tokens through the tab (HS2-C5XSRH)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const host = await openStandbyProject(page);
+  const remoteId = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', 'api-ab12cd'),
+    remotePath = `/__hotsheet/project-api/${encodeURIComponent(remoteId)}`;
+  await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+    route.fulfill({
+      status: 201,
+      json: {
+        ...project(remoteId, remoteId),
+        name: 'Build host · API',
+        remoteHost: 'Build host',
+        stores: [],
+        apiPath: remotePath,
+      },
+    }),
+  );
+  await page.route(`**${remotePath}/live-state`, (route) =>
+    route.fulfill({ json: { epoch_ms: 1, stores: [store('hs2', 'Hot Sheet 2', 'api-ab12cd', 'active', host.now)] } }),
+  );
+  // `GET /stores/{id}/live-tokens` on each server: the remote store recorded 30k tokens, local ones 2k each.
+  const tokenReads: string[] = [];
+  await page.route('**/stores/*/live-tokens**', (route) => {
+    const url = new URL(route.request().url()),
+      remoteRead = url.pathname.startsWith(remotePath),
+      storeId = decodeURIComponent(/\/stores\/([^/]+)\/live-tokens/u.exec(url.pathname)?.[1] ?? '');
+    tokenReads.push(`${remoteRead ? 'remote' : 'local'}:${storeId}`);
+    return route.fulfill({
+      json: {
+        store: storeId,
+        since_ms: Number(url.searchParams.get('since_ms')),
+        until_ms: Number(url.searchParams.get('until_ms')),
+        tokens: remoteRead ? 30_000 : 2_000,
+        complete: true,
+        cost_usd: remoteRead ? 3 : 0.2,
+        unpriced_tokens: 0,
+      },
+    });
+  });
+  await page.getByRole('button', { name: 'Add Project' }).click();
+  await page.getByRole('button', { name: 'Local Project' }).click();
+  await expect(page.getByRole('tab', { name: /Build host · API/ })).toBeVisible({ timeout: 30_000 });
+  const remoteSocket = () =>
+    host.sockets.find((socket) => decodeURIComponent(socket.url()).includes(decodeURIComponent(remotePath)));
+  await expect.poll(() => Boolean(remoteSocket())).toBe(true);
+
+  await page.getByRole('button', { name: 'Enter Standby' }).click();
+  await expect(standby(page)).toBeVisible();
+  const waiting = {
+    ...store('hs2', 'Hot Sheet 2', 'api-ab12cd', 'active', host.now, 2),
+    state: 'waiting_on_you',
+    waiting: {
+      count: 1,
+      tickets: [{ ticket: 'HS2-R1', slug: 'HS2-R1', title: 'Synthetic remote question', reason: 'feedback' }],
+    },
+  };
+  remoteSocket()!.send(
+    JSON.stringify({ cursor: 1, store: 'hs2', kind: 'live_state', id: 'hs2', slug: '', live: waiting }),
+  );
+  await expect(
+    standby(page).locator('[data-role="standby-row"]', { hasText: 'Build host · Hot Sheet 2' }),
+  ).toHaveAttribute('data-alert', 'true');
+  await page.keyboard.press('Escape');
+  const digest = page.locator('[data-away-digest]');
+  await expect(digest).toBeVisible();
+  const row = digest.locator('[data-away-event="waiting"]');
+  await expect(row).toContainText('Build host · Hot Sheet 2 waited on you from');
+  await expect(row).toContainText('HS2-R1');
+  await expect(digest.locator('[data-away-tile="need-you"]')).toHaveAttribute('data-attention', 'true');
+  // Both local stores and the remote one: 2k + 2k + 30k, all priced.
+  await expect(digest.locator('[data-away-tile="tokens"]')).toContainText('34k');
+  await expect(digest.locator('[data-away-tile="tokens"]')).toContainText('Tokens · $3.40');
+  expect([...tokenReads].sort()).toEqual(['local:hs2', 'local:stw', 'remote:hs2']);
+  for (const [width, height, name] of [
+    [1440, 900, 'wide'],
+    [1024, 768, 'medium'],
+    [390, 844, 'narrow'],
+    [1440, 900, 'wide-again'],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await digest.evaluate((node) =>
+      Promise.all(node.getAnimations({ subtree: true }).map((item) => item.finished.catch(() => undefined))),
+    );
+    const box = await digest.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: `target/visual-captures/hs2-c5xsrh-remote-away-digest-${name}.png` });
+  }
+  // Answer opens the waiting ticket in the remote tab, through that tab's own project API.
+  const search = page.waitForRequest(
+    (request) =>
+      request.url().includes(remotePath) && request.url().includes('/tickets') && request.url().includes('HS2-R1'),
+  );
+  await row.getByRole('button', { name: 'Answer' }).click();
+  await search;
+  await expect(digest).toHaveCount(0);
+});

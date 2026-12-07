@@ -342,7 +342,7 @@ import { createProjectWarmCache } from '../project-warm-cache';
 import { createProviderQueueObservation, type ProviderQueueState } from '../provider-queue-observation';
 import { createRefreshBarrier } from '../refresh-barrier';
 import { createRemoteHostHealth, projectHostHealth } from '../remote-host-health';
-import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates } from '../remote-live-states';
+import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates, projectStoreId } from '../remote-live-states';
 import {
   desktopRemoteDiscover,
   desktopRemoteForget,
@@ -418,7 +418,7 @@ import { followUpLinkAvailability } from '../ticket-follow-up-link';
 import { projectTicketGroupName } from '../ticket-group-state';
 import { clusterTicketsByGroup, ticketGroupValue } from '../ticket-groups';
 import { linkedTicketJobs, ticketJobIndicator, ticketJobsState } from '../ticket-jobs';
-import { parseTicketLinkReference, resolveTicketLink, type TicketLinkMatch } from '../ticket-link-resolution';
+import { resolveTicketLink, type TicketLinkMatch, ticketReferenceInProject } from '../ticket-link-resolution';
 import { milestoneAssignmentChoices, ticketMilestoneFields } from '../ticket-milestone-fields';
 import { waitForTicketMotionSettled } from '../ticket-motion';
 import { type ClipboardTicket, type TicketHistory, type TicketSnapshot } from '../ticket-operations';
@@ -4865,7 +4865,7 @@ export async function startHotSheetWebClient() {
     projectId?: string,
     preferredProjectId = activeTicketReaderProject(linkedReaderStack.value, selectedProjectId.value),
   ) {
-    const reference = parseTicketLinkReference(projectId ? `@${projectId}/${slug}` : slug);
+    const reference = ticketReferenceInProject(slug, projectId);
     if (!reference) {
       showToast(`No exact match for ${slug}.`);
       return;
@@ -5748,10 +5748,12 @@ export async function startHotSheetWebClient() {
       const byProject = new Map(projects.peek().map((item) => [item.id, item]));
       const totals = await Promise.all(
         stores.map(({ projectId, store }) => {
-          const item = byProject.get(projectId);
-          return item
+          // HS2-C5XSRH: a remote tab's store is read through that tab's bridge path with its native id.
+          const item = byProject.get(projectId),
+            native = projectStoreId(projectId, store);
+          return item && native !== undefined
             ? new Api(item.apiPath, '', { trackBusy: false })
-                .storeLiveTokens(store, sinceMs, untilMs)
+                .storeLiveTokens(native, sinceMs, untilMs)
                 .catch(() => undefined)
             : Promise.resolve(undefined);
         }),

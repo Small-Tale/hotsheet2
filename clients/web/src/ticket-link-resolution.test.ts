@@ -8,6 +8,7 @@ import {
   resolveTicketLink,
   type TicketLinkMatch,
   ticketLinkMatchKey,
+  ticketReferenceInProject,
   ticketReferencePattern,
 } from './ticket-link-resolution';
 
@@ -199,5 +200,22 @@ describe('copies of one ticket in several tabs (HS2-MBFGRV)', () => {
       remote,
     );
     expect(resolution).toMatchObject({ kind: 'open', match: { projectId: 'local' } });
+  });
+});
+
+describe('a ticket in a known open project (HS2-C5XSRH)', () => {
+  it('scopes a slug to the given project, including a remote tab id that link text cannot carry', () => {
+    const remote = 'remote:01M7S5JGSGWFWB3A2WHJ0P2NTC:api-ab12cd';
+    expect(parseTicketLinkReference(`@${remote}/HS2-R1`)).toBeUndefined();
+    expect(ticketReferenceInProject('HS2-R1', remote)).toEqual({
+      raw: `@${remote}/HS2-R1`,
+      slug: 'HS2-R1',
+      projectId: remote,
+    });
+    expect(ticketReferenceInProject('HS2-R1', 'beta-02')).toEqual(parseTicketLinkReference('@beta-02/HS2-R1'));
+    expect(ticketReferenceInProject('HS2-R1')).toEqual({ raw: 'HS2-R1', slug: 'HS2-R1' });
+    expect(ticketReferenceInProject('not a slug', remote)).toBeUndefined();
+    // A slug that already names its project keeps it.
+    expect(ticketReferenceInProject('@beta-02/HS2-R1', remote)?.projectId).toBe('beta-02');
   });
 });

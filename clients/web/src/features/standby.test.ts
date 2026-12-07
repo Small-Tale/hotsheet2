@@ -432,7 +432,7 @@ describe('standby controller (HS2-EQVZTZ)', () => {
       expect(untilMs).toBeGreaterThanOrEqual(sinceMs);
     });
 
-    it('HS2-RVQ2J5 keeps remote tabs out of the away window while completions still read every open tab', async () => {
+    it('HS2-C5XSRH counts remote tabs in the away digest: their rows, Need you and window token stores', async () => {
       const local = createLiveStateStore();
       local.apply(live(1));
       const remote = createRemoteLiveStates();
@@ -447,16 +447,65 @@ describe('standby controller (HS2-EQVZTZ)', () => {
       const completions = vi.fn(() => Promise.resolve([] as CalibrationReport[]));
       const { controller } = harness({ liveStates, openProjectIds: () => ['p1', remoteId], windowTokens, completions });
       controller.enter();
+      // Only the remote tab's store changes while standby shows: a new waiting ticket and a stall.
+      remote.storeFor(remoteId).apply(
+        live(2, {
+          checkouts: ['demo-ab12cd'],
+          state: 'waiting_on_you',
+          waiting: { count: 1, tickets: [{ ticket: 'STW-7', slug: 'STW-7', title: 'Copy', reason: 'feedback' }] },
+          activity: { ...live(2).activity, stalled: [{ slug: 'STW-8', worker: 'w' }] },
+        }),
+      );
       controller.exit();
       await vi.waitFor(() => {
-        expect(windowTokens).toHaveBeenCalledTimes(1);
+        expect(controller.awayDigest.value).toBeDefined();
       });
+      const digest = controller.awayDigest.value!,
+        remoteStore = 'remote:01M7S5JGSGWFWB3A2WHJ0P2NTC:stw';
+      expect(digest.events).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            kind: 'stalled',
+            slug: 'STW-8',
+            store: remoteStore,
+            name: 'build-box · Small Tale Website',
+            projectId: remoteId,
+          }),
+          expect.objectContaining({ kind: 'waiting', slug: 'STW-7', store: remoteStore, projectId: remoteId }),
+        ]),
+      );
+      expect(digest.needYou).toBe(1);
+      expect(digest.tokens).toBe(10);
+      // Both stores' windows are read: the remote one under its qualified key, for its own tab.
       expect(windowTokens.mock.calls[0]).toEqual([
-        [{ projectId: 'p1', store: 'stw' }],
+        [
+          { projectId: 'p1', store: 'stw' },
+          { projectId: remoteId, store: remoteStore },
+        ],
         expect.any(Number),
         expect.any(Number),
       ]);
       expect(completions).toHaveBeenCalledWith(['p1', remoteId]);
+    });
+
+    it('HS2-C5XSRH stays silent when nothing changed on a remote tab either', async () => {
+      const remote = createRemoteLiveStates();
+      const remoteId = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', 'demo-ab12cd');
+      remote.storeFor(remoteId).apply(live(1, { checkouts: ['demo-ab12cd'] }));
+      const liveStates = allProjectLiveStates(createLiveStateStore(), remote, () => 'build-box');
+      const windowTokens = vi.fn(() => Promise.resolve({ tokens: 0, costUsd: null }));
+      const { controller } = harness({
+        liveStates,
+        openProjectIds: () => [remoteId],
+        windowTokens,
+        completions: () => Promise.resolve([]),
+      });
+      controller.enter();
+      controller.exit();
+      await vi.waitFor(() => {
+        expect(windowTokens).toHaveBeenCalledTimes(1);
+      });
+      expect(controller.awayDigest.value).toBeUndefined();
     });
 
     it('HS2-ZTRF4Q shows tokens as unknown when the window read fails and nothing was seen', async () => {

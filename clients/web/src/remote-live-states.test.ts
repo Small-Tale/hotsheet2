@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { LiveStoreState } from './api';
 import { createLiveStateStore } from './live-state';
-import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates } from './remote-live-states';
+import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates, projectStoreId } from './remote-live-states';
 import { remoteProjectId } from './remote-projects/identity';
 
 const BINDING = '01M7S5JGSGWFWB3A2WHJ0P2NTC';
@@ -156,5 +156,26 @@ describe('all open projects, local and remote (HS2-RVQ2J5)', () => {
     expect(runs).toBe(5);
     expect(all.forProjects([REMOTE])).toEqual([]);
     dispose();
+  });
+});
+
+describe('the store id each server knows (HS2-C5XSRH)', () => {
+  it('keeps a local id, unqualifies a remote store for its own binding, and refuses another binding', () => {
+    const remote = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', 'demo-ab12cd');
+    expect(projectStoreId('demo-ab12', 'stw')).toBe('stw');
+    expect(projectStoreId(remote, 'remote:01M7S5JGSGWFWB3A2WHJ0P2NTC:stw')).toBe('stw');
+    expect(projectStoreId(remote, 'remote:01ARZ3NDEKTSV4RRFFQ69G5FAV:stw')).toBeUndefined();
+    expect(projectStoreId(remote, 'stw')).toBeUndefined();
+    expect(projectStoreId(remote, 'remote:01M7S5JGSGWFWB3A2WHJ0P2NTC:')).toBeUndefined();
+  });
+
+  it('round-trips every store key all open projects show', () => {
+    const local = createLiveStateStore(),
+      remote = createRemoteLiveStates(),
+      remoteId = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', 'demo-ab12cd');
+    remote.storeFor(remoteId).apply(snapshot({ store: 'native-store', checkouts: ['demo-ab12cd'] }));
+    const [state] = allProjectLiveStates(local, remote, () => 'build-box').forProjects([remoteId]);
+    expect(state.store).not.toBe('native-store');
+    expect(projectStoreId(remoteId, state.store)).toBe('native-store');
   });
 });

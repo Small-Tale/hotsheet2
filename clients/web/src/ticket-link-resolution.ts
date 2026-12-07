@@ -51,6 +51,17 @@ export function parseTicketLinkReference(value: string): TicketLinkReference | u
   return { raw, slug: match[2], ...(match[1] ? { projectId: match[1] } : {}) };
 }
 
+/**
+ * A ticket slug in a known open project, such as an away digest row's (HS2-C5XSRH). The project id is
+ * taken as given rather than parsed from link text: a remote tab's id (`remote:<binding>:<checkout>`)
+ * is no valid `@<project-id>/` prefix, yet it names an open project exactly.
+ */
+export function ticketReferenceInProject(slug: string, projectId?: string): TicketLinkReference | undefined {
+  const reference = parseTicketLinkReference(slug);
+  if (!reference || reference.projectId || projectId === undefined) return reference;
+  return { ...reference, raw: `@${projectId}/${reference.slug}`, projectId };
+}
+
 function ticketLinkMatch(project: TicketLinkProject, ticket: TicketRow): TicketLinkMatch {
   return {
     projectId: project.id,
