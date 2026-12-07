@@ -16,8 +16,11 @@ import {
   MARKER,
   nextestFiles,
   parseArgs,
+  parseLcov,
   rankFailure,
+  rankingContext,
   resolvePath,
+  rustModuleClosure,
   SIGNALS,
   storeConnection,
   TAG,
@@ -187,6 +190,153 @@ test('HS2-HAHX20 each weaker signal: imports, browser exercise, crate dependency
   assert.deepEqual(summary(area), ['TS-AAAAAA area_owner 20']);
 });
 
+// HS2-73RY95: a crate whose modules use each other through `crate::` brace groups, `super::*` from a
+// tests module, and the crate's own name from an integration test.
+const MODULES = {
+  ...SOURCES,
+  'crates/demo-store/Cargo.toml': '[package]\nname = "demo-store"\n',
+  'crates/demo-store/src/lib.rs': 'pub mod format;\npub mod index;\npub mod log;\npub mod util;\n',
+  'crates/demo-store/src/index/mod.rs':
+    'use crate::{format::encode, util};\n\npub fn rebuild() { encode(); util::trim(); }\n\n#[cfg(test)]\nmod tests;\n',
+  'crates/demo-store/src/index/tests.rs': 'use super::*;\n\n#[test]\nfn rebuilds() { rebuild(); }\n',
+  'crates/demo-store/src/format.rs': 'pub fn encode() {}\n\n#[cfg(test)]\n#[path = "format_tests.rs"]\nmod tests;\n',
+  'crates/demo-store/src/format_tests.rs':
+    'use super::*;\nuse crate::log::append;\n\n#[test]\nfn encodes() { encode(); append(); }\n',
+  'crates/demo-store/src/util.rs': 'pub fn trim() {}\n',
+  'crates/demo-store/src/log.rs': 'pub fn append() {}\n',
+  'crates/demo-store/tests/store.rs': 'use demo_store::index::rebuild;\n\n#[test]\nfn finds() { rebuild(); }\n',
+  'clients/web/src/render.test.ts': "test('renders', () => {});\n",
+};
+
+test('HS2-73RY95 Rust module uses rank a used sibling module above the rest of the crate', () => {
+  const repo = memoryRepo(MODULES);
+  assert.deepEqual([...rustModuleClosure('crates/demo-store/src/index/tests.rs', repo)].sort(), [
+    'crates/demo-store/src/format.rs',
+    'crates/demo-store/src/index/mod.rs',
+    'crates/demo-store/src/util.rs',
+  ]);
+  // Uses are direct: the integration test names `index`, not what `index` uses in turn.
+  assert.deepEqual(
+    [...rustModuleClosure('crates/demo-store/tests/store.rs', repo)],
+    ['crates/demo-store/src/index/mod.rs'],
+  );
+  // A `#[path]` sibling tests module: `super` is the module it tests, not the crate root.
+  assert.deepEqual([...rustModuleClosure('crates/demo-store/src/format_tests.rs', repo)].sort(), [
+    'crates/demo-store/src/format.rs',
+    'crates/demo-store/src/log.rs',
+  ]);
+  const format = ['TS-FFFFFF', ['crates/demo-store/src/format.rs']];
+  const log = ['TS-GGGGGG', ['crates/demo-store/src/log.rs']];
+  const root = ['TS-HHHHHH', ['crates/demo-store/src/lib.rs']];
+  const unit = rankFailure(
+    failure({ framework: 'nextest', test: 'demo-store index::tests::rebuilds', binary: 'demo-store' }),
+    tickets(log, root, format),
+    repo,
+  );
+  assert.deepEqual(unit.files, ['crates/demo-store/src/index/tests.rs']);
+  // The crate root is not a module use: lib.rs declares every module, so it stays with same_crate.
+  assert.deepEqual(summary(unit), [
+    'TS-FFFFFF module_uses_changed 36',
+    'TS-GGGGGG same_crate 32',
+    'TS-HHHHHH same_crate 32',
+  ]);
+  assert.match(unit.suspects[0].reason, /format\.rs, a module crates\/demo-store\/src\/index\/tests\.rs uses/);
+
+  const index = ['TS-JJJJJJ', ['crates/demo-store/src/index/mod.rs']];
+  const util = ['TS-KKKKKK', ['crates/demo-store/src/util.rs']];
+  const integration = rankFailure(
+    failure({ framework: 'nextest', test: 'demo-store::store finds', binary: 'demo-store::store' }),
+    tickets(util, index),
+    repo,
+  );
+  assert.deepEqual(summary(integration), ['TS-JJJJJJ module_uses_changed 50', 'TS-KKKKKK same_crate 45']);
+
+  // A failing test in a `foo_tests.rs` sibling names both files; the module it tests stays the
+  // strongest signal, and the tests module's own use of `log` ranks above the rest of the crate.
+  const sibling = rankFailure(
+    failure({ framework: 'nextest', test: 'demo-store format::tests::encodes', binary: 'demo-store' }),
+    tickets(util, log, format),
+    repo,
+  );
+  assert.deepEqual(sibling.files, ['crates/demo-store/src/format.rs', 'crates/demo-store/src/format_tests.rs']);
+  assert.deepEqual(summary(sibling), [
+    'TS-FFFFFF failure_file_changed 49',
+    'TS-GGGGGG module_uses_changed 27',
+    'TS-KKKKKK same_crate 24',
+  ]);
+});
+
+test('HS2-73RY95 per-test coverage ranks covered changes; suite-level and zero-hit records do not', () => {
+  const repo = memoryRepo(MODULES);
+  const lcov = [
+    'TN:src/render.test.ts',
+    'SF:/home/runner/work/demo/demo/clients/web/src/board-card.tsx',
+    'DA:1,4',
+    'end_of_record',
+    'TN:src/render.test.ts',
+    'SF:clients/web/src/label.ts',
+    'DA:1,0',
+    'end_of_record',
+    // Suite-level coverage names no test, so it says nothing about one failing test.
+    'TN:',
+    'SF:clients/web/src/label.ts',
+    'DA:1,9',
+    'end_of_record',
+    'TN:index::tests::rebuilds',
+    'SF:crates/demo-store/src/log.rs',
+    'DA:1,1',
+    'end_of_record',
+    'TN:src/render.test.ts',
+    'SF:not/in/the/repository.ts',
+    'DA:1,1',
+    'end_of_record',
+    '',
+  ].join('\n');
+  const coverage = parseLcov(lcov, repo.files);
+  assert.deepEqual(
+    [...coverage].map(([key, files]) => [key, [...files]]),
+    [
+      ['clients/web/src/render.test.ts', ['clients/web/src/board-card.tsx']],
+      ['index::tests::rebuilds', ['crates/demo-store/src/log.rs']],
+    ],
+  );
+  const context = rankingContext(repo, { coverage });
+  const web = rankFailure(
+    failure({ framework: 'vitest', test: 'src/render.test.ts > renders', file: 'src/render.test.ts' }),
+    tickets(A, B),
+    repo,
+    context,
+  );
+  assert.deepEqual(summary(web), ['TS-BBBBBB covers_changed 55', 'TS-AAAAAA area_owner 20']);
+  assert.match(web.suspects[0].reason, /board-card\.tsx, which the failing test covers/);
+
+  // Coverage keyed by the nextest test path outranks the module graph.
+  const format = ['TS-FFFFFF', ['crates/demo-store/src/format.rs']];
+  const log = ['TS-GGGGGG', ['crates/demo-store/src/log.rs']];
+  const rust = rankFailure(
+    failure({ framework: 'nextest', test: 'demo-store index::tests::rebuilds', binary: 'demo-store' }),
+    tickets(format, log),
+    repo,
+    context,
+  );
+  assert.deepEqual(summary(rust), ['TS-GGGGGG covers_changed 52', 'TS-FFFFFF module_uses_changed 48']);
+
+  // Without coverage the same failure falls back to the area.
+  assert.deepEqual(
+    summary(
+      rankFailure(
+        failure({ framework: 'vitest', test: 'src/render.test.ts > renders', file: 'src/render.test.ts' }),
+        tickets(A, B),
+        repo,
+      ),
+    ),
+    ['TS-AAAAAA area_owner 20', 'TS-BBBBBB area_owner 20'],
+  );
+  assert.ok(SIGNALS.imports_changed > SIGNALS.covers_changed);
+  assert.ok(SIGNALS.covers_changed > SIGNALS.module_uses_changed);
+  assert.ok(SIGNALS.module_uses_changed > SIGNALS.same_crate);
+});
+
 test('HS2-HAHX20 unknown files are reported and fall back to the job area instead of failing', () => {
   const ranking = rankFailure(
     failure({
@@ -311,6 +461,10 @@ test('HS2-HAHX20 arguments: run or saved logs, a run id for idempotency, and a s
     '--dry-run',
   ]);
   assert.deepEqual(options['earlier-log'], ['e1', 'e2']);
+  assert.deepEqual(
+    parseArgs(['--manifest', 'm', '--run', '1', '--dry-run', '--coverage', 'a.lcov', '--coverage', 'b.lcov']).coverage,
+    ['a.lcov', 'b.lcov'],
+  );
   assert.equal(options['dry-run'], true);
 });
 

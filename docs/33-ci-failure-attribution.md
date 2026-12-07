@@ -12,13 +12,16 @@ node scripts/ci-failure-attribution.mjs --manifest <batch.json> --store <ticket-
 node scripts/ci-failure-attribution.mjs --manifest <batch.json> --store <ticket-store> --run-id <run-id> \
   --log <failed.log> [--earlier-log <attempt-1.log>]... [--report <junit.xml|vitest.json|playwright.json>]...
 
+# Rank with per-test coverage where it exists (HS2-73RY95); repeatable.
+node scripts/ci-failure-attribution.mjs ... --coverage <per-test.lcov>
+
 # Print the proposed follow-ups without writing anything.
 node scripts/ci-failure-attribution.mjs ... --dry-run
 ```
 
 `--project` is the checkout at the batch's shipping commit (default: the current directory). `--cli <path>` (or `HOTSHEET_CLI`) chooses the `hotsheet-cli` binary, and `--actor-role`/`--actor-id` are passed through to every ticket write. The command prints one JSON document: the batch id, the run, every proposal with its suspects and reasoning, and, unless `--dry-run`, what was filed. Exit 0 means the attribution ran, whether or not it found failures. Exit 1 means invalid input, a run that has not completed, or a failed `gh`, Git or `hotsheet-cli` call.
 
-The entry point is a root `scripts/*.mjs` command, like `ci-gate.mjs`, `ci-completion-proposal.mjs` and `integration-record.mjs`. It composes `gh`, Git and `hotsheet-cli` the same way, so no new Rust subcommand is needed for headless parity. The pure core (`attribute({ manifest, parsed, run, repo })`) and the filer (`fileAll`) are exported for batch mode to call in-process.
+The entry point is a root `scripts/*.mjs` command, like `ci-gate.mjs`, `ci-completion-proposal.mjs` and `integration-record.mjs`. It composes `gh`, Git and `hotsheet-cli` the same way, so no new Rust subcommand is needed for headless parity. The pure core (`attribute({ manifest, parsed, run, repo, coverage })`) and the filer (`fileAll`) are exported for batch mode to call in-process.
 
 ## Batch manifest
 
@@ -68,17 +71,25 @@ Each Playwright job step classifies its own numbered failures using the summary 
 
 For each failure, every batch ticket gets its strongest signal:
 
-| Signal                 | Weight | Meaning                                                                                                                        |
-| ---------------------- | -----: | ------------------------------------------------------------------------------------------------------------------------------ |
-| `failure_file_changed` |    0.9 | The ticket changed the failing test file or a file a diagnostic names.                                                         |
-| `imports_changed`      |    0.6 | The failing script test's relative runtime imports reach a changed file.                                                       |
-| `exercised_by_spec`    |    0.6 | The HS2-N7EY18 browser exercise index (`scripts/gate-browser-exercise.mjs`) selects the failing spec for the ticket's changes. |
-| `same_crate`           |   0.45 | The ticket changed the failing Rust test's crate.                                                                              |
-| `crate_dependency`     |    0.3 | The ticket changed a workspace crate the failing crate depends on.                                                             |
-| `area_owner`           |    0.2 | The ticket touched the failure's area: its crate, package or top-level directory, or the area implied by the job name.         |
-| `no_signal`            |    0.1 | Nothing connects them.                                                                                                         |
+| Signal                 | Weight | Meaning                                                                                                                              |
+| ---------------------- | -----: | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `failure_file_changed` |    0.9 | The ticket changed the failing test file or a file a diagnostic names.                                                               |
+| `imports_changed`      |    0.6 | The failing script test's relative runtime imports reach a changed file.                                                             |
+| `exercised_by_spec`    |    0.6 | The HS2-N7EY18 browser exercise index (`scripts/gate-browser-exercise.mjs`) selects the failing spec for the ticket's changes.       |
+| `covers_changed`       |   0.55 | Per-test coverage (`--coverage`) shows the failing test executing a changed file (HS2-73RY95).                                       |
+| `module_uses_changed`  |    0.5 | The failing Rust test's module, or the module a tests module sits in, directly uses a changed module of the same crate (HS2-73RY95). |
+| `same_crate`           |   0.45 | The ticket changed the failing Rust test's crate.                                                                                    |
+| `crate_dependency`     |    0.3 | The ticket changed a workspace crate the failing crate depends on.                                                                   |
+| `area_owner`           |    0.2 | The ticket touched the failure's area: its crate, package or top-level directory, or the area implied by the job name.               |
+| `no_signal`            |    0.1 | Nothing connects them.                                                                                                               |
 
-The repository has no CODEOWNERS file, so path ownership means the area that owns a path. Coverage data is not read yet (HS2-73RY95). When any ticket has a signal, only the tickets with a signal are suspects. Otherwise every batch ticket is an equal suspect. A suspect's confidence is its weight divided by the larger of 1 and the suspects' total weight, labelled high (60% or more), medium (30% or more) or low. Thus one strong suspect stays high, tied suspects split the share, and a lone weak signal stays low. A path that matches no repository file is listed as unknown, and the failure falls back to the job's area.
+The repository has no CODEOWNERS file, so path ownership means the area that owns a path.
+
+Coverage is read from lcov, grouped by test name (`TN:`). A name is a test file (resolved like a failure's paths) or a test id; for nextest, the test path without the binary. Only source records with at least one hit line count. Suite-level lcov, whose test name is empty, cannot say what one failing test ran, so it is ignored. vitest and the migrator emit only suite-level lcov today, and Rust emits none; producing per-test coverage in CI is HS2-WJFE7P.
+
+The Rust module graph reads `crate::`, `super::`, `self::` and the crate's own name (from its integration tests), in `use` items, `use` brace groups and expressions, and resolves each to the deepest module file it names. A `#[path = "foo_tests.rs"] mod tests;` sibling is the module `foo::tests`, so its `super` is `foo`. A nextest test path through such a module names both files, and the module it tests keeps `failure_file_changed`. Uses are direct: the failing file's, plus those of the module it tests when it reaches that module through `super`. Uses are not chained through the crate, other crates are left to `crate_dependency`, and the crate root (`lib.rs`, `main.rs`) never counts as a used module, so the signal separates one module from the rest of its crate.
+
+When any ticket has a signal, only the tickets with a signal are suspects. Otherwise every batch ticket is an equal suspect. A suspect's confidence is its weight divided by the larger of 1 and the suspects' total weight, labelled high (60% or more), medium (30% or more) or low. Thus one strong suspect stays high, tied suspects split the share, and a lone weak signal stays low. A path that matches no repository file is listed as unknown, and the failure falls back to the job's area.
 
 ## Follow-ups
 
@@ -93,6 +104,6 @@ A failure that appears in an earlier attempt but not in the latest, a run whose 
 ## Not yet built
 
 - Optional bisect of suspect commits on a scratch branch, in the background, updating the follow-up with the result: HS2-9PHHHS.
-- Coverage-data and import-graph signals beyond relative script imports, the browser exercise index and the Rust crate graph: HS2-73RY95.
+- Per-test coverage produced in CI, so `covers_changed` has data to read: HS2-WJFE7P.
 
 Batch mode supplies the manifest and invokes the command after a red covering run (HS2-9G0M3V). Its completion rule, that a ticket completes only once each failure its batch caused has a linked follow-up, reads the `filed` output.
