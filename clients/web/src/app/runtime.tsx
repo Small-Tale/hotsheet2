@@ -126,7 +126,8 @@ import {
   showQuickTicketComposer,
 } from '../components/quick-ticket-composer';
 import type { CompactionPreviewState, RepositorySizeState } from '../components/repository-size';
-import { ServerBusyBars, ServerBusyMessage } from '../components/server-busy-bars';
+import { ServerBusyBars } from '../components/server-busy-bars';
+import { ServerBusyMessage } from '../components/server-busy-message';
 import { type SettingsCategory, settingsCategoryShown } from '../components/settings-navigation';
 import type { StatsDashboardState } from '../components/stats-dashboard';
 import type { TicketStatus } from '../components/status-badge';

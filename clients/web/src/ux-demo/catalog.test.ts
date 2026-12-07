@@ -559,6 +559,8 @@ describe('UX demo catalog', () => {
       'reader-overlay-surfaces':
         'Internal typed composition boundary for individually cataloged reader, dialog, menu, gallery, and transient surfaces.',
       'server-busy-bars': 'Small server-activity indicator composed into headers/banners.',
+      'server-busy-message':
+        'Loading-activity pill shown under the server-busy bars when its General setting is on (HS2-2G1Y8X).',
       'ticket-duplicate-backlinks': 'Duplicate-of backlink panel rendered within TicketInfoPanel (demoed).',
       'ticket-empty-state': 'Empty-collection state rendered within TicketList (demoed).',
       'ticket-field-conflict': 'Concurrent-edit conflict affordance rendered within the inspector editors (demoed).',

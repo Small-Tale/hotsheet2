@@ -48,32 +48,7 @@
     transform: scaleY(1);
   }
 }
-/* The loading-activity pill hangs centered from the top edge over the bars and scales in like them. */
-.server-busy-message {
-  position: fixed;
-  inset: var(--hotsheet-safe-area-top) auto auto 50%;
-  z-index: 2147483000;
-  padding: remify(1.6px) remify(9.6px);
-  border-radius: 0 0 remify(6.4px) remify(6.4px);
-  color: var(--hs-ticket-state-up-next-on);
-  background: var(--hs-ticket-state-up-next);
-  font-size: var(--wa-font-size-2xs);
-  line-height: 1.4;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  transform: translateX(-50%) scaleY(0);
-  transform-origin: top center;
-  transition:
-    opacity 0.2s ease,
-    transform 0.2s ease;
-}
-/* Shown: reveal the pill. */
-.server-busy-message[data-visible='true'] {
-  opacity: 1;
-  transform: translateX(-50%) scaleY(1);
-}
-/* Reduced motion: no wave and no scale; the strip and pill only fade. */
+/* Reduced motion: no wave and no scale; the strip only fades. */
 @media (prefers-reduced-motion: reduce) {
   .server-busy-bars__bar {
     animation: none;
@@ -82,9 +57,5 @@
   .server-busy-bars {
     transition: opacity 0.2s ease;
     transform: none;
-  }
-  .server-busy-message {
-    transition: opacity 0.2s ease;
-    transform: translateX(-50%);
   }
 }

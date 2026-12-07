@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { effect } from 'kerfjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ServerBusyBars, ServerBusyMessage } from './components/server-busy-bars';
+import { ServerBusyBars } from './components/server-busy-bars';
+import { ServerBusyMessage } from './components/server-busy-message';
 import {
   beginServerRequest,
   computeServerBusyBarCount,
@@ -95,7 +96,9 @@ describe('ServerBusyBars', () => {
   });
 
   it('uses the star yellow token, pins below the top safe-area inset, allocates no space, and respects reduced motion', () => {
-    const css = readFileSync(new URL('./components/server-busy-bars.css', import.meta.url), 'utf8');
+    const css = ['server-busy-bars.css', 'server-busy-message.css']
+      .map((name) => readFileSync(new URL(`./components/${name}`, import.meta.url), 'utf8'))
+      .join('\n');
     expect(css).toContain('background: var(--hs-ticket-state-up-next)');
     expect(css).toContain('position: fixed');
     expect(css).toContain('inset: var(--hotsheet-safe-area-top) 0 auto 0');
@@ -173,7 +176,7 @@ describe('serverBusyMessage', () => {
     expect(String(ServerBusyMessage({ message: '', visible: true }))).toContain('data-visible="false"');
   });
   it('keeps the label text dark on the always-yellow pill in every theme (HS2-TF43Y0)', () => {
-    const css = readFileSync(new URL('./components/server-busy-bars.css', import.meta.url), 'utf8');
+    const css = readFileSync(new URL('./components/server-busy-message.css', import.meta.url), 'utf8');
     // The pill background is the up-next yellow; the text uses the theme-stable dark companion token, not
     // the theme-flipping warning-on-normal color that was unreadable in dark mode.
     expect(css).toMatch(

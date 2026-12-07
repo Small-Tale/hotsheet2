@@ -692,8 +692,8 @@ describe('web ESLint policy', () => {
       'guidance-settings.tsx': 1,
       'ticket-attachments.tsx': 1,
       'ticket-code-review.tsx': 2,
-      // The server's busy bars name the request in flight (state, not an outcome).
-      'server-busy-bars.tsx': 1,
+      // The server-busy message names the request in flight (state, not an outcome).
+      'server-busy-message.tsx': 1,
     };
     const components = new URL('./components/', import.meta.url);
     const found: Record<string, number> = {};
@@ -852,5 +852,115 @@ describe('web ESLint policy', () => {
     expect(exceptions.length).toBeLessThanOrEqual(50);
     expect(source).not.toContain('eslint-disable @typescript-eslint/no-unnecessary-condition');
     expect(source).not.toContain('use-unknown-in-catch-callback-variable');
+  });
+
+  describe('HS2-RFBAQ2 exports one component per file', () => {
+    /**
+     * The exported components of one `.tsx` source: exported functions and exported `const`
+     * function values whose names are PascalCase with at least one lowercase letter (so a
+     * `COMMAND_ICONS` table is not a component).
+     */
+    function exportedComponents(path: string, text: string): string[] {
+      const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      const componentName = /^[A-Z](?=\w*[a-z])\w*$/;
+      const exported = (node: ts.Node) =>
+        ts.canHaveModifiers(node) &&
+        (ts.getModifiers(node) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
+      const names: string[] = [];
+      for (const statement of file.statements) {
+        if (!exported(statement)) continue;
+        if (ts.isFunctionDeclaration(statement) && statement.name && componentName.test(statement.name.text))
+          names.push(statement.name.text);
+        if (ts.isVariableStatement(statement))
+          for (const declaration of statement.declarationList.declarations) {
+            const initializer = declaration.initializer;
+            if (
+              ts.isIdentifier(declaration.name) &&
+              componentName.test(declaration.name.text) &&
+              initializer &&
+              (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
+            )
+              names.push(declaration.name.text);
+          }
+      }
+      return names;
+    }
+
+    /**
+     * Production files that still export more than one component, with the count each may not
+     * exceed. The maintainer's decision is to split unless that is infeasible or overly
+     * burdensome; splitting these 31 files (101 exported components, most sharing their parent's BEM
+     * block, private helpers, and `kerf.components.json` entry) is tracked by HS2-MYCPKZ. A count
+     * may only go down: the test fails when a file exceeds its count or an entry goes stale.
+     * `src/ux-demo/` is out of scope: each file there is one `DemoModule` (HS2-HMVBZW) whose Demo
+     * and Settings exports form a registered entry; HS2-X1083M splits multi-entry demo modules.
+     */
+    const allowlist: Readonly<Record<string, number>> = {
+      'components/active-claim.tsx': 4,
+      'components/ai-content-label.tsx': 2,
+      'components/ai-conversation.tsx': 4,
+      'components/app-empty-state.tsx': 4,
+      'components/attachment-gallery.tsx': 2,
+      'components/corrupt-ticket-row.tsx': 2,
+      'components/hs1-migration.tsx': 6,
+      'components/note-card.tsx': 4,
+      'components/permission-request-card.tsx': 2,
+      'components/project-dialog.tsx': 2,
+      'components/project-strip-actions.tsx': 2,
+      'components/project-tab-context-menu.tsx': 2,
+      'components/provider-setup-form.tsx': 2,
+      'components/quick-ticket-composer.tsx': 2,
+      'components/reader-overlay-surfaces.tsx': 14,
+      'components/repository-status-popover.tsx': 2,
+      'components/saved-view-dialog.tsx': 2,
+      'components/sidebar-panel.tsx': 2,
+      'components/status-badge.tsx': 2,
+      'components/terminal-clipboard-dialogs.tsx': 3,
+      'components/terminal-dashboard.tsx': 7,
+      'components/terminal-visibility-dialog.tsx': 2,
+      'components/ticket-code-review.tsx': 2,
+      'components/ticket-duplicate-backlinks.tsx': 2,
+      'components/ticket-inspector.tsx': 2,
+      'components/ticket-search-field.tsx': 4,
+      'components/ticket-sources-settings.tsx': 2,
+      'components/ticket-tag-editor.tsx': 2,
+      'components/view-navigation.tsx': 2,
+      'components/workspace-composition-surfaces.tsx': 7,
+      'components/workspace-controls.tsx': 4,
+    };
+
+    const srcRoot = new URL('.', import.meta.url).pathname;
+    function componentCounts(): Record<string, number> {
+      const counts: Record<string, number> = {};
+      const visit = (directory: string) => {
+        for (const entry of readdirSync(directory, { withFileTypes: true })) {
+          const path = join(directory, entry.name);
+          const name = relative(srcRoot, path).split(sep).join('/');
+          if (entry.isDirectory()) {
+            if (name !== 'ux-demo') visit(path);
+          } else if (name.endsWith('.tsx') && !name.endsWith('.test.tsx')) {
+            const count = exportedComponents(path, readFileSync(path, 'utf8')).length;
+            if (count > 1) counts[name] = count;
+          }
+        }
+      };
+      visit(srcRoot);
+      return counts;
+    }
+
+    it('detects exported function and arrow components but not constants', () => {
+      const fixture = [
+        'export function One() { return <div />; }',
+        'export const Two = () => <span />;',
+        'export const COMMAND_ICONS = { a: 1 };',
+        'export function helper() { return 1; }',
+        'function Private() { return <i />; }',
+      ].join('\n');
+      expect(exportedComponents('fixture.tsx', fixture)).toEqual(['One', 'Two']);
+    });
+
+    it('allows no new multi-component file and no growth or stale allowlist entry', () => {
+      expect(componentCounts()).toEqual(allowlist);
+    });
   });
 });
