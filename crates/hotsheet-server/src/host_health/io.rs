@@ -6,6 +6,8 @@ use std::{array, collections::HashMap, time::Instant};
 pub(crate) use kind::InterfaceKind;
 
 mod kind;
+#[cfg(any(target_os = "linux", test))]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(test)]
@@ -115,7 +117,10 @@ impl IoSampler {
     pub(super) fn sample(&mut self, now: Instant) -> IoReadings {
         #[cfg(target_os = "macos")]
         let (disk, network) = (Some(macos::disk()), Some(macos::network()));
-        #[cfg(not(target_os = "macos"))]
+        // HS2-257Y7D: procfs block statistics and sysfs interface counters.
+        #[cfg(target_os = "linux")]
+        let (disk, network) = (Some(linux::disk()), Some(linux::network()));
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         let (disk, network) = (None, None);
 
         let (status, aggregate, devices) = self.disk.sample(now, disk);

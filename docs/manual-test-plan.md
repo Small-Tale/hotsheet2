@@ -1405,6 +1405,11 @@ available, reconnect it and verify its rate appears after two readings. Confirm 
 name and readings when switching between projects on different servers (HS2-Y85WKB, HS2-YQBEC0,
 HS2-TZBFQN). Check that an expanded CPU graph with core readings keeps the aggregate value visible
 (HS2-H6CKF2).
+On a Linux host (HS2-257Y7D), generate disk and network activity and check that Host Stats
+shows the whole disks (no partitions, loop or device-mapper rows) and the network cards in the
+total, with Docker bridges, `veth` links and a VPN tunnel shown but not counted. Where a USB disk
+is available, attach and detach it and confirm the total never duplicates it (HS2-W5EZZ8 covers
+the same check on macOS).
 
 At 390×420, open the Project sidebar for a synthetic host before it has reported a resource
 sample. The compact card remains visible and the footer's top divider appears while more content

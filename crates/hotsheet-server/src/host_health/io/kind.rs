@@ -3,7 +3,7 @@
 //! The guess prefers the system's own hardware-port type. A physical controller is otherwise
 //! wired Ethernet (Wi-Fi by its link type). Other interfaces follow well-known BSD name
 //! prefixes, then the link-layer type; anything else stays `other` rather than a guess.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))] // HS2-R5W6CP: only the macOS sampler classifies; the pure classifier is tested on every host.
+#![cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))] // HS2-R5W6CP, HS2-257Y7D: only the macOS and Linux samplers classify; the pure classifier is tested on every host.
 
 use serde::Serialize;
 

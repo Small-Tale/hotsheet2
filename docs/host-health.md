@@ -281,8 +281,26 @@ ten seconds, and the server caps waits at twenty-five seconds. These frames stay
 threshold event ring. Disabling the host sampler or selecting an unsupported platform yields
 unsupported disk, network and GPU readings. Starting and sampling-task failures carry no readings.
 
-The initial readers are macOS-only. They use native IORegistry disk and GPU properties and
-the interface statistics reported by the routing subsystem. They run as the existing host user.
+The macOS readers use native IORegistry disk and GPU properties and the interface statistics
+reported by the routing subsystem. The Linux disk and network readers (HS2-257Y7D) use
+`/proc/diskstats` and `/sys/class/net/<name>/statistics`. Both run as the existing host user.
+Windows reports `unsupported` until its reader ships (HS2-ZMY1FZ), and Linux GPU activity stays
+`unsupported`.
+
+On Linux:
+
+- A disk counts when `/sys/block` lists it as a whole device and a hardware `device` link backs
+  it. Partitions and software layers (loop, device-mapper, md, zram) are left out. Byte rates use
+  the kernel's fixed 512-byte sectors. A disk's instance id includes its `diskseq` where the
+  kernel has one, so a disk detached and replaced under the same name starts a new row.
+- An interface with a `device` link is a network card and counts toward the total. Bridges,
+  bonds, tunnels, VPNs and container links keep their own rows but stay out of the total, and
+  loopback is left out entirely. A card that cannot be read leaves the total unknown.
+- The `kind` comes from sysfs: `wireless` or `phy80211` is Wi-Fi, another card is Ethernet,
+  `tun_flags` is a VPN, `bridge` or `bonding` is virtual. Other names follow the shared name
+  rules.
+
+The rules below apply to every platform.
 
 - Disk rates compare cumulative bytes and operations for physical whole devices. Synthesized
   volumes and virtual disk layers do not contribute to the total.
