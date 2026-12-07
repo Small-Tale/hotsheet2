@@ -8,6 +8,7 @@ import type { AutomationRule, FullTicket } from '../src/api';
 import { isMobileViewport } from '../src/mobile-layout';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { expectTrailingSwitch } from './switch-geometry';
 
 /**
  * HS2-Q60S9A: Project Settings › Automation on a real isolated server. The built-in Group new
@@ -297,6 +298,19 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
         for (const row of separation) {
           expect(row.padding).toBeGreaterThanOrEqual(8);
           if (row.index > 0) expect(row.divider).toBe('1px');
+        }
+        // HS2-MPWBX4: every rule's switch trails its label; a rule's "…" follows its track, and the
+        // rule tracks share one column (the built-in rule has no menu; KF-X0ZDR2).
+        const ruleTracks: number[] = [];
+        for (const toggle of await region.getByRole('switch').all()) {
+          const box = await expectTrailingSwitch(toggle);
+          if (await toggle.evaluate((node) => node.closest('[data-automation-rule]') !== null))
+            ruleTracks.push(box.trackRight);
+        }
+        expect(Math.max(...ruleTracks) - Math.min(...ruleTracks)).toBeLessThanOrEqual(1);
+        for (const name of ['Split UX review captures into follow-up tickets with screenshots attached']) {
+          const menu = await region.getByRole('button', { name: `${name} Rule Actions` }).boundingBox();
+          expect(menu!.x).toBeGreaterThanOrEqual(Math.max(...ruleTracks));
         }
         // No horizontal overflow; each rule's "…" stays inside the framed list.
         expect(await region.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);

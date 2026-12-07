@@ -6753,7 +6753,7 @@ Always on: tickets, search, notes, notifications, permissions, the terminal draw
 
 ### Page layout
 
-The page uses Kerf `List`, `Text` (h2/h3), `Switch` with hint, `Row` and `Button`, and no application CSS. Each list of switches takes the List's 8px left control inset, so the switch tracks line up with the headings' text, as the maintainer asked on the v1 design.
+The page uses Kerf `List`, `Text` (h2/h3), `Switch` with hint, `Row` and `Button`, and no application CSS. Each list of switches takes the List's 8px left control inset. Each switch trails its row (`labelPlacement="start"`, HS2-MPWBX4), so the switch labels line up with the headings' text and the tracks sit at the row's end.
 
 ## 6.13 Systems screen (HS2-DR0ZSQ)
 

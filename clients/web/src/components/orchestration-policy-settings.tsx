@@ -47,6 +47,7 @@ export function OrchestrationPolicySettings({
           </Text>
         </List>
         <Switch
+          labelPlacement="start"
           name="automatic"
           label="Place sessions automatically"
           hint={
@@ -233,6 +234,7 @@ export function OrchestrationPolicySettings({
             />
           </Grid>
           <Switch
+            labelPlacement="start"
             name="build_ahead"
             label="Build ahead on a prerequisite whose CI is pending"
             hint="Off: the orchestrator asks on the goal ticket before building ahead. Tickets tagged speculate:never are never built ahead."
@@ -240,6 +242,7 @@ export function OrchestrationPolicySettings({
             disabled={disabled}
           />
           <Switch
+            labelPlacement="start"
             name="redo_reopened"
             label="Redo reopened work on its own"
             hint="On: when built-ahead work is reopened while it runs, the orchestrator cancels that run, with the same permission as starting a session, and starts the step again once its prerequisites are confirmed. Off: it asks on the goal ticket."

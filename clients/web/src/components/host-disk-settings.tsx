@@ -1,8 +1,8 @@
 import { Button } from '@kerfjs/ui/button';
+import { flex, px } from '@kerfjs/ui/css-values';
 import { FramedList, FramedListRow } from '@kerfjs/ui/framed-list';
 import { List } from '@kerfjs/ui/list';
 import { Row } from '@kerfjs/ui/row';
-import { Spacer } from '@kerfjs/ui/spacer';
 import { Switch } from '@kerfjs/ui/switch';
 import { Text } from '@kerfjs/ui/text';
 
@@ -61,16 +61,22 @@ export function HostDiskSettings({ disks, hostName, dialog, message = '' }: Host
             {disks.map((disk) => (
               <FramedListRow rootAttributes={{ 'data-host-disk': disk.id }}>
                 <Row gap="xs" vAlign="middle">
-                  <Switch
-                    action={SHELL_AND_GLOBAL_ACTIONS.toggleHostDisk.value}
-                    name={`host-disk:${disk.id}`}
-                    checked={disk.store || disk.decision === 'included'}
-                    disabled={disk.store}
-                    label={disk.store ? `${disk.label} (store)` : disk.label}
-                    hint={hostDiskDetail(disk)}
-                    rootAttributes={{ 'data-disk-id': disk.id }}
-                  />
-                  <Spacer flex />
+                  {/* The switch trails its label (HS2-MPWBX4); its column takes the row's free space, so
+                      the track sits just before Forget. Interim: a disk with Forget has its track left of
+                      the others until Forget can be the Switch's labelAccessory without growing the label
+                      line (KF-X0ZDR2). */}
+                  <List flex={flex(1, 1, px(0))}>
+                    <Switch
+                      labelPlacement="start"
+                      action={SHELL_AND_GLOBAL_ACTIONS.toggleHostDisk.value}
+                      name={`host-disk:${disk.id}`}
+                      checked={disk.store || disk.decision === 'included'}
+                      disabled={disk.store}
+                      label={disk.store ? `${disk.label} (store)` : disk.label}
+                      hint={hostDiskDetail(disk)}
+                      rootAttributes={{ 'data-disk-id': disk.id }}
+                    />
+                  </List>
                   {!disk.store && (!disk.present || disk.manual) ? (
                     <Button
                       type="button"

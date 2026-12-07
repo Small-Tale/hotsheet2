@@ -8,6 +8,7 @@ import { openMockedProject } from './open-mocked-project';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
+import { expectTrailingSwitch } from './switch-geometry';
 
 /**
  * HS2-1MSTXP: settings toggles that save the moment they change are Kerf switches, in the real app
@@ -68,17 +69,18 @@ const textLeft = (target: Locator) =>
     return range.getBoundingClientRect().left;
   });
 
-/** The left edge of a switch's track. */
-const trackLeft = (target: Locator) => target.evaluate((node) => node.getBoundingClientRect().left);
-
 /**
- * HS2-9DY7Q8: each switch track (or tight copy) starts within 2px of the text it sits under, like
- * the Features page (HS2-3GJZGG). Returns the reference text's x for pages with no text of their own.
+ * HS2-9DY7Q8: each switch's label text (or tight copy) starts within 2px of the text it sits under,
+ * like the Features page (HS2-3GJZGG); the switch trails its row, its track after the label
+ * (HS2-MPWBX4). Returns the reference text's x for pages with no text of their own.
  */
 async function expectAligned(reference: Locator | number, items: Locator[]): Promise<number> {
   const x = typeof reference === 'number' ? reference : await textLeft(reference);
   for (const item of items) {
-    const left = (await item.getAttribute('role')) === 'switch' ? await trackLeft(item) : await textLeft(item);
+    const left =
+      (await item.getAttribute('role')) === 'switch'
+        ? (await expectTrailingSwitch(item)).labelLeft
+        : await textLeft(item);
     expect(
       Math.abs(left - x),
       `${await item.evaluate((node) => node.outerHTML.slice(0, 80))} at ${left}`,
@@ -222,6 +224,7 @@ for (const scheme of ['light', 'dark'] as const)
       await autoGroup.check();
       await acrossWidths(page, automation, 'automation', scheme, browserName, async () => {
         await expect(autoGroup).toBeVisible();
+        await expectTrailingSwitch(autoGroup);
       });
 
       // Project Settings › Terminals.

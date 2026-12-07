@@ -40,7 +40,19 @@ export interface NotificationChannelDialogProps {
  */
 function settingControl(field: ChannelFormField, chosen: Readonly<Record<string, string>> | undefined) {
   if (field.type === 'bool')
-    return <Switch name={field.name} label={field.label} checked={field.checked} hint={field.hint} />;
+    // The switch trails its row (HS2-MPWBX4); the 8px control inset lines its leading label up with the
+    // field labels above it (HS2-9DY7Q8).
+    return (
+      <List controlInsets="l">
+        <Switch
+          labelPlacement="start"
+          name={field.name}
+          label={field.label}
+          checked={field.checked}
+          hint={field.hint}
+        />
+      </List>
+    );
   if (field.type === 'choice')
     return (
       <Select

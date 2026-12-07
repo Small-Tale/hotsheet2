@@ -119,3 +119,31 @@ describe('HS2-1MSTXP instant-apply settings toggles use Kerf Switch', () => {
     expect(features).not.toContain('data-component="checkbox"');
   });
 });
+
+/**
+ * HS2-MPWBX4 policy (reviewer: "switches should really be on the right sides of rows"; Kerf
+ * `switch.md` Geometry: a settings row uses `labelPlacement="start"`). Every shipped Switch is a
+ * settings row, so each one trails its label. `ux-demo/` is outside `sources()`: its harness toggles
+ * are not settings rows.
+ */
+describe('HS2-MPWBX4 settings switches trail their labels', () => {
+  it('gives every shipped Switch labelPlacement="start"', () => {
+    const leading = sources().flatMap((file) => {
+      const source = readFileSync(file, 'utf8');
+      return [...source.matchAll(/<Switch\b/gu)].flatMap((match) => {
+        const attributes = source.slice(match.index, source.indexOf('/>', match.index));
+        return attributes.includes('labelPlacement="start"')
+          ? []
+          : [`${relative(SRC, file)}:${String(source.slice(0, match.index).split('\n').length)}`];
+      });
+    });
+    expect(leading).toEqual([]);
+    expect(sources().some((file) => readFileSync(file, 'utf8').includes('<Switch'))).toBe(true);
+  });
+
+  it('renders the trailing placement and records the rule in the UI decisions', () => {
+    expect(String(FeatureSettings({}))).toContain('data-label-placement="start"');
+    const decisions = readFileSync(resolve(SRC, '../../../docs/ui-design-philosophy.md'), 'utf8');
+    expect(decisions).toContain('(HS2-MPWBX4)');
+  });
+});

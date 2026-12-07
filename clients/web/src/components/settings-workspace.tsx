@@ -249,6 +249,7 @@ export function SettingsWorkspace({
             // The 8px control inset lines the switch track up with the page's text (HS2-9DY7Q8).
             <List gap="xs" controlInsets="l">
               <Switch
+                labelPlacement="start"
                 action={COMMANDS_AND_AI_ACTIONS.toggleGlobalShellHistory.value}
                 checked={terminals.checked}
                 hint="By default, each terminal keeps private, machine-local command recall for this project and terminal. This opt-out applies only on this machine and affects newly created terminals."
@@ -320,6 +321,7 @@ export function SettingsWorkspace({
               {/* The switch takes the 8px control inset so its track lines up with the text (HS2-9DY7Q8). */}
               <List controlInsets="l" gap="xs">
                 <Switch
+                  labelPlacement="start"
                   action={NOTIFICATIONS_AND_LINKS_ACTIONS.toggleVerifiedColumn.value}
                   checked={columns.hideVerified}
                   hint="Verified tickets appear in Completed."
@@ -339,6 +341,7 @@ export function SettingsWorkspace({
                 {/* The 8px control inset lines the switch track up with the theme hint and headings (HS2-9DY7Q8). */}
                 <List controlInsets="l" gap="xs">
                   <Switch
+                    labelPlacement="start"
                     action={COMMANDS_AND_AI_ACTIONS.toggleLoadingActivity.value}
                     checked={general.showLoadingActivity}
                     hint="Shows a small label at the top of the app describing what the server is doing (for example “Loading tickets”). This applies only in this browser."

@@ -52,6 +52,7 @@ export function StandbySettings({ settings, readError, saveError }: StandbySetti
               while the Select keeps its own label inset (HS2-9DY7Q8). */}
           <List controlInsets="l">
             <Switch
+              labelPlacement="start"
               name={STANDBY_SETTING_FIELDS.enabled}
               checked={effective?.enabled ?? false}
               disabled={unavailable}

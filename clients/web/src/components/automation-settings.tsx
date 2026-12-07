@@ -93,6 +93,7 @@ export function AutomationSettings({
               >
                 <List gap="xs">
                   <Switch
+                    labelPlacement="start"
                     action={NOTIFICATIONS_AND_LINKS_ACTIONS.toggleAutoGroupNewTickets.value}
                     checked={builtIn.checked}
                     label="Group new tickets"
@@ -119,9 +120,13 @@ export function AutomationSettings({
                 <FramedListRow rootAttributes={{ 'data-key': rule.id, 'data-automation-rule-row': rule.id }}>
                   <Row gap="xs" vAlign="top" wrap={false}>
                     {/* A zero basis gives the rule's copy only the room its "…" leaves, so a long name
-                        never squeezes the trigger (WebKit shrank it to 18px at phone width, HS2-ZTCBEY). */}
+                        never squeezes the trigger (WebKit shrank it to 18px at phone width, HS2-ZTCBEY).
+                        The switch trails its label (HS2-MPWBX4) and the "…" stays at the row's end.
+                        Interim: a rule's track sits left of the built-in rule's until the menu can be
+                        the Switch's labelAccessory without growing the label line (KF-X0ZDR2). */}
                     <List flex={flex(1, 1, px(0))}>
                       <Switch
+                        labelPlacement="start"
                         action={AUTOMATION_ACTIONS.toggleAutomationRule.value}
                         checked={rule.enabled}
                         disabled={saving}

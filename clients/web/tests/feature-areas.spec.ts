@@ -8,6 +8,7 @@ import type { FullTicket } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
+import { expectTrailingSwitch } from './switch-geometry';
 
 /**
  * App Settings › Features (HS2-3GJZGG) in the real app against a private real server with the shipped
@@ -122,16 +123,21 @@ for (const scheme of ['light', 'dark'] as const)
         await shot(page, 'features-bottom', scheme);
       });
       await page.setViewportSize({ width: 1440, height: 1100 });
-      // The switch tracks line up with the headings' text (the maintainer's v1 annotation).
-      const headingX = await features.getByRole('heading', { name: 'Experimental' }).evaluate((node) => {
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        return range.getBoundingClientRect().left;
+      // HS2-MPWBX4: each switch trails its row. Its label text, not its track, lines up with the
+      // headings' text (HS2-9DY7Q8), and the track sits to the right of the label at every width.
+      await acrossWidths(page, async (width) => {
+        await settle(page);
+        const headingX = await features.getByRole('heading', { name: 'Experimental' }).evaluate((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getBoundingClientRect().left;
+        });
+        for (const row of await features.locator('[data-feature-row] input[role="switch"]').all()) {
+          const box = await expectTrailingSwitch(row);
+          expect(Math.abs(box.labelLeft - headingX), `label aligned at ${String(width)}`).toBeLessThanOrEqual(2);
+        }
       });
-      const boxX = await features
-        .locator('[data-feature-row="drive"] input[role="switch"]')
-        .evaluate((node) => node.getBoundingClientRect().left);
-      expect(Math.abs(boxX - headingX)).toBeLessThanOrEqual(2);
+      await page.setViewportSize({ width: 1440, height: 1100 });
 
       const drive = features.getByRole('switch', { name: 'Drive with AI' });
       // Each experimental switch carries its maturity as Kerf's quiet italic second line, and in

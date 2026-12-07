@@ -363,6 +363,7 @@ function CommandDetailFields({
           />
           {/* Scheduled commands leave the sidebar unless kept (HS2-MA31ZN); a click still runs once now. */}
           <Switch
+            labelPlacement="start"
             label="Show in sidebar while scheduled"
             name="show_when_scheduled"
             checked={command.show_when_scheduled === true}

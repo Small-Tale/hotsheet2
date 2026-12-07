@@ -34,6 +34,7 @@ export function FeatureSettings({ settings, message = '' }: FeatureSettingsProps
     <List gap="xs" controlInsets="l">
       {FEATURE_AREAS.filter((area) => area.group === group).map((area) => (
         <Switch
+          labelPlacement="start"
           action={SHELL_AND_GLOBAL_ACTIONS.setFeature.value}
           name={`feature-${area.id}`}
           value={area.id}
