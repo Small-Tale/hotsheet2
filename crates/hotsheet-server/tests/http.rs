@@ -10257,6 +10257,125 @@ async fn hs2_52x9pn_opening_project_reports_a_refused_tool_config_and_refreshes_
     assert!(message.contains("hotsheet-cli setup oc"), "{message}");
 }
 
+/// HS2-W3EZNE: a project-open refresh that removes a disabled tool's setup says so in the
+/// checkout's inbox, listing the project-relative paths it removed or edited; reopening a
+/// settled project adds nothing.
+#[tokio::test]
+async fn hs2_w3ezne_opening_project_reports_setup_removed_for_a_disabled_tool() {
+    let (_primary, st) = state();
+    let workspace = tempfile::tempdir().unwrap();
+    let checkout = workspace.path().join("app");
+    let ticket_store = workspace.path().join("app.hs2");
+    std::fs::create_dir(&checkout).unwrap();
+    FsStore::init_git(&ticket_store, &StoreMetadata::new("APP")).unwrap();
+    // Stale managed sections make both tools previously managed, so refresh sets them up.
+    std::fs::write(
+        checkout.join("AGENTS.md"),
+        "User instructions.\n\n<!-- BEGIN hotsheet:kept -->\nstale\n<!-- END hotsheet:kept -->\n\n<!-- BEGIN hotsheet:gone -->\nstale\n<!-- END hotsheet:gone -->\n",
+    )
+    .unwrap();
+    std::fs::write(
+        ticket_store.join("hotsheet-settings.json"),
+        r#"{"enabled_plugins":["kept","gone"]}"#,
+    )
+    .unwrap();
+    let plugins = tempfile::tempdir().unwrap();
+    for id in ["kept", "gone"] {
+        let dir = plugins.path().join(id);
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("instructions.md"), format!("Current {id}.\n")).unwrap();
+        std::fs::write(dir.join("SKILL.md"), "Skill.\n").unwrap();
+        std::fs::write(
+            dir.join("manifest.toml"),
+            format!(
+                "id = \"{id}\"\ndisplay_name = \"{id}\"\nproduct_name = \"{id}\"\ntier = \"cli-agent\"\n[detection]\nbinaries = [\"definitely-not-installed-hotsheet-{id}\"]\n[instructions]\ntarget = \"AGENTS.md\"\nsection = \"instructions.md\"\n[skills]\ntarget = \".{id}/skills/hotsheet/SKILL.md\"\nsource = \"SKILL.md\"\n[mcp]\ntarget = \".{id}/mcp.json\"\nformat = \"claude-json\"\nserver_name = \"hotsheet\"\ncommand = \"hotsheet-mcp\"\nargs = [\"--path\", \"{{store}}\"]\n"
+            ),
+        )
+        .unwrap();
+    }
+    let registry = tempfile::tempdir().unwrap();
+    let (st, mut refresh) = OpenBackgroundGate::install(
+        st.with_checkout_registry(registry.path().join("checkouts.json"))
+            .with_plugin_dirs(vec![plugins.path().to_path_buf()]),
+        hotsheet_server::OpenBackgroundWork::SetupRefreshStarted,
+        hotsheet_server::OpenBackgroundWork::SetupRefreshFinished,
+    );
+    let application = app(st);
+    let open = || {
+        let application = application.clone();
+        let body = serde_json::json!({"root":checkout,"stores":[ticket_store]}).to_string();
+        async move {
+            body_json(
+                application
+                    .oneshot(authed("POST", "/projects/open", Some(&body)))
+                    .await
+                    .unwrap(),
+            )
+            .await
+        }
+    };
+    let notices = |checkout_id: String| {
+        let application = application.clone();
+        async move {
+            body_json(
+                application
+                    .oneshot(authed(
+                        "GET",
+                        &format!("/notifications?checkout={checkout_id}"),
+                        None,
+                    ))
+                    .await
+                    .unwrap(),
+            )
+            .await
+            .as_array()
+            .unwrap()
+            .clone()
+        }
+    };
+    let checkout_id = open().await["checkout"]["id"].as_str().unwrap().to_string();
+    refresh.release_and_finish().await;
+    assert!(checkout.join(".gone/skills/hotsheet/SKILL.md").is_file());
+    assert!(checkout.join(".gone/mcp.json").is_file());
+    // Setting tools up is not news: nothing was removed.
+    assert!(notices(checkout_id.clone()).await.is_empty());
+
+    // The project disables one tool; the next open removes its setup and says so.
+    // The first open migrated the shared setting into the checkout's settings file.
+    let settings_path = checkout.join(".hotsheet2/settings.json");
+    let mut settings: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&settings_path).unwrap()).unwrap();
+    settings["enabled_plugins"] = serde_json::json!(["kept"]);
+    std::fs::write(&settings_path, settings.to_string()).unwrap();
+    open().await;
+    refresh.release_and_finish().await;
+    assert!(!checkout.join(".gone/skills/hotsheet/SKILL.md").exists());
+    let listed = notices(checkout_id.clone()).await;
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0]["severity"], "info");
+    let message = listed[0]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("AI tool setup removed for disabled tools\ngone: "),
+        "{message}"
+    );
+    assert!(
+        message.contains(".gone/skills/hotsheet/SKILL.md"),
+        "{message}"
+    );
+    assert!(message.contains(".gone/mcp.json"), "{message}");
+    assert!(message.contains("edited AGENTS.md"), "{message}");
+    assert!(!message.contains("kept"), "{message}");
+    assert!(
+        !message.contains(&checkout.display().to_string()),
+        "project-relative paths only"
+    );
+
+    // Reopening the settled project changes nothing and reports nothing new.
+    open().await;
+    refresh.release_and_finish().await;
+    assert_eq!(notices(checkout_id).await.len(), 1);
+}
+
 #[tokio::test]
 async fn opening_project_migrates_per_tool_copies_into_one_shared_section() {
     // HS2-329EED: the project-open refresh runs the same core writer as `setup --refresh`,

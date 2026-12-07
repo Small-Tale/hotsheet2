@@ -162,7 +162,10 @@ fn refresh_setup_reporting_refusals(
             plugin_dirs,
             &held,
         ) {
-            Ok(_) => return,
+            Ok(report) => {
+                report_setup_removals(state, checkout_id, &report.removed);
+                return;
+            }
             Err(error) => error,
         };
         let (key, retry) = match &error {
@@ -185,6 +188,62 @@ fn refresh_setup_reporting_refusals(
             return;
         }
     }
+}
+
+/// HS2-W3EZNE: a project-open refresh that removed or edited setup files of tools the
+/// project disabled says so, as a log line and a checkout-scoped notice in the inbox the
+/// client shows (pushed on the live-update stream, never polled). It lists each tool's
+/// project-relative paths. A refresh that changed nothing reports nothing, so reopening a
+/// settled project stays quiet.
+fn report_setup_removals(
+    state: &AppState,
+    checkout_id: &str,
+    removed: &[hotsheet_plugins::RemovalReport],
+) {
+    if removed.is_empty() {
+        return;
+    }
+    let mut lines = vec!["AI tool setup removed for disabled tools".to_string()];
+    for tool in removed {
+        tracing::info!(
+            checkout = %checkout_id,
+            tool = %tool.tool,
+            removed = ?tool.removed,
+            edited = ?tool.edited,
+            "project-open refresh removed setup for a disabled tool"
+        );
+        let mut changes = Vec::new();
+        if !tool.removed.is_empty() {
+            changes.push(format!("removed {}", tool.removed.join(", ")));
+        }
+        if !tool.edited.is_empty() {
+            changes.push(format!("edited {}", tool.edited.join(", ")));
+        }
+        lines.push(format!("{}: {}", tool.tool, changes.join("; ")));
+    }
+    let message = lines.join("\n");
+    use sha2::Digest as _;
+    let digest = sha2::Sha256::digest(message.as_bytes());
+    state.publish_notification(crate::notifications::NewNotification {
+        message,
+        severity: "info".into(),
+        checkout: Some(checkout_id.to_string()),
+        store: None,
+        ticket: None,
+        recipient: None,
+        dedupe_key: Some(format!(
+            "setup-removed:{checkout_id}:{}",
+            hex_prefix(&digest)
+        )),
+    });
+}
+
+fn hex_prefix(digest: &[u8]) -> String {
+    digest
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Keep the generated checkout projection fresh without making project opening wait for a

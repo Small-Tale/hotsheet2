@@ -632,8 +632,12 @@ v2 section and retains local paths inside `hotsheet:specifics`.
   dropped). `hotsheet setup --refresh` prints them under
   `Removed disabled <tool> setup in <project>:` as `removed <path>` / `edited <path>` lines,
   and prints `Setup is current; …` only when nothing was set up or removed. A repeated
-  refresh reports nothing further. The server's project-open refresh computes the same
-  report but does not surface it yet (HS2-W3EZNE).
+  refresh reports nothing further. The server's project-open refresh surfaces the same
+  removals (HS2-W3EZNE): it logs one line per tool and publishes one checkout-scoped `info`
+  notice to the notification inbox the client shows, delivered on the live-update stream.
+  The notice starts `AI tool setup removed for disabled tools` and then has one
+  `<tool>: removed <paths>; edited <paths>` line per tool. Paths are project-relative.
+  Setting tools up is not reported, and an open that removes nothing publishes nothing.
 - Version preservation applies to the shared section's **body**. For every tool targeting
   the file, a newer shared body, or an equal-version body whose bytes differ, freezes that
   tool's instruction/skill bundle — even when it also has a stale per-tool copy — exactly
