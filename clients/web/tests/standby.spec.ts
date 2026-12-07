@@ -631,6 +631,13 @@ test('standby includes remote project tabs, labelled with their host, until the 
     await expectFits(page);
     await page.screenshot({ path: `target/visual-captures/hs2-rvq2j5-remote-standby-${name}.png` });
   }
+  // HS2-C5XSRH: the away digest now counts the remote store's snapshot token minutes. The synthetic
+  // stores record tokens in the minute the test started, which counts only when standby began within a
+  // minute of it, so leaving standby may or may not open the digest. Dismiss it whenever it blocks; the
+  // digest's own remote-tab coverage is the HS2-C5XSRH test below.
+  await page.addLocatorHandler(page.locator('[data-away-digest="true"]'), async (digest) => {
+    await digest.getByRole('button', { name: 'Dismiss' }).click();
+  });
   await page.keyboard.press('Escape');
   await expect(screen).toHaveCount(0);
 
