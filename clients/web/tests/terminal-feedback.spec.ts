@@ -1690,13 +1690,22 @@ test('recovers a drawer terminal whose socket closed on focus, typing, visibilit
   const openSocket = async () => (await attachSockets()).filter((socket) => socket.readyState === 1).at(-1);
   /**
    * Close the live attach socket upstream while the server refuses new attaches, until the backoff
-   * has climbed past 2 s, then let the server accept again: only the backoff timer stands between
-   * the terminal and a working socket.
+   * has climbed past 2 s. The server accepts again only when the page sees the `trigger` event that
+   * the step under test sends (window capture, before the terminal's own listeners). Lifting the
+   * refusal from the test runner first raced the backoff timer under load: an attempt that fired
+   * between the lift and the next check connected on its own, and the drop never read as
+   * reconnecting (HS2-9FXW6X).
    */
-  const breakSocket = async () => {
+  const breakSocket = async (trigger: 'pointerdown' | 'keydown' | 'visible' | 'online') => {
     const before = (await attachSockets()).length;
-    await page.evaluate(() => {
+    await page.evaluate((type) => {
       const state = window as unknown as FeedbackWindow;
+      const accept = () => {
+        if (type === 'visible' && document.visibilityState === 'hidden') return;
+        state.__terminalFeedbackRefuse = false;
+        window.removeEventListener(type === 'visible' ? 'visibilitychange' : type, accept, true);
+      };
+      window.addEventListener(type === 'visible' ? 'visibilitychange' : type, accept, true);
       state.__terminalFeedbackRefuse = true;
       for (const socket of state.__terminalFeedbackSockets)
         if (socket.url.includes('/terminals/terminal-new/attach') && socket.readyState === 1) {
@@ -1706,15 +1715,12 @@ test('recovers a drawer terminal whose socket closed on focus, typing, visibilit
           );
           (socket as unknown as { close: () => void }).close();
         }
-    });
+    }, trigger);
     await expect(dedicated).toHaveAttribute('data-connection', 'reconnecting');
     // Refused attempts back off 250 ms, 500 ms, 1 s, 2 s: the next one waits 4 s.
     await expect
       .poll(async () => (await attachSockets()).length, { timeout: 10_000 })
       .toBeGreaterThanOrEqual(before + 4);
-    await page.evaluate(() => {
-      (window as unknown as FeedbackWindow).__terminalFeedbackRefuse = false;
-    });
     await expect(dedicated).toHaveAttribute('data-connection', 'reconnecting');
     await expect(dedicated.locator('.xterm-rows')).toContainText('STALE-OUTPUT-BEFORE-DROP');
   };
@@ -1741,7 +1747,7 @@ test('recovers a drawer terminal whose socket closed on focus, typing, visibilit
   const typedOnLiveSocket = async () => (await openSocket())?.input.join('') ?? '';
 
   // 1. Clicking into the terminal reconnects at once; what is then typed reaches the PTY.
-  await breakSocket();
+  await breakSocket('pointerdown');
   await page.screenshot({ path: 'target/visual-captures/hs2-a1r38j-drawer-socket-closed-before.png' });
   await dedicated.click();
   await expectRecovered();
@@ -1750,7 +1756,7 @@ test('recovers a drawer terminal whose socket closed on focus, typing, visibilit
   await expectTracksDrawer(-64);
 
   // 2. Typing into the still-focused terminal reconnects at once, and no keystroke is lost.
-  await breakSocket();
+  await breakSocket('keydown');
   await page.keyboard.type('echo typed');
   await expectRecovered();
   await expect.poll(typedOnLiveSocket).toContain('echo typed');
@@ -1761,7 +1767,7 @@ test('recovers a drawer terminal whose socket closed on focus, typing, visibilit
   await page.locator('body').evaluate(() => {
     (document.activeElement as HTMLElement | null)?.blur();
   });
-  await breakSocket();
+  await breakSocket('visible');
   const setVisibility = (state: 'hidden' | 'visible') =>
     page.evaluate((value) => {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
@@ -1778,7 +1784,7 @@ test('recovers a drawer terminal whose socket closed on focus, typing, visibilit
   await expectTracksDrawer(-64);
 
   // 4. The network returning reconnects at once.
-  await breakSocket();
+  await breakSocket('online');
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expectRecovered();
   await expectTracksDrawer(64);
