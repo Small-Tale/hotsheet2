@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use crate::error::JobError;
 use crate::store::JobStore;
-use crate::watch::{BackgroundWatcher, Event, EventKind, RecursiveMode, WatchStatus};
+use crate::watch::{
+    BackgroundWatcher, Event, EventKind, PathWatcher, RecursiveMode, StartStream, WatchStatus,
+};
 
 /// A missed file event must not strand a waiter, so every wait re-checks at least this
 /// often. The re-check is a local file read, never a network request.
@@ -76,8 +78,15 @@ impl ChangeWaiter {
     /// change made after this returns is reported. A caller that reads after each wait
     /// need not wait for the start at all: see [`ChangeWaiter::starting`].
     pub fn watching(dirs: &[&Path]) -> io::Result<Self> {
+        Self::watching_with(dirs, Box::new(PathWatcher::start))
+    }
+
+    /// HS2-3N936X: [`ChangeWaiter::watching`] with the stream started by `start_stream`
+    /// (an [`crate::watch::InProcessStream`] in tests, so waiter behaviour does not depend
+    /// on `fseventsd` timing).
+    pub fn watching_with(dirs: &[&Path], start_stream: StartStream) -> io::Result<Self> {
         let (first, reported) = std::sync::mpsc::channel();
-        let waiter = Self::with_first_status(dirs, Some(first))?;
+        let waiter = Self::with_first_status(dirs, Some(first), start_stream)?;
         let _ = reported.recv();
         Ok(waiter)
     }
@@ -91,12 +100,13 @@ impl ChangeWaiter {
     /// wait too, so the caller reads once more as soon as events can be trusted, and
     /// dropping the waiter never waits for its stream to stop.
     pub fn starting(dirs: &[&Path]) -> io::Result<Self> {
-        Self::with_first_status(dirs, None)
+        Self::with_first_status(dirs, None, Box::new(PathWatcher::start))
     }
 
     fn with_first_status(
         dirs: &[&Path],
         first: Option<std::sync::mpsc::Sender<()>>,
+        start_stream: StartStream,
     ) -> io::Result<Self> {
         for dir in dirs {
             fs::create_dir_all(dir)?;
@@ -108,7 +118,7 @@ impl ChangeWaiter {
             .map(|dir| (*dir, RecursiveMode::Recursive))
             .collect();
         let mut first = first;
-        let watcher = BackgroundWatcher::start(
+        let watcher = BackgroundWatcher::start_with(
             &paths,
             move |event| {
                 if event.is_ok_and(|event| is_change(&event)) {
@@ -121,6 +131,7 @@ impl ChangeWaiter {
                     let _ = first.send(());
                 }
             },
+            start_stream,
         );
         Ok(Self { changed, watcher })
     }

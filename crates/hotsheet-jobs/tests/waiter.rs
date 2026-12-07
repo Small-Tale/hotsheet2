@@ -8,24 +8,12 @@ use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 
 use common::{CHECKOUT, Fixture, config, fixture_with, new_job};
+use hotsheet_jobs::watch::InProcessStream;
 use hotsheet_jobs::{ChangeWaiter, JobStore, KeptWaiter, ProducerFamily, StoreConfig};
 
 /// File watchers can replay events from just before they started; wait those out.
 fn settle(waiter: &ChangeWaiter) {
     while waiter.wait(Duration::from_millis(300)) {}
-}
-
-/// HS2-F6F42W: a waiter returns before its platform stream exists; wait until it is live.
-/// Starting a stream is the platform's own latency (seconds on a loaded Mac).
-fn live(waiter: &ChangeWaiter) {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while !waiter.is_live() {
-        assert!(
-            Instant::now() < deadline,
-            "the platform never started the stream"
-        );
-        let _ = waiter.wait(Duration::from_millis(200));
-    }
 }
 
 /// A store with room for every write these tests make.
@@ -57,8 +45,22 @@ fn change_soon(store: &JobStore, checkout: &'static str) -> std::thread::JoinHan
     writer
 }
 
-fn wakes(waiter: &ChangeWaiter) -> bool {
-    (0..20).any(|_| waiter.wait(Duration::from_millis(500)))
+/// HS2-3N936X: on the in-process stream, which routes each reported write to the
+/// directories a waiter registered (recursively, as the platform does); under an `fseventsd`
+/// backlog the platform held these wakes past their waits. The platform adapter's own tests
+/// (`watch::tests::hs2_n1qdzw_*`) and the kept-waiter tests below stay on the real stream.
+/// HS2-F6F42W: a dropped waiter stops its stream on its own thread; wait for it.
+fn registered(stream: &InProcessStream, paths: usize, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while stream.watched().len() != paths {
+        assert!(Instant::now() < deadline, "{what}: {:?}", stream.watched());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn wakes_on(stream: &InProcessStream, waiter: &ChangeWaiter, path: &Path) -> bool {
+    stream.changed(path);
+    waiter.wait(Duration::from_secs(5))
 }
 
 #[test]
@@ -69,60 +71,60 @@ fn hs2_n1qdzw_a_waiter_over_several_directories_starts_once_and_wakes_on_each() 
         .map(|name| root.path().join(name))
         .collect();
     let paths: Vec<&Path> = directories.iter().map(PathBuf::as_path).collect();
-    let waiter = ChangeWaiter::watching(&paths).unwrap();
-    live(&waiter);
+    let stream = InProcessStream::default();
+    let waiter = ChangeWaiter::watching_with(&paths, stream.start_stream()).unwrap();
+    assert!(waiter.is_live());
     assert_eq!(waiter.platform_starts(), 1, "four directories, one start");
-    let single = ChangeWaiter::new(&directories[0]).unwrap();
-    live(&single);
+    assert_eq!(stream.starts(), 1);
+    assert_eq!(stream.watched().len(), 4);
+    let single = ChangeWaiter::watching_with(&paths[..1], stream.start_stream()).unwrap();
     assert_eq!(single.platform_starts(), 1);
     drop(single);
-    // HS2-CQ2B6R: native setup notifications can still arrive after this drain.
+    registered(&stream, 4, "a dropped waiter unregisters");
     settle(&waiter);
 
     // Repeated and interleaved changes: each one is a wake of its own.
     for (index, name) in [0, 1, 0, 3, 2, 2, 1].into_iter().zip("abcdefg".chars()) {
-        std::fs::write(directories[index].join(name.to_string()), b"x").unwrap();
-        assert!(wakes(&waiter), "a write under directory {index} must wake");
+        let path = directories[index].join(name.to_string());
+        std::fs::write(&path, b"x").unwrap();
+        assert!(
+            wakes_on(&stream, &waiter, &path),
+            "a write under directory {index} must wake"
+        );
         settle(&waiter);
     }
 
     // A directory created after the wait started reports the files written into it.
     let later = directories[2].join("later/deeper");
     std::fs::create_dir_all(&later).unwrap();
-    assert!(wakes(&waiter), "a new directory is a change");
+    assert!(
+        wakes_on(&stream, &waiter, &later),
+        "a new directory is a change"
+    );
     settle(&waiter);
-    let mut woke = false;
-    for attempt in 0..20 {
-        std::fs::write(later.join("file"), attempt.to_string()).unwrap();
-        woke = waiter.wait(Duration::from_millis(500));
-        if woke {
-            break;
-        }
-    }
-    assert!(woke, "a write under a directory created later must wake");
+    let file = later.join("file");
+    std::fs::write(&file, b"x").unwrap();
+    assert!(
+        wakes_on(&stream, &waiter, &file),
+        "a write under a directory created later must wake"
+    );
 }
 
 #[test]
 fn hs2_n1qdzw_a_dropped_waiter_can_be_started_again_on_the_same_directory() {
     let root = tempfile::tempdir().unwrap();
+    let stream = InProcessStream::default();
     for round in 0..4 {
-        let waiter = ChangeWaiter::new(root.path()).unwrap();
-        live(&waiter);
+        let waiter = ChangeWaiter::watching_with(&[root.path()], stream.start_stream()).unwrap();
+        assert!(waiter.is_live());
         assert_eq!(waiter.platform_starts(), 1);
+        assert_eq!(stream.starts(), round + 1);
+        // Only this round's waiter is registered: the dropped ones stopped.
+        registered(&stream, 1, &format!("round {round}"));
         settle(&waiter);
-        // HS2-1R2QBA: a saturated `fseventsd` can hold or drop one event, so write a fresh
-        // file each half second until the restarted waiter hears one (the HS2-G64AHV
-        // pattern), within the loaded-Mac bound. A waiter that never restarts still fails.
-        let deadline = Instant::now() + Duration::from_secs(120);
-        let mut attempt = 0;
-        loop {
-            std::fs::write(root.path().join(format!("round-{round}-{attempt}")), b"x").unwrap();
-            if waiter.wait(Duration::from_millis(500)) {
-                break;
-            }
-            attempt += 1;
-            assert!(Instant::now() < deadline, "round {round}: no wake in 120 s");
-        }
+        let path = root.path().join(format!("round-{round}"));
+        std::fs::write(&path, b"x").unwrap();
+        assert!(wakes_on(&stream, &waiter, &path), "round {round}: no wake");
     }
 }
 

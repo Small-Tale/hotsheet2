@@ -7186,6 +7186,15 @@ service; their absence checks read every event up to a marker written afterwards
 300–500 ms quiet window, and their waits share the same bound. The real-stream `freshness_tests`
 and `store_root_scope_tests` waits use it too.
 
+HS2-3N936X: the `hs2_2hzn2c_*` exclusion tests are one real-stream smoke test
+(`hs2_2hzn2c_smoke_exclusions_hold_on_the_platform_and_across_a_change`) plus the macOS
+recreated-root test, each proving its stream live with a marker before checking and sharing one
+120 s bound that fails with the stalled stage; the limit and plain-watcher checks await no
+delivery. The `ChangeWaiter` behaviour tests (`tests/monitor.rs # an_idle_monitor_step_wakes_no_watcher`,
+`hs2_ecwg50_*`; `tests/waiter.rs # hs2_n1qdzw_a_waiter_over_several_directories_*`,
+`hs2_n1qdzw_a_dropped_waiter_*`) run on the in-process stream through
+`ChangeWaiter::watching_with`; the kept-waiter tests and `wait_for_change_*` keep the real stream.
+
 Repro evidence: see the HS2-BN9MMJ status note for quiet and four-loop churn runs, retries off.
 
 ### Store root watch without the parent stream (HS2-AZFCB6)

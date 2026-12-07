@@ -1613,85 +1613,220 @@ mod tests {
 
     /// Write `count` files under each of `dirs` (creating them), then `marker`; wait for the
     /// marker's event and return every path reported up to it. FSEvents reports in order, so
-    /// an excluded write made before the marker would have arrived by then.
+    /// an excluded write made before the marker would have arrived by then. HS2-3N936X: only
+    /// the Linux tree-watcher test still uses it; the others wait through [`through_by`].
+    #[cfg(target_os = "linux")]
     fn churn_then_marker(
         receiver: &Receiver<Delivery>,
         dirs: &[PathBuf],
         count: usize,
         marker: &Path,
     ) -> Vec<PathBuf> {
+        churn(dirs, count);
+        fs::write(marker, b"x").unwrap();
+        through(receiver, marker)
+    }
+
+    /// HS2-3N936X: how long the exclusion smoke test waits for all of its deliveries together.
+    /// Its waits end at an ordered marker, so a healthy stream ends them in seconds; under an
+    /// `fseventsd` backlog this fails with the stalled stage well inside the runner's limit
+    /// instead of stacking one [`REAL_STREAM_TEST_BOUND`] per wait.
+    const EXCLUSION_SMOKE_BOUND: Duration = Duration::from_secs(120);
+
+    /// Write `count` files under each of `dirs`, creating them.
+    fn churn(dirs: &[PathBuf], count: usize) {
         for dir in dirs {
             fs::create_dir_all(dir).unwrap();
             for index in 0..count {
                 fs::write(dir.join(format!("out-{index}")), b"x").unwrap();
             }
         }
-        fs::write(marker, b"x").unwrap();
-        through(receiver, marker)
     }
 
-    /// HS2-2HZN2C: excluded build trees (as given or through the macOS `/var` symlink) are
-    /// dropped by the platform, including directories created inside them after the start;
-    /// a write beside them is still seen, and so is the excluded tree's own parent.
+    /// HS2-3N936X: [`through`] on a shared `deadline`. The marker is written again every
+    /// second while it is awaited (the HS2-BCKGBW pattern), which keeps the ordering argument:
+    /// every write checked was made before the first marker write. A stalled stage fails with
+    /// its name, the time spent and the last paths seen.
+    fn through_by(
+        receiver: &Receiver<Delivery>,
+        marker: &Path,
+        started: Instant,
+        deadline: Instant,
+        stage: &str,
+    ) -> Vec<PathBuf> {
+        let mut seen: Vec<PathBuf> = Vec::new();
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match receiver.recv_timeout(remaining.min(Duration::from_secs(1))) {
+                Ok(Ok(event)) => {
+                    let done = event.paths.iter().any(|path| path == marker);
+                    seen.extend(event.paths);
+                    if done {
+                        return seen;
+                    }
+                }
+                Ok(Err(_)) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {
+                    fs::write(marker, b"x").unwrap();
+                }
+                Err(error) => panic!(
+                    "{stage}: no event for {} after {:?} ({error:?}); {} paths seen, last {:?}",
+                    marker.display(),
+                    started.elapsed(),
+                    seen.len(),
+                    &seen[seen.len().saturating_sub(5)..]
+                ),
+            }
+        }
+    }
+
+    /// Paths in `seen` strictly inside one of `trees`: an excluded directory's own entry
+    /// belongs to its parent (FSEvents may still report its creation just before the start).
+    fn inside<'a>(seen: &'a [PathBuf], trees: &[PathBuf]) -> Vec<&'a PathBuf> {
+        seen.iter()
+            .filter(|path| {
+                trees
+                    .iter()
+                    .any(|tree| path.starts_with(tree) && *path != tree)
+            })
+            .collect()
+    }
+
+    /// HS2-2HZN2C real-stream smoke test, bounded by [`EXCLUSION_SMOKE_BOUND`] (HS2-3N936X).
+    /// Excluded build trees (given through the macOS `/var` symlink) are dropped by the
+    /// platform, including directories created inside them after the start; a write beside
+    /// them, in the excluded tree's own parent, is still seen. Changing the watched paths
+    /// takes one more start and keeps the exclusions: the new root's excluded tree reports
+    /// nothing, and the removed root reports nothing either.
     #[test]
-    fn hs2_2hzn2c_excluded_trees_report_nothing_and_their_siblings_still_do() {
+    fn hs2_2hzn2c_smoke_exclusions_hold_on_the_platform_and_across_a_change() {
+        let started = Instant::now();
+        let deadline = started + EXCLUSION_SMOKE_BOUND;
         let temp = tempfile::tempdir().unwrap();
         // The spelling as given: on macOS `/var/...`, a symlink to `/private/var/...`.
-        let given = temp.path().to_path_buf();
-        let root = real(&given);
-        let target = given.join("target");
-        let worktrees = given.join(".claude/worktrees");
-        fs::create_dir_all(&target).unwrap();
-        fs::create_dir_all(&worktrees).unwrap();
-        fs::create_dir_all(root.join("src")).unwrap();
-        let (_watcher, receiver) = watching_excluding(&given, &[&target, &worktrees]);
-        let seen = churn_then_marker(
-            &receiver,
+        let (given_one, given_two) = (temp.path().join("one"), temp.path().join("two"));
+        let root = real(temp.path());
+        let (one, two) = (root.join("one"), root.join("two"));
+        let excluded = [
+            given_one.join("target"),
+            given_one.join(".claude/worktrees"),
+            given_two.join("target"),
+        ];
+        for dir in &excluded {
+            fs::create_dir_all(dir).unwrap();
+        }
+        fs::create_dir_all(one.join("src")).unwrap();
+        let excluded_refs: Vec<&Path> = excluded.iter().map(PathBuf::as_path).collect();
+        let (mut watcher, receiver) = watching_excluding(&given_one, &excluded_refs);
+        // HS2-236XY3: Linux leaves excluded trees out too; Windows has no platform filter.
+        let filtered = cfg!(any(target_os = "macos", target_os = "linux"));
+
+        // Each stage first proves its stream live (a backlogged service starts a stream late,
+        // and writes before that are never reported), so the checks below are not vacuous.
+        let ready = one.join("src/ready");
+        fs::write(&ready, b"x").unwrap();
+        through_by(&receiver, &ready, started, deadline, "first start");
+        churn(
             &[
-                root.join("target/debug/deps"),
-                root.join(".claude/worktrees/agent/target/debug"),
+                one.join("target/debug/deps"),
+                one.join(".claude/worktrees/agent/target/debug"),
             ],
             200,
-            &root.join("src/tracked.rs"),
         );
-        // HS2-236XY3: Linux leaves excluded trees out too.
-        if cfg!(any(target_os = "macos", target_os = "linux")) {
-            // An excluded directory's own entry belongs to its parent; nothing inside it is
-            // reported.
-            let inside = |path: &PathBuf, dir: PathBuf| path.starts_with(&dir) && *path != dir;
-            let leaked: Vec<_> = seen
-                .iter()
-                .filter(|path| {
-                    inside(path, root.join("target"))
-                        || inside(path, root.join(".claude/worktrees"))
-                })
-                .collect();
+        let marker = one.join("src/tracked.rs");
+        fs::write(&marker, b"x").unwrap();
+        let seen = through_by(&receiver, &marker, started, deadline, "excluded trees");
+        if filtered {
+            let leaked = inside(&seen, &[one.join("target"), one.join(".claude/worktrees")]);
             assert!(leaked.is_empty(), "excluded events delivered: {leaked:?}");
         }
-        // The excluded directories' parent is still watched.
-        let beside = root.join(".claude/settings.json");
+        // The excluded directories' parent is still watched. Awaited on its own, as before
+        // HS2-3N936X: under churn FSEvents may fold it into a directory-level event.
+        let beside = one.join(".claude/settings.json");
         fs::write(&beside, b"{}").unwrap();
-        assert!(sees(&receiver, &beside));
+        through_by(
+            &receiver,
+            &beside,
+            started,
+            deadline,
+            "beside the excluded trees",
+        );
+
+        watcher
+            .change(&[&given_one], &[(&given_two, RecursiveMode::Recursive)])
+            .unwrap();
+        assert_eq!(watcher.starts(), 2);
+        let ready = two.join("ready");
+        fs::write(&ready, b"x").unwrap();
+        through_by(&receiver, &ready, started, deadline, "the changed start");
+        churn(&[two.join("target")], 50);
+        let left = one.join("left");
+        fs::write(&left, b"x").unwrap();
+        let marker = two.join("marker");
+        fs::write(&marker, b"x").unwrap();
+        let seen = through_by(&receiver, &marker, started, deadline, "after the change");
+        if filtered {
+            let leaked = inside(&seen, &[two.join("target")]);
+            assert!(leaked.is_empty(), "excluded events delivered: {leaked:?}");
+        }
+        assert!(
+            !seen.contains(&left),
+            "the removed root reported {}",
+            left.display()
+        );
+    }
+
+    /// HS2-2HZN2C: an empty exclusion list is the plain platform watcher (whose deliveries
+    /// `hs2_n1qdzw_*` test), and more exclusions than the platform's limit are refused.
+    /// HS2-3N936X: no delivery is awaited here.
+    #[test]
+    fn hs2_2hzn2c_no_exclusions_is_a_plain_watcher_and_the_limit_is_enforced() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = real(temp.path());
+        let watched = [(root.as_path(), RecursiveMode::Recursive)];
+        let plain = PathWatcher::start_excluding(&watched, &[], |_| {}).unwrap();
+        assert!(matches!(plain.watcher, Inner::Notify(_)), "{plain:?}");
+        assert_eq!(plain.starts(), 1);
+
+        let nine: Vec<PathBuf> = (0..=MAX_EXCLUDED_PATHS)
+            .map(|index| root.join(format!("x{index}")))
+            .collect();
+        let nine: Vec<&Path> = nine.iter().map(PathBuf::as_path).collect();
+        assert!(PathWatcher::start_excluding(&watched, &nine, |_| {}).is_err());
     }
 
     /// HS2-2HZN2C: the exclusions are paths, so they keep applying when the watched root is
     /// removed and created again; tracked writes in the new root are still reported.
     /// macOS only: an FSEvents stream follows the path, while Linux inotify watches the removed
     /// root's inode and reports nothing in its successor (HS2-236XY3 keeps that).
+    /// HS2-3N936X: bounded by [`EXCLUSION_SMOKE_BOUND`] like the smoke test above; a write
+    /// made while a backlogged service was still starting the stream went unreported, and
+    /// the wait for it ran past the test runner's limit.
     #[cfg(target_os = "macos")]
     #[test]
     fn hs2_2hzn2c_exclusions_survive_the_root_being_recreated() {
+        let started = Instant::now();
+        let deadline = started + EXCLUSION_SMOKE_BOUND;
         let temp = tempfile::tempdir().unwrap();
         let root = real(temp.path()).join("checkout");
         fs::create_dir_all(root.join("target")).unwrap();
         let (_watcher, receiver) = watching_excluding(&root, &[&root.join("target")]);
         let first = root.join("first");
         fs::write(&first, b"x").unwrap();
-        assert!(sees(&receiver, &first));
+        through_by(
+            &receiver,
+            &first,
+            started,
+            deadline,
+            "before the recreation",
+        );
 
         fs::remove_dir_all(&root).unwrap();
         fs::create_dir_all(&root).unwrap();
-        let seen = churn_then_marker(&receiver, &[root.join("target")], 100, &root.join("again"));
+        churn(&[root.join("target")], 100);
+        let again = root.join("again");
+        fs::write(&again, b"x").unwrap();
+        let seen = through_by(&receiver, &again, started, deadline, "after the recreation");
         // The excluded directory's own removal and creation belong to its parent and are
         // reported; nothing inside it is.
         let target = root.join("target");
@@ -1703,52 +1838,6 @@ mod tests {
             leaked.is_empty(),
             "recreated excluded tree reported {leaked:?}"
         );
-    }
-
-    /// HS2-2HZN2C: changing the watched paths keeps the exclusions; an empty exclusion list
-    /// is a plain watcher; more than the platform's limit is refused.
-    #[test]
-    fn hs2_2hzn2c_a_change_keeps_exclusions_and_the_limit_is_enforced() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = real(temp.path());
-        let (one, two) = (root.join("one"), root.join("two"));
-        fs::create_dir_all(one.join("target")).unwrap();
-        fs::create_dir_all(two.join("target")).unwrap();
-        let excluded = [one.join("target"), two.join("target")];
-        let excluded_refs: Vec<&Path> = excluded.iter().map(PathBuf::as_path).collect();
-        let (mut watcher, receiver) = watching_excluding(&one, &excluded_refs);
-        watcher
-            .change(&[&one], &[(&two, RecursiveMode::Recursive)])
-            .unwrap();
-        assert_eq!(watcher.starts(), 2);
-        let seen = churn_then_marker(&receiver, &[two.join("target")], 50, &two.join("marker"));
-        if cfg!(any(target_os = "macos", target_os = "linux")) {
-            // The excluded directory's own entry belongs to its parent (FSEvents may still
-            // report its creation just before the start); nothing inside it is reported.
-            let target = two.join("target");
-            let leaked: Vec<_> = seen
-                .iter()
-                .filter(|path| path.starts_with(&target) && **path != target)
-                .collect();
-            assert!(leaked.is_empty(), "excluded events delivered: {leaked:?}");
-        }
-        let left = one.join("left");
-        fs::write(&left, b"x").unwrap();
-        let after = two.join("after");
-        fs::write(&after, b"x").unwrap();
-        assert!(!through(&receiver, &after).contains(&left));
-
-        let (_plain, plain_events) = watching_excluding(&one, &[]);
-        let file = one.join("plain");
-        fs::write(&file, b"x").unwrap();
-        assert!(sees(&plain_events, &file));
-
-        let nine: Vec<PathBuf> = (0..=MAX_EXCLUDED_PATHS)
-            .map(|index| root.join(format!("x{index}")))
-            .collect();
-        let nine: Vec<&Path> = nine.iter().map(PathBuf::as_path).collect();
-        let watched = [(root.as_path(), RecursiveMode::Recursive)];
-        assert!(PathWatcher::start_excluding(&watched, &nine, |_| {}).is_err());
     }
 
     /// HS2-236XY3: on Linux the excluding watcher keeps one inotify watch per tracked

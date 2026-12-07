@@ -672,6 +672,27 @@ fn settle(waiter: &hotsheet_jobs::ChangeWaiter) {
     while waiter.wait(std::time::Duration::from_millis(300)) {}
 }
 
+/// HS2-3N936X: report every file whose [`watched_contents`] entry differs between `before`
+/// and `after` on `stream`, as the platform would report those writes.
+fn report_changes(
+    stream: &hotsheet_jobs::watch::InProcessStream,
+    before: &[(std::path::PathBuf, u64, std::time::SystemTime)],
+    after: &[(std::path::PathBuf, u64, std::time::SystemTime)],
+) -> usize {
+    let mut changed: Vec<&std::path::PathBuf> = after
+        .iter()
+        .filter(|entry| !before.contains(entry))
+        .chain(before.iter().filter(|entry| !after.contains(entry)))
+        .map(|(path, _, _)| path)
+        .collect();
+    changed.sort();
+    changed.dedup();
+    for path in &changed {
+        stream.changed(path);
+    }
+    changed.len()
+}
+
 #[test]
 fn wait_for_change_wakes_on_a_store_write_and_times_out_without_one() {
     use std::time::{Duration, Instant};
@@ -737,17 +758,14 @@ fn an_idle_monitor_step_wakes_no_watcher() {
     monitor.tick().unwrap();
 
     let jobs = fx.home.path().join("jobs");
-    let waiter = hotsheet_jobs::ChangeWaiter::new(&jobs).unwrap();
-    // HS2-1R2QBA: a waiter returns before its platform stream exists (HS2-F6F42W). Without
-    // this, the store write below could happen before the stream started and never be seen.
-    let deadline = std::time::Instant::now() + Duration::from_secs(120);
-    while !waiter.is_live() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the platform never started the stream"
-        );
-        let _ = waiter.wait(Duration::from_millis(200));
-    }
+    // HS2-3N936X: the waiter runs on the in-process stream, which is handed exactly the
+    // files the steps change; under an `fseventsd` backlog the platform stream's start and
+    // the store write's delivery ran past the test runner's limit. The waiter's real-stream
+    // coverage is in `tests/waiter.rs` and `wait_for_change_wakes_on_a_store_write_*`.
+    let stream = hotsheet_jobs::watch::InProcessStream::default();
+    let waiter =
+        hotsheet_jobs::ChangeWaiter::watching_with(&[&jobs], stream.start_stream()).unwrap();
+    assert!(waiter.is_live());
     // Steps with nothing due take locks and read, but change nothing a watcher reports.
     // Otherwise every step would wake the monitor again, forever. HS2-MBZHRX: the watcher
     // reports a create, modify or remove of any file but a lock file, so compare exactly
@@ -759,23 +777,23 @@ fn an_idle_monitor_step_wakes_no_watcher() {
         fx.store.reconcile(CHECKOUT, &NoProbe).unwrap();
         fx.store.list(CHECKOUT).unwrap();
     }
+    let idle = watched_contents(&jobs);
     assert_eq!(
-        watched_contents(&jobs),
-        before,
+        idle, before,
         "an idle step changed a file the watcher reports"
     );
+    assert_eq!(report_changes(&stream, &before, &idle), 0);
+    settle(&waiter);
 
     // A real change does wake it, and shows in the same comparison.
-    settle(&waiter);
     fx.store.stop_watching(CHECKOUT, &job.id).unwrap();
-    assert_ne!(watched_contents(&jobs), before);
-    // HS2-1R2QBA: a real delivery; a saturated `fseventsd` has held one past 10 s.
-    let deadline = std::time::Instant::now() + Duration::from_secs(120);
-    let mut woke = false;
-    while !woke && std::time::Instant::now() < deadline {
-        woke = waiter.wait(Duration::from_millis(500));
-    }
-    assert!(woke, "a store write must wake the watcher");
+    let after = watched_contents(&jobs);
+    assert_ne!(after, before);
+    assert!(report_changes(&stream, &before, &after) > 0);
+    assert!(
+        waiter.wait(Duration::from_secs(5)),
+        "a store write must wake the watcher"
+    );
 }
 
 #[test]
@@ -810,27 +828,37 @@ fn hs2_ecwg50_a_waiter_over_several_directories_wakes_on_each() {
 
     let root = tempfile::tempdir().unwrap();
     let (first, second) = (root.path().join("first"), root.path().join("second/deep"));
-    let waiter = hotsheet_jobs::ChangeWaiter::watching(&[&first, &second]).unwrap();
+    // HS2-3N936X: on the in-process stream, which routes each reported write to the
+    // directories the waiter registered; `tests/waiter.rs` keeps the real-stream waiter.
+    let stream = hotsheet_jobs::watch::InProcessStream::default();
+    let waiter =
+        hotsheet_jobs::ChangeWaiter::watching_with(&[&first, &second], stream.start_stream())
+            .unwrap();
     assert!(
         first.is_dir() && second.is_dir(),
         "missing directories are created"
     );
-    // HS2-CQ2B6R: native setup notifications can still arrive after this drain.
+    assert_eq!(stream.starts(), 1, "both directories, one start");
     settle(&waiter);
     for (directory, name) in [(&first, "a"), (&second, "b"), (&first, "c")] {
-        std::fs::write(directory.join(name), b"x").unwrap();
-        let mut woke = false;
-        for _ in 0..20 {
-            woke |= waiter.wait(Duration::from_millis(500));
-            if woke {
-                break;
-            }
-        }
-        assert!(woke, "a write under {name} must wake the waiter");
+        let path = directory.join(name);
+        std::fs::write(&path, b"x").unwrap();
+        stream.changed(&path);
+        assert!(
+            waiter.wait(Duration::from_secs(5)),
+            "a write under {name} must wake the waiter"
+        );
         settle(&waiter);
     }
+    // A write outside the waiter's directories does not reach it.
+    let outside = root.path().join("second/beside");
+    std::fs::write(&outside, b"x").unwrap();
+    stream.changed(&outside);
+    assert!(!waiter.wait(Duration::from_millis(700)));
     // A lock file is only ever locked: touching one is not a change.
-    std::fs::write(second.join("token.lock"), b"").unwrap();
+    let lock = second.join("token.lock");
+    std::fs::write(&lock, b"").unwrap();
+    stream.changed(&lock);
     assert!(!waiter.wait(Duration::from_millis(700)));
 }
 
