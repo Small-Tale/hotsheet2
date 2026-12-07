@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { FullTicket, MilestoneListing, MilestoneSummary, MilestoneWrite } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
 import { orchestrateSelf, scheduler, TARGET } from './orchestration-real-fixtures';
+import { phoneTopView } from './phone-stack';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
@@ -532,7 +533,17 @@ test('shows inspector signal tickets as the shared ticket cards and opens them (
         await test.step(`${scheme} ${label}`, async () => {
           await page.setViewportSize({ width, height });
           const phone = width < 600;
-          if (phone && !(await card.isVisible())) await milestoneCard.click();
+          if (phone) {
+            // HS2-R2XQ47: right after the resize the desktop inspector can still be laid out, so a
+            // one-shot visibility check skipped the tap and the phone stack then showed the list.
+            // Decide only once the compact stack's settled top view exists, and retry the tap if
+            // the stack replaces the view while it lands.
+            await expect(phoneTopView(page)).toBeVisible();
+            await expect(async () => {
+              if (!(await card.isVisible())) await milestoneCard.click({ timeout: 2_000 });
+              await expect(card).toBeVisible({ timeout: 2_000 });
+            }).toPass();
+          }
           // The shared card: its identity, the source's status and priority, and the signal's reason.
           await expect(card).toBeVisible();
           // Let the shell finish its responsive transition (the rail slides back in) before the capture.
