@@ -10951,11 +10951,17 @@ test('completes tags, applies dates, and explains syntax in the TicketSearchFiel
     'tag:server',
     'tag:ui',
   ]);
-  // Retype the query as a person does. Playwright's WebKit `fill` replaces a full selection with one
-  // multi-character insertText, which Kerf's editor commits early (KF-BDFQYY, HS2-JV6P59).
+  // Replace the whole query with one multi-character insertText, as macOS text replacement,
+  // dictation, autocomplete and Playwright's WebKit `fill` do. Kerf beta 152 keeps the trailing
+  // token pending with its completions instead of committing it (KF-BDFQYY, HS2-JV6P59).
   await query.press('ControlOrMeta+a');
-  await page.keyboard.type('parser tag:NE');
+  await page.keyboard.insertText('parser tag:NE');
   await expect(suggestions.getByRole('button')).toHaveText(['tag:"needs design"']);
+  await expect(demo.locator('[data-component="search-field-token"]')).toHaveCount(0);
+  // Playwright's own fill takes the same path.
+  await query.fill('parser tag:NE');
+  await expect(suggestions.getByRole('button')).toHaveText(['tag:"needs design"']);
+  await expect(demo.locator('[data-component="search-field-token"]')).toHaveCount(0);
   await suggestions.getByRole('button', { name: 'tag:"needs design"' }).click();
   const chips = demo.locator('[data-component="search-field-token"]');
   await expect(chips).toHaveCount(1);
