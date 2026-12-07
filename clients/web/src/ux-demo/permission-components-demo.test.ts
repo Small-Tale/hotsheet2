@@ -193,7 +193,7 @@ describe('permission demo pattern editor (HS2-9TA5HH)', () => {
     togglePermissionDemoSuggestion('request', key, 0);
     markup = String(PermissionRequestDemo());
     expect(markup).toContain('Bearer {{token}}');
-    expect(markup).toContain('aria-pressed>Remove');
+    expect(markup).toContain('aria-pressed="true">Remove');
     togglePermissionDemoSuggestion('request', key, 1);
     expect(String(PermissionRequestDemo())).toContain('--token={{token}}');
     togglePermissionDemoSuggestion('request', key, 0);

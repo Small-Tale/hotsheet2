@@ -304,7 +304,7 @@ export function PermissionRequestCard({
                       type="button"
                       data-permission-suggestion-index={index}
                       data-request-key={item.key}
-                      aria-pressed={preview.selected.includes(index)}
+                      aria-pressed={String(preview.selected.includes(index))}
                     >
                       {preview.selected.includes(index) ? 'Remove' : 'Use'}
                     </button>

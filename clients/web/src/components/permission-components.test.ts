@@ -878,11 +878,14 @@ describe('chat-scoped permission answers (HS2-JNHAYB)', () => {
     const initial = String(PermissionRequestCard({ item }));
     expect(initial).toContain('Possible secret spans');
     expect(initial).toContain('abc123</mark>');
+    // HS2-JP6SE3: the toggle states its pressed value explicitly rather than as an empty attribute.
+    expect(initial).toContain('aria-pressed="false">Use');
     toggleRememberedPermissionSuggestion(item, 0);
     expect(reviewedPermissionPattern(item.key)?.expression).toBe('API_TOKEN={{token}} npm test');
-    expect(String(PermissionRequestCard({ item }))).toContain('aria-pressed>Remove');
+    expect(String(PermissionRequestCard({ item }))).toContain('aria-pressed="true">Remove');
     toggleRememberedPermissionSuggestion(item, 0);
     expect(reviewedPermissionPattern(item.key)).toBeUndefined();
+    expect(String(PermissionRequestCard({ item }))).toContain('aria-pressed="false">Use');
     setRememberedPermissionPreview(item.key);
   });
   it('changes the rule type from the action and replaces a selection with {{token}} (HS2-9TA5HH)', () => {

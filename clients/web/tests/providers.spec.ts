@@ -22260,11 +22260,16 @@ test('offers secret spans without changing the exact default and lets each be re
   await expect(popup.getByLabel('Permission rule type')).toHaveValue('exact');
   expect(answers).toHaveLength(0);
   const hints = popup.locator('[data-permission-suggestion-index]');
+  await expect(hints.first()).toHaveAttribute('aria-pressed', 'false');
   await hints.first().click();
   await expect(popup.getByLabel('Reviewed permission pattern')).toHaveValue(
     'API_TOKEN={{token}} npm test --token=def456',
   );
+  // HS2-JP6SE3: assistive technology hears the pressed state, not an empty attribute.
+  await expect(hints.first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(hints.last()).toHaveAttribute('aria-pressed', 'false');
   await hints.first().click();
+  await expect(hints.first()).toHaveAttribute('aria-pressed', 'false');
   await expect(popup.getByLabel('Permission rule type')).toHaveValue('exact');
   await hints.first().click();
   await hints.last().click();

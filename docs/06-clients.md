@@ -4159,7 +4159,8 @@ projects that have closed on a full refresh. The browser adapter owns local
 storage, countdown text, window lifecycle, dialogs, and popup rendering; the
 server still decides whether a permission or remembered rule is accepted.
 When a remembered approval has suspected secret spans (HS2-5ZRSJW), the confirmation
-shows each labeled span with an independent Use/Remove control. The initial match is
+shows each labeled span with an independent Use/Remove toggle whose `aria-pressed` reads
+`true` or `false` (HS2-JP6SE3). The initial match is
 still exact. Selecting spans drafts a bounded template from those UTF-16 offsets;
 the person can inspect and edit it, remove individual spans, or return to exact before
 confirming. The server validates the final pattern, and merely displaying or selecting
