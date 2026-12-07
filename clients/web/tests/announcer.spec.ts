@@ -200,8 +200,9 @@ test('HS2-EYW4H8 HS2-YF8P38 shows toggle states and keeps two spaced control gro
   await expect(live).toHaveAttribute('aria-pressed', 'false');
   await expect(audio).toHaveAttribute('aria-pressed', 'true');
   // Playback hugs the start and the toggles hug the end; widening only grows the gap between them.
+  type Box = { x: number; y: number; width: number; height: number };
+  type Boxes = { bar: Box; playback: Box; narration: Box; settings: Box };
   const measure = async () => {
-    // boundingBox() does not retry; right after Expand the toolbar briefly has no box (HS2-T184N6).
     for (const region of [
       controls,
       controls.getByRole('group', { name: 'Playback' }),
@@ -209,11 +210,35 @@ test('HS2-EYW4H8 HS2-YF8P38 shows toggle states and keeps two spaced control gro
       controls.getByRole('group', { name: 'Announcer Settings' }),
     ])
       await expect(region).toBeVisible();
-    const bar = await controls.boundingBox();
-    const playback = await controls.getByRole('group', { name: 'Playback' }).boundingBox();
-    const narration = await controls.getByRole('group', { name: 'Narration' }).boundingBox();
-    const settings = await controls.getByRole('group', { name: 'Announcer Settings' }).boundingBox();
-    if (!bar || !playback || !narration || !settings) throw new Error('Announcer controls must be measurable');
+    // Right after Expand the toolbar briefly has no box (HS2-T184N6), and Pop Out and the corner
+    // presentation remount the announcer, so one-off boundingBox() calls taken between a visibility
+    // check and a remount could read a group without a box (HS2-KRQ5XM). Read all four in one frame
+    // and retry until each has a box.
+    let boxes: Partial<Boxes> = {};
+    await expect
+      .poll(
+        async () => {
+          boxes = await controls.evaluate((toolbar) => {
+            const box = (node: Element | null) => {
+              const rect = node?.getBoundingClientRect();
+              return rect && rect.width > 0 && rect.height > 0
+                ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+                : undefined;
+            };
+            const group = (name: string) => box(toolbar.querySelector(`[role="group"][aria-label="${name}"]`));
+            return {
+              bar: box(toolbar),
+              playback: group('Playback'),
+              narration: group('Narration'),
+              settings: group('Announcer Settings'),
+            };
+          });
+          return Object.values(boxes).filter(Boolean).length;
+        },
+        { message: 'Announcer controls must be measurable' },
+      )
+      .toBe(4);
+    const { bar, playback, narration, settings } = boxes as Boxes;
     // One row: the groups share a vertical center even in the narrow docked section.
     expect(Math.abs(playback.y + playback.height / 2 - (narration.y + narration.height / 2))).toBeLessThanOrEqual(1);
     return {
