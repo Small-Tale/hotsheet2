@@ -27,47 +27,18 @@
 .halted-session-popup::backdrop {
   background: transparent;
 }
+/* Each question is a Kerf RadioGroup or CheckboxGroup whose label sits above its choices, followed by its
+   answer field; the app adds only the spacing between them: 8px within a question, 16px between questions
+   (HS2-VYE8TW). */
 .halted-session-popup__questions {
   display: grid;
   margin: 0 remify(16px);
-  gap: remify(12px);
+  gap: remify(16px);
 }
 .halted-session-popup__question {
   display: grid;
   min-width: 0;
-  margin: 0;
-  padding: remify(10px) remify(12px);
-  border: 1px solid var(--wa-color-neutral-border-normal);
-  border-radius: remify(10px);
   gap: remify(8px);
-}
-.halted-session-popup__question legend {
-  padding: 0 remify(4px);
-  font-weight: 600;
-}
-.halted-session-popup__option {
-  display: flex;
-  align-items: flex-start;
-  gap: remify(8px);
-}
-.halted-session-popup__option span {
-  display: grid;
-  gap: remify(2px);
-}
-.halted-session-popup__option small {
-  color: var(--wa-color-neutral-on-quiet);
-}
-/* The Other answer stays a native text input so its accessible name and FormData value come straight
-   from the element the question form already reads. */
-.halted-session-popup__free-text {
-  width: 100%;
-  min-width: 0;
-  padding: remify(7px) remify(9px);
-  border: 1px solid var(--wa-color-neutral-border-normal);
-  border-radius: remify(8px);
-  background: var(--wa-color-surface-default);
-  color: inherit;
-  font: inherit;
 }
 .halted-session-popup__answer-error {
   margin: 0;

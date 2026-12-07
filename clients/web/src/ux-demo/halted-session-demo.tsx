@@ -3,33 +3,72 @@ import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { HaltedSessionPopup } from '../components/halted-session-popup';
+import type { HaltedSessionEpisode } from '../halted-sessions';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import { DemoEvent } from './components/demo-event';
 import { selectedId } from './components/demo-state';
 import type { DemoModule } from './demo-module';
 
 export const haltedSessionDemoVisible = signal(true),
+  haltedSessionDemoKind = signal<'terminal' | 'question'>('terminal'),
   haltedSessionDemoResult = signal('The session remains halted after dismissing this prompt.');
+
+const haltedEpisode: HaltedSessionEpisode = {
+    key: 'demo-halt',
+    kind: 'terminal',
+    projectId: 'demo',
+    projectName: 'Hot Sheet demo',
+    sessionId: 'claude-main',
+    sessionName: 'Claude main worker',
+    message: 'Selected model is at capacity. Please try a different model.',
+  },
+  /** A long question that wraps to two lines at popup width, a multi-select one and a free-text one
+   * (HS2-VYE8TW). */
+  questionEpisode: HaltedSessionEpisode = {
+    key: 'demo-question',
+    kind: 'question',
+    projectId: 'demo',
+    projectName: 'Hot Sheet demo',
+    sessionId: 'claude-main',
+    sessionName: 'Claude main worker',
+    message: 'When the status pills wrap at a narrow sidebar width, which pill should come first in the row?',
+    question: {
+      question: 'When the status pills wrap at a narrow sidebar width, which pill should come first in the row?',
+      tool_use_id: 'demo-tool',
+      at: '2026-01-01T00:00:00Z',
+      questions: [
+        {
+          question: 'When the status pills wrap at a narrow sidebar width, which pill should come first in the row?',
+          options: [
+            {
+              label: 'Needs you first',
+              description: 'The pill you can act on leads, so it stays put when the row wraps.',
+            },
+            { label: 'CI first', description: 'The CI status pill leads, and the Needs-you pill follows it.' },
+          ],
+        },
+        {
+          question: 'Which checks should run?',
+          options: [{ label: 'Unit' }, { label: 'Browser' }],
+          multiSelect: true,
+        },
+        { question: 'Any details?' },
+      ],
+    },
+  };
 
 export function HaltedSessionPopupDemo() {
   return (
     <CatalogExample label="Interactive" align="glyph">
       <DemoEvent>{haltedSessionDemoResult.value}</DemoEvent>
-      <button type="button" data-reset-halt-demo>
+      <button type="button" data-reset-halt-demo="terminal">
         Show Halted Session
       </button>
+      <button type="button" data-reset-halt-demo="question">
+        Show Question
+      </button>
       {haltedSessionDemoVisible.value && (
-        <HaltedSessionPopup
-          episode={{
-            key: 'demo-halt',
-            kind: 'terminal',
-            projectId: 'demo',
-            projectName: 'Hot Sheet demo',
-            sessionId: 'claude-main',
-            sessionName: 'Claude main worker',
-            message: 'Selected model is at capacity. Please try a different model.',
-          }}
-        />
+        <HaltedSessionPopup episode={haltedSessionDemoKind.value === 'question' ? questionEpisode : haltedEpisode} />
       )}
     </CatalogExample>
   );
@@ -38,8 +77,17 @@ export function HaltedSessionPopupDemo() {
 /** Install this file's demo interactions on the catalog root (HS2-HMVBZW). */
 function wireHaltedSessionDemo(root: HTMLElement): () => void {
   const demoListeners = createScope();
-  void delegate(root, 'click', '[data-reset-halt-demo]', () => {
+  void delegate(root, 'click', '[data-reset-halt-demo]', (_event, target) => {
+    haltedSessionDemoKind.value =
+      (target as HTMLElement).dataset.resetHaltDemo === 'question' ? 'question' : 'terminal';
     haltedSessionDemoVisible.value = true;
+  });
+  // The demo answers locally; production sends the answer through features/halted-sessions.tsx.
+  void delegate(root, 'submit', NOTIFICATIONS_AND_LINKS_ACTIONS.answerTerminalQuestion.selector, (event) => {
+    event.preventDefault();
+    if (selectedId.value !== 'halted-session-popup') return;
+    haltedSessionDemoResult.value = 'Answer sent. The question prompt closes.';
+    haltedSessionDemoVisible.value = false;
   });
   for (const [action, result] of [
     [
@@ -47,6 +95,10 @@ function wireHaltedSessionDemo(root: HTMLElement): () => void {
       'Open session returns to the originating project and session without clearing its halt indicator.',
     ],
     [NOTIFICATIONS_AND_LINKS_ACTIONS.dismissHaltedSession, 'Prompt dismissed. The session remains halted.'],
+    [
+      NOTIFICATIONS_AND_LINKS_ACTIONS.returnTerminalQuestion,
+      'Answer in terminal returns to the session so the question can be answered there.',
+    ],
     [
       NOTIFICATIONS_AND_LINKS_ACTIONS.pauseNotifications,
       'Notifications paused. Unseen halted sessions wait until Resume.',

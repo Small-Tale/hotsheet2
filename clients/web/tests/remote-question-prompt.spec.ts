@@ -95,7 +95,7 @@ for (const width of [1440, 900, 390])
       await expect(popup).toContainText('Which branch should I use?');
       await expect(popup).toContainText('Build host · Launch');
       await popup.getByLabel('release').check();
-      await popup.getByRole('textbox', { name: 'Other answer for Anything else?' }).fill('Run the tests');
+      await popup.getByRole('textbox', { name: 'Anything else?' }).fill('Run the tests');
       await page.screenshot({ path: test.info().outputPath(`hs2-hsfvhc-remote-question-${width}.png`) });
       await popup.getByRole('button', { name: 'Send Answer' }).click();
       await expect(popup).toHaveCount(0);

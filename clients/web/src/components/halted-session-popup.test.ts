@@ -27,3 +27,57 @@ it('composes an accessible permission-style halt card with the production action
   expect(markup).toContain('data-action="pause-notifications"');
   expect(markup).not.toContain('<script>');
 });
+
+it('labels each question above Kerf-owned choices, never as a legend on an app frame (HS2-VYE8TW)', () => {
+  const long = 'When the status pills wrap at a narrow sidebar width, which pill should come first in the row?',
+    markup = String(
+      HaltedSessionPopup({
+        episode: {
+          key: 'question',
+          kind: 'question',
+          projectId: 'p',
+          projectName: 'Project',
+          sessionId: 't',
+          sessionName: 'Claude',
+          message: long,
+          question: {
+            question: long,
+            tool_use_id: 'tool',
+            at: '2026-01-01T00:00:00Z',
+            questions: [
+              { question: long, options: [{ label: 'Needs you first', description: 'The actionable pill leads.' }] },
+              { question: 'Which checks?', options: [{ label: 'Unit' }, { label: 'Browser' }], multiSelect: true },
+              { question: 'Any details?' },
+            ],
+          },
+        },
+      }),
+    ),
+    questions = markup.split('<div class="halted-session-popup__question">').slice(1);
+  expect(questions).toHaveLength(3);
+  // The app no longer draws a bordered fieldset whose legend straddles its border.
+  expect(markup).not.toContain('<fieldset class="halted-session-popup__question"');
+  const [single = '', multi = '', free = ''] = questions;
+  expect(single).toContain('data-component="radio-group"');
+  // The question is readable prose above the choices that names the group, not a Kerf field label.
+  expect(single.indexOf(long)).toBeLessThan(single.indexOf('data-component="radio-group"'));
+  expect(single).toMatch(/data-component="radio-group"[^>]*aria-label="When the status pills/);
+  expect(single).not.toContain('kui-radio-group__label');
+  expect(single).toContain('The actionable pill leads.');
+  expect([...single.matchAll(/<input[^>]*type="radio"[^>]*>/g)].map(([input]) => input)).toEqual([
+    expect.stringMatching(/name="choice-0"[^>]*value="0"|value="0"[^>]*name="choice-0"/),
+    expect.stringMatching(/name="choice-0"[^>]*value="other"|value="other"[^>]*name="choice-0"/),
+  ]);
+  expect(single.match(/<input[^>]*name="other-0"[^>]*>/)?.[0]).toContain(`aria-label="Other Answer for ${long}"`);
+  expect(multi).toContain('data-component="checkbox-group"');
+  expect(multi).toContain('id="halted-session-question-1"');
+  expect(multi).toContain('aria-labelledby="halted-session-question-1"');
+  expect([...multi.matchAll(/<input[^>]*type="checkbox"[^>]*name="choice-1"/g)]).toHaveLength(3);
+  // A question without options names its answer field.
+  expect(free).toContain('data-component="text-field"');
+  expect(free).toMatch(/<strong[^>]*>Any details\?<\/strong>/);
+  expect(free.match(/<input[^>]*name="other-2"[^>]*>/)?.[0]).toContain('aria-label="Any details?"');
+  expect(free).toMatch(/<input[^>]*name="other-2"/);
+  expect(free).toContain('maxlength="2000"');
+  expect(free).not.toContain('name="choice-2"');
+});

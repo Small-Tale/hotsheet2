@@ -4871,7 +4871,9 @@ banner counts waiting halted sessions, and Resume presents them after pending pe
 Claude Code `AskUserQuestion` in a Hot Sheet terminal appears as a waiting episode with a
 top-layer notice and project attention marker (HS2-KP9K85, HS2-SWY32A). The notice renders
 all questions, their choices and descriptions, multiple selections, and free-text answers.
-It checks that each question is answered before sending the answer to the exact live episode.
+Each question reads as a bold sentence above its Kerf `RadioGroup` or `CheckboxGroup` (or, without
+options, its answer field) and names that group; no frame surrounds the choices, so a long question
+never sits on a border (HS2-VYE8TW). It checks that each question is answered before sending the answer to the exact live episode.
 “Answer in terminal” clears the shared notice, releases the hook to Claude's native question
 prompt, and opens the originating terminal. A `terminal_question` change refreshes the snapshot; `PostToolUse`,
 failure, session end, or terminal removal clears it. Repeated reports for one tool use keep

@@ -1,10 +1,15 @@
 import './halted-session-popup.css';
 
 import { Button } from '@kerfjs/ui/button';
+import { CheckboxGroup } from '@kerfjs/ui/checkbox-group';
 import { foregroundColorVar } from '@kerfjs/ui/css-values';
+import { RadioGroup } from '@kerfjs/ui/radio-group';
 import { Row } from '@kerfjs/ui/row';
+import { Text } from '@kerfjs/ui/text';
+import { TextField } from '@kerfjs/ui/text-field';
 import { CircleAlert, CircleHelp } from 'lucide';
 
+import type { TerminalQuestion } from '../api';
 import type { HaltedSessionEpisode } from '../halted-sessions';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import {
@@ -81,36 +86,7 @@ export function HaltedSessionPopup({ episode }: { episode: HaltedSessionEpisode 
             data-halt-key={episode.key}
           >
             {questions.map((question, index) => (
-              <fieldset class="halted-session-popup__question">
-                <legend>{question.question}</legend>
-                {(question.options ?? []).map((option, optionIndex) => (
-                  <label class="halted-session-popup__option">
-                    <input
-                      type={question.multiSelect ? 'checkbox' : 'radio'}
-                      name={`choice-${index}`}
-                      value={String(optionIndex)}
-                    />
-                    <span>
-                      <strong>{option.label}</strong>
-                      {option.description ? <small>{option.description}</small> : null}
-                    </span>
-                  </label>
-                ))}
-                {(question.options ?? []).length ? (
-                  <label class="halted-session-popup__option">
-                    <input type={question.multiSelect ? 'checkbox' : 'radio'} name={`choice-${index}`} value="other" />
-                    <span>Other</span>
-                  </label>
-                ) : null}
-                <input
-                  class="halted-session-popup__free-text"
-                  type="text"
-                  name={`other-${index}`}
-                  aria-label={`Other answer for ${question.question}`}
-                  placeholder="Enter your answer"
-                  maxLength={2000}
-                />
-              </fieldset>
+              <TerminalQuestionField question={question} index={index} />
             ))}
             <p class="halted-session-popup__answer-error" role="alert" hidden />
             <Row hAlign="right">
@@ -128,5 +104,66 @@ export function HaltedSessionPopup({ episode }: { episode: HaltedSessionEpisode 
         ) : undefined}
       </NotificationCard>
     </dialog>
+  );
+}
+
+/**
+ * One question: the question reads as a bold sentence above Kerf-owned choices, never as a legend on an
+ * app-drawn frame, so a long question wraps clear of any border (HS2-VYE8TW). It names the group or field
+ * rather than being its Kerf field label, whose small uppercase style suits short labels, not prose. The
+ * field names (`choice-<index>`, `other-<index>`) are what `terminalQuestionAnswers` reads from the form.
+ */
+function TerminalQuestionField({
+  question,
+  index,
+}: {
+  question: NonNullable<TerminalQuestion['questions']>[number];
+  index: number;
+}) {
+  const options = question.options ?? [],
+    headingId = `halted-session-question-${index}`,
+    heading = (
+      <Text id={headingId} weight="strong">
+        {question.question}
+      </Text>
+    );
+  if (!options.length)
+    return (
+      <div class="halted-session-popup__question">
+        {heading}
+        <TextField
+          ariaLabel={question.question}
+          name={`other-${index}`}
+          size="compact"
+          placeholder="Enter your answer"
+          maxLength={2000}
+        />
+      </div>
+    );
+  const choices = [
+      ...options.map((option, optionIndex) => ({
+        value: String(optionIndex),
+        label: option.label,
+        ...(option.description ? { hint: option.description } : {}),
+      })),
+      { value: 'other', label: 'Other' },
+    ],
+    name = `choice-${index}`;
+  return (
+    <div class="halted-session-popup__question">
+      {heading}
+      {question.multiSelect ? (
+        <CheckboxGroup labelledBy={headingId} name={name} size="compact" choices={choices} />
+      ) : (
+        <RadioGroup ariaLabel={question.question} name={name} size="compact" choices={choices} />
+      )}
+      <TextField
+        ariaLabel={`Other Answer for ${question.question}`}
+        name={`other-${index}`}
+        size="compact"
+        placeholder="Enter your answer"
+        maxLength={2000}
+      />
+    </div>
   );
 }

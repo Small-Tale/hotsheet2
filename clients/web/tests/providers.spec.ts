@@ -1692,9 +1692,9 @@ for (const width of [1280, 390]) {
     await expect(popup.getByRole('alert')).toContainText('Answer every question');
     await popup.getByLabel('South').check();
     await popup.getByLabel('Fast').check();
-    await popup.getByRole('textbox', { name: 'Other answer for What else?' }).fill('Careful');
+    await popup.getByRole('textbox', { name: 'Other Answer for What else?' }).fill('Careful');
     await expect(popup.locator('input[name="choice-1"][value="other"]')).toBeChecked();
-    await popup.getByRole('textbox', { name: 'Other answer for Any details?' }).fill('Use tests');
+    await popup.getByRole('textbox', { name: 'Any details?' }).fill('Use tests');
     await expect(popup.getByRole('alert')).toBeHidden();
     await page.screenshot({ path: test.info().outputPath(`hs2-swy32a-question-${width}.png`) });
     await popup.getByRole('button', { name: 'Send Answer' }).click();
@@ -1721,6 +1721,56 @@ for (const width of [1280, 390]) {
     await expect(popup).toHaveCount(0);
   });
 }
+
+test('keeps a long question above its choices, off any frame, from wide to narrow (HS2-VYE8TW)', async ({ page }) => {
+  const long = 'For the demo ticket, when the Live pills wrap at a narrow sidebar width, which pill should come first?';
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const fixture = await haltedSessionFixture(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await fixture.question('tool-long', [
+    {
+      question: long,
+      options: [
+        { label: 'Needs you first', description: 'The pill you can act on leads, so it stays put when the row wraps.' },
+        { label: 'CI first', description: 'The CI status pill leads, and the Needs-you pill follows it.' },
+      ],
+    },
+    { question: 'Any details?' },
+  ]);
+  const popup = page.getByRole('dialog', { name: 'AI waiting for your answer' }),
+    group = popup.getByRole('radiogroup', { name: long }),
+    label = popup.locator('#halted-session-question-0'),
+    firstChoice = popup.getByRole('radio', { name: 'Needs you first' });
+  await expect(group).toBeVisible();
+  for (const [step, [width, scheme]] of (
+    [
+      [1280, 'light'],
+      [900, 'light'],
+      [390, 'light'],
+      [1280, 'light'],
+      [390, 'dark'],
+      [1280, 'dark'],
+    ] as const
+  ).entries()) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width, height: 900 });
+    await expect(popup).toBeInViewport();
+    const [labelBox, groupBox, choiceBox] = await Promise.all([
+      label.boundingBox(),
+      group.boundingBox(),
+      firstChoice.boundingBox(),
+    ]);
+    // The question reads above its group (no frame for it to straddle), and every line of it ends before
+    // the group and its first choice begin.
+    expect(labelBox && groupBox && choiceBox).toBeTruthy();
+    await expect(label).toHaveText(long);
+    expect(labelBox!.y + labelBox!.height).toBeLessThanOrEqual(groupBox!.y);
+    expect(groupBox!.y).toBeLessThanOrEqual(choiceBox!.y);
+    expect(await group.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe('0px');
+    await page.screenshot({ path: test.info().outputPath(`hs2-vye8tw-question-${step + 1}-${scheme}-${width}.png`) });
+  }
+});
 
 for (const width of [1280, 390]) {
   test(`halts prompt through permission priority, pause/resume, resolution and reload dedupe at ${width}px (HS2-E6KAWY)`, async ({
