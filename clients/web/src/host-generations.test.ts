@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  constants,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -394,19 +395,17 @@ describe('process and relay evidence (HS2-ZCP4QG)', () => {
     'keeps a generation while a real detached process executes from it',
     async () => {
       const { snapshots, root } = fixture();
-      // A tiny real executable stands in for the server.
+      // HS2-ZCP4QG: the running Node binary stands in for the server. A copied `/bin/sleep` was
+      // a multi-call coreutils on Linux CI (it exits when renamed) and a relocated platform
+      // binary on macOS that a loaded full suite saw die at once (`ps` showed it `<defunct>`).
       const sleeper = resolve(root, 'target/sleeper');
-      copyFileSync('/bin/sleep', sleeper);
+      copyFileSync(process.execPath, sleeper, constants.COPYFILE_FICLONE);
       chmodSync(sleeper, 0o755);
       const time = clock(Date.now());
       const lease = acquireGeneration(snapshots, [{ name: 'hotsheet-server', source: sleeper }], { now: time.now });
-      // HS2-ZCP4QG: a multi-call coreutils (Linux CI) picks its program from argv[0], so name it
-      // `sleep` there; `/proc/<pid>/exe` still points at the generation copy. macOS `ps` reports
-      // argv[0], so it keeps the generation path.
-      const child = spawn(lease.path('hotsheet-server'), ['30'], {
+      const child = spawn(lease.path('hotsheet-server'), ['-e', 'setTimeout(() => {}, 30_000)'], {
         detached: true,
         stdio: 'ignore',
-        ...(process.platform === 'linux' ? { argv0: 'sleep' } : {}),
       });
       await new Promise((resolveSpawn) => child.once('spawn', resolveSpawn));
       try {
