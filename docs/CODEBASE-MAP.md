@@ -1846,8 +1846,11 @@ HTTP project open validates without maintenance, admits links, then hosts Git st
 The web fresh sign-in marks derived endpoint intent as inferred. HS2-P5SZGV tracks
 non-GitHub rename compatibility separately.
 
-The production host in `clients/web/src/local-host.ts` pins its own binaries to a disposable
-snapshot and keeps a separate durable hook CLI under the machine home.
+The production host in `clients/web/src/local-host.ts` pins its client build to a disposable
+snapshot and launches its binaries from the build's shared, immutable generation
+(`clients/web/src/host-generations.ts`: content-keyed publication, per-host references, and
+eviction only when no host, process or relay LaunchAgent can still execute it; HS2-AAG6JM,
+HS2-ZCP4QG). It keeps a separate durable hook CLI under the machine home.
 `clients/web/src/dev-signing.ts` applies an explicitly configured, stable macOS development
 signature to ad hoc snapshot copies; `scripts/setup-macos-dev-signing.sh` creates the
 machine-local identity from the bundle `scripts/macos-dev-signing-identity.sh` writes

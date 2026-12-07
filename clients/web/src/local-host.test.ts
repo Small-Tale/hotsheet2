@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { existsSync, readdirSync, readFileSync, statSync, utimesSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, relative, resolve } from 'node:path';
+import { basename, dirname, relative, resolve, sep } from 'node:path';
 
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -11,6 +11,7 @@ import WebSocket from 'ws';
 import { CHANGE_WS_MUX_PATH } from './change-ws-mux';
 import { CLIENT_BUILD_META_NAME } from './client-build';
 import { DESKTOP_STORAGE_PATH } from './desktop-storage-contract';
+import { generationReferences, GENERATIONS_DIR } from './host-generations';
 import {
   binaryRevisionStatus,
   clientReadyFile,
@@ -21,12 +22,16 @@ import {
   missingBuildGuard,
   pruneOrphanedLocalHostSnapshots,
   releaseBinaryEnvironment,
+  RETIRED_SNAPSHOT_RETENTION_MS,
   REVISION_PROBE_CEILING_MS,
   snapshotLocalHostArtifacts,
   stampBrowserAuthMode,
   startLocalHost,
 } from './local-host';
 import { webSocketRawText } from './terminal-ws-bridge';
+
+/** The generation folder holding a pinned binary (HS2-AAG6JM). */
+const generationRoot = (binary: string) => dirname(dirname(binary));
 
 describe('local production host (HS2-587N4D)', () => {
   let dist: string;
@@ -557,11 +562,27 @@ describe('pinned production artifacts (HS2-6VQ5RV)', () => {
         [cli, 'hotsheet-cli'],
         [cli, 'hotsheet-cli'],
       ]);
-      expect(calls[0]?.[1]).toBe(snapshot.environment.HOTSHEET_SERVER_BIN);
-      expect(calls[1]?.[1]).toBe(snapshot.environment.HOTSHEET_CLI_BIN);
-      expect(calls[2]?.[1]).not.toBe(cli);
+      // HS2-AAG6JM: the generation is signed while staged, before it is published under its name.
+      const generationBin = dirname(snapshot.environment.HOTSHEET_SERVER_BIN);
+      expect(calls[0]?.[1]).toContain(`${sep}.staging-`);
+      expect(calls[0]?.[1].endsWith(`${sep}bin${sep}hotsheet-server`)).toBe(true);
+      expect(calls[1]?.[1]).toContain(`${sep}.staging-`);
+      expect(dirname(snapshot.environment.HOTSHEET_CLI_BIN)).toBe(generationBin);
+      expect(calls[2]?.[1]).toContain(`${sep}.hook-cli-`);
       expect(readFileSync(server, 'utf8')).toBe('server build');
       expect(readFileSync(cli, 'utf8')).toBe('cli build');
+      // A second host of the same build reuses the signed generation and the stable CLI: no signing.
+      const again = snapshotLocalHostArtifacts(
+        dist,
+        { HOTSHEET_SERVER_BIN: server, HOTSHEET_CLI_BIN: cli },
+        home,
+        (source, copy, name) => {
+          calls.push([source, copy, name]);
+        },
+      );
+      expect(calls).toHaveLength(3);
+      expect(again.environment.HOTSHEET_SERVER_BIN).toBe(snapshot.environment.HOTSHEET_SERVER_BIN);
+      again.dispose();
     } finally {
       snapshot?.dispose();
       if (snapshot) await rm(resolve(snapshot.distRoot, '..'), { recursive: true, force: true });
@@ -592,7 +613,12 @@ describe('pinned production artifacts (HS2-6VQ5RV)', () => {
         ['HOTSHEET_CLI_BIN', 'hotsheet-cli.exe'],
         ['HOTSHEET_MIGRATE_BIN', 'hotsheet-migrate.exe'],
       ] as const) {
-        expect(snapshot.environment[variable]).toBe(resolve(dirname(snapshot.distRoot), 'bin', name));
+        expect(snapshot.environment[variable]).toBe(
+          resolve(generationRoot(snapshot.environment.HOTSHEET_SERVER_BIN), 'bin', name),
+        );
+        expect(dirname(generationRoot(snapshot.environment[variable]))).toBe(
+          resolve(root, 'home', LOCAL_HOST_SNAPSHOTS_DIR, GENERATIONS_DIR),
+        );
         expect(readFileSync(snapshot.environment[variable], 'utf8')).toBe('current fixture');
       }
       expect(snapshot.environment.HOTSHEET_HOOK_CLI_BIN).toBe(resolve(root, 'home/bin/hotsheet-cli.exe'));
@@ -682,10 +708,22 @@ describe('pinned production artifacts (HS2-6VQ5RV)', () => {
       first.dispose();
       expect(readFileSync(oldCommand, 'utf8')).toBe('first cli');
 
+      // HS2-AAG6JM: a retained generation still runs the build the command named.
       await writeFile(cli, 'second cli');
       second = snapshotLocalHostArtifacts(dist, { HOTSHEET_CLI_BIN: cli }, home);
       expect(second.environment.HOTSHEET_HOOK_CLI_BIN).toBe(first.environment.HOTSHEET_HOOK_CLI_BIN);
-      expect(readFileSync(oldCommand, 'utf8')).toBe('second cli');
+      expect(readFileSync(oldCommand, 'utf8')).toBe('first cli');
+      // Once evicted, the command's path becomes an alias to the stable hook CLI.
+      second.dispose();
+      second = snapshotLocalHostArtifacts(dist, { HOTSHEET_CLI_BIN: cli }, home, undefined, undefined, undefined, {
+        processTable: () => [],
+        agents: () => [],
+        keepNewest: 1,
+        graceMs: 0,
+      });
+      // Windows may lack the symbolic-link privilege; then the old name goes away with its generation.
+      if (process.platform !== 'win32') expect(readFileSync(oldCommand, 'utf8')).toBe('second cli');
+      expect(readFileSync(second.environment.HOTSHEET_CLI_BIN, 'utf8')).toBe('second cli');
     } finally {
       second?.dispose();
       for (const snapshot of [first, second]) {
@@ -721,17 +759,24 @@ describe('production host snapshot survives temporary-file cleanup (HS2-CDSDSR)'
         () => undefined,
         process.platform,
         4242,
+        { processTable: () => [{ pid: 4242, birth: 'synthetic', executable: '/synthetic/node' }] },
       );
-      const snapshotRoot = dirname(snapshot.distRoot);
+      const snapshotRoot = dirname(snapshot.distRoot),
+        generation = generationRoot(snapshot.environment.HOTSHEET_SERVER_BIN);
       expect(dirname(snapshotRoot)).toBe(resolve(home, LOCAL_HOST_SNAPSHOTS_DIR));
       expect(relative(tmpdir(), snapshotRoot).startsWith('..') || snapshotRoot.startsWith(root)).toBe(true);
-      expect(JSON.parse(readFileSync(resolve(snapshotRoot, '.owner.json'), 'utf8'))).toEqual({ pid: 4242 });
-      expect(dirname(snapshot.environment.HOTSHEET_SERVER_BIN)).toBe(resolve(snapshotRoot, 'bin'));
+      expect(JSON.parse(readFileSync(resolve(snapshotRoot, '.owner.json'), 'utf8'))).toEqual({
+        pid: 4242,
+        generation: basename(generation),
+      });
+      // HS2-AAG6JM: the binaries live in the build's shared generation under the same snapshots folder.
+      expect(dirname(generation)).toBe(resolve(home, LOCAL_HOST_SNAPSHOTS_DIR, GENERATIONS_DIR));
+      expect(generationReferences(generation)).toHaveLength(1);
       snapshot.dispose();
-      // The disposed snapshot keeps only the hook CLI alias.
-      expect(existsSync(snapshot.distRoot)).toBe(false);
-      expect(existsSync(resolve(snapshotRoot, '.owner.json'))).toBe(false);
-      expect(readFileSync(resolve(snapshotRoot, 'bin', cliName), 'utf8')).toBe('cli');
+      // The disposed snapshot is gone; its generation stays, unreferenced, for a later prune.
+      expect(existsSync(snapshotRoot)).toBe(false);
+      expect(generationReferences(generation)).toEqual([]);
+      expect(readFileSync(resolve(generation, 'bin', cliName), 'utf8')).toBe('cli');
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -760,14 +805,53 @@ describe('production host snapshot survives temporary-file cleanup (HS2-CDSDSR)'
       // The live host and a snapshot still being copied keep everything.
       expect(readFileSync(resolve(live.distRoot, 'index.html'), 'utf8')).toContain('pinned');
       expect(existsSync(starting.distRoot)).toBe(true);
-      // A retired snapshot drops its build and server but keeps the CLI alias for open sessions.
-      expect(existsSync(crashed.distRoot)).toBe(false);
-      expect(existsSync(crashed.environment.HOTSHEET_SERVER_BIN)).toBe(false);
-      expect(readFileSync(crashed.environment.HOTSHEET_CLI_BIN, 'utf8')).toBe('cli');
-      // Already retired snapshots are skipped by later starts.
+      // A retired snapshot holds no binaries of its own; the shared generation keeps serving the others.
+      expect(existsSync(rootOf(crashed))).toBe(false);
+      expect(readFileSync(live.environment.HOTSHEET_SERVER_BIN, 'utf8')).toBe('server');
+      expect(crashed.environment.HOTSHEET_SERVER_BIN).toBe(live.environment.HOTSHEET_SERVER_BIN);
       expect(pruneOrphanedLocalHostSnapshots(home, { isAlive: (pid) => pid === 101 })).toEqual([]);
-      expect(readdirSync(resolve(home, LOCAL_HOST_SNAPSHOTS_DIR))).toHaveLength(4);
+      expect(readdirSync(resolve(home, LOCAL_HOST_SNAPSHOTS_DIR)).sort()).toEqual(
+        [basename(rootOf(live)), basename(rootOf(starting)), GENERATIONS_DIR].sort(),
+      );
       for (const snapshot of [live, starting]) snapshot.dispose();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('HS2-ZCP4QG keeps a pre-generation snapshot a detached server still executes, then retires it', async () => {
+    const { root, home } = await fixture('hs-snapshot-legacy-');
+    try {
+      const parent = resolve(home, LOCAL_HOST_SNAPSHOTS_DIR),
+        legacy = resolve(parent, 'host-legacy1'),
+        stable = resolve(home, 'bin', cliName),
+        legacyServer = resolve(legacy, 'bin', `hotsheet-server${process.platform === 'win32' ? '.exe' : ''}`);
+      await mkdir(resolve(legacy, 'dist'), { recursive: true });
+      await mkdir(resolve(legacy, 'bin'), { recursive: true });
+      await mkdir(dirname(stable), { recursive: true });
+      await writeFile(stable, 'stable cli');
+      await writeFile(resolve(legacy, 'bin', cliName), 'legacy cli');
+      await writeFile(legacyServer, 'legacy server');
+      await writeFile(resolve(legacy, 'bin/.stable-hook-cli'), stable);
+      await writeFile(resolve(legacy, '.owner.json'), JSON.stringify({ pid: 303 }));
+      const detached = [{ pid: 404, birth: 'b', executable: legacyServer }];
+      const prune = (table: readonly { pid: number; birth: string; executable: string }[] | undefined) =>
+        pruneOrphanedLocalHostSnapshots(home, { isAlive: () => false, processTable: () => table, platform: 'darwin' });
+      // The host is gone, but its detached server (and a broker re-executing it) still runs from it.
+      expect(prune(detached)).toEqual([]);
+      expect(prune(undefined)).toEqual([]);
+      expect(readFileSync(legacyServer, 'utf8')).toBe('legacy server');
+      // Once nothing executes from it, it is retired to the hook alias as before.
+      expect(prune([])).toEqual([legacy]);
+      expect(existsSync(legacyServer)).toBe(false);
+      expect(existsSync(resolve(legacy, 'dist'))).toBe(false);
+      // The alias stays for the retention window, then the folder is removed.
+      expect(prune([])).toEqual([]);
+      const old = new Date(Date.now() - RETIRED_SNAPSHOT_RETENTION_MS - 60_000);
+      utimesSync(legacy, old, old);
+      expect(prune([{ pid: 505, birth: 'c', executable: resolve(legacy, 'bin', cliName) }])).toEqual([]);
+      expect(prune([])).toEqual([legacy]);
+      expect(existsSync(legacy)).toBe(false);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

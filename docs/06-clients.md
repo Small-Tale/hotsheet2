@@ -909,26 +909,49 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   build; `prod:rebuild` is the production host's own deliberate relaunch and passes
   `--force`. A pinned server whose production host has exited stays protected until a forced stop.
   That selected revision stays pinned for the host's lifetime: at startup the host copies
-  its client bundle and selected local executables into a private snapshot under the
-  machine home (`<HOTSHEET_HOME>/local-host-snapshots/host-*`), then serves and launches
-  from that snapshot. Later source edits and working builds cannot change a fresh browser's
-  client bundle or the binary used for a server restart. The snapshot is removed when the
-  host stops. It never lives in the OS temporary directory, where age-based cleanup
+  its client bundle into a private snapshot under the machine home
+  (`<HOTSHEET_HOME>/local-host-snapshots/host-*`) and serves from it. It launches its selected
+  local executables from that build's shared, immutable binary generation
+  (`local-host-snapshots/generations/g-<key>`). Later source edits and working builds cannot
+  change a fresh browser's client bundle or the binary used for a server restart. The
+  snapshot is removed when the host stops. Neither the snapshot nor the generations ever live in the OS temporary directory, where age-based cleanup
   (including macOS's daily `$TMPDIR` sweep and temporary-file passes) deleted a running
   host's snapshot so every page answered 404 (HS2-CDSDSR). Each snapshot records its owning
-  process in `.owner.json`, and each host start retires the snapshots of hosts that exited
-  without removing theirs, keeping only the CLI alias open sessions may still name. If the
-  served build disappears anyway, pages and assets answer 503 with the missing path and the
-  restart step, and the host logs it once. An explicit rebuild/relaunch selects the new
-  source revision (HS2-EFEWSC, HS2-6VQ5RV). Setup templates edited in the checkout after
-  startup likewise wait for the relaunch: project open skips the setup refresh silently
-  instead of showing a setup banner on every refresh or device (HS2-6VQ5RV). The MCP shim is not snapshotted: AI-tool
-  configs persist its path, so the host exports the stable `target/{release,debug}/hotsheet-mcp`
-  as `HOTSHEET_MCP_BIN` for setup to record (HS2-HNXE38).
-  Explicit binary overrides remain authoritative. `server:rebuild:release` builds the release set,
-  installs `hotsheet-cli` and `hotsheet-mcp` into Cargo's bin directory as `server:rebuild` does
-  (HS2-4G2EA2), and stops the running machine server (refused while the production host owns it), and
-  `prod:rebuild` runs it with `--force` before serving the production client on `127.0.0.1`.
+  process and generation in `.owner.json`. Each host start retires the snapshots of hosts that exited
+  without removing theirs. A snapshot from before generations is retired only once no process
+  still executes from it, keeping only the CLI alias open sessions may still name, and that alias
+  folder is removed after 14 days.
+  **Binary generations (HS2-AAG6JM, HS2-ZCP4QG).**
+  - **Key and publication.** A generation's key is the SHA-256 of each binary's bytes, its
+    executable mode and name, the platform, and the configured macOS development signing
+    identity. Hosts of the same build reuse the same files, so a restart writes no binaries and
+    macOS assesses nothing new. Each new executable cost 1.2–1.7 s at its first launch on an idle
+    machine (HS2-Y66HJQ). A new build is staged with a copy-on-write clone where the file system
+    supports it (APFS) and a copy elsewhere, then signed, then published by an atomic rename.
+  - **References and lock.** A host records a reference (pid plus process start time) before it
+    uses any path and drops it when it stops. One short lock serializes lookup, publication and
+    eviction.
+  - **Eviction.** A generation is removed only when all of these hold:
+    - it is not among the two newest;
+    - it was not used, and no owner was found gone, in the last 10 minutes;
+    - no reference's process is alive with the same start time;
+    - no running process (server, broker, migration or relay) executes from it;
+    - no `com.smalltale.hotsheet2.terminal-relay*` LaunchAgent names it.
+      An unreadable reference, process table or agent counts as in use, and on Windows, which has no
+      cheap process table here, generations are kept. An evicted generation leaves its CLI name as
+      an alias to the stable hook CLI for 14 days. Hard links are never used: unlinking another name
+      of an executable during its first launch can kill it on macOS. If the
+      served build disappears anyway, pages and assets answer 503 with the missing path and the
+      restart step, and the host logs it once. An explicit rebuild/relaunch selects the new
+      source revision (HS2-EFEWSC, HS2-6VQ5RV). Setup templates edited in the checkout after
+      startup likewise wait for the relaunch: project open skips the setup refresh silently
+      instead of showing a setup banner on every refresh or device (HS2-6VQ5RV). The MCP shim is not snapshotted: AI-tool
+      configs persist its path, so the host exports the stable `target/{release,debug}/hotsheet-mcp`
+      as `HOTSHEET_MCP_BIN` for setup to record (HS2-HNXE38).
+      Explicit binary overrides remain authoritative. `server:rebuild:release` builds the release set,
+      installs `hotsheet-cli` and `hotsheet-mcp` into Cargo's bin directory as `server:rebuild` does
+      (HS2-4G2EA2), and stops the running machine server (refused while the production host owns it), and
+      `prod:rebuild` runs it with `--force` before serving the production client on `127.0.0.1`.
 
 - **UX catalog in production (HS2-ZF70Y9, HS2-EF4BGZ).** Development and production
   web hosts, including the desktop app's bundled host, always serve `/ux-demo`. The

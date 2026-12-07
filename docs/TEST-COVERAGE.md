@@ -2619,6 +2619,31 @@ isolated production-host browser flow in `clients/web/scripts/local-host.e2e.tes
 removes its original bundle and candidate binaries before opening a project at
 desktop and phone widths.
 
+HS2-AAG6JM and HS2-ZCP4QG cover shared binary generations in
+`clients/web/src/host-generations.test.ts`, on synthetic private roots with an injected
+process table, clock and relay agents:
+
+- **Publication.** One signed publication per build with inode reuse; key inputs; a concurrent
+  start that publishes the same build first; a build that changes while it is copied.
+- **Lifetime.** The transition matrix:
+  - eviction only after the owner is gone and the grace window restarts, which covers a host that
+    died before its child's exec;
+  - the two newest generations kept;
+  - a detached server, broker or migration still running after a rebuild;
+  - a relay LaunchAgent naming the generation, or unreadable;
+  - the same pid with another start time, and an unreadable reference;
+  - a start racing an eviction, then republication over the hook alias;
+  - lock exclusion, and breaking a dead or over-age lock;
+  - leftover staging and eviction folders;
+  - alias retention.
+- **Real process (macOS and Linux).** A real detached process runs from a generation and keeps it
+  until it exits.
+
+`clients/web/src/local-host.test.ts` checks the host wiring: generation paths, owner records,
+signing only on publication, and hook-command continuity through eviction. It also checks that a
+pre-generation snapshot a detached server still executes is kept, then retired, then dropped after
+the alias retention.
+
 HS2-VZDF1S uses each production fixture child's announced loopback origin after
 the kernel chooses its port. `clients/web/src/local-host.test.ts` checks that an
 occupied fixed port fails with `EADDRINUSE` while a second port-zero host can

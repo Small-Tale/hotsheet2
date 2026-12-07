@@ -8,9 +8,9 @@
  * `/__hotsheet/dev/latency`) stay off (HS2-EA1RJC). The host always serves the `/ux-demo` component catalog (HS2-EF4BGZ).
  * The production browser bundle loads its code as a separate on-demand chunk.
  */
-import { createHash } from 'node:crypto';
 import {
   chmodSync,
+  constants,
   copyFileSync,
   cpSync,
   existsSync,
@@ -25,7 +25,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import { isAbsolute, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { getRequestListener } from '@hono/node-server';
@@ -40,6 +40,18 @@ import { packagedTicketSources } from './desktop-ticket-sources';
 import { createDevApp } from './dev-server';
 import { signMacOSSnapshotIfConfigured } from './dev-signing';
 import { isUxDemoPath, parseHostFeatures } from './host-features';
+import {
+  acquireGeneration,
+  ALIAS_RETENTION_MS,
+  executesFrom,
+  type GenerationLease,
+  processBirth,
+  type ProcessEntry,
+  type ProcessTable,
+  pruneGenerations,
+  type PruneOptions,
+  systemProcessTable,
+} from './host-generations';
 import { isRecord, parseJson } from './json-value';
 import { hotsheetHome, type MachineHomeEnvironment, nonBlank } from './machine-home';
 import { installPeerWebSocketGateway, peerGateway } from './peer-gateway';
@@ -206,18 +218,13 @@ export function mcpBinaryEnvironment(
   return {};
 }
 
-/** The SHA-256 of a file's bytes. */
-function fileSha256(path: string): string {
-  return createHash('sha256').update(readFileSync(path)).digest('hex');
-}
-
 /**
- * Whether the stable hook CLI at `stable` was already made from `source`'s exact bytes (HS2-T1M4VA).
- * Every launch of a newly written executable makes macOS `syspolicyd` assess it, and the hook CLI is
- * launched on every AI tool call. Rewriting an identical copy at each host start therefore pays that
- * assessment again across every session and, under load, delays process starts and FSEvents
- * registration machine-wide. The copy may be re-signed, so its own bytes differ from the source;
- * the source's digest is recorded beside it instead.
+ * Whether the stable hook CLI at `stable` was already made from source bytes with `sourceDigest`
+ * (HS2-T1M4VA). Every launch of a newly written executable makes macOS `syspolicyd` assess it, and
+ * the hook CLI is launched on every AI tool call. Rewriting an identical copy at each host start
+ * therefore pays that assessment again across every session and, under load, delays process starts
+ * and FSEvents registration machine-wide. The copy may be re-signed, so its own bytes differ from
+ * the source; the source's digest is recorded beside it instead.
  */
 function stableHookCliCurrent(stable: string, sourceDigest: string): boolean {
   try {
@@ -244,9 +251,11 @@ function processIsAlive(pid: number): boolean {
 }
 
 /**
- * Release a snapshot's copied build and binaries. Sessions opened before a setup refresh may still
- * hold the snapshot's CLI path, so when the stable hook CLI exists that path becomes a small alias to
- * it, which keeps their next hook working after the host has exited. Otherwise the whole snapshot goes.
+ * Release a host snapshot. Current snapshots hold only the pinned client build; their binaries
+ * live in a shared generation (HS2-AAG6JM). A snapshot from before that change also holds copied
+ * binaries. Sessions opened before a setup refresh may still hold its CLI path, so when the stable
+ * hook CLI exists that path becomes a small alias to it, which keeps their next hook working after
+ * the host has exited. Otherwise the whole snapshot goes.
  */
 function retireLocalHostSnapshot(snapshotRoot: string, stable: string | undefined, platform: NodeJS.Platform): void {
   const pinnedCli = resolve(snapshotRoot, 'bin', executableName('hotsheet-cli', platform));
@@ -279,9 +288,30 @@ function readStableHookCli(snapshotRoot: string): string | undefined {
 }
 
 /**
- * Retire snapshots whose owning host has exited without disposing them (a crash or a kill). Their
- * copies sit outside the OS temporary directory, so nothing else reclaims them; a live host's
- * snapshot is never touched. Returns the retired snapshot roots.
+ * Whether a process may still execute a binary in `snapshotRoot` (HS2-ZCP4QG): a detached server
+ * outlives its host, and its broker re-executes the server's own path. A snapshot without a `bin/`
+ * holds nothing executable. Without a process table POSIX keeps everything; Windows refuses to
+ * remove a running image itself, so there the removal is attempted.
+ */
+function snapshotInUse(
+  snapshotRoot: string,
+  table: readonly ProcessEntry[] | undefined,
+  platform: NodeJS.Platform,
+): boolean {
+  if (!existsSync(resolve(snapshotRoot, 'bin'))) return false;
+  if (!table) return platform !== 'win32';
+  return executesFrom(snapshotRoot, table);
+}
+
+/** A retired snapshot keeps its hook-CLI alias this long (HS2-AAG6JM). */
+export const RETIRED_SNAPSHOT_RETENTION_MS = ALIAS_RETENTION_MS;
+
+/**
+ * Retire snapshots whose owning host has exited without disposing them (a crash or a kill), and
+ * remove retired snapshots' hook aliases after {@link RETIRED_SNAPSHOT_RETENTION_MS}. Their copies
+ * sit outside the OS temporary directory, so nothing else reclaims them. A live host's snapshot,
+ * and any snapshot a running process still executes from, is never touched. Returns the retired
+ * or removed snapshot roots.
  */
 export function pruneOrphanedLocalHostSnapshots(
   machineHome: string,
@@ -289,7 +319,13 @@ export function pruneOrphanedLocalHostSnapshots(
     isAlive = processIsAlive,
     now = Date.now(),
     platform = process.platform,
-  }: { isAlive?: (pid: number) => boolean; now?: number; platform?: NodeJS.Platform } = {},
+    processTable = systemProcessTable(platform),
+  }: {
+    isAlive?: (pid: number) => boolean;
+    now?: number;
+    platform?: NodeJS.Platform;
+    processTable?: ProcessTable;
+  } = {},
 ): string[] {
   const parent = resolve(machineHome, LOCAL_HOST_SNAPSHOTS_DIR);
   let entries: string[];
@@ -298,34 +334,60 @@ export function pruneOrphanedLocalHostSnapshots(
   } catch {
     return [];
   }
+  let table: readonly ProcessEntry[] | undefined | null = null;
+  const inUse = (snapshotRoot: string) => {
+    if (table === null) table = processTable();
+    return snapshotInUse(snapshotRoot, table, platform);
+  };
   const retired: string[] = [];
   for (const name of entries) {
     if (!name.startsWith(SNAPSHOT_PREFIX)) continue;
     const snapshotRoot = resolve(parent, name);
-    // An already retired snapshot keeps only its CLI alias.
-    if (!existsSync(resolve(snapshotRoot, 'dist'))) continue;
-    let owner: unknown;
     try {
-      const record = parseJson(readFileSync(resolve(snapshotRoot, SNAPSHOT_OWNER_FILE), 'utf8'));
-      owner = isRecord(record) ? record.pid : undefined;
-    } catch {
-      owner = undefined;
-    }
-    let keep: boolean;
-    try {
-      keep =
+      // An already retired snapshot keeps only its CLI alias, until its retention ends.
+      if (!existsSync(resolve(snapshotRoot, 'dist'))) {
+        if (now - statSync(snapshotRoot).mtimeMs > RETIRED_SNAPSHOT_RETENTION_MS && !inUse(snapshotRoot)) {
+          rmSync(snapshotRoot, { recursive: true, force: true });
+          retired.push(snapshotRoot);
+        }
+        continue;
+      }
+      let owner: unknown;
+      try {
+        const record = parseJson(readFileSync(resolve(snapshotRoot, SNAPSHOT_OWNER_FILE), 'utf8'));
+        owner = isRecord(record) ? record.pid : undefined;
+      } catch {
+        owner = undefined;
+      }
+      const keep =
         typeof owner === 'number' && Number.isInteger(owner)
           ? isAlive(owner)
           : now - statSync(snapshotRoot).mtimeMs < OWNERLESS_GRACE_MS;
+      if (keep || inUse(snapshotRoot)) continue;
+      retireLocalHostSnapshot(snapshotRoot, readStableHookCli(snapshotRoot), platform);
+      retired.push(snapshotRoot);
     } catch {
-      continue;
+      // Unreadable, or Windows refused to remove a running image: a later start tries again.
     }
-    if (keep) continue;
-    retireLocalHostSnapshot(snapshotRoot, readStableHookCli(snapshotRoot), platform);
-    retired.push(snapshotRoot);
   }
   return retired;
 }
+
+/** The signing policy a generation is keyed by: the configured development identity, if any. */
+function signingPolicy(machineHome: string, platform: NodeJS.Platform): string {
+  if (platform !== 'darwin') return 'none';
+  try {
+    return `identity:${readFileSync(resolve(machineHome, 'dev-signing-identity'), 'utf8').trim()}`;
+  } catch {
+    return 'none';
+  }
+}
+
+/** Process table, relay agents and retention for the binary generations; tests inject them. */
+export type SnapshotGenerationOptions = Pick<
+  PruneOptions,
+  'processTable' | 'agents' | 'keepNewest' | 'graceMs' | 'now' | 'isAlive'
+>;
 
 /**
  * Keep a production host on the artifacts it selected at launch while working builds replace dist/ and
@@ -333,6 +395,13 @@ export function pruneOrphanedLocalHostSnapshots(
  * age-based temporary-file cleanup (including macOS's daily `$TMPDIR` sweep) deleted a live host's
  * snapshot, after which it answered 404 for every page. The snapshot records its owning process, and
  * each start retires the snapshots of hosts that exited without disposing theirs.
+ *
+ * The client build is copied per host. The binaries come from the build's shared, immutable
+ * generation (HS2-AAG6JM): a restart of the same build launches files macOS has already assessed
+ * and writes nothing, and a new build is cloned where the file system can (HS2-JGFNMA). The host
+ * references its generation before launching anything from it, and generations are evicted only
+ * once no host, detached server, broker, migration or relay LaunchAgent can still execute them
+ * (HS2-ZCP4QG).
  */
 export function snapshotLocalHostArtifacts(
   distRoot: string,
@@ -341,57 +410,93 @@ export function snapshotLocalHostArtifacts(
   signSnapshot: typeof signMacOSSnapshotIfConfigured = signMacOSSnapshotIfConfigured,
   platform = process.platform,
   ownerPid = process.pid,
+  { processTable = systemProcessTable(platform), ...retention }: SnapshotGenerationOptions = {},
 ): { distRoot: string; environment: Record<string, string>; dispose: () => void } {
-  pruneOrphanedLocalHostSnapshots(machineHome, { platform });
+  // One process-table read serves this start's pruning and the owner's birth stamp.
+  let table: readonly ProcessEntry[] | undefined | null = null;
+  const currentTable = () => {
+    if (table === null) table = processTable();
+    return table;
+  };
+  pruneOrphanedLocalHostSnapshots(machineHome, { platform, processTable: currentTable });
   const parent = resolve(machineHome, LOCAL_HOST_SNAPSHOTS_DIR);
   mkdirSync(parent, { recursive: true });
   const snapshotRoot = mkdtempSync(resolve(parent, SNAPSHOT_PREFIX)),
-    environment = { ...binaryEnvironment },
-    dispose = () => {
-      retireLocalHostSnapshot(snapshotRoot, nonBlank(environment.HOTSHEET_HOOK_CLI_BIN), platform);
-    };
+    ownerFile = resolve(snapshotRoot, SNAPSHOT_OWNER_FILE),
+    environment = { ...binaryEnvironment };
+  let generation: GenerationLease | undefined;
+  const dispose = () => {
+    generation?.release();
+    retireLocalHostSnapshot(snapshotRoot, nonBlank(environment.HOTSHEET_HOOK_CLI_BIN), platform);
+  };
   // Record the owner first, so a concurrent start never mistakes a snapshot being copied for an orphan.
-  writeFileSync(resolve(snapshotRoot, SNAPSHOT_OWNER_FILE), JSON.stringify({ pid: ownerPid }));
+  writeFileSync(ownerFile, JSON.stringify({ pid: ownerPid }));
   try {
     const pinnedDistRoot = resolve(snapshotRoot, 'dist');
     cpSync(distRoot, pinnedDistRoot, { recursive: true, dereference: true });
-    mkdirSync(resolve(snapshotRoot, 'bin'));
-    for (const [variable, name] of Object.entries(HOST_BINARIES)) {
+    const selected = Object.entries(HOST_BINARIES).flatMap(([variable, role]) => {
       const source = nonBlank(environment[variable]);
-      if (source === undefined || !isAbsolute(source)) continue;
-      const pinned = resolve(snapshotRoot, 'bin', executableName(name, platform));
-      copyFileSync(source, pinned);
-      chmodSync(pinned, statSync(source).mode & 0o777);
-      if (name === 'hotsheet-server' || name === 'hotsheet-cli') signSnapshot(source, pinned, name, machineHome);
-      // Codex retains its hook command while its TUI stays open. Keep a separate CLI
-      // outside the temporary host snapshot so that command survives a host restart.
-      if (variable === 'HOTSHEET_CLI_BIN') {
-        const stableDir = resolve(machineHome, 'bin');
-        mkdirSync(stableDir, { recursive: true });
-        const stable = resolve(stableDir, executableName(name, platform)),
-          sourceDigest = fileSha256(source);
-        // An unchanged CLI keeps its file, so macOS does not assess a fresh executable (HS2-T1M4VA).
-        if (!stableHookCliCurrent(stable, sourceDigest)) {
-          const staging = mkdtempSync(resolve(stableDir, '.hook-cli-'));
-          try {
-            const staged = resolve(staging, executableName(name, platform));
-            copyFileSync(source, staged);
-            chmodSync(staged, statSync(source).mode & 0o777);
-            signSnapshot(source, staged, 'hotsheet-cli', machineHome);
-            renameSync(staged, stable);
-            writeFileSync(`${stable}.source-sha256`, `${sourceDigest}\n`);
-          } finally {
-            rmSync(staging, { recursive: true, force: true });
-          }
+      return source !== undefined && isAbsolute(source)
+        ? [{ variable, role, name: executableName(role, platform), source }]
+        : [];
+    });
+    const cli = selected.find(({ variable }) => variable === 'HOTSHEET_CLI_BIN');
+    // Codex retains its hook command while its TUI stays open. Keep a separate CLI
+    // outside the host's artifacts so that command survives a host restart.
+    const stable = cli ? resolve(machineHome, 'bin', cli.name) : undefined;
+    if (selected.length > 0) {
+      generation = acquireGeneration(
+        parent,
+        selected.map(({ name, source }) => ({ name, source })),
+        {
+          sign: (source, staged, name) => {
+            const role = selected.find((entry) => entry.name === name)?.role;
+            if (role === 'hotsheet-server' || role === 'hotsheet-cli') signSnapshot(source, staged, role, machineHome);
+          },
+          signingPolicy: signingPolicy(machineHome, platform),
+          // A detached server may refresh setup independently of the host's environment.
+          // Let either pinned binary recover the durable path from its own directory.
+          stableHookCli: stable,
+          owner: { pid: ownerPid, birth: processBirth(ownerPid, currentTable()) },
+          platform,
+          ...(retention.now ? { now: retention.now } : {}),
+        },
+      );
+      writeFileSync(ownerFile, JSON.stringify({ pid: ownerPid, generation: basename(generation.root) }));
+      for (const { variable, name } of selected) environment[variable] = generation.path(name);
+    }
+    if (cli && stable && generation) {
+      const stableDir = dirname(stable),
+        sourceDigest = generation.digests[cli.name];
+      mkdirSync(stableDir, { recursive: true });
+      // An unchanged CLI keeps its file, so macOS does not assess a fresh executable (HS2-T1M4VA).
+      if (!stableHookCliCurrent(stable, sourceDigest)) {
+        const staging = mkdtempSync(resolve(stableDir, '.hook-cli-'));
+        try {
+          const staged = resolve(staging, cli.name);
+          copyFileSync(cli.source, staged, constants.COPYFILE_FICLONE);
+          chmodSync(staged, statSync(cli.source).mode & 0o777);
+          signSnapshot(cli.source, staged, 'hotsheet-cli', machineHome);
+          renameSync(staged, stable);
+          writeFileSync(`${stable}.source-sha256`, `${sourceDigest}\n`);
+        } finally {
+          rmSync(staging, { recursive: true, force: true });
         }
-        environment.HOTSHEET_HOOK_CLI_BIN = stable;
-        // A detached server may refresh setup independently of the host's environment.
-        // Let either snapshotted binary recover the durable path from its own directory.
-        writeFileSync(resolve(snapshotRoot, 'bin/.stable-hook-cli'), stable);
       }
-      environment[variable] = pinned;
+      environment.HOTSHEET_HOOK_CLI_BIN = stable;
     }
     environment[LOCAL_HOST_SNAPSHOT_ENV] = '1';
+    try {
+      pruneGenerations(parent, {
+        processTable: currentTable,
+        stableHookCli: stable,
+        cliName: executableName('hotsheet-cli', platform),
+        ...retention,
+      });
+    } catch (error) {
+      // Leftover generations cost disk space only; never fail a start over them.
+      console.error(`Hot Sheet could not prune old binary generations: ${String(error)}`);
+    }
     return { distRoot: pinnedDistRoot, environment, dispose };
   } catch (error) {
     dispose();
