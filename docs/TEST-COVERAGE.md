@@ -4297,6 +4297,11 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `crates/hotsheet-ticketing/src/provider_outbox.rs # open_during_a_live_send_keeps_the_row_with_its_dispatcher_hs2_njqvqf`, `crash_mid_send_recovers_once_after_the_lease_expires_hs2_njqvqf`, `claim_ready_takes_over_an_expired_lease_and_fences_the_stale_holder_hs2_njqvqf`, `graceful_drop_releases_only_its_own_rows_hs2_njqvqf`, `racing_dispatchers_never_claim_the_same_row_hs2_njqvqf`, `a_pre_lease_outbox_migrates_and_requeues_its_unleased_sending_rows_hs2_njqvqf`.
 - End to end: `crates/hotsheet-server/tests/jira_outbox_http.rs # overlapping_server_start_leaves_a_live_dispatchers_send_alone_hs2_njqvqf`, `a_crashed_servers_send_is_retried_by_readback_after_its_lease_hs2_njqvqf` (fake Jira transport; one PUT each), `stale_dispatchers_provider_error_after_takeover_yields_quietly_hs2_n1987w` (takeover during readback, then a provider error: no dispatch error, no PUT, new owner's row unchanged).
 
+### Synchronous provider writes invalidate other clients (HS2-YBF6Y3)
+
+- Behavior: A successful synchronous GitHub, GitLab or Jira write through the provider routes emits one `changed` change event scoped to `(connection_id, native_id)`; a refused write emits none.
+- End to end: `crates/hotsheet-server/tests/gitlab_trash_http.rs # hs2_ybf6y3_a_gitlab_write_invalidates_the_ticket_for_another_client` and `crates/hotsheet-server/tests/jira_outbox_http.rs # synchronous_jira_write_invalidates_the_ticket_for_another_client_hs2_ybf6y3` (writer and reader routers on one server; the reader replays `/ws/poll` from its cursor and re-reads the written value).
+
 ### Background loops honor shutdown and quiescence (HS2-SDDD2A)
 
 - Behavior: The Jira dispatch loop wakes on admission, retry or discard and otherwise sleeps until the outbox's next retry time or lease expiry; a pass counts as background work for `/lifecycle/restart`, no pass starts while admission is closed, and the loop ends on stop. The notification router and automatic grouper end on stop; a grouping turn counts as background work and waits while admission is closed.

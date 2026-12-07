@@ -1337,6 +1337,105 @@ async fn unrelated_queued_conflict_has_no_write_behind_unavailable_code_hs2_deve
     assert!(body.get("code").is_none(), "{body}");
 }
 
+// ---- HS2-YBF6Y3: synchronous provider writes invalidate other clients ----
+
+#[tokio::test]
+async fn synchronous_jira_write_invalidates_the_ticket_for_another_client_hs2_ybf6y3() {
+    // Jira sends no webhook: the server announces its own synchronous write.
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let fake = Arc::new(FakeJira::default());
+    let state = isolated_state(store, SECRET.into())
+        .unwrap()
+        .with_ticket_provider(Arc::new(provider(fake.clone())));
+    let writer = app(state.clone());
+    let reader = app(state);
+    let ticket = format!("/providers/{CONNECTION}/tickets/{NATIVE_ID}");
+    let cursor = json_body(
+        reader
+            .clone()
+            .oneshot(request("GET", "/ws/poll?timeout_ms=0", None))
+            .await
+            .unwrap(),
+    )
+    .await["cursor"]
+        .as_u64()
+        .unwrap();
+
+    let response = writer
+        .clone()
+        .oneshot(request(
+            "PATCH",
+            &ticket,
+            Some(json!({"title":"Written once"})),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(put_count(&fake), 1);
+
+    let polled = json_body(
+        reader
+            .clone()
+            .oneshot(request(
+                "GET",
+                &format!("/ws/poll?since={cursor}&timeout_ms=0"),
+                None,
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let events: Vec<&Value> = polled["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["store"] == CONNECTION)
+        .collect();
+    assert_eq!(events.len(), 1, "{polled}");
+    assert_eq!(events[0]["kind"], "changed");
+    assert_eq!(events[0]["id"], NATIVE_ID);
+    assert_eq!(events[0]["slug"], NATIVE_ID);
+    let read = json_body(
+        reader
+            .clone()
+            .oneshot(request("GET", &ticket, None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(read["title"], "Written once", "{read}");
+
+    // A refused write announces nothing.
+    fake.reject_once.store(true, Ordering::SeqCst);
+    let cursor = polled["cursor"].as_u64().unwrap();
+    let refused = writer
+        .clone()
+        .oneshot(request("PATCH", &ticket, Some(json!({"title":"Refused"}))))
+        .await
+        .unwrap();
+    assert!(!refused.status().is_success());
+    let after = json_body(
+        reader
+            .oneshot(request(
+                "GET",
+                &format!("/ws/poll?since={cursor}&timeout_ms=0"),
+                None,
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(
+        after["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|event| event["store"] != CONNECTION),
+        "{after}"
+    );
+}
+
 /// `AppState::new` with a machine home of its own beside the store (HS2-7QPJ05). Provider
 /// configuration is one file per machine home, so tests never share the test process's
 /// home; a restart over the same store finds the same home.

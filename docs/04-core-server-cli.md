@@ -1468,7 +1468,12 @@ Each accepted issue event re-reads the issue from GitHub and emits a cursor-bear
 `changed` event into the existing bounded WebSocket/long-poll replay stream. The
 client performs its normal authoritative refresh, including on replay overflow.
 Delivery ids and issue revisions are deduplicated in bounded server memory; a
-restart can cause an extra harmless invalidation. Server provider descriptors
+restart can cause an extra harmless invalidation. A successful synchronous write
+through the provider routes (create, edit, close, restore, assign, note delete, Not
+Working report) to a GitHub, GitLab or Jira connection emits the same `changed`
+event, scoped to the connection and native id, so other open clients refresh
+without a webhook; GitLab and Jira have none (HS2-YBF6Y3). A refused write emits
+nothing. Server provider descriptors
 advertise GitHub `watch:true` only after a successful signed delivery bound to
 the current connection, repository, resolved key value, and linked checkout during
 this server process. Rotating the value under the same key reference clears support

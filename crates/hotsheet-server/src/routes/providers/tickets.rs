@@ -15,7 +15,7 @@ use crate::routes::providers::{
 };
 use crate::routes::ticket_writes::AssignReq;
 use crate::routes::tickets::api_ticket;
-use crate::{AppState, initial_status, now, opt_parse};
+use crate::{AppState, ChangeEvent, initial_status, now, opt_parse};
 use axum::Json;
 use axum::extract::{Multipart, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
@@ -89,10 +89,11 @@ pub(crate) async fn restore_provider_ticket(
         // An external provider restores from its own Trash (GitHub Issues GH-5, GitLab
         // HS2-DBKM89, Jira HS2-73Z1R8) or refuses by capability name; unknown connections keep
         // their not-found diagnostics.
-        return provider_for_restore(&state, &connection_id)?
+        let restored = provider_for_restore(&state, &connection_id)?
             .restore(&id, now())
-            .map(Json)
-            .map_err(provider_transfer_error);
+            .map_err(provider_transfer_error)?;
+        announce_external_provider_write(&state, &connection_id, &restored);
+        return Ok(Json(restored));
     };
     let ticket = entry
         .resolve(&id)?
@@ -191,7 +192,7 @@ pub(crate) fn do_provider_create(
         .map_err(provider_transfer_error)?;
     // A hosted git create indexes and announces the ticket like `POST /tickets`, so an
     // immediate indexed list and change-event consumers see it (HS2-JAJY53).
-    reindex_hosted_provider_change(state, connection_id, &created.native_id, "created");
+    reindex_hosted_provider_change(state, connection_id, &created, "created");
     Ok(created)
 }
 
@@ -351,7 +352,7 @@ pub(crate) fn do_provider_update(
                 }
                 _ => provider_transfer_error(error),
             })?;
-        reindex_hosted_provider_write(state, connection_id, id);
+        reindex_hosted_provider_write(state, connection_id, &ticket);
         return Ok((ticket, ProviderMutationTiming::default()));
     }
     let provider = match (&req.note_id, &req.note) {
@@ -625,7 +626,7 @@ pub(crate) fn do_provider_update(
         let notice = ops::released_claim_notice(&released.worker, &ticket.slug, ticket.status);
         ticket.warnings.push(notice);
     }
-    reindex_hosted_provider_write(state, connection_id, id);
+    reindex_hosted_provider_write(state, connection_id, &ticket);
     // A completed command ticket in an external provider is cleaned up now, and the caller
     // sees the archived or trashed result (HS2-27C161).
     let ticket = if status.is_some() {
@@ -661,28 +662,59 @@ pub(crate) fn provider_timing_headers(
 /// A provider-route write to a hosted git store reindexes and broadcasts the ticket at
 /// once, like the legacy route, so an immediate list read sees it (read-your-writes; the
 /// derived `latest_confidence` column depends on it, HS2-RD4M29). External providers are
-/// authoritative remotely and have no local index row.
-fn reindex_hosted_provider_write(state: &AppState, connection_id: &str, native_id: &str) {
-    reindex_hosted_provider_change(state, connection_id, native_id, "updated");
+/// authoritative remotely and have no local index row; their write is announced as a
+/// scoped invalidation instead (HS2-YBF6Y3).
+fn reindex_hosted_provider_write(state: &AppState, connection_id: &str, ticket: &ApiTicket) {
+    reindex_hosted_provider_change(state, connection_id, ticket, "updated");
 }
 
 /// Reindex and broadcast one hosted git provider-route write under `kind` (`created` or
-/// `updated`); a no-op for external providers.
+/// `updated`). For an external provider (GitHub, GitLab, Jira) publish a `changed`
+/// invalidation scoped to the connection and native id, the same shape a GitHub webhook
+/// delivers, so every other open client re-reads the ticket instead of waiting for a
+/// webhook GitLab and Jira never send (HS2-YBF6Y3).
 fn reindex_hosted_provider_change(
     state: &AppState,
     connection_id: &str,
-    native_id: &str,
+    ticket: &ApiTicket,
     kind: &str,
 ) {
     let Some(entry) = state.host.get(connection_id) else {
+        announce_external_provider_write(state, connection_id, ticket);
         return;
     };
-    let Ok(id) = Ulid::from_string(native_id) else {
+    let Ok(id) = Ulid::from_string(&ticket.native_id) else {
         return;
     };
     if let Ok(ticket) = entry.store.read_ticket(&id) {
         state.changed_in(&entry, kind, &ticket);
     }
+}
+
+/// Announce a synchronous provider write and hand its ticket back as the response.
+fn announced_provider_write(
+    state: &AppState,
+    connection_id: &str,
+    ticket: ApiTicket,
+) -> Json<ApiTicket> {
+    reindex_hosted_provider_write(state, connection_id, &ticket);
+    Json(ticket)
+}
+
+fn announce_external_provider_write(state: &AppState, connection_id: &str, ticket: &ApiTicket) {
+    state.emit(ChangeEvent {
+        live: None,
+        cursor: None,
+        store: connection_id.into(),
+        kind: "changed".into(),
+        id: ticket.native_id.clone(),
+        slug: ticket.slug.clone(),
+        message: None,
+        activity: None,
+        assignment: None,
+        turn: None,
+        milestone: None,
+    });
 }
 
 pub(crate) async fn report_provider_ticket_not_working(
@@ -754,8 +786,8 @@ pub(crate) async fn report_provider_ticket_not_working(
                 evidence,
             },
         )
-        .map(Json)
         .map_err(provider_transfer_error)
+        .map(|ticket| announced_provider_write(&state, &connection_id, ticket))
 }
 
 #[derive(Deserialize)]
@@ -829,8 +861,8 @@ pub(crate) async fn report_provider_ticket_not_working_json(
                 evidence,
             },
         )
-        .map(Json)
         .map_err(provider_transfer_error)
+        .map(|ticket| announced_provider_write(&state, &connection_id, ticket))
 }
 
 pub(crate) async fn delete_provider_ticket_note(
@@ -846,8 +878,8 @@ pub(crate) async fn delete_provider_ticket_note(
     }
     provider
         .delete_note(&id, &note_id, now())
-        .map(Json)
         .map_err(provider_transfer_error)
+        .map(|ticket| announced_provider_write(&state, &connection_id, ticket))
 }
 
 pub(crate) async fn close_provider_ticket(
@@ -921,7 +953,7 @@ pub(crate) fn do_provider_close(
         .close(id, now(), reason, duplicate_of)
         .map_err(provider_transfer_error)?;
     let closed = with_remote_outcome(provider.as_ref(), id, actor.as_ref(), &remote, closed)?;
-    reindex_hosted_provider_write(state, connection_id, id);
+    reindex_hosted_provider_write(state, connection_id, &closed);
     Ok(closed)
 }
 
@@ -1012,8 +1044,8 @@ pub(crate) async fn assign_provider_ticket(
         .collect();
     provider_for_assignment(&state, &connection_id)?
         .assign(&id, at, req.assignees, reviews)
-        .map(Json)
         .map_err(provider_transfer_error)
+        .map(|ticket| announced_provider_write(&state, &connection_id, ticket))
 }
 
 pub(crate) async fn assign_provider_current_user(
@@ -1022,8 +1054,8 @@ pub(crate) async fn assign_provider_current_user(
 ) -> Result<Json<ApiTicket>, ApiError> {
     provider_for_current_user_assignment(&state, &connection_id)?
         .assign_current_user(&id)
-        .map(Json)
         .map_err(provider_transfer_error)
+        .map(|ticket| announced_provider_write(&state, &connection_id, ticket))
 }
 
 pub(crate) async fn provider_copy_route(

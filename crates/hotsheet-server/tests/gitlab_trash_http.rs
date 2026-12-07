@@ -398,3 +398,54 @@ async fn hs2_k9h38s_queueing_a_gitlab_ticket_is_refused_not_dropped() {
 fn t(value: &Value) -> &Value {
     value.get("ticket").unwrap_or(value)
 }
+
+/// HS2-YBF6Y3: GitLab sends no webhook, so a synchronous write through one client must
+/// itself tell every other open client. A second client on the change stream receives a
+/// scoped invalidation for the GitLab ticket and re-reads the written value.
+#[tokio::test]
+async fn hs2_ybf6y3_a_gitlab_write_invalidates_the_ticket_for_another_client() {
+    let project = project();
+    project
+        .gitlab
+        .seed(5, "opened", &["category:bug", "status:not_started"]);
+    let writer = &project.router;
+    let reader = app(project.state.clone());
+    let ticket = format!("{}/tickets/gitlab-main:5", project.base);
+    assert_eq!(
+        t(&ok(&reader, "GET", &ticket, None).await)["priority"],
+        "default"
+    );
+    let cursor = ok(&reader, "GET", "/ws/poll?timeout_ms=0", None).await["cursor"]
+        .as_u64()
+        .unwrap();
+
+    let written = ok(
+        writer,
+        "PATCH",
+        &ticket,
+        Some(json!({ "priority": "high" })),
+    )
+    .await;
+    assert_eq!(t(&written)["priority"], "high", "{written}");
+
+    let polled = ok(
+        &reader,
+        "GET",
+        &format!("/ws/poll?since={cursor}&timeout_ms=0"),
+        None,
+    )
+    .await;
+    let events: Vec<&Value> = polled["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["store"] == "gitlab-main")
+        .collect();
+    assert_eq!(events.len(), 1, "{polled}");
+    assert_eq!(events[0]["kind"], "changed");
+    assert_eq!(events[0]["id"], "5");
+    assert_eq!(
+        t(&ok(&reader, "GET", &ticket, None).await)["priority"],
+        "high"
+    );
+}
