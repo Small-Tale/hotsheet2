@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { jobPresentation, jobStepProgress, jobStepRows, jobUrl } from './job-presentation';
+import type { JobView } from './api';
+import {
+  estimatedJobFraction,
+  JOB_ESTIMATE_CAP,
+  jobPresentation,
+  jobStepProgress,
+  jobStepRows,
+  jobUrl,
+} from './job-presentation';
 import { parseJobFeed, parseJobsPage, parseJobView } from './server-response-parsers';
 import { demoJob } from './ux-demo/jobs-fixtures';
 
@@ -61,6 +69,71 @@ describe('HS2-JR20NM Job boundary and presentation', () => {
     expect(
       jobStepProgress({ ...root, children: [measured, { ...measured, id: 'unknown', done: null, total: null }] }),
     ).toEqual({ fraction: 0.2, indeterminate: true });
+  });
+  describe('HS2-GS868H estimated progress from the ETA', () => {
+    // Started at 0 s, ETA at 100 s: at 40 s the estimate is 40%, with 1 minute shown remaining.
+    const start = 1_800_000_000_000;
+    const waiting = demoJob({
+      status: 'waiting',
+      started_ms: start,
+      progress: { fraction: 0, indeterminate: true },
+      eta: { finish_at_ms: start + 100_000, source: 'producer' },
+    });
+    it('replaces a held 0% with a marked estimate that agrees with the time remaining', () => {
+      expect(estimatedJobFraction(waiting, start + 40_000)).toBeCloseTo(0.4);
+      expect(jobPresentation(waiting, start + 40_000)).toMatchObject({
+        value: 0.4,
+        percent: '~40%',
+        percentLabel: 'estimated 40%',
+        estimated: true,
+        eta: '~1m',
+      });
+      // The same for a Job with no progress at all, and for a running Job.
+      expect(jobPresentation({ ...waiting, progress: null }, start + 40_000).percent).toBe('~40%');
+      expect(jobPresentation({ ...waiting, status: 'running' }, start + 40_000).percent).toBe('~40%');
+    });
+    it('falls back to the creation time when the Job has no start time', () => {
+      const created = { ...waiting, started_ms: null, created_ms: start + 20_000 };
+      expect(estimatedJobFraction(created, start + 60_000)).toBeCloseTo(0.5);
+    });
+    it('keeps measured progress once it is ahead, so the value never moves backwards', () => {
+      const measured = { ...waiting, progress: { fraction: 0.7, indeterminate: false } };
+      expect(jobPresentation(measured, start + 40_000)).toMatchObject({
+        value: 0.7,
+        percent: '70%',
+        percentLabel: '70%',
+        estimated: false,
+      });
+      const rising = [10_000, 40_000, 60_000, 90_000].map((elapsed, index) => {
+        const fraction = [0.05, 0.2, 0.7, 0.75][index];
+        return jobPresentation({ ...waiting, progress: { fraction, indeterminate: false } }, start + elapsed).value!;
+      });
+      expect(rising).toEqual([...rising].sort((a, b) => a - b));
+      // An indeterminate lower bound below the estimate gives way to the estimate.
+      expect(
+        jobPresentation({ ...waiting, progress: { fraction: 0.1, indeterminate: true } }, start + 40_000).percent,
+      ).toBe('~40%');
+    });
+    it('caps the estimate below 100% after the ETA passes', () => {
+      expect(jobPresentation(waiting, start + 500_000)).toMatchObject({ percent: '~95%', eta: 'ETA now' });
+      expect(estimatedJobFraction(waiting, start + 500_000)).toBe(JOB_ESTIMATE_CAP);
+    });
+    it.each([
+      ['queued', { status: 'queued' }],
+      ['stalled', { liveness: 'stalled' }],
+      ['idle', { liveness: 'idle' }],
+      ['finished', { status: 'succeeded', liveness: 'finished' }],
+      ['without an ETA', { eta: null }],
+      ['with an ETA before its start', { eta: { finish_at_ms: start, source: 'history' } }],
+    ] as const)('never estimates a %s Job', (_label, override) => {
+      const job = { ...waiting, ...override } as JobView;
+      expect(estimatedJobFraction(job, start + 40_000)).toBeUndefined();
+      expect(jobPresentation(job, start + 40_000).estimated).toBe(false);
+    });
+    it('gives no estimate before the start time on the render clock', () => {
+      expect(estimatedJobFraction(waiting, start)).toBeUndefined();
+      expect(estimatedJobFraction(waiting, 0)).toBeUndefined();
+    });
   });
   it('opens only declared http(s) targets and preserves step hierarchy', () => {
     expect(jobUrl(demoJob())).toBe('https://example.com/synthetic-run');

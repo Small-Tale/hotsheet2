@@ -27,11 +27,12 @@ export function JobSummary({ projectId, job, now, details, presentation = 'row' 
   const expanded = details?.expanded ?? false;
   const attributes = { 'data-job-id': job.id, 'data-job-project': projectId };
   const stateLabel = [view.status, view.percent, view.eta].filter(Boolean).join(' · ');
+  const spokenState = [view.status, view.percentLabel, view.eta].filter(Boolean).join(' · ');
   return (
     <section data-component="job-summary" data-key={`job:${projectId}:${job.id}`} {...attributes}>
       <SummaryRow
         semanticRole="group"
-        ariaLabel={`${job.title}: ${stateLabel}`}
+        ariaLabel={`${job.title}: ${spokenState}`}
         presentation={presentation}
         listEdge="only"
         // HS2-JR20NM: leave room for the compact control in WebKit's nested clamp.
@@ -43,7 +44,7 @@ export function JobSummary({ projectId, job, now, details, presentation = 'row' 
               size="small"
               label={`${job.title} progress`}
               value={view.value}
-              valueText={stateLabel}
+              valueText={spokenState}
               tone={view.tone}
             />
             <List flex gap="none">

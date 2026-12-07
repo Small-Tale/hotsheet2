@@ -19,15 +19,22 @@ export function jobPresentation(job: JobView, now: number) {
               lost: 'Lost',
             } as const
           )[job.status];
-  const value =
-    job.progress && !job.progress.indeterminate
+  const estimate = estimatedJobFraction(job, now);
+  const estimated = estimate !== undefined && estimate > (job.progress?.fraction ?? 0);
+  const value = estimated
+    ? estimate
+    : job.progress && !job.progress.indeterminate
       ? job.progress.fraction
       : job.liveness === 'live'
         ? undefined
         : (job.progress?.fraction ?? (job.status === 'succeeded' ? 1 : 0));
-  const percent = job.progress
-    ? `${job.progress.indeterminate ? '≥' : ''}${Math.floor(job.progress.fraction * 100)}%`
-    : undefined;
+  const percent = estimated
+    ? `~${Math.floor(estimate * 100)}%`
+    : job.progress
+      ? `${job.progress.indeterminate ? '≥' : ''}${Math.floor(job.progress.fraction * 100)}%`
+      : undefined;
+  // Spoken: an estimate must never read as measured progress (HS2-GS868H).
+  const percentLabel = estimated ? `estimated ${Math.floor(estimate * 100)}%` : percent;
   const remaining = job.eta && !finished ? Math.max(0, Math.ceil((job.eta.finish_at_ms - now) / 60_000)) : undefined;
   const eta = remaining === undefined ? undefined : remaining === 0 ? 'ETA now' : `~${remaining}m`;
   const tone =
@@ -38,7 +45,23 @@ export function jobPresentation(job: JobView, now: number) {
         : job.status === 'succeeded'
           ? 'success'
           : 'brand';
-  return { status, value, percent, eta, tone, finished } as const;
+  return { status, value, percent, percentLabel, estimated, eta, tone, finished } as const;
+}
+
+/** The estimate never reaches 100% before the producer reports an outcome. */
+export const JOB_ESTIMATE_CAP = 0.95;
+
+/**
+ * HS2-GS868H: a best-guess fraction from elapsed time against the ETA, agreeing with the time
+ * remaining shown beside it. Only a live running or waiting Job with an ETA gets one; queued,
+ * stalled, idle and finished Jobs never imply live work they are not doing.
+ */
+export function estimatedJobFraction(job: JobView, now: number): number | undefined {
+  if (job.liveness !== 'live' || (job.status !== 'running' && job.status !== 'waiting') || !job.eta) return;
+  const start = job.started_ms ?? job.created_ms;
+  const span = job.eta.finish_at_ms - start;
+  if (!(span > 0) || now <= start) return;
+  return Math.min(JOB_ESTIMATE_CAP, (now - start) / span);
 }
 
 export function jobUrl(job: JobView): string | undefined {

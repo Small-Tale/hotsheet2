@@ -154,12 +154,28 @@ checkout identity. Pages and change events name the native checkout; request
 paths name the browser project, so a remote tab's bridge translates the id and
 refuses any other (HS2-DYQ20F). A failed Jobs read shows the warning banner
 "Jobs could not be loaded." / "Hot Sheet could not read this project's Jobs."
-with Retry, never the raw server message; Jobs already shown stay beside it. `jobs_changed` invalidations and stream resync reread snapshots;
+with Retry, never the raw server message; Jobs already shown stay beside it.
+`jobs_changed` invalidations and stream resync reread snapshots;
 bursts coalesce, old cursors are ignored, and a changed epoch resets feed state.
 Closing a project discards pending replies. There is no network polling. A local
 render clock updates ETA text using the server clock estimate; liveness and
 retention remain hosting-store decisions. Unknown progress animates only while
 the producer is live, so queued, stalled and terminal Jobs cannot imply live work.
+
+**Estimated progress (HS2-GS868H).** A live `running` or `waiting` Job with an
+ETA shows an estimate when it is ahead of measured progress: elapsed time from
+the Job's start (else its creation) over the span to the ETA, so it agrees with
+the time remaining beside it. The client render clock computes it, because the
+server writes snapshots only on change and an estimate there would freeze
+between producer updates; CLI and MCP keep measured progress and the ETA. The
+estimate reads "~40%" and its accessible value "estimated 40%", never as
+measured; the shown value is the larger of measured and estimated, so it never
+moves backwards as steps finish, and the estimate stops at 95% until an outcome
+arrives. Queued, stalled, idle and finished Jobs, and Jobs without an ETA, get no
+estimate, so a queued run with no start keeps its plain status. It applies to
+every producer family and to the ticket header's Job link; the compact ticket-row
+Job indicator, which has no render clock, keeps measured progress.
+
 List and Started show no Jobs placeholder while the first Jobs read is pending;
 the Jobs region mounts only once a page or an error arrives, so a background read
 never moves ticket rows under an in-progress click (HS2-SWRKDM). The Workers view

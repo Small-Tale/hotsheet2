@@ -85,6 +85,33 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       resource.dispose();
     },
   );
+  it('HS2-GS868H marks an ETA estimate in the Started card text and its accessible names', () => {
+    const job = demoJob({
+      status: 'waiting',
+      progress: { fraction: 0, indeterminate: true },
+      eta: { finish_at_ms: 1_800_000_100_000, source: 'producer' },
+    });
+    const state = {
+      loading: false,
+      details: {},
+      page: { checkout_id: job.checkout_id, epoch: 'epoch', cursor: 1, jobs: [job], unreadable: [] },
+    };
+    const render = (now: number) => {
+      document.body.innerHTML = String(
+        TicketBoard({
+          columns: [{ id: 'started', title: 'Started', tickets: [ticket], jobs: { projectId: 'project', state, now } }],
+        }),
+      );
+      return document.querySelector<HTMLElement>('[data-component="job-summary"]')!;
+    };
+    let summary = render(1_800_000_040_000);
+    expect(summary.textContent).toContain('Waiting · ~40% · ~1m');
+    expect(summary.querySelector('[aria-label]')?.getAttribute('aria-label')).toContain('estimated 40%');
+    expect(summary.textContent).not.toContain('estimated');
+    // The next render-clock tick moves the estimate with the countdown.
+    summary = render(1_800_000_070_000);
+    expect(summary.textContent).toContain('Waiting · ~70% · ~1m');
+  });
   it('HS2-DYQ20F shows a failed Jobs read as a retryable banner without the raw server message', async () => {
     const job = demoJob();
     const jobs = vi
