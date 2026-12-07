@@ -1546,7 +1546,10 @@ async fn late_handoff_push(signal: LatePush) {
             !remaining.is_zero(),
             "the home never asked about the late handoff"
         );
-        tokio::task::block_in_place(|| waiter.wait(remaining));
+        // HS2-29SR4R: the note can land before this waiter's stream is live, or its one
+        // event can be dropped by a saturated `fseventsd`; re-read the store as
+        // `pool_until` does instead of sleeping on a single wake for the whole bound.
+        tokio::task::block_in_place(|| waiter.wait(remaining.min(Duration::from_secs(5))));
     }
     assert_eq!(handoff_questions(), 1);
     assert_eq!(
@@ -1803,16 +1806,19 @@ async fn signed_handoff_push(fleet: &Fleet, branch: &str, commit: &str, native_i
     }
     // HS2-QW5S5Z: a real independent ref change can share the target feed with
     // the rejected deliveries. Assert the rejected deliveries emitted no handoff.
-    git(
-        &fleet.a_project,
-        &[
-            "update-ref",
-            "refs/remotes/origin/fixture-background",
-            "HEAD",
-        ],
-    );
+    // HS2-29SR4R: a saturated `fseventsd` can drop the one ref write outright, so each
+    // page without the change adds a fresh background ref (the HS2-G64AHV pattern). Each is
+    // still an independent ref change; a feed that never reports one fails at the bound.
     let deadline = std::time::Instant::now() + MINUTE;
-    loop {
+    for attempt in 0.. {
+        git(
+            &fleet.a_project,
+            &[
+                "update-ref",
+                &format!("refs/remotes/origin/fixture-background-{attempt}"),
+                "HEAD",
+            ],
+        );
         let page = read(cursor, 8_000).await;
         assert!(page.get("handoffs").is_none(), "{page}");
         cursor = page["cursor"].as_u64().unwrap();

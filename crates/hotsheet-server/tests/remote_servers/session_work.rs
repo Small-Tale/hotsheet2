@@ -697,7 +697,12 @@ pub(super) fn wait_for_prompt(
         if remaining.is_zero() {
             return Err(path);
         }
-        tokio::task::block_in_place(|| waiter.wait(remaining));
+        // HS2-29SR4R: the prompt can land before this waiter's stream is live, or its one
+        // event can be dropped by a saturated `fseventsd`, which left a loaded run asleep
+        // for the whole minute; re-read the report at least every 5 s.
+        tokio::task::block_in_place(|| {
+            waiter.wait(remaining.min(std::time::Duration::from_secs(5)))
+        });
     }
 }
 
