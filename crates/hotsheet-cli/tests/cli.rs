@@ -4014,6 +4014,29 @@ fn hs2_rmhajr_a_test_process_removes_its_cli_home_at_exit() {
     assert!(other.exists(), "only <prefix><pid> names are touched");
 }
 
+/// HS2-AFV7BN: a process whose pid was used by an earlier, killed test process starts
+/// from an empty home, so that process's machine provider registry cannot add a second
+/// connection to `providers_reports_default_git_connection_and_capabilities`.
+#[test]
+fn hs2_afv7bn_a_reused_pid_starts_from_an_empty_home() {
+    let temp = tempfile::tempdir().unwrap();
+    let leftover = temp.path().join("hotsheet-cli-tests-4242");
+    std::fs::create_dir_all(leftover.join("stores")).unwrap();
+    std::fs::write(leftover.join("providers.json"), "{}\n").unwrap();
+
+    let home = process_home::fresh_home(temp.path(), "hotsheet-cli-tests-", 4242);
+
+    assert_eq!(home, leftover);
+    assert!(home.is_dir());
+    assert_eq!(
+        std::fs::read_dir(&home).unwrap().count(),
+        0,
+        "nothing inherited"
+    );
+    let created = process_home::fresh_home(temp.path(), "hotsheet-cli-tests-", 4243);
+    assert!(created.is_dir(), "a new pid's home is created");
+}
+
 #[test]
 fn hs2_sfvwn5_synthetic_credentials_persist_between_cli_processes() {
     let root = tempfile::tempdir().unwrap();

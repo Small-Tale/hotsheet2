@@ -15,19 +15,37 @@ pub const STALE_AFTER: Duration = Duration::from_secs(2 * 60 * 60);
 
 static REMOVE_AT_EXIT: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-/// The process's home under `<temp>/<prefix><pid>`, created now and removed at exit.
+/// The process's home under `<temp>/<prefix><pid>`, created empty now and removed at exit.
 pub fn process_home(prefix: &str) -> PathBuf {
     let temp = std::env::temp_dir();
     sweep_stale(&temp, prefix, SystemTime::now());
-    let path = temp.join(format!("{prefix}{}", std::process::id()));
-    std::fs::create_dir_all(&path).expect("create the test process home");
     let mut pending = REMOVE_AT_EXIT
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let path = temp.join(format!("{prefix}{}", std::process::id()));
+    if pending.contains(&path) {
+        return path;
+    }
+    let path = fresh_home(&temp, prefix, std::process::id());
     if pending.is_empty() {
         register_exit_hook();
     }
     pending.push(path.clone());
+    path
+}
+
+/// HS2-AFV7BN: `<temp>/<prefix><pid>`, empty. A directory already there belongs to an
+/// earlier process with the same (reused) pid that was killed before its exit hook ran,
+/// since no live process shares this one's pid. Its leftovers, such as the machine's
+/// provider registry, would leak into this process's tests, so it is removed first.
+pub fn fresh_home(temp: &Path, prefix: &str, pid: u32) -> PathBuf {
+    let path = temp.join(format!("{prefix}{pid}"));
+    match std::fs::remove_dir_all(&path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("remove the leftover test home {}: {error}", path.display()),
+    }
+    std::fs::create_dir_all(&path).expect("create the test process home");
     path
 }
 
