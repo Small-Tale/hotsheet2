@@ -426,8 +426,9 @@ A **Right now** section above the existing "Ticket flow and usage" on the Stats 
   - **CLI.** `hotsheet-cli live-history [--hours N]` prints the same lane for the selected store
     straight from its files, with no server.
   - **Card.** The card sits under Right now, above This Mac.
-    - The window select offers Since Standby (once standby was entered in this session, and then the
-      default), Last 12 Hours (otherwise the default), and Last 24 Hours.
+    - The window select offers Since Standby (once standby was entered in this session while the
+      Standby feature is on, and then the default; HS2-951155), Last 12 Hours (otherwise the
+      default), and Last 24 Hours.
     - The history is read when Stats opens, when the window changes, and on a change-stream resync.
       Pushed snapshots extend the last segment between reads; the display clock never requests.
     - Lanes are in name order. Each segment's and tick's title gives the state or ticket, start, end,

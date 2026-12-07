@@ -7,6 +7,7 @@ import type { StatsOvernightProps } from '../components/stats-overnight';
 import type { StatsRightNowProps } from '../components/stats-right-now';
 import type { StatsThisMacProps } from '../components/stats-this-mac';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
+import { featureOn } from '../feature-areas';
 import type { HostCpuFeedState } from '../host-cpu-feed';
 import type { HostHealthResourceState } from '../host-health-resource';
 import type { Project } from '../interactions/types';
@@ -77,10 +78,15 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
   }>({ status: 'loading' });
   let overnightRead = 0;
 
+  /** When standby was entered, while the Standby feature is on; off hides every since-standby path (HS2-951155). */
+  function standbyEnteredAt(): number | undefined {
+    return featureOn('standby') ? dependencies.standbyEnteredAtMs?.() : undefined;
+  }
+
   function overnightWindow(): OvernightWindow {
     const chosen = overnightChoice.value;
-    if (chosen === 'standby' && dependencies.standbyEnteredAtMs?.() === undefined) return '12h';
-    return chosen ?? (dependencies.standbyEnteredAtMs?.() === undefined ? '12h' : 'standby');
+    if (chosen === 'standby' && standbyEnteredAt() === undefined) return '12h';
+    return chosen ?? (standbyEnteredAt() === undefined ? '12h' : 'standby');
   }
 
   /** Read the history once for the current window; an older read that lands late is dropped. */
@@ -89,7 +95,7 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
     if (!read) return;
     const request = ++overnightRead,
       at = now(),
-      from = overnightFrom(overnightWindow(), at, dependencies.standbyEnteredAtMs?.());
+      from = overnightFrom(overnightWindow(), at, standbyEnteredAt());
     overnight.value = { ...overnight.peek(), status: overnight.peek().list ? 'ready' : 'loading' };
     try {
       const list = await read(from);
@@ -194,7 +200,7 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
     if (!dependencies.liveHistory) return undefined;
     const nowMs = Math.max(clock.value, now()),
       window = overnightWindow(),
-      from = overnightFrom(window, nowMs, dependencies.standbyEnteredAtMs?.()),
+      from = overnightFrom(window, nowMs, standbyEnteredAt()),
       read = overnight.value,
       states = scopedStates(),
       inScope = new Set(states.map((state) => state.store)),
@@ -212,7 +218,7 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
       );
     return {
       window,
-      standbyAvailable: dependencies.standbyEnteredAtMs?.() !== undefined,
+      standbyAvailable: standbyEnteredAt() !== undefined,
       fromMs: from,
       toMs: nowMs,
       lanes,
