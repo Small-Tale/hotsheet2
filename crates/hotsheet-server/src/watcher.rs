@@ -4911,9 +4911,13 @@ mod freshness_tests {
         looping.join().unwrap();
     }
 
+    /// HS2-70RN33: on the in-process stream wherever a root watch is supported
+    /// ([`behaviour_stream`]); the root watch reports the moves and drives each rearm.
     #[test]
     fn hs2_r6fz54_native_watcher_rearms_after_store_recreation() {
         for &watch_root in movable_watch_scopes() {
+            let stream = behaviour_stream();
+            let stream = stream.as_ref();
             let parent = tempfile::tempdir().unwrap();
             let root = parent.path().join("store");
             let away = parent.path().join("away");
@@ -4923,20 +4927,21 @@ mod freshness_tests {
             let target = super::default_watch_target(&state);
             let entry = target.entry.clone();
             let scope = Arc::new(TicketsWatchScope::new(&root, watch_root));
-            let handle =
-                super::spawn_watcher_in_scope(target, WatcherBackend::Recommended, scope).unwrap();
-            wait_for_native_rearm("native watcher to become live", || {
+            let handle = spawn_scoped(target, scope, Default::default(), stream);
+            wait_on(stream, "native watcher to become live", || {
                 entry.freshness.in_sync()
             });
 
             std::fs::rename(&root, &away).unwrap();
-            wait_for_native_rearm(
+            wait_on(
+                stream,
                 &format!("deleted store to be marked out of sync (watch_root={watch_root})"),
                 || !entry.freshness.in_sync(),
             );
             let replacement = FsStore::init(&root, &StoreMetadata::new("HS")).unwrap();
             let first = create(&replacement, "replacement ticket");
-            wait_for_native_rearm("recreated store to replace its index", || {
+            report_recreated(stream, &replacement, &[&first]);
+            wait_on(stream, "recreated store to replace its index", || {
                 entry.freshness.in_sync()
                     && entry
                         .index
@@ -4954,26 +4959,33 @@ mod freshness_tests {
                         == vec![first.id]
             });
             let later = create(&replacement, "external write after rearm");
+            report_write(stream, &replacement, &later);
             // HS2-P702Y8: a lagging stream answers through the bridge instead.
             entry.freshness.request_verification();
-            wait_for_native_rearm("rearmed native watch to index an external write", || {
-                entry
-                    .index
-                    .lock()
-                    .unwrap()
-                    .slug_candidates(&later.slug)
-                    .unwrap()
-                    == vec![later.id]
-            });
+            wait_on(
+                stream,
+                "rearmed native watch to index an external write",
+                || {
+                    entry
+                        .index
+                        .lock()
+                        .unwrap()
+                        .slug_candidates(&later.slug)
+                        .unwrap()
+                        == vec![later.id]
+                },
+            );
 
             std::fs::rename(&root, parent.path().join("away-again")).unwrap();
-            wait_for_native_rearm(
+            wait_on(
+                stream,
                 &format!("second removal to mark the store out of sync (watch_root={watch_root})"),
                 || !entry.freshness.in_sync(),
             );
             let replacement = FsStore::init(&root, &StoreMetadata::new("HS")).unwrap();
             let second = create(&replacement, "second replacement ticket");
-            wait_for_native_rearm("second recreation to replace its index", || {
+            report_recreated(stream, &replacement, &[&second]);
+            wait_on(stream, "second recreation to replace its index", || {
                 entry.freshness.in_sync()
                     && entry
                         .index
@@ -5034,6 +5046,76 @@ mod freshness_tests {
         while !done() {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// HS2-70RN33: the stream a store-watcher behaviour test runs on. Where a root watch
+    /// reports the root's moves and recreations (macOS, Linux), the in-process one, so an
+    /// `fseventsd` backlog cannot hold a write past the wait; the root watch and the files
+    /// stay real. Windows still registers the parent (HS2-PR9X5H) and keeps the platform
+    /// stream.
+    fn behaviour_stream() -> Option<InProcessStream> {
+        hotsheet_jobs::watch::RootWatch::supported().then(InProcessStream::default)
+    }
+
+    /// How long a startup hook's report is awaited on `stream` (as [`wait_on`]).
+    fn bound_on(stream: Option<&InProcessStream>) -> Duration {
+        if stream.is_some() {
+            IN_PROCESS_BOUND
+        } else {
+            native_deadline()
+        }
+    }
+
+    /// The store watcher with `scope`'s directories and `hooks`, on `stream` when given.
+    fn spawn_scoped(
+        target: super::WatchTarget,
+        scope: Arc<TicketsWatchScope>,
+        hooks: super::StartupHooks,
+        stream: Option<&InProcessStream>,
+    ) -> super::WatchHandle {
+        super::spawn_watcher_in_scope_with_startup_hooks(
+            target,
+            WatcherBackend::Recommended,
+            scope,
+            super::StartupHooks {
+                stream: stream.and_then(InProcessStream::hooks),
+                ..hooks
+            },
+        )
+        .unwrap()
+    }
+
+    /// Report a store created at a watched path on `stream`, as the platform reports it to
+    /// the root's shallow registration (HS2-VNR1AF: the root can be reported before
+    /// `tickets/` exists), then each of `tickets` written into it.
+    fn report_recreated(
+        stream: Option<&InProcessStream>,
+        store: &FsStore,
+        tickets: &[&hotsheet_model::Ticket],
+    ) {
+        let Some(stream) = stream else {
+            return;
+        };
+        for dir in [store.root().to_path_buf(), store.root().join("tickets")] {
+            stream.report(
+                notify::Event::new(notify::EventKind::Create(notify::event::CreateKind::Folder))
+                    .add_path(dir),
+            );
+        }
+        for ticket in tickets {
+            stream.wrote(store, ticket);
+        }
+    }
+
+    /// Report `ticket` written into `store` on `stream`, when given.
+    fn report_write(
+        stream: Option<&InProcessStream>,
+        store: &FsStore,
+        ticket: &hotsheet_model::Ticket,
+    ) {
+        if let Some(stream) = stream {
+            stream.wrote(store, ticket);
         }
     }
 
@@ -5142,7 +5224,8 @@ mod freshness_tests {
     /// on the in-process stream, which routes the churn as a recursive platform stream would;
     /// under an `fseventsd` backlog the real stream held the marker past the test runner's
     /// limit. The parent registration it replaced receives the churn on the same stream, so
-    /// the bound discriminates. `hs2_r6fz54_*` and `hs2_vn96j5_*` keep the real stream.
+    /// the bound discriminates. HS2-70RN33: only `store_root_scope_tests::hs2_vn96j5_smoke_*`
+    /// keeps the real stream.
     #[test]
     fn hs2_azfcb6_sibling_churn_never_reaches_the_store_watcher() {
         // Windows registers the parent (HS2-PR9X5H), whose sibling events only notify's own
@@ -5303,7 +5386,7 @@ mod freshness_tests {
     /// HS2-VNR1AF: where a root watch reports the root's moves (macOS, Linux), the store's
     /// own stream is the in-process one and each write is reported on it, so an `fseventsd`
     /// backlog cannot hold a write past the wait; the root watch and the files stay real.
-    /// `hs2_r6fz54_*`, `hs2_crxwr9_*` and `hs2_vn96j5_*` keep the real stream.
+    /// HS2-70RN33: only `store_root_scope_tests::hs2_vn96j5_smoke_*` keeps the real stream.
     #[test]
     fn hs2_azfcb6_the_store_watcher_follows_its_root_without_the_parent() {
         let layout = sibling_layout();
@@ -5418,6 +5501,8 @@ mod freshness_tests {
     /// removed (the parent and store with it) and the whole chain recreated with a new store
     /// replaces the index; then the parent removed and recreated with yet another store,
     /// three times without waiting in between, ends on the last store's tickets.
+    /// HS2-70RN33: on the in-process stream ([`behaviour_stream`]); only the real-stream
+    /// smoke test (`store_root_scope_tests::hs2_vn96j5_smoke_*`) needs the platform's.
     #[test]
     fn hs2_crxwr9_the_store_watcher_follows_a_recreated_grandparent_and_rapid_parents() {
         // Windows keeps the parent registration until its root watch has run there
@@ -5431,9 +5516,13 @@ mod freshness_tests {
         let root = parent.join("store");
         let store = FsStore::init(&root, &StoreMetadata::new("HS")).unwrap();
         let state = crate::AppState::new(store.clone(), "secret".into()).unwrap();
-        let (handle, entry) = live_store_watcher(&state, &root, false, None);
+        // HS2-70RN33: on the in-process stream; the root watch stays real.
+        let stream = behaviour_stream();
+        let stream = stream.as_ref();
+        let (handle, entry) = live_store_watcher(&state, &root, false, stream);
         let old = create(&store, "before the grandparent went");
-        wait_for_native_rearm("the first write", || indexed(&entry, &old));
+        report_write(stream, &store, &old);
+        wait_on(stream, "the first write", || indexed(&entry, &old));
         let gone = |entry: &crate::multistore::StoreEntry, ticket: &hotsheet_model::Ticket| {
             entry
                 .index
@@ -5445,12 +5534,13 @@ mod freshness_tests {
         };
 
         std::fs::remove_dir_all(&grandparent).unwrap();
-        wait_for_native_rearm("the removed store to be out of sync", || {
+        wait_on(stream, "the removed store to be out of sync", || {
             !entry.freshness.in_sync()
         });
         let replacement = FsStore::init(&root, &StoreMetadata::new("HS")).unwrap();
         let first = create(&replacement, "in the store under the new grandparent");
-        wait_for_native_rearm("the recreated chain to replace the index", || {
+        report_recreated(stream, &replacement, &[&first]);
+        wait_on(stream, "the recreated chain to replace the index", || {
             entry.freshness.in_sync() && indexed(&entry, &first) && gone(&entry, &old)
         });
 
@@ -5459,18 +5549,26 @@ mod freshness_tests {
             std::fs::remove_dir_all(&parent).unwrap();
             let store = FsStore::init(&root, &StoreMetadata::new("HS")).unwrap();
             let ticket = create(&store, &format!("in the store of round {round}"));
+            report_recreated(stream, &store, &[&ticket]);
             let previous = last.clone();
-            wait_for_native_rearm(&format!("round {round} to replace the index"), || {
-                entry.freshness.in_sync() && indexed(&entry, &ticket) && gone(&entry, &previous)
-            });
+            wait_on(
+                stream,
+                &format!("round {round} to replace the index"),
+                || entry.freshness.in_sync() && indexed(&entry, &ticket) && gone(&entry, &previous),
+            );
             last = ticket;
         }
         let store = FsStore::open(&root).unwrap();
         let later = create(&store, "after the rounds");
-        wait_for_native_rearm("a write after the rounds", || indexed(&entry, &later));
+        report_write(stream, &store, &later);
+        wait_on(stream, "a write after the rounds", || {
+            indexed(&entry, &later)
+        });
         drop(handle);
     }
 
+    /// HS2-70RN33: on the in-process stream ([`behaviour_stream`]); the replacement is
+    /// reported on it as the platform reports it, and the root watch stays real.
     #[test]
     fn hs2_r6fz54_recreation_during_native_startup_replaces_the_watched_directory() {
         for (watch_root, before_identity_sample) in
@@ -5478,6 +5576,9 @@ mod freshness_tests {
                 .into_iter()
                 .filter(|(watch_root, _)| movable_watch_scopes().contains(watch_root))
         {
+            let stream = behaviour_stream();
+            let reporter = stream.clone();
+            let stream = stream.as_ref();
             let parent = tempfile::tempdir().unwrap();
             let root = parent.path().join("store");
             let away = parent.path().join("old-store");
@@ -5493,6 +5594,7 @@ mod freshness_tests {
                 std::fs::rename(&replacement_root, &away).unwrap();
                 let store = FsStore::init(&replacement_root, &StoreMetadata::new("HS")).unwrap();
                 let new = create(&store, "replacement during startup");
+                report_recreated(reporter.as_ref(), &store, &[&new]);
                 ready.send((new.slug, new.id)).unwrap();
             });
             let (between_watch_and_identity, after_children) = if before_identity_sample {
@@ -5500,19 +5602,18 @@ mod freshness_tests {
             } else {
                 (None, Some(hook))
             };
-            let handle = super::spawn_watcher_in_scope_with_startup_hooks(
+            let handle = spawn_scoped(
                 target,
-                WatcherBackend::Recommended,
                 scope,
                 super::StartupHooks {
                     after_watch_before_identity: between_watch_and_identity,
                     after_children,
                     ..Default::default()
                 },
-            )
-            .unwrap();
-            let (new_slug, new_id) = replaced.recv_timeout(native_deadline()).unwrap();
-            wait_for_native_rearm("startup replacement to reconcile", || {
+                stream,
+            );
+            let (new_slug, new_id) = replaced.recv_timeout(bound_on(stream)).unwrap();
+            wait_on(stream, "startup replacement to reconcile", || {
                 entry.freshness.in_sync()
                     && entry
                         .index
@@ -5531,22 +5632,31 @@ mod freshness_tests {
             });
             let replacement = FsStore::init(&root, &StoreMetadata::new("HS")).unwrap();
             let later = create(&replacement, "write after startup rearm");
-            wait_for_native_rearm("startup rearm to index a later external write", || {
-                entry
-                    .index
-                    .lock()
-                    .unwrap()
-                    .slug_candidates(&later.slug)
-                    .unwrap()
-                    == vec![later.id]
-            });
+            report_write(stream, &replacement, &later);
+            wait_on(
+                stream,
+                "startup rearm to index a later external write",
+                || {
+                    entry
+                        .index
+                        .lock()
+                        .unwrap()
+                        .slug_candidates(&later.slug)
+                        .unwrap()
+                        == vec![later.id]
+                },
+            );
             drop(handle);
         }
     }
 
+    /// HS2-70RN33: on the in-process stream, as the startup recreation test above.
     #[test]
     fn hs2_r6fz54_missing_child_during_native_startup_waits_for_recreation() {
         for watch_root in [false, true] {
+            let stream = behaviour_stream();
+            let reporter = stream.clone();
+            let stream = stream.as_ref();
             let parent = tempfile::tempdir().unwrap();
             let root = parent.path().join("store");
             let away = parent.path().join("old-store");
@@ -5563,21 +5673,21 @@ mod freshness_tests {
             let after = Box::new(move || {
                 let store = FsStore::init(&replacement_root, &StoreMetadata::new("HS")).unwrap();
                 let new = create(&store, "replacement after missing child");
+                report_recreated(reporter.as_ref(), &store, &[&new]);
                 ready.send((new.slug, new.id)).unwrap();
             });
-            let handle = super::spawn_watcher_in_scope_with_startup_hooks(
+            let handle = spawn_scoped(
                 target,
-                WatcherBackend::Recommended,
                 scope,
                 super::StartupHooks {
                     before_children: Some(before),
                     after_children: Some(after),
                     ..Default::default()
                 },
-            )
-            .unwrap();
-            let (new_slug, new_id) = replaced.recv_timeout(native_deadline()).unwrap();
-            wait_for_native_rearm("missing startup child to reconcile", || {
+                stream,
+            );
+            let (new_slug, new_id) = replaced.recv_timeout(bound_on(stream)).unwrap();
+            wait_on(stream, "missing startup child to reconcile", || {
                 entry.freshness.in_sync()
                     && entry
                         .index
@@ -6409,7 +6519,8 @@ mod access_event_tests {
 /// the scope's filtering and the move, restore and re-arm sequence on the native backends.
 #[cfg(test)]
 mod store_root_scope_tests {
-    use super::{TicketsWatchScope, WatcherBackend, spawn_watcher_in_scope};
+    use super::in_process_native::InProcessStream;
+    use super::{TicketsWatchScope, WatcherBackend};
     use crate::events::ChangeEvent;
     use hotsheet_model::{Timestamp, Ulid};
     use hotsheet_ticketing::{FsStore, NewTicket, StoreMetadata, ops};
@@ -6460,6 +6571,57 @@ mod store_root_scope_tests {
         }
     }
 
+    /// HS2-70RN33: how long the real-stream smoke test waits for all of its stages
+    /// together. Each wait ends at the state it needs, so a healthy stream ends them in
+    /// seconds; under an `fseventsd` backlog the test fails with the stalled stage at half the
+    /// runner's ten-minute limit instead of stacking one `REAL_STREAM_TEST_BOUND` per wait.
+    const SMOKE_BOUND: Duration = Duration::from_secs(300);
+
+    /// One shared deadline for the smoke test's waits; a stalled stage fails with its name
+    /// and the time spent.
+    struct SmokeBound {
+        started: Instant,
+        deadline: Instant,
+    }
+
+    impl SmokeBound {
+        fn new() -> Self {
+            let started = Instant::now();
+            Self {
+                started,
+                deadline: started + SMOKE_BOUND,
+            }
+        }
+
+        fn wait(&self, stage: &str, mut done: impl FnMut() -> bool) {
+            while !done() {
+                assert!(
+                    Instant::now() < self.deadline,
+                    "{stage}: not reached after {:?}",
+                    self.started.elapsed()
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
+    /// HS2-70RN33: the stream a behaviour test runs on: the in-process one wherever a root
+    /// watch reports the store's moves (macOS, Linux), else the platform's (Windows,
+    /// HS2-PR9X5H). The root watch stays real.
+    fn behaviour_stream() -> Option<InProcessStream> {
+        hotsheet_jobs::watch::RootWatch::supported().then(InProcessStream::default)
+    }
+
+    /// Wait for `done`: within [`wait_for`]'s bound on the in-process stream, else within
+    /// the native one.
+    fn wait_on(stream: Option<&InProcessStream>, what: &str, done: impl FnMut() -> bool) {
+        if stream.is_some() {
+            wait_for(what, done);
+        } else {
+            wait_for_native_rearm(what, done);
+        }
+    }
+
     /// Every change event received so far.
     fn drain(rx: &mut broadcast::Receiver<ChangeEvent>) -> Vec<(String, String)> {
         let mut seen = Vec::new();
@@ -6487,19 +6649,22 @@ mod store_root_scope_tests {
         events: broadcast::Receiver<ChangeEvent>,
     }
 
-    fn watch_store(root: &Path, watch_root: bool) -> Watched {
+    /// Start the store watcher (on `stream` when given, HS2-70RN33) without waiting.
+    fn start_store(root: &Path, watch_root: bool, stream: Option<&InProcessStream>) -> Watched {
         let store = FsStore::open(root).unwrap();
         let state = crate::AppState::new(store, "secret".into()).unwrap();
         let events = state.events.subscribe();
         let scope = Arc::new(TicketsWatchScope::new(root, watch_root));
-        let handle = spawn_watcher_in_scope(
+        let handle = super::spawn_watcher_in_scope_with_startup_hooks(
             super::default_watch_target(&state),
             WatcherBackend::Recommended,
             scope.clone(),
+            super::StartupHooks {
+                stream: stream.and_then(InProcessStream::hooks),
+                ..Default::default()
+            },
         )
         .unwrap();
-        let entry = state.default_entry();
-        wait_for_native_rearm("the watcher to go live", || entry.freshness.in_sync());
         Watched {
             state,
             scope,
@@ -6508,8 +6673,17 @@ mod store_root_scope_tests {
         }
     }
 
-    fn watch_root(root: &Path) -> Watched {
-        watch_store(root, true)
+    fn watch_store(root: &Path, watch_root: bool, stream: Option<&InProcessStream>) -> Watched {
+        let watched = start_store(root, watch_root, stream);
+        let entry = watched.state.default_entry();
+        wait_on(stream, "the watcher to go live", || {
+            entry.freshness.in_sync()
+        });
+        watched
+    }
+
+    fn watch_root(root: &Path, stream: Option<&InProcessStream>) -> Watched {
+        watch_store(root, true, stream)
     }
 
     #[cfg(target_os = "linux")]
@@ -6520,7 +6694,7 @@ mod store_root_scope_tests {
         let away = dir.path().join("away");
         let store = FsStore::init(&root, &StoreMetadata::new("HS")).unwrap();
         let original = create(&store, "present before the move");
-        let mut watched = watch_store(&root, false);
+        let mut watched = watch_store(&root, false, None);
         assert_eq!(watched.scope.watch_dir(), root.join("tickets"));
         let entry = watched.state.default_entry();
 
@@ -6567,17 +6741,21 @@ mod store_root_scope_tests {
     }
 
     /// An idle store and Git churn beside `tickets/` deliver nothing to the watch loop;
-    /// a ticket write is still seen.
+    /// a ticket write is still seen. HS2-70RN33: the store watcher's one real-stream smoke
+    /// test; its waits share one [`SmokeBound`] and fail naming the stalled stage.
     #[test]
-    fn hs2_vn96j5_root_scope_is_quiet_when_idle_and_ignores_git_churn() {
+    fn hs2_vn96j5_smoke_root_scope_is_quiet_when_idle_and_ignores_git_churn() {
+        let bound = SmokeBound::new();
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("store");
         let store = FsStore::init_git(&root, &StoreMetadata::new("HS")).unwrap();
-        let mut watched = watch_root(&root);
+        let mut watched = start_store(&root, true, None);
+        let entry = watched.state.default_entry();
+        bound.wait("the watcher to go live", || entry.freshness.in_sync());
         // This is the real-stream smoke test: it needs the native stream itself, not the
         // bridge the index goes live through (HS2-P702Y8). Once a probe written after the
         // registration is reported, the store's own creation has been reported too.
-        wait_for_native_rearm("the native stream to be proven", || {
+        bound.wait("the native stream to be proven", || {
             !watched.handle.native_bridge_held()
         });
         std::thread::sleep(Duration::from_millis(500));
@@ -6605,10 +6783,15 @@ mod store_root_scope_tests {
         let ticket = create(&store, "written by another process");
         // The stream delivers in order: once it reports this write, it has reported (and
         // the scope rejected) all the churn before it.
-        wait_for_native_rearm("the native stream to report the ticket write", || {
+        bound.wait("the native stream to report the ticket write", || {
             watched.scope.delivered() > before
         });
-        wait_for_change(&mut watched.events, ticket.id);
+        let id = ticket.id.to_string();
+        bound.wait("the ticket's change event", || {
+            drain(&mut watched.events)
+                .iter()
+                .any(|(kind, seen)| kind == "changed" && (seen.is_empty() || *seen == id))
+        });
         drop(watched.handle);
         drop(watched.state);
     }
@@ -6617,13 +6800,17 @@ mod store_root_scope_tests {
     /// Windows failure this fixes), no ticket is reported deleted while it is away, and
     /// writes after it returns are indexed. Where the backend follows the moved directory
     /// (Windows, Linux), a write made while it was away is picked up by the rescan.
+    /// HS2-70RN33: on the in-process stream ([`behaviour_stream`]); the root watch that
+    /// reports the moves stays real.
     #[test]
     fn hs2_vn96j5_a_watched_store_moves_away_and_back() {
+        let stream = behaviour_stream();
+        let stream = stream.as_ref();
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("store");
         let away = dir.path().join("away");
         let store = FsStore::init(&root, &StoreMetadata::new("HS")).unwrap();
-        let mut watched = watch_root(&root);
+        let mut watched = watch_root(&root, stream);
         let entry = watched.state.default_entry();
         for round in 0..2 {
             std::fs::rename(&root, &away).expect("a watched store can be moved");
@@ -6637,24 +6824,31 @@ mod store_root_scope_tests {
             );
             std::fs::rename(&away, &root).expect("the store moves back");
             let after = create(&store, &format!("written after return {round}"));
+            if let Some(stream) = stream {
+                stream.wrote(&store, &after);
+            }
             // HS2-P702Y8: a lagging stream answers through the bridge instead.
             entry.freshness.request_verification();
             let after_id = after.id.to_string();
             let mut seen_after_return = Vec::new();
-            wait_for_native_rearm("the returned store to reconcile and notify clients", || {
-                seen_after_return.extend(drain(&mut watched.events));
-                let indexed = entry
-                    .index
-                    .lock()
-                    .unwrap()
-                    .slug_candidates(&after.slug)
-                    .unwrap()
-                    == vec![after.id];
-                indexed
-                    && seen_after_return
-                        .iter()
-                        .any(|(kind, id)| kind == "changed" && (id.is_empty() || *id == after_id))
-            });
+            wait_on(
+                stream,
+                "the returned store to reconcile and notify clients",
+                || {
+                    seen_after_return.extend(drain(&mut watched.events));
+                    let indexed = entry
+                        .index
+                        .lock()
+                        .unwrap()
+                        .slug_candidates(&after.slug)
+                        .unwrap()
+                        == vec![after.id];
+                    indexed
+                        && seen_after_return.iter().any(|(kind, id)| {
+                            kind == "changed" && (id.is_empty() || *id == after_id)
+                        })
+                },
+            );
             if !cfg!(target_os = "macos") {
                 wait_for("the rescan to index the write made while away", || {
                     entry
@@ -6672,17 +6866,23 @@ mod store_root_scope_tests {
 
     /// Re-arming after a relink: the old watcher is dropped and the moved store is watched
     /// again at its new path, which then sees writes; the old one reports nothing.
+    /// HS2-70RN33: each watcher on its own in-process stream ([`behaviour_stream`]).
     #[test]
     fn hs2_vn96j5_a_moved_store_is_watched_again_at_its_new_path() {
+        let (old_stream, new_stream) = (behaviour_stream(), behaviour_stream());
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("store");
         let moved_root = dir.path().join("moved");
         FsStore::init(&root, &StoreMetadata::new("HS")).unwrap();
-        let mut old = watch_root(&root);
+        let mut old = watch_root(&root, old_stream.as_ref());
         std::fs::rename(&root, &moved_root).expect("a watched store can be moved");
         drop(old.handle);
-        let mut new = watch_root(&moved_root);
-        let ticket = create(&FsStore::open(&moved_root).unwrap(), "after the relink");
+        let mut new = watch_root(&moved_root, new_stream.as_ref());
+        let moved = FsStore::open(&moved_root).unwrap();
+        let ticket = create(&moved, "after the relink");
+        if let Some(stream) = &new_stream {
+            stream.wrote(&moved, &ticket);
+        }
         // HS2-P702Y8: a lagging stream answers through the bridge instead.
         new.state.default_entry().freshness.request_verification();
         wait_for_change(&mut new.events, ticket.id);

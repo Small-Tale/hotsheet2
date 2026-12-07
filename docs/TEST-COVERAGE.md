@@ -7089,9 +7089,16 @@ be held and released like a backlogged `fseventsd`:
 - `hs2_p702y8_a_local_write_requests_a_verification_unless_one_is_recent`: server writes and
   purges request a verification only when none is outstanding or recent.
 
-The real-FSEvents tests (`hs2_r6fz54_*`, `hs2_vn96j5_*`) request a verification after each
-external write, so a lagging stream answers through the bridge.
-`hs2_vn96j5_root_scope_is_quiet_when_idle_and_ignores_git_churn` remains the real-stream smoke
+The store-watcher behaviour tests (`hs2_r6fz54_*`, `hs2_crxwr9_*`, `hs2_vn96j5_*`) request a
+verification after each external write, so a lagging stream answers through the bridge.
+HS2-70RN33: they run on the in-process native stream wherever a root watch is supported (macOS,
+Linux): the root watch that reports moves, removals and recreations stays real, and each write and
+recreated store directory is reported on the stream as the platform reports it. Windows keeps the
+platform stream until HS2-PR9X5H. Under 16-loop file churn the real-stream
+`hs2_crxwr9_the_store_watcher_*` was still waiting after 340 s; on the in-process stream each of
+these tests passed in 1–2 s under the same churn. The smoke test's waits share one 300 s bound
+(a 120 s bound failed under that churn, naming the stalled stage).
+`hs2_vn96j5_smoke_root_scope_is_quiet_when_idle_and_ignores_git_churn` remains the real-stream smoke
 test: it waits for the proven stream to deliver the ticket write, which is ordered after the churn
 it must reject.
 
@@ -7181,11 +7188,13 @@ ordered delivery, bounded by `REAL_STREAM_TEST_BOUND` (five minutes):
 `target_store_watch.rs # hs2_vn96j5_a_root_scoped_watch_records_only_ticket_files`,
 `code_ref_watch.rs # hs2_bn9mmj_smoke_a_real_stream_records_a_push`,
 `watcher.rs # hs2_bn9mmj_smoke_native_repository_monitor_reports_a_real_write`, and the store
-watcher's `hs2_vn96j5_root_scope_is_quiet_when_idle_and_ignores_git_churn`. The `PathWatcher`
+watcher's `hs2_vn96j5_smoke_root_scope_is_quiet_when_idle_and_ignores_git_churn`. The `PathWatcher`
 adapter tests (`hs2_n1qdzw_*`, `hs2_654vby_*`, `hs2_2hzn2c_*`, `hs2_p0ehd4_*`) stay on the real
 service; their absence checks read every event up to a marker written afterwards instead of a
-300–500 ms quiet window, and their waits share the same bound. The real-stream `freshness_tests`
-and `store_root_scope_tests` waits use it too.
+300–500 ms quiet window, and their waits share the same bound. HS2-70RN33: the store watcher's
+behaviour tests in `freshness_tests` and `store_root_scope_tests` run on the in-process stream
+wherever a root watch is supported; only its smoke test keeps the real stream, with one shared
+300 s bound.
 
 HS2-3N936X: the `hs2_2hzn2c_*` exclusion tests are one real-stream smoke test
 (`hs2_2hzn2c_smoke_exclusions_hold_on_the_platform_and_across_a_change`) plus the macOS

@@ -21,9 +21,10 @@ leak-timeout = "500ms"
 # HS2-BN9MMJ: consumer behaviour runs on the in-process stream; only the real-stream
 # smoke tests of each module (and the platform adapter's own tests) are listed here.
 # HS2-3N936X: the monitor's waiter tests moved to the in-process stream too.
+# HS2-70RN33: of the store watcher's tests only `hs2_vn96j5_smoke_*` keeps the real stream.
 
 [[profile.default.overrides]]
-filter = '(package(hotsheet-server) & (test(watcher::freshness_tests::hs2_r6fz54_) | test(watcher::store_root_scope_tests::hs2_vn96j5_) | test(target_store_watch::tests::hs2_vn96j5_) | test(code_ref_watch::tests::hs2_bn9mmj_smoke_) | test(watcher::watcher_tests::hs2_bn9mmj_smoke_))) | (package(hotsheet-jobs) & (test(watch::tests::) | binary(waiter)))'
+filter = '(package(hotsheet-server) & (test(watcher::store_root_scope_tests::hs2_vn96j5_smoke_) | test(target_store_watch::tests::hs2_vn96j5_) | test(code_ref_watch::tests::hs2_bn9mmj_smoke_) | test(watcher::watcher_tests::hs2_bn9mmj_smoke_))) | (package(hotsheet-jobs) & (test(watch::tests::) | binary(waiter)))'
 platform = 'cfg(target_os = "macos")'
 threads-required = "num-test-threads"
 

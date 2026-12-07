@@ -333,10 +333,13 @@ stream current when something depends on it:
 
 Watcher tests that must survive a backlog drive an in-process stream (`StartupHooks::stream`) that
 reports events and probes in order and can be held and released like a backlogged `fseventsd`. The
-real-stream tests request a verification after an external write, so a lagging stream answers
-through the bridge within a bounded time. `store_root_scope_tests::hs2_vn96j5_root_scope_is_quiet_when_idle_and_ignores_git_churn`
-remains a real-FSEvents smoke test: it waits for the stream's own delivery, ordered after the churn
-it must reject.
+store watcher's behaviour tests (recreation, moves, startup replacement, relink) run on it wherever
+a root watch reports the store's moves, with the root watch itself real (HS2-70RN33); they request
+a verification after an external write, so a lagging stream answers through the bridge within a
+bounded time.
+`store_root_scope_tests::hs2_vn96j5_smoke_root_scope_is_quiet_when_idle_and_ignores_git_churn`
+remains the one real-FSEvents smoke test: it waits for the stream's own delivery, ordered after the
+churn it must reject, within one shared 300 s bound.
 
 **Followed stores, checkout refs and repository monitors (HS2-BN9MMJ).** The target feed's watches
 on unhosted linked stores (HS2-G5FYP6) and on a followed checkout's refs and coordination pool
