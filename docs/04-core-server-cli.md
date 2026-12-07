@@ -1189,6 +1189,7 @@ hotsheet edit HS-7f3k9q --remove-blocked-by HS-abc123                   # remove
 hotsheet batch HS-7f3k9q HS-abc123 --priority high --note-file update.md # one update, per-ticket results
 hotsheet delete-note HS-7f3k9q <note-ulid>                                # remove a git ticket note
 hotsheet claim-next --worker worker-1                       # self-select + claim + start
+hotsheet claim-next --worker worker-1 --assignee me         # only my assigned tickets (or --unassigned)
 hotsheet claim HS-7f3k9q --worker orchestrator-1 --label Codex # exact claim + start (blocked too; prints the reason)
 hotsheet renew HS-7f3k9q --worker orchestrator-1             # extend active lease
 hotsheet release HS-7f3k9q --worker orchestrator-1           # stop advertising work
@@ -1201,6 +1202,10 @@ request without `worker` with 400, and the MCP server fills it from its own
 `HOTSHEET_WORKER_ID`. `--lease-minutes` (MCP and HTTP `lease_minutes`) accepts 1 to 1440 and
 defaults to 30; other values are refused, never an already-expired or overflowing lease
 (HS2-1D5NM4).
+
+`claim-next --assignee <email|me>` or `--unassigned` (MCP and HTTP `assignee` /
+`unassigned`) scopes automatic selection by human assignment, so a person's agents drain
+that person's queue (HS2-NHEJ10, [10](10-assignment-and-collaboration.md) §10.4).
 
 ```
 hotsheet key set openai                    # hidden terminal prompt

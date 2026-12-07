@@ -222,7 +222,10 @@ fn hs2_av80c4_a_lost_selection_race_reselects_instead_of_reporting_empty() {
     claim(&sibling, &top.id, &now, now.plus_minutes(30), "rival", None).unwrap();
     let lost = claim_next_candidate(
         &sibling,
-        &top.id,
+        NextCandidate {
+            id: &top.id,
+            assignee: &ClaimNextAssignee::Any,
+        },
         &now,
         now.plus_minutes(30),
         "agent",

@@ -108,7 +108,15 @@ distributed/team case:
 - **Human assignment can scope machine claiming.** A `claim-next` can be filtered to
   "tickets assigned to me / my team / unassigned," so a person's agents drain that
   person's queue — assignment becomes an input to worker selection, not a competitor
-  to it.
+  to it. **Shipped (HS2-NHEJ10):** `claim-next --assignee <email|me>` or
+  `--unassigned` on the CLI, `assignee` / `unassigned` on MCP `hotsheet_claim_next`
+  and in the `POST /claim-next` and `POST /checkouts/{reference}/claim-next` bodies.
+  `me` is the store's (or, for a checkout, the project's) git `user.email`, as for
+  `ls --assignee me`; an unresolvable `me` or both filters at once is refused (CLI
+  error, HTTP 400). Matching is exact. The scope applies inside the claim transaction
+  and to every source of a checkout queue, so a ticket reassigned away is never
+  claimed. Without a filter claim-next keeps taking every eligible ticket. **My team**
+  is not built: the roster has no team concept yet (HS2-N9A7BH).
 - **A human assignment is not a lease.** It does not block a machine worker or
   expire; it's a durable "this person owns the outcome." The write-conflict guard
   (which protects against two _simultaneous editors_) still applies regardless of

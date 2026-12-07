@@ -1,7 +1,7 @@
 //! Coordination: claim / release / renew (HS2-86).
 
 use crate::api_error::ApiError;
-use crate::dto::{ClaimReq, ReleaseReq, RenewReq};
+use crate::dto::{ClaimNextReq, ClaimReq, ReleaseReq, RenewReq};
 use crate::multistore;
 use crate::routes::checkout_tickets::checkout_ticket_owner;
 use crate::routes::store_scoped::ResolvedTicket;
@@ -62,12 +62,20 @@ fn answer<T>(
 }
 
 /// `POST /claim-next` — atomically claim the top available ticket for a worker. Returns the
-/// claimed ticket, or `null` (200) when nothing is claimable.
+/// claimed ticket, or `null` (200) when nothing is claimable. `assignee` (`me` = the
+/// store's git user.email) or `unassigned` scopes selection by human assignment
+/// (HS2-NHEJ10, docs/10 §10.4).
 pub(crate) async fn claim_next_ticket(
     State(state): State<AppState>,
-    Json(req): Json<ClaimReq>,
+    Json(ClaimNextReq {
+        claim: req,
+        assignee,
+        unassigned,
+    }): Json<ClaimNextReq>,
 ) -> Result<Json<Option<ClaimAnswer<ApiTicket>>>, ApiError> {
     let entry = state.default_entry();
+    let scope =
+        ops::ClaimNextAssignee::from_request(assignee.as_deref(), unassigned, entry.store.root())?;
     let now = now();
     let lease = now.plus_minutes(ops::claim_lease_minutes(req.lease_minutes)?);
     let worker = ops::claim_worker(req.worker.as_deref())?;
@@ -76,7 +84,7 @@ pub(crate) async fn claim_next_ticket(
         .as_deref()
         .map(|raw| ops::parse_claim_eta(&now, raw))
         .transpose()?;
-    let claimed = ops::claim_next_with_eta(&entry.store, &now, lease, &worker, req.label, eta)?;
+    let claimed = ops::claim_next_for(&entry.store, &now, lease, &worker, req.label, eta, &scope)?;
     if let Some(t) = &claimed {
         state.changed_in(&entry, "claimed", t);
     }
@@ -98,15 +106,26 @@ pub(crate) async fn claim_next_ticket(
 /// (see `ops::claim_next_across_with_eta`). Provider sources (GitHub, GitLab, Jira) have
 /// no claim leases and are skipped; a project with only provider sources gets 409, and a
 /// linked local source that cannot be opened is a 409 rather than a silently empty queue.
+/// `assignee` (`me` = the checkout's git user.email) or `unassigned` scopes every source
+/// by human assignment (HS2-NHEJ10).
 pub(crate) async fn claim_checkout_next_ticket(
     State(state): State<AppState>,
     Path(reference): Path<String>,
-    Json(req): Json<ClaimReq>,
+    Json(ClaimNextReq {
+        claim: req,
+        assignee,
+        unassigned,
+    }): Json<ClaimNextReq>,
 ) -> Result<Json<Option<ClaimAnswer<ResolvedTicket>>>, ApiError> {
     let checkout = state
         .checkout_registry
         .resolve(&reference)
         .map_err(crate::routes::checkouts::checkout_lookup_error)?;
+    let scope = ops::ClaimNextAssignee::from_request(
+        assignee.as_deref(),
+        unassigned,
+        std::path::Path::new(&checkout.root),
+    )?;
     let local = checkout
         .claim_next_sources()
         .map_err(|message| ApiError::new(StatusCode::CONFLICT, message))?;
@@ -134,7 +153,7 @@ pub(crate) async fn claim_checkout_next_ticket(
         .map(|raw| ops::parse_claim_eta(&now, raw))
         .transpose()?;
     let Some((index, claimed)) =
-        ops::claim_next_across_with_eta(&stores, &now, lease, &worker, req.label, eta)?
+        ops::claim_next_across_for(&stores, &now, lease, &worker, req.label, eta, &scope)?
     else {
         return Ok(Json(None));
     };

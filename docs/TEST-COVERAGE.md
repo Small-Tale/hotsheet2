@@ -1639,6 +1639,19 @@ default store's. The `hotsheet-server` HTTP regression
 `hs2_av80c4_checkout_claim_next_serves_linked_stores_and_racing_workers` checks
 the store attribution, four concurrent requests for three tickets, the drained
 queue, and the 409 and 404 refusals.
+HS2-NHEJ10 covers the claim-next human-assignment scope (docs/10 §10.4). The
+`hotsheet-ticketing` transition tests in `src/ops/claim_next_assignee_tests.rs` walk
+every scope (any, person, unassigned) against mine, someone else's, shared and
+unassigned tickets in queue order, empty-then-refill on assignment and empty again on
+reassignment, a candidate reassigned between selection and the claim transaction,
+live and released claims, the multi-store queue, input validation and `me`
+resolution. `crates/hotsheet-cli/tests/claim_next_assignee.rs` drains each scope on
+the real binary, resolves `me` from the store's own email with no global identity,
+refuses an unresolvable `me` and `--assignee` with `--unassigned`. The
+`hotsheet-server` HTTP test `hs2_nhej10_claim_next_routes_scope_by_human_assignment`
+and the serverless `hotsheet-mcp` test
+`hs2_nhej10_corebackend_claim_next_scopes_by_human_assignment` cover the default-store
+and checkout routes, `me`, and the 400 for both filters.
 
 HS2-KBK83M: `hotsheet-cli` `tests/coordination_findings_return.rs`
 `hs2_kbk83m_open_blocked_findings_route_through_review_return` walks a blocked findings

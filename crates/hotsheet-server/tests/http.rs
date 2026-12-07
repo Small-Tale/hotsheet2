@@ -21409,6 +21409,120 @@ async fn hs2_av80c4_checkout_claim_next_serves_linked_stores_and_racing_workers(
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// HS2-NHEJ10 (docs/10 §10.4): both claim-next routes take an `assignee` (`me` included)
+/// or `unassigned` scope, refuse both at once, and never claim outside the scope.
+#[tokio::test]
+async fn hs2_nhej10_claim_next_routes_scope_by_human_assignment() {
+    const ME: &str = "dana@example.invalid";
+    const OTHER: &str = "sam@example.invalid";
+    let (primary, state) = state();
+    let git_config = hotsheet_ticketing::git::command_in(primary.path())
+        .args(["config", "user.email", ME])
+        .status()
+        .unwrap();
+    assert!(git_config.success());
+    let sibling = tempfile::tempdir().unwrap();
+    FsStore::init_git(sibling.path(), &StoreMetadata::new("SIB")).unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let registry = tempfile::tempdir().unwrap();
+    let app = app(state.with_checkout_registry(registry.path().join("checkouts.json")));
+    let send = |path: String, body: serde_json::Value| {
+        let app = app.clone();
+        async move {
+            let response = app
+                .oneshot(authed("POST", &path, Some(&body.to_string())))
+                .await
+                .unwrap();
+            let status = response.status();
+            (status, body_json(response).await)
+        }
+    };
+    let (status, hosted) = send("/stores".into(), serde_json::json!({"path":sibling.path()})).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let sibling_id = hosted["id"].as_str().unwrap().to_owned();
+    let (status, _) = send(
+        "/checkouts".into(),
+        serde_json::json!({"root":project.path(),"alias":"fixture","stores":[sibling.path()]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let send_ref = &send;
+    let create = move |prefix: String, title: &'static str, assignee: Option<&'static str>| {
+        let send = send_ref;
+        async move {
+            let (status, created) = send(
+                format!("{prefix}/tickets"),
+                serde_json::json!({"title":title,"up_next":true}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            let slug = created["slug"].as_str().unwrap().to_owned();
+            if let Some(assignee) = assignee {
+                let (status, assigned) = send(
+                    format!("{prefix}/tickets/{slug}/assign"),
+                    serde_json::json!({"assignees":[assignee]}),
+                )
+                .await;
+                assert_eq!(status, StatusCode::OK, "{assigned}");
+            }
+            slug
+        }
+    };
+    let other = create(String::new(), "Synthetic other", Some(OTHER)).await;
+    let mine = create(String::new(), "Synthetic mine", Some(ME)).await;
+    let nobody = create(String::new(), "Synthetic nobody", None).await;
+
+    let claim = |path: &'static str, extra: serde_json::Value| {
+        let mut body = serde_json::json!({"worker":"agent"});
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        send(path.into(), body)
+    };
+    let (status, refused) = claim(
+        "/claim-next",
+        serde_json::json!({"assignee":ME,"unassigned":true}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    let (status, claimed) = claim("/claim-next", serde_json::json!({"assignee":"me"})).await;
+    assert_eq!(status, StatusCode::OK, "{claimed}");
+    assert_eq!(claimed["slug"], mine);
+    let (_, drained) = claim("/claim-next", serde_json::json!({"assignee":"me"})).await;
+    assert!(drained.is_null(), "{drained}");
+    let (_, claimed) = claim("/claim-next", serde_json::json!({"unassigned":true})).await;
+    assert_eq!(claimed["slug"], nobody);
+    let (_, claimed) = claim("/claim-next", serde_json::json!({})).await;
+    assert_eq!(claimed["slug"], other);
+
+    let prefix = format!("/stores/{sibling_id}");
+    let sibling_other = create(prefix.clone(), "Synthetic sibling other", Some(OTHER)).await;
+    let sibling_mine = create(prefix, "Synthetic sibling mine", Some(ME)).await;
+    let (status, refused) = claim(
+        "/checkouts/fixture/claim-next",
+        serde_json::json!({"assignee":ME,"unassigned":true}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    let (status, claimed) = claim(
+        "/checkouts/fixture/claim-next",
+        serde_json::json!({"assignee":ME}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{claimed}");
+    assert_eq!(claimed["slug"], sibling_mine);
+    assert_eq!(claimed["store"], sibling_id);
+    let (_, empty) = claim(
+        "/checkouts/fixture/claim-next",
+        serde_json::json!({"unassigned":true}),
+    )
+    .await;
+    assert!(empty.is_null(), "{empty}");
+    let (_, claimed) = claim("/checkouts/fixture/claim-next", serde_json::json!({})).await;
+    assert_eq!(claimed["slug"], sibling_other);
+}
+
 #[tokio::test]
 async fn hs2_em6ywp_checkout_claim_lifecycle_uses_sibling_store() {
     let (_primary, state) = state();

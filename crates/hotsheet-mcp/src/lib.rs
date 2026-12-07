@@ -578,7 +578,9 @@ fn base_tools_list() -> Value {
                 "worker": str_prop("worker id recorded on the claim; required unless this MCP server has HOTSHEET_WORKER_ID"),
                 "label": str_prop("human-readable worker label"),
                 "lease_minutes": { "type": "integer", "minimum": 1, "maximum": 1440, "description": "lease length in minutes, 1 to 1440 (default 30)" },
-                "eta": str_prop("estimated completion time for a non-trivial ticket: a duration from now (45m, 2h, 1h30m) or an RFC 3339 timestamp")
+                "eta": str_prop("estimated completion time for a non-trivial ticket: a duration from now (45m, 2h, 1h30m) or an RFC 3339 timestamp"),
+                "assignee": str_prop("only select tickets assigned to this person: an email, or me for the project's git user.email (exact match)"),
+                "unassigned": { "type": "boolean", "description": "only select tickets with no assignee; not combinable with assignee" }
             } }
         },
         {
@@ -2189,6 +2191,7 @@ mod core_backend {
                 .into_iter()
                 .map(|source| open_source(Path::new(&source.locator)))
                 .collect::<Result<Vec<_>, _>>()?;
+            let scope = claim_next_scope(body, Path::new(&checkout.root))?;
             let now = (self.now)();
             let lease = now.plus_minutes(lease_minutes(body)?);
             let worker = claim_worker(body)?;
@@ -2200,13 +2203,14 @@ mod core_backend {
                 .iter()
                 .map(|store| Watch::before(&home, store.root()))
                 .collect::<Vec<_>>();
-            let claimed = ops::claim_next_across_with_eta(
+            let claimed = ops::claim_next_across_for(
                 &stores.iter().collect::<Vec<_>>(),
                 &now,
                 lease,
                 &worker,
                 label,
                 eta,
+                &scope,
             )
             .map_err(store_err)?;
             let Some((index, ticket)) = claimed else {
@@ -4473,13 +4477,14 @@ mod core_backend {
                 }
                 // Coordination: claim next or one exact ticket / release / renew.
                 "POST" if path == "/claim-next" => {
+                    let scope = claim_next_scope(body, self.store.root())?;
                     let now = (self.now)();
                     let lease = now.plus_minutes(lease_minutes(body)?);
                     let worker = claim_worker(body)?;
                     let label = str_field(body, "label");
                     let eta = claim_eta(body, &now)?;
                     let claimed =
-                        ops::claim_next_with_eta(&self.store, &now, lease, &worker, label, eta)
+                        ops::claim_next_for(&self.store, &now, lease, &worker, label, eta, &scope)
                             .map_err(store_err)?;
                     Ok(match claimed {
                         Some(t) => self.with_provisional(self.api(&t)?, &t),
@@ -5157,6 +5162,26 @@ mod core_backend {
     }
 
     /// The optional `eta` of a claim or renew body, parsed and validated (HS2-DQQ0AX).
+    /// HS2-NHEJ10: the claim-next human-assignment scope, `me` resolved against
+    /// `identity_root` exactly as `POST /claim-next` does.
+    fn claim_next_scope(
+        body: &Value,
+        identity_root: &Path,
+    ) -> Result<ops::ClaimNextAssignee, BackendError> {
+        let unassigned = match body.get("unassigned") {
+            None | Some(Value::Null) => false,
+            Some(value) => value
+                .as_bool()
+                .ok_or_else(|| bad_request("unassigned must be a boolean"))?,
+        };
+        ops::ClaimNextAssignee::from_request(
+            str_field(body, "assignee").as_deref(),
+            unassigned,
+            identity_root,
+        )
+        .map_err(op_err)
+    }
+
     fn claim_eta(body: &Value, now: &Timestamp) -> Result<Option<Timestamp>, BackendError> {
         str_field(body, "eta")
             .map(|raw| ops::parse_claim_eta(now, &raw))
@@ -5231,7 +5256,8 @@ mod core_backend {
             | OpError::BlockerCycle { .. }
             | OpError::InvalidEta(_)
             | OpError::InvalidLease(_)
-            | OpError::WorkerRequired) => bad_request(e.to_string()),
+            | OpError::WorkerRequired
+            | OpError::InvalidAssigneeFilter(_)) => bad_request(e.to_string()),
             e @ OpError::UnknownTicket(_) => not_found(&e.to_string()),
             other => BackendError {
                 status: Some(409),
@@ -9865,6 +9891,100 @@ mod tests {
         );
         assert_eq!(held["claimed_by"], "agent");
         assert_eq!(held["claim_count"], 1);
+    }
+
+    /// HS2-NHEJ10: serverless `hotsheet_claim_next` takes the same `assignee` (`me`
+    /// included) / `unassigned` scope as `POST /claim-next`, on the default store and on a
+    /// launched checkout, and refuses both at once.
+    #[test]
+    fn hs2_nhej10_corebackend_claim_next_scopes_by_human_assignment() {
+        const ME: &str = "dana@example.invalid";
+        const OTHER: &str = "sam@example.invalid";
+        let root = tempfile::tempdir().unwrap();
+        let primary_root = root.path().join("primary.hs2");
+        let sibling_root = root.path().join("sibling.hs2");
+        let project_root = root.path().join("project");
+        std::fs::create_dir(&project_root).unwrap();
+        let primary = FsStore::init_git(&primary_root, &StoreMetadata::new("PRI")).unwrap();
+        let sibling = FsStore::init_git(&sibling_root, &StoreMetadata::new("SIB")).unwrap();
+        assert!(
+            hotsheet_ticketing::git::command_in(&primary_root)
+                .args(["config", "user.email", ME])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let create = |backend: &CoreBackend, title: &str, assignee: Option<&str>| {
+            let created = call(
+                backend,
+                "hotsheet_create",
+                json!({"title":title,"up_next":true}),
+            );
+            let slug = created["slug"].as_str().unwrap().to_owned();
+            if let Some(assignee) = assignee {
+                let assigned = call(
+                    backend,
+                    "hotsheet_assign",
+                    json!({"id":slug,"assignees":[assignee]}),
+                );
+                assert_eq!(assigned["assignees"][0], assignee, "{assigned}");
+            }
+            slug
+        };
+        let local = CoreBackend::new(primary.clone());
+        let other = create(&local, "Synthetic other", Some(OTHER));
+        let mine = create(&local, "Synthetic mine", Some(ME));
+        let nobody = create(&local, "Synthetic nobody", None);
+        let sibling_backend = CoreBackend::new(sibling);
+        let sibling_other = create(&sibling_backend, "Synthetic sibling other", Some(OTHER));
+        let sibling_mine = create(&sibling_backend, "Synthetic sibling mine", Some(ME));
+
+        let registry = hotsheet_ticketing::checkouts::CheckoutRegistry::new(
+            root.path().join("home/checkouts.json"),
+        );
+        let checkout = registry
+            .register(&project_root, Some("project"), None, vec![sibling_root])
+            .unwrap();
+        let backend = CoreBackend::new(primary).with_checkout_registry(registry);
+        let claim_next = |checkout: Option<&str>, scope: Value| {
+            let mut arguments = json!({"worker":"agent","actor_role":"ai","actor_id":"agent"});
+            arguments
+                .as_object_mut()
+                .unwrap()
+                .extend(scope.as_object().unwrap().clone());
+            let message = req(
+                "tools/call",
+                json!({"name":"hotsheet_claim_next","arguments":arguments}),
+            );
+            let reply = handle_message_for_checkout(&message, &backend, checkout).unwrap();
+            if reply["result"]["isError"] == true {
+                return json!({"error": reply["result"]["content"][0]["text"]});
+            }
+            serde_json::from_str::<Value>(reply["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap()
+        };
+
+        for target in [None, Some(checkout.id.as_str())] {
+            let refused = claim_next(target, json!({"assignee":ME,"unassigned":true}));
+            assert!(
+                refused["error"]
+                    .as_str()
+                    .is_some_and(|error| error.contains("not both")),
+                "{refused}"
+            );
+        }
+        assert_eq!(claim_next(None, json!({"assignee":"me"}))["slug"], mine);
+        assert!(claim_next(None, json!({"assignee":"me"})).is_null());
+        assert_eq!(claim_next(None, json!({"unassigned":true}))["slug"], nobody);
+        assert_eq!(claim_next(None, json!({}))["slug"], other);
+
+        let checkout_id = Some(checkout.id.as_str());
+        assert_eq!(
+            claim_next(checkout_id, json!({"assignee":ME}))["slug"],
+            sibling_mine
+        );
+        assert!(claim_next(checkout_id, json!({"unassigned":true})).is_null());
+        assert_eq!(claim_next(checkout_id, json!({}))["slug"], sibling_other);
     }
 
     #[test]

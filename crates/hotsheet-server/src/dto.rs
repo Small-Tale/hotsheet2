@@ -566,6 +566,19 @@ pub(crate) struct ClaimReq {
     pub(crate) eta: Option<String>,
 }
 
+/// `POST /claim-next` bodies: a [`ClaimReq`] plus the human-assignment scope
+/// (HS2-NHEJ10, docs/10 §10.4). Exact claims take no scope.
+#[derive(Debug, Deserialize)]
+pub(crate) struct ClaimNextReq {
+    #[serde(flatten)]
+    pub(crate) claim: ClaimReq,
+    /// Only tickets assigned to this person; `me` is the store's git `user.email`.
+    pub(crate) assignee: Option<String>,
+    /// Only tickets with no assignee.
+    #[serde(default)]
+    pub(crate) unassigned: bool,
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct ReleaseReq {
     pub(crate) worker: Option<String>,

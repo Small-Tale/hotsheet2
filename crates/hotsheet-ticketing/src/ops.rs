@@ -67,6 +67,9 @@ pub enum OpError {
     WorkerRequired,
     #[error("stale handoff preflight: {0}")]
     StaleHandoff(&'static str),
+    /// HS2-NHEJ10: a claim-next assignment filter that cannot be applied.
+    #[error("invalid claim-next assignee filter: {0}")]
+    InvalidAssigneeFilter(String),
 }
 
 // ---- query -----------------------------------------------------------------------
@@ -3241,6 +3244,59 @@ fn claim_next_eligible(t: &Ticket, done: &HashSet<Ulid>, now: &Timestamp) -> boo
         && t.started_phase != Some(StartedPhase::FinalTesting)
 }
 
+/// HS2-NHEJ10 (docs/10 §10.4): which human assignment claim-next may select from, so a
+/// person's agents drain that person's queue. Matching is exact, like the `ls --assignee`
+/// facet. A human assignment never blocks a worker; it only scopes automatic selection.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ClaimNextAssignee {
+    /// Every eligible ticket, assigned or not (the unfiltered queue).
+    #[default]
+    Any,
+    /// Only tickets whose assignees include this person.
+    Person(String),
+    /// Only tickets with no assignee.
+    Unassigned,
+}
+
+impl ClaimNextAssignee {
+    /// Build the filter from a surface's `assignee` / `unassigned` inputs. `me` (any case)
+    /// is the `user.email` configured for `identity_root`, as for `ls --assignee me`; an
+    /// unresolvable `me`, an empty assignee, or both inputs at once is refused rather than
+    /// silently widening the queue.
+    pub fn from_request(
+        assignee: Option<&str>,
+        unassigned: bool,
+        identity_root: &std::path::Path,
+    ) -> Result<Self, OpError> {
+        match (assignee.map(str::trim), unassigned) {
+            (Some(_), true) => Err(OpError::InvalidAssigneeFilter(
+                "pass either an assignee or unassigned, not both".into(),
+            )),
+            (None, true) => Ok(Self::Unassigned),
+            (None, false) => Ok(Self::Any),
+            (Some(""), false) => Err(OpError::InvalidAssigneeFilter(
+                "the assignee is empty".into(),
+            )),
+            (Some(raw), false) => crate::resolve_me(raw, identity_root)
+                .map(Self::Person)
+                .ok_or_else(|| {
+                    OpError::InvalidAssigneeFilter(
+                        "cannot resolve 'me': no git user.email configured".into(),
+                    )
+                }),
+        }
+    }
+
+    /// Whether automatic selection may take `t` under this filter.
+    pub fn admits(&self, t: &Ticket) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Person(person) => t.assignees.iter().any(|assignee| assignee == person),
+            Self::Unassigned => t.assignees.is_empty(),
+        }
+    }
+}
+
 /// The claim-next queue order: Up Next first, then priority, then creation order (ULID).
 fn claim_next_order(a: &Ticket, b: &Ticket) -> Ordering {
     b.up_next
@@ -3276,11 +3332,12 @@ fn apply_next_claim(
     start_claimed_ticket(t, now);
 }
 
-fn claim_next_queue(
+fn claim_next_queue<'a>(
     tickets: Vec<Ticket>,
-    now: &Timestamp,
+    now: &'a Timestamp,
     local: bool,
-) -> impl Iterator<Item = Ticket> + use<'_> {
+    assignee: &'a ClaimNextAssignee,
+) -> impl Iterator<Item = Ticket> + use<'a> {
     let done: HashSet<Ulid> = tickets
         .iter()
         .filter(|t| is_done(t))
@@ -3289,13 +3346,23 @@ fn claim_next_queue(
     tickets
         .into_iter()
         .filter(move |t| claim_next_eligible(t, &done, now))
+        .filter(move |t| assignee.admits(t))
         .filter(move |t| !local || !claim_provenance::conflicted(t, now))
 }
 
 /// The ticket [`claim_next_with_eta`] would select at `now`, without claiming it.
 pub fn peek_claim_next(store: &FsStore, now: &Timestamp) -> Result<Option<Ticket>, StoreError> {
+    peek_claim_next_for(store, now, &ClaimNextAssignee::Any)
+}
+
+/// [`peek_claim_next`] scoped by human assignment (HS2-NHEJ10).
+pub fn peek_claim_next_for(
+    store: &FsStore,
+    now: &Timestamp,
+    assignee: &ClaimNextAssignee,
+) -> Result<Option<Ticket>, StoreError> {
     let local = claim_gate::ticket_gate(store)?.is_none();
-    Ok(claim_next_queue(store.list_tickets()?, now, local).min_by(claim_next_order))
+    Ok(claim_next_queue(store.list_tickets()?, now, local, assignee).min_by(claim_next_order))
 }
 
 /// [`claim_next`] that also records the worker's estimated completion time (HS2-DQQ0AX).
@@ -3307,10 +3374,33 @@ pub fn claim_next_with_eta(
     label: Option<String>,
     eta: Option<Timestamp>,
 ) -> Result<Option<Ticket>, StoreError> {
+    claim_next_for(
+        store,
+        now,
+        lease_expires,
+        worker,
+        label,
+        eta,
+        &ClaimNextAssignee::Any,
+    )
+}
+
+/// [`claim_next_with_eta`] scoped by human assignment (HS2-NHEJ10, docs/10 §10.4). The
+/// filter applies inside the store transaction, so a ticket reassigned away after an
+/// earlier read is never claimed.
+pub fn claim_next_for(
+    store: &FsStore,
+    now: &Timestamp,
+    lease_expires: Timestamp,
+    worker: &str,
+    label: Option<String>,
+    eta: Option<Timestamp>,
+    assignee: &ClaimNextAssignee,
+) -> Result<Option<Ticket>, StoreError> {
     store.with_ticket_transaction(|| {
         let Some(gate) = claim_gate::ticket_gate(store)? else {
-            let Some(mut t) =
-                claim_next_queue(store.list_tickets()?, now, true).min_by(claim_next_order)
+            let Some(mut t) = claim_next_queue(store.list_tickets()?, now, true, assignee)
+                .min_by(claim_next_order)
             else {
                 return Ok(None);
             };
@@ -3319,7 +3409,8 @@ pub fn claim_next_with_eta(
             return Ok(Some(t));
         };
         // HS2-WJF0D8: a ticket another machine holds through the backend is skipped.
-        let mut queue: Vec<Ticket> = claim_next_queue(store.list_tickets()?, now, false).collect();
+        let mut queue: Vec<Ticket> =
+            claim_next_queue(store.list_tickets()?, now, false, assignee).collect();
         queue.sort_by(claim_next_order);
         for mut t in queue {
             apply_next_claim(
@@ -3360,22 +3451,30 @@ fn gated_next_claim(
     }
 }
 
-/// Claim `id` for claim-next only while it is still eligible inside the store
-/// transaction. `None` means another worker took it, or it otherwise left the queue, after
-/// it was selected; the caller selects again.
+/// The ticket claim-next selected and the assignment scope it was selected under; both are
+/// re-checked inside the claim transaction (HS2-NHEJ10).
+struct NextCandidate<'a> {
+    id: &'a Ulid,
+    assignee: &'a ClaimNextAssignee,
+}
+
+/// Claim the candidate for claim-next only while it is still eligible, and still in its
+/// assignment scope, inside the store transaction. `None` means another worker took it,
+/// or it otherwise left the queue, after it was selected; the caller selects again.
 fn claim_next_candidate(
     store: &FsStore,
-    id: &Ulid,
+    candidate: NextCandidate<'_>,
     now: &Timestamp,
     lease_expires: Timestamp,
     worker: &str,
     label: Option<String>,
     eta: Option<Timestamp>,
 ) -> Result<Option<Ticket>, StoreError> {
+    let NextCandidate { id, assignee } = candidate;
     store.with_ticket_transaction(|| {
         let gate = claim_gate::ticket_gate(store)?;
-        let Some(mut t) =
-            claim_next_queue(store.list_tickets()?, now, gate.is_none()).find(|t| t.id == *id)
+        let Some(mut t) = claim_next_queue(store.list_tickets()?, now, gate.is_none(), assignee)
+            .find(|t| t.id == *id)
         else {
             return Ok(None);
         };
@@ -3411,16 +3510,38 @@ pub fn claim_next_across_with_eta(
     label: Option<String>,
     eta: Option<Timestamp>,
 ) -> Result<Option<(usize, Ticket)>, StoreError> {
+    claim_next_across_for(
+        stores,
+        now,
+        lease_expires,
+        worker,
+        label,
+        eta,
+        &ClaimNextAssignee::Any,
+    )
+}
+
+/// [`claim_next_across_with_eta`] scoped by human assignment (HS2-NHEJ10): every source,
+/// every re-selection and the contention fallback apply the same filter.
+pub fn claim_next_across_for(
+    stores: &[&FsStore],
+    now: &Timestamp,
+    lease_expires: Timestamp,
+    worker: &str,
+    label: Option<String>,
+    eta: Option<Timestamp>,
+    assignee: &ClaimNextAssignee,
+) -> Result<Option<(usize, Ticket)>, StoreError> {
     if let [store] = stores {
         return Ok(
-            claim_next_with_eta(store, now, lease_expires, worker, label, eta)?
+            claim_next_for(store, now, lease_expires, worker, label, eta, assignee)?
                 .map(|ticket| (0, ticket)),
         );
     }
     for _ in 0..CLAIM_NEXT_ACROSS_ATTEMPTS {
         let mut best: Option<(usize, Ticket)> = None;
         for (index, store) in stores.iter().enumerate() {
-            let Some(candidate) = peek_claim_next(store, now)? else {
+            let Some(candidate) = peek_claim_next_for(store, now, assignee)? else {
                 continue;
             };
             // Strictly better only: an equal key keeps the earlier source.
@@ -3436,7 +3557,10 @@ pub fn claim_next_across_with_eta(
         };
         if let Some(claimed) = claim_next_candidate(
             stores[index],
-            &candidate.id,
+            NextCandidate {
+                id: &candidate.id,
+                assignee,
+            },
             now,
             lease_expires.clone(),
             worker,
@@ -3448,13 +3572,14 @@ pub fn claim_next_across_with_eta(
     }
     // Sustained contention: still never report an empty queue while a store has work.
     for (index, store) in stores.iter().enumerate() {
-        if let Some(claimed) = claim_next_with_eta(
+        if let Some(claimed) = claim_next_for(
             store,
             now,
             lease_expires.clone(),
             worker,
             label.clone(),
             eta.clone(),
+            assignee,
         )? {
             return Ok(Some((index, claimed)));
         }
@@ -9243,6 +9368,10 @@ mod tests {
 #[cfg(test)]
 #[path = "ops/claim_next_across_tests.rs"]
 mod claim_next_across_tests;
+
+#[cfg(test)]
+#[path = "ops/claim_next_assignee_tests.rs"]
+mod claim_next_assignee_tests;
 
 #[cfg(test)]
 #[path = "ops/claim_blocked_tests.rs"]

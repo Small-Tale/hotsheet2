@@ -37,6 +37,8 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             label,
             lease_minutes,
             eta,
+            assignee,
+            unassigned,
         } => cmd_claim_next(
             path,
             &ctx.cwd,
@@ -44,6 +46,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             label,
             lease(lease_minutes)?,
             eta.as_deref(),
+            &ops::ClaimNextAssignee::from_request(assignee.as_deref(), unassigned, path)?,
         ),
         Cmd::Claim {
             id,
@@ -342,13 +345,14 @@ pub(crate) fn cmd_claim_next(
     label: Option<String>,
     lease_minutes: i64,
     eta: Option<&str>,
+    assignee: &ops::ClaimNextAssignee,
 ) -> Result<()> {
     let store = FsStore::open(path)?;
     let now_dt = OffsetDateTime::now_utc();
     let now = Timestamp::from_datetime(now_dt);
     let lease = lease_until(now_dt, lease_minutes);
     let eta = eta.map(|raw| ops::parse_claim_eta(&now, raw)).transpose()?;
-    match ops::claim_next_with_eta(&store, &now, lease, worker, label, eta)? {
+    match ops::claim_next_for(&store, &now, lease, worker, label, eta, assignee)? {
         Some(ticket) => {
             println!(
                 "Claimed {} for {worker} (lease {lease_minutes}m{})",
@@ -358,7 +362,13 @@ pub(crate) fn cmd_claim_next(
             println!("{}", phase_hint(&ticket));
             print_provisional(&store, cwd, &ticket);
         }
-        None => println!("No claimable tickets."),
+        None => match assignee {
+            ops::ClaimNextAssignee::Any => println!("No claimable tickets."),
+            ops::ClaimNextAssignee::Person(person) => {
+                println!("No claimable tickets assigned to {person}.")
+            }
+            ops::ClaimNextAssignee::Unassigned => println!("No claimable unassigned tickets."),
+        },
     }
     Ok(())
 }

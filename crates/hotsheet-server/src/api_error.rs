@@ -220,7 +220,10 @@ impl From<OpError> for ApiError {
             | OpError::EmptyNotWorkingReport
             | OpError::InvalidEta(_)
             | OpError::InvalidLease(_)
-            | OpError::WorkerRequired) => ApiError::new(StatusCode::BAD_REQUEST, other.to_string()),
+            | OpError::WorkerRequired
+            | OpError::InvalidAssigneeFilter(_)) => {
+                ApiError::new(StatusCode::BAD_REQUEST, other.to_string())
+            }
             other @ OpError::UnknownTicket(_) => {
                 ApiError::new(StatusCode::NOT_FOUND, other.to_string())
             }

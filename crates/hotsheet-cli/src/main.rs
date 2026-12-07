@@ -1027,6 +1027,13 @@ enum Cmd {
         /// `2h`, `1h30m`) or an RFC 3339 timestamp (HS2-DQQ0AX).
         #[arg(long)]
         eta: Option<String>,
+        /// Only select tickets assigned to this person: an email, or `me` for the store's
+        /// git user.email (HS2-NHEJ10, docs/10 §10.4).
+        #[arg(long, conflicts_with = "unassigned")]
+        assignee: Option<String>,
+        /// Only select tickets with no assignee (HS2-NHEJ10).
+        #[arg(long)]
+        unassigned: bool,
     },
     /// Claim one exact open ticket by slug or ULID (local lease), even a blocked one:
     /// the output prints its blocked reason to re-evaluate (HS2-BAK4BC).

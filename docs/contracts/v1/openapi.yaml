@@ -6765,7 +6765,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ClaimTicket'
+              $ref: '#/components/schemas/ClaimNextTicket'
   /tickets/{id}/claim:
     post:
       operationId: claim_ticket
@@ -18570,7 +18570,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ClaimTicket'
+              $ref: '#/components/schemas/ClaimNextTicket'
     parameters:
       - name: reference
         in: path
@@ -32497,6 +32497,35 @@ components:
           maximum: 1440
         eta:
           type: string
+      additionalProperties: false
+    ClaimNextTicket:
+      type: object
+      required:
+        - worker
+      properties:
+        worker:
+          description: HS2-1D5NM4. The caller's own worker id; there is no shared default.
+          type: string
+          minLength: 1
+        label:
+          type: string
+        lease_minutes:
+          description: HS2-1D5NM4. Lease length in minutes; 30 when omitted.
+          type: integer
+          minimum: 1
+          maximum: 1440
+        eta:
+          type: string
+        assignee:
+          description:
+            HS2-NHEJ10. Select only tickets assigned to this person (exact match); me is the store or checkout's
+            configured user.email. 400 when me cannot be resolved or unassigned is also true.
+          type: string
+          minLength: 1
+        unassigned:
+          description: HS2-NHEJ10. Select only tickets with no assignee.
+          type: boolean
+          default: false
       additionalProperties: false
     ReleaseTicket:
       type: object
