@@ -22,6 +22,7 @@ import { wireScrollDividers } from '@kerfjs/ui/wire-scroll-dividers';
 import { wireTextFields } from '@kerfjs/ui/wire-text-fields';
 
 import { startHotSheetWebClient } from './app/runtime';
+import { captureBootFailures } from './boot-failure';
 import { ensureRemoteBrowserSession } from './components/remote-auth-screen';
 import { TERMINAL_VISIBILITY_SCROLL_TARGET } from './components/terminal-visibility-dialog';
 import { installDesktopClose } from './desktop-close';
@@ -38,35 +39,43 @@ import { bootUxDemo } from './ux-demo-entry';
 // await (HS2-ZF70Y9).
 if (isUxDemoPath(window.location.pathname)) void bootUxDemo(document);
 else {
+  // A start that fails before the first render shows a failure screen with Reload, never a blank or
+  // stuck window; this takes over from index.html's inline boot guard (HS2-C10P75).
+  const bootFailures = captureBootFailures(window);
   // A fresh launch can wait here for the host to start its server; the launch screen says so until
   // the first mount replaces it (HS2-EXADES).
   showLaunchPhase(document, 'server');
-  const remoteBrowser = await ensureRemoteBrowserSession();
-  // The release shell marks this window; ordinary browser and Vite sessions keep their own storage.
-  const desktopStorage =
-    !remoteBrowser && '__HOTSHEET_DESKTOP_STORAGE__' in window ? await initializeDesktopStorage() : undefined;
-  const { appRoot } = await startHotSheetWebClient();
-  if (desktopStorage) installDesktopClose(desktopStorage);
-  // iOS keyboard scrolls of the clipped app root are not user-recoverable; undo them on dismissal (HS2-BCA512).
-  installDocumentScrollRestore(window);
-  // Kerf panes, NavStacks, TabScaffolds, and TabBar strips draw their chrome dividers only while content
-  // scrolls beneath them; one page-lifetime instance at the application root (HS2-TAZJ0V, HS2-TF76Z2).
-  void wireScrollDividers(appRoot, { targets: [TERMINAL_VISIBILITY_SCROLL_TARGET] });
-  void wireColumnTracks(appRoot);
-  // Opens the corner loading status in the top layer whenever it renders (KF-PZCPHQ, HS2-5C4Y5Q).
-  void wireCornerStatus(appRoot);
-  // SplitView's wiring contract (HS2-3B8345) and every standalone ResizableRegion, one delegated root
-  // wiring that routes each commit to its owner by region id (the docked announcer, HS2-BS0XFK).
-  void wireResizableRegions(appRoot, { onCommit: regionCommitRoutes.commit });
-  // ChoiceChips' documented wiring (Kerf beta.106): a `multiple: true` group's listbox selection. The
-  // app's multi-choice groups are `multiple: 'toggle'` checkboxes today, which need none (HS2-BH7NZ4).
-  void wireChoiceChips(appRoot);
-  // The clearable permission-rules search emits native input/change after Clear (HS2-CQ1TZN).
-  void wireTextFields(appRoot);
-  // Kerf Form's required wiring (beta.124, KF-JPE38T): a Form submission never navigates the page.
-  void wireForms(appRoot);
-  // Kerf's surface-scaffold wiring contract also covers resizable sheets and pinnable overlays.
-  void wireOverlaySheets(appRoot);
-  for (const surface of appRoot.querySelectorAll<HTMLElement>('[data-component="pinnable-popover-surface"]'))
-    void wirePinnablePopover(surface);
+  try {
+    const remoteBrowser = await ensureRemoteBrowserSession();
+    // The release shell marks this window; ordinary browser and Vite sessions keep their own storage.
+    const desktopStorage =
+      !remoteBrowser && '__HOTSHEET_DESKTOP_STORAGE__' in window ? await initializeDesktopStorage() : undefined;
+    const { appRoot } = await startHotSheetWebClient();
+    if (desktopStorage) installDesktopClose(desktopStorage);
+    // iOS keyboard scrolls of the clipped app root are not user-recoverable; undo them on dismissal (HS2-BCA512).
+    installDocumentScrollRestore(window);
+    // Kerf panes, NavStacks, TabScaffolds, and TabBar strips draw their chrome dividers only while content
+    // scrolls beneath them; one page-lifetime instance at the application root (HS2-TAZJ0V, HS2-TF76Z2).
+    void wireScrollDividers(appRoot, { targets: [TERMINAL_VISIBILITY_SCROLL_TARGET] });
+    void wireColumnTracks(appRoot);
+    // Opens the corner loading status in the top layer whenever it renders (KF-PZCPHQ, HS2-5C4Y5Q).
+    void wireCornerStatus(appRoot);
+    // SplitView's wiring contract (HS2-3B8345) and every standalone ResizableRegion, one delegated root
+    // wiring that routes each commit to its owner by region id (the docked announcer, HS2-BS0XFK).
+    void wireResizableRegions(appRoot, { onCommit: regionCommitRoutes.commit });
+    // ChoiceChips' documented wiring (Kerf beta.106): a `multiple: true` group's listbox selection. The
+    // app's multi-choice groups are `multiple: 'toggle'` checkboxes today, which need none (HS2-BH7NZ4).
+    void wireChoiceChips(appRoot);
+    // The clearable permission-rules search emits native input/change after Clear (HS2-CQ1TZN).
+    void wireTextFields(appRoot);
+    // Kerf Form's required wiring (beta.124, KF-JPE38T): a Form submission never navigates the page.
+    void wireForms(appRoot);
+    // Kerf's surface-scaffold wiring contract also covers resizable sheets and pinnable overlays.
+    void wireOverlaySheets(appRoot);
+    for (const surface of appRoot.querySelectorAll<HTMLElement>('[data-component="pinnable-popover-surface"]'))
+      void wirePinnablePopover(surface);
+    bootFailures.dispose();
+  } catch (error) {
+    bootFailures.fail(error);
+  }
 }

@@ -12,6 +12,12 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
 
 ## Product decisions
 
+- The launch screen and its boot failure phase are static, inline-styled document
+  markup with a native Reload button, not Kerf components (HS2-EXADES, HS2-C10P75).
+  They paint before any script or stylesheet loads, and the failure phase exists for
+  the case where the application bundle itself (Kerf included) could not run. Once the
+  bundle runs, a start failure uses the Kerf `BootFailureScreen` instead. See
+  [06-clients.md](06-clients.md).
 - Use the ticket's qualified provider identity for actions and links. A list row
   and board card share one ticket-summary contract; provider capability determines
   whether an action is enabled. See [06-clients.md](06-clients.md) and

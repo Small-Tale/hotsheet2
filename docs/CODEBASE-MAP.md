@@ -382,6 +382,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     tests/project-startup.spec.ts # Production startup request/order/failure/session/onboarding transition coverage
     tests/desktop-draft-files-fixture.ts # Owned real HTTP API proxy preserving raw File bytes/auth/gates/faults; exact direct/relaunch proof: desktop-draft-byte-transport.spec.ts (HS2-ZMVQR4); isolated empty AI inventory and stopped-upstream proof: desktop-fixture-inventory.spec.ts (HS2-T9TGKQ)
     src/main.tsx             #   Bounded browser entry: global styles/Web Awesome registration, runtime start, and workspace visibility scroll-divider target (HS2-ZKD0FZ)
+    src/boot-failure.tsx     #   Boot failure capture: takes over from index.html's inline boot guard and shows components/boot-failure-screen.tsx (Kerf EmptyState + Reload) when the start fails before the first render; tests/start-screen.ts gives browser gates boot diagnostics (HS2-C10P75)
     src/repository-state.ts   #   Pure repository setup/view/detail state contracts shared by workflow and UI
     src/gallery-annotation-workflow.ts # Pure gallery annotation session and save transitions (HS2-8SD6XQ)
     src/permission-decision-workflow.ts # Injectable permission inbox, optimistic decision, and reconciliation workflow (HS2-GGJ57M)

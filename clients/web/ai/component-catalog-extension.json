@@ -436,6 +436,27 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "boot-failure-screen",
+      "name": "BootFailureScreen",
+      "kind": "component",
+      "purpose": "Replace the launch screen with the cause and a Reload action when the application fails before its first render (HS2-C10P75).",
+      "useWhen": [
+        "The application cannot start before its first render."
+      ],
+      "avoidWhen": [
+        "One project or surface failed while the application runs; use its own recovery state."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/boot-failure-screen.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "bulk-ticket-dialog",
       "name": "BulkTicketDialog",
       "kind": "component",

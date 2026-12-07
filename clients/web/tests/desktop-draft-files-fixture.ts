@@ -13,6 +13,7 @@ import { projectScopedServerPath } from '../src/project-bridge';
 import { projectTab } from './open-mocked-project';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { realTicketServer } from './real-ticket-server';
+import { startScreenOpenProject, waitForStartScreen } from './start-screen';
 
 // HS2-791W19: the packaged desktop app serves each launch from a new ephemeral loopback origin.
 // Staged composer attachments must come back from the desktop bridge's native app-data records,
@@ -318,7 +319,9 @@ export const sessionSaved = (page: Page, text: string) =>
   );
 export async function openNewTicket(page: Page, first = false) {
   if (first) {
-    await page.getByRole('button', { name: 'Open Project' }).click();
+    // A start screen that never appears fails with the boot's diagnostics (HS2-C10P75).
+    await waitForStartScreen(page);
+    await startScreenOpenProject(page).click();
     await page.getByRole('button', { name: 'Local Project' }).click();
     await page.getByRole('button', { name: 'Open Project', exact: true }).last().click();
   }

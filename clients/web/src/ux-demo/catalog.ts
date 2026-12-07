@@ -54,6 +54,7 @@ export const demoCatalog: DemoCategory[] = [
       ]),
       cataloged('app-loading-indicator', ['state-banner', 'loading-spinner']),
       cataloged('remote-auth-screen'),
+      cataloged('boot-failure-screen', ['button']),
       cataloged('announcer-overlay'),
       cataloged('project-sidebar', [
         'button',

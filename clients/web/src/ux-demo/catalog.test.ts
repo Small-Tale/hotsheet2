@@ -66,6 +66,7 @@ describe('UX demo catalog', () => {
       'app-shell',
       'app-loading-indicator',
       'remote-auth-screen',
+      'boot-failure-screen',
       'announcer-overlay',
       'project-sidebar',
       'project-summary',

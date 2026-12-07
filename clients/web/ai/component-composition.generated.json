@@ -1311,6 +1311,73 @@
       }
     },
     {
+      "key": "hotsheet-web:boot-failure-screen",
+      "package": "hotsheet-web",
+      "id": "boot-failure-screen",
+      "name": "BootFailureScreen",
+      "kind": "component",
+      "purpose": "Replace the launch screen with the cause and a Reload action when the application fails before its first render (HS2-C10P75).",
+      "publicExports": [
+        {
+          "name": "BootFailureScreen"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/boot-failure-screen.tsx",
+        "src/boot-failure.tsx"
+      ],
+      "source": "src/components/boot-failure-screen.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": [
+          "Name the failure in the title and keep Reload as the one primary action; the raw cause stays behind Technical Details."
+        ]
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/boot-failure-screen.tsx",
+        "composition": "src/components/boot-failure-screen.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:bulk-ticket-dialog",
       "package": "hotsheet-web",
       "id": "bulk-ticket-dialog",

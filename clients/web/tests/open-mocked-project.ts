@@ -1,5 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 
+import { startScreenOpenProject, waitForStartScreen } from './start-screen';
+
 /**
  * HS2-DXJ2RZ, HS2-GDBK53: the next answer to a ticket list read. Opening a project makes about
  * twenty mocked requests before the list read, each a round trip through the test process, so under
@@ -18,7 +20,9 @@ export function ticketListLoaded(page: Page) {
  * read (HS2-GDBK53). Use it instead of the raw three clicks so no spec asserts rows before they load.
  */
 export async function openMockedProject(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Open Project' }).click();
+  // A start screen that never appears fails with the boot's diagnostics (HS2-C10P75).
+  await waitForStartScreen(page);
+  await startScreenOpenProject(page).click();
   await page.getByRole('button', { name: 'Local Project' }).click();
   const listed = ticketListLoaded(page);
   await page.getByRole('button', { name: 'Open Project', exact: true }).last().click();

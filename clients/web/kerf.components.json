@@ -193,6 +193,71 @@
       }
     },
     {
+      "id": "boot-failure-screen",
+      "name": "BootFailureScreen",
+      "kind": "component",
+      "purpose": "Replace the launch screen with the cause and a Reload action when the application fails before its first render (HS2-C10P75).",
+      "source": "src/components/boot-failure-screen.tsx",
+      "publicExports": [
+        {
+          "name": "BootFailureScreen"
+        }
+      ],
+      "sourceLinks": ["src/components/boot-failure-screen.tsx", "src/boot-failure.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": [
+          "Name the failure in the title and keep Reload as the one primary action; the raw cause stays behind Technical Details."
+        ]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/boot-failure-screen.tsx",
+        "composition": "src/components/boot-failure-screen.tsx"
+      },
+      "selection": {
+        "useWhen": ["The application cannot start before its first render."],
+        "avoidWhen": ["One project or surface failed while the application runs; use its own recovery state."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "app-shell",
       "name": "AppShell",
       "kind": "composition",

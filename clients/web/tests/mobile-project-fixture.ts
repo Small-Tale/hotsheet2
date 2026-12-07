@@ -1,6 +1,7 @@
 import { allFeaturesOn } from '../src/feature-areas';
 import { appRequests } from './app-requests';
 import { routeEmptyJobs } from './empty-jobs-route';
+import { startScreenOpenProject, waitForStartScreen } from './start-screen';
 /**
  * A mocked single-project phone/desktop app fixture shared by the mobile layout and touch field
  * audits: provider capabilities, one checkout, `count` started tickets, and optional terminals.
@@ -236,7 +237,9 @@ export async function openDemoProject(
   // After the catch-all route, which sends unknown paths to the network (HS2-X6Q8ZJ).
   await routeEmptyJobs(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open Project' }).click();
+  // A start screen that never appears fails with the boot's diagnostics (HS2-C10P75).
+  await waitForStartScreen(page);
+  await startScreenOpenProject(page).click();
   await page.getByRole('button', { name: 'Local Project' }).click();
   await page.getByRole('textbox', { name: /^Project Folder/ }).fill('/work/demo');
   await page.getByRole('button', { name: 'Open Project', exact: true }).last().click();

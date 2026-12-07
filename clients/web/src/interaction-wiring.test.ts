@@ -215,7 +215,15 @@ describe('feature-owned interaction wiring (HS2-YWF98M)', () => {
   it('keeps main.tsx as a bounded side-effect bootstrap', () => {
     // HS2-2055AY/HS2-7DBJMS: Kerf overlay wiring and remote approval remain in the bounded browser entry.
     // HS2-EF4BGZ selects the `/ux-demo` branch by pathname ahead of the app boot.
-    expect(main.split('\n')).toHaveLength(73);
+    expect(main.split('\n')).toHaveLength(82);
+    // HS2-C10P75: the entry takes over from index.html's inline boot guard before the launch screen's server
+    // phase, and a failed start shows the boot failure screen instead of leaving the window blank.
+    expect(main.indexOf('const bootFailures = captureBootFailures(window);')).toBeGreaterThan(-1);
+    expect(main.indexOf('const bootFailures = captureBootFailures(window);')).toBeLessThan(
+      main.indexOf("showLaunchPhase(document, 'server');"),
+    );
+    expect(main).toContain('bootFailures.fail(error);');
+    expect(main.indexOf('bootFailures.dispose();')).toBeGreaterThan(main.indexOf('await startHotSheetWebClient()'));
     // HS2-EXADES: the launch screen shows the server phase before the session check can wait on the host.
     expect(main.indexOf("showLaunchPhase(document, 'server');")).toBeGreaterThan(-1);
     expect(main.indexOf("showLaunchPhase(document, 'server');")).toBeLessThan(

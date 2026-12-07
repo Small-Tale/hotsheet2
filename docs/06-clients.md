@@ -240,6 +240,23 @@ project request can block until a fresh launch's server has started. The first m
 `clients/web/src/launch-screen.ts`; its rules ship inline in `index.html` because no
 stylesheet has loaded when it first paints.
 
+**Boot failure (HS2-C10P75).** A start that fails before the application's first render
+never leaves a blank or stuck window. Before the bundle runs, an inline guard in
+`index.html` watches for an entry module that cannot load and for an uncaught error or
+rejection while the module graph evaluates; it turns the launch screen into its failure
+phase: "Hot Sheet could not load. Choose Reload to try again.", the cause in monospace,
+and a Reload button (static markup, since nothing from the bundle can render). Once the
+entry runs, `clients/web/src/boot-failure.tsx` releases that guard and takes over: a
+rejected remote-session check, desktop storage hydration or application start, or an
+uncaught error or rejection while the launch screen is still shown, replaces `#app` with
+the `BootFailureScreen` (Hot Sheet Could Not Start, Reload as the primary action, the
+cause behind Technical Details) and logs the cause to the console. An early failure does
+not stop the start: if the application or the pairing screen still mounts, its first
+render replaces the failure screen. Browser gates wait for the start screen through
+`clients/web/tests/start-screen.ts`, which fails a stuck boot with its launch phase, page
+errors, console errors and unfinished or failed requests, so the failed attempt's
+`error-context.md` names the cause.
+
 **Remote browser pairing (HS2-7DBJMS).** When the browser host explicitly selects
 remote auth, the shipped app asks for a device name before it loads any project.
 It displays a short-lived request id and the server's durable id for the owner to

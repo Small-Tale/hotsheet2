@@ -69,7 +69,44 @@
           opacity: 0.45;
         }
       }
+      /* HS2-C10P75: the inline boot guard's failure phase, when the application bundle cannot run. */
+      .launch-screen[data-launch-phase='failed'] .launch-screen-progress {
+        display: none;
+      }
+      .launch-screen[data-launch-phase='failed'] .launch-screen-status {
+        max-inline-size: min(36rem, calc(100vw - 2rem));
+        text-align: center;
+      }
+      .launch-screen-detail {
+        margin: 0;
+        max-inline-size: min(36rem, calc(100vw - 2rem));
+        overflow-wrap: anywhere;
+        font:
+          0.8125rem/1.4 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          monospace;
+        color: #6e6e73;
+        text-align: center;
+      }
+      .launch-screen-reload {
+        font: inherit;
+        font-weight: 600;
+        padding: 0.5rem 1.25rem;
+        border: 0;
+        border-radius: 0.5rem;
+        background: #0a84ff;
+        color: #ffffff;
+        cursor: pointer;
+      }
+      .launch-screen-reload:focus-visible {
+        outline: 2px solid #0a84ff;
+        outline-offset: 2px;
+      }
       @media (prefers-color-scheme: dark) {
+        .launch-screen-detail {
+          color: #a1a1a6;
+        }
         .launch-screen {
           background: #1c1c1e;
           color: #f5f5f7;
@@ -107,8 +144,63 @@
           <div class="launch-screen-progress-fill"></div>
         </div>
         <p class="launch-screen-status" data-launch-status>Loading Hot Sheet…</p>
+        <p class="launch-screen-detail" data-launch-detail hidden></p>
+        <button class="launch-screen-reload" type="button" data-launch-reload hidden>Reload</button>
       </div>
     </main>
+    <!-- HS2-C10P75: the inline boot guard. Before the application bundle runs, a failed entry module or an
+         error while the module graph evaluates turns the launch screen into its failure phase with Reload;
+         nothing from the bundle (Kerf included) can render then. src/boot-failure.tsx releases it and takes
+         over once the entry runs. -->
+    <script>
+      (function () {
+        var reasons = [];
+        var reload = document.querySelector('[data-launch-reload]');
+        function describe(reason) {
+          if (reason instanceof Error) return reason.message ? reason.name + ': ' + reason.message : reason.name;
+          return reason === undefined || reason === null || reason === '' ? 'Unknown error' : String(reason);
+        }
+        function fail(reason) {
+          var screen = document.querySelector('[data-launch-screen]');
+          if (!screen) return;
+          reasons.push(reason);
+          screen.setAttribute('data-launch-phase', 'failed');
+          screen.setAttribute('role', 'alert');
+          screen.querySelector('[data-launch-status]').textContent =
+            'Hot Sheet could not load. Choose Reload to try again.';
+          var detail = screen.querySelector('[data-launch-detail]');
+          detail.textContent = describe(reason);
+          detail.hidden = false;
+          reload.hidden = false;
+        }
+        function onError(event) {
+          var target = event.target;
+          // Resource errors reach the window only in the capture phase; of those, only a script matters.
+          if (target && target.nodeType === 1) {
+            if (target.tagName === 'SCRIPT') fail('Could not load ' + (target.getAttribute('src') || 'a script'));
+            return;
+          }
+          fail(event.error || event.message);
+        }
+        function onRejection(event) {
+          fail(event.reason);
+        }
+        function onReload() {
+          location.reload();
+        }
+        addEventListener('error', onError, true);
+        addEventListener('unhandledrejection', onRejection);
+        reload.addEventListener('click', onReload);
+        window.__hotsheetBootGuard = {
+          release: function () {
+            removeEventListener('error', onError, true);
+            removeEventListener('unhandledrejection', onRejection);
+            reload.removeEventListener('click', onReload);
+            return reasons.slice();
+          },
+        };
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

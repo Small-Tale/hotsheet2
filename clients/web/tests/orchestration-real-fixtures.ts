@@ -7,6 +7,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { proxyFetch, type RealTicketFixtureContext, realTicketServer } from './real-ticket-server';
+import { startScreenOpenProject, waitForStartScreen } from './start-screen';
 
 const execute = promisify(execFile);
 
@@ -124,7 +125,9 @@ export async function openOrchestration(page: Page, server: Server, name = 'Laun
     }
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open Project' }).click();
+  // A start screen that never appears fails with the boot's diagnostics (HS2-C10P75).
+  await waitForStartScreen(page);
+  await startScreenOpenProject(page).click();
   await page.getByRole('button', { name: 'Local Project' }).click();
   await page.getByRole('button', { name: 'Open Project', exact: true }).last().click();
   await page.locator('[data-segment-value="orchestration"]').first().click();
