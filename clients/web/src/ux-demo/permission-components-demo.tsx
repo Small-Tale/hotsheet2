@@ -10,13 +10,18 @@ import {
   PermissionRequestCard,
   type PermissionRequestCardState,
   PermissionRequestPopup,
+  setRememberedPermissionPreview,
   updatePermissionCountdownText,
 } from '../components/permission-request-card';
+import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import {
   formatPermissionCountdown,
+  type PermissionDecision,
   type PermissionHistoryItem,
   type PermissionItem,
+  type PermissionScope,
 } from '../permission-notifications';
+import { DemoEvent } from './components/demo-event';
 import { selectedId } from './components/demo-state';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
@@ -80,6 +85,18 @@ export const permissionRequestSettings = {
   alwaysSupported: signal(true),
   explanation: signal(true),
 };
+
+/**
+ * What the request's own actions did locally (HS2-RCVZZ9): the scope a decision answered with, a
+ * popup closed by Ignore or Pause Notifications, the side effect reported under the example, and a
+ * revision that re-renders the Always Allow / AI-session confirmation kept in the card's preview store.
+ */
+export const permissionRequestDemoState = {
+  decidedScope: signal<PermissionScope | undefined>(undefined),
+  hidden: signal<'ignored' | 'paused' | undefined>(undefined),
+  event: signal(''),
+  revision: signal(0),
+};
 let permissionDemoRemainingMs = 13_000;
 
 export const permissionDemoCountdownRemainingMs = () => permissionDemoRemainingMs;
@@ -91,7 +108,8 @@ const isResolvedVariant = (variant: PermissionDemoVariant): variant is 'allowed'
 export function advancePermissionRequestDemoCountdown(stepMs = 1_000): number {
   if (
     permissionRequestSettings.automation.value === 'none' ||
-    isResolvedVariant(permissionRequestSettings.variant.value)
+    isResolvedVariant(permissionRequestSettings.variant.value) ||
+    permissionRequestDemoState.hidden.value !== undefined
   )
     return permissionDemoRemainingMs;
   permissionDemoRemainingMs =
@@ -157,13 +175,80 @@ function demoHistory(item: PermissionItem, variant: 'allowed' | 'denied' | 'exte
   return {
     ...item,
     decision,
-    scope: variant === 'allowed' && item.always_allow_supported ? 'always' : 'once',
+    scope:
+      permissionRequestDemoState.decidedScope.value ??
+      (variant === 'allowed' && item.always_allow_supported ? 'always' : 'once'),
     resolvedAt: Date.now() - 12 * 60_000,
   };
 }
 
+/** Forget every local action outcome; the request is pending and visible again. */
+function clearPermissionRequestOutcome(): void {
+  setRememberedPermissionPreview(pending.key);
+  permissionRequestDemoState.decidedScope.value = undefined;
+  permissionRequestDemoState.hidden.value = undefined;
+  permissionRequestDemoState.event.value = '';
+  permissionRequestDemoState.revision.value += 1;
+}
+
+const decisionReport = (decision: PermissionDecision, scope: PermissionScope) =>
+  decision === 'deny'
+    ? 'Denied: the agent receives the answer and the request moves to history.'
+    : scope === 'once'
+      ? 'Allowed once: the agent receives the answer and the request moves to history.'
+      : scope === 'chat'
+        ? 'Allowed for this AI session: matching requests in the session no longer ask.'
+        : 'Always allowed: the remembered rule answers matching requests in this project.';
+
+/**
+ * A decision button of the request card (HS2-RCVZZ9), as production answers it: Allow This AI Session
+ * and Always Allow first open their confirmation in the card; Deny, Allow Once, and a confirmed rule
+ * answer the request, which the card then shows as history.
+ */
+export function resolvePermissionRequestDemo(
+  decision: PermissionDecision,
+  scope: PermissionScope,
+  confirmed: boolean,
+  root?: ParentNode,
+): void {
+  if (scope !== 'once' && !confirmed) {
+    setRememberedPermissionPreview(pending.key, scope, demoItem().action);
+    permissionRequestDemoState.revision.value += 1;
+    return;
+  }
+  setRememberedPermissionPreview(pending.key);
+  resetPermissionRequestDemoCountdown();
+  permissionRequestSettings.variant.value = decision === 'deny' ? 'denied' : 'allowed';
+  permissionRequestDemoState.decidedScope.value = scope;
+  permissionRequestDemoState.event.value = decisionReport(decision, scope);
+  permissionRequestDemoState.revision.value += 1;
+  if (root)
+    syncSettingsControls(root, 'permission-request', { values: { variant: permissionRequestSettings.variant.value } });
+}
+
+/** Back or Skip Rule in the confirmation: return to the decision buttons. */
+export function cancelPermissionRequestDemoRule(): void {
+  setRememberedPermissionPreview(pending.key);
+  permissionRequestDemoState.revision.value += 1;
+}
+
+/**
+ * Ignore or Pause Notifications (HS2-RCVZZ9): the popup closes and its countdown pauses while the
+ * request keeps waiting in Notifications; a Notification List presentation keeps showing it.
+ */
+export function hidePermissionRequestDemo(reason: 'ignored' | 'paused'): void {
+  setRememberedPermissionPreview(pending.key);
+  permissionRequestDemoState.hidden.value = reason;
+  permissionRequestDemoState.event.value =
+    reason === 'ignored'
+      ? 'Ignored: the popup closes and its countdown pauses; the request waits in Notifications.'
+      : 'Paused: permission popups stop in every project until Resume; requests keep collecting in Notifications.';
+  permissionRequestDemoState.revision.value += 1;
+}
+
 export function resetPermissionRequestDemo(root?: ParentNode): void {
   resetPermissionRequestDemoCountdown();
+  clearPermissionRequestOutcome();
   permissionRequestSettings.presentation.value = 'popup';
   permissionRequestSettings.variant.value = 'pending';
   permissionRequestSettings.request.value = 'edit';
@@ -186,6 +271,8 @@ export function resetPermissionRequestDemo(root?: ParentNode): void {
 }
 
 export function PermissionRequestDemo() {
+  // The card's confirmation lives in its own preview store; the revision re-renders it.
+  void permissionRequestDemoState.revision.value;
   const item = demoItem();
   const variant = permissionRequestSettings.variant.value;
   const resolved = isResolvedVariant(variant);
@@ -207,6 +294,8 @@ export function PermissionRequestDemo() {
           : undefined,
   };
   const columned = ['flow', 'list'].includes(permissionRequestSettings.presentation.value);
+  const hidden =
+    permissionRequestDemoState.hidden.value !== undefined && permissionRequestSettings.presentation.value !== 'list';
   return (
     // The frame stands in for the shell's main column: it carries the `--app-shell-main` anchor the
     // top-layer popup positions against, and its centered 640px content column stands in for the AI
@@ -223,7 +312,7 @@ export function PermissionRequestDemo() {
       }}
       rootAttributes={{ 'data-permission-request-demo': '' }}
     >
-      {permissionRequestSettings.presentation.value === 'flow' ? (
+      {hidden ? undefined : permissionRequestSettings.presentation.value === 'flow' ? (
         <PermissionRequestPopup {...props} layer="flow" />
       ) : permissionRequestSettings.presentation.value !== 'list' ? (
         <PermissionRequestPopup
@@ -233,6 +322,7 @@ export function PermissionRequestDemo() {
       ) : (
         <PermissionRequestCard {...props} presentation="list" />
       )}
+      <DemoEvent>{permissionRequestDemoState.event.value}</DemoEvent>
     </CatalogExample>
   );
 }
@@ -299,12 +389,106 @@ export function PermissionRequestSettings() {
   );
 }
 
+/** The Notifications queue's own pending request, keyed apart from the popup demo's confirmation. */
+const centerPending: PermissionItem = { ...pending, id: 43, key: 'hotsheet2:43' };
+
+/** The Notifications queue after its actions (HS2-RCVZZ9); Reset restores the fixture. */
+export const notificationCenterDemo = {
+  pending: signal<readonly PermissionItem[]>([centerPending]),
+  history: signal<readonly PermissionHistoryItem[]>(history),
+  event: signal(''),
+  revision: signal(0),
+};
+
+export function resetNotificationCenterDemo(): void {
+  setRememberedPermissionPreview(centerPending.key);
+  notificationCenterDemo.pending.value = [centerPending];
+  notificationCenterDemo.history.value = history;
+  notificationCenterDemo.event.value = '';
+  notificationCenterDemo.revision.value += 1;
+}
+
+/** A queue card's decision (HS2-RCVZZ9): confirm a remembered scope first, then move it to history. */
+export function resolveNotificationCenterDemo(
+  key: string,
+  decision: PermissionDecision,
+  scope: PermissionScope,
+  confirmed: boolean,
+): void {
+  const item = notificationCenterDemo.pending.value.find((value) => value.key === key);
+  if (!item) return;
+  if (scope !== 'once' && !confirmed) {
+    setRememberedPermissionPreview(key, scope, item.action);
+    notificationCenterDemo.revision.value += 1;
+    return;
+  }
+  setRememberedPermissionPreview(key);
+  notificationCenterDemo.pending.value = notificationCenterDemo.pending.value.filter((value) => value.key !== key);
+  notificationCenterDemo.history.value = [
+    { ...item, ignored: false, decision, scope, resolvedAt: Date.now() },
+    ...notificationCenterDemo.history.value,
+  ];
+  notificationCenterDemo.event.value = decisionReport(decision, scope);
+  notificationCenterDemo.revision.value += 1;
+}
+
+/** Ignore in the queue: no popup presents the request again; it stays here until answered. */
+export function ignoreNotificationCenterDemo(key: string): void {
+  setRememberedPermissionPreview(key);
+  notificationCenterDemo.pending.value = notificationCenterDemo.pending.value.map((value) =>
+    value.key === key ? { ...value, ignored: true } : value,
+  );
+  notificationCenterDemo.event.value = 'Ignored: no popup presents this request; it stays here until answered.';
+  notificationCenterDemo.revision.value += 1;
+}
+
+export function cancelNotificationCenterDemoRule(key: string): void {
+  setRememberedPermissionPreview(key);
+  notificationCenterDemo.revision.value += 1;
+}
+
 export function NotificationCenterDemo() {
+  void notificationCenterDemo.revision.value;
   return (
-    <CatalogExample label="Pending and History" viewport={{ width: 'full', height: 'app', layout: 'flex-column' }}>
-      <NotificationCenter pending={[pending]} history={history} countdowns={{ [pending.key]: '0:13' }} />
+    <CatalogExample
+      label="Pending and History"
+      viewport={{ width: 'full', height: 'app', layout: 'flex-column' }}
+      rootAttributes={{ 'data-notification-center-demo': '' }}
+    >
+      <NotificationCenter
+        pending={[...notificationCenterDemo.pending.value]}
+        history={[...notificationCenterDemo.history.value]}
+        countdowns={{ [centerPending.key]: '0:13' }}
+      />
+      <DemoEvent>{notificationCenterDemo.event.value}</DemoEvent>
     </CatalogExample>
   );
+}
+
+export function NotificationCenterSettings() {
+  return (
+    <DemoSettingsForm settings="notification-center">
+      <Button type="button" action={'reset-settings'}>
+        Reset
+      </Button>
+    </DemoSettingsForm>
+  );
+}
+
+/** Which demo a request action belongs to, and its request key, decision, and scope. */
+function requestAction(target: Element) {
+  const element = target as HTMLElement;
+  return {
+    demo: element.closest('[data-notification-center-demo]')
+      ? ('center' as const)
+      : element.closest('[data-permission-request-demo]')
+        ? ('request' as const)
+        : undefined,
+    key: element.dataset.requestKey ?? '',
+    decision: (element.dataset.decision ?? 'allow') as PermissionDecision,
+    scope: (element.dataset.scope ?? 'once') as PermissionScope,
+    confirmed: element.dataset.ruleConfirmed === 'true',
+  };
 }
 
 /** Install this file's demo interactions on the catalog root (HS2-HMVBZW). */
@@ -320,9 +504,12 @@ function wirePermissionComponentsDemo(root: HTMLElement): () => void {
             control.value as typeof permissionRequestSettings.presentation.value;
           break;
         case 'variant':
+          // Choosing a state presents that request afresh, without an earlier action's outcome.
+          clearPermissionRequestOutcome();
           permissionRequestSettings.variant.value = control.value as typeof permissionRequestSettings.variant.value;
           break;
         case 'request':
+          clearPermissionRequestOutcome();
           permissionRequestSettings.request.value = control.value as typeof permissionRequestSettings.request.value;
           break;
         case 'automation':
@@ -339,6 +526,34 @@ function wirePermissionComponentsDemo(root: HTMLElement): () => void {
         case null:
           break;
       }
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.resolvePermission.selector, (_event, target) => {
+      const action = requestAction(target);
+      if (action.demo === 'request')
+        resolvePermissionRequestDemo(action.decision, action.scope, action.confirmed, root);
+      else if (action.demo === 'center')
+        resolveNotificationCenterDemo(action.key, action.decision, action.scope, action.confirmed);
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.cancelRememberedPermission.selector, (_event, target) => {
+      const action = requestAction(target);
+      if (action.demo === 'request') cancelPermissionRequestDemoRule();
+      else if (action.demo === 'center') cancelNotificationCenterDemoRule(action.key);
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.ignorePermission.selector, (_event, target) => {
+      const action = requestAction(target);
+      if (action.demo === 'request') hidePermissionRequestDemo('ignored');
+      else if (action.demo === 'center') ignoreNotificationCenterDemo(action.key);
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.pauseNotifications.selector, (_event, target) => {
+      if (requestAction(target).demo === 'request') hidePermissionRequestDemo('paused');
     }),
   );
   demoListeners.add(
@@ -361,7 +576,12 @@ export const demoModule: DemoModule = {
       Settings: PermissionRequestSettings,
       reset: resetPermissionRequestDemo,
     },
-    'notification-center': { catalogExamples: true, Demo: NotificationCenterDemo },
+    'notification-center': {
+      catalogExamples: true,
+      Demo: NotificationCenterDemo,
+      Settings: NotificationCenterSettings,
+      reset: resetNotificationCenterDemo,
+    },
   },
   wire: wirePermissionComponentsDemo,
 };

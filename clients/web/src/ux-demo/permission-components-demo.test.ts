@@ -2,11 +2,21 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   advancePermissionRequestDemoCountdown,
+  cancelNotificationCenterDemoRule,
+  cancelPermissionRequestDemoRule,
+  hidePermissionRequestDemo,
+  ignoreNotificationCenterDemo,
+  NotificationCenterDemo,
+  notificationCenterDemo,
   permissionDemoCountdownRemainingMs,
   PermissionRequestDemo,
+  permissionRequestDemoState,
   PermissionRequestSettings,
   permissionRequestSettings,
+  resetNotificationCenterDemo,
   resetPermissionRequestDemo,
+  resolveNotificationCenterDemo,
+  resolvePermissionRequestDemo,
 } from './permission-components-demo';
 
 describe('PermissionRequestCard demo Settings', () => {
@@ -96,5 +106,109 @@ describe('PermissionRequestCard demo Settings', () => {
       alwaysSupported: true,
       explanation: true,
     });
+  });
+});
+
+describe('PermissionRequestCard demo decisions (HS2-RCVZZ9)', () => {
+  beforeEach(() => {
+    resetPermissionRequestDemo();
+  });
+
+  it('answers Deny and Allow Once as history, then a new state choice presents the request afresh', () => {
+    resolvePermissionRequestDemo('deny', 'once', false);
+    let markup = String(PermissionRequestDemo());
+    expect(permissionRequestSettings.variant.value).toBe('denied');
+    expect(markup).toContain('data-state="deny"');
+    expect(markup).not.toContain('resolve-permission');
+    expect(permissionRequestDemoState.event.value).toContain('Denied');
+
+    resetPermissionRequestDemo();
+    resolvePermissionRequestDemo('allow', 'once', false);
+    markup = String(PermissionRequestDemo());
+    expect(permissionRequestSettings.variant.value).toBe('allowed');
+    expect(markup).toContain('data-state="allow"');
+    expect(markup).not.toContain('allowed this kind of request');
+    // The countdown stops once answered.
+    advancePermissionRequestDemoCountdown();
+    expect(permissionDemoCountdownRemainingMs()).toBe(13_000);
+  });
+
+  it('opens the Always Allow confirmation, goes Back, then confirms into remembered history', () => {
+    resolvePermissionRequestDemo('allow', 'always', false);
+    expect(String(PermissionRequestDemo())).toContain('Confirm Always Allow');
+    expect(permissionRequestSettings.variant.value).toBe('pending');
+    cancelPermissionRequestDemoRule();
+    expect(String(PermissionRequestDemo())).not.toContain('Confirm Always Allow');
+    resolvePermissionRequestDemo('allow', 'chat', false);
+    expect(String(PermissionRequestDemo())).toContain('Confirm Allow This AI Session');
+    resolvePermissionRequestDemo('allow', 'chat', true);
+    expect(permissionRequestSettings.variant.value).toBe('allowed');
+    expect(permissionRequestDemoState.decidedScope.value).toBe('chat');
+    expect(String(PermissionRequestDemo())).not.toContain('Confirm Allow This AI Session');
+  });
+
+  it('Ignore closes the popup and pauses its countdown; the list presentation keeps the request; Reset restores', () => {
+    hidePermissionRequestDemo('ignored');
+    let markup = String(PermissionRequestDemo());
+    expect(markup).not.toContain('permission-request-popup');
+    expect(markup).toContain('the request waits in Notifications');
+    advancePermissionRequestDemoCountdown();
+    expect(permissionDemoCountdownRemainingMs()).toBe(13_000);
+    permissionRequestSettings.presentation.value = 'list';
+    markup = String(PermissionRequestDemo());
+    expect(markup).toContain('data-presentation="list"');
+    resetPermissionRequestDemo();
+    markup = String(PermissionRequestDemo());
+    expect(markup).toContain('permission-request-popup');
+    expect(permissionRequestDemoState.hidden.value).toBeUndefined();
+    expect(permissionRequestDemoState.event.value).toBe('');
+    advancePermissionRequestDemoCountdown();
+    expect(permissionDemoCountdownRemainingMs()).toBe(12_000);
+  });
+
+  it('Pause Notifications closes the popup and reports where requests collect', () => {
+    hidePermissionRequestDemo('paused');
+    expect(String(PermissionRequestDemo())).not.toContain('permission-request-popup');
+    expect(permissionRequestDemoState.event.value).toContain('until Resume');
+  });
+});
+
+describe('NotificationCenter demo decisions (HS2-RCVZZ9)', () => {
+  beforeEach(() => {
+    resetNotificationCenterDemo();
+  });
+
+  it('moves an answered request to the top of history and resets to the fixture', () => {
+    const key = notificationCenterDemo.pending.value[0].key;
+    expect(notificationCenterDemo.history.value).toHaveLength(2);
+    resolveNotificationCenterDemo(key, 'deny', 'once', false);
+    expect(notificationCenterDemo.pending.value).toEqual([]);
+    expect(notificationCenterDemo.history.value[0]).toMatchObject({ key, decision: 'deny', scope: 'once' });
+    expect(String(NotificationCenterDemo())).not.toContain('resolve-permission');
+    resetNotificationCenterDemo();
+    expect(notificationCenterDemo.pending.value).toHaveLength(1);
+    expect(notificationCenterDemo.history.value).toHaveLength(2);
+    expect(String(NotificationCenterDemo())).toContain('resolve-permission');
+  });
+
+  it('confirms Always Allow before answering, and Back keeps the request pending', () => {
+    const key = notificationCenterDemo.pending.value[0].key;
+    resolveNotificationCenterDemo(key, 'allow', 'always', false);
+    expect(String(NotificationCenterDemo())).toContain('Confirm Always Allow');
+    cancelNotificationCenterDemoRule(key);
+    expect(String(NotificationCenterDemo())).not.toContain('Confirm Always Allow');
+    resolveNotificationCenterDemo(key, 'allow', 'always', false);
+    resolveNotificationCenterDemo(key, 'allow', 'always', true);
+    expect(notificationCenterDemo.history.value[0]).toMatchObject({ key, decision: 'allow', scope: 'always' });
+    expect(notificationCenterDemo.pending.value).toEqual([]);
+  });
+
+  it('Ignore keeps the request listed, marked ignored, and ignores unknown keys', () => {
+    const key = notificationCenterDemo.pending.value[0].key;
+    ignoreNotificationCenterDemo(key);
+    expect(notificationCenterDemo.pending.value[0].ignored).toBe(true);
+    expect(notificationCenterDemo.event.value).toContain('stays here until answered');
+    resolveNotificationCenterDemo('missing', 'allow', 'once', false);
+    expect(notificationCenterDemo.pending.value).toHaveLength(1);
   });
 });

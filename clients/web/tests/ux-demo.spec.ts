@@ -9182,6 +9182,78 @@ test('previews and resets important PermissionRequestCard variants', async ({ pa
   await page.screenshot({ path: 'target/visual-captures/hotsheet-permission-settings-narrow.png', fullPage: true });
 });
 
+test('answers, ignores, and resets the standalone permission and notification demos (HS2-RCVZZ9)', async ({ page }) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/ux-demo?component=permission-request');
+    const demo = page.locator('[data-permission-request-demo]'),
+      card = demo.locator('[data-component="permission-request-card"]'),
+      popup = demo.locator('[data-component="permission-request-popup"]'),
+      report = demo.locator('[data-demo-event]'),
+      variant = page.locator('[data-settings="permission-request"] [name="variant"]');
+    // Always Allow first opens its confirmation; Back returns; Confirm answers into history.
+    await card.getByRole('button', { name: 'Always Allow', exact: true }).click();
+    await expect(card.getByRole('button', { name: 'Confirm Always Allow' })).toBeVisible();
+    await card.getByRole('button', { name: 'Back' }).click();
+    await expect(card.getByRole('button', { name: 'Deny' })).toBeVisible();
+    await card.getByRole('button', { name: 'Always Allow', exact: true }).click();
+    await card.getByRole('button', { name: 'Confirm Always Allow' }).click();
+    await expect(card).toHaveAttribute('data-state', 'allow');
+    await expect(variant).toHaveJSProperty('value', 'allowed');
+    await expect(report).toContainText('Always allowed');
+    await page.screenshot({ path: `target/visual-captures/claude/hs2-rcvzz9-request-allowed-${width}.png` });
+    // Phone width: the corner popup covers the catalog's settings toggle, so a reload stands in for Reset.
+    const wide = width === 1280,
+      restart = async () => {
+        if (!wide) return page.reload();
+        // Reset presents the pending request again with its live control restored.
+        await setDemoSettingsOpen(page, true);
+        await page.locator('[data-settings="permission-request"] [data-action="reset-settings"]').click();
+        await setDemoSettingsOpen(page, false);
+      };
+    await restart();
+    await expect(card).toHaveAttribute('data-state', 'pending');
+    await expect(variant).toHaveJSProperty('value', 'pending');
+    await card.getByRole('button', { name: 'Deny' }).click();
+    await expect(card).toHaveAttribute('data-state', 'deny');
+    await expect(report).toContainText('Denied');
+    // Choosing Pending again presents the request; Ignore closes the popup and pauses the countdown.
+    if (wide) {
+      await setDemoSettingsOpen(page, true);
+      await variant.evaluate((node: HTMLElement & { value: string }) => {
+        node.value = 'pending';
+        node.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await setDemoSettingsOpen(page, false);
+    } else await restart();
+    await expect(card).toHaveAttribute('data-state', 'pending');
+    await expect(report).toHaveText('\u00a0');
+    await card.getByRole('button', { name: 'Ignore' }).click();
+    await expect(popup).toHaveCount(0);
+    await expect(report).toContainText('the request waits in Notifications');
+    await page.screenshot({ path: `target/visual-captures/claude/hs2-rcvzz9-request-ignored-${width}.png` });
+
+    await page.goto('/ux-demo?component=notification-center');
+    const center = page.locator('[data-notification-center-demo]'),
+      pending = center.locator('[data-component="permission-request-card"]:not([data-resolved])'),
+      resolved = center.locator('[data-component="permission-request-card"][data-resolved="true"]');
+    await expect(pending).toHaveCount(1);
+    await expect(resolved).toHaveCount(2);
+    await pending.getByRole('button', { name: 'Ignore' }).click();
+    await expect(center.locator('[data-demo-event]')).toContainText('stays here until answered');
+    await expect(pending).toHaveCount(1);
+    await pending.getByRole('button', { name: 'Allow Once' }).click();
+    await expect(pending).toHaveCount(0);
+    await expect(resolved).toHaveCount(3);
+    await expect(resolved.first()).toHaveAttribute('data-state', 'allow');
+    await page.screenshot({ path: `target/visual-captures/claude/hs2-rcvzz9-center-answered-${width}.png` });
+    await setDemoSettingsOpen(page, true);
+    await page.locator('[data-settings="notification-center"] [data-action="reset-settings"]').click();
+    await expect(pending).toHaveCount(1);
+    await expect(resolved).toHaveCount(2);
+  }
+});
+
 test('top-layer permission popup paints its rounded shadow outside its short-viewport scroller', async ({ page }) => {
   await page.setViewportSize({ width: 1568, height: 832 });
   await page.goto('/ux-demo?component=permission-request');

@@ -2030,7 +2030,11 @@ capability-aware sections when their underlying features and data contracts land
   disconnected, allowed, denied, and externally resolved states; command/edit/read/
   detail-free tool requests; allow/deny/no countdown; optional explanation; and the
   Always Allow capability, with a live 13-second countdown that reaches zero and resets
-  for continued review, plus a complete settings reset round trip.
+  for continued review, plus a complete settings reset round trip. The card's own actions
+  work locally in the demo (HS2-RCVZZ9): Deny and Allow Once answer into history and set
+  the State control; Allow This AI Session and Always Allow open their confirmation, with
+  Back returning; Ignore and Pause Notifications close the popup and pause its countdown,
+  and a line under the example reports the effect the shipped app would have.
 - `PermissionRequestPopup` — non-modal presentation of the shared request card. Its `layer`
   variant anchors it to its host's top-right corner (`inline`), places it in its host's layout so
   the host positions it (`flow`, the AI conversation's sidecar), or lifts it into the browser
@@ -2159,7 +2163,9 @@ capability-aware sections when their underlying features and data contracts land
   12px card gap applies within each group and between pending requests and history
   (HS2-D38KZF). `inset="page"` (default) pads it as a centered workspace page; `inset="flush"`
   drops that padding where the host already insets content, as the ticket rail's sunken list
-  does (HS2-8FS5BJ)
+  does (HS2-8FS5BJ). Its UX demo answers a pending request into the top of history,
+  confirms remembered scopes first, marks an ignored request without removing it, and
+  Reset restores the fixture queue (HS2-RCVZZ9)
 - `AttentionBadge`
 - `NativeNotificationRouter`
 - `NotificationPreferences`
