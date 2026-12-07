@@ -10,12 +10,12 @@ import { TabBar } from '@kerfjs/ui/tab-bar';
 import { Text } from '@kerfjs/ui/text';
 import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
-import { ArchiveRestore, CircleAlert, Ellipsis, Minus, X } from 'lucide';
+import { ArchiveRestore, Bell, CircleAlert, Ellipsis, Minus, X } from 'lucide';
 
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
 import { AddProjectAction, type MinimizedProjectChoice } from './add-project-action';
 import { ProjectDashboardModes, type ProjectStripMode } from './project-strip-actions';
-import { ProjectTab, type ProjectTabProps } from './project-tab';
+import { ProjectTab, projectTabNotificationLabel, type ProjectTabProps } from './project-tab';
 import { TicketViewAction, type TicketViewActionSpec } from './ticket-view-action';
 
 export interface ProjectTabBarProps {
@@ -87,17 +87,7 @@ export function ProjectTabBar({
                     name="mobile-project"
                     value={active.id}
                     ariaLabel="Project"
-                    choices={choosable.map((tab) => ({
-                      value: tab.id,
-                      label: tab.attention
-                        ? `${tab.name} — Needs attention`
-                        : tab.pending
-                          ? `${tab.name} — Opening…`
-                          : tab.name,
-                      icon: tab.attention ? CircleAlert : undefined,
-                      iconName: tab.attention ? 'circle-alert' : undefined,
-                      color: tab.attention ? uiColor('danger-on-quiet') : undefined,
-                    }))}
+                    choices={choosable.map(mobileProjectChoice)}
                     renderSelected={(choice) => (
                       <Row gap="2xs" vAlign="middle" className="project-tab-bar__selected-project">
                         <>{choosable.find((tab) => tab.id === choice.value)?.name ?? choice.label}</>
@@ -109,6 +99,21 @@ export function ProjectTabBar({
                             color={uiColor('danger-on-quiet')}
                             label={active.attentionLabel ?? 'Needs attention'}
                           />
+                        )}
+                        {/* The tab's per-project bell and count (HS2-H8TDMP), on the phone trigger (HS2-90JEXX). */}
+                        {pendingNotifications(active) > 0 && (
+                          <Text
+                            variant="span"
+                            size="compact"
+                            weight="strong"
+                            wrap="nowrap"
+                            color={uiColor('warning-on-quiet')}
+                            ariaLabel={projectTabNotificationLabel(pendingNotifications(active))}
+                            title={projectTabNotificationLabel(pendingNotifications(active))}
+                            rootAttributes={{ 'data-project-notification-count': String(pendingNotifications(active)) }}
+                          >
+                            <LucideIcon inline icon={Bell} name="bell" /> {pendingNotifications(active)}
+                          </Text>
                         )}
                         {active.operation && (
                           <Text
@@ -233,4 +238,31 @@ export function ProjectTabBar({
       </TabBar>
     </div>
   );
+}
+
+function pendingNotifications(tab: ProjectTabProps): number {
+  return Math.max(0, Math.trunc(tab.notificationCount ?? 0));
+}
+
+/**
+ * One phone Project select choice. Kerf `SelectChoice` has a single leading icon and a text label, with
+ * no trailing count (KF-CVW76R), so until that ships a project's pending notifications take the tab's
+ * bell as the icon when attention does not already own it, and the label spells the count in the tab
+ * bell's own words (HS2-90JEXX).
+ */
+function mobileProjectChoice(tab: ProjectTabProps) {
+  const count = pendingNotifications(tab),
+    states = [
+      ...(tab.attention ? ['Needs attention'] : tab.pending ? ['Opening…'] : []),
+      ...(count > 0 ? [projectTabNotificationLabel(count)] : []),
+    ];
+  return {
+    value: tab.id,
+    label: states.length ? `${tab.name} — ${states.join(', ')}` : tab.name,
+    ...(tab.attention
+      ? { icon: CircleAlert, iconName: 'circle-alert', color: uiColor('danger-on-quiet') }
+      : count > 0
+        ? { icon: Bell, iconName: 'bell', color: uiColor('warning-on-quiet') }
+        : {}),
+  };
 }

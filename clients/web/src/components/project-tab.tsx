@@ -45,6 +45,11 @@ export function projectTabUpNextLabel(count: number): string {
   return Math.max(0, Math.trunc(count)) > 99 ? '99+' : String(Math.max(0, Math.trunc(count)));
 }
 
+/** The pending-notification bell's name, shared by the tab and the phone Project select (HS2-90JEXX). */
+export function projectTabNotificationLabel(count: number): string {
+  return `${count} pending notification${count === 1 ? '' : 's'}`;
+}
+
 /** The activity ring caps its drawn segments here to stay legible; beyond this the count grows but the ring does not. */
 export const PROJECT_TAB_MAX_ACTIVITY_SEGMENTS = 8;
 
@@ -151,8 +156,8 @@ export function projectStatusIndicators({
     notificationCount > 0 ? (
       <span
         class="project-tab__notification"
-        aria-label={`${notificationCount} pending notification${notificationCount === 1 ? '' : 's'}`}
-        title={`${notificationCount} pending notification${notificationCount === 1 ? '' : 's'}`}
+        aria-label={projectTabNotificationLabel(notificationCount)}
+        title={projectTabNotificationLabel(notificationCount)}
       >
         <LucideIcon size={11.52} icon={Bell} name="bell" />
         <span aria-hidden="true">{notificationCount}</span>

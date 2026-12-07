@@ -117,6 +117,50 @@ describe('ProjectTabBar actions (HS2-402AXQ, HS2-PNCDAE)', () => {
     expect(recovered).not.toContain('stopped on an error');
   });
 
+  it('shows each project pending-notification bell and count in the phone Project select (HS2-90JEXX)', () => {
+    const render = (counts: Record<string, number>, selectedId: string, attention: string[] = []) =>
+      String(
+        ProjectTabBar({
+          mobile: true,
+          tabs: ['alpha', 'beta', 'gamma'].map((id) => ({
+            id,
+            name: id,
+            location: 'local' as const,
+            selected: id === selectedId,
+            notificationCount: counts[id] ?? 0,
+            attention: attention.includes(id),
+          })),
+        }),
+      );
+    const trigger = (markup: string) =>
+      /class="kui-select__custom-selected-content"[^]*?<\/button>/.exec(markup)?.[0] ?? '';
+    // An inactive project's request shows on its own option, not on the selected trigger.
+    const first = render({ beta: 2 }, 'alpha');
+    expect(first).toContain('beta — 2 pending notifications');
+    expect(first).not.toContain('alpha — ');
+    expect(first).not.toContain('gamma — ');
+    expect(first.match(/data-lucide="bell"/g)).toHaveLength(1);
+    expect(first).toContain('var(--kui-color-warning-on-quiet)');
+    expect(trigger(first)).not.toContain('data-project-notification-count');
+    // The selected project's own requests show its bell and count on the closed trigger too.
+    const selected = render({ alpha: 1, beta: 2 }, 'alpha');
+    expect(selected).toContain('alpha — 1 pending notification<');
+    expect(selected).toContain('beta — 2 pending notifications');
+    expect(trigger(selected)).toContain('data-project-notification-count="1"');
+    expect(trigger(selected)).toContain('aria-label="1 pending notification"');
+    expect(trigger(selected)).toContain('data-lucide="bell"');
+    // Attention keeps its icon; the count still reads in the label.
+    const both = render({ beta: 3 }, 'alpha', ['beta']);
+    expect(both).toContain('beta — Needs attention, 3 pending notifications');
+    expect(both.match(/data-lucide="bell"/g)).toBeNull();
+    expect(both.match(/data-lucide="circle-alert"/g)).toHaveLength(1);
+    // Answered requests clear the bell and the label; a new one brings them back.
+    const cleared = render({}, 'alpha');
+    expect(cleared).not.toContain('pending notification');
+    expect(cleared).not.toContain('data-lucide="bell"');
+    expect(render({ gamma: 1 }, 'alpha')).toContain('gamma — 1 pending notification<');
+  });
+
   it('HS2-4Q9DVS offers phone minimize and close, preserving failed-root close and pending behavior', () => {
     const failed = String(
       ProjectTabBar({

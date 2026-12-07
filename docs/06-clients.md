@@ -4186,7 +4186,13 @@ triggers one fetch of that project's authenticated permission and connection sta
 list is machine-wide, so each project keeps only the requests whose identity names it: its
 checkout permission identity (`checkout:<id>`), id, root, or store, from the request or its
 connection. A project tab's bell counts only those requests, so a request pending in one
-project, selected or not, badges that tab alone (HS2-H8TDMP). A request that names no open
+project, selected or not, badges that tab alone (HS2-H8TDMP). On a phone, where the
+tabs become the Project select, the same per-project count shows there (HS2-90JEXX). The
+closed select shows the selected project's bell and count beside its name. Each option
+with pending requests gets the bell icon and names its count, e.g. "beta — 2 pending
+notifications". An option that also needs attention keeps the attention icon and names both
+states. Kerf `Select` has no trailing count on a choice yet (`KF-CVW76R`), so the count is
+spelled in the option label until it does. A request that names no open
 project still reaches every project (HS2-VA5MGY). A
 replayable `permission_resolved` event triggers the same reconciliation, so decisions made
 by another client or transport become history entries instead of silently disappearing;

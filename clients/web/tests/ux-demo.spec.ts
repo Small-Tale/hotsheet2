@@ -723,7 +723,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     ['terminal-visibility-dialog', 1],
     ['ai-conversation', 1],
     ['project-tab', 1],
-    ['project-tabs', 8], // HS2-B0RJBY adds the folded-dashboards examples.
+    ['project-tabs', 9], // HS2-B0RJBY adds the folded-dashboards examples; HS2-90JEXX the phone pending notifications.
     ['resizable-region', 2],
     ['connection-state-banner', 5],
     ['app-shell', 1],
