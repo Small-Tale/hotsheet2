@@ -212,3 +212,51 @@ test('HS2-XQN8Q2 keeps the toast dismiss control inside its surface across wide 
   await toast.locator('[part~="close-button"]').click();
   await expect(toast).toHaveCount(0);
 });
+
+// HS2-BW5NJ1: the phone reader's Pane opts into Kerf's block-end scroll clearance, so its footer
+// (provider and "Updated … ago") comes to rest above the floating restore control once the reader
+// is scrolled to its end, whether the reader opened at phone width or was pushed by a resize down.
+for (const resized of [false, true] as const)
+  test(`HS2-BW5NJ1 the phone reader footer scrolls clear of the restore control when ${resized ? 'pushed by 2048 → 1100 → 390' : 'opened at 390'}`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize(resized ? { width: 2048, height: 1128 } : { width: 390, height: 844 });
+    await openDemoProject(page);
+    await page.locator('[data-component="summary-row"][data-ticket-slug="HS2-M1"]').dblclick();
+    if (resized)
+      for (const [width, height] of [
+        [1100, 900],
+        [390, 844],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        await twoFrames(page);
+        await waitForSettledMotion(page);
+      }
+    const reader = page.locator('[data-component="ticket-reader"]');
+    const footer = reader.getByText(/^Updated /);
+    const restore = page.getByRole('button', { name: 'Show Terminal Drawer' });
+    await expect(footer).toBeVisible();
+    await expect(restore).toBeVisible();
+    // The reader is the pushed phone view, not the desktop modal reader.
+    await expect(page.locator('dialog[data-reader-dialog][open]')).toHaveCount(0);
+    // Content scrolls beneath the floating control (Kerf scroll clearance); scroll the reader's own
+    // scroll owner to its end, where the last content comes to rest clear of the control.
+    const scrolled = await footer.evaluate((node) => {
+      let scroller = node.parentElement;
+      while (
+        scroller &&
+        !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)
+      )
+        scroller = scroller.parentElement;
+      if (!scroller) return 0;
+      scroller.scrollTop = scroller.scrollHeight;
+      return scroller.scrollTop;
+    });
+    expect(scrolled).toBeGreaterThan(0);
+    await twoFrames(page);
+    await waitForSettledMotion(page);
+    const [text, control] = await Promise.all([footer.boundingBox(), restore.boundingBox()]);
+    expect(text!.y + text!.height).toBeLessThanOrEqual(control!.y);
+    expect(text!.y + text!.height).toBeLessThanOrEqual(844);
+    await page.screenshot({ path: testInfo.outputPath(`hs2-bw5nj1-${resized ? 'resized' : 'direct'}-390.png`) });
+  });
