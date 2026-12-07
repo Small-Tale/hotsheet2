@@ -328,8 +328,9 @@ retry is a follow-up.
 
 ## 35.8 Grouping new tickets automatically (HS2-FN018Q)
 
-Project Settings › **General** (the first project category; formerly Column view) has
-**Group new tickets automatically**, checked by default. It is the shared, committed project
+Project Settings › **Automation** lists it first as the built-in **Group new tickets** rule,
+checked by default (HS2-Q60S9A, [39](39-automation-rules.md) §39.4; until then it was
+Project Settings › General's _Group new tickets automatically_). It is the shared, committed project
 setting `auto_group_new_tickets`; headless, `hotsheet-cli settings set auto_group_new_tickets
 false` turns it off, and `GET`/`PUT /checkouts/{reference}/ticket-creation-settings` reads and
 writes it.

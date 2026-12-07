@@ -59,7 +59,12 @@ import { beginInteractionTiming } from '../interaction-performance';
 import { chordFromEvent, saveShortcutOverrides, type ShortcutChord, shortcutDef } from '../keyboard-shortcuts';
 import { loadLucideCatalog } from '../lucide-catalog';
 import { openExternal } from '../open-external';
-import { PROJECT_GENERAL_SCOPED_KEYS, SHARED_SETTING_WRITE_TOAST, TRASH_CLEANUP_DAYS_KEY } from '../setting-scopes';
+import {
+  AUTOMATION_SCOPED_KEYS,
+  PROJECT_GENERAL_SCOPED_KEYS,
+  SHARED_SETTING_WRITE_TOAST,
+  TRASH_CLEANUP_DAYS_KEY,
+} from '../setting-scopes';
 import {
   applyThemePreference,
   parseThemePreference,
@@ -228,6 +233,8 @@ export interface CommandAndAiInteractionsDependencies {
   readonly terminalLimitsSettings?: Pick<TerminalLimitsSettings, 'refresh' | 'save'>;
   readonly refreshTrashSettings: (current?: Project) => Promise<void>;
   readonly refreshTicketCreationSettings?: (current?: Project) => Promise<void>;
+  /** Project Settings › Automation's rule list (HS2-Q60S9A). */
+  readonly refreshAutomationRules?: (current?: Project) => Promise<void>;
   /** Project Settings › Ticket groups reads every registry group (HS2-GXKX1Q). */
   readonly refreshTicketGroupSettings?: (current?: Project) => Promise<void>;
   readonly capturingShortcutId: Signal<string | undefined>;
@@ -406,6 +413,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     terminalLimitsSettings,
     refreshTrashSettings,
     refreshTicketCreationSettings,
+    refreshAutomationRules,
     refreshTicketGroupSettings,
     capturingShortcutId,
     keyboardShortcutOverrides,
@@ -1229,12 +1237,18 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
         void settingScopes?.refresh(current.id, [TRASH_CLEANUP_DAYS_KEY]);
       }
       if (category === 'project-general') {
-        void refreshTicketCreationSettings?.();
         void projectTimeZoneSettings?.refresh(current.id);
         void settingScopes?.refresh(current.id, PROJECT_GENERAL_SCOPED_KEYS);
       }
       if (category === 'groups') void refreshTicketGroupSettings?.();
-      if (category === 'ai' || category === 'commands') void refreshAiConfiguration(undefined, true);
+      if (category === 'automation') {
+        // The built-in Group new tickets rule and the project's own rules (HS2-Q60S9A).
+        void refreshTicketCreationSettings?.();
+        void settingScopes?.refresh(current.id, AUTOMATION_SCOPED_KEYS);
+        void refreshAutomationRules?.();
+      }
+      if (category === 'ai' || category === 'commands' || category === 'automation')
+        void refreshAiConfiguration(undefined, true);
     }),
   );
   lifetime.add(

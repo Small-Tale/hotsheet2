@@ -660,6 +660,8 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/features/ticket-groups.ts # Group controller shared by the menu, dialog, header, and drag and drop
     src/features/ticket-group-settings.ts # Project Settings › Ticket groups: every group, rename, merge into (removing the source), delete, and the running-operation banner (HS2-GXKX1Q)
     src/components/ticket-group-settings.tsx # Ticket groups settings list; ticket-group-merge-dialog.tsx and ticket-group-operation-banner.tsx beside it (HS2-GXKX1Q)
+    src/features/automation-rules-settings.ts # Project Settings › Automation controller: read, whole-list PUT writes, Edit Automation Rule dialog state (HS2-Q60S9A); pure helpers in src/automation-rules.ts
+    src/components/automation-settings.tsx # Automation rule list (built-in Group new tickets first); automation-rule-dialog.tsx and automation-settings-interactions.ts beside it (HS2-Q60S9A)
     src/features/ticket-store-sync.ts # Per-project ticket-store sync health (HS2-ADHFKZ): one load per project on first show, reloads on `ticket_store_sync` events, stale-response and reset safe
     src/components/ticket-group{,-dialog,-context-menu,-interactions}.ts(x) # Shared group container (SunkenPanel + ListHeader), New/Rename dialog, header menu, `wireTicketGroups`
     src/ticket-mutation.ts   #   Optimistic field projection, targeted response reconciliation, stale guards, and phase telemetry

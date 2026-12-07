@@ -67,6 +67,8 @@ const CORE = {
     'orchestration',
     'sources',
     'milestones',
+    // HS2-Q60S9A: core; only its built-in Group new tickets row follows auto-grouping.
+    'automation',
     'ai',
     'guidance',
     'lifecycle',

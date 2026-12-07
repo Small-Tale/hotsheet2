@@ -42,6 +42,7 @@ import {
   parseAiToolDefaults,
   parseAiToolDescriptor,
   parseAnnouncerAiSettings,
+  parseAutomationRules,
   parseCalibrationReport,
   parseCheckout,
   parseCheckoutActivity,
@@ -1797,6 +1798,23 @@ export interface TrashSettings {
 /** Project Settings › General: group each new ticket with the default AI tool (HS2-FN018Q). */
 export interface TicketCreationSettings {
   auto_group_new_tickets: boolean;
+}
+/** What an automation rule does for a matching new ticket (HS2-RTPZFT, `docs/39-automation-rules.md`). */
+export type AutomationRuleAction =
+  { kind: 'triage'; instructions: string } | { kind: 'session'; command_id: string; mode: 'background' | 'terminal' };
+/** One of a project's ordered automation rules (Project Settings › Automation, HS2-Q60S9A). */
+export interface AutomationRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** A ticket search; empty matches every new ticket. */
+  when: string;
+  action: AutomationRuleAction;
+  /** A specific AI tool id; absent uses the project's ordered AI tools. */
+  ai_tool?: string;
+}
+export interface AutomationRules {
+  rules: AutomationRule[];
 }
 /**
  * Project Settings › General › Time Zone (HS2-SZF152): the project's shared `time_zone` in effect, `UTC`
@@ -4075,6 +4093,15 @@ export class Api {
     this.parsed(parseTicketCreationSettings, `/checkouts/${encodeURIComponent(checkoutId)}/ticket-creation-settings`, {
       method: 'PUT',
       body: JSON.stringify(value),
+    });
+  /** Project Settings › Automation (HS2-Q60S9A): the project's shared, ordered rules. */
+  automationRules = (checkoutId: string) =>
+    this.parsed(parseAutomationRules, `/checkouts/${encodeURIComponent(checkoutId)}/automation-rules`);
+  /** Replace the whole rule list; the server refuses an invalid list whole with its reason. */
+  saveAutomationRules = (checkoutId: string, rules: readonly AutomationRule[]) =>
+    this.parsed(parseAutomationRules, `/checkouts/${encodeURIComponent(checkoutId)}/automation-rules`, {
+      method: 'PUT',
+      body: JSON.stringify({ rules }),
     });
   saveTrashSettings = (checkoutId: string, value: TrashSettings) =>
     this.parsed(parseTrashSettings, `/checkouts/${encodeURIComponent(checkoutId)}/trash-settings`, {

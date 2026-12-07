@@ -18,6 +18,8 @@ type Props = SettingsWorkspaceProps;
 export interface SettingsSurfaceDependencies {
   settingsCategory: () => SettingsCategory;
   milestoneSettings?: (current: Project) => Props['milestones'];
+  /** Project Settings › Automation (HS2-Q60S9A). */
+  automation?: (current: Project) => Props['automation'];
   defaultProviders: Readable<Record<string, ProjectTicketSources | undefined>>;
   providerConnections: Readable<readonly ProviderConnection[]>;
   providerSettingsError: Readable<Props['sources']['error']>;
@@ -106,6 +108,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
   const {
     settingsCategory,
     milestoneSettings,
+    automation,
     defaultProviders,
     providerConnections,
     providerSettingsError,
@@ -206,6 +209,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
         orchestration={settingsCategory() === 'orchestration' ? orchestration?.(current) : undefined}
         sources={projectSourcesSettings(current)}
         milestones={settingsCategory() === 'milestones' ? milestoneSettings?.(current) : undefined}
+        automation={settingsCategory() === 'automation' ? automation?.(current) : undefined}
         accounts={{
           accounts: providerAccounts.value,
           error: providerAccountsError.value,

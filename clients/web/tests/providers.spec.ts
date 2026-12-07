@@ -1250,7 +1250,7 @@ test('shows the sync strip AI repair state with a working repair-ticket link in 
   await expect(page.getByRole('dialog', { name: 'Read and edit HS2-DEMO01 in demo' })).toBeVisible();
 });
 
-test('puts General first in Project Settings and saves Group new tickets automatically (HS2-FN018Q)', async ({
+test('puts General first in Project Settings and saves Automation › Group new tickets (HS2-FN018Q, HS2-Q60S9A)', async ({
   page,
 }) => {
   await mockProject(page);
@@ -1268,12 +1268,18 @@ test('puts General first in Project Settings and saves Group new tickets automat
     const projectNav = page.getByRole('navigation', { name: 'Project Settings' });
     // General is the first project category, ahead of Ticket sources.
     await expect(projectNav.getByRole('button').first()).toHaveText('General');
-    await projectNav.getByRole('button', { name: 'General' }).click();
+    if (pass === 0) {
+      await projectNav.getByRole('button', { name: 'General' }).click();
+      const general = page.getByRole('region', { name: 'General Settings' });
+      await expect(general.getByRole('switch', { name: 'Hide Verified Column' })).toBeVisible();
+      // HS2-Q60S9A: the switch moved to Automation, after Milestones, as the built-in rule.
+      await expect(general.getByRole('switch', { name: 'Group New Tickets' })).toHaveCount(0);
+    }
+    await projectNav.getByRole('button', { name: 'Automation', exact: true }).click();
     if (width === 390) await page.getByRole('button', { name: 'Hide Settings Sidebar' }).click();
-    const region = page.getByRole('region', { name: 'General Settings' }),
-      autoGroup = region.getByRole('switch', { name: 'Group New Tickets Automatically' });
+    const region = page.getByRole('region', { name: 'Automation Settings' }),
+      autoGroup = region.getByRole('switch', { name: 'Group New Tickets' });
     await expect(region).toBeVisible();
-    await expect(region.getByRole('switch', { name: 'Hide Verified Column' })).toBeVisible();
     if (pass === 0) {
       // Checked by default; unchecking saves the shared project setting.
       await expect(autoGroup).toBeChecked();
@@ -1285,10 +1291,13 @@ test('puts General first in Project Settings and saves Group new tickets automat
       // The server's value survives a reload, and checking it again saves.
       await page.reload();
       await page.getByLabel('Settings View').click();
-      await page.getByRole('navigation', { name: 'Project Settings' }).getByRole('button', { name: 'General' }).click();
+      await page
+        .getByRole('navigation', { name: 'Project Settings' })
+        .getByRole('button', { name: 'Automation', exact: true })
+        .click();
       const reloaded = page
-        .getByRole('region', { name: 'General Settings' })
-        .getByRole('switch', { name: 'Group New Tickets Automatically' });
+        .getByRole('region', { name: 'Automation Settings' })
+        .getByRole('switch', { name: 'Group New Tickets' });
       await expect(reloaded).not.toBeChecked();
       await reloaded.check();
       await expect.poll(() => writes).toEqual([{ auto_group_new_tickets: false }, { auto_group_new_tickets: true }]);
@@ -3287,6 +3296,8 @@ async function mockProject(
       ticketCreationSettings = next;
       return route.fulfill({ json: ticketCreationSettings });
     }
+    // HS2-Q60S9A: Project Settings › Automation reads the project's own rules.
+    if (path.endsWith('/automation-rules') && request.method() === 'GET') return route.fulfill({ json: { rules: [] } });
     if (path.endsWith('/trash-settings') && request.method() === 'GET') return route.fulfill({ json: trashSettings });
     if (path.endsWith('/trash-settings') && request.method() === 'PUT') {
       const next = request.postDataJSON();

@@ -1565,6 +1565,10 @@ commands`, and the server's command saves). Switching between Archive and Delete
   **Project Settings → Ticket groups** lists every group of the project, including empty ones, with
   View tickets, Rename…, Merge into…, and Delete group…, and a New group pill on the project tab row
   (HS2-GXKX1Q; [35-ticket-groups.md](35-ticket-groups.md) §35.5.1).
+  **Project Settings → Automation**, after Milestones, lists the built-in Group new tickets rule
+  (moved from General) and the project's own automation rules, each a switch with a "…" menu, with
+  New Rule… in the heading and the Edit Automation Rule dialog (HS2-Q60S9A;
+  [39-automation-rules.md](39-automation-rules.md) §39.4).
   Ticket sources are never global (HS2-SM9PM8, see
   [16-external-sync-interface.md](16-external-sync-interface.md#project-owned-sources-machine-wide-accounts-hs2-sm9pm8)).
   **Project Settings → Ticket sources** shows only the sources this project owns, with its
@@ -1693,8 +1697,8 @@ commands`, and the server's command saves). Switching between Archive and Delete
 
   **In the settings views.** Chips appear in three views:
 
-  - **Project › General:** Time Zone (Shared only) and Group new tickets automatically each
-    show their chip. Hide Verified column shows This browser (HS2-KGAA88).
+  - **Project › General:** Time Zone (Shared only) shows its chip.
+  - **Project › Automation:** the built-in Group new tickets rule shows its chip (HS2-Q60S9A). Hide Verified column shows This browser (HS2-KGAA88).
   - **Project › Lifecycle:** Trash retention shows its chip (HS2-KGAA88).
   - **App › General:** Theme and Show loading activity each show a fixed This browser badge
     below the hint (HS2-1RS1S4). These browser preferences retain their existing controls and

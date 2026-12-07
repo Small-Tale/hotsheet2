@@ -1,0 +1,245 @@
+import { signal } from 'kerfjs';
+
+import type { AutomationRule } from '../api';
+import {
+  automationDraftFromForm,
+  automationDraftFromRule,
+  automationDraftProblem,
+  type AutomationRuleDraft,
+  automationRuleFromDraft,
+  automationRuleId,
+  emptyAutomationDraft,
+  MAX_AUTOMATION_RULES,
+  moveAutomationRule,
+  upsertAutomationRule,
+} from '../automation-rules';
+import type { ConfirmationOptions } from '../confirmation';
+
+/** One project's rule list as Settings › Automation shows it. */
+export interface AutomationRulesView {
+  /** Undefined until the first read answers. */
+  rules?: readonly AutomationRule[];
+  /** A failed read's or list write's message, shown with the last list. */
+  error?: string;
+  /** Whether the failure was a read (Retry reads again) or a write. */
+  failed?: 'read' | 'write';
+  /** A list write (switch, move, delete) is running. */
+  saving?: boolean;
+}
+
+/** The open Edit Automation Rule (or New Automation Rule) dialog. */
+export interface AutomationRuleDialogState {
+  projectId: string;
+  /** Increments per open, so its fields never show a previous session's values. */
+  session: number;
+  /** The rule being edited; absent for a new rule. */
+  ruleId?: string;
+  draft: AutomationRuleDraft;
+  busy?: boolean;
+  /** Why Save Changes was refused, by the dialog's check or by the server. */
+  error?: string;
+}
+
+type ControllerProject = { id: string };
+
+export interface AutomationRulesSettingsDependencies<P extends ControllerProject> {
+  project: () => P | undefined;
+  read: (project: P) => Promise<readonly AutomationRule[]>;
+  write: (project: P, rules: readonly AutomationRule[]) => Promise<readonly AutomationRule[]>;
+  confirm: (options: ConfirmationOptions) => Promise<boolean>;
+  /** Defaults to `Math.random`; tests pin new ids. */
+  random?: () => number;
+}
+
+const failureMessage = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
+
+/**
+ * Project Settings › Automation (HS2-Q60S9A): the project's ordered automation rules and the Edit
+ * Automation Rule dialog. Every change writes the whole list (`PUT /automation-rules`); the switch,
+ * Move Up/Down and Delete write at once, and the dialog writes only on Save Changes, never while
+ * typing (HS2-RE1PS6). Each read keeps only the newest answer for a project.
+ */
+export function createAutomationRulesSettings<P extends ControllerProject>(
+  dependencies: AutomationRulesSettingsDependencies<P>,
+) {
+  const { project, read, write, confirm, random = Math.random } = dependencies;
+  const views = signal<Record<string, AutomationRulesView>>({});
+  const dialog = signal<AutomationRuleDialogState | undefined>(undefined);
+  const latestRead = new Map<string, number>();
+  let session = 0;
+  let writes = Promise.resolve();
+
+  /** Whether the dialog session that started an await is still the open one. */
+  const stillOpen = (opened: number) => dialog.value?.session === opened;
+  const view = (projectId: string): AutomationRulesView => views.value[projectId] ?? {};
+  function store(projectId: string, next: AutomationRulesView): void {
+    views.value = { ...views.value, [projectId]: next };
+  }
+  const listed = (projectId: string) => view(projectId).rules ?? [];
+
+  function refresh(current = project()): Promise<void> {
+    if (!current) return Promise.resolve();
+    const version = (latestRead.get(current.id) ?? 0) + 1;
+    latestRead.set(current.id, version);
+    return read(current)
+      .then((rules) => {
+        if (latestRead.get(current.id) !== version) return;
+        store(current.id, { rules, saving: view(current.id).saving });
+      })
+      .catch((reason: unknown) => {
+        if (latestRead.get(current.id) !== version) return;
+        store(current.id, { ...view(current.id), error: failureMessage(reason), failed: 'read' });
+      });
+  }
+
+  /** Write a whole list in order with the others; resolves to the server's error, if any. */
+  function save(current: P, next: (rules: readonly AutomationRule[]) => AutomationRule[]): Promise<string | undefined> {
+    const run = writes.then(async () => {
+      const before = listed(current.id),
+        rules = next(before);
+      // A read answering during the write must not replace the list being written.
+      latestRead.set(current.id, (latestRead.get(current.id) ?? 0) + 1);
+      store(current.id, { rules, saving: true });
+      try {
+        const saved = await write(current, rules);
+        store(current.id, { rules: saved });
+        return undefined;
+      } catch (reason) {
+        const message = failureMessage(reason);
+        store(current.id, { rules: before, error: message, failed: 'write' });
+        return message;
+      }
+    });
+    writes = run.then(() => undefined);
+    return run;
+  }
+
+  function toggle(id: string, enabled: boolean): Promise<void> {
+    const current = project();
+    if (!current || !listed(current.id).some((rule) => rule.id === id)) return Promise.resolve();
+    return save(current, (rules) => rules.map((rule) => (rule.id === id ? { ...rule, enabled } : rule))).then(
+      () => undefined,
+    );
+  }
+
+  function move(id: string, delta: -1 | 1): Promise<void> {
+    const current = project();
+    if (!current) return Promise.resolve();
+    return save(current, (rules) => moveAutomationRule(rules, id, delta)).then(() => undefined);
+  }
+
+  async function remove(id: string): Promise<boolean> {
+    const current = project(),
+      rule = current && listed(current.id).find((entry) => entry.id === id);
+    if (!current || !rule) return false;
+    const confirmed = await confirm({
+      title: `Delete “${rule.name}”?`,
+      message: 'New tickets will no longer run this rule. Tickets it already changed keep their changes.',
+      confirmLabel: 'Delete Rule',
+      tone: 'danger',
+    });
+    if (!confirmed) return false;
+    const error = await save(current, (rules) => rules.filter((entry) => entry.id !== id));
+    return error === undefined;
+  }
+
+  function openNew(): void {
+    const current = project();
+    if (!current) return;
+    dialog.value = {
+      projectId: current.id,
+      session: ++session,
+      draft: emptyAutomationDraft(),
+      ...(listed(current.id).length >= MAX_AUTOMATION_RULES
+        ? { error: `A project can have at most ${String(MAX_AUTOMATION_RULES)} automation rules.` }
+        : {}),
+    };
+  }
+
+  function edit(id: string): void {
+    const current = project(),
+      rule = current && listed(current.id).find((entry) => entry.id === id);
+    if (!current || !rule) return;
+    dialog.value = { projectId: current.id, session: ++session, ruleId: id, draft: automationDraftFromRule(rule) };
+  }
+
+  /** Keep the typed fields while Then swaps the action's fields (no write). */
+  function changeDraft(form: FormData): void {
+    const open = dialog.value;
+    if (!open || open.busy) return;
+    dialog.value = { ...open, draft: automationDraftFromForm(form, open.draft), error: undefined };
+  }
+
+  function cancel(): void {
+    if (!dialog.value?.busy) dialog.value = undefined;
+  }
+
+  async function submit(form: FormData): Promise<void> {
+    const open = dialog.value,
+      current = project();
+    if (!open || open.busy || current?.id !== open.projectId) return;
+    const draft = automationDraftFromForm(form, open.draft),
+      problem = automationDraftProblem(draft);
+    if (problem) {
+      dialog.value = { ...open, draft, error: problem };
+      return;
+    }
+    const existing = open.ruleId ? listed(current.id).find((rule) => rule.id === open.ruleId) : undefined;
+    const id =
+      existing?.id ??
+      automationRuleId(
+        draft.name,
+        listed(current.id).map((rule) => rule.id),
+        random,
+      );
+    const rule = automationRuleFromDraft(draft, id, existing?.enabled ?? true);
+    dialog.value = { ...open, draft, busy: true, error: undefined };
+    const error = await save(current, (rules) => upsertAutomationRule(rules, rule));
+    if (!stillOpen(open.session)) return;
+    if (error === undefined) {
+      dialog.value = undefined;
+    } else {
+      // The list keeps its last saved state; the refusal shows in the dialog, not the page.
+      store(current.id, { rules: listed(current.id) });
+      dialog.value = { ...open, draft, busy: false, error };
+    }
+  }
+
+  async function removeFromDialog(): Promise<void> {
+    const open = dialog.value;
+    if (!open?.ruleId || open.busy) return;
+    if (await remove(open.ruleId)) {
+      if (stillOpen(open.session)) dialog.value = undefined;
+    }
+  }
+
+  function retry(): Promise<void> {
+    return refresh();
+  }
+
+  function reset(): void {
+    views.value = {};
+    dialog.value = undefined;
+    latestRead.clear();
+  }
+
+  return {
+    views,
+    dialog,
+    view,
+    refresh,
+    toggle,
+    move,
+    remove,
+    openNew,
+    edit,
+    changeDraft,
+    cancel,
+    submit,
+    removeFromDialog,
+    retry,
+    reset,
+  };
+}
+
+export type AutomationRulesSettingsController = ReturnType<typeof createAutomationRulesSettings>;

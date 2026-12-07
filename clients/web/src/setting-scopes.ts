@@ -119,6 +119,8 @@ export const AUTO_GROUP_NEW_TICKETS_KEY = 'auto_group_new_tickets';
 export const TIME_ZONE_KEY = 'time_zone';
 export const TRASH_CLEANUP_DAYS_KEY = 'trash_cleanup_days';
 /** The keys Project Settings › General reads provenance for. */
-export const PROJECT_GENERAL_SCOPED_KEYS: readonly string[] = [AUTO_GROUP_NEW_TICKETS_KEY, TIME_ZONE_KEY];
+export const PROJECT_GENERAL_SCOPED_KEYS: readonly string[] = [TIME_ZONE_KEY];
+/** The keys Project Settings › Automation reads provenance for: its built-in rule (HS2-Q60S9A). */
+export const AUTOMATION_SCOPED_KEYS: readonly string[] = [AUTO_GROUP_NEW_TICKETS_KEY];
 /** The toast after a write to the committed shared settings (HS2-BDW1BN: toast after a shared write). */
 export const SHARED_SETTING_WRITE_TOAST = 'Saved to Shared with project. Teammates get it after you commit and push.';

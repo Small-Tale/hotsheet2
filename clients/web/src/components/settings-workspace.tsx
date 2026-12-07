@@ -21,6 +21,8 @@ import {
 } from '../permission-notifications';
 import type { ThemePreference } from '../theme-preference';
 import { type AiBackupDialogState, AiToolSettings } from './ai-tool-settings';
+import { AutomationRuleDialog, type AutomationRuleDialogProps } from './automation-rule-dialog';
+import { AutomationSettings, type AutomationSettingsProps } from './automation-settings';
 import type { CommandSettingsEditorProps } from './command-settings-editor';
 import { CommandSettingsEditor } from './command-settings-editor';
 import { DevelopmentStrategySettings, type DevelopmentStrategySettingsProps } from './development-strategy-settings';
@@ -89,6 +91,8 @@ export interface SettingsWorkspaceProps {
   milestones?: MilestoneSettingsProps;
   /** Project Settings › Ticket groups (HS2-GXKX1Q). */
   groups?: TicketGroupSettingsProps;
+  /** Project Settings › Automation (HS2-Q60S9A): the rule list and its Edit Automation Rule dialog. */
+  automation?: Omit<AutomationSettingsProps, 'builtIn' | 'builtInScope'> & { dialog?: AutomationRuleDialogProps };
   accounts: AccountsSettingsProps;
   ai: {
     tools: readonly AiToolDescriptor[];
@@ -132,7 +136,8 @@ export interface SettingsWorkspaceProps {
      */
     pendingRequest?: SafeHtml;
   };
-  /** Project Settings › General (HS2-FN018Q): automatic grouping and the board's Verified column. */
+  /** Project Settings › General (HS2-FN018Q): the board's Verified column; `autoGroup` is the built-in
+   *  Group new tickets rule that Project Settings › Automation lists first (HS2-Q60S9A). */
   columns: { hideVerified: boolean; autoGroup?: ProjectSwitchFeedback };
   developmentStrategy?: DevelopmentStrategySettingsProps;
   /** App Settings → General: the browser's theme (HS2-EFTHS6); `standby` is the machine-wide standby
@@ -170,6 +175,7 @@ export function SettingsWorkspace({
   sources,
   milestones = {},
   groups = {},
+  automation = {},
   accounts,
   ai,
   guidance,
@@ -201,6 +207,20 @@ export function SettingsWorkspace({
           {category === 'orchestration' && <OrchestrationSettings {...orchestration} />}
           {category === 'sources' && <TicketSourcesSettings {...sources} />}
           {category === 'milestones' && <MilestoneSettings {...milestones} />}
+          {category === 'automation' && (
+            <>
+              <AutomationSettings
+                {...automation}
+                {...(featureOn('auto-grouping')
+                  ? {
+                      builtIn: columns.autoGroup ?? { checked: true, readError: '', saveError: '' },
+                      builtInScope: scopeLine(scopes, 'auto_group_new_tickets', 'Group new tickets'),
+                    }
+                  : {})}
+              />
+              <AutomationRuleDialog {...automation.dialog} />
+            </>
+          )}
           {category === 'groups' && <TicketGroupSettings {...groups} />}
           {category === 'accounts' && <AccountsSettings {...accounts} />}
           {category === 'terminal-memory' && <TerminalMemorySettings {...terminalMemory} />}
@@ -296,22 +316,8 @@ export function SettingsWorkspace({
                 <ProjectTimeZoneSetting {...projectTimeZone} />
                 {scopeLine(scopes, 'time_zone', 'Time Zone')}
               </List>
-              {/* Hidden while the Automatic ticket grouping feature is off; the setting keeps its value
-                  (HS2-3GJZGG). */}
-              {/* Each switch takes the 8px control inset so its track lines up with the text (HS2-9DY7Q8). */}
-              {featureOn('auto-grouping') && (
-                <List controlInsets="l" gap="xs">
-                  <Switch
-                    action={NOTIFICATIONS_AND_LINKS_ACTIONS.toggleAutoGroupNewTickets.value}
-                    checked={columns.autoGroup?.checked ?? true}
-                    hint="Each new ticket is offered to this project's preferred AI tools in order. A failed provider gives the next one a turn to pick or name a group."
-                    label="Group new tickets automatically"
-                    rootAttributes={{ 'data-feature': 'auto-grouping' }}
-                  />
-                  {scopeLine(scopes, 'auto_group_new_tickets', 'Group new tickets automatically')}
-                </List>
-              )}
-              {featureOn('auto-grouping') && switchFeedback(columns.autoGroup)}
+              {/* Group new tickets moved to Automation as its built-in rule (HS2-Q60S9A). */}
+              {/* The switch takes the 8px control inset so its track lines up with the text (HS2-9DY7Q8). */}
               <List controlInsets="l" gap="xs">
                 <Switch
                   action={NOTIFICATIONS_AND_LINKS_ACTIONS.toggleVerifiedColumn.value}

@@ -4,6 +4,8 @@ import type {
   AiToolDefaults,
   AiToolDescriptor,
   AnnouncerAiSettings,
+  AutomationRule,
+  AutomationRules,
   CalibrationReport,
   Checkout,
   CheckoutActivityEvent,
@@ -1921,6 +1923,22 @@ export const parseTimeZoneSettings: ResponseParser<TimeZoneSettings> = (value) =
 };
 export const parseTicketCreationSettings = shape<TicketCreationSettings>('ticket creation settings', {
   auto_group_new_tickets: isBoolean,
+});
+/** Project Settings › Automation (HS2-Q60S9A): `{"rules":[…]}` from `/automation-rules`. */
+const isAutomationAction: Check = (value) =>
+  isRecord(value) &&
+  ((value.kind === 'triage' && isString(value.instructions)) ||
+    (value.kind === 'session' &&
+      isString(value.command_id) &&
+      (value.mode === 'background' || value.mode === 'terminal')));
+const automationRule = shape<AutomationRule>(
+  'automation rule',
+  { id: isString, name: isString, enabled: isBoolean, when: isString, action: isAutomationAction },
+  {},
+  { ai_tool: isString },
+);
+export const parseAutomationRules = shape<AutomationRules>('automation rules', {
+  rules: listOf(automationRule.check),
 });
 export const parseTrashPurgePreview = shape<TrashPurgePreview>('trash purge preview', {
   trash_cleanup_days: isNumber,

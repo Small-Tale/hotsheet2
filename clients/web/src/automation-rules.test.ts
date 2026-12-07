@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+
+import type { AutomationRule } from './api';
+import {
+  automationDraftFromForm,
+  automationDraftFromRule,
+  automationDraftProblem,
+  automationRuleFromDraft,
+  automationRuleHint,
+  automationRuleId,
+  BUILT_IN_GROUP_RULE_ID,
+  emptyAutomationDraft,
+  moveAutomationRule,
+  upsertAutomationRule,
+} from './automation-rules';
+import { parseAutomationRules } from './server-response-parsers';
+
+const triage: AutomationRule = {
+  id: 'triage-bugs-a1b2',
+  name: 'Triage incoming bugs',
+  enabled: true,
+  when: 'type:bug',
+  action: { kind: 'triage', instructions: 'Set priority.' },
+};
+const session: AutomationRule = {
+  id: 'ux-intake-c3d4',
+  name: 'Split UX review captures',
+  enabled: false,
+  when: '',
+  action: { kind: 'session', command_id: 'cmd-ux', mode: 'background' },
+  ai_tool: 'codex',
+};
+const commands = [{ id: 'cmd-ux', title: 'Process UX review intake' }];
+
+const form = (entries: Record<string, string>) => {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(entries)) data.set(key, value);
+  return data;
+};
+
+describe('automation rules (HS2-Q60S9A)', () => {
+  it('describes each rule as When … · Then …, naming a session rule command and mode', () => {
+    expect(automationRuleHint(triage, commands)).toBe('When type:bug · Then triage with AI');
+    expect(automationRuleHint(session, commands)).toBe(
+      'When any ticket is created · Then start “Process UX review intake” in the background',
+    );
+    expect(
+      automationRuleHint({ ...session, action: { kind: 'session', command_id: 'gone', mode: 'terminal' } }, commands),
+    ).toBe('When any ticket is created · Then start “a missing command” in a new terminal');
+  });
+
+  it('makes unique lowercase ids from the name plus a random suffix, never the built-in id', () => {
+    expect(automationRuleId('Triage Incoming Bugs!', [], () => 0)).toBe('triage-incoming-bugs-0000');
+    expect(automationRuleId('   ', [], () => 0)).toBe('rule-0000');
+    const values = [0, 0, 0.5];
+    const id = automationRuleId('Group new tickets', [], () => values.shift() ?? 0.5);
+    // `group-new-tickets-0000` is not reserved, only `group-new-tickets` is.
+    expect(id).toBe('group-new-tickets-0000');
+    const taken = ['a-0000'];
+    const seq = [0, 0.5];
+    expect(automationRuleId('a', taken, () => seq.shift() ?? 0.5)).not.toBe('a-0000');
+    const long = automationRuleId('x'.repeat(200), [], () => 0.99);
+    expect(long.length).toBeLessThanOrEqual(64);
+    expect(long).toMatch(/^[a-z0-9-]+$/);
+    expect(BUILT_IN_GROUP_RULE_ID).toBe('group-new-tickets');
+  });
+
+  it('round-trips rules through drafts and drops an empty AI tool', () => {
+    expect(automationRuleFromDraft(automationDraftFromRule(triage), triage.id)).toEqual(triage);
+    expect(automationRuleFromDraft(automationDraftFromRule(session), session.id, false)).toEqual(session);
+    const draft = { ...emptyAutomationDraft(), name: '  Name  ', instructions: ' Do it ', when: ' tag:x ' };
+    expect(automationRuleFromDraft(draft, 'name-0000')).toEqual({
+      id: 'name-0000',
+      name: 'Name',
+      enabled: true,
+      when: 'tag:x',
+      action: { kind: 'triage', instructions: 'Do it' },
+    });
+  });
+
+  it('reads the form, keeping fields the current action does not show', () => {
+    const previous = automationDraftFromRule(triage);
+    const switched = automationDraftFromForm(
+      form({ 'automation-name': 'Renamed', 'automation-then': 'session', 'automation-ai-tool': '' }),
+      previous,
+    );
+    expect(switched).toMatchObject({
+      name: 'Renamed',
+      kind: 'session',
+      instructions: 'Set priority.',
+      mode: 'background',
+    });
+    const back = automationDraftFromForm(
+      form({ 'automation-then': 'triage', 'automation-session': 'terminal', 'automation-command': 'cmd-ux' }),
+      switched,
+    );
+    expect(back).toMatchObject({
+      kind: 'triage',
+      instructions: 'Set priority.',
+      mode: 'terminal',
+      commandId: 'cmd-ux',
+    });
+  });
+
+  it('names the first problem that would make the server refuse a draft', () => {
+    const base = emptyAutomationDraft();
+    expect(automationDraftProblem(base)).toBe('Name the rule.');
+    expect(automationDraftProblem({ ...base, name: 'x'.repeat(81) })).toMatch(/at most 80/);
+    expect(automationDraftProblem({ ...base, name: 'Ok', when: 'a\nb' })).toBe('Use a one-line search.');
+    expect(automationDraftProblem({ ...base, name: 'Ok' })).toBe('Write the instructions for the AI.');
+    expect(automationDraftProblem({ ...base, name: 'Ok', instructions: 'x'.repeat(4001) })).toMatch(/4000/);
+    expect(automationDraftProblem({ ...base, name: 'Ok', instructions: 'Go' })).toBeUndefined();
+    expect(automationDraftProblem({ ...base, name: 'Ok', kind: 'session' })).toBe(
+      'Choose the command the session starts.',
+    );
+    expect(automationDraftProblem({ ...base, name: 'Ok', kind: 'session', commandId: 'c' })).toBeUndefined();
+  });
+
+  it('moves, replaces and appends rules without touching the input', () => {
+    const rules = [triage, session];
+    expect(moveAutomationRule(rules, session.id, -1).map((rule) => rule.id)).toEqual([session.id, triage.id]);
+    expect(moveAutomationRule(rules, triage.id, -1)).toEqual(rules);
+    expect(moveAutomationRule(rules, session.id, 1)).toEqual(rules);
+    expect(moveAutomationRule(rules, 'missing', 1)).toEqual(rules);
+    expect(upsertAutomationRule(rules, { ...triage, name: 'New' })[0].name).toBe('New');
+    expect(upsertAutomationRule([triage], session)).toEqual(rules);
+    expect(rules.map((rule) => rule.id)).toEqual([triage.id, session.id]);
+  });
+
+  it('parses the server list and refuses malformed rules', () => {
+    expect(parseAutomationRules({ rules: [triage, session] }).rules).toHaveLength(2);
+    expect(parseAutomationRules({ rules: [] }).rules).toEqual([]);
+    expect(() => parseAutomationRules({ rules: [{ ...triage, action: { kind: 'group' } }] })).toThrow();
+    expect(() =>
+      parseAutomationRules({ rules: [{ ...session, action: { kind: 'session', command_id: 'c', mode: 'x' } }] }),
+    ).toThrow();
+    expect(() => parseAutomationRules({ rules: [{ ...triage, ai_tool: null }] })).toThrow();
+    expect(() => parseAutomationRules({})).toThrow();
+  });
+});

@@ -1111,6 +1111,138 @@
       }
     },
     {
+      "key": "hotsheet-web:automation-rule-dialog",
+      "package": "hotsheet-web",
+      "id": "automation-rule-dialog",
+      "name": "AutomationRuleDialog",
+      "kind": "component",
+      "purpose": "Edit Automation Rule dialog for Project Settings › Automation: name, ticket search, Then (Triage with AI or Start an AI session with a command), the action's fields, AI tool, and Save Changes.",
+      "publicExports": [
+        {
+          "name": "AutomationRuleDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/automation-rule-dialog.tsx"
+      ],
+      "source": "src/components/automation-rule-dialog.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/automation-rule-dialog.tsx",
+        "composition": "src/components/automation-rule-dialog.tsx"
+      }
+    },
+    {
+      "key": "hotsheet-web:automation-settings",
+      "package": "hotsheet-web",
+      "id": "automation-settings",
+      "name": "AutomationSettings",
+      "kind": "component",
+      "purpose": "Project Settings › Automation: the built-in Group new tickets rule, then the project's ordered automation rules as switches with a When … · Then … hint and Edit, Move Up, Move Down, and Delete actions.",
+      "publicExports": [
+        {
+          "name": "AutomationSettings"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/automation-settings.tsx"
+      ],
+      "source": "src/components/automation-settings.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [
+          "automation-settings"
+        ],
+        "publicTokens": [],
+        "placeableClasses": [
+          "automation-settings"
+        ]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/automation-settings.tsx",
+        "composition": "src/components/automation-settings.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:away-digest-dialog",
       "package": "hotsheet-web",
       "id": "away-digest-dialog",

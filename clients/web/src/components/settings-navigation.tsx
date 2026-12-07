@@ -27,6 +27,7 @@ import {
   TerminalSquare,
   Workflow,
   X,
+  Zap,
 } from 'lucide';
 
 import { type FeatureId, featureOn } from '../feature-areas';
@@ -38,6 +39,7 @@ export type SettingsCategory =
   | 'orchestration'
   | 'sources'
   | 'milestones'
+  | 'automation'
   | 'groups'
   | 'ai'
   | 'guidance'
@@ -65,6 +67,8 @@ const projectCategories = [
   { id: 'orchestration', label: 'Orchestration', icon: Workflow, iconName: 'workflow' },
   { id: 'sources', label: 'Ticket sources', icon: Database, iconName: 'database' },
   { id: 'milestones', label: 'Milestones', icon: Flag, iconName: 'flag' },
+  // Automation rules for new tickets, with the built-in Group new tickets rule first (HS2-Q60S9A).
+  { id: 'automation', label: 'Automation', icon: Zap, iconName: 'zap' },
   // Every project group, including empty ones, with rename, merge, and delete (HS2-GXKX1Q).
   { id: 'groups', label: 'Ticket groups', icon: FolderKanban, iconName: 'folder-kanban' },
   { id: 'ai', label: 'AI tools', icon: Bot, iconName: 'bot' },
@@ -116,7 +120,6 @@ export const SETTINGS_STORAGE: Record<SettingsCategory, readonly SettingsStorage
     { control: 'Project type', server: '/checkouts/{project}/orchestration/project-type' },
     // HS2-SZF152: the shared project time zone due dates end in.
     { control: 'Time zone', server: '/checkouts/{project}/time-zone-settings' },
-    { control: 'Group new tickets automatically', server: '/checkouts/{project}/ticket-creation-settings' },
     { control: 'Hide Verified column', browser: 'hotsheet.project.{project}.hide-verified-column' },
   ],
   orchestration: [
@@ -133,6 +136,11 @@ export const SETTINGS_STORAGE: Record<SettingsCategory, readonly SettingsStorage
   milestones: [
     { control: 'Shared milestone order', server: '/checkouts/{project}/milestone-settings/order' },
     { control: 'Personal milestone pins', server: '/checkouts/{project}/milestone-settings/{id}/pin' },
+  ],
+  // HS2-Q60S9A: the built-in Group new tickets rule moved here from General.
+  automation: [
+    { control: 'Group new tickets', server: '/checkouts/{project}/ticket-creation-settings' },
+    { control: 'Automation rules', server: '/checkouts/{project}/automation-rules' },
   ],
   groups: [
     { control: 'Ticket groups list', server: '/checkouts/{project}/groups' },

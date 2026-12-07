@@ -1,0 +1,179 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import type { AutomationRule } from '../api';
+import { createAutomationRulesSettings } from './automation-rules-settings';
+
+const rule = (id: string, extra: Partial<AutomationRule> = {}): AutomationRule => ({
+  id,
+  name: id,
+  enabled: true,
+  when: '',
+  action: { kind: 'triage', instructions: 'Triage.' },
+  ...extra,
+});
+const form = (entries: Record<string, string>) => {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(entries)) data.set(key, value);
+  return data;
+};
+
+function setup(initial: AutomationRule[] = [rule('a'), rule('b')]) {
+  let server = initial;
+  const project = { id: 'p' };
+  const writes: AutomationRule[][] = [];
+  const failNext: string[] = [];
+  const confirm = vi.fn(() => Promise.resolve(true));
+  const controller = createAutomationRulesSettings({
+    project: () => project,
+    read: () => Promise.resolve(server),
+    write: (_project, rules) => {
+      writes.push([...rules]);
+      const error = failNext.shift();
+      if (error) return Promise.reject(new Error(error));
+      server = [...rules];
+      return Promise.resolve(server);
+    },
+    confirm,
+    random: () => 0,
+  });
+  return { controller, writes, failNext, confirm, server: () => server };
+}
+
+describe('Automation rules settings controller (HS2-Q60S9A)', () => {
+  it('reads the list, then toggles, moves and deletes by writing the whole list', async () => {
+    const { controller, writes, confirm } = setup();
+    expect(controller.view('p').rules).toBeUndefined();
+    await controller.refresh();
+    expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['a', 'b']);
+    await controller.toggle('b', false);
+    expect(writes.at(-1)?.map((entry) => entry.enabled)).toEqual([true, false]);
+    await controller.move('b', -1);
+    expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['b', 'a']);
+    await controller.remove('a');
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Delete “a”?', tone: 'danger' }));
+    expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['b']);
+    // An unknown rule writes nothing.
+    await controller.toggle('missing', true);
+    expect(writes).toHaveLength(3);
+  });
+
+  it('keeps the list and shows a refused list write as a write failure', async () => {
+    const { controller, failNext } = setup();
+    await controller.refresh();
+    failNext.push('at most 20 automation rules are allowed');
+    await controller.toggle('a', false);
+    expect(controller.view('p')).toMatchObject({ failed: 'write', error: 'at most 20 automation rules are allowed' });
+    expect(controller.view('p').rules?.[0].enabled).toBe(true);
+    await controller.toggle('a', false);
+    expect(controller.view('p').error).toBeUndefined();
+  });
+
+  it('creates a rule only on Save Changes, keeping typed fields while Then switches', async () => {
+    const { controller, writes } = setup([]);
+    await controller.refresh();
+    controller.openNew();
+    expect(controller.dialog.value).toMatchObject({ projectId: 'p' });
+    expect(controller.dialog.value?.ruleId).toBeUndefined();
+    controller.changeDraft(form({ 'automation-name': 'Start UX', 'automation-then': 'session' }));
+    expect(controller.dialog.value?.draft).toMatchObject({ name: 'Start UX', kind: 'session', mode: 'background' });
+    expect(writes).toHaveLength(0);
+    // The dialog's own check refuses an incomplete draft without writing.
+    await controller.submit(form({ 'automation-name': 'Start UX', 'automation-then': 'session' }));
+    expect(controller.dialog.value?.error).toBe('Choose the command the session starts.');
+    expect(writes).toHaveLength(0);
+    await controller.submit(
+      form({
+        'automation-name': 'Start UX',
+        'automation-when': 'tag:ux',
+        'automation-then': 'session',
+        'automation-command': 'cmd',
+        'automation-session': 'terminal',
+        'automation-ai-tool': 'claude',
+      }),
+    );
+    expect(controller.dialog.value).toBeUndefined();
+    expect(writes.at(-1)).toEqual([
+      {
+        id: 'start-ux-0000',
+        name: 'Start UX',
+        enabled: true,
+        when: 'tag:ux',
+        action: { kind: 'session', command_id: 'cmd', mode: 'terminal' },
+        ai_tool: 'claude',
+      },
+    ]);
+  });
+
+  it('shows the server refusal in the dialog and keeps the fields and the saved list', async () => {
+    const { controller, failNext } = setup();
+    await controller.refresh();
+    controller.edit('a');
+    failNext.push('triage rule `a` instructions exceed 4000 characters');
+    await controller.submit(form({ 'automation-name': 'Renamed', 'automation-instructions': 'More.' }));
+    expect(controller.dialog.value).toMatchObject({
+      ruleId: 'a',
+      busy: false,
+      error: 'triage rule `a` instructions exceed 4000 characters',
+      draft: { name: 'Renamed', instructions: 'More.' },
+    });
+    expect(controller.view('p').rules?.[0].name).toBe('a');
+    expect(controller.view('p').error).toBeUndefined();
+    await controller.submit(form({ 'automation-name': 'Renamed', 'automation-instructions': 'More.' }));
+    expect(controller.dialog.value).toBeUndefined();
+    expect(controller.view('p').rules?.[0]).toMatchObject({ id: 'a', name: 'Renamed', enabled: true });
+  });
+
+  it('deletes from the dialog after confirmation, and Cancel closes without writing', async () => {
+    const { controller, confirm, writes } = setup();
+    await controller.refresh();
+    controller.edit('b');
+    controller.cancel();
+    expect(controller.dialog.value).toBeUndefined();
+    controller.edit('b');
+    confirm.mockResolvedValueOnce(false);
+    await controller.removeFromDialog();
+    expect(controller.dialog.value?.ruleId).toBe('b');
+    expect(writes).toHaveLength(0);
+    await controller.removeFromDialog();
+    expect(controller.dialog.value).toBeUndefined();
+    expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['a']);
+  });
+
+  it('keeps only the newest read and reports a failed read with the last list', async () => {
+    let resolveFirst: (rules: AutomationRule[]) => void = () => undefined;
+    let call = 0;
+    let fail = false;
+    const controller = createAutomationRulesSettings({
+      project: () => ({ id: 'p' }),
+      read: () => {
+        call += 1;
+        if (fail) return Promise.reject(new Error('offline'));
+        return call === 1
+          ? new Promise<AutomationRule[]>((resolve) => {
+              resolveFirst = resolve;
+            })
+          : Promise.resolve([rule('new')]);
+      },
+      write: (_project, rules) => Promise.resolve(rules),
+      confirm: () => Promise.resolve(true),
+    });
+    const first = controller.refresh();
+    await controller.refresh();
+    resolveFirst([rule('old')]);
+    await first;
+    expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['new']);
+    fail = true;
+    await controller.refresh();
+    expect(controller.view('p')).toMatchObject({ failed: 'read', error: 'offline' });
+    expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['new']);
+    controller.reset();
+    expect(controller.view('p')).toEqual({});
+  });
+
+  it('opens New Rule with the limit message once a project has 20 rules', async () => {
+    const { controller } = setup(Array.from({ length: 20 }, (_, index) => rule(`r${String(index)}`)));
+    await controller.refresh();
+    controller.openNew();
+    expect(controller.dialog.value?.error).toBe('A project can have at most 20 automation rules.');
+  });
+});

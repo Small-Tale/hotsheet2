@@ -1937,12 +1937,22 @@ spec does not: the real desktop app and type-ahead in a long list.
    (`time_zone_shared_only`) and nothing changes.
 4. Change the computer's time zone and reopen the app: Time Zone still reads Europe/Berlin.
 
+## Settings › Automation with a live AI tool (HS2-Q60S9A)
+
+Automated tests cover the rule list, dialog and writes; this checks a rule against a real AI turn.
+
+1. In Project Settings › Automation, add a triage rule with When `type:bug` and instructions that
+   set a tag. Create a bug and confirm the tag arrives with a note from `hotsheet-automation`.
+2. Switch the rule off, create another bug, and confirm nothing changes.
+3. At wide, medium and narrow widths, then wide again, in light and dark: open Edit…, switch Then
+   between both actions, and confirm the typed name stays and nothing is saved until Save Changes.
+
 ## Automatic grouping of new tickets with a live AI tool (HS2-FN018Q)
 
 Automated tests drive the grouping turn with a scripted reply; this checks a real default AI tool.
 
 1. In a project with a drivable default AI tool and at least two existing groups, confirm Project
-   Settings › General shows **Group new tickets automatically** checked.
+   Settings › Automation shows the built-in **Group new tickets** rule checked (HS2-Q60S9A).
 2. Create three tickets: one in the app, one with `hotsheet-cli new --title "…"`, and one that
    already has a group (`--group <name>`).
 3. Within about 30 seconds, the two ungrouped tickets gain fitting groups (an existing group, or a

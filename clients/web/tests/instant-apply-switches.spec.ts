@@ -11,7 +11,8 @@ import { proxyFetch, realTicketServer } from './real-ticket-server';
 /**
  * HS2-1MSTXP: settings toggles that save the moment they change are Kerf switches, in the real app
  * against a private real server. App Settings › General (Show loading activity, Standby, host health
- * disks), Project Settings › General (Group new tickets automatically, Hide Verified column) and
+ * disks), Project Settings › General (Hide Verified column), Project Settings › Automation (the
+ * built-in Group new tickets rule, HS2-Q60S9A) and
  * Project Settings › Terminals (Use my global shell history) each expose `role="switch"` and save at
  * once. Synthetic tickets only. The captures are the ticket's after images, named by page, width and
  * color scheme, across wide, medium, narrow and back to wide. At every width each switch track lines up
@@ -198,9 +199,25 @@ for (const scheme of ['light', 'dark'] as const)
       const projectNav = page.getByRole('navigation', { name: 'Project Settings' });
       await projectNav.getByRole('button', { name: 'General', exact: true }).click();
       const project = page.getByRole('region', { name: 'General Settings' });
-      const autoGroup = project.getByRole('switch', { name: 'Group new tickets automatically' });
-      await expect(autoGroup).toBeChecked();
+      // HS2-Q60S9A: Group new tickets moved to Automation as its built-in rule.
+      await expect(project.getByRole('switch', { name: /Group new tickets/ })).toHaveCount(0);
       await expect(project.getByRole('checkbox')).toHaveCount(0);
+      const verified = project.getByRole('switch', { name: 'Hide Verified column' });
+      await verified.check();
+      await expect(verified).toBeChecked();
+      await acrossWidths(page, project, 'project-general', scheme, browserName, (width) =>
+        expectAligned(project.getByText('Project Type', { exact: true }), [verified]).then((x) => {
+          expect(Math.abs(x - textColumn.get(width)!)).toBeLessThanOrEqual(2);
+        }),
+      );
+      await verified.uncheck();
+
+      // Project Settings › Automation: the built-in Group new tickets rule (HS2-Q60S9A).
+      await projectNav.getByRole('button', { name: 'Automation', exact: true }).click();
+      const automation = page.getByRole('region', { name: 'Automation Settings' });
+      const autoGroup = automation.getByRole('switch', { name: 'Group new tickets' });
+      await expect(autoGroup).toBeChecked();
+      await expect(automation.getByRole('checkbox')).toHaveCount(0);
       await autoGroup.uncheck();
       await expect
         .poll(
@@ -213,15 +230,9 @@ for (const scheme of ['light', 'dark'] as const)
         )
         .toBe(false);
       await autoGroup.check();
-      const verified = project.getByRole('switch', { name: 'Hide Verified column' });
-      await verified.check();
-      await expect(verified).toBeChecked();
-      await acrossWidths(page, project, 'project-general', scheme, browserName, (width) =>
-        expectAligned(project.getByText('Project Type', { exact: true }), [autoGroup, verified]).then((x) => {
-          expect(Math.abs(x - textColumn.get(width)!)).toBeLessThanOrEqual(2);
-        }),
-      );
-      await verified.uncheck();
+      await acrossWidths(page, automation, 'automation', scheme, browserName, async () => {
+        await expect(autoGroup).toBeVisible();
+      });
 
       // Project Settings › Terminals.
       await projectNav.getByRole('button', { name: 'Terminals', exact: true }).click();
@@ -252,9 +263,9 @@ test('HS2-Q9PNG0 refused instant-apply Settings saves announce and restore the l
   const settings = [
     {
       name: 'automatic-grouping',
-      category: 'General',
-      region: 'project-general',
-      label: 'Group new tickets automatically',
+      category: 'Automation',
+      region: 'automation',
+      label: 'Group new tickets',
       endpoint: `/checkouts/${server.checkoutId}/ticket-creation-settings`,
       field: 'auto_group_new_tickets',
       toast: 'Could not save automatic grouping.',
@@ -386,28 +397,29 @@ test('HS2-KGAA88 Project Settings scope chips show where each value comes from, 
     });
     await openProject(page, server);
     await page.getByLabel('Settings View').click();
-    await page
-      .getByRole('navigation', { name: 'Project Settings' })
-      .getByRole('button', { name: 'General', exact: true })
-      .click();
-    const project = page.getByRole('region', { name: 'General Settings' });
-    const autoGroup = project.getByRole('switch', { name: 'Group new tickets automatically' });
-    const chip = project.getByRole('button', { name: /^Group new tickets automatically Storage: / });
+    const projectNav = page.getByRole('navigation', { name: 'Project Settings' });
+    await projectNav.getByRole('button', { name: 'General', exact: true }).click();
+    const general = page.getByRole('region', { name: 'General Settings' });
+    await expect(general.getByRole('button', { name: /^Time Zone Storage: / })).toHaveAccessibleName(
+      'Time Zone Storage: Built-in default',
+    );
+    await expect(general.locator('[data-setting-scope="browser"]')).toContainText('This browser');
+    await projectNav.getByRole('button', { name: 'Automation', exact: true }).click();
+    // HS2-Q60S9A: the built-in Group new tickets rule keeps its scope chip in Automation.
+    const project = page.getByRole('region', { name: 'Automation Settings' });
+    const autoGroup = project.getByRole('switch', { name: 'Group new tickets' });
+    const chip = project.getByRole('button', { name: /^Group new tickets Storage: / });
     const layers = async () =>
       (
         await server.request<{ settings: { source: string | null; layers: Record<string, unknown> }[] }>(
           `/checkouts/${server.checkoutId}/settings?keys=auto_group_new_tickets`,
         )
       ).settings[0];
-    await expect(chip).toHaveAccessibleName('Group new tickets automatically Storage: Built-in default');
-    await expect(project.getByRole('button', { name: /^Time Zone Storage: / })).toHaveAccessibleName(
-      'Time Zone Storage: Built-in default',
-    );
-    await expect(project.locator('[data-setting-scope="browser"]')).toContainText('This browser');
+    await expect(chip).toHaveAccessibleName('Group new tickets Storage: Built-in default');
 
     // An edit with no value writes the setting's default scope, the committed project settings.
     await autoGroup.uncheck();
-    await expect(chip).toHaveAccessibleName('Group new tickets automatically Storage: Shared with project');
+    await expect(chip).toHaveAccessibleName('Group new tickets Storage: Shared with project');
     await expect(page.getByText(/Teammates get it after you commit and push/).first()).toBeVisible();
     expect((await layers()).layers).toMatchObject({ shared: false, local: null });
 
@@ -419,7 +431,7 @@ test('HS2-KGAA88 Project Settings scope chips show where each value comes from, 
       .click();
     await expect(chip).toHaveAccessibleName(/Storage: Only on /);
     await expect(project).toContainText('Overrides Shared with project (Off)');
-    await page.screenshot({ path: test.info().outputPath('hs2-kgaa88-general-override-1280.png') });
+    await page.screenshot({ path: test.info().outputPath('hs2-kgaa88-automation-override-1280.png') });
 
     // Editing now writes the override, not the shared value.
     await autoGroup.check();
@@ -427,8 +439,8 @@ test('HS2-KGAA88 Project Settings scope chips show where each value comes from, 
     await expect(autoGroup).toBeChecked();
 
     // Reset removes the override; the shared value applies again.
-    await project.getByRole('button', { name: 'Reset Group new tickets automatically to Shared with project' }).click();
-    await expect(chip).toHaveAccessibleName('Group new tickets automatically Storage: Shared with project');
+    await project.getByRole('button', { name: 'Reset Group new tickets to Shared with project' }).click();
+    await expect(chip).toHaveAccessibleName('Group new tickets Storage: Shared with project');
     await expect(autoGroup).not.toBeChecked();
     expect((await layers()).source).toBe('shared');
 
@@ -447,18 +459,18 @@ test('HS2-KGAA88 Project Settings scope chips show where each value comes from, 
       if (width === 390) await hideSidebarDrawer(page);
       await page.screenshot({ path: test.info().outputPath(`hs2-kgaa88-lifecycle-${width}.png`) });
     }
-    // Project › General again at phone width, with the drawer closed.
+    // Project › Automation again at phone width, with the drawer closed (HS2-Q60S9A).
     await page.setViewportSize({ width: 1280, height: 900 });
     await page
       .getByRole('navigation', { name: 'Project Settings' })
-      .getByRole('button', { name: 'General', exact: true })
+      .getByRole('button', { name: 'Automation', exact: true })
       .click();
     await expect(chip).toBeVisible();
-    await page.screenshot({ path: test.info().outputPath('hs2-kgaa88-general-1280.png') });
+    await page.screenshot({ path: test.info().outputPath('hs2-kgaa88-automation-1280.png') });
     await page.setViewportSize({ width: 390, height: 900 });
     await hideSidebarDrawer(page);
     await expect(chip).toBeVisible();
-    await page.screenshot({ path: test.info().outputPath('hs2-kgaa88-general-390.png') });
+    await page.screenshot({ path: test.info().outputPath('hs2-kgaa88-automation-390.png') });
   } finally {
     await server.stop(page);
   }

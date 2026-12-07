@@ -391,11 +391,13 @@ test('preserves navigation geometry through Kerf List layouts (HS2-ZMN977)', asy
         list = navigation.locator('[data-component="list"]:has(> [data-component="list-item"])').first(),
         rows = list.getByRole('button');
       if (component === 'settings-navigation') {
-        // HS2-H4BKQS: the regular project demo includes the independent Milestones category (HS2-VNQ4AS).
+        // HS2-H4BKQS: the regular project demo includes the independent Milestones category (HS2-VNQ4AS),
+        // followed by Automation (HS2-Q60S9A).
         await expect(rows).toHaveText([
           'General',
           'Ticket sources',
           'Milestones',
+          'Automation',
           'Ticket groups',
           'AI tools',
           'Project guidance',

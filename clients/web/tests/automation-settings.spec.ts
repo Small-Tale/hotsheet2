@@ -1,0 +1,316 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { expect, type Locator, type Page, test } from '@playwright/test';
+
+import type { AutomationRule, FullTicket } from '../src/api';
+import { isMobileViewport } from '../src/mobile-layout';
+import { openMockedProject } from './open-mocked-project';
+import { proxyFetch, realTicketServer } from './real-ticket-server';
+
+/**
+ * HS2-Q60S9A: Project Settings › Automation on a real isolated server. The built-in Group new
+ * tickets rule comes first; New Rule… creates triage and session rules through Edit Automation
+ * Rule, which writes only on Save Changes (HS2-RE1PS6); each rule's switch and "…" menu (Edit…,
+ * Move Up, Move Down, Delete…) write the whole list; a server refusal shows in the dialog.
+ */
+type Server = Awaited<ReturnType<typeof realTicketServer>>;
+const captures = join('target', 'visual-captures', 'hs2-q60s9a');
+mkdirSync(captures, { recursive: true });
+const COMMANDS = [
+  { id: 'cmd-ux', title: 'Process UX review intake', kind: 'ai', prompt: 'Process the intake ticket.' },
+  { id: 'cmd-queue', title: 'Work the Up Next queue', kind: 'ai', prompt: 'Work the queue.' },
+];
+
+async function openProject(page: Page, server: Server, puts: string[]) {
+  const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+  await page.routeWebSocket(/.*/, (route) => {
+    void route.close();
+  });
+  await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+    route.fulfill({
+      status: 201,
+      json: { id: server.checkoutId, root: server.root, name: 'Launchpad', stores: [server.store], apiPath },
+    }),
+  );
+  await page.route(`**${apiPath}/**`, async (route) => {
+    const incoming = new URL(route.request().url());
+    const path = incoming.pathname.slice(apiPath.length);
+    // Synthetic saved commands for session rules; the rule list itself goes to the real server.
+    if (path === '/commands' && route.request().method() === 'GET')
+      return route.fulfill({ json: COMMANDS, headers: { ETag: '"fixture"' } });
+    if (route.request().method() === 'PUT' && path.endsWith('/automation-rules'))
+      puts.push(route.request().postData() ?? '');
+    try {
+      const response = await proxyFetch(route, {
+        url: `${server.url}${path}${incoming.search}`,
+        headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        timeout: 60_000,
+      });
+      await route.fulfill({ response });
+    } catch {
+      await route.abort().catch(() => undefined);
+    }
+  });
+  await page.goto('/');
+  await openMockedProject(page);
+  await expect(page.locator('[data-component="ticket-list"] [data-ticket-slug]').first()).toBeVisible();
+  await expect(page.locator('#app-loading-indicator')).toHaveCount(0);
+}
+
+async function pick(page: Page, scope: Locator, label: string, option: string) {
+  const select = scope.getByRole('combobox', { name: label, exact: true });
+  await select.click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+  await expect(select).toContainText(option);
+}
+
+test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches and deletes rules', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(240_000);
+  const server = await realTicketServer();
+  const puts: string[] = [];
+  const rules = async () =>
+    (await server.request<{ rules: AutomationRule[] }>(`/checkouts/${server.checkoutId}/automation-rules`)).rules;
+  const shot = (name: string) =>
+    page.screenshot({ path: join(captures, `${name}-${browserName}.png`), animations: 'disabled' });
+  try {
+    await server.request<FullTicket>(`/checkouts/${server.checkoutId}/tickets`, 'POST', {
+      title: 'Automation fixture',
+      category: 'task',
+      tags: [],
+    });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await openProject(page, server, puts);
+    await page.getByLabel('Settings View').click();
+    const nav = page.getByRole('navigation', { name: 'Project Settings' });
+    // Automation comes right after Milestones.
+    const labels = await nav.getByRole('button').allTextContents();
+    expect(labels.indexOf('Automation')).toBe(labels.indexOf('Milestones') + 1);
+    await nav.getByRole('button', { name: 'Automation', exact: true }).click();
+    const region = page.getByRole('region', { name: 'Automation Settings' });
+    const builtIn = region.getByRole('switch', { name: 'Group new tickets' });
+    await expect(builtIn).toBeChecked();
+    await expect(region.getByText('No other rules yet.', { exact: false })).toBeVisible();
+    await expect(region.getByRole('button', { name: /Group new tickets Rule Actions/ })).toHaveCount(0);
+    await shot('built-in-only-1440');
+
+    // New Rule… → a triage rule. Typing never writes; Save Changes writes once.
+    await page.getByRole('button', { name: 'New Rule…' }).click();
+    const dialog = page.locator('[data-dialog-component="automation-rule-dialog"]');
+    await expect(dialog.getByRole('heading', { name: 'New Automation Rule' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Delete Rule…' })).toHaveCount(0);
+    await expect(dialog.getByText('AI May Change')).toHaveCount(0);
+    // An empty name is refused in the dialog without a write.
+    await dialog.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('Name the rule.');
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Triage incoming bugs');
+    await dialog.getByRole('textbox', { name: 'When a New Ticket Matches' }).fill('type:bug');
+    await dialog.getByRole('textbox', { name: 'Instructions' }).fill('Set priority from the impact described.');
+    await pick(page, dialog, 'AI Tool', 'Project Default');
+    await shot('dialog-triage-1440');
+    expect(puts).toHaveLength(0);
+    await dialog.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(puts).toHaveLength(1);
+    let saved = await rules();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      name: 'Triage incoming bugs',
+      enabled: true,
+      when: 'type:bug',
+      action: { kind: 'triage', instructions: 'Set priority from the impact described.' },
+    });
+    expect(saved[0].id).toMatch(/^triage-incoming-bugs-[a-z0-9]{4}$/);
+    expect(saved[0].ai_tool).toBeUndefined();
+    const triageSwitch = region.getByRole('switch', { name: 'Triage incoming bugs' });
+    await expect(triageSwitch).toBeChecked();
+    await expect(region).toContainText('When type:bug · Then triage with AI');
+
+    // New Rule… → a session rule; switching Then keeps the typed name.
+    await page.getByRole('button', { name: 'New Rule…' }).click();
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Split UX review captures');
+    await dialog.getByRole('textbox', { name: 'When a New Ticket Matches' }).fill('tag:ux-review');
+    await pick(page, dialog, 'Then', 'Start an AI Session with a Command');
+    await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Split UX review captures');
+    await expect(dialog.getByRole('textbox', { name: 'Instructions' })).toHaveCount(0);
+    await expect(dialog.getByRole('combobox', { name: 'Session', exact: true })).toContainText('Background');
+    await pick(page, dialog, 'Command', 'Process UX review intake');
+    await shot('dialog-session-1440');
+    await dialog.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(dialog).toHaveCount(0);
+    saved = await rules();
+    expect(saved.map((rule) => rule.name)).toEqual(['Triage incoming bugs', 'Split UX review captures']);
+    expect(saved[1].action).toEqual({ kind: 'session', command_id: 'cmd-ux', mode: 'background' });
+    await expect(region).toContainText('When tag:ux-review · Then start “Process UX review intake” in the background');
+
+    // The switch writes the list at once.
+    await triageSwitch.uncheck();
+    await expect.poll(async () => (await rules())[0].enabled).toBe(false);
+    await expect(triageSwitch).not.toBeChecked();
+
+    // Move Up through the row's "…" menu.
+    const menu = async (rule: string, item: string) => {
+      await region.getByRole('button', { name: `${rule} Rule Actions` }).click();
+      await page.getByRole('menuitem', { name: item }).click();
+    };
+    await region.getByRole('button', { name: 'Split UX review captures Rule Actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Move Down' })).toBeDisabled();
+    await expect(page.getByRole('menuitem', { name: 'Run on Existing Tickets…' })).toHaveCount(0);
+    await shot('rule-menu-1440');
+    await page.getByRole('menuitem', { name: 'Move Up' }).click();
+    await expect
+      .poll(async () => (await rules()).map((rule) => rule.name))
+      .toEqual(['Split UX review captures', 'Triage incoming bugs']);
+    const rows = region.locator('[data-automation-rule-row]');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(1)).toContainText('Split UX review captures');
+    await shot('several-rules-1440');
+
+    // Edit… keeps the id and enabled state; a server refusal shows in the dialog and keeps the fields.
+    await menu('Triage incoming bugs', 'Edit…');
+    await expect(dialog.getByRole('heading', { name: 'Edit Automation Rule' })).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: 'Instructions' })).toHaveValue(
+      'Set priority from the impact described.',
+    );
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Triage bugs');
+    const refusal = 'triage rule `x` instructions exceed 4000 characters';
+    await page.route('**/automation-rules', (route) =>
+      route.request().method() === 'PUT' ? route.fulfill({ status: 400, json: { error: refusal } }) : route.fallback(),
+    );
+    await dialog.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(dialog.getByRole('alert')).toContainText(refusal);
+    await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Triage bugs');
+    await shot('dialog-server-error-1440');
+    await page.unroute('**/automation-rules');
+    await dialog.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(dialog).toHaveCount(0);
+    saved = await rules();
+    expect(saved[1]).toMatchObject({ name: 'Triage bugs', enabled: false });
+
+    // Narrow: the dialog is a bottom sheet; Cancel closes it without a write.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const writesBefore = puts.length;
+    await menu('Split UX review captures', 'Edit…');
+    await expect(dialog).toHaveAttribute('data-presentation', 'bottom-sheet');
+    await shot('dialog-session-390');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(puts.length).toBe(writesBefore);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+
+    // Delete… asks first; Delete Rule… in the dialog does the same.
+    await menu('Triage bugs', 'Delete…');
+    const confirm = page.locator('[data-confirmation-dialog="true"]');
+    await expect(confirm).toContainText('Delete “Triage bugs”?');
+    await confirm.getByRole('button', { name: 'Delete Rule' }).click();
+    await expect.poll(async () => (await rules()).map((rule) => rule.name)).toEqual(['Split UX review captures']);
+    await menu('Split UX review captures', 'Edit…');
+    await dialog.getByRole('button', { name: 'Delete Rule…' }).click();
+    await confirm.getByRole('button', { name: 'Delete Rule' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(rules).toEqual([]);
+    await expect(region.getByText('No other rules yet.', { exact: false })).toBeVisible();
+
+    // The built-in rule still writes its own setting.
+    await builtIn.uncheck();
+    await expect
+      .poll(
+        async () =>
+          (
+            await server.request<{ auto_group_new_tickets: boolean }>(
+              `/checkouts/${server.checkoutId}/ticket-creation-settings`,
+            )
+          ).auto_group_new_tickets,
+      )
+      .toBe(false);
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await server.stop();
+  }
+});
+
+test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and color schemes', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(240_000);
+  const server = await realTicketServer();
+  const puts: string[] = [];
+  try {
+    await server.request<FullTicket>(`/checkouts/${server.checkoutId}/tickets`, 'POST', {
+      title: 'Automation fixture',
+      category: 'task',
+      tags: [],
+    });
+    await server.request(`/checkouts/${server.checkoutId}/automation-rules`, 'PUT', {
+      rules: [
+        {
+          id: 'split-ux-review-a1b2',
+          name: 'Split UX review captures into follow-up tickets with screenshots attached',
+          enabled: true,
+          when: 'tag:ux-review AND NOT has:group AND category:feature',
+          action: { kind: 'session', command_id: 'cmd-ux', mode: 'terminal' },
+        },
+        {
+          id: 'triage-bugs-c3d4',
+          name: 'Triage incoming bugs',
+          enabled: false,
+          when: 'type:bug',
+          action: { kind: 'triage', instructions: 'Set priority from the impact described.' },
+        },
+      ],
+    });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await openProject(page, server, puts);
+    await page.getByLabel('Settings View').click();
+    await page
+      .getByRole('navigation', { name: 'Project Settings' })
+      .getByRole('button', { name: 'Automation', exact: true })
+      .click();
+    const region = page.getByRole('region', { name: 'Automation Settings' });
+    const dialog = page.locator('[data-dialog-component="automation-rule-dialog"]');
+    await expect(region.locator('[data-automation-rule-row]')).toHaveCount(3);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of [1440, 900, 390, 1440].entries()) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+        await expect(region).toBeVisible();
+        const rows = region.locator('[data-automation-rule-row]');
+        await expect(rows).toHaveCount(3);
+        // No horizontal overflow; each rule's "…" stays inside the framed list.
+        expect(await region.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+        const frame = await region.locator('[data-automation-rules]').boundingBox();
+        for (const name of [
+          'Split UX review captures into follow-up tickets with screenshots attached',
+          'Triage incoming bugs',
+        ]) {
+          const trigger = await region.getByRole('button', { name: `${name} Rule Actions` }).boundingBox();
+          expect(trigger && frame && trigger.x + trigger.width <= frame.x + frame.width).toBe(true);
+        }
+        await page.screenshot({
+          path: join(captures, `list-${scheme}-${String(step)}-${String(width)}-${browserName}.png`),
+          animations: 'disabled',
+        });
+        if (step < 3) {
+          await region.getByRole('button', { name: 'Triage incoming bugs Rule Actions' }).click();
+          await page.getByRole('menuitem', { name: 'Edit…' }).click();
+          // The app's mobile breakpoint (`isMobileViewport`) picks the bottom sheet, as for milestones.
+          await expect(dialog).toHaveAttribute('data-presentation', isMobileViewport(width) ? 'bottom-sheet' : 'modal');
+          await page.screenshot({
+            path: join(captures, `dialog-triage-${scheme}-${String(width)}-${browserName}.png`),
+            animations: 'disabled',
+          });
+          await dialog.getByRole('button', { name: 'Cancel' }).click();
+          await expect(dialog).toHaveCount(0);
+        }
+      }
+    }
+    expect(puts).toHaveLength(0);
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await server.stop();
+  }
+});

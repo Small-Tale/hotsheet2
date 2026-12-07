@@ -54,7 +54,9 @@ const MAINTAINER_CHECKBOX_EXCEPTIONS: Record<string, string> = {
 const INSTANT_APPLY_TOGGLES: readonly (readonly [file: string, anchor: string])[] = [
   ['components/settings-workspace.tsx', 'COMMANDS_AND_AI_ACTIONS.toggleLoadingActivity'],
   ['components/settings-workspace.tsx', 'COMMANDS_AND_AI_ACTIONS.toggleGlobalShellHistory'],
-  ['components/settings-workspace.tsx', 'NOTIFICATIONS_AND_LINKS_ACTIONS.toggleAutoGroupNewTickets'],
+  // HS2-Q60S9A: the built-in Group new tickets rule and each automation rule's switch.
+  ['components/automation-settings.tsx', 'NOTIFICATIONS_AND_LINKS_ACTIONS.toggleAutoGroupNewTickets'],
+  ['components/automation-settings.tsx', 'AUTOMATION_ACTIONS.toggleAutomationRule'],
   ['components/settings-workspace.tsx', 'NOTIFICATIONS_AND_LINKS_ACTIONS.toggleVerifiedColumn'],
   ['components/standby-settings.tsx', 'STANDBY_SETTING_FIELDS.enabled'],
   ['components/host-disk-settings.tsx', 'SHELL_AND_GLOBAL_ACTIONS.toggleHostDisk'],

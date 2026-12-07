@@ -371,6 +371,50 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "automation-rule-dialog",
+      "name": "AutomationRuleDialog",
+      "kind": "component",
+      "purpose": "Edit Automation Rule dialog for Project Settings › Automation: name, ticket search, Then (Triage with AI or Start an AI session with a command), the action's fields, AI tool, and Save Changes.",
+      "useWhen": [
+        "Hot Sheet needs edit Automation Rule dialog for Project Settings › Automation: name, ticket search, Then (Triage with AI or Start an AI session with a command), the action's fields, AI tool, and Save Changes."
+      ],
+      "avoidWhen": [
+        "The interaction does not need Hot Sheet's domain-specific AutomationRuleDialog behavior."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/automation-rule-dialog.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
+      "id": "automation-settings",
+      "name": "AutomationSettings",
+      "kind": "component",
+      "purpose": "Project Settings › Automation: the built-in Group new tickets rule, then the project's ordered automation rules as switches with a When … · Then … hint and Edit, Move Up, Move Down, and Delete actions.",
+      "useWhen": [
+        "Hot Sheet needs project Settings › Automation: the built-in Group new tickets rule, then the project's ordered automation rules as switches with a When … · Then … hint and Edit, Move Up, Move Down, and Delete actions."
+      ],
+      "avoidWhen": [
+        "The interaction does not need Hot Sheet's domain-specific AutomationSettings behavior."
+      ],
+      "publicClasses": [
+        "automation-settings"
+      ],
+      "publicTokens": [],
+      "source": "src/components/automation-settings.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "away-digest-dialog",
       "name": "AwayDigestDialog",
       "kind": "component",

@@ -64,5 +64,34 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   validation. `hotsheet-cli settings get automation_rules` reads it.
 - `GET`/`PUT /checkouts/{reference}/automation-rules` read and replace `{"rules":[…]}`
   (OpenAPI `AutomationRules`).
-- Settings › Automation in the web client is HS2-Q60S9A. Run on Existing Tickets… is deferred
+- Settings › Automation in the web client is §39.4. Run on Existing Tickets… is deferred
   to HS2-85N9NY.
+
+## 39.4 Project Settings › Automation (HS2-Q60S9A)
+
+The web client's project settings category **Automation** comes right after Milestones.
+
+- **Rule list.** A framed list. Its first row is the built-in **Group new tickets** rule: a
+  switch bound to `auto_group_new_tickets` through `/ticket-creation-settings`, with its storage
+  scope chip. It can only be switched on or off, and it is hidden while the Automatic ticket
+  grouping feature is off. The project's own rules follow in the order they run. Each is a switch
+  (the rule's name, with the hint "When … · Then …") and a "…" menu: **Edit…**, **Move Up**,
+  **Move Down**, **Delete…** (confirmed). The switch, moves and Delete write the whole list
+  (`PUT /automation-rules`) at once. A refused or failed write keeps the last saved list and shows
+  a banner; a failed read offers Retry.
+- **New Rule…** sits in the settings heading's action slot ("Rule…" when compact), as New
+  Milestone… does, and opens **New Automation Rule**.
+- **Edit Automation Rule** (a modal, or a bottom sheet below the app's mobile breakpoint): Name,
+  **When a New Ticket Matches** (ticket search; empty means every new ticket), **Then** (_Triage
+  with AI_ or _Start an AI Session with a Command_), then either **Instructions** or
+  **Command** (the project's saved commands) and **Session** (_Background_, the default, or _New
+  Terminal_), and **AI Tool** (_Project Default_ or an installed tool). There is no per-rule
+  allowed-changes list (HS2-S54KA4 feedback). The footer has **Delete Rule…** (existing rules
+  only), **Cancel** and **Save Changes**. The dialog writes only on Save Changes, never while
+  typing (HS2-RE1PS6). The client checks the server's limits first, and shows a server refusal in
+  the dialog with the fields kept.
+- **Ids.** A new rule's id is its name in lowercase letters, digits and `-` plus a four-character
+  random suffix, unique in the list and never `group-new-tickets`.
+- **Freshness.** The list is read when the category opens and when the project is activated
+  while it shows. The server does not yet announce rule changes, so another client's edit
+  appears on the next open (HS2-PV2F9H).

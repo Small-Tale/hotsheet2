@@ -78,6 +78,7 @@ import {
 import { createLocalRunStarts, mergeRefreshedCommandRuns } from '../command-run-refresh';
 import { type AiFeedbackDialogState } from '../components/ai-feedback-dialog';
 import { APP_WORKBENCH_ID } from '../components/app-shell';
+import { wireAutomationSettings } from '../components/automation-settings-interactions';
 import { type BulkTicketDialogState } from '../components/bulk-ticket-dialog';
 import type { ConfidenceCalibrationState } from '../components/confidence-calibration';
 import {
@@ -168,6 +169,7 @@ import { featureOn, featureSettings, shellModeEnabled, viewModeShown } from '../
 import { createAiConfigurationController } from '../features/ai-configuration';
 import { createAnnouncerController } from '../features/announcer-controller';
 import { createAutomaticTicketGrouping } from '../features/automatic-ticket-grouping';
+import { createAutomationRulesSettings } from '../features/automation-rules-settings';
 import { createBoardColumnPaging } from '../features/board-column-paging';
 import { createBrowserGrants } from '../features/browser-grants';
 import { createClaimClockController } from '../features/claim-clock';
@@ -350,6 +352,7 @@ import { parseGuidanceSourceUpdates } from '../server-response-parsers';
 import { restoreSectionTabs, selectionRestorable, type SessionSectionTabs } from '../session-restore-guard';
 import {
   AUTO_GROUP_NEW_TICKETS_KEY,
+  AUTOMATION_SCOPED_KEYS,
   PROJECT_GENERAL_SCOPED_KEYS,
   SHARED_SETTING_WRITE_TOAST,
   TIME_ZONE_KEY,
@@ -3867,15 +3870,20 @@ export async function startHotSheetWebClient() {
                     refreshTrashSettings(current, settingsQuiet),
                     settingScopes.refresh(current.id, [TRASH_CLEANUP_DAYS_KEY], settingsQuiet),
                   ])
-                : category === 'project-general'
+                : category === 'automation'
                   ? Promise.all([
                       refreshTicketCreationSettings(current, settingsQuiet),
-                      projectTimeZoneSettings.refresh(current.id, settingsQuiet),
-                      settingScopes.refresh(current.id, PROJECT_GENERAL_SCOPED_KEYS, settingsQuiet),
+                      settingScopes.refresh(current.id, AUTOMATION_SCOPED_KEYS, settingsQuiet),
+                      automationRules.refresh(current),
                     ])
-                  : category === 'groups'
-                    ? ticketGroupSettings.refresh(current)
-                    : Promise.resolve(),
+                  : category === 'project-general'
+                    ? Promise.all([
+                        projectTimeZoneSettings.refresh(current.id, settingsQuiet),
+                        settingScopes.refresh(current.id, PROJECT_GENERAL_SCOPED_KEYS, settingsQuiet),
+                      ])
+                    : category === 'groups'
+                      ? ticketGroupSettings.refresh(current)
+                      : Promise.resolve(),
       // A warm project restores its cached AI tool inventory at activation; only a cold project (or the
       // open AI settings page, which wants an authoritative answer) loads it here (HS2-AZZ9TF).
       aiRefresh =
@@ -6541,6 +6549,16 @@ export async function startHotSheetWebClient() {
   const { settingsWorkspace } = createSettingsSurface({
     settingsCategory: () => settingsCategory(),
     milestoneSettings: (current) => milestoneSettings.view(current),
+    automation: (current) => ({
+      ...automationRules.view(current.id),
+      commands: commandDefinitions.value.map(({ id, title }) => ({ id, title })),
+      dialog: {
+        state: automationRules.dialog.value?.projectId === current.id ? automationRules.dialog.value : undefined,
+        commands: commandDefinitions.value.map(({ id, title }) => ({ id, title })),
+        aiTools: aiTools.value,
+        compact: viewportMobile.value,
+      },
+    }),
     projectGeneral: (projectId) => orchestrationSurface.projectGeneral(projectId),
     orchestration: (current) => orchestrationSurface.orchestration(current),
     pendingPermissionRequest: () => (permissionPopupInSettings() ? permissionPopupSurface('flow') : undefined),
@@ -7342,6 +7360,13 @@ export async function startHotSheetWebClient() {
     refreshProject: (options) => refreshProject(options),
     showToast,
   });
+  // Project Settings › Automation (HS2-Q60S9A): the project's ordered automation rules.
+  const automationRules = createAutomationRulesSettings<Project>({
+    project,
+    read: async (current) => (await new Api(current.apiPath, '').automationRules(current.id)).rules,
+    write: async (current, rules) => (await new Api(current.apiPath, '').saveAutomationRules(current.id, rules)).rules,
+    confirm: (options) => confirmation.request(options),
+  });
   // Project Settings › Ticket groups (HS2-GXKX1Q): every group, with rename, merge, and delete.
   const ticketGroupSettings = createTicketGroupSettingsController({
     project,
@@ -8019,6 +8044,31 @@ export async function startHotSheetWebClient() {
   });
   const disposeToolbarVisibility = wireWorkspaceToolbarVisibility(appRoot);
   const disposeTicketSchedule = wireTicketSchedule(document.body, ticketSchedule);
+  // Project Settings › Automation (HS2-Q60S9A): New Rule…, each rule's menu, and its dialog.
+  const disposeAutomationSettings = wireAutomationSettings(document.body, {
+    newRule: automationRules.openNew,
+    toggle: (rule, enabled) => {
+      void automationRules.toggle(rule, enabled);
+    },
+    edit: automationRules.edit,
+    move: (rule, delta) => {
+      void automationRules.move(rule, delta);
+    },
+    remove: (rule) => {
+      void automationRules.remove(rule);
+    },
+    changeDraft: automationRules.changeDraft,
+    submit: (form) => {
+      void automationRules.submit(form);
+    },
+    cancel: automationRules.cancel,
+    removeFromDialog: () => {
+      void automationRules.removeFromDialog();
+    },
+    retry: () => {
+      void automationRules.retry();
+    },
+  });
   // Project Settings › Ticket groups (HS2-GXKX1Q); its menus and Merge dialog render in the top layer.
   const disposeTicketGroupSettings = wireTicketGroupSettings(document.body, {
     newGroup: ticketGroupSettings.newGroup,
@@ -8793,6 +8843,7 @@ export async function startHotSheetWebClient() {
     refreshTrashSettings,
     refreshTicketCreationSettings,
     refreshTicketGroupSettings: (current?: Project) => ticketGroupSettings.refresh(current),
+    refreshAutomationRules: (current?: Project) => automationRules.refresh(current),
     capturingShortcutId,
     saveAiDefaults,
     selectDefaultModel,
@@ -9363,6 +9414,8 @@ export async function startHotSheetWebClient() {
       remoteStreamDownTimers.clear();
       disposeToolbarVisibility();
       disposeTicketGroupSettings();
+      disposeAutomationSettings();
+      automationRules.reset();
       disposeMilestones();
       disposeMilestoneSettings();
       disposeMilestoneActivation();
