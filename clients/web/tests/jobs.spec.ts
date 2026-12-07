@@ -12,9 +12,12 @@ import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-t
 
 for (const mode of ['List', 'Started'] as const) {
   test(`HS2-KBGVB7 keeps the ${mode} ticket collection when Jobs settles`, async ({ page }, testInfo) => {
-    let releaseJobs!: () => void;
+    let releaseJobs!: () => void, jobsArrived!: () => void;
     const jobsHeld = new Promise<void>((resolve) => {
       releaseJobs = resolve;
+    });
+    const jobsRequested = new Promise<void>((resolve) => {
+      jobsArrived = resolve;
     });
     const server = await realTicketServer({
       seed: (fixture) => seedLocalGitTickets(fixture, [{ status: 'started', count: 24 }]).then(() => undefined),
@@ -38,7 +41,10 @@ for (const mode of ['List', 'Started'] as const) {
         const request = route.request();
         const incoming = new URL(request.url());
         const endpoint = incoming.pathname.slice(apiPath.length);
-        if (endpoint === jobsPath && request.method() === 'GET') await jobsHeld;
+        if (endpoint === jobsPath && request.method() === 'GET') {
+          jobsArrived();
+          await jobsHeld;
+        }
         const response = await proxyFetch(route, {
           url: `${server.url}${endpoint}${incoming.search}`,
           headers: { ...request.headers(), 'X-Hotsheet-Secret': server.secret },
@@ -56,16 +62,21 @@ for (const mode of ['List', 'Started'] as const) {
         mode === 'Started'
           ? page.locator('[data-column-id="started"]')
           : page.locator('[data-component="ticket-list"]');
-      const loading = scope.getByText('Loading Jobs…');
+      // HS2-SWRKDM: the first Jobs read shows no placeholder above the tickets; one that appeared and
+      // vanished moved every row under an in-progress click.
+      const loading = scope.getByText('Loading Jobs…'),
+        jobsRegion = scope.locator('[data-jobs-project]');
       const row = scope.getByRole('option').nth(15);
-      await expect(loading).toBeVisible();
+      await jobsRequested;
+      await expect(row).toBeVisible();
+      await expect(loading).toHaveCount(0);
+      await expect(jobsRegion).toHaveCount(0);
       await row.scrollIntoViewIfNeeded();
       await row.focus();
       await expect(row).toBeFocused();
       const slug = await row.getAttribute('data-ticket-slug');
       const before = await row.evaluateHandle((element) => {
         const listbox = element.closest('[role="listbox"]')!;
-        const jobs = listbox.parentElement!.querySelector('[data-jobs-project]')!;
         const scrollOwner = (row: Element) => {
           let ancestor = row.parentElement;
           while (ancestor && !/(auto|scroll)/.test(getComputedStyle(ancestor).overflowY))
@@ -82,7 +93,6 @@ for (const mode of ['List', 'Started'] as const) {
           scroller,
           scrollOwner,
           focus,
-          leadingExtent: listbox.getBoundingClientRect().top - jobs.getBoundingClientRect().top,
           scrollTop: scroller.scrollTop,
           anchorTop: element.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
         };
@@ -96,6 +106,7 @@ for (const mode of ['List', 'Started'] as const) {
         expect(resolved.ok()).toBe(true);
         expect(await resolved.json()).toMatchObject({ checkout_id: server.checkoutId, jobs: [], unreadable: [] });
         await expect(loading).toHaveCount(0);
+        await expect(jobsRegion).toHaveCount(0);
         await expect(row).toBeInViewport({ ratio: 1 });
         const continuity = await row.evaluate((element, snapshot) => {
           const rect = element.getBoundingClientRect();
@@ -108,7 +119,6 @@ for (const mode of ['List', 'Started'] as const) {
             scrollTop: snapshot.scroller.scrollTop,
             scrollDelta: Math.abs(snapshot.scroller.scrollTop - snapshot.scrollTop),
             anchorDelta: Math.abs(anchorTop - snapshot.anchorTop),
-            leadingExtent: snapshot.leadingExtent,
             focusRetained: document.activeElement === element && !snapshot.focus.blurred,
             pointerHitsRow: hit?.closest('[data-ticket-slug]') === element,
           };
@@ -124,10 +134,9 @@ for (const mode of ['List', 'Started'] as const) {
           focusRetained: true,
           pointerHitsRow: true,
         });
-        expect(continuity.leadingExtent).toBeGreaterThan(0);
         expect(continuity.scrollTop).toBeGreaterThan(0);
-        expect(continuity.scrollDelta).toBeLessThanOrEqual(continuity.leadingExtent + 1);
-        expect(continuity.anchorDelta).toBeLessThanOrEqual(continuity.leadingExtent + 1);
+        expect(continuity.scrollDelta).toBeLessThanOrEqual(1);
+        expect(continuity.anchorDelta).toBeLessThanOrEqual(1);
         await page.screenshot({ path: testInfo.outputPath('focused-row-after-jobs.png') });
         await row.click({ button: 'right' });
         await page.locator('[data-context-menu="ticket"] [data-context-action="Open ticket"]').click();

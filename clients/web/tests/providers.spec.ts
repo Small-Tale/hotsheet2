@@ -2300,6 +2300,18 @@ async function captureInspectorStatus(surface: Locator, path: string) {
 /** The fixed start of the HS2-XV1VCR running-turn flow's page clock. */
 const XV1VCR_T0 = Date.UTC(2026, 9, 16, 9, 0, 0);
 
+/**
+ * HS2-SWRKDM: select HS2-DEMO01 from the list and prove the click selected it. A press and release that
+ * land on different rows (a row moved under the pointer) only focus the pressed row, and the inspector
+ * then stays empty; this fails at the selection rather than at a later inspector control.
+ */
+async function selectDemoTicket(page: import('@playwright/test').Page) {
+  const row = page
+    .getByRole('listbox', { name: 'Project Tickets' })
+    .getByRole('option', { name: 'HS2-DEMO01: Use real project tickets' });
+  await row.getByText('Use real project tickets').click();
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+}
 async function mockProject(
   page: import('@playwright/test').Page,
   canUpdate = true,
@@ -26050,7 +26062,7 @@ test('hides title and tag mutation affordances when the provider cannot update',
   await mockProject(page, false);
   await page.goto('/');
   await openMockedProject(page);
-  await page.getByText('Use real project tickets').click();
+  await selectDemoTicket(page);
   const inspector = page.locator('#app-right-rail');
   await inspector.getByRole('heading', { name: 'Use real project tickets' }).dblclick();
   await expect(inspector.getByRole('textbox', { name: 'Ticket Title' })).toHaveCount(0);
@@ -26075,7 +26087,7 @@ test('keeps an open inspector status popup at its trigger after its anchor is mo
   await mockProject(page);
   await page.goto('/');
   await openMockedProject(page);
-  await page.getByText('Use real project tickets').click();
+  await selectDemoTicket(page);
   const status = page.locator('#app-right-rail .ticket-status-menu'),
     trigger = status.locator('[data-inspector-status-menu] > button'),
     menu = status.locator('[data-inspector-status-menu]');
@@ -26108,7 +26120,7 @@ test('edits and clears the Started phase without changing lifecycle status', asy
   });
   await page.goto('/');
   await openMockedProject(page);
-  await page.getByText('Use real project tickets').click();
+  await selectDemoTicket(page);
   const inspector = page.locator('#app-right-rail');
   const status = inspector.locator('.ticket-status-menu');
   const phase = status.locator('[data-component="status-badge"]');

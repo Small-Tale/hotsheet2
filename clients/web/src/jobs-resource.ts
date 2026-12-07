@@ -155,3 +155,14 @@ export function createJobsResource(
   };
 }
 export type JobsResource = ReturnType<typeof createJobsResource>;
+
+/**
+ * HS2-SWRKDM: whether a ticket collection (the List and the Started column) mounts its Jobs region.
+ * Jobs there are background context above the tickets, so the first read shows no placeholder: a
+ * "Loading Jobs…" line that appeared and vanished moved every ticket row under an in-progress click,
+ * and the press and release then landed on different rows. The region mounts once a page or an
+ * error arrives; later refreshes keep the page in place. The Workers view keeps its loading line.
+ */
+export function collectionShowsJobs(state: JobsResourceState): boolean {
+  return state.page !== undefined || Boolean(state.error);
+}

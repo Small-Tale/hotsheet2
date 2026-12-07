@@ -278,6 +278,7 @@ import { wireMilestoneFocus } from '../interactions/milestone-focus';
 import { wireMilestoneSettings } from '../interactions/milestone-settings';
 import { wireMilestones } from '../interactions/milestones';
 import type { DetailsFinishTask, NotWorkingTarget, PendingEvidence, Project } from '../interactions/types';
+import { collectionShowsJobs } from '../jobs-resource';
 import { stringArray, tryParseJson } from '../json-value';
 import { isAppleShortcutPlatform, loadShortcutOverrides, type ShortcutChord } from '../keyboard-shortcuts';
 import { createLiveStateStore } from '../live-state';
@@ -7579,7 +7580,8 @@ export async function startHotSheetWebClient() {
       const projectId = selectedProjectId.value;
       const resource = jobs.resources.value[projectId];
       void jobsClock.value;
-      return resource ? { projectId, state: resource.state.value, now: serverClocks.now(projectId) } : undefined;
+      const state = resource?.state.value;
+      return state && collectionShowsJobs(state) ? { projectId, state, now: serverClocks.now(projectId) } : undefined;
     },
     orchestrationView: () => ({
       timeline: orchestrationView.timeline.value,

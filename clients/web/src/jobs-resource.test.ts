@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ChangeEvent, JobFeedPage, JobsPage } from './api';
-import { createJobsResource } from './jobs-resource';
+import { collectionShowsJobs, createJobsResource } from './jobs-resource';
 import { demoJob } from './ux-demo/jobs-fixtures';
 
 const job = demoJob();
@@ -169,5 +169,38 @@ describe('HS2-JR20NM Jobs resource', () => {
     await resource.resync();
     expect(resource.state.value).toEqual({ loading: false, details: {} });
     expect(transport.jobs).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('HS2-SWRKDM ticket collection Jobs region', () => {
+  it('mounts only after the first read settles, then stays through refreshes, errors, empty and refill', async () => {
+    const { transport, resource } = setup();
+    const shown = () => collectionShowsJobs(resource.state.value);
+    expect(shown()).toBe(false);
+    const first = deferred<JobsPage>();
+    transport.jobs.mockReturnValueOnce(first.promise);
+    const read = resource.refresh();
+    expect(resource.state.value.loading).toBe(true);
+    expect(shown()).toBe(false);
+    first.resolve(snapshot([]));
+    await read;
+    expect(shown()).toBe(true);
+    const again = deferred<JobsPage>();
+    transport.jobs.mockReturnValueOnce(again.promise);
+    const refresh = resource.refresh();
+    expect(resource.state.value.loading).toBe(true);
+    expect(shown()).toBe(true);
+    again.resolve(snapshot());
+    await refresh;
+    expect(shown()).toBe(true);
+    resource.dispose();
+    expect(shown()).toBe(false);
+  });
+  it('mounts for a first-read error so the failure stays visible', async () => {
+    const { transport, resource } = setup();
+    transport.jobs.mockRejectedValueOnce(new Error('offline'));
+    await resource.refresh();
+    expect(resource.state.value.page).toBeUndefined();
+    expect(collectionShowsJobs(resource.state.value)).toBe(true);
   });
 });

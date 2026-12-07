@@ -156,7 +156,10 @@ Closing a project discards pending replies. There is no network polling. A local
 render clock updates ETA text using the server clock estimate; liveness and
 retention remain hosting-store decisions. Unknown progress animates only while
 the producer is live, so queued, stalled and terminal Jobs cannot imply live work.
-When an empty response clears the loading Jobs region, List and Started retain
+List and Started show no Jobs placeholder while the first Jobs read is pending;
+the Jobs region mounts only once a page or an error arrives, so a background read
+never moves ticket rows under an in-progress click (HS2-SWRKDM). The Workers view
+keeps its own "Loading Jobs…" status. When Jobs settle, List and Started retain
 the ticket listbox, focused row, scroll position and menu target (HS2-KBGVB7).
 
 ### Linked ticket summaries and readers (HS2-4VK4BN)
