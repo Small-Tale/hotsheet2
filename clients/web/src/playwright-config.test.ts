@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -191,5 +191,54 @@ describe('Playwright action caps stay within the test budget (HS2-4DCFMG)', () =
     expect(
       uncommentedActionCaps('// Sub-budget action cap (HS2-4DCFMG):\nawait a.click({ timeout: 3_000 });', 60_000),
     ).toEqual([2]);
+  });
+});
+
+/**
+ * Value imports reachable from a Playwright file. Playwright loads specs in Node, where a `.css`
+ * import is a syntax error that fails collection of every shard, so a pure module a spec reaches
+ * must never import a component's stylesheet (HS2-YCYXQ3: `workspace-ticket-sort.ts` imported the
+ * workspace header and so `workspace-header.css`).
+ */
+function stylesheetChain(start: string): string[] | undefined {
+  const parents = new Map<string, string | undefined>([[start, undefined]]);
+  const queue = [start];
+  const importPattern = /^\s*(?:import|export)\s+(?!type\b)(?:[^'";]*?\sfrom\s+)?['"](\.[^'"]+)['"]/gmu;
+  for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+    const source = readFileSync(file, 'utf8');
+    for (const [, specifier] of source.matchAll(importPattern)) {
+      const base = resolve(dirname(file), specifier);
+      const target = [base, `${base}.ts`, `${base}.tsx`, `${base}.mjs`, `${base}.js`].find(
+        (candidate) => existsSync(candidate) && !candidate.endsWith('/') && /\.\w+$/u.test(candidate),
+      );
+      if (!target || parents.has(target)) continue;
+      parents.set(target, file);
+      if (target.endsWith('.css')) {
+        const chain = [target];
+        for (let link: string | undefined = file; link; link = parents.get(link)) chain.push(link);
+        return chain;
+      }
+      queue.push(target);
+    }
+  }
+  return undefined;
+}
+
+describe('Playwright specs load in Node (HS2-YCYXQ3)', () => {
+  it('hs2_ycyxq3_no_playwright_file_reaches_a_stylesheet', () => {
+    const tests = resolve(new URL('../tests/', import.meta.url).pathname);
+    const root = resolve(tests, '..');
+    const chains = readdirSync(tests)
+      .filter((name) => /\.(?:ts|mjs)$/u.test(name))
+      .flatMap((name) => {
+        const chain = stylesheetChain(resolve(tests, name));
+        return chain ? [chain.map((file) => relative(root, file)).join(' <- ')] : [];
+      });
+    expect(chains).toEqual([]);
+  });
+
+  it('detects a stylesheet behind a pure module', () => {
+    const chain = stylesheetChain(resolve(new URL('./components/workspace-controls.tsx', import.meta.url).pathname));
+    expect(chain?.[0]).toMatch(/workspace-header\.css$/u);
   });
 });

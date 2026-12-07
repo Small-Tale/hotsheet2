@@ -2,7 +2,7 @@ import {
   applyWorkspaceSortDirection,
   type WorkspaceSort,
   type WorkspaceSortDirection,
-} from './components/workspace-header';
+} from './workspace-sort-direction';
 
 export interface WorkspaceSortableTicket {
   slug: string;

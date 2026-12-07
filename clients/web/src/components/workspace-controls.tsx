@@ -44,6 +44,11 @@ import { TICKET_GROUP_SETTINGS_ACTIONS } from '../interaction-attrs/ticket-group
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { type WorkersLive, workersLiveTitle } from '../project-live-summary';
 import { createTicketSearchModel } from '../ticket-search-model';
+import {
+  applyWorkspaceSortDirection,
+  type WorkspaceSort,
+  type WorkspaceSortDirection,
+} from '../workspace-sort-direction';
 import { QuickTicketLauncher } from './quick-ticket-composer';
 import { pairingRequestsLabel } from './settings-navigation';
 import { TicketSearchField } from './ticket-search-field';
@@ -51,8 +56,8 @@ import { TicketSearchField } from './ticket-search-field';
 export type WorkspaceViewMode =
   'list' | 'board' | 'workers' | 'orchestration' | 'notifications' | 'settings' | 'milestones';
 export type WorkspaceControlsPresentation = 'toolbar' | 'rail';
-export type WorkspaceSort = 'updated' | 'priority' | 'title' | 'status';
-export type WorkspaceSortDirection = 'ascending' | 'descending';
+export type { WorkspaceSort, WorkspaceSortDirection } from '../workspace-sort-direction';
+export { applyWorkspaceSortDirection };
 export type WorkspaceUpNextState = 'none' | 'mixed' | 'all';
 
 export function workspaceUpNextState(values: readonly boolean[]): WorkspaceUpNextState {
@@ -375,10 +380,6 @@ export function nextWorkspaceSort(
 ): { sort: WorkspaceSort; direction: WorkspaceSortDirection } {
   if (selected !== current) return { sort: selected, direction: defaultWorkspaceSortDirection(selected) };
   return { sort: current, direction: direction === 'ascending' ? 'descending' : 'ascending' };
-}
-
-export function applyWorkspaceSortDirection(comparison: number, direction: WorkspaceSortDirection): number {
-  return direction === 'ascending' ? comparison : -comparison;
 }
 
 const sortTriggerIcons: Record<WorkspaceSort, Record<WorkspaceSortDirection, { icon: IconNode; iconName: string }>> = {
