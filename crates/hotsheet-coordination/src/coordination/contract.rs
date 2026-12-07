@@ -284,6 +284,10 @@ pub struct PlannedTicket {
     /// HS2-J77XJA: dispatchable only provisionally, on a prerequisite awaiting CI.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub provisional: bool,
+    /// HS2-P92BEM: handed-off commits of open prerequisites this row stacks on. Dispatch
+    /// accepts it only from a base that contains each one (HS2-0H90R3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stacks_on: Vec<String>,
 }
 
 impl Assignment {

@@ -4079,6 +4079,13 @@ red no row or candidate is provisional, because the reservation refuses new
 provisional work until the repair. Disabled, the rows, candidates and dispatch
 refusal are exactly what they were, and neither field is serialized.
 
+**Stacked plan rows (HS2-P92BEM).** A plan row whose open prerequisites were all handed off as
+code drops `dependency_open_or_unknown`. Each such prerequisite has a pending assignment in
+handoff, verifying, integrating or CI. The row then lists those commits in `stacks_on`.
+Dispatch accepts it only from a base that contains each commit (HS2-0H90R3). A prerequisite
+still being worked, or any other open dependency, keeps the row held with no `stacks_on`. The
+snapshot reads no Git history. `stacks_on` is serialized only when non-empty.
+
 **Not built here.** Automatic `claim-next` does not consult this rule: since
 HS2-E3C530 it ignores dependency edges altogether, and whether it should use them
 under the opt-in is HS2-XYF4YT. The Workers view shows each record on its ticket's card,

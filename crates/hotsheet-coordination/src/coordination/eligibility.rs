@@ -107,25 +107,38 @@ pub(super) fn stacked_prerequisites(
         .iter()
         .copied()
         .filter(|dependency| {
-            let native = dependency.to_string();
-            state.assignments.values().any(|assignment| {
-                let commit = match &assignment.handoff {
-                    Some(HandoffEvidence::Code { commit }) => Some(commit),
-                    Some(HandoffEvidence::Findings { .. }) => None,
-                    None => assignment.commit.as_ref(),
-                };
-                assignment.ticket.connection_id == connection
-                    && assignment.ticket.native_id == native
-                    && matches!(
-                        assignment.phase,
-                        Phase::Handoff | Phase::Verifying | Phase::Integrating | Phase::Ci
-                    )
-                    && commit.is_some_and(|commit| {
-                        super::speculation_runtime::is_ancestor(project, commit, base) == Some(true)
-                    })
+            stackable_commits(state, connection, *dependency).any(|commit| {
+                super::speculation_runtime::is_ancestor(project, commit, base) == Some(true)
             })
         })
         .collect()
+}
+
+/// The handed-off code commits an assignment could stack on for one open prerequisite: those
+/// of its pending assignments in handoff, verifying, integrating or CI (HS2-0H90R3). Pure; the
+/// caller decides whether a base contains one.
+pub(super) fn stackable_commits<'a>(
+    state: &'a State,
+    connection: &'a str,
+    dependency: Ulid,
+) -> impl Iterator<Item = &'a str> + 'a {
+    let native = dependency.to_string();
+    state.assignments.values().filter_map(move |assignment| {
+        let commit = match &assignment.handoff {
+            Some(HandoffEvidence::Code { commit }) => Some(commit),
+            Some(HandoffEvidence::Findings { .. }) => None,
+            None => assignment.commit.as_ref(),
+        };
+        (assignment.ticket.connection_id == connection
+            && assignment.ticket.native_id == native
+            && matches!(
+                assignment.phase,
+                Phase::Handoff | Phase::Verifying | Phase::Integrating | Phase::Ci
+            ))
+        .then_some(commit)
+        .flatten()
+        .map(String::as_str)
+    })
 }
 
 /// Missing dependencies are unknown, not satisfied. Name every blocker. A prerequisite in

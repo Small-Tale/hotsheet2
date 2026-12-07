@@ -1787,3 +1787,65 @@ fn hs2_26jaen_a_reservation_and_its_record_are_written_together() {
     assign(Box::new(record)).unwrap();
     assert_eq!(c.speculation_ledger().unwrap().unwrap().records.len(), 1);
 }
+
+/// HS2-P92BEM: a plan row whose open prerequisites are all handed off as code drops
+/// `dependency_open_or_unknown` and names the commits it stacks on; dispatch still requires a
+/// base that contains them (HS2-0H90R3). A prerequisite still being worked, or another open
+/// dependency, keeps the row held with nothing to stack on.
+#[test]
+fn hs2_p92bem_plan_rows_name_the_handed_off_commits_a_dependent_stacks_on() {
+    let (_root, c) = fixture();
+    let store = store_of(&c);
+    let facts = Facts::default();
+    let prerequisite = ticket(&store, "Prerequisite", Vec::new());
+    let other = ticket(&store, "Other open work", Vec::new());
+    let dependent = ticket(&store, "Dependent", vec![prerequisite.id]);
+    let both = ticket(&store, "Depends on both", vec![prerequisite.id, other.id]);
+    register(&c, Role::Integrator, "i", GEN, NOW);
+    for worker in ["w1", "w2", "worker-op-pre"] {
+        register(&c, Role::Worker, worker, GEN, NOW);
+    }
+    let mut pre = assignment("op-pre", "worker-op-pre", &prerequisite.id.to_string());
+    pre.ticket.connection_id = git_connection_id(&store);
+    pre.slug = prerequisite.slug.clone();
+    c.assign("i", GEN, NOW, pre).unwrap();
+    c.replace_next_plan(
+        "i",
+        GEN,
+        &|| NOW,
+        0,
+        vec![
+            planned_for(&store, &dependent, "w1", "plan-1"),
+            planned_for(&store, &both, "w2", "plan-2"),
+        ],
+        true,
+    )
+    .unwrap();
+    let rows = |c: &Coordinator| {
+        c.snapshot_probed(NOW, Some(&facts))
+            .unwrap()
+            .planned
+            .into_iter()
+            .map(|row| {
+                (
+                    row.reasons
+                        .contains(&"dependency_open_or_unknown".to_owned()),
+                    row.stacks_on,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    // Offered, not handed off: both rows are held and nothing stacks.
+    assert_eq!(rows(&c), [(true, Vec::new()), (true, Vec::new())]);
+    let held = serde_json::to_value(c.snapshot_probed(NOW, Some(&facts)).unwrap()).unwrap();
+    assert!(held["planned"][0].get("stacks_on").is_none());
+    // Handed off as code: the dependent stacks on that commit; the other row is still held.
+    to_handoff(&c, "op-pre");
+    assert_eq!(
+        rows(&c),
+        [(false, vec![BASE.to_owned()]), (true, Vec::new())]
+    );
+    let shown = serde_json::to_value(c.snapshot_probed(NOW, Some(&facts)).unwrap()).unwrap();
+    assert_eq!(shown["planned"][0]["stacks_on"], serde_json::json!([BASE]));
+    assert!(shown["planned"][1].get("stacks_on").is_none());
+}

@@ -237,7 +237,7 @@ impl Coordinator {
             .next_plan
             .iter()
             .map(|entry| {
-                let (reasons, provisional) = plan_reasons(
+                let (reasons, provisional, stacks_on) = plan_reasons(
                     &state,
                     entry,
                     selected_connection.as_deref(),
@@ -249,6 +249,7 @@ impl Coordinator {
                     entry: entry.clone(),
                     reasons,
                     provisional,
+                    stacks_on,
                 }
             })
             .collect::<Vec<_>>();
@@ -381,8 +382,8 @@ fn plan_reasons(
     selected_tickets: Option<&[hotsheet_model::Ticket]>,
     provisional: &std::collections::BTreeSet<hotsheet_model::Ulid>,
     now: i64,
-) -> (Vec<String>, bool) {
-    let mut waits = false;
+) -> (Vec<String>, bool, Vec<String>) {
+    let mut dependencies = RowDependencies::default();
     let reasons = plan_reasons_inner(
         state,
         entry,
@@ -390,9 +391,17 @@ fn plan_reasons(
         selected_tickets,
         provisional,
         now,
-        &mut waits,
+        &mut dependencies,
     );
-    (reasons, waits)
+    (reasons, dependencies.waits, dependencies.stacks)
+}
+
+/// What a plan row's open dependencies allow: waiting provisionally (HS2-J77XJA) or
+/// stacking on handed-off commits (HS2-P92BEM).
+#[derive(Default)]
+struct RowDependencies {
+    waits: bool,
+    stacks: Vec<String>,
 }
 
 fn plan_reasons_inner(
@@ -402,7 +411,7 @@ fn plan_reasons_inner(
     selected_tickets: Option<&[hotsheet_model::Ticket]>,
     provisional: &std::collections::BTreeSet<hotsheet_model::Ulid>,
     now: i64,
-    waits: &mut bool,
+    dependencies: &mut RowDependencies,
 ) -> Vec<String> {
     let mut reasons = Vec::new();
     match state.workers.get(&entry.worker) {
@@ -472,19 +481,30 @@ fn plan_reasons_inner(
     }) {
         reasons.push("worker_claim_held".into());
     }
+    // HS2-P92BEM: an open prerequisite handed off as code is stackable; the row names its
+    // commits and dispatch checks the base contains them. Any other open one holds the row.
     for dependency in &ticket.blocked_by {
-        if !tickets
+        if tickets
             .iter()
             .find(|candidate| candidate.id == *dependency)
             .is_some_and(|candidate| !ops::is_open(candidate))
         {
+            continue;
+        }
+        let commits: Vec<String> =
+            super::eligibility::stackable_commits(state, &entry.ticket.connection_id, *dependency)
+                .map(str::to_owned)
+                .collect();
+        if commits.is_empty() {
+            dependencies.stacks.clear();
             if provisional.contains(&ticket.id) {
-                *waits = true;
+                dependencies.waits = true;
             } else {
                 reasons.push("dependency_open_or_unknown".into());
             }
             break;
         }
+        dependencies.stacks.extend(commits);
     }
     if state.authority == Authority::Dispatcher {
         match &state.integration {
