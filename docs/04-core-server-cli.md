@@ -2559,6 +2559,7 @@ file the same way. It owns one delimited block:
 !/.hotsheet2/orchestration-templates.json
 !/.hotsheet2/validation-profiles.json
 !/.hotsheet2/resource-claims.json
+!/.hotsheet2/guidance-owner.json
 # <<< Hot Sheet 2 <<<
 ```
 
@@ -2567,7 +2568,9 @@ file the same way. It owns one delimited block:
   ([02](02-ticket-storage.md) §2.7.1), the milestone registry ([38](38-milestones.md) §38.2,
   HS2-9PYNCN), and the shared orchestration files: the target
   manifest, the shared plan, the policy, the plan templates (HS2-A4RVYA), the validation
-  profiles, and the project resource-claim registry (HS2-GY8C2D). A new machine-local file needs no new ignore line.
+  profiles, and the project resource-claim registry (HS2-GY8C2D), plus the guidance-writer marker
+  `guidance-owner.json` (HS2-77HQZ7), which `setup --guidance-owner` writes and then restores
+  the block for. A new machine-local file needs no new ignore line.
   A new shared file must be added to that list. A policy test fails when an orchestration
   `Storage::shared_named` writer or a shared-path constant names a file the list misses,
   and checks with `git check-ignore` that every listed path is committable.

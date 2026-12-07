@@ -903,7 +903,11 @@ pub fn set_guidance_owner_in(project: &Path, owner: &str) -> Result<(), SetupErr
             + "\n";
     let mut fs = PlanFs::default();
     fs.write(&path, text.as_bytes());
-    apply_operations(project, fs.final_operations(project))
+    apply_operations(project, fs.final_operations(project))?;
+    // HS2-77HQZ7: the marker is shared project data. Restoring the managed block re-includes
+    // it, which also migrates a project whose block predates the marker.
+    hotsheet_ticketing::project_gitignore::ensure_project_block_or_warn(project);
+    Ok(())
 }
 
 /// Resolve the project's `enabled_plugins` shared setting (HS2-94) into the `enabled` set
@@ -5237,6 +5241,63 @@ args = ["--path", "{{store}}"]
         assert!(set_guidance_owner_in(project.path(), "rulesync").is_err());
         assert!(!project.path().join(LOCAL_RULE_PATH).exists());
         assert!(!project.path().join(GUIDANCE_OWNER_PATH).exists());
+    }
+
+    fn hs2_77hqz7_git(dir: &Path, args: &[&str]) {
+        let output = hotsheet_ticketing::git::command_in(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+    }
+
+    /// HS2-77HQZ7: the owner marker is committed with the project, so a fresh clone uses the
+    /// writer the project chose instead of falling back to the built-in writer.
+    #[test]
+    fn hs2_77hqz7_fresh_clone_keeps_the_committed_guidance_writer() {
+        let root = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        for owner in ["rulesync", "builtin"] {
+            let project = root.path().join(format!("{owner}-project"));
+            let clone = root.path().join(format!("{owner}-clone"));
+            std::fs::create_dir_all(&project).unwrap();
+            hs2_77hqz7_git(&project, &["init", "-q"]);
+            std::fs::write(project.join("AGENTS.md"), "Local policy.\n").unwrap();
+            hs2_77hqz7_git(&project, &["add", "AGENTS.md"]);
+            hs2_77hqz7_git(&project, &["commit", "-q", "-m", "guidance"]);
+            assert_eq!(guidance_owner_in(&project).unwrap(), "builtin");
+            set_guidance_owner_in(&project, owner).unwrap();
+            let gitignore = std::fs::read_to_string(project.join(".gitignore")).unwrap();
+            assert!(gitignore.contains("!/.hotsheet2/guidance-owner.json"));
+            // `git add` refuses an ignored path, so this proves the marker is shared.
+            let mut add = vec!["add", "--", ".gitignore", GUIDANCE_OWNER_PATH];
+            if owner == "rulesync" {
+                add.push(LOCAL_RULE_PATH);
+            }
+            hs2_77hqz7_git(&project, &add);
+            hs2_77hqz7_git(&project, &["commit", "-q", "-m", "owner"]);
+            hs2_77hqz7_git(
+                root.path(),
+                &[
+                    "clone",
+                    "-q",
+                    project.to_str().unwrap(),
+                    clone.to_str().unwrap(),
+                ],
+            );
+            assert_eq!(guidance_owner_in(&clone).unwrap(), owner);
+        }
+        // The Rulesync writer leaves the clone's instructions to Rulesync.
+        let clone = root.path().join("rulesync-clone");
+        let before = std::fs::read_to_string(clone.join("AGENTS.md")).unwrap();
+        run_setup_in(store.path(), &clone, Some("claude"), false, None, &[]).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(clone.join("AGENTS.md")).unwrap(),
+            before
+        );
+        // A project that never chose a writer keeps the built-in default.
+        let unmarked = tempfile::tempdir().unwrap();
+        assert_eq!(guidance_owner_in(unmarked.path()).unwrap(), "builtin");
     }
 
     #[test]

@@ -401,3 +401,41 @@ fn hs2_9pyncn_a_block_without_the_milestone_registry_is_restored() {
         "{hidden:?}"
     );
 }
+
+/// HS2-77HQZ7: a block written before the guidance-writer marker was shared gains
+/// `!/.hotsheet2/guidance-owner.json` on the next write, so the marker becomes committable
+/// while machine-local files stay ignored.
+#[test]
+fn hs2_77hqz7_a_block_without_the_guidance_owner_marker_is_restored() {
+    const RULE: &str = "!/.hotsheet2/guidance-owner.json";
+    assert!(SHARED_PROJECT_PATHS.contains(&".hotsheet2/guidance-owner.json"));
+    let before: Vec<&str> = BLOCK_RULES
+        .iter()
+        .copied()
+        .filter(|rule| *rule != RULE)
+        .collect();
+    assert_eq!(before.len() + 1, BLOCK_RULES.len());
+    let dir = git_repo();
+    write(
+        dir.path(),
+        &format!("{BLOCK_BEGIN}\n{}\n{BLOCK_END}\n", before.join("\n")),
+    );
+    let probe = |path: &str| {
+        crate::git::command()
+            .arg("-C")
+            .arg(dir.path())
+            .args(["check-ignore", "-q", "--no-index", "--", path])
+            .status()
+            .unwrap()
+            .code()
+            == Some(0)
+    };
+    assert!(probe(".hotsheet2/guidance-owner.json"));
+    let report = ensure_project_block(dir.path()).unwrap();
+    assert!(report.changed);
+    assert_eq!(read(dir.path()), block());
+    assert!(!probe(".hotsheet2/guidance-owner.json"));
+    assert!(probe(".hotsheet2/guidance-sources.json"));
+    assert!(probe(".hotsheet2/settings.local.json"));
+    assert!(!ensure_project_block(dir.path()).unwrap().changed);
+}

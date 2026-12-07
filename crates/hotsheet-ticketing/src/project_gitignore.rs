@@ -2,8 +2,8 @@
 //!
 //! Hot Sheet keeps checkout-local files under `<project>/.hotsheet2/`. The ones listed in
 //! [`SHARED_PROJECT_PATHS`] are committed: the shared settings file, the project group
-//! registry (HS2-9KZSD4), the milestone registry (HS2-9PYNCN), and the shared orchestration
-//! files (HS2-GY8C2D). Everything else
+//! registry (HS2-9KZSD4), the milestone registry (HS2-9PYNCN), the shared orchestration
+//! files (HS2-GY8C2D), and the guidance-writer marker (HS2-77HQZ7). Everything else
 //! there (the local settings file, the standalone store link, the group registry lock, and
 //! any later machine-local file) must stay out of Git.
 //!
@@ -60,6 +60,9 @@ pub const SHARED_PROJECT_PATHS: &[&str] = &[
     ".hotsheet2/orchestration-templates.json",
     ".hotsheet2/validation-profiles.json",
     ".hotsheet2/resource-claims.json",
+    // HS2-77HQZ7: the instruction-writer marker travels with the checkout, so a fresh
+    // clone of a Rulesync-owned project never falls back to the built-in writer.
+    ".hotsheet2/guidance-owner.json",
 ];
 /// The block's rules, in order: the catch-all, then one re-include per [`SHARED_PROJECT_PATHS`]
 /// entry (a test pins the correspondence). The catch-all must come before the re-includes.
@@ -74,6 +77,7 @@ pub const BLOCK_RULES: &[&str] = &[
     "!/.hotsheet2/orchestration-templates.json",
     "!/.hotsheet2/validation-profiles.json",
     "!/.hotsheet2/resource-claims.json",
+    "!/.hotsheet2/guidance-owner.json",
 ];
 /// Single-file lines that older releases appended. The block covers them, so they are
 /// removed when the block is written.
@@ -90,6 +94,7 @@ const COMMITTED_PROBES: &[&str] = &[
     ".hotsheet2/orchestration-templates.json",
     ".hotsheet2/validation-profiles.json",
     ".hotsheet2/resource-claims.json",
+    ".hotsheet2/guidance-owner.json",
 ];
 /// Paths that must stay out of Git. The last one stands for any future machine-local file.
 const LOCAL_PROBES: &[&str] = &[

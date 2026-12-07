@@ -239,7 +239,10 @@ Read-only diagnosis includes both the native adapter and canonical source paths.
 
 **Opt-in Rulesync ownership (HS2-QS38E1).**
 `setup --guidance-owner rulesync --project <code-repo>` writes the versioned shared
-`.hotsheet2/guidance-owner.json` marker without rewriting instructions. Explicit
+`.hotsheet2/guidance-owner.json` marker without rewriting instructions. The marker is
+committed project data: the managed `.gitignore` block re-includes it, and writing the
+marker restores an older block, so a fresh clone or worktree uses the same writer
+(HS2-77HQZ7). Commit the marker with the switch. Explicit
 setup, CLI/server refresh, and disabled-tool cleanup then leave native and canonical
 instruction files untouched while maintaining MCP, hooks, and skills. Diagnostics
 name Rulesync as their owner. An absent marker or owner `builtin` uses the built-in
