@@ -297,9 +297,11 @@ the interface statistics reported by the routing subsystem. They run as the exis
 - Each network row also carries a best-guess `kind` (HS2-R5W6CP): `wifi`, `ethernet`, `cellular`,
   `vpn`, `virtual` or `other`. The system's hardware-port type (`SCNetworkInterfaceGetInterfaceType`,
   the source of `networksetup -listallhardwareports`) decides first, since Wi-Fi and wired Ethernet
-  share a link type. Then well-known names (`utun`, `ipsec`, `ppp`, `wg` are VPNs; `bridge`, `awdl`,
-  `llw`, `anpi`, `vmenet`, `gif`, `stf` are virtual; `pdp_ip` is cellular), then the link-layer type;
-  a physical controller with no better evidence is Ethernet. The port list is read again only when a
+  share a link type. A physical controller, one the total counts, is otherwise Ethernet (Wi-Fi by its
+  link type), so a counted row never shows a virtual icon; Apple's `anpi` peripheral links are such
+  controllers. Other interfaces follow well-known names (`utun`, `ipsec`, `ppp`, `wg` are VPNs;
+  `bridge`, `awdl`, `llw`, `nan`, `ap`, `vmenet`, `gif`, `stf` are virtual; `pdp_ip` is cellular),
+  then the link-layer type, and are `other` without evidence. The port list is read again only when a
   new interface name appears. Host Stats shows the matching Lucide icon before each interface name,
   labeled with the type.
 - GPU activity uses the driver's device percent over its own sampling window (HS2-TZBFQN).

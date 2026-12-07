@@ -38453,10 +38453,10 @@ components:
                 type: boolean
               kind:
                 description: >
-                  Best-guess interface type (HS2-R5W6CP): the system's hardware-port type when it lists the interface,
-                  then well-known name prefixes (utun, ipsec, ppp and wg are VPNs; bridge, awdl, llw, anpi and vmenet
-                  are virtual; pdp_ip is cellular), then the link-layer type. A physical controller with no better
-                  evidence is ethernet.
+                  Best-guess interface type (HS2-R5W6CP): the system's hardware-port type when it lists the interface;
+                  otherwise a physical controller (a counted row) is ethernet, or wifi by link type; other interfaces
+                  follow well-known name prefixes (utun, ipsec, ppp and wg are VPNs; bridge, awdl, llw, nan, ap and
+                  vmenet are virtual; pdp_ip is cellular), then the link-layer type.
                 enum:
                   - ethernet
                   - wifi

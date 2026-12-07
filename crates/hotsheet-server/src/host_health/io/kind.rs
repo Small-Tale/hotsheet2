@@ -1,8 +1,8 @@
 //! Best-guess network interface types for the sidebar's Network I/O rows (HS2-R5W6CP).
 //!
-//! The guess prefers the system's own hardware-port type, then well-known BSD name
-//! prefixes, then the link-layer type. A physical controller with no better evidence is
-//! wired Ethernet. Anything else stays `other` rather than being guessed further.
+//! The guess prefers the system's own hardware-port type. A physical controller is otherwise
+//! wired Ethernet (Wi-Fi by its link type). Other interfaces follow well-known BSD name
+//! prefixes, then the link-layer type; anything else stays `other` rather than a guess.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))] // HS2-R5W6CP: only the macOS sampler classifies; the pure classifier is tested on every host.
 
 use serde::Serialize;
@@ -19,7 +19,6 @@ pub(crate) enum InterfaceKind {
 }
 
 // Link-layer types from <net/if_types.h>.
-const IFT_ETHER: u8 = 0x06;
 const IFT_PPP: u8 = 0x17;
 const IFT_GIF: u8 = 0x37;
 const IFT_STF: u8 = 0x39;
@@ -30,8 +29,8 @@ const IFT_CELLULAR: u8 = 0xff;
 
 const VPN_PREFIXES: &[&str] = &["utun", "ipsec", "ppp", "tun", "tap", "wg", "zt"];
 const VIRTUAL_PREFIXES: &[&str] = &[
-    "bridge", "vmenet", "vnic", "awdl", "llw", "anpi", "ap", "gif", "stf", "vlan", "bond", "feth",
-    "docker", "veth", "virbr", "br-", "lo",
+    "bridge", "vmenet", "vnic", "awdl", "llw", "nan", "anpi", "ap", "gif", "stf", "vlan", "bond",
+    "feth", "docker", "veth", "virbr", "br-", "lo",
 ];
 const CELLULAR_PREFIXES: &[&str] = &["pdp_ip", "wwan", "rmnet"];
 
@@ -51,6 +50,15 @@ pub(crate) fn classify(
         Some("Bridge" | "Bond" | "VLAN" | "6to4") => return InterfaceKind::Virtual,
         Some("Ethernet") if physical => return InterfaceKind::Ethernet,
         _ => {}
+    }
+    // A physical controller is a network card even under a name that is usually virtual (Apple's
+    // `anpi` peripheral links are IOKit Ethernet controllers), so a row the total counts never
+    // shows a virtual icon.
+    if physical {
+        return match link_type {
+            Some(IFT_IEEE80211) => InterfaceKind::Wifi,
+            _ => InterfaceKind::Ethernet,
+        };
     }
     let prefixed = |prefixes: &[&str]| {
         prefixes.iter().any(|prefix| {
@@ -73,7 +81,6 @@ pub(crate) fn classify(
         Some(IFT_CELLULAR) => InterfaceKind::Cellular,
         Some(IFT_PPP) => InterfaceKind::Vpn,
         Some(IFT_GIF | IFT_STF | IFT_L2VLAN | IFT_BRIDGE) => InterfaceKind::Virtual,
-        Some(IFT_ETHER) | None if physical => InterfaceKind::Ethernet,
         _ => InterfaceKind::Other,
     }
 }
@@ -81,6 +88,8 @@ pub(crate) fn classify(
 #[cfg(test)]
 mod tests {
     use super::{InterfaceKind::*, *};
+
+    const IFT_ETHER: u8 = 0x06;
 
     #[test]
     fn hs2_r5w6cp_hardware_port_type_wins() {
@@ -119,6 +128,7 @@ mod tests {
             "awdl0",
             "llw0",
             "anpi1",
+            "nan0",
             "ap1",
             "gif0",
             "stf0",
@@ -141,6 +151,19 @@ mod tests {
     }
 
     #[test]
+    fn hs2_r5w6cp_a_physical_controller_is_never_virtual() {
+        // Seen on an Apple silicon Mac: `anpi*` links are IOKit Ethernet controllers the total counts.
+        assert_eq!(classify("anpi0", Some(IFT_ETHER), None, true), Ethernet);
+        assert_eq!(classify("en3", Some(IFT_ETHER), None, true), Ethernet);
+        assert_eq!(classify("en1", Some(IFT_IEEE80211), None, true), Wifi);
+        // The hardware-port type still decides first.
+        assert_eq!(
+            classify("en1", Some(IFT_ETHER), Some("IEEE80211"), true),
+            Wifi
+        );
+    }
+
+    #[test]
     fn hs2_r5w6cp_link_type_and_physical_controller_fill_the_rest() {
         assert_eq!(classify("wl0", Some(IFT_IEEE80211), None, false), Wifi);
         assert_eq!(classify("x0", Some(IFT_L2VLAN), None, false), Virtual);
@@ -148,6 +171,6 @@ mod tests {
         assert_eq!(classify("en4", Some(IFT_ETHER), None, true), Ethernet);
         assert_eq!(classify("en4", None, None, true), Ethernet);
         assert_eq!(classify("en4", Some(IFT_ETHER), None, false), Other);
-        assert_eq!(classify("en4", Some(0x01), None, true), Other);
+        assert_eq!(classify("en4", Some(0x01), None, true), Ethernet);
     }
 }
