@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import { TicketFieldConflict } from './ticket-field-conflict';
@@ -14,8 +16,18 @@ describe('TicketFieldConflict', () => {
     expect(html).toContain('Their latest version');
     expect(html).toContain('Your version');
     expect(html.match(/data-component="sunken-panel"/g)).toHaveLength(2);
-    expect(html).toContain('<output>Theirs</output>');
-    expect(html).toContain('<output>Mine</output>');
+    // HS2-D96E4W: Kerf ValuePreview, labelled by its caption, owns each bounded version.
+    expect(html.match(/data-component="value-preview"/g)).toHaveLength(2);
+    expect(html).toMatch(/<output[^>]*aria-label="Their latest version"[^>]*>Theirs<\/output>/);
+    expect(html).toMatch(/<output[^>]*aria-label="Your version"[^>]*>Mine<\/output>/);
+    expect(
+      String(
+        TicketFieldConflict({
+          conflict: { key: 'details', field: 'details', label: 'Details', base: 'Base', mine: '', theirs: 'a\nb' },
+          resolution: '',
+        }),
+      ),
+    ).toMatch(/aria-label="Your version"[^>]*>Empty<\/output>/);
     expect(html).toContain('name="ticket-conflict-resolution"');
     expect(html).toContain('Mine plus theirs');
     expect(html).toContain('data-action="accept-remote-ticket-field"');
@@ -47,5 +59,11 @@ describe('TicketFieldConflict', () => {
     expect(html).toContain('data-action="apply-attachment-label-merge"');
     expect(html).not.toContain('ticket-conflict-resolution');
     expect(html).not.toContain('accept-remote-ticket-field');
+  });
+
+  it('leaves the version text presentation to Kerf (HS2-D96E4W)', () => {
+    const css = readFileSync(new URL('./ticket-field-conflict.css', import.meta.url), 'utf8');
+    expect(css).not.toMatch(/\boutput\b/);
+    expect(css).not.toMatch(/white-space|max-height|overflow:/);
   });
 });

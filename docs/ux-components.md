@@ -1793,8 +1793,9 @@ longer contains HS2 store metadata are stale registrations, not user-facing part
   the inspector while the draft remains mounted, remote-only changes to an untouched
   draft are adopted, and only a divergent edit to the same field opens the shared
   side-by-side `TicketFieldConflict` editor for choosing the remote text or applying an
-  edited merge. The conflict versions use Kerf `SunkenPanel` for their lowered surfaces;
-  their native multiline outputs retain bounded scrolling while Kerf gap KF-CMCV6N is open.
+  edited merge. Each conflict version is a Kerf `ValuePreview` (KF-CMCV6N) inside a
+  `SunkenPanel`: Kerf owns the bounded, keyboard-scrollable window, literal newlines, and
+  long-token wrapping, and the caption names the preview (HS2-D96E4W).
   The standalone editor's fixed toolbar/scrolling textarea frame remains app-owned pending
   KF-Y94JQG; its embedded and flush modes retain the host's surface geometry.
 - `NotWorkingDialog` — **demo built**: an explicit completed-ticket failure report

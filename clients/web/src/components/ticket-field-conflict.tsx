@@ -10,6 +10,7 @@ import { Row } from '@kerfjs/ui/row';
 import { SunkenPanel } from '@kerfjs/ui/sunken-panel';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
+import { ValuePreview } from '@kerfjs/ui/value-preview';
 import { GitMerge, RotateCcw } from 'lucide';
 
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
@@ -33,8 +34,9 @@ function Version({ label, value }: { label: string; value: string }) {
       <Text variant="span" size="compact" tone="quiet">
         <strong>{label}</strong>
       </Text>
+      {/* Kerf ValuePreview owns the bounded, wrapping multiline text; the app owns the empty wording (HS2-D96E4W). */}
       <SunkenPanel>
-        <output>{value || 'Empty'}</output>
+        <ValuePreview label={label} value={value || 'Empty'} />
       </SunkenPanel>
     </div>
   );

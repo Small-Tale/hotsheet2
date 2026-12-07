@@ -24641,7 +24641,9 @@ test('merges unrelated external ticket fields and offers an editable merge for t
   await editor.fill('My local wording');
   await editor.blur();
   await expect.poll(() => patches.some((patch) => patch.details === 'My local wording')).toBe(true);
-  liveFull = { ...liveFull, details: 'Their newer wording', concurrency_token: 'remote-conflict' };
+  // HS2-D96E4W: literal newlines and a long unbroken token exercise Kerf ValuePreview's wrapping and bounds.
+  const theirs = `Their newer wording\n${'x'.repeat(90)}\nthird\nfourth\nfifth\nsixth\nseventh`;
+  liveFull = { ...liveFull, details: theirs, concurrency_token: 'remote-conflict' };
   await reader.getByRole('button', { name: 'Edit Ticket details' }).click({ position: { x: 4, y: 4 } });
   await editor.fill('My revised local wording');
   await editor.blur();
@@ -24650,7 +24652,46 @@ test('merges unrelated external ticket fields and offers an editable merge for t
   await expect(conflict).toContainText('Their newer wording');
   await expect(conflict).toContainText('My revised local wording');
   await expect(page.locator('.app-error')).toHaveCount(0);
+  const versions = conflict.locator('[data-component="value-preview"]');
+  await expect(versions).toHaveCount(2);
+  await expect(versions.first()).toHaveAttribute('aria-label', 'Their latest version');
+  await expect(versions.last()).toHaveAttribute('aria-label', 'Your version');
+  expect(await versions.first().evaluate((node) => node.textContent)).toBe(theirs);
+  const bounded = async () => {
+    const box = await versions.first().evaluate((node) => ({
+      client: node.clientHeight,
+      scroll: node.scrollHeight,
+      clientWidth: node.clientWidth,
+      scrollWidth: node.scrollWidth,
+      lines: getComputedStyle(node).whiteSpace,
+    }));
+    // The version scrolls inside Kerf's 96px window, keeps its newlines, and never widens the card.
+    expect(box.client).toBeLessThanOrEqual(97);
+    expect(box.scroll).toBeGreaterThan(box.client);
+    expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+    expect(box.lines).toBe('pre-wrap');
+    // Both versions start level under their captions, whatever their heights.
+    const [theirsBox, mineBox] = await Promise.all([versions.first().boundingBox(), versions.last().boundingBox()]);
+    expect(Math.abs((theirsBox?.y ?? 0) - (mineBox?.y ?? 1))).toBeLessThan(1);
+  };
+  await bounded();
   await page.screenshot({ path: 'target/visual-captures/hs2-0bp930-field-conflict-wide.png', fullPage: true });
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    // Wide, medium and narrow, then back to wide (wide→narrow→wide).
+    for (const [label, width, height] of [
+      ['wide', 1440, 900],
+      ['medium', 1024, 900],
+      ['narrow', 760, 940],
+      ['wide-again', 1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(conflict).toBeVisible();
+      await bounded();
+      await conflict.screenshot({ path: `target/visual-captures/hs2-d96e4w-conflict-versions-${scheme}-${label}.png` });
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 760, height: 940 });
   await expect(conflict).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-0bp930-field-conflict-narrow.png', fullPage: true });
