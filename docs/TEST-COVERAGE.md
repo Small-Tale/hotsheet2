@@ -7196,6 +7196,22 @@ delivery. The `ChangeWaiter` behaviour tests (`tests/monitor.rs # an_idle_monito
 `hs2_n1qdzw_a_dropped_waiter_*`) run on the in-process stream through
 `ChangeWaiter::watching_with`; the kept-waiter tests and `wait_for_change_*` keep the real stream.
 
+HS2-6PCZ7V: every real-stream `PathWatcher` adapter test in `watch.rs` (`hs2_p0ehd4_*`,
+`hs2_n1qdzw_*`, `hs2_654vby_*`, `hs2_hqjtr6_smoke_*`, `hs2_2hzn2c_*`) waits through one per-test
+`Bound`: one 300 s deadline, half the runner's limit, for all of its waits, each failing with its
+stage, the time spent and the last paths seen. An awaited file is rewritten every second with the
+same contents, so a write made before a late stream start is still reported, and each start is
+proven live with a marker before an absence is checked. Stream starts, restarts (`add`, `change`)
+and checked stops run on their own thread within the same deadline, and an unchecked stop runs
+detached, because a backlogged service holds those up too (HS2-F6F42W measured restarts of 19 s
+and stops of 46 s). Under 16-loop file churn the old `hs2_p0ehd4_*` and
+`hs2_n1qdzw_several_paths_*` waits each ran the full 300 s and failed, and the old `hs2_654vby_*`
+and `hs2_n1qdzw_a_directory_created_*` were still running at 200 s; the new ones passed in 36 s,
+164 s, 81 s and 72 s, the slowest (`hs2_n1qdzw_a_dropped_watcher_*`, three starts and stops) in
+235 s, and a `hs2_hqjtr6_smoke_*` run whose probe never arrived failed at its bound naming the
+stage. The kqueue/inotify root-watch test (`hs2_crxwr9_a_root_watch_*`) and the Linux tree-watcher
+test keep their own waits.
+
 Repro evidence: see the HS2-BN9MMJ status note for quiet and four-loop churn runs, retries off.
 
 ### Store root watch without the parent stream (HS2-AZFCB6)

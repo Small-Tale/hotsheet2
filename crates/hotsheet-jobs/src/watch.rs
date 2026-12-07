@@ -998,7 +998,10 @@ mod tests {
     /// HS2-BN9MMJ: every path reported up to and including the first event on `marker`,
     /// which the test writes after the writes it checks. The platform delivers in order, so
     /// an absent path among these was never reported, whatever the delivery's latency; a
-    /// quiet window instead passed or failed with `fseventsd`'s backlog.
+    /// quiet window instead passed or failed with `fseventsd`'s backlog. HS2-6PCZ7V: only
+    /// the Linux tree-watcher test still uses it; the real-stream tests wait through
+    /// [`Bound::through`].
+    #[cfg(target_os = "linux")]
     fn through(receiver: &Receiver<Delivery>, marker: &Path) -> Vec<PathBuf> {
         let deadline = Instant::now() + REAL_STREAM_TEST_BOUND;
         let mut seen = Vec::new();
@@ -1014,6 +1017,205 @@ mod tests {
                 }
                 Ok(Err(_)) => {}
                 Err(_) => panic!("no event for {}", marker.display()),
+            }
+        }
+    }
+
+    /// HS2-6PCZ7V (HS2-3N936X): how long one real-stream test waits for all of its platform
+    /// calls and deliveries together. Each wait ends at the event it needs, so a healthy
+    /// stream ends them in seconds; under an `fseventsd` backlog the test fails with the
+    /// stalled stage inside the runner's ten-minute limit instead of stacking one
+    /// [`REAL_STREAM_TEST_BOUND`] per wait. Under 16-loop file churn the slowest test
+    /// (three starts and stops) took 235 s, so it is half that limit, not 120 s.
+    const REAL_STREAM_SMOKE_BOUND: Duration = Duration::from_secs(300);
+
+    /// One real-stream test's shared deadline (HS2-6PCZ7V). Its waits rewrite the awaited
+    /// file every second, keeping its contents (the HS2-BCKGBW pattern): a backlogged
+    /// service can start a stream late, and a write made before that is never reported,
+    /// while a rewrite after the start is. Every write a test checks against a marker was
+    /// made before the marker's first write, so the ordering argument (HS2-BN9MMJ) holds.
+    /// A stalled stage fails with its name, the time spent and the last paths seen.
+    /// The platform calls a backlog holds up (a stream's start, restart and stop) run on
+    /// their own thread within the same deadline ([`Bound::call`]).
+    struct Bound {
+        started: Instant,
+        deadline: Instant,
+        markers: std::cell::Cell<usize>,
+    }
+
+    impl Bound {
+        fn new() -> Self {
+            let started = Instant::now();
+            Self {
+                started,
+                deadline: started + REAL_STREAM_SMOKE_BOUND,
+                markers: std::cell::Cell::new(0),
+            }
+        }
+
+        fn remaining(&self) -> Duration {
+            self.deadline.saturating_duration_since(Instant::now())
+        }
+
+        /// Run a platform call that a backlogged service can hold up on its own thread, and
+        /// fail with `stage` once the deadline passes instead of holding the test past the
+        /// runner's limit. HS2-F6F42W measured starts of up to 7 s, restarts of up to 19 s
+        /// and stops of up to 46 s on a loaded Mac.
+        fn call<T: Send + 'static>(
+            &self,
+            stage: &str,
+            work: impl FnOnce() -> T + Send + 'static,
+        ) -> T {
+            let (sender, result) = mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = sender.send(work());
+            });
+            result
+                .recv_timeout(self.remaining())
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "{stage}: the platform call had not returned after {:?} ({error:?})",
+                        self.started.elapsed()
+                    )
+                })
+        }
+
+        /// A watcher started by `start` through [`Bound::call`].
+        fn held(
+            &self,
+            stage: &str,
+            start: impl FnOnce() -> (PathWatcher, Receiver<Delivery>) + Send + 'static,
+        ) -> (Held, Receiver<Delivery>) {
+            let (watcher, receiver) = self.call(stage, start);
+            (Held(Some(watcher)), receiver)
+        }
+
+        /// [`watching`] through [`Bound::call`].
+        fn watching(
+            &self,
+            stage: &str,
+            paths: &[(&Path, RecursiveMode)],
+        ) -> (Held, Receiver<Delivery>) {
+            let owned: Vec<(PathBuf, RecursiveMode)> = paths
+                .iter()
+                .map(|(path, mode)| (path.to_path_buf(), *mode))
+                .collect();
+            self.held(stage, move || {
+                let paths: Vec<(&Path, RecursiveMode)> = owned
+                    .iter()
+                    .map(|(path, mode)| (path.as_path(), *mode))
+                    .collect();
+                watching(&paths)
+            })
+        }
+
+        /// Change `held`'s watcher (an add or a change restarts its stream) through
+        /// [`Bound::call`].
+        fn on(
+            &self,
+            held: &mut Held,
+            stage: &str,
+            change: impl FnOnce(&mut PathWatcher) + Send + 'static,
+        ) {
+            let mut watcher = held.0.take().expect("a held watcher");
+            held.0 = Some(self.call(stage, move || {
+                change(&mut watcher);
+                watcher
+            }));
+        }
+
+        /// Stop `held`'s watcher through [`Bound::call`], for a test that checks the stop.
+        fn stop(&self, mut held: Held, stage: &str) {
+            let watcher = held.0.take();
+            self.call(stage, move || drop(watcher));
+        }
+
+        /// Wait for a content event on `path`, as [`sees`] does.
+        fn sees(&self, receiver: &Receiver<Delivery>, path: &Path, stage: &str) {
+            self.wait(receiver, path, true, stage);
+        }
+
+        /// Every path reported up to and including the first event on `marker` (HS2-BN9MMJ).
+        fn through(
+            &self,
+            receiver: &Receiver<Delivery>,
+            marker: &Path,
+            stage: &str,
+        ) -> Vec<PathBuf> {
+            self.wait(receiver, marker, false, stage)
+        }
+
+        /// Prove the stream live: write a fresh marker in `dir` and wait for it. Writes made
+        /// after this are reported, so a later absence is not vacuous.
+        fn live(&self, receiver: &Receiver<Delivery>, dir: &Path, stage: &str) {
+            let index = self.markers.get();
+            self.markers.set(index + 1);
+            let ready = dir.join(format!("ready-{index}"));
+            fs::write(&ready, b"x").unwrap();
+            self.through(receiver, &ready, stage);
+        }
+
+        fn wait(
+            &self,
+            receiver: &Receiver<Delivery>,
+            awaited: &Path,
+            content_only: bool,
+            stage: &str,
+        ) -> Vec<PathBuf> {
+            let mut seen: Vec<PathBuf> = Vec::new();
+            loop {
+                match receiver.recv_timeout(self.remaining().min(Duration::from_secs(1))) {
+                    Ok(Ok(event)) => {
+                        let content = matches!(
+                            event.kind,
+                            EventKind::Any
+                                | EventKind::Create(_)
+                                | EventKind::Modify(_)
+                                | EventKind::Remove(_)
+                        );
+                        let done = (content || !content_only)
+                            && event.paths.iter().any(|path| path == awaited);
+                        seen.extend(event.paths);
+                        if done {
+                            return seen;
+                        }
+                    }
+                    Ok(Err(_)) => {}
+                    Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < self.deadline => {
+                        // A directory is awaited without a rewrite.
+                        if let Ok(contents) = fs::read(awaited) {
+                            fs::write(awaited, contents).unwrap();
+                        }
+                    }
+                    Err(error) => panic!(
+                        "{stage}: no event for {} after {:?} ({error:?}); {} paths seen, last {:?}",
+                        awaited.display(),
+                        self.started.elapsed(),
+                        seen.len(),
+                        &seen[seen.len().saturating_sub(5)..]
+                    ),
+                }
+            }
+        }
+    }
+
+    /// A real-stream test's platform watcher (HS2-6PCZ7V). Dropping it stops the stream on
+    /// its own thread, so a backlogged stop never holds up the test; [`Bound::stop`] waits
+    /// for the stop within the test's deadline.
+    struct Held(Option<PathWatcher>);
+
+    impl std::ops::Deref for Held {
+        type Target = PathWatcher;
+
+        fn deref(&self) -> &PathWatcher {
+            self.0.as_ref().expect("a held watcher")
+        }
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            if let Some(watcher) = self.0.take() {
+                std::thread::spawn(move || drop(watcher));
             }
         }
     }
@@ -1035,9 +1237,11 @@ mod tests {
         let dir = real(root.path());
         let file = dir.join("watched");
         fs::write(&file, "x").unwrap();
-        let (_watcher, receiver) = watching(&[(&dir, RecursiveMode::Recursive)]);
+        let bound = Bound::new();
+        let (_watcher, receiver) = bound.watching("the start", &[(&dir, RecursiveMode::Recursive)]);
         fs::write(&file, "y").unwrap();
-        assert!(sees(&receiver, &file), "a write is delivered");
+        // A write is delivered (HS2-6PCZ7V: rewritten with the same contents while awaited).
+        bound.sees(&receiver, &file, "the write");
         // Let the write's own events arrive, then read many times.
         std::thread::sleep(Duration::from_millis(300));
         while receiver.try_recv().is_ok() {}
@@ -1068,24 +1272,28 @@ mod tests {
             .iter()
             .map(|directory| (directory.as_path(), RecursiveMode::Recursive))
             .collect();
-        let (mut watcher, receiver) = watching(&paths);
+        let bound = Bound::new();
+        let (mut watcher, receiver) = bound.watching("the start", &paths);
         assert_eq!(watcher.starts(), 1, "four paths, one start");
 
         // Every path wakes, in an order that interleaves and repeats them.
         for (index, name) in [0, 2, 1, 3, 0, 0, 3].into_iter().zip("abcdefg".chars()) {
             let file = directories[index].join(name.to_string());
             fs::write(&file, b"x").unwrap();
-            assert!(sees(&receiver, &file), "no event for {}", file.display());
+            bound.sees(&receiver, &file, &format!("write {name}"));
         }
 
         // A path added later is a second start, and the earlier paths keep reporting.
         let late = root.join("late");
         fs::create_dir_all(&late).unwrap();
-        watcher.add(&late, RecursiveMode::Recursive).unwrap();
+        let added = late.clone();
+        bound.on(&mut watcher, "the added path's start", move |watcher| {
+            watcher.add(&added, RecursiveMode::Recursive).unwrap();
+        });
         assert_eq!(watcher.starts(), 2);
         for file in [late.join("x"), directories[1].join("y")] {
             fs::write(&file, b"x").unwrap();
-            assert!(sees(&receiver, &file), "no event for {}", file.display());
+            bound.sees(&receiver, &file, "after the added path");
         }
     }
 
@@ -1098,35 +1306,49 @@ mod tests {
         let (first, second) = (root.join("first"), root.join("second"));
         fs::create_dir_all(&first).unwrap();
         fs::create_dir_all(&second).unwrap();
-        let (mut watcher, receiver) = watching(&[(&first, RecursiveMode::NonRecursive)]);
+        let bound = Bound::new();
+        let (mut watcher, receiver) =
+            bound.watching("the first start", &[(&first, RecursiveMode::NonRecursive)]);
         assert_eq!(watcher.starts(), 1);
         let file = first.join("one");
         fs::write(&file, b"x").unwrap();
-        assert!(sees(&receiver, &file));
+        bound.sees(&receiver, &file, "the first write");
 
-        watcher
-            .change(&[&first], &[(&second, RecursiveMode::Recursive)])
-            .unwrap();
+        let (from, to) = (first.clone(), second.clone());
+        bound.on(&mut watcher, "the change", move |watcher| {
+            watcher
+                .change(&[&from], &[(&to, RecursiveMode::Recursive)])
+                .unwrap();
+        });
         assert_eq!(watcher.starts(), 2, "an unwatch and a watch, one start");
+        // HS2-6PCZ7V: the changed stream is live before `left` is written, so its absence
+        // is the removed path's, not a late start's.
+        bound.live(&receiver, &second, "the changed start");
         let left = first.join("left");
         let moved = second.join("moved");
         fs::write(&left, b"x").unwrap();
         fs::write(&moved, b"x").unwrap();
-        assert!(!through(&receiver, &moved).contains(&left));
+        assert!(
+            !bound
+                .through(&receiver, &moved, "after the change")
+                .contains(&left)
+        );
 
         // Nothing to change is no start; removing an unwatched path is not an error.
-        watcher.change(&[], &[]).unwrap();
+        bound.on(&mut watcher, "the empty change", |watcher| {
+            watcher.change(&[], &[]).unwrap();
+        });
         assert_eq!(watcher.starts(), 2);
-        watcher
-            .change(
-                &[&second, &root.join("never")],
-                &[(&first, RecursiveMode::NonRecursive)],
-            )
-            .unwrap();
+        let (from, never, to) = (second.clone(), root.join("never"), first.clone());
+        bound.on(&mut watcher, "the change back", move |watcher| {
+            watcher
+                .change(&[&from, &never], &[(&to, RecursiveMode::NonRecursive)])
+                .unwrap();
+        });
         assert_eq!(watcher.starts(), 3);
         let back = first.join("back");
         fs::write(&back, b"x").unwrap();
-        assert!(sees(&receiver, &back));
+        bound.sees(&receiver, &back, "moved back");
     }
 
     #[test]
@@ -1136,10 +1358,16 @@ mod tests {
         let (shallow, deep) = (root.join("shallow"), root.join("deep"));
         fs::create_dir_all(shallow.join("below")).unwrap();
         fs::create_dir_all(deep.join("below")).unwrap();
-        let (_watcher, receiver) = watching(&[
-            (&shallow, RecursiveMode::NonRecursive),
-            (&deep, RecursiveMode::Recursive),
-        ]);
+        let bound = Bound::new();
+        let (_watcher, receiver) = bound.watching(
+            "the start",
+            &[
+                (&shallow, RecursiveMode::NonRecursive),
+                (&deep, RecursiveMode::Recursive),
+            ],
+        );
+        // HS2-6PCZ7V: live before `hidden` is written, so its absence is the depth's.
+        bound.live(&receiver, &deep, "the first delivery");
 
         // A file two levels under the shallow path is not reported; the write after it
         // under the deep path is, and delivery is ordered (HS2-BN9MMJ).
@@ -1147,22 +1375,31 @@ mod tests {
         let nested = deep.join("below/nested");
         fs::write(&hidden, b"x").unwrap();
         fs::write(&nested, b"x").unwrap();
-        assert!(!through(&receiver, &nested).contains(&hidden));
+        assert!(
+            !bound
+                .through(&receiver, &nested, "the nested write")
+                .contains(&hidden)
+        );
 
         let direct = shallow.join("direct");
         fs::write(&direct, b"x").unwrap();
-        assert!(sees(&receiver, &direct));
+        bound.sees(&receiver, &direct, "the direct write");
     }
 
     #[test]
     fn hs2_n1qdzw_a_directory_created_after_the_start_reports_its_files() {
         let root = tempfile::tempdir().unwrap();
         let root = real(root.path());
-        let (_watcher, receiver) = watching(&[(&root, RecursiveMode::Recursive)]);
+        let bound = Bound::new();
+        let (_watcher, receiver) =
+            bound.watching("the start", &[(&root, RecursiveMode::Recursive)]);
+        // HS2-6PCZ7V: the directory's creation cannot be rewritten, so the stream is proven
+        // live first.
+        bound.live(&receiver, &root, "the first delivery");
         let created = root.join("later/deeper");
         fs::create_dir_all(&created).unwrap();
         // Linux adds the watch of a new directory when it sees the directory appear.
-        assert!(sees(&receiver, &root.join("later")));
+        bound.sees(&receiver, &root.join("later"), "the created directory");
         let file = created.join("file");
         // Each attempt ends at a marker in the watched root (HS2-BN9MMJ: ordered delivery,
         // not a quiet window); Linux may miss a write made before the new watch is armed.
@@ -1170,7 +1407,10 @@ mod tests {
             fs::write(&file, attempt.to_string()).unwrap();
             let marker = root.join(format!("marker-{attempt}"));
             fs::write(&marker, b"x").unwrap();
-            if through(&receiver, &marker).contains(&file) {
+            if bound
+                .through(&receiver, &marker, &format!("attempt {attempt}"))
+                .contains(&file)
+            {
                 break;
             }
             assert!(attempt < 20, "no event under a directory created later");
@@ -1191,27 +1431,39 @@ mod tests {
         );
         assert!(refused.is_err(), "a missing path must not start a watcher");
 
-        let (mut watcher, receiver) = watching(&[]);
+        let bound = Bound::new();
+        let (mut watcher, receiver) = bound.watching("the idle start", &[]);
         assert_eq!(watcher.starts(), 1);
         fs::write(root.join("unwatched"), b"x").unwrap();
         assert!(receiver.recv_timeout(Duration::from_millis(300)).is_err());
         // Empty, then refilled: the first real path starts it.
-        watcher.add(&root, RecursiveMode::Recursive).unwrap();
+        let added = root.clone();
+        bound.on(
+            &mut watcher,
+            "the first added path's start",
+            move |watcher| {
+                watcher.add(&added, RecursiveMode::Recursive).unwrap();
+            },
+        );
         let file = root.join("watched");
         fs::write(&file, b"x").unwrap();
-        assert!(sees(&receiver, &file));
+        bound.sees(&receiver, &file, "the first added path");
     }
 
     #[test]
     fn hs2_n1qdzw_a_dropped_watcher_goes_quiet_and_a_new_one_reports_again() {
         let root = tempfile::tempdir().unwrap();
         let root = real(root.path());
+        let bound = Bound::new();
         for round in 0..3 {
-            let (watcher, receiver) = watching(&[(&root, RecursiveMode::Recursive)]);
+            let (watcher, receiver) = bound.watching(
+                &format!("round {round}'s start"),
+                &[(&root, RecursiveMode::Recursive)],
+            );
             let file = root.join(format!("round-{round}"));
             fs::write(&file, b"x").unwrap();
-            assert!(sees(&receiver, &file), "round {round}");
-            drop(watcher);
+            bound.sees(&receiver, &file, &format!("round {round}"));
+            bound.stop(watcher, &format!("round {round}'s stop"));
             // The handler went with the watcher, so the channel has closed.
             let deadline = Instant::now() + Duration::from_secs(10);
             while receiver.recv_timeout(Duration::from_millis(100)).is_ok() {
@@ -1516,8 +1768,10 @@ mod tests {
     /// HS2-HQJTR6: the proven watcher's real-stream smoke test. The platform reports the
     /// probe, so the watcher goes live (the bound only fails a probe that never comes), and
     /// then reports a write without any probe path reaching the owner.
+    /// HS2-6PCZ7V: its waits share one [`Bound`].
     #[test]
     fn hs2_hqjtr6_smoke_a_real_stream_proves_itself_and_reports_a_write() {
+        let bound = Bound::new();
         let root = tempfile::tempdir().unwrap();
         let root = real(root.path());
         let (status_tx, status) = mpsc::channel();
@@ -1532,14 +1786,20 @@ mod tests {
                 let _ = status_tx.send(state);
             },
         );
-        assert_eq!(
-            status.recv_timeout(REAL_STREAM_TEST_BOUND).unwrap(),
-            WatchStatus::Live
-        );
+        let state = status
+            .recv_timeout(bound.remaining())
+            .unwrap_or_else(|error| {
+                panic!(
+                    "the probe: no status after {:?} ({error:?})",
+                    bound.started.elapsed()
+                )
+            });
+        assert_eq!(state, WatchStatus::Live);
         assert!(watcher.is_live());
         let file = root.join("after-proof");
         fs::write(&file, b"x").unwrap();
-        assert!(sees(&receiver, &file), "the proven stream reports a write");
+        // The proven stream reports a write.
+        bound.sees(&receiver, &file, "the write after the proof");
         let delivered = drained(&receiver);
         assert!(
             delivered.iter().all(|path| path
@@ -1614,7 +1874,7 @@ mod tests {
     /// Write `count` files under each of `dirs` (creating them), then `marker`; wait for the
     /// marker's event and return every path reported up to it. FSEvents reports in order, so
     /// an excluded write made before the marker would have arrived by then. HS2-3N936X: only
-    /// the Linux tree-watcher test still uses it; the others wait through [`through_by`].
+    /// the Linux tree-watcher test still uses it; the others wait through [`Bound`].
     #[cfg(target_os = "linux")]
     fn churn_then_marker(
         receiver: &Receiver<Delivery>,
@@ -1627,55 +1887,12 @@ mod tests {
         through(receiver, marker)
     }
 
-    /// HS2-3N936X: how long the exclusion smoke test waits for all of its deliveries together.
-    /// Its waits end at an ordered marker, so a healthy stream ends them in seconds; under an
-    /// `fseventsd` backlog this fails with the stalled stage well inside the runner's limit
-    /// instead of stacking one [`REAL_STREAM_TEST_BOUND`] per wait.
-    const EXCLUSION_SMOKE_BOUND: Duration = Duration::from_secs(120);
-
     /// Write `count` files under each of `dirs`, creating them.
     fn churn(dirs: &[PathBuf], count: usize) {
         for dir in dirs {
             fs::create_dir_all(dir).unwrap();
             for index in 0..count {
                 fs::write(dir.join(format!("out-{index}")), b"x").unwrap();
-            }
-        }
-    }
-
-    /// HS2-3N936X: [`through`] on a shared `deadline`. The marker is written again every
-    /// second while it is awaited (the HS2-BCKGBW pattern), which keeps the ordering argument:
-    /// every write checked was made before the first marker write. A stalled stage fails with
-    /// its name, the time spent and the last paths seen.
-    fn through_by(
-        receiver: &Receiver<Delivery>,
-        marker: &Path,
-        started: Instant,
-        deadline: Instant,
-        stage: &str,
-    ) -> Vec<PathBuf> {
-        let mut seen: Vec<PathBuf> = Vec::new();
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            match receiver.recv_timeout(remaining.min(Duration::from_secs(1))) {
-                Ok(Ok(event)) => {
-                    let done = event.paths.iter().any(|path| path == marker);
-                    seen.extend(event.paths);
-                    if done {
-                        return seen;
-                    }
-                }
-                Ok(Err(_)) => {}
-                Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {
-                    fs::write(marker, b"x").unwrap();
-                }
-                Err(error) => panic!(
-                    "{stage}: no event for {} after {:?} ({error:?}); {} paths seen, last {:?}",
-                    marker.display(),
-                    started.elapsed(),
-                    seen.len(),
-                    &seen[seen.len().saturating_sub(5)..]
-                ),
             }
         }
     }
@@ -1692,7 +1909,7 @@ mod tests {
             .collect()
     }
 
-    /// HS2-2HZN2C real-stream smoke test, bounded by [`EXCLUSION_SMOKE_BOUND`] (HS2-3N936X).
+    /// HS2-2HZN2C real-stream smoke test, bounded by one [`Bound`] (HS2-3N936X).
     /// Excluded build trees (given through the macOS `/var` symlink) are dropped by the
     /// platform, including directories created inside them after the start; a write beside
     /// them, in the excluded tree's own parent, is still seen. Changing the watched paths
@@ -1700,8 +1917,7 @@ mod tests {
     /// nothing, and the removed root reports nothing either.
     #[test]
     fn hs2_2hzn2c_smoke_exclusions_hold_on_the_platform_and_across_a_change() {
-        let started = Instant::now();
-        let deadline = started + EXCLUSION_SMOKE_BOUND;
+        let bound = Bound::new();
         let temp = tempfile::tempdir().unwrap();
         // The spelling as given: on macOS `/var/...`, a symlink to `/private/var/...`.
         let (given_one, given_two) = (temp.path().join("one"), temp.path().join("two"));
@@ -1716,8 +1932,11 @@ mod tests {
             fs::create_dir_all(dir).unwrap();
         }
         fs::create_dir_all(one.join("src")).unwrap();
-        let excluded_refs: Vec<&Path> = excluded.iter().map(PathBuf::as_path).collect();
-        let (mut watcher, receiver) = watching_excluding(&given_one, &excluded_refs);
+        let (start_root, start_excluded) = (given_one.clone(), excluded.clone());
+        let (mut watcher, receiver) = bound.held("the first start", move || {
+            let excluded: Vec<&Path> = start_excluded.iter().map(PathBuf::as_path).collect();
+            watching_excluding(&start_root, &excluded)
+        });
         // HS2-236XY3: Linux leaves excluded trees out too; Windows has no platform filter.
         let filtered = cfg!(any(target_os = "macos", target_os = "linux"));
 
@@ -1725,7 +1944,7 @@ mod tests {
         // and writes before that are never reported), so the checks below are not vacuous.
         let ready = one.join("src/ready");
         fs::write(&ready, b"x").unwrap();
-        through_by(&receiver, &ready, started, deadline, "first start");
+        bound.through(&receiver, &ready, "first start");
         churn(
             &[
                 one.join("target/debug/deps"),
@@ -1735,7 +1954,7 @@ mod tests {
         );
         let marker = one.join("src/tracked.rs");
         fs::write(&marker, b"x").unwrap();
-        let seen = through_by(&receiver, &marker, started, deadline, "excluded trees");
+        let seen = bound.through(&receiver, &marker, "excluded trees");
         if filtered {
             let leaked = inside(&seen, &[one.join("target"), one.join(".claude/worktrees")]);
             assert!(leaked.is_empty(), "excluded events delivered: {leaked:?}");
@@ -1744,27 +1963,24 @@ mod tests {
         // HS2-3N936X: under churn FSEvents may fold it into a directory-level event.
         let beside = one.join(".claude/settings.json");
         fs::write(&beside, b"{}").unwrap();
-        through_by(
-            &receiver,
-            &beside,
-            started,
-            deadline,
-            "beside the excluded trees",
-        );
+        bound.through(&receiver, &beside, "beside the excluded trees");
 
-        watcher
-            .change(&[&given_one], &[(&given_two, RecursiveMode::Recursive)])
-            .unwrap();
+        let (from, to) = (given_one.clone(), given_two.clone());
+        bound.on(&mut watcher, "the change", move |watcher| {
+            watcher
+                .change(&[&from], &[(&to, RecursiveMode::Recursive)])
+                .unwrap();
+        });
         assert_eq!(watcher.starts(), 2);
         let ready = two.join("ready");
         fs::write(&ready, b"x").unwrap();
-        through_by(&receiver, &ready, started, deadline, "the changed start");
+        bound.through(&receiver, &ready, "the changed start");
         churn(&[two.join("target")], 50);
         let left = one.join("left");
         fs::write(&left, b"x").unwrap();
         let marker = two.join("marker");
         fs::write(&marker, b"x").unwrap();
-        let seen = through_by(&receiver, &marker, started, deadline, "after the change");
+        let seen = bound.through(&receiver, &marker, "after the change");
         if filtered {
             let leaked = inside(&seen, &[two.join("target")]);
             assert!(leaked.is_empty(), "excluded events delivered: {leaked:?}");
@@ -1799,34 +2015,30 @@ mod tests {
     /// removed and created again; tracked writes in the new root are still reported.
     /// macOS only: an FSEvents stream follows the path, while Linux inotify watches the removed
     /// root's inode and reports nothing in its successor (HS2-236XY3 keeps that).
-    /// HS2-3N936X: bounded by [`EXCLUSION_SMOKE_BOUND`] like the smoke test above; a write
+    /// HS2-3N936X: bounded by one [`Bound`] like the smoke test above; a write
     /// made while a backlogged service was still starting the stream went unreported, and
     /// the wait for it ran past the test runner's limit.
     #[cfg(target_os = "macos")]
     #[test]
     fn hs2_2hzn2c_exclusions_survive_the_root_being_recreated() {
-        let started = Instant::now();
-        let deadline = started + EXCLUSION_SMOKE_BOUND;
+        let bound = Bound::new();
         let temp = tempfile::tempdir().unwrap();
         let root = real(temp.path()).join("checkout");
         fs::create_dir_all(root.join("target")).unwrap();
-        let (_watcher, receiver) = watching_excluding(&root, &[&root.join("target")]);
+        let start_root = root.clone();
+        let (_watcher, receiver) = bound.held("the start", move || {
+            watching_excluding(&start_root, &[&start_root.join("target")])
+        });
         let first = root.join("first");
         fs::write(&first, b"x").unwrap();
-        through_by(
-            &receiver,
-            &first,
-            started,
-            deadline,
-            "before the recreation",
-        );
+        bound.through(&receiver, &first, "before the recreation");
 
         fs::remove_dir_all(&root).unwrap();
         fs::create_dir_all(&root).unwrap();
         churn(&[root.join("target")], 100);
         let again = root.join("again");
         fs::write(&again, b"x").unwrap();
-        let seen = through_by(&receiver, &again, started, deadline, "after the recreation");
+        let seen = bound.through(&receiver, &again, "after the recreation");
         // The excluded directory's own removal and creation belong to its parent and are
         // reported; nothing inside it is.
         let target = root.join("target");
