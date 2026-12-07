@@ -154,3 +154,12 @@ export function configuredAiToolOrder(
   const order = defaults.configured_tool_order ?? [defaults.tool, ...(defaults.fallback_tools ?? [])];
   return [...new Set(order.map((tool) => tool.trim()).filter(Boolean))];
 }
+
+/**
+ * Whether a project's Drive override still means "use the defaults" (HS2-WGGAHR): no override, or
+ * the empty one that picking Default in the Drive menu stores. Only an override naming a tool is an
+ * explicit choice, so the server can apply the project's ordered defaults and backups otherwise.
+ */
+export function usesDefaultDrive(override: Partial<AiToolDefaults> | undefined): boolean {
+  return !override?.tool;
+}

@@ -4,6 +4,7 @@ import {
   compatiblePermissionMode,
   configuredAiToolOrder,
   providerSelection,
+  usesDefaultDrive,
   withBackupOrder,
   withDefaultProvider,
   withProviderSelection,
@@ -234,5 +235,16 @@ describe('withBackupOrder (HS2-83KTJF)', () => {
       'gemini',
       'codex',
     ]);
+  });
+});
+
+describe('usesDefaultDrive (HS2-WGGAHR)', () => {
+  it('treats no override and the Default pick as defaults, and only a named tool as explicit', () => {
+    expect(usesDefaultDrive(undefined)).toBe(true);
+    // Picking Default in the Drive menu stores an empty override.
+    expect(usesDefaultDrive({})).toBe(true);
+    expect(usesDefaultDrive({ tool: '' })).toBe(true);
+    expect(usesDefaultDrive({ tool: 'codex' })).toBe(false);
+    expect(usesDefaultDrive({ tool: 'claude', effort: 'high' })).toBe(false);
   });
 });

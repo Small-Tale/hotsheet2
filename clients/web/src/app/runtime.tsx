@@ -21,7 +21,7 @@ import {
   advisoryRenewExpiry,
   createAdvisoryClaimResource,
 } from '../advisory-claim-resource';
-import { configuredAiToolOrder } from '../ai-provider-defaults';
+import { configuredAiToolOrder, usesDefaultDrive } from '../ai-provider-defaults';
 import {
   Api,
   ApiHttpError,
@@ -4284,7 +4284,7 @@ export async function startHotSheetWebClient() {
     // HS2-DYSNC1: a Drive override is explicit. Otherwise the planner host chooses
     // from its project defaults and backups.
     planner: createServerPlanner({
-      useDefaults: (current) => !driveOverridesByProject.value[current.id],
+      useDefaults: (current) => usesDefaultDrive(driveOverridesByProject.value[current.id]),
       choice: (current) => {
         const selection = effectiveDriveSelection(current.id);
         return aiTools.value.some((tool) => tool.id === selection.tool)
