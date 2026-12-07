@@ -178,19 +178,20 @@ export function AiToolSettings({
         <section aria-label="Backup AI Providers">
           <List gap="xs">
             {/* HS2-CKEHAW: a ListHeader whose logical-end "+" opens the add dialog, as Commands' group
-                headers carry their action; it is absent when no installed provider is left to add. Not
-                `inline`: an inline header's action hit layer overflows the settings scroller by 4px
-                (KF-D9Q0QY), while the standard header's inline margin contains it. */}
+                headers carry their action; it is absent when no installed provider is left to add. Kerf
+                keeps an inline header's action hit layer inside the settings scroller (KF-D9Q0QY,
+                HS2-Z9X9YQ). */}
             {unused.length > 0 ? (
               <ListHeader
                 label="Backup AI Providers"
                 headingLevel={3}
+                inline
                 action={COMMANDS_AND_AI_ACTIONS.openAiBackupDialog.value}
                 actionLabel="Add Backup Provider…"
                 actionIcon={<LucideIcon icon={Plus} name="plus" />}
               />
             ) : (
-              <ListHeader label="Backup AI Providers" headingLevel={3} />
+              <ListHeader label="Backup AI Providers" headingLevel={3} inline />
             )}
             <Text tone="quiet">Automatic grouping tries these in order if an earlier provider cannot finish.</Text>
             {backups.length > 0 && (

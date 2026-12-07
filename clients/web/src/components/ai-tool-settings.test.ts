@@ -90,6 +90,11 @@ describe('AiToolSettings (HS2-SW5S13, HS2-EK24KF)', () => {
     expect(full).toContain('Backup AI Providers');
     expect(full).not.toContain('data-action="open-ai-backup-dialog"');
     expect(full).not.toContain('data-ai-backup-dialog');
+    // Both headers are inline ListHeaders, with or without the "+" (HS2-Z9X9YQ, KF-D9Q0QY).
+    for (const markup of [none, full])
+      expect(markup).toMatch(
+        /<section aria-label="Backup AI Providers">[\s\S]*?data-component="list-header"[^>]*data-inline="true"|<section aria-label="Backup AI Providers">[\s\S]*?data-inline="true"[^>]*data-component="list-header"/,
+      );
   });
   it('renders the default provider, then each provider with its own model, efforts, and Other', () => {
     const markup = String(

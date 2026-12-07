@@ -4332,6 +4332,8 @@ time (HS2-CKEHAW):
 - Cancel and Escape save nothing.
 - Focus returns to the "+", or to the first row when nothing is left to add.
 - The "+" is absent while every installed provider is already used.
+- The header is an inline `ListHeader`, its title aligned with the section's text, and its
+  "+" stays inside the settings scroller at every width (HS2-Z9X9YQ, KF-D9Q0QY).
 
 Each provider also keeps **its own default model and effort** (HS2-EK24KF). The saved value's
 optional `providers` map (`{ "<tool>": { "model": …, "effort": … } }`) records one entry per
