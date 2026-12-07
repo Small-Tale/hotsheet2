@@ -187,6 +187,8 @@ pub(crate) const SESSION_CHANGE_KIND: &str = "orchestration_session";
 pub(crate) fn note_session_change(state: &AppState, terminal_id: &str) {
     // HS2-2DPGDY: a finished turn is a sign the tool is ready for its role.
     retry_role(state, terminal_id);
+    // HS2-NEHY0F: and for an automation rule's ticket terminal prompt.
+    super::ticket_terminals::retry(state, terminal_id);
     spawn_session_callback(state, terminal_id, |state, terminal_id| {
         let home = state.machine_home();
         let registry = hotsheet_ticketing::orchestration::HostedSessionRegistry::new(home);

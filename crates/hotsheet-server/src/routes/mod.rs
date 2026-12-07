@@ -40,6 +40,7 @@ pub(crate) mod subagent_progress;
 pub(crate) mod sync_kick;
 pub(crate) mod terminals;
 pub(crate) mod ticket_creation_settings;
+pub(crate) mod ticket_terminals;
 pub(crate) mod ticket_writes;
 pub(crate) mod tickets;
 pub(crate) mod time_zone_settings;

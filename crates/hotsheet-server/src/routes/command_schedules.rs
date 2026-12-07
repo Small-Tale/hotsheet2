@@ -447,6 +447,49 @@ pub(crate) enum TicketSessionStart {
     Failed { reason: &'static str },
 }
 
+/// A saved AI command resolved for one ticket's session: its checkout, the checkout's
+/// settings, and the providers to try in order (HS2-DFC0T3, HS2-NEHY0F).
+pub(crate) struct TicketCommand {
+    pub(crate) checkout: hotsheet_ticketing::checkouts::Checkout,
+    pub(crate) settings: Settings,
+    pub(crate) command: CommandDefinition,
+    /// Every command of the checkout, for the run history.
+    pub(crate) definitions: Vec<CommandDefinition>,
+    pub(crate) candidates: Vec<CommandProvider>,
+}
+
+/// Resolve the AI command `command_id` of checkout `reference` and its providers: the
+/// project's ordered tools with their backups, or only `tool` when one is named. The error is
+/// a stable delivery reason code.
+pub(crate) async fn ticket_command(
+    state: &AppState,
+    reference: &str,
+    command_id: &str,
+    tool: Option<&str>,
+) -> Result<TicketCommand, &'static str> {
+    let (checkout, settings) =
+        checkout_settings(state, reference).map_err(|_| "checkout_unavailable")?;
+    let definitions = commands::from_settings(&settings).map_err(|_| "command_unavailable")?;
+    let command = definitions
+        .iter()
+        .find(|command| command.id == command_id && command.kind == CommandKind::Ai)
+        .cloned()
+        .ok_or("command_unavailable")?;
+    let candidates = command_providers(state, &settings, &command)
+        .await
+        .map_err(|_| "ai_provider_unavailable")?
+        .into_iter()
+        .filter(|candidate| tool.is_none_or(|tool| candidate.tool.eq_ignore_ascii_case(tool)))
+        .collect();
+    Ok(TicketCommand {
+        checkout,
+        settings,
+        command,
+        definitions,
+        candidates,
+    })
+}
+
 /// Start an AI session with a saved AI command for an existing ticket (HS2-DFC0T3): the
 /// session claims that exact ticket and receives `prompt`, through the same provider order,
 /// claim fence, backup and failure notes as a manual AI command run. `tool` narrows the
@@ -460,35 +503,15 @@ pub(crate) async fn start_ai_session_for_ticket(
     tool: Option<&str>,
     prompt: &str,
 ) -> TicketSessionStart {
-    let Ok((checkout, settings)) = checkout_settings(state, reference) else {
-        return TicketSessionStart::Failed {
-            reason: "checkout_unavailable",
-        };
-    };
-    let Ok(definitions) = commands::from_settings(&settings) else {
-        return TicketSessionStart::Failed {
-            reason: "command_unavailable",
-        };
-    };
-    let Some(command) = definitions
-        .iter()
-        .find(|command| command.id == command_id && command.kind == CommandKind::Ai)
-        .cloned()
-    else {
-        return TicketSessionStart::Failed {
-            reason: "command_unavailable",
-        };
-    };
-    let candidates = match command_providers(state, &settings, &command).await {
-        Ok(candidates) => candidates
-            .into_iter()
-            .filter(|candidate| tool.is_none_or(|tool| candidate.tool.eq_ignore_ascii_case(tool)))
-            .collect::<Vec<_>>(),
-        Err(_) => {
-            return TicketSessionStart::Failed {
-                reason: "ai_provider_unavailable",
-            };
-        }
+    let TicketCommand {
+        checkout,
+        settings,
+        command,
+        definitions,
+        candidates,
+    } = match ticket_command(state, reference, command_id, tool).await {
+        Ok(resolved) => resolved,
+        Err(reason) => return TicketSessionStart::Failed { reason },
     };
     let target = DeliveryTarget {
         reference,

@@ -72,10 +72,23 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   the claim is released, as for a manual AI command run.
 - **Only AI commands.** A rule naming a missing command or a program or shell command starts
   nothing and notes why. The dialog's Command list offers only AI commands.
-- **Background only for now.** The server cannot open a visible AI terminal by itself yet
-  (HS2-NEHY0F). A rule saved with `mode: terminal` starts nothing and notes this on the ticket. The
-  dialog shows **New Terminal** disabled with that reason, and keeps it selectable only on a rule
-  already saved that way.
+- **New Terminal (HS2-NEHY0F).** A rule saved with `mode: terminal` opens the session in a new,
+  visible AI terminal in the ticket's checkout instead of the background, through the same
+  `POST /terminals` launch the drawer uses. Each of the command's providers is tried in order, as
+  for a background session (only the rule's AI tool when one is set). A provider whose tool can
+  neither take a first prompt at launch (`[launch] prompt_args`) nor be messaged
+  (`[session_push]`) is skipped. The ticket is claimed by that terminal's session worker
+  (`<tool>-<terminal id>`), so closing the terminal releases the claim. A ticket another worker
+  holds opens nothing (`ticket_claimed`). A terminal that fails to open releases its claim, and
+  the next provider is tried.
+- **Terminal prompt.** The prompt goes on the tool's command line when its plugin declares
+  `prompt_args`. Otherwise it is pushed once the tool can take messages, on the same readiness
+  events that deliver an orchestrator session's role prompt, and only once. A pending prompt is
+  kept in memory: if the server restarts before the tool is ready, the prompt is not sent, and the
+  terminal's claim is released when the terminal exits. The tab is named "<command title> ·
+  <ticket slug>", the run joins the command's run history with its terminal, and open clients
+  list the terminal at once (`terminal_ai_connection`). The ticket note says the session started
+  "in a new terminal".
 
 ## 39.3 Headless and API
 
@@ -104,7 +117,7 @@ The web client's project settings category **Automation** comes right after Mile
   **When a New Ticket Matches** (ticket search; empty means every new ticket), **Then** (_Triage
   with AI_ or _Start an AI Session with a Command_), then either **Instructions** or
   **Command** (the project's saved AI commands) and **Session** (_Background_, the default, or
-  _New Terminal_, disabled until HS2-NEHY0F), and **AI Tool** (_Project Default_ or an installed tool). There is no per-rule
+  _New Terminal_), and **AI Tool** (_Project Default_ or an installed tool). There is no per-rule
   allowed-changes list (HS2-S54KA4 feedback). The footer has **Delete Rule…** (existing rules
   only), **Cancel** and **Save Changes**. The dialog writes only on Save Changes, never while
   typing (HS2-RE1PS6). The client checks the server's limits first, and shows a server refusal in

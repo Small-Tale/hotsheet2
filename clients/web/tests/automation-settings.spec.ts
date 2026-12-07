@@ -139,13 +139,15 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
     await expect(dialog.getByRole('textbox', { name: 'Instructions' })).toHaveCount(0);
     await expect(dialog.getByRole('combobox', { name: 'Session', exact: true })).toContainText('Background');
     await pick(page, dialog, 'Command', 'Process UX review intake');
+    // HS2-NEHY0F: New Terminal is a choice like Background.
+    await pick(page, dialog, 'Session', 'New Terminal');
     await shot('dialog-session-1440');
     await dialog.getByRole('button', { name: 'Save Changes' }).click();
     await expect(dialog).toHaveCount(0);
     saved = await rules();
     expect(saved.map((rule) => rule.name)).toEqual(['Triage incoming bugs', 'Split UX review captures']);
-    expect(saved[1].action).toEqual({ kind: 'session', command_id: 'cmd-ux', mode: 'background' });
-    await expect(region).toContainText('When tag:ux-review · Then start “Process UX review intake” in the background');
+    expect(saved[1].action).toEqual({ kind: 'session', command_id: 'cmd-ux', mode: 'terminal' });
+    await expect(region).toContainText('When tag:ux-review · Then start “Process UX review intake” in a new terminal');
 
     // The switch writes the list at once.
     await triageSwitch.uncheck();

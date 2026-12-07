@@ -104,6 +104,11 @@ describe('AutomationRuleDialog (HS2-Q60S9A)', () => {
     expect(markup).toContain('Process UX review intake');
     expect(markup).toContain('Background');
     expect(markup).toContain('New Terminal');
+    // HS2-NEHY0F: New Terminal is selectable, with no reason it is unavailable.
+    expect(markup).toMatch(
+      /<div class="kui-select__option" role="option" tabindex="-1" data-value="terminal" aria-selected="false">/,
+    );
+    expect(markup).not.toContain('cannot open a terminal');
     expect(markup).not.toContain('name="automation-instructions"');
     expect(markup).toContain('gone (not installed)');
     expect(markup).toContain('session rule `ux-a1b2` needs a command');

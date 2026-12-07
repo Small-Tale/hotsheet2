@@ -422,6 +422,9 @@ pub struct AppState {
     /// only while its terminal lives and only for tools whose manifest declares a supported
     /// `[session_push]` mechanism.
     session_pushes: routes::session_messages::SessionPushes,
+    /// HS2-NEHY0F: prompts for ticket terminals whose tool cannot take messages yet, keyed by
+    /// terminal id; a readiness event delivers each once.
+    ticket_terminal_prompts: routes::ticket_terminals::PendingPrompts,
     /// HS2-25TP3N: one in-flight delivery per human note, shared by cloned route state.
     feedback_notification_reservations: routes::feedback_session::Reservations,
     /// Per-tool binary overrides for hook-reported session-push adapters (`codex queue`);
@@ -759,6 +762,7 @@ impl AppState {
                 60_000,
             ))),
             session_pushes: Arc::default(),
+            ticket_terminal_prompts: Arc::default(),
             feedback_notification_reservations: Arc::default(),
             session_push_programs: Arc::default(),
             terminals: Arc::new(hotsheet_terminals::TerminalManager::new()),

@@ -1032,6 +1032,8 @@ fn register_broker_terminal_connection(
 fn announce_terminal_exit(state: &AppState, id: &str) {
     // HS2-H3S7YQ: an exited terminal's feedback-primary choice ends with it.
     super::signals::forget_feedback_primary(state, id);
+    // HS2-NEHY0F: a ticket terminal's prompt that never got delivered ends with it.
+    crate::routes::ticket_terminals::forget(state, id);
     state.emit(crate::ChangeEvent {
         live: None,
         cursor: None,

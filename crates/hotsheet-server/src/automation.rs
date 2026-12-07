@@ -16,9 +16,10 @@
 //! A `session` rule starts an AI session with its saved AI command for each matching new ticket
 //! (HS2-DFC0T3): the session claims that ticket and receives the command's prompt, through the
 //! same provider order, claim fence and failure notes as a manual AI command run. Only the first
-//! matching session rule starts a session for a ticket. Background is the only mode the server
-//! can start today; a `terminal` rule records that on the ticket instead (HS2-NEHY0F). The
-//! built-in grouping rule stays in [`crate::auto_group`].
+//! matching session rule starts a session for a ticket. A `terminal` rule opens the session in a
+//! new, visible AI terminal instead of the background (HS2-NEHY0F,
+//! [`crate::routes::ticket_terminals`]). The built-in grouping rule stays in
+//! [`crate::auto_group`].
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -71,6 +72,9 @@ pub struct SessionRequest {
     pub ticket_slug: String,
     pub tool: Option<String>,
     pub prompt: String,
+    /// Open the session in a new, visible AI terminal rather than the background
+    /// (HS2-NEHY0F).
+    pub terminal: bool,
 }
 
 /// Starts one AI session; injectable for tests. It must not block: the default spawns the
@@ -335,24 +339,6 @@ fn session_rule(
         );
         return;
     };
-    if session.mode == SessionMode::Terminal {
-        add_note(
-            state,
-            entry,
-            &ticket.id,
-            format!(
-                "Automation rule {} could not start a session",
-                rule.name.trim()
-            ),
-            format!(
-                "Automation rule **{}** asks for a new terminal, which the server cannot open yet \
-(HS2-NEHY0F). Run **{}** for this ticket by hand, or switch the rule to Background.",
-                rule.name.trim(),
-                command.title.trim()
-            ),
-        );
-        return;
-    }
     let qualified = format!(
         "{}:{}",
         crate::multistore::store_url_id(&entry.store),
@@ -374,6 +360,7 @@ fn session_rule(
         ticket_slug: ticket.slug.clone(),
         tool: rule.ai_tool.clone(),
         prompt,
+        terminal: session.mode == SessionMode::Terminal,
     });
 }
 
@@ -400,16 +387,38 @@ claimed by this AI session.",
 
 /// Start the session through the AI command delivery path and record the outcome on the ticket.
 async fn start_session(state: &AppState, request: SessionRequest) {
-    let start = crate::routes::command_schedules::start_ai_session_for_ticket(
-        state,
-        &request.reference,
-        &request.command_id,
-        &request.ticket_id,
-        &request.ticket_slug,
-        request.tool.as_deref(),
-        &request.prompt,
-    )
-    .await;
+    let start = if request.terminal {
+        let claim_note = format!("Automation rule {}", request.rule_name);
+        crate::routes::ticket_terminals::start_ai_terminal_for_ticket(
+            state,
+            crate::routes::ticket_terminals::TicketTerminalStart {
+                reference: &request.reference,
+                command_id: &request.command_id,
+                ticket_id: &request.ticket_id,
+                ticket_slug: &request.ticket_slug,
+                tool: request.tool.as_deref(),
+                prompt: &request.prompt,
+                claim_note: &claim_note,
+            },
+        )
+        .await
+    } else {
+        crate::routes::command_schedules::start_ai_session_for_ticket(
+            state,
+            &request.reference,
+            &request.command_id,
+            &request.ticket_id,
+            &request.ticket_slug,
+            request.tool.as_deref(),
+            &request.prompt,
+        )
+        .await
+    };
+    let place = if request.terminal {
+        "in a new terminal"
+    } else {
+        "in the background"
+    };
     let Some((store, native)) = request.ticket_id.split_once(':') else {
         return;
     };
@@ -423,7 +432,7 @@ async fn start_session(state: &AppState, request: SessionRequest) {
                 request.rule_name
             ),
             format!(
-                "Automation rule **{}** started an AI session ({tool}) with the command **{}** for this ticket.",
+                "Automation rule **{}** started an AI session ({tool}) {place} with the command **{}** for this ticket.",
                 request.rule_name, request.command_title
             ),
         ),
@@ -433,7 +442,7 @@ async fn start_session(state: &AppState, request: SessionRequest) {
                 request.rule_name
             ),
             format!(
-                "Automation rule **{}** could not start an AI session with the command **{}** (`{reason}`).",
+                "Automation rule **{}** could not start an AI session {place} with the command **{}** (`{reason}`).",
                 request.rule_name, request.command_title
             ),
         ),
@@ -591,6 +600,8 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
+    use axum::extract::State;
+
     use hotsheet_model::Priority;
     use hotsheet_ticketing::{FsStore, NewTicket, StoreMetadata};
 
@@ -606,6 +617,14 @@ mod tests {
     /// A served Git store linked to a registered checkout, with the rules running on a scripted
     /// `ask` that answers `reply(prompt)` and records every prompt.
     fn harness(reply: impl Fn(&str) -> String + Send + Sync + 'static) -> Harness {
+        harness_with(reply, |_, state| state)
+    }
+
+    /// [`harness`], with `configure` adjusting the server state before the rules start.
+    fn harness_with(
+        reply: impl Fn(&str) -> String + Send + Sync + 'static,
+        configure: impl FnOnce(&Path, AppState) -> AppState,
+    ) -> Harness {
         let dir = tempfile::tempdir().unwrap();
         let code = dir.path().join("code");
         std::fs::create_dir_all(&code).unwrap();
@@ -615,10 +634,13 @@ mod tests {
         hotsheet_ticketing::checkouts::CheckoutRegistry::new(&registry)
             .register(&code, None, None, vec![store.root().to_path_buf()])
             .unwrap();
-        let state = AppState::new(store, "secret".into())
-            .unwrap()
-            .with_machine_home(dir.path().join("home"))
-            .with_checkout_registry(&registry);
+        let state = configure(
+            dir.path(),
+            AppState::new(store, "secret".into())
+                .unwrap()
+                .with_machine_home(dir.path().join("home"))
+                .with_checkout_registry(&registry),
+        );
         state.host.register(state.default_entry());
         let entry = state.default_entry();
         let prompts = Arc::new(Mutex::new(Vec::new()));
@@ -918,8 +940,8 @@ mod tests {
         assert!(harness.prompts.lock().unwrap().is_empty(), "no triage turn");
     }
 
-    /// HS2-DFC0T3: a terminal rule (not startable by the server yet) and a rule naming a
-    /// missing or shell command never launch; each leaves one explaining note.
+    /// HS2-DFC0T3: a rule naming a missing or shell command never launches; each leaves one
+    /// explaining note. HS2-NEHY0F: a terminal rule launches, asking for a new terminal.
     #[tokio::test(flavor = "multi_thread")]
     async fn hs2_dfc0t3_unstartable_session_rules_note_why() {
         let harness = harness(|_| r#"{"changes":[]}"#.into());
@@ -943,15 +965,20 @@ mod tests {
         }
         assert!(
             wait_for(|| {
-                notes_with(&harness, &term.id, "Terminal rule") == 1
+                harness.launches.lock().unwrap().len() == 1
                     && notes_with(&harness, &shell.id, "Shell rule") == 1
                     && notes_with(&harness, &gone.id, "Missing rule") == 1
             })
             .await
         );
-        assert!(notes_with(&harness, &term.id, "cannot open yet") == 1);
         assert!(notes_with(&harness, &shell.id, "no AI command `build`") == 1);
-        assert!(harness.launches.lock().unwrap().is_empty());
+        let launches = harness.launches.lock().unwrap().clone();
+        assert_eq!(launches[0].ticket_slug, term.slug);
+        assert!(
+            launches[0].terminal,
+            "a terminal rule asks for a new terminal"
+        );
+        assert_eq!(notes_with(&harness, &term.id, "Terminal rule"), 0);
     }
 
     /// HS2-DFC0T3: the real launch path goes through the AI command delivery; when the rule's AI
@@ -981,6 +1008,7 @@ mod tests {
                 // A tool no machine has, so the test never drives a real installed AI tool.
                 tool: Some("hs2-dfc0t3-missing-tool".into()),
                 prompt: "Split it.".into(),
+                terminal: false,
             },
         )
         .await;
@@ -995,6 +1023,305 @@ mod tests {
         let after = harness.entry.store.read_ticket(&ticket.id).unwrap();
         assert!(after.claimed_by.is_none());
         assert_eq!(after.status, Status::NotStarted);
+    }
+
+    /// HS2-NEHY0F: a synthetic AI tool plugin under the test's own plugin directory. Its launch
+    /// program records its arguments under `<dir>/args/<terminal id>` and stays running. With
+    /// `prompt_args` it takes its first prompt on the command line; without, it is messaged
+    /// through a reported push mechanism once it is ready.
+    fn fake_terminal_tool(dir: &Path, tool: &str, prompt_args: bool) -> PathBuf {
+        let bin = dir.join("bin");
+        let out = dir.join("args");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        let program = bin.join(tool);
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\n{{ for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done; echo --end--; }} > '{}/'\"$HOTSHEET_TERMINAL_ID\"\nexec sleep 60\n",
+                out.display()
+            ),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let plugins = dir.join("plugins");
+        let plugin = plugins.join(tool);
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::write(plugin.join("instructions.md"), "Synthetic agent\n").unwrap();
+        let launch = if prompt_args {
+            r#"prompt_args = ["--prompt", "{prompt}"]"#.to_owned()
+        } else {
+            "[session_push]\nmechanism = \"claude-inbox\"".to_owned()
+        };
+        std::fs::write(
+            plugin.join("manifest.toml"),
+            format!(
+                r#"
+id = "{tool}"
+display_name = "{tool}"
+product_name = "Synthetic agent"
+tier = "cli-agent"
+[detection]
+binaries = ["{tool}"]
+[drive]
+transport = "acp"
+program = "{tool}"
+args = []
+content = "arg"
+[instructions]
+target = "AGENTS.md"
+section = "instructions.md"
+[mcp]
+target = ".mcp.json"
+format = "claude-json"
+server_name = "hotsheet"
+command = "hotsheet-mcp"
+args = ["--path", "{{store}}"]
+[launch]
+program = {program:?}
+args = ["--synthetic"]
+{launch}
+"#,
+                program = program.display().to_string(),
+            ),
+        )
+        .unwrap();
+        plugins
+    }
+
+    fn terminal_harness(tool: &'static str, prompt_args: bool) -> Harness {
+        harness_with(
+            |_| r#"{"changes":[]}"#.into(),
+            move |dir, state| {
+                let plugins = fake_terminal_tool(dir, tool, prompt_args);
+                state
+                    .with_plugin_dirs(vec![plugins])
+                    .with_ai_tool_discovery(Duration::from_secs(3600), move |_, _, _| {
+                        vec![hotsheet_plugins::AiToolDescriptor {
+                            id: tool.into(),
+                            display_name: tool.into(),
+                            ..Default::default()
+                        }]
+                    })
+            },
+        )
+    }
+
+    fn terminal_request(harness: &Harness, ticket: &hotsheet_model::Ticket) -> SessionRequest {
+        SessionRequest {
+            reference: harness.state.checkout_registry.list().unwrap()[0]
+                .id
+                .clone(),
+            rule_id: "ux".into(),
+            rule_name: "UX intake".into(),
+            command_id: "ux-intake".into(),
+            command_title: "Process UX review intake".into(),
+            ticket_id: format!(
+                "{}:{}",
+                crate::multistore::store_url_id(&harness.entry.store),
+                ticket.id
+            ),
+            ticket_slug: ticket.slug.clone(),
+            tool: None,
+            prompt: "Split it into tickets.".into(),
+            terminal: true,
+        }
+    }
+
+    /// The arguments the fake tool recorded for terminal `id` (bounded wait: the PTY child
+    /// starts asynchronously).
+    async fn recorded(harness: &Harness, id: &str) -> Vec<String> {
+        let path = harness._dir.path().join("args").join(id);
+        let mut text = String::new();
+        assert!(
+            wait_for(|| {
+                text = std::fs::read_to_string(&path).unwrap_or_default();
+                text.ends_with("--end--\n")
+            })
+            .await,
+            "the tool never started in terminal {id}"
+        );
+        text.lines()
+            .take_while(|line| *line != "--end--")
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The terminal's tab name as every client reads it, from `GET /terminals`.
+    async fn terminal_named(harness: &Harness, id: &str) -> Option<String> {
+        let axum::Json(list) = crate::list_terminals(State(harness.state.clone())).await;
+        list.into_iter()
+            .find(|info| info.id == id)
+            .and_then(|info| {
+                serde_json::to_value(info).unwrap()["name"]
+                    .as_str()
+                    .map(str::to_owned)
+            })
+    }
+
+    /// HS2-NEHY0F: a terminal rule opens a new AI terminal in the checkout for a tool that takes
+    /// its first prompt at launch: the ticket is claimed by that terminal's session, the prompt
+    /// is on the tool's command line, the tab is named for the command and the ticket, the note
+    /// says so, and closing the terminal releases the claim.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_nehy0f_a_terminal_rule_opens_a_named_ai_terminal_with_the_prompt() {
+        let harness = terminal_harness("hs2-nehy0f-launch", true);
+        set_commands(&harness);
+        let ticket = create(&harness, "Intake in a terminal", &["ux-review"]);
+        let mut events = harness.state.subscribe();
+        start_session(&harness.state, terminal_request(&harness, &ticket)).await;
+        let after = harness.entry.store.read_ticket(&ticket.id).unwrap();
+        let worker = after
+            .claimed_by
+            .clone()
+            .expect("the terminal session claims the ticket");
+        let id = worker
+            .strip_prefix("hs2-nehy0f-launch-")
+            .expect("claimed by <tool>-<terminal id>")
+            .to_owned();
+        assert_eq!(after.status, Status::Started);
+        assert_eq!(
+            recorded(&harness, &id).await,
+            ["--synthetic", "--prompt", "Split it into tickets."]
+        );
+        assert_eq!(
+            terminal_named(&harness, &id).await.as_deref(),
+            Some(format!("Process UX review intake · {}", ticket.slug).as_str())
+        );
+        assert_eq!(
+            notes_with(
+                &harness,
+                &ticket.id,
+                "started an AI session (hs2-nehy0f-launch) in a new terminal"
+            ),
+            1
+        );
+        let mut announced = false;
+        while let Ok(event) = events.try_recv() {
+            announced |= event.kind == "terminal_ai_connection" && event.id == id;
+        }
+        assert!(announced, "open drawers are told to list the terminal");
+        crate::kill_terminal(State(harness.state.clone()), axum::extract::Path(id))
+            .await
+            .unwrap();
+        let store = harness.entry.store.clone();
+        assert!(
+            wait_for(|| store.read_ticket(&ticket.id).unwrap().claimed_by.is_none()).await,
+            "closing the terminal releases its claim"
+        );
+    }
+
+    /// A push adapter standing in for a tool's session, recording each prompt.
+    struct RecordingPush(Arc<Mutex<Vec<String>>>);
+
+    impl hotsheet_aitools::session_push::SessionPush for RecordingPush {
+        fn mechanism(&self) -> &'static str {
+            "synthetic"
+        }
+        fn session_id(&self) -> Option<String> {
+            None
+        }
+        fn message(
+            &self,
+            message: &hotsheet_aitools::session_push::PushMessage,
+        ) -> Result<
+            hotsheet_aitools::session_push::PushReceipt,
+            hotsheet_aitools::session_push::PushError,
+        > {
+            if let hotsheet_aitools::session_push::PushMessage::Prompt { text, .. } = message {
+                self.0.lock().unwrap().push(text.clone());
+            }
+            Ok(hotsheet_aitools::session_push::PushReceipt {
+                mechanism: "synthetic",
+                session_id: None,
+                confirmed: true,
+            })
+        }
+    }
+
+    /// HS2-NEHY0F: a tool that is messaged rather than prompted at launch gets nothing on its
+    /// command line; its prompt waits until the tool can take messages and is pushed once, on
+    /// the readiness event that retries orchestrator role prompts.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_nehy0f_a_messaged_tool_gets_its_prompt_once_when_ready() {
+        let harness = terminal_harness("hs2-nehy0f-push", false);
+        set_commands(&harness);
+        let ticket = create(&harness, "Intake for a messaged tool", &["ux-review"]);
+        start_session(&harness.state, terminal_request(&harness, &ticket)).await;
+        let worker = harness
+            .entry
+            .store
+            .read_ticket(&ticket.id)
+            .unwrap()
+            .claimed_by
+            .expect("claimed");
+        let id = worker.strip_prefix("hs2-nehy0f-push-").unwrap().to_owned();
+        assert_eq!(recorded(&harness, &id).await, ["--synthetic"]);
+        // The tool reports in: its adapter registers, and the readiness event pushes the prompt.
+        let prompts = Arc::new(Mutex::new(Vec::new()));
+        crate::routes::session_messages::register(
+            &harness.state,
+            &id,
+            Arc::new(RecordingPush(prompts.clone())),
+        );
+        crate::routes::orchestration_sessions::note_session_change(&harness.state, &id);
+        assert!(wait_for(|| !prompts.lock().unwrap().is_empty()).await);
+        // A later readiness event (a finished turn) does not push it again.
+        crate::routes::orchestration_sessions::note_session_change(&harness.state, &id);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(*prompts.lock().unwrap(), ["Split it into tickets."]);
+        crate::kill_terminal(State(harness.state.clone()), axum::extract::Path(id))
+            .await
+            .unwrap();
+    }
+
+    /// HS2-NEHY0F: a ticket another worker holds opens no terminal and notes why.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_nehy0f_a_claimed_ticket_opens_no_terminal() {
+        let harness = terminal_harness("hs2-nehy0f-claimed", true);
+        set_commands(&harness);
+        let ticket = create(&harness, "Already worked", &["ux-review"]);
+        let now = crate::now();
+        ops::claim_with_eta(
+            &harness.entry.store,
+            &ticket.id,
+            &now,
+            now.plus_minutes(30),
+            "someone-else",
+            None,
+            None,
+        )
+        .unwrap();
+        start_session(&harness.state, terminal_request(&harness, &ticket)).await;
+        assert_eq!(
+            notes_with(
+                &harness,
+                &ticket.id,
+                "could not start an AI session in a new terminal"
+            ),
+            1
+        );
+        assert_eq!(notes_with(&harness, &ticket.id, "`ticket_claimed`"), 1);
+        assert_eq!(
+            harness
+                .entry
+                .store
+                .read_ticket(&ticket.id)
+                .unwrap()
+                .claimed_by
+                .as_deref(),
+            Some("someone-else")
+        );
+        assert!(
+            crate::routes::terminals::try_live_terminal_infos(&harness.state)
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

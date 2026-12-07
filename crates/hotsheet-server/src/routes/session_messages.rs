@@ -319,6 +319,7 @@ fn watch_codex_output(state: &AppState, id: &str, adapter: Arc<CodexBootstrapPus
     let deadline = tokio::time::Instant::now() + BOOTSTRAP_HOLD + std::time::Duration::from_secs(5);
     let pasted = move |state: &AppState, id: &str| {
         crate::routes::orchestration_sessions::retry_role(state, id);
+        crate::routes::ticket_terminals::retry(state, id);
     };
     if let Some(broker) = state.terminal_broker.clone() {
         tokio::spawn(async move {

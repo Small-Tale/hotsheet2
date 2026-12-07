@@ -5,7 +5,7 @@ use crate::routes::permissions;
 use crate::{ApiError, AppState};
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct CommandProvider {
+pub(crate) struct CommandProvider {
     pub tool: String,
     pub model: Option<String>,
     pub effort: Option<String>,
