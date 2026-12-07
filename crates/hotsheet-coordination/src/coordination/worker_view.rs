@@ -1102,10 +1102,12 @@ mod tests {
             )
             .unwrap();
         let (changed, steps) = wait.finish();
-        assert_eq!(
-            steps,
-            vec![WatchStep::Rescanned],
-            "woken by the write itself"
+        // HS2-7PR2BW: the write ends the wait through its direct wake (one `Rescanned`), or,
+        // when the waiter was still in its post-proof pool read as the test wrote, that read
+        // sees it with no further step. Either way no timer re-check (`IdleSlice`) ended it.
+        assert!(
+            steps.is_empty() || steps == vec![WatchStep::Rescanned],
+            "woken by the write itself: {steps:?}"
         );
         assert!(changed.state.workers.contains_key("late-worker"));
         assert_eq!(stream.starts(), 1, "the stream stayed registered and held");
