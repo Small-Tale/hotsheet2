@@ -78,11 +78,18 @@ impl Coordinator {
             })
             .clone();
         let reserved = std::cell::RefCell::new(None);
-        let check: ReservationCheck<'_> = Box::new(|_, replayed| {
+        let check: ReservationCheck<'_> = Box::new(|current, replayed| {
             let ticket = store.read_ticket(&ticket_id)?;
             if replayed.is_none() || probe.is_some() {
                 let tickets = store.list_tickets()?;
                 if replayed.is_none() {
+                    let stacked = eligibility::stacked_prerequisites(
+                        current,
+                        &self.project,
+                        &ticket,
+                        &request.ticket.connection_id,
+                        &request.base,
+                    );
                     eligibility::check(
                         &ticket,
                         &tickets,
@@ -90,6 +97,7 @@ impl Coordinator {
                         OffsetDateTime::now_utc(),
                         None,
                         probe.is_none(),
+                        &stacked,
                     )?;
                 }
                 if let Some(probe) = &probe {

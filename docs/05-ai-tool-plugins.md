@@ -3195,7 +3195,14 @@ assignment's scope, comparing whole path components (or reviewed sections, below
 stopped-run and unsupported-source checks still apply. Under either authority, `assign` also
 requires every `blocked_by` dependency to be closed in the selected source, as automatic
 selection does (HS2-BSYW6F). The refusal names each open or unknown dependency by slug, id and
-status (HS2-PWDXB6). This does not change an exact `claim`, which may re-evaluate a
+status (HS2-PWDXB6). An open dependency is satisfied when the new assignment stacks on it
+(HS2-0H90R3). Its pending assignment must have handed off code and be in handoff,
+verifying, integrating or CI, and the requested `--base` must contain that handoff commit
+(`git merge-base --is-ancestor`). This lets the same worker continue from its own handed-off
+ticket, or the next ticket of a reviewed batch start on the earlier one, in order. A
+dependency that is still being worked, blocked, suspended, returned for review or done
+without being closed, or whose commit the base lacks, is still refused and named. The refusal
+names the stacking option. This does not change an exact `claim`, which may re-evaluate a
 `blocked_reason` (HS2-BAK4BC). Every reservation check runs at one
 serialized boundary: under the selected source's ticket transaction and then the
 coordination state lock (the order review returns use), after the caller is verified as the

@@ -157,7 +157,7 @@ fn hs2_2sjpch_default_refusal_is_unchanged_and_opt_in_reserves_provisionally() {
     assert_eq!(
         String::from_utf8_lossy(&out.stderr).trim(),
         format!(
-            "Error: ticket {} depends on {} ({}, started); close them or remove the dependency before assigning it",
+            "Error: ticket {} depends on {} ({}, started); close them, start from a base that contains their handed-off commit, or remove the dependency before assigning it",
             waiting.slug, blocker.slug, blocker.id
         )
     );

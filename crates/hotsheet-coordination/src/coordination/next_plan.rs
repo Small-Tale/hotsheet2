@@ -314,6 +314,13 @@ impl Coordinator {
             }
             if replayed.is_none() {
                 let tickets = store.list_tickets()?;
+                let stacked = eligibility::stacked_prerequisites(
+                    current,
+                    &self.project,
+                    &ticket,
+                    &check_entry.ticket.connection_id,
+                    base,
+                );
                 eligibility::check(
                     &ticket,
                     &tickets,
@@ -321,6 +328,7 @@ impl Coordinator {
                     clock(),
                     Some(&check_entry),
                     probe.is_none(),
+                    &stacked,
                 )?;
                 if let Some(probe) = probe {
                     *reserved_at.borrow_mut() = self.speculation_reservation(

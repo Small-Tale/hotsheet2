@@ -39,7 +39,7 @@ fn git(project: &Path, args: &[&str]) -> Option<std::process::Output> {
         .ok()
 }
 
-fn is_ancestor(project: &Path, ancestor: &str, descendant: &str) -> Option<bool> {
+pub(super) fn is_ancestor(project: &Path, ancestor: &str, descendant: &str) -> Option<bool> {
     let output = git(
         project,
         &["merge-base", "--is-ancestor", ancestor, descendant],

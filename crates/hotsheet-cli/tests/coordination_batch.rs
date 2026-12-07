@@ -951,3 +951,112 @@ fn hs2_ck4s3f_batches_hold_back_provisional_work_its_rule_parks() {
     let plan = json(&f, &["batch-plan"]);
     assert_eq!(plan["selected"].as_array().unwrap().len(), 2, "{plan}");
 }
+
+/// HS2-0H90R3: a dependent whose prerequisite is handed off under a pending assignment can be
+/// assigned from a base that contains that handoff commit (the same worker continuing, or the
+/// next ticket of a batch in order). A base without it, or a dependency that is not handed
+/// off, is still refused and named.
+#[test]
+fn hs2_0h90r3_a_dependent_stacks_on_its_prerequisites_handed_off_commit() {
+    use hotsheet_model::{Ticket, Timestamp, Ulid};
+    use hotsheet_ticketing::{NewTicket, ops};
+    let f = batch_fixture("2");
+    let now = || Timestamp::from_datetime(time::OffsetDateTime::now_utc());
+    let main = git(&f.project, &["rev-parse", "main"]);
+    let (prerequisite, commit) = handoff(&f, "worker-1", "op-pre", "pre.txt");
+    let depending_on = |blocked_by: Vec<Ulid>| {
+        ops::create(
+            &f.store,
+            Ulid::new(),
+            "HS",
+            now(),
+            NewTicket {
+                title: "synthetic dependent".into(),
+                up_next: true,
+                blocked_by,
+                ..NewTicket::default()
+            },
+        )
+        .unwrap()
+    };
+    let dependent = depending_on(vec![prerequisite.id]);
+    let outside = f.ticket();
+    let both = depending_on(vec![prerequisite.id, outside.id]);
+    let connection = git_connection_id(&f.store);
+    let assign = |worker: &str, operation: &str, ticket: &Ticket, base: &str| -> Vec<String> {
+        with_id(
+            "assign",
+            &[
+                "--worker",
+                worker,
+                "--worker-session",
+                "worker-session",
+                "--operation",
+                operation,
+                "--connection",
+                &connection,
+                "--native-id",
+                &ticket.id.to_string(),
+                "--slug",
+                &ticket.slug,
+                "--base",
+                base,
+            ],
+        )
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+    };
+    fn strs(args: &[String]) -> Vec<&str> {
+        args.iter().map(String::as_str).collect()
+    }
+
+    // From main the prerequisite's work is missing: refused, with the stacking option named.
+    let from_main = assign("worker-1", "op-dep-main", &dependent, &main);
+    refused(
+        &f,
+        &strs(&from_main),
+        &format!(
+            "ticket {} depends on {} ({}, ",
+            dependent.slug, prerequisite.slug, prerequisite.id
+        ),
+    );
+    refused(
+        &f,
+        &strs(&from_main),
+        "start from a base that contains their handed-off commit",
+    );
+    // A dependency that is not handed off is still refused, and only it is named.
+    json(
+        &f,
+        &[
+            "register",
+            "--role",
+            "worker",
+            "--id",
+            "worker-2",
+            "--session",
+            "worker-session",
+        ],
+    );
+    let out = output(&f, &strs(&assign("worker-2", "op-both", &both, &commit)));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(
+        stderr.contains(&format!("depends on {} (", outside.slug))
+            && !stderr.contains(&format!("{} (", prerequisite.slug)),
+        "{stderr}"
+    );
+    // The same worker continues from its own handoff commit: assigned.
+    json(
+        &f,
+        &strs(&assign("worker-1", "op-dep", &dependent, &commit)),
+    );
+    let status = json(&f, &["status"]);
+    let stacked = &status["state"]["assignments"]["op-dep"];
+    assert_eq!(stacked["base"], commit.as_str(), "{status}");
+    assert_eq!(stacked["slug"], dependent.slug.as_str());
+    assert_eq!(stacked["worker"], "worker-1");
+    assert!(status["state"]["assignments"].get("op-dep-main").is_none());
+    assert!(status["state"]["assignments"].get("op-both").is_none());
+}
