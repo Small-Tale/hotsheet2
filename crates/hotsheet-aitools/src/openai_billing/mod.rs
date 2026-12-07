@@ -61,7 +61,7 @@ impl BillingQuery {
     }
 }
 
-fn opaque_label(value: &str, max_len: usize) -> bool {
+pub(crate) fn opaque_label(value: &str, max_len: usize) -> bool {
     !value.is_empty()
         && value.len() <= max_len
         && value
@@ -99,6 +99,10 @@ pub enum BillingReason {
     PageLimit,
     ThroughputUnobserved,
     PrepaidBalanceUnsupported,
+    /// Anthropic: the provider expired the pagination cursor (HTTP 410, HS2-1JGQBW).
+    CursorExpired,
+    /// Anthropic: no data export covers the requested range yet (HS2-1JGQBW).
+    NotRefreshed,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -245,7 +249,7 @@ fn request_url(request: &ReadRequest) -> Result<url::Url, BillingReason> {
     Ok(url)
 }
 
-fn http_reason(status: u16) -> BillingReason {
+pub(crate) fn http_reason(status: u16) -> BillingReason {
     match status {
         401 => BillingReason::InvalidCredential,
         403 => BillingReason::AccessDenied,

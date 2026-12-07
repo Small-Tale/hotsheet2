@@ -33,6 +33,9 @@ A driven Codex connection's conversation context is parsed in
 Explicit OpenAI API billing uses `crates/hotsheet-cli/src/dispatch/provider_billing.rs`
 for the machine credential namespace and `crates/hotsheet-aitools/src/openai_billing/`
 for fixed-host Admin request construction and sanitized results (HS2-GBRC9J).
+Explicit Anthropic API billing shares that CLI and its own credential namespace, with
+fixed-host analytics and spend-limit reads in `crates/hotsheet-aitools/src/anthropic_billing/`
+(HS2-1JGQBW).
 
 `scripts/check.sh` runs `scripts/local-gate.mjs`, reusing the HS2-FCCRCK
 `scripts/gate-plan.mjs` dependency plan and exact-input stage receipts. The

@@ -1,4 +1,5 @@
-//! HS2-GBRC9J: the production CLI launches with no ticket store or live credentials.
+//! HS2-GBRC9J, HS2-1JGQBW: the production CLI launches with no ticket store or live
+//! credentials.
 
 use std::{path::Path, time::Duration};
 
@@ -86,4 +87,108 @@ fn hs2_gbrc9j_key_cli_keeps_openai_admin_and_generic_aliases_independent() {
         .assert()
         .success()
         .stdout("synthetic-github-key\n");
+}
+
+#[test]
+fn hs2_1jgqbw_anthropic_flags_are_exclusive_and_ranges_are_refused_before_credential_access() {
+    let home = tempfile::tempdir().unwrap();
+    let billing = |extra: &[&str]| {
+        let mut command = isolated_command(home.path());
+        command.args(["provider-billing", "--binding", "billing-east"]);
+        command.args(extra);
+        command
+    };
+    // 2026-03-01 and 2026-03-04 UTC midnights.
+    let range = ["--start-time", "1772323200", "--end-time", "1772582400"];
+    for mixed in [
+        vec![
+            "--anthropic-admin-key-ref",
+            "a",
+            "--openai-admin-key-ref",
+            "o",
+        ],
+        vec![
+            "--anthropic-admin-key-ref",
+            "a",
+            "--project-id",
+            "proj_synthetic",
+        ],
+        vec![
+            "--openai-admin-key-ref",
+            "o",
+            "--workspace-id",
+            "wrkspc_synthetic",
+        ],
+        vec!["--workspace-id", "wrkspc_synthetic"],
+    ] {
+        billing(&[mixed.as_slice(), &range].concat())
+            .assert()
+            .failure()
+            .stderr(contains("cannot be used with").or(contains("required")));
+    }
+    for (start, end) in [("1772323201", "1772582400"), ("1735689600", "1735776000")] {
+        billing(&[
+            "--anthropic-admin-key-ref",
+            "synthetic-anthropic-reference",
+            "--start-time",
+            start,
+            "--end-time",
+            end,
+        ])
+        .assert()
+        .failure()
+        .stderr(contains("Anthropic billing ranges use whole UTC days"))
+        .stderr(contains("synthetic-anthropic-reference").not());
+    }
+    // A valid range with nothing registered fails at lookup, before any transport.
+    billing(&[&["--anthropic-admin-key-ref", "unregistered"][..], &range].concat())
+        .arg("--test-fixture-credentials")
+        .assert()
+        .failure()
+        .stderr(contains(
+            "could not resolve the registered Anthropic Admin billing credential",
+        ));
+}
+
+#[test]
+fn hs2_1jgqbw_key_cli_keeps_anthropic_admin_openai_admin_and_generic_aliases_independent() {
+    let home = tempfile::tempdir().unwrap();
+    let run = || {
+        let mut command = isolated_command(home.path());
+        command.arg("--test-fixture-credentials");
+        command
+    };
+    let reference = "billing-east";
+    run()
+        .args(["key", "set-openai-admin", reference])
+        .write_stdin("synthetic-openai-admin-key\n")
+        .assert()
+        .success();
+    run()
+        .args(["key", "set-anthropic-admin", reference])
+        .write_stdin("synthetic-anthropic-admin-key\n")
+        .assert()
+        .success()
+        .stdout("Stored encrypted Anthropic Admin billing credential\n");
+    run()
+        .args(["key", "get", "anthropic-admin-billing:v1:billing-east"])
+        .assert()
+        .failure()
+        .stderr(contains("synthetic-anthropic-admin-key").not());
+    run()
+        .args(["key", "delete-anthropic-admin", reference])
+        .assert()
+        .success()
+        .stdout("Removed Anthropic Admin billing credential\n");
+    run()
+        .args(["key", "delete-anthropic-admin", reference])
+        .assert()
+        .success()
+        .stdout("No Anthropic Admin billing credential was registered\n");
+    // The OpenAI Admin key under the same reference is untouched.
+    run()
+        .args(["key", "delete-openai-admin", reference])
+        .assert()
+        .success()
+        .stdout("Removed OpenAI Admin billing credential\n");
 }

@@ -513,7 +513,9 @@ allowance, gateway spend, and context observations while preserving its existing
 The machine-local CLI can register native Codex and Claude profile aliases
 (HS2-AA5F0F, [CLI](04-core-server-cli.md#44-the-cli-hotsheet-cli)). OpenAI API billing has
 an explicit local Admin read for usage, costs and the configured hard spend limit (HS2-GBRC9J,
-[CLI reference](04-core-server-cli.md#read-openai-api-billing-hs2-gbrc9j)). Codex conversation
+[CLI reference](04-core-server-cli.md#read-openai-api-billing-hs2-gbrc9j)). Anthropic API billing
+has the same explicit read for API-product usage, exact costs and spend caps (HS2-1JGQBW,
+[CLI reference](04-core-server-cli.md#read-anthropic-api-billing-hs2-1jgqbw)). Codex conversation
 context, shared billing observations and observations for bound profiles remain in scope for HS2-YF1NRT.
 
 Scheduled AI command delivery uses a durable retry budget for the exact occurrence.

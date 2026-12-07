@@ -10,6 +10,7 @@
 //! async `TurnEvent` stream land next.
 
 pub mod acp;
+pub mod anthropic_billing;
 pub mod appserver;
 pub mod catalog_diagnostics;
 pub mod claude;

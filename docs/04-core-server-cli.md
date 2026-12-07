@@ -2165,8 +2165,49 @@ and [spend limit](https://developers.openai.com/api/docs/guides/spend-limits) de
 The command performs bounded GETs. It omits provider account and project identifiers, authentication,
 raw responses, and contact details from the JSON. It leaves the normal `provider-usage` cached
 subscription read intact. Throughput remains unavailable pending a supported owned model-response
-observation. A prepaid balance read is unsupported by the documented public API. Anthropic billing
-and shared snapshot ingestion remain part of the broader provider billing work.
+observation. A prepaid balance read is unsupported by the documented public API. Shared snapshot
+ingestion remains part of the broader provider billing work.
+
+#### Read Anthropic API billing (HS2-1JGQBW)
+
+The same command reads Anthropic API billing. Register an Anthropic Admin API key with
+`hotsheet-cli key set-anthropic-admin anthropic-admin-east`. It has its own encrypted namespace,
+separate from OpenAI Admin keys, generic aliases and environment fallbacks. Remove it with
+`hotsheet-cli key delete-anthropic-admin anthropic-admin-east`. `--anthropic-admin-key-ref` and
+`--openai-admin-key-ref` are exclusive. `--workspace-id` is Anthropic-only and `--project-id`
+OpenAI-only. Mixed flags, and ranges that fail validation, are refused before any credential lookup.
+
+```sh
+hotsheet-cli provider-billing --anthropic-admin-key-ref anthropic-admin-east \
+  --binding billing-east --start-time 1772323200 --end-time 1772582400
+```
+
+Anthropic ranges use whole UTC days (multiples of 86,400 seconds), span at most 31 days, start on
+or after 2026-01-01 and within the last 365 days, and end no later than the end of the current UTC
+day. The default scope is the organization. `--workspace-id wrkspc_…` filters and groups both
+reports by that Claude Console workspace and reads only that workspace's spend cap.
+
+The read sends fixed-host GETs to `api.anthropic.com` with the pinned `anthropic-version` and a
+separate beta header for each surface:
+
+- **Usage and costs.** [Usage and Cost Analytics](https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api),
+  in daily buckets, limited to the API products `messages_api`, `message_batches_api` and
+  `managed_agents_api` and grouped by product. Rows for other products, other workspaces or other
+  days invalidate that report alone. Days without use have no row. Each report carries the
+  provider's `data_refreshed_at`, and each row says whether its day ends before that watermark, so a
+  missing later day is never read as zero. A report with no export yet is `not_refreshed`. An
+  expired cursor (HTTP 410) restarts the series once, then reports `cursor_expired`.
+- **Costs.** `amount_minor` (after discounts, before credits) and `list_amount_minor` keep the
+  provider's exact decimal strings in the currency's minor unit, for example `"41280.000000"` cents
+  for $412.80.
+- **Spend limits.** [List Spend Limits](https://platform.claude.com/docs/en/api/http/beta/organization/spend_limits/list)
+  is an early-access preview, so a refusal there leaves usage and costs intact. An organization read
+  keeps the configured `organization` cap and the provider-set `usage_tier` cap distinct and leaves
+  member, group, seat and workspace caps out. Each cap keeps its period, integer minor-unit amount
+  (null when no numeric cap is set) and `enabled` (false when extra usage is switched off).
+
+The JSON omits workspace, actor, key and limit identifiers and raw responses. Prepaid credit balance
+is unsupported because the public Admin API has no balance read, and throughput stays unobserved.
 
 ### 4.4.1 Subcommand index
 

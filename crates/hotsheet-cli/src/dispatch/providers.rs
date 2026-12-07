@@ -25,6 +25,7 @@ use crate::{
     parse_priority, parse_review_kind, parse_status_str, read_note_input, validate_note_modifiers,
 };
 
+use super::provider_billing::AdminProvider;
 use super::{Ctx, misrouted};
 
 pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
@@ -1690,10 +1691,16 @@ pub(crate) fn cmd_key(cmd: KeyCmd) -> Result<()> {
         }
         KeyCmd::Get { provider } => println!("{}", registry.get(&provider)?),
         KeyCmd::SetOpenaiAdmin { reference } => {
-            super::provider_billing::store_admin_key(&reference)?;
+            super::provider_billing::store_admin_key(AdminProvider::OpenAi, &reference)?;
         }
         KeyCmd::DeleteOpenaiAdmin { reference } => {
-            super::provider_billing::delete_admin_key(&reference)?;
+            super::provider_billing::delete_admin_key(AdminProvider::OpenAi, &reference)?;
+        }
+        KeyCmd::SetAnthropicAdmin { reference } => {
+            super::provider_billing::store_admin_key(AdminProvider::Anthropic, &reference)?;
+        }
+        KeyCmd::DeleteAnthropicAdmin { reference } => {
+            super::provider_billing::delete_admin_key(AdminProvider::Anthropic, &reference)?;
         }
         KeyCmd::List => {
             let keys = registry.list()?;
@@ -2040,6 +2047,11 @@ pub(crate) enum KeyCmd {
     SetOpenaiAdmin { reference: String },
     /// Remove a credential registered for OpenAI Admin billing.
     DeleteOpenaiAdmin { reference: String },
+    /// Store a credential for Anthropic Admin billing reads (HS2-1JGQBW). Reads the key
+    /// from stdin or a hidden prompt.
+    SetAnthropicAdmin { reference: String },
+    /// Remove a credential registered for Anthropic Admin billing.
+    DeleteAnthropicAdmin { reference: String },
     /// Save the machine master to a new owner-only backup file.
     MasterExport {
         #[arg(long)]
