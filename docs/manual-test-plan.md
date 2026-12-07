@@ -1984,6 +1984,23 @@ Automated tests drive triage turns with a scripted reply; this checks a real def
    refused and the stored rules are unchanged.
 6. Remove the rules with `hotsheet-cli settings unset automation_rules`.
 
+## Automation session rules start a live AI session (HS2-DFC0T3)
+
+Automated tests replace the launcher, or use a tool that is not installed; this checks a real one.
+
+1. In a project with a drivable default AI tool, add an AI command (Settings › Commands) whose
+   prompt asks the AI to add a note saying it ran. In Settings › Automation, add a rule: When
+   `tag:auto-session`, Then _Start an AI Session with a Command_, that command, Background.
+2. Confirm **New Terminal** is shown disabled with its reason, and that program and shell
+   commands are not offered.
+3. Create a synthetic ticket tagged `auto-session`. Within about 30 seconds it is claimed by an
+   AI session, gains a `hotsheet-automation` note naming the rule, command and tool, and the AI's
+   own note follows.
+4. Set the rule's AI tool to a tool that is signed out or unavailable and create another tagged
+   ticket. It gains a note that the rule could not start a session, with a reason, and stays
+   unclaimed.
+5. Delete the rule.
+
 ## Machine-wide WebKit slots across sessions (HS2-M6TZB5)
 
 The automated suite proves the pool with stand-in processes. The IOSurface limit itself cannot be

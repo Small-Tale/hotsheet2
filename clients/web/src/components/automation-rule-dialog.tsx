@@ -9,6 +9,7 @@ import { TextField } from '@kerfjs/ui/text-field';
 
 import type { AiToolDescriptor } from '../api';
 import {
+  AUTOMATION_TERMINAL_UNAVAILABLE,
   type AutomationCommandChoice,
   MAX_AUTOMATION_INSTRUCTIONS,
   MAX_AUTOMATION_RULE_NAME,
@@ -118,10 +119,17 @@ export function AutomationRuleDialog({
                 label="Session"
                 value={draft.mode}
                 disabled={busy}
+                hint={draft.mode === 'terminal' ? AUTOMATION_TERMINAL_UNAVAILABLE : undefined}
                 rootAttributes={key('session')}
                 choices={[
                   { value: 'background', label: 'Background' },
-                  { value: 'terminal', label: 'New Terminal' },
+                  {
+                    value: 'terminal',
+                    label: 'New Terminal',
+                    // HS2-DFC0T3: the server cannot open a rule's terminal yet (HS2-NEHY0F).
+                    disabled: draft.mode !== 'terminal',
+                    disabledReason: AUTOMATION_TERMINAL_UNAVAILABLE,
+                  },
                 ]}
               />
             </>

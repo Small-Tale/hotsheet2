@@ -55,8 +55,27 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
 - **Failures.** If no AI tool is available, the turn fails, or it runs past three minutes, the
   rule writes nothing and the server logs the skipped tickets. A reply that is not the expected
   JSON is passed to the next configured backup tool.
-- **Session rules** are stored and validated. Launching their AI session for a matching ticket is
-  HS2-DFC0T3.
+
+### Session rules (HS2-DFC0T3)
+
+- **Start.** For each new ticket a `session` rule's search matches, the server starts an AI
+  session with the rule's saved AI command, through the same path as running an AI command on a
+  ticket: the project's ordered tools with their backups (only the rule's AI tool when one is
+  set), and the same claim fence. The session claims that exact ticket and receives the command's
+  prompt followed by a line naming the rule and the ticket (`$hotsheet` and that line when the
+  command has no prompt). Nothing is created; the matched ticket is the one worked.
+- **One session per ticket.** Only the first matching session rule, in list order, starts a
+  session for a ticket. Triage rules before it still apply first.
+- **Notes.** A note from `hotsheet-automation` records that the rule started a session, naming
+  the command and AI tool, or that it could not, with the delivery's reason code (no AI tool, the
+  ticket already claimed, and so on). Delivery failures after the session started are noted and
+  the claim is released, as for a manual AI command run.
+- **Only AI commands.** A rule naming a missing command or a program or shell command starts
+  nothing and notes why. The dialog's Command list offers only AI commands.
+- **Background only for now.** The server cannot open a visible AI terminal by itself yet
+  (HS2-NEHY0F). A rule saved with `mode: terminal` starts nothing and notes this on the ticket. The
+  dialog shows **New Terminal** disabled with that reason, and keeps it selectable only on a rule
+  already saved that way.
 
 ## 39.3 Headless and API
 
@@ -84,8 +103,8 @@ The web client's project settings category **Automation** comes right after Mile
 - **Edit Automation Rule** (a modal, or a bottom sheet below the app's mobile breakpoint): Name,
   **When a New Ticket Matches** (ticket search; empty means every new ticket), **Then** (_Triage
   with AI_ or _Start an AI Session with a Command_), then either **Instructions** or
-  **Command** (the project's saved commands) and **Session** (_Background_, the default, or _New
-  Terminal_), and **AI Tool** (_Project Default_ or an installed tool). There is no per-rule
+  **Command** (the project's saved AI commands) and **Session** (_Background_, the default, or
+  _New Terminal_, disabled until HS2-NEHY0F), and **AI Tool** (_Project Default_ or an installed tool). There is no per-rule
   allowed-changes list (HS2-S54KA4 feedback). The footer has **Delete Rule…** (existing rules
   only), **Cancel** and **Save Changes**. The dialog writes only on Save Changes, never while
   typing (HS2-RE1PS6). The client checks the server's limits first, and shows a server refusal in

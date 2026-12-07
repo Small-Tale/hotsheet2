@@ -348,6 +348,7 @@ pub(crate) async fn run_ai(
                 ticket_id: &ticket.qualified_id,
                 ticket_slug: &ticket.slug,
                 occurrence_date: None,
+                prompt: None,
                 now_ms: Timestamp::now().as_millisecond(),
             },
         )
@@ -406,6 +407,7 @@ pub(crate) async fn run_ai(
                 ticket_id: &ticket_id,
                 ticket_slug: &ticket_slug,
                 occurrence_date: None,
+                prompt: None,
                 now_ms: Timestamp::now().as_millisecond(),
             };
             let result = wait_for_delivery(&state, &target, accepted, |tool| {
@@ -434,6 +436,165 @@ pub(crate) async fn run_ai(
         ticket,
         run: run?,
     }))
+}
+
+/// What an automation rule's session start reports (HS2-DFC0T3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TicketSessionStart {
+    /// A session claimed the ticket and accepted its turn, on this AI tool.
+    Started { tool: String },
+    /// No session could take it; the reason is a stable delivery code.
+    Failed { reason: &'static str },
+}
+
+/// Start an AI session with a saved AI command for an existing ticket (HS2-DFC0T3): the
+/// session claims that exact ticket and receives `prompt`, through the same provider order,
+/// claim fence, backup and failure notes as a manual AI command run. `tool` narrows the
+/// candidates to one AI tool. Nothing is created: the rule's ticket is the one worked.
+pub(crate) async fn start_ai_session_for_ticket(
+    state: &AppState,
+    reference: &str,
+    command_id: &str,
+    ticket_id: &str,
+    ticket_slug: &str,
+    tool: Option<&str>,
+    prompt: &str,
+) -> TicketSessionStart {
+    let Ok((checkout, settings)) = checkout_settings(state, reference) else {
+        return TicketSessionStart::Failed {
+            reason: "checkout_unavailable",
+        };
+    };
+    let Ok(definitions) = commands::from_settings(&settings) else {
+        return TicketSessionStart::Failed {
+            reason: "command_unavailable",
+        };
+    };
+    let Some(command) = definitions
+        .iter()
+        .find(|command| command.id == command_id && command.kind == CommandKind::Ai)
+        .cloned()
+    else {
+        return TicketSessionStart::Failed {
+            reason: "command_unavailable",
+        };
+    };
+    let candidates = match command_providers(state, &settings, &command).await {
+        Ok(candidates) => candidates
+            .into_iter()
+            .filter(|candidate| tool.is_none_or(|tool| candidate.tool.eq_ignore_ascii_case(tool)))
+            .collect::<Vec<_>>(),
+        Err(_) => {
+            return TicketSessionStart::Failed {
+                reason: "ai_provider_unavailable",
+            };
+        }
+    };
+    let target = DeliveryTarget {
+        reference,
+        project: &checkout.root,
+        settings: &settings,
+        command: &command,
+        action: ScheduleAction::NewAiSession,
+        ticket_id,
+        ticket_slug,
+        occurrence_date: None,
+        now_ms: Timestamp::now().as_millisecond(),
+        prompt: Some(prompt),
+    };
+    let attempt = try_command_providers(state, &target, candidates.into_iter(), false).await;
+    let (start, failure, pending) = match attempt {
+        DeliveryAttempt::Accepted(accepted) => (
+            TicketSessionStart::Started {
+                tool: accepted.tool.clone(),
+            },
+            None,
+            Some(accepted),
+        ),
+        DeliveryAttempt::AwaitClaim => {
+            let failure = DeliveryFailure::preparation("ticket_claimed", false);
+            (
+                TicketSessionStart::Failed {
+                    reason: failure.reason,
+                },
+                Some(failure),
+                None,
+            )
+        }
+        DeliveryAttempt::Failed(failure) => (
+            TicketSessionStart::Failed {
+                reason: failure.reason,
+            },
+            Some(failure),
+            None,
+        ),
+    };
+    state.commands.replace_project(
+        checkout.id.clone(),
+        checkout.root.clone().into(),
+        definitions,
+    );
+    let run = state.commands.record_launch_with_failure_for(
+        &checkout.id,
+        command_id,
+        crate::commands::CommandLaunch {
+            kind: crate::commands::LaunchKind::Ai,
+            ticket_id: ticket_id
+                .split_once(':')
+                .map(|(_, native)| native.to_owned()),
+            ticket_slug: Some(ticket_slug.to_owned()),
+            tool: match &start {
+                TicketSessionStart::Started { tool } => Some(tool.clone()),
+                TicketSessionStart::Failed { .. } => None,
+            },
+            terminal_id: None,
+            terminal_label: None,
+        },
+        failure.map(DeliveryFailure::diagnostic),
+    );
+    if let Some(failure) = failure {
+        note_manual_failure(state, reference, ticket_id, failure);
+    }
+    if let Some(accepted) = pending {
+        let state = state.clone();
+        let reference = reference.to_owned();
+        let ticket_id = ticket_id.to_owned();
+        let ticket_slug = ticket_slug.to_owned();
+        let prompt = prompt.to_owned();
+        let run_id = run.ok().map(|run| run.id);
+        tokio::spawn(async move {
+            let target = DeliveryTarget {
+                reference: &reference,
+                project: &checkout.root,
+                settings: &settings,
+                command: &command,
+                action: ScheduleAction::NewAiSession,
+                ticket_id: &ticket_id,
+                ticket_slug: &ticket_slug,
+                occurrence_date: None,
+                now_ms: Timestamp::now().as_millisecond(),
+                prompt: Some(&prompt),
+            };
+            let result = wait_for_delivery(&state, &target, accepted, |tool| {
+                if let Some(id) = &run_id {
+                    state.commands.set_delivery_tool(id, tool);
+                }
+            })
+            .await;
+            if let Err((failure, claim)) = result {
+                if let Some(id) = run_id {
+                    state
+                        .commands
+                        .set_delivery_failure(&id, failure.diagnostic());
+                }
+                note_manual_failure(&state, &reference, &ticket_id, failure);
+                if let Some(claim) = claim {
+                    release_delivery_claim(&state, &reference, &ticket_id, &claim).await;
+                }
+            }
+        });
+    }
+    start
 }
 
 fn note_manual_failure(
@@ -1021,6 +1182,9 @@ struct DeliveryTarget<'a> {
     /// ledger to update.
     occurrence_date: Option<&'a str>,
     now_ms: i64,
+    /// The turn's text when it is not the standard "work this ticket" prompt: an automation
+    /// rule's command prompt for the new ticket it matched (HS2-DFC0T3).
+    prompt: Option<&'a str>,
 }
 
 async fn deliver_one(state: &AppState, target: DeliveryTarget<'_>) -> DeliveryAttempt {
@@ -1119,9 +1283,14 @@ async fn try_command_providers(
             };
         }
         fenced = true;
-        let prompt = format!(
-            "$hotsheet Work the exact ticket {} (qualified id {}) now. Read its full details and notes before acting. The ticket is already claimed by this AI session.",
-            target.ticket_slug, target.ticket_id
+        let prompt = target.prompt.map_or_else(
+            || {
+                format!(
+                    "$hotsheet Work the exact ticket {} (qualified id {}) now. Read its full details and notes before acting. The ticket is already claimed by this AI session.",
+                    target.ticket_slug, target.ticket_id
+                )
+            },
+            str::to_owned,
         );
         let delivered = permissions::send_scheduled_drive_turn(
             state,
@@ -1630,6 +1799,7 @@ async fn deliver_pending_at(
                     ticket_id,
                     ticket_slug,
                     occurrence_date: Some(&occurrence_date),
+                    prompt: None,
                     now_ms,
                 },
             )
@@ -1698,6 +1868,7 @@ async fn deliver_pending_at(
                         ticket_id: &ticket_id,
                         ticket_slug: &ticket_slug,
                         occurrence_date: Some(&occurrence_date),
+                        prompt: None,
                         now_ms,
                     };
                     let result = wait_for_delivery(&state, &target, accepted, |_| {

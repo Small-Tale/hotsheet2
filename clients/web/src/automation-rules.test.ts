@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AutomationRule } from './api';
 import {
+  automationCommandChoices,
   automationDraftFromForm,
   automationDraftFromRule,
   automationDraftProblem,
@@ -125,6 +126,18 @@ describe('automation rules (HS2-Q60S9A)', () => {
     expect(upsertAutomationRule(rules, { ...triage, name: 'New' })[0].name).toBe('New');
     expect(upsertAutomationRule([triage], session)).toEqual(rules);
     expect(rules.map((rule) => rule.id)).toEqual([triage.id, session.id]);
+  });
+
+  it('offers only AI commands to session rules (HS2-DFC0T3)', () => {
+    expect(
+      automationCommandChoices([
+        { id: 'intake', title: 'Process intake', kind: 'ai' },
+        { id: 'build', title: 'Build', kind: 'program' },
+        { id: 'lint', title: 'Lint', kind: 'shell' },
+        { id: 'legacy', title: 'Legacy' },
+      ]),
+    ).toEqual([{ id: 'intake', title: 'Process intake' }]);
+    expect(automationCommandChoices([])).toEqual([]);
   });
 
   it('parses the server list and refuses malformed rules', () => {

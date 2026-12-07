@@ -63,6 +63,7 @@ import {
 } from '../app-region-resize';
 import type { AttachmentFilenameEditing } from '../attachment-filename-editing';
 import { type AttachmentLabelConflict, type AttachmentLabelEditing } from '../attachment-label-editing';
+import { automationCommandChoices } from '../automation-rules';
 import { type BoardColumnPage, isPerColumnBoardView } from '../board-pagination';
 import { createBreakpointRailMotion } from '../breakpoint-rail-motion';
 import { browserOutboxId, browserRandomId } from '../browser-id';
@@ -6551,10 +6552,10 @@ export async function startHotSheetWebClient() {
     milestoneSettings: (current) => milestoneSettings.view(current),
     automation: (current) => ({
       ...automationRules.view(current.id),
-      commands: commandDefinitions.value.map(({ id, title }) => ({ id, title })),
+      commands: automationCommandChoices(commandDefinitions.value),
       dialog: {
         state: automationRules.dialog.value?.projectId === current.id ? automationRules.dialog.value : undefined,
-        commands: commandDefinitions.value.map(({ id, title }) => ({ id, title })),
+        commands: automationCommandChoices(commandDefinitions.value),
         aiTools: aiTools.value,
         compact: viewportMobile.value,
       },

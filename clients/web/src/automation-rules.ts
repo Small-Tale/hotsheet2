@@ -32,6 +32,23 @@ export interface AutomationCommandChoice {
   title: string;
 }
 
+/**
+ * The commands a session rule can start: only AI commands, which the server runs as an AI session
+ * for the matched ticket (HS2-DFC0T3). Program and shell commands cannot work a ticket.
+ */
+export function automationCommandChoices(
+  definitions: readonly { id: string; title: string; kind?: 'program' | 'shell' | 'ai' }[],
+): AutomationCommandChoice[] {
+  return definitions.filter((command) => command.kind === 'ai').map(({ id, title }) => ({ id, title }));
+}
+
+/**
+ * Why a session rule cannot use New Terminal yet: the server cannot open a visible AI terminal for a
+ * ticket on its own (HS2-NEHY0F). The choice stays visible but disabled until it can.
+ */
+export const AUTOMATION_TERMINAL_UNAVAILABLE =
+  'Hot Sheet cannot open a terminal for a rule yet, so sessions run in the background.';
+
 /** A new rule's starting fields: triage, every new ticket, a background session when switched. */
 export function emptyAutomationDraft(): AutomationRuleDraft {
   return { name: '', when: '', kind: 'triage', instructions: '', commandId: '', mode: 'background', aiTool: '' };
