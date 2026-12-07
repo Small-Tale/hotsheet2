@@ -9,6 +9,7 @@ import { Text } from '@kerfjs/ui/text';
 
 import type { HostGaugeReading, HostGaugeReadings } from '../host-gauges';
 import type { ProjectLiveSummary } from '../project-live-summary';
+import { formatBytes } from '../stats-this-mac';
 import { CpuCoreMeter } from './cpu-core-meter';
 import { GlanceSparkline, glanceSparklinePoints } from './glance-sparkline';
 
@@ -75,12 +76,13 @@ function Dial({ label, percent, device }: { label: string; percent: number | und
   );
 }
 
-function Memory({ percent }: { percent: number | undefined }) {
+function Memory({ percent, totalBytes }: { percent: number | undefined; totalBytes?: number }) {
   const style = percent === undefined ? undefined : `--host-memory-level:${Math.max(0, Math.min(100, percent))}%`;
   return (
     <section class="host-resource-summary__metric" aria-label={`RAM: ${value(percent)}`}>
-      <Text variant="span" size="compact" tone="quiet" align="center">
-        RAM
+      {/* HS2-NX41K9: the Host Stats label names the host's total memory, "RAM (32 GB)". */}
+      <Text variant="span" size="compact" tone="quiet" align="center" wrap="nowrap">
+        {totalBytes === undefined ? 'RAM' : `RAM (${formatBytes(totalBytes)})`}
       </Text>
       <span
         class="host-resource-summary__memory"
@@ -159,7 +161,10 @@ export function HostResourceSummary({
     <Grid columns={compact ? 4 : 2} gap={compact ? '2xs' : 'm'}>
       <Dial label="CPU" percent={livePercent(readings.cpu)} />
       <Dial label="GPU" percent={gpuPercent(readings)} device={singleGpuName(readings)} />
-      <Memory percent={livePercent(readings.memory)} />
+      <Memory
+        percent={livePercent(readings.memory)}
+        {...(compact || readings.memoryTotalBytes === undefined ? {} : { totalBytes: readings.memoryTotalBytes })}
+      />
       <AiUsage summary={summary} />
     </Grid>
   );

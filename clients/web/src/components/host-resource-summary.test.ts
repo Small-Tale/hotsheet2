@@ -140,3 +140,23 @@ describe('GPU model name (HS2-AYR4RY)', () => {
     }
   });
 });
+
+describe('RAM total label (HS2-NX41K9)', () => {
+  it('names the total memory on Host Stats, keeps the compact quarter-width label short', () => {
+    const readings = hostGaugeDemoReadings;
+    expect(readings.memoryTotalBytes).toBe(32 * 1024 ** 3);
+    const page = String(HostResourceSummary({ readings, layout: 'page' }));
+    expect(page).toMatch(/aria-label="RAM: 66%"[^]*?>\s*RAM \(32 GB\)\s*</);
+    const compact = String(HostResourceSummary({ readings, layout: 'compact' }));
+    expect(compact).not.toContain('RAM (32 GB)');
+    expect(compact).toMatch(/aria-label="RAM: 66%"[^]*?>\s*RAM\s*</);
+    const withoutTotal = { ...hostGaugeDemoReadings };
+    delete withoutTotal.memoryTotalBytes;
+    const unknown = String(HostResourceSummary({ readings: withoutTotal, layout: 'page' }));
+    expect(unknown).toMatch(/aria-label="RAM: 66%"[^]*?>\s*RAM\s*</);
+    const small = String(
+      HostResourceSummary({ readings: { ...readings, memoryTotalBytes: 8 * 1024 ** 3 }, layout: 'page' }),
+    );
+    expect(small).toContain('RAM (8 GB)');
+  });
+});

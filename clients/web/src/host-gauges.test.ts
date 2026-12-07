@@ -56,6 +56,7 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
       hasReport: true,
       cpu: { status: 'live', percent: 0, valueText: '0%' },
       memory: { status: 'live', percent: 50, valueText: '50%, 16 GB of 32 GB used' },
+      memoryTotalBytes: 32 * gib,
       cpuCores: [0],
       cpuTrend: [32, 17],
       report: { ageMs: 2_000, current: true },
@@ -107,11 +108,15 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
       hasReport: true,
       cpu: { status: 'stale' },
       memory: { status: 'stale' },
+      // A stale sample still states the host's physical memory, which does not change (HS2-NX41K9).
+      memoryTotalBytes: 16 * gib,
       cpuTrend: [],
       report: { ageMs: 10_000, current: false },
     });
     const noAmount = hostGaugeReadings(health(2 * gib, gib), undefined, 'Remote host', now);
     expect(noAmount.memory).toEqual({ status: 'unavailable' });
+    expect(hostGaugeReadings(health(gib, 0), undefined, 'Remote host', now).memoryTotalBytes).toBeUndefined();
+    expect(hostGaugeReadings(undefined, undefined, 'Remote host', now).memoryTotalBytes).toBeUndefined();
     expect(hostGaugeReadings(undefined, fastCpu(27, 15_000), 'Build server', now)).toEqual({
       hostName: 'Build server',
       hasReport: true,

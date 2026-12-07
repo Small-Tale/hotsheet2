@@ -524,3 +524,51 @@ test('HS2-AYR4RY names GPUs by their model instead of "GPU 1"', async ({ page },
     await server.stop(page);
   }
 });
+
+/** The Resources metric label (CPU, GPU, RAM, AI) whose section's accessible name starts with `metric`. */
+function metricLabel(resources: Locator, metric: string) {
+  return resources.locator(`section[aria-label^="${metric}:"] > [data-component="text"]`).first();
+}
+
+/** Each Resources label stays on one line inside the box. */
+async function expectSingleLineLabels(resources: Locator, label: string) {
+  const heights = await resources
+    .locator('section.host-resource-summary__metric > [data-component="text"]:first-child')
+    .evaluateAll((labels) => labels.map((node) => node.getBoundingClientRect().height));
+  expect(Math.max(...heights) - Math.min(...heights), label).toBeLessThanOrEqual(0.5);
+  await expectTextsInside(resources, label);
+}
+
+test('HS2-NX41K9 labels the Resources RAM metric with the total memory, "RAM (32 GB)"', async ({ page }, testInfo) => {
+  test.setTimeout(150_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const snapshot = hostSnapshot(now);
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { sidebar, host } = await openHostStatsPage(page, server, { snapshot, hardware: demoHardwareFrame(now) });
+    const resources = host.locator('[data-host-resource-summary="page"]');
+    await expect(metricLabel(resources, 'RAM')).toHaveText('RAM (32 GB)', { timeout: 30_000 });
+    await expect(resources.getByRole('region', { name: 'RAM: 66%' })).toBeVisible();
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of WIDTHS.entries()) {
+        await showProjectSidebarAt(page, width);
+        await settled(page, host);
+        await expectSingleLineLabels(resources, `${scheme} ${width}`);
+        await resources.screenshot({ path: testInfo.outputPath(`hs2-nx41k9-${scheme}-${step}-${width}.png`) });
+      }
+    }
+    await page.locator('#app-left-rail').getByRole('separator', { name: 'Resize Sidebar rail' }).press('Home');
+    await settled(page, host);
+    await expectSingleLineLabels(resources, 'narrowest rail');
+    await resources.screenshot({ path: testInfo.outputPath('hs2-nx41k9-narrowest-rail-dark.png') });
+    // The Project page's compact quarter-width card keeps the short label.
+    await sidebar.getByRole('tab', { name: 'Page 1 of 2: Project' }).click();
+    const compact = sidebar.locator('[data-host-resource-summary="compact"]');
+    await expect(metricLabel(compact, 'RAM')).toHaveText('RAM');
+  } finally {
+    await server.stop(page);
+  }
+});

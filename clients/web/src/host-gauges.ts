@@ -13,6 +13,8 @@ export interface HostGaugeReadings {
   hasReport: boolean;
   cpu: HostGaugeReading;
   memory: HostGaugeReading;
+  /** The host's physical memory (HS2-NX41K9); capacity does not go stale with the sample. */
+  memoryTotalBytes?: number;
   cpuCores?: readonly number[];
   cpuTrend: readonly number[];
   hardware?: readonly HostHardwareRow[];
@@ -97,6 +99,7 @@ export function hostGaugeReadings(
     hasReport,
     cpu,
     memory,
+    ...(total != null && Number.isFinite(total) && total > 0 ? { memoryTotalBytes: total } : {}),
     ...(cores?.length && cores.every((value) => asPercent(value) !== undefined) ? { cpuCores: cores } : {}),
     cpuTrend: stale ? [] : recentCpuTrend(snapshot?.signals.cpu.history),
     ...(hardware ? { hardware: hostHardwareRows(hardware, nowMs) } : {}),

@@ -49,6 +49,7 @@ export const hostGaugeDemoReadings: HostGaugeReadings = {
   hasReport: true,
   cpu: { status: 'live', percent: 42, valueText: '42%' },
   memory: { status: 'live', percent: 66, valueText: '66%, 21 GB of 32 GB used' },
+  memoryTotalBytes: 32 * gib,
   cpuTrend: [24, 32, 17, 54, 42],
   report: { ageMs: 2_000, current: true },
   hardware: hostHardwareRows({ frame: demoHardwareFrame(sampleTime) }, sampleTime),
