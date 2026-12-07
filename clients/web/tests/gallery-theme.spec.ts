@@ -75,43 +75,8 @@ for (const width of [1280, 390]) {
     await gallery.getByRole('button', { name: 'Next image' }).click();
     await gallery.getByRole('button', { name: 'Next image' }).click();
     await expect(gallery.locator('video')).toBeVisible();
-    // The catalog's missing standalone video asset is tracked by HS2-DRDH36.
-    // Use a real decoded local video for theme/legibility evidence, as the
-    // existing gallery playback test does, instead of accepting an empty box.
-    const videoBytes = await page.evaluate(async () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 640;
-      canvas.height = 360;
-      const context = canvas.getContext('2d')!;
-      context.fillStyle = '#7857a4';
-      context.fillRect(0, 0, 640, 360);
-      context.fillStyle = 'white';
-      context.font = '32px sans-serif';
-      context.fillText('Original video colors', 160, 190);
-      const stream = canvas.captureStream(5);
-      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
-      const chunks: Blob[] = [];
-      recorder.ondataavailable = (event) => chunks.push(event.data);
-      recorder.start();
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      const stopped = new Promise<void>((resolve) => {
-        recorder.onstop = () => {
-          resolve();
-        };
-      });
-      recorder.stop();
-      await stopped;
-      stream.getTracks().forEach((track) => {
-        track.stop();
-      });
-      return Array.from(new Uint8Array(await new Blob(chunks, { type: 'video/webm' }).arrayBuffer()));
-    });
-    await page.route('**/ux-gallery-video.mp4', (route) =>
-      route.fulfill({ contentType: 'video/webm', body: Buffer.from(videoBytes) }),
-    );
-    await gallery.locator('video').evaluate((video: HTMLVideoElement) => {
-      video.load();
-    });
+    // The catalog serves a real decoded local clip (HS2-DRDH36), so theme and legibility evidence
+    // shows video frames instead of an empty box.
     await expect(gallery.locator('video')).toHaveJSProperty('videoWidth', 640);
     await expect(gallery.locator('video')).toHaveCSS('filter', 'none');
     await gallery.getByRole('button', { name: 'Volume Controls' }).click();

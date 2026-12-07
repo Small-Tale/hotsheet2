@@ -6771,33 +6771,9 @@ test('navigates and zooms the standalone attachment gallery demo', async ({ page
   await expect(gallery.getByRole('button', { name: 'Volume Controls' })).toBeVisible();
   await expect(video).toHaveCSS('border-radius', '0px');
   expect(await video.evaluate((node) => (node as HTMLVideoElement).paused)).toBe(true);
-  await video.evaluate(async (node) => {
-    if (!(node instanceof HTMLVideoElement)) throw new Error('Expected gallery video');
-    const canvas = document.createElement('canvas');
-    canvas.width = 640;
-    canvas.height = 360;
-    const context = canvas.getContext('2d')!;
-    context.fillStyle = '#7857a4';
-    context.fillRect(0, 0, 640, 360);
-    context.fillStyle = 'white';
-    context.font = '32px sans-serif';
-    context.fillText('Hot Sheet video evidence', 132, 190);
-    const recorder = new MediaRecorder(canvas.captureStream(5), { mimeType: 'video/webm' }),
-      chunks: Blob[] = [];
-    recorder.ondataavailable = (event) => chunks.push(event.data);
-    recorder.start();
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    const stopped = new Promise((resolve) => {
-      recorder.onstop = resolve;
-    });
-    recorder.stop();
-    await stopped;
-    node.src = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
-    await new Promise((resolve, reject) => {
-      node.onloadedmetadata = resolve;
-      node.onerror = reject;
-    });
-  });
+  // The catalog serves a playable local clip (HS2-DRDH36); its first frame decodes in place.
+  await expect(video).toHaveAttribute('src', '/ux-gallery-video.mp4');
+  await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.readyState)).toBeGreaterThanOrEqual(2);
   await expect(video).toHaveJSProperty('videoWidth', 640);
   const stageBox = (await gallery.locator('.attachment-gallery__stage').boundingBox())!,
     footerBox = (await gallery.locator('.attachment-gallery__footer').boundingBox())!;
@@ -6809,6 +6785,63 @@ test('navigates and zooms the standalone attachment gallery demo', async ({ page
   await page.getByRole('button', { name: 'Open Gallery' }).click();
   gallery = page.locator('[data-component="attachment-gallery"]');
   await expect(gallery).toBeVisible();
+});
+
+test('plays the catalog gallery clip and decodes both local demo videos (HS2-DRDH36)', async ({ page }) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/ux-demo?component=attachment-gallery');
+    const gallery = page.locator('[data-component="attachment-gallery"]'),
+      video = gallery.locator('video');
+    await gallery.getByRole('button', { name: 'Next image' }).click();
+    await gallery.getByRole('button', { name: 'Next image' }).click();
+    await expect(gallery).toHaveAttribute('aria-label', /Video 3 of 3: walkthrough.mp4/);
+    // The served clip, not a substitute: its metadata, first frame, and the demo's 6 s timeline.
+    await expect(video).toHaveAttribute('src', '/ux-gallery-video.mp4');
+    await expect(video).toHaveJSProperty('videoWidth', 640);
+    await expect(video).toHaveJSProperty('videoHeight', 360);
+    await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.readyState)).toBeGreaterThanOrEqual(2);
+    expect(await video.evaluate((node: HTMLVideoElement) => Math.round(node.duration))).toBe(6);
+    // It opens at the demo's 1.5 s playhead, then Play runs the real element and moves the playhead.
+    await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.currentTime)).toBeCloseTo(1.5, 1);
+    await gallery.getByRole('button', { name: 'Play' }).click();
+    await expect(gallery.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThan(2);
+    expect(await video.evaluate((node: HTMLVideoElement) => node.paused)).toBe(false);
+    await gallery.screenshot({ path: `target/visual-captures/claude/hs2-drdh36-gallery-playing-${width}.png` });
+    await gallery.getByRole('button', { name: 'Pause' }).click();
+    await expect(gallery.getByRole('button', { name: 'Play' })).toBeVisible();
+    expect(await video.evaluate((node: HTMLVideoElement) => node.paused)).toBe(true);
+    const paused = await video.evaluate((node: HTMLVideoElement) => node.currentTime);
+    await expect(gallery.locator('input[name="gallery-playhead"]')).toHaveJSProperty(
+      'value',
+      String(Math.round(paused * 1000)),
+    );
+    // Leaving the clip mid-playback returns the next item to a stopped timeline.
+    await gallery.getByRole('button', { name: 'Play' }).click();
+    await expect(gallery.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await gallery.getByRole('button', { name: 'Next video' }).click();
+    await expect(gallery).toHaveAttribute('aria-label', /Image 1 of 3/);
+    await gallery.getByRole('button', { name: 'Next image' }).click();
+    await expect(gallery).toHaveAttribute('aria-label', /Image 2 of 3/);
+    await expect(gallery.getByRole('button', { name: 'Play' })).toBeVisible();
+
+    // The attachment list's thumbnails point at both served clips; each decodes its first frame.
+    await page.goto('/ux-demo?component=ticket-attachments');
+    for (const name of ['walkthrough.mp4', 'choppy.mov']) {
+      const thumbnail = page.locator(`[data-component="ticket-attachments"] video[aria-label="${name}"]`).first();
+      await expect(thumbnail).toHaveAttribute('src', /^\/ux-gallery-video\.(mp4|mov)#t=0\.1$/);
+      // Thumbnails wait to load (`preload="none"`); loading one fetches the same served file.
+      await thumbnail.evaluate((node: HTMLVideoElement) => {
+        node.preload = 'auto';
+        node.load();
+      });
+      await expect
+        .poll(() => thumbnail.evaluate((node: HTMLVideoElement) => node.readyState))
+        .toBeGreaterThanOrEqual(2);
+      await expect(thumbnail).toHaveJSProperty('videoWidth', 640);
+    }
+  }
 });
 
 test('pinches media without moving the gallery toolbar on a phone (HS2-BM78ME)', async ({ page }) => {

@@ -347,11 +347,21 @@ export function setGalleryDemo(open: boolean) {
   galleryDemoMuted.value = false;
   galleryDemoVolumeOpen.value = false;
 }
+/** The open gallery's decoded demo clip, when the active attachment is the video (HS2-DRDH36). */
+function galleryDemoVideo(): HTMLVideoElement | null {
+  return typeof document === 'undefined' ? null : document.querySelector('.attachment-gallery video');
+}
+function seekGalleryDemoVideo(milliseconds: number) {
+  const video = galleryDemoVideo();
+  if (video && video.readyState >= HTMLMediaElement.HAVE_METADATA) video.currentTime = milliseconds / 1000;
+}
 export function shiftGalleryDemo(delta: number) {
   const index = demoImages.findIndex((image) => image.url === galleryDemoUrl.value);
   galleryDemoUrl.value = demoImages[(Math.max(0, index) + delta + demoImages.length) % demoImages.length].url;
   galleryDemoScale.value = undefined;
   galleryDemoPlayhead.value = 1500;
+  // Leaving the clip removes its element, which stops playback without a pause event here.
+  galleryDemoPlaying.value = false;
 }
 export function zoomGalleryDemo(direction: 'in' | 'out') {
   const model = attachmentGalleryZoomModel(galleryDemoGeometry(), galleryDemoScale.value);
@@ -858,16 +868,26 @@ function wireTicketMetadataDemo(root: HTMLElement): () => void {
     toggleDraw: () => {
       galleryDemoDrawMode.value = !galleryDemoDrawMode.value;
     },
+    // HS2-DRDH36: the local clip plays for real, as production's gallery does; its play, pause, and
+    // timeupdate events below keep the demo's playing state and playhead in step.
     togglePlayback: () => {
-      galleryDemoPlaying.value = !galleryDemoPlaying.value;
+      const video = galleryDemoVideo();
+      if (!video) galleryDemoPlaying.value = !galleryDemoPlaying.value;
+      else if (video.paused) void video.play();
+      else video.pause();
     },
     playback: () => ({ playheadMs: galleryDemoPlayhead.value, durationMs: 6000 }),
     seek: (milliseconds, source) => {
-      if (source === 'keyboard') galleryDemoPlaying.value = false;
+      if (source === 'keyboard') {
+        galleryDemoPlaying.value = false;
+        galleryDemoVideo()?.pause();
+      }
       galleryDemoPlayhead.value = milliseconds;
+      seekGalleryDemoVideo(milliseconds);
     },
     seekAnnotation: (annotationId, milliseconds) => {
       galleryDemoPlayhead.value = Number.isFinite(milliseconds) ? milliseconds : 0;
+      seekGalleryDemoVideo(galleryDemoPlayhead.value);
       if (galleryDemoMarkup.value && annotationId) galleryDemoSelectedAnnotation.value = annotationId;
     },
     setVolume: (volume, commit) => {
@@ -895,6 +915,29 @@ function wireTicketMetadataDemo(root: HTMLElement): () => void {
     },
   };
   demoListeners.add(wireAttachmentGalleryControls(root, galleryControls));
+  // HS2-DRDH36: the decoded clip starts at the demo's playhead and reports its own position.
+  demoListeners.add(
+    delegateCapture(root, 'loadedmetadata', '.attachment-gallery video', () => {
+      seekGalleryDemoVideo(galleryDemoPlayhead.value);
+    }),
+  );
+  demoListeners.add(
+    delegateCapture(root, 'timeupdate', '.attachment-gallery video', (_event, target) => {
+      const video = target as HTMLVideoElement;
+      if (!video.paused) galleryDemoPlayhead.value = Math.round(video.currentTime * 1000);
+    }),
+  );
+  demoListeners.add(
+    delegateCapture(root, 'play', '.attachment-gallery video', () => {
+      galleryDemoPlaying.value = true;
+    }),
+  );
+  demoListeners.add(
+    delegateCapture(root, 'pause', '.attachment-gallery video', (_event, target) => {
+      galleryDemoPlayhead.value = Math.round((target as HTMLVideoElement).currentTime * 1000);
+      galleryDemoPlaying.value = false;
+    }),
+  );
   demoListeners.add(
     delegate(root, 'click', DEMO_ACTIONS.openGalleryDemo.selector, () => {
       setGalleryDemo(true);
