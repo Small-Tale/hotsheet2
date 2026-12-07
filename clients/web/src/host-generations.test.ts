@@ -400,7 +400,14 @@ describe('process and relay evidence (HS2-ZCP4QG)', () => {
       chmodSync(sleeper, 0o755);
       const time = clock(Date.now());
       const lease = acquireGeneration(snapshots, [{ name: 'hotsheet-server', source: sleeper }], { now: time.now });
-      const child = spawn(lease.path('hotsheet-server'), ['30'], { detached: true, stdio: 'ignore' });
+      // HS2-ZCP4QG: a multi-call coreutils (Linux CI) picks its program from argv[0], so name it
+      // `sleep` there; `/proc/<pid>/exe` still points at the generation copy. macOS `ps` reports
+      // argv[0], so it keeps the generation path.
+      const child = spawn(lease.path('hotsheet-server'), ['30'], {
+        detached: true,
+        stdio: 'ignore',
+        ...(process.platform === 'linux' ? { argv0: 'sleep' } : {}),
+      });
       await new Promise((resolveSpawn) => child.once('spawn', resolveSpawn));
       try {
         lease.release();
