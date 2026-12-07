@@ -93,6 +93,9 @@ source and unrelated nested `target` source directories remain included (HS2-R7T
 `clients/web/eslint.config.mjs` includes web Node scripts and itself in an untyped
 ESLint path; `clients/web/src/eslint-policy.test.ts` pins that route with real and
 invalid synthetic script checks (HS2-HK6KMT).
+`clients/web/src/browser-node-imports.test.ts` walks the browser entries' import graph
+(page, UX demo, screen saver, change-stream workers) and rejects any reachable Node
+built-in or Node-only package (HS2-Y9QYFC).
 
 `clients/web/src/guidance-search-model.ts` owns Project guidance's toolbar token
 grammar and rule matching (HS2-6ZA2RN). The shared toolbar renders its separate

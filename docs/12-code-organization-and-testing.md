@@ -183,6 +183,15 @@ crate boundary preserves. Decision + rationale: [09](09-technology-decisions.md)
   stages and selects the web-only ESLint, catalog, and doctor stage from its
   declared web and catalog-documentation inputs. `npm run lint` still runs both
   formatting and web lint for direct package use and CI.
+- Browser code never reaches Node-only imports (HS2-Y9QYFC). `clients/web/tsconfig.json`
+  gives every module both the `node` and `vite/client` types, so the compiler cannot
+  enforce the split. `clients/web/src/browser-node-imports.test.ts` walks value imports,
+  lazy `import()` and `new URL(…, import.meta.url)` worker modules from `src/main.tsx`,
+  `src/ux-demo/main.tsx` and `src/standby-saver/main.tsx`, and fails on any `node:`
+  specifier, unprefixed Node built-in, or Node-only package (`ws`, `@hono/node-server`,
+  Vite, Vitest, Playwright and other tooling), naming the import chain. Type-only imports
+  are ignored. There is no allowlist: browser code that needs Node work calls the bridge.
+  A synthetic fixture proves each edge kind is followed.
 - Git checkouts keep text files LF on every platform through the root
   `.gitattributes` (`* text=auto eol=lf`, HS2-AHE5SV). This makes the same tracked
   Markdown, workflow, and source bytes pass Prettier on Windows when Git's

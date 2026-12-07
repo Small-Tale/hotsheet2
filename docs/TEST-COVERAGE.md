@@ -22,6 +22,12 @@ maximum, and rejects `prettier-ignore` directives in every tracked text file. Ru
 assembled probes cover each directive and comment form, prose and string mentions, and
 `eslint-enable`. Existing web and script disables gained the slug of their originating ticket.
 
+HS2-Y9QYFC: `clients/web/src/browser-node-imports.test.ts` walks the browser import graph
+from the page, UX demo and screen-saver entries (following lazy imports and worker
+modules) and rejects any reachable Node built-in or Node-only package with its import
+chain; a synthetic fixture covers static, multi-line, re-export, lazy and worker edges
+and type-only imports.
+
 HS2-FXF07C: `scripts/instruction-policy.test.mjs` rejects tracked machine-local home and
 volume paths outside reasoned synthetic name lists, rejects stale list entries, and
 requires every Rust lint suppression to carry a reason with an HS2 slug, capped per file.
