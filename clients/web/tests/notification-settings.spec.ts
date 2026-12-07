@@ -174,6 +174,61 @@ interface RuleFilter {
 
 // HS2-DNQFB8: the rule dialog names open projects' saved views and filters by category and priority;
 // editing a rule changes or clears them, and a view no open project offers stays listed by its id.
+// HS2-FCBYC8: Job outcomes are rule events; the real server stores the chosen kind.
+test('adds a rule for Job outcomes from the rule dialog', async ({ page }) => {
+  const server = await realTicketServer();
+  try {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await installTerminalFixture(page);
+    await routeNotifierApi(page, server);
+    await server.request('/notification-channels/desk-voice', 'PUT', {
+      notifier: 'speak',
+      label: 'Desk Voice',
+      settings: { command: ['true'] },
+    });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Notifications', exact: true }).click();
+    const settings = page.locator('[data-component="notification-settings"]');
+    await expect(settings.getByText('Desk Voice').first()).toBeVisible();
+    await settings.getByRole('button', { name: 'Add Rule…' }).click();
+    const add = page.getByRole('dialog', { name: 'Add Rule' });
+    await add.getByLabel('Name').fill('Job failures');
+    const finished = add.getByRole('checkbox', { name: 'Job Finished' }),
+      failed = add.getByRole('checkbox', { name: 'Job Failed' });
+    await expect(finished).toBeVisible();
+    await failed.check();
+    await expect(failed).toBeChecked();
+    await expect(finished).not.toBeChecked();
+    await add.getByRole('checkbox', { name: 'Desk Voice' }).check();
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width] of [
+        ['wide', 1280],
+        ['medium', 900],
+        ['narrow', 420],
+        ['wide-again', 1280],
+      ] as const) {
+        await page.setViewportSize({ width, height: 860 });
+        await settled(page);
+        await failed.scrollIntoViewIfNeeded();
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(overflow, `${label}: no horizontal page scroll`).toBeLessThanOrEqual(0);
+        await page.screenshot({ path: `target/visual-captures/hs2-fcbyc8-rule-dialog-${scheme}-${label}.png` });
+      }
+    }
+    await add.getByRole('button', { name: 'Add Rule' }).click();
+    await expect(add).toBeHidden();
+    await expect
+      .poll(async () => (await server.request<Config>('/notification-config')).rules)
+      .toEqual([expect.objectContaining({ events: ['job.failed'], channels: ['desk-voice'] })]);
+    await expect(settings.getByText(/Job Failed/).first()).toBeVisible();
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('chooses saved views, categories, and priorities in the rule dialog', async ({ page }) => {
   const server = await realTicketServer();
   try {

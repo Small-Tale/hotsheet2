@@ -503,6 +503,148 @@ fn permission_requests_and_unconfigured_events_route_synchronously() {
     );
 }
 
+/// HS2-FCBYC8: a Job's success and failure reach a rule naming `job.finished` and
+/// `job.failed` through the router, once each, with the title, outcome and duration only.
+/// A rule that names neither leaves Job changes unread.
+#[test]
+fn job_outcomes_reach_channels_once_without_feed_content() {
+    use hotsheet_jobs::{
+        Acquire, ActiveStatus, Capabilities, FinalStatus, JobKind, JobStore, NewJob, Outcome,
+        ProducerFamily,
+    };
+    let mut h = harness();
+    let checkout = "demo-0123456789ab";
+    let changed = hotsheet_server::ChangeEvent {
+        live: None,
+        cursor: None,
+        store: checkout.into(),
+        kind: "jobs_changed".into(),
+        id: String::new(),
+        slug: String::new(),
+        message: None,
+        activity: None,
+        assignment: None,
+        turn: None,
+        milestone: None,
+    };
+    let route =
+        |h: &Harness| hotsheet_server::notification_router::route_change_event(&h.state, &changed);
+    let jobs = JobStore::at(&h.home);
+    let run = |title: &str| {
+        let job = jobs
+            .create(NewJob {
+                checkout_id: checkout.into(),
+                title: title.into(),
+                job_key: "synthetic".into(),
+                kind: JobKind {
+                    family: ProducerFamily::Reported,
+                    name: "synthetic".into(),
+                },
+                capabilities: Capabilities::default(),
+                ticket: None,
+                external: None,
+                retry_of: None,
+                url: None,
+            })
+            .unwrap();
+        let (job, lease) = jobs
+            .acquire(
+                checkout,
+                &job.id,
+                Acquire {
+                    owner: "synthetic-producer".into(),
+                    status: ActiveStatus::Running,
+                    launch_id: None,
+                    external: None,
+                },
+            )
+            .unwrap();
+        (job, lease)
+    };
+    let registry = hotsheet_notify::Registry::builtin_only();
+    hotsheet_notify::admin::put_channel(
+        &h.home,
+        &registry,
+        hotsheet_notify::ChannelConfig {
+            id: "phone".into(),
+            notifier: "ntfy".into(),
+            label: None,
+            enabled: true,
+            settings: serde_json::from_value(json!({"topic":"hs-e2e"})).unwrap(),
+            plugin_digest: None,
+            quiet_hours: None,
+            max_per_hour: None,
+        },
+    )
+    .unwrap();
+    let rule = |events| hotsheet_notify::Rule {
+        id: "jobs".into(),
+        events,
+        channels: vec!["phone".into()],
+        enabled: true,
+        filter: Default::default(),
+        cooldown_seconds: 600,
+    };
+    // A rule for something else: Job changes route nothing.
+    hotsheet_notify::admin::put_rule(
+        &h.home,
+        &registry,
+        rule(vec![hotsheet_notify::EventKind::PermissionRequested]),
+    )
+    .unwrap();
+    let (build, build_lease) = run("Synthetic build");
+    assert!(route(&h).is_empty());
+
+    hotsheet_notify::admin::put_rule(
+        &h.home,
+        &registry,
+        rule(vec![
+            hotsheet_notify::EventKind::JobFinished,
+            hotsheet_notify::EventKind::JobFailed,
+        ]),
+    )
+    .unwrap();
+    // The first look at the checkout is its baseline.
+    assert!(route(&h).is_empty());
+    jobs.finish(
+        checkout,
+        &build.id,
+        &build_lease,
+        FinalStatus::Succeeded,
+        Outcome {
+            summary: Some("synthetic local output".into()),
+            ..Outcome::default()
+        },
+    )
+    .unwrap();
+    let records = route(&h);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].event, hotsheet_notify::EventKind::JobFinished);
+    let sent = h.received.try_recv().expect("synchronous route delivered");
+    assert_eq!(header(&sent, "Title"), Some("Synthetic build succeeded"));
+    let body = String::from_utf8_lossy(&sent.body);
+    assert!(!body.contains("synthetic local output"), "{body}");
+    assert!(body.contains("Synthetic build"), "{body}");
+    // Routing the same change again sends nothing more.
+    assert!(route(&h).is_empty());
+
+    let (tests, tests_lease) = run("Synthetic tests");
+    assert!(route(&h).is_empty());
+    jobs.finish(
+        checkout,
+        &tests.id,
+        &tests_lease,
+        FinalStatus::Failed,
+        Outcome::default(),
+    )
+    .unwrap();
+    let records = route(&h);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].event, hotsheet_notify::EventKind::JobFailed);
+    let sent = h.received.try_recv().expect("synchronous route delivered");
+    assert_eq!(header(&sent, "Title"), Some("Synthetic tests failed"));
+}
+
 /// HS2-2MM07G: a real claim, completion, and release through the HTTP routes reach the
 /// running router, which reports the stop after the idle grace with the completed ticket.
 #[tokio::test(flavor = "multi_thread")]

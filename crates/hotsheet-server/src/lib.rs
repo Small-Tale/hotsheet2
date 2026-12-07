@@ -34,6 +34,7 @@ mod health_scan;
 mod host_health;
 mod hosting;
 mod image_crop_cache;
+mod job_notifications;
 mod job_watch;
 pub mod lifecycle;
 pub mod live_history;

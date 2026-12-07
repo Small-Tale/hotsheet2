@@ -32,7 +32,7 @@ A message carries:
 
 - **`event`**: one of `ticket.status_changed`, `ticket.feedback_needed`,
   `ticket.blocked`, `permission.requested`, `notification`, `digest`, `project.stopped`,
-  `test`, or `notifications.held` (a channel's summary of held deliveries, HS2-CFMSP2);
+  `job.finished`, `job.failed`, `test`, or `notifications.held` (a channel's summary of held deliveries, HS2-CFMSP2);
 - **`title`** and a CommonMark **`body`**;
 - **`severity`**: `info` < `success` < `warning` < `error`;
 - the **project** (a checkout id, store id, or project path), the project's display
@@ -313,6 +313,7 @@ delays the bus:
 | ticket `created`/`updated`/`changed`/… | `ticket.status_changed`, `ticket.feedback_needed`, `ticket.blocked`, each only on the transition into that state |
 | `permission_asked`                     | `permission.requested` (warning; dedupe per request)                                                             |
 | `notification` (`POST /notifications`) | `notification`: first line as title, the rest as body, severity and dedupe key carried                           |
+| `jobs_changed` (Job watcher)           | `job.finished` on a move into `succeeded`; `job.failed` on a move into `failed` or `lost` (HS2-FCBYC8)           |
 
 The bus carries ids, not before/after states. Transitions are found by comparing the
 changed ticket with a snapshot that is seeded from each store's index when the router
@@ -337,6 +338,18 @@ store's transition after a successful claim. MCP reads are never watched. The
 server router covers MCP shims that proxy a server.
 Ticket, permission, and project events carry the checkout ids linked to their store,
 and a linked checkout's alias is the project name in the message (HS2-4JG95G).
+
+**Job outcomes (HS2-FCBYC8).** The Job watcher's `jobs_changed` names only the checkout,
+so the router keeps each Job's last status per checkout and compares the checkout's
+Jobs with it. The first look at a checkout records a baseline and sends nothing, so
+startup and a newly added rule never replay old outcomes. A Job created and finished
+between two looks is still announced. A Job announces at most once, and a cancellation
+(asked for by a person) announces nothing. The message carries the Job's title, outcome
+and duration (`succeeded after 4m 12s`), the checkout as its project, and the checkout's
+alias as the project name. It never carries feed lines, steps or the producer's outcome
+summary, which may hold local output. Severity is `success` or `error`; the dedupe key is
+`job:<id>:<status>`. The server must be running: Jobs that finish with no server send
+nothing yet (HS2-N60FGT).
 
 `digest` (HS2-D33WPH) is reserved for that producer. Until it ships, scripts and agents
 can raise any event with `hotsheet-cli notify send --event <kind>`.
@@ -874,6 +887,8 @@ re-reads from the server when it opens and after each change, and nothing polls.
 | Transitions from serverless MCP writes                                     | Shipped | HS2-FYZ5S9 |
 | `digest` producer                                                          | Planned | HS2-D33WPH |
 | `project.stopped` producer (claims: finished and stalled)                  | Shipped | HS2-2MM07G |
+| `job.finished` and `job.failed` from the server's Job watcher              | Shipped | HS2-FCBYC8 |
+| Job outcomes without a running server                                      | Planned | HS2-N60FGT |
 | Idle-while-claimed and halted-session signals; configurable windows        | Shipped | HS2-P57XHV |
 | Main CI status in the live state, reported locally                         | Shipped | HS2-M8HHEA |
 | Credentials redacted from request `Debug` and transport errors             | Shipped | HS2-CQNE4E |

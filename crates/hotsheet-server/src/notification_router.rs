@@ -84,6 +84,8 @@ pub(crate) struct NotificationDelivery {
     /// Last progress fingerprint per `(store, ticket)`, so a claim renewal is not progress,
     /// with when it was seen (Unix ms). Persisted in the live-state record (HS2-MHW3SX).
     fingerprints: Arc<Mutex<HashMap<(String, String), FingerprintRecord>>>,
+    /// Last seen Job statuses for `job.finished` and `job.failed` (HS2-FCBYC8).
+    pub(crate) jobs: Arc<Mutex<crate::job_notifications::JobSnapshots>>,
 }
 
 impl AppState {
@@ -137,6 +139,9 @@ pub async fn spawn_notification_router(state: AppState) -> tokio::task::JoinHand
         let config = NotificationConfig::load(seeding.machine_home()).unwrap_or_default();
         if wants(&config, is_ticket_event) {
             seed_all(&seeding);
+        }
+        if wants(&config, is_job_event) {
+            crate::job_notifications::seed_all(&seeding);
         }
         // The live state needs the tracker whether or not a rule names project.stopped.
         apply_windows(&seeding, &config);
@@ -226,6 +231,10 @@ fn wants(config: &NotificationConfig, kind: impl Fn(&EventKind) -> bool) -> bool
         .any(|r| r.enabled && r.events.iter().any(&kind))
 }
 
+fn is_job_event(kind: &EventKind) -> bool {
+    matches!(kind, EventKind::JobFinished | EventKind::JobFailed)
+}
+
 fn is_ticket_event(kind: &EventKind) -> bool {
     matches!(
         kind,
@@ -307,6 +316,10 @@ pub fn route_change_event(state: &AppState, event: &ChangeEvent) -> Vec<Delivery
         }
         "notification" if wants(&[EventKind::Notification]) => {
             messages.extend(hub_message(state, event));
+        }
+        // HS2-FCBYC8: the Job watcher names only the checkout that changed.
+        crate::job_watch::CHANGE_KIND if wants(&[EventKind::JobFinished, EventKind::JobFailed]) => {
+            messages.extend(crate::job_notifications::messages(state, &event.store));
         }
         kind if TICKET_KINDS.contains(&kind)
             && wants(&[

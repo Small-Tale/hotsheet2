@@ -27,6 +27,12 @@ pub enum EventKind {
     /// A project's AI work stopped or stalled (HS2-2MM07G).
     #[serde(rename = "project.stopped")]
     ProjectStopped,
+    /// A Job succeeded (HS2-FCBYC8). Messages carry its title, outcome and duration only.
+    #[serde(rename = "job.finished")]
+    JobFinished,
+    /// A Job failed, or its producer stopped reporting (`lost`) (HS2-FCBYC8).
+    #[serde(rename = "job.failed")]
+    JobFailed,
     /// A user-initiated channel test; delivered only to the named channel.
     #[serde(rename = "test")]
     Test,
@@ -37,7 +43,7 @@ pub enum EventKind {
 }
 
 impl EventKind {
-    pub const ALL: [EventKind; 9] = [
+    pub const ALL: [EventKind; 11] = [
         EventKind::TicketStatusChanged,
         EventKind::TicketFeedbackNeeded,
         EventKind::TicketBlocked,
@@ -45,6 +51,8 @@ impl EventKind {
         EventKind::Notification,
         EventKind::Digest,
         EventKind::ProjectStopped,
+        EventKind::JobFinished,
+        EventKind::JobFailed,
         EventKind::Test,
         EventKind::HeldSummary,
     ];
@@ -59,6 +67,8 @@ impl EventKind {
             EventKind::Notification => "notification",
             EventKind::Digest => "digest",
             EventKind::ProjectStopped => "project.stopped",
+            EventKind::JobFinished => "job.finished",
+            EventKind::JobFailed => "job.failed",
             EventKind::Test => "test",
             EventKind::HeldSummary => "notifications.held",
         }
@@ -74,6 +84,8 @@ impl EventKind {
             EventKind::Notification => "Published Notification",
             EventKind::Digest => "Digest",
             EventKind::ProjectStopped => "Project Stopped or Stuck",
+            EventKind::JobFinished => "Job Finished",
+            EventKind::JobFailed => "Job Failed",
             EventKind::Test => "Test",
             EventKind::HeldSummary => "Held Notifications",
         }

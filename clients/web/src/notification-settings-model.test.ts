@@ -10,6 +10,7 @@ import {
   deviceTimeLabel,
   deviceTimeZone,
   eventLabel,
+  NOTIFICATION_EVENTS,
   notifierIconName,
   quietTimeChoices,
   quietZoneChoices,
@@ -271,6 +272,10 @@ describe('rules (HS2-DPBJJA)', () => {
   it('labels rule events and the held-notification summary (HS2-CFMSP2)', () => {
     expect(eventLabel('ticket.blocked')).toBe('Blocked');
     expect(eventLabel('notifications.held')).toBe('Held Notifications');
+    // HS2-FCBYC8: Job outcomes are rule events with their server labels.
+    expect(eventLabel('job.finished')).toBe('Job Finished');
+    expect(eventLabel('job.failed')).toBe('Job Failed');
+    expect(NOTIFICATION_EVENTS.map((item) => item.value)).toContain('job.failed');
     expect(eventLabel('custom.event')).toBe('custom.event');
   });
 
