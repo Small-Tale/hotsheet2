@@ -20,6 +20,16 @@ function gpuPercent(readings: HostGaugeReadings): number | undefined {
   return readings.hardware?.find((row) => row.kind === 'gpu')?.summary[0]?.raw;
 }
 
+/**
+ * HS2-AYR4RY: the model name of a host's only GPU, which the gauge carries now that one GPU has no devices
+ * card (HS2-Y4ZTZ3). The server's numbered fallback ("GPU 1") names nothing and is left out.
+ */
+export function singleGpuName(readings: HostGaugeReadings): string | undefined {
+  const devices = readings.hardware?.find((row) => row.kind === 'gpu')?.devices;
+  const name = devices?.length === 1 ? devices[0].name.trim() : undefined;
+  return name && !/^GPU \d+$/u.test(name) ? name : undefined;
+}
+
 const UNAVAILABLE = 'Unavailable';
 
 function value(reading: number | undefined, suffix = '%'): string {
@@ -43,16 +53,22 @@ function MetricValue({ text }: { text: string }) {
   );
 }
 
-function Dial({ label, percent }: { label: string; percent: number | undefined }) {
+function Dial({ label, percent, device }: { label: string; percent: number | undefined; device?: string }) {
   return (
-    <section class="host-resource-summary__metric" aria-label={`${label}: ${value(percent)}`}>
+    <section class="host-resource-summary__metric" aria-label={`${label}: ${value(percent)}`} title={device}>
       <Text variant="span" size="compact" tone="quiet" align="center">
         {label}
       </Text>
       {percent === undefined ? (
         <span class="host-resource-summary__placeholder" aria-hidden="true" />
       ) : (
-        <Gauge variant="bare" size={px(44)} label={`${label} utilization`} value={percent} max={100} />
+        <Gauge
+          variant="bare"
+          size={px(44)}
+          label={device ? `${device} ${label} utilization` : `${label} utilization`}
+          value={percent}
+          max={100}
+        />
       )}
       <MetricValue text={value(percent)} />
     </section>
@@ -142,7 +158,7 @@ export function HostResourceSummary({
   const metrics = (
     <Grid columns={compact ? 4 : 2} gap={compact ? '2xs' : 'm'}>
       <Dial label="CPU" percent={livePercent(readings.cpu)} />
-      <Dial label="GPU" percent={gpuPercent(readings)} />
+      <Dial label="GPU" percent={gpuPercent(readings)} device={singleGpuName(readings)} />
       <Memory percent={livePercent(readings.memory)} />
       <AiUsage summary={summary} />
     </Grid>

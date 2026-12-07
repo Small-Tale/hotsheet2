@@ -471,3 +471,56 @@ test('HS2-Y4ZTZ3 shows the GPU devices card only while the live feed reports two
     await server.stop(page);
   }
 });
+
+test('HS2-AYR4RY names GPUs by their model instead of "GPU 1"', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const single = demoHardwareFrame(now);
+    single.readings!.gpu = {
+      status: 'ready',
+      summary_percent: 25,
+      devices: [{ id: 'gpu-0', name: 'Apple M5 Pro', percent: 25 }],
+    };
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { host, publish } = await openHostStatsPage(page, server, { snapshot: hostSnapshot(now), hardware: single });
+    const resources = host.locator('[data-host-resource-summary="page"]');
+    // One GPU: its gauge carries the model as hover text and in the meter's accessible name.
+    const gauge = resources.getByRole('region', { name: 'GPU: 25%' });
+    await expect(gauge).toHaveAttribute('title', 'Apple M5 Pro', { timeout: 30_000 });
+    await expect(gauge.getByRole('meter', { name: 'Apple M5 Pro GPU utilization' })).toBeVisible();
+    await resources.screenshot({ path: testInfo.outputPath('hs2-ayr4ry-single-gpu.png') });
+
+    // Several GPUs list each model; a long one truncates with its full name as the title.
+    const long = 'Synthetic Discrete Graphics Accelerator With An Extremely Long Model Name';
+    const several = demoHardwareFrame(now);
+    several.readings!.gpu = {
+      status: 'ready',
+      summary_percent: null,
+      devices: [
+        { id: 'gpu-0', name: 'Apple M5 Pro', percent: 25 },
+        { id: 'gpu-1', name: long, percent: 70 },
+        { id: 'gpu-2', name: 'GPU 3', percent: null },
+      ],
+    };
+    publish(several);
+    const devices = host.getByRole('region', { name: 'GPU device activity' });
+    await expect(devices.getByText('Apple M5 Pro', { exact: true })).toBeVisible();
+    await expect(devices.getByText(long, { exact: true })).toHaveAttribute('title', long);
+    await expect(devices.getByText('GPU 3', { exact: true })).toBeVisible();
+    await expect(resources.getByRole('region', { name: 'GPU: Unavailable' })).not.toHaveAttribute('title');
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of WIDTHS.entries()) {
+        await showProjectSidebarAt(page, width);
+        await settled(page, host);
+        await expectTextsInside(devices, `${scheme} ${width}`);
+        await devices.screenshot({ path: testInfo.outputPath(`hs2-ayr4ry-${scheme}-${step}-${width}.png`) });
+      }
+    }
+  } finally {
+    await server.stop(page);
+  }
+});

@@ -38516,6 +38516,7 @@ components:
                 description: Opaque device identifier for the host's current boot.
                 type: string
               name:
+                description: The driver's model name (HS2-AYR4RY), or "GPU n" when the device reports none.
                 type: string
               percent:
                 description: Device activity percent over a driver-defined sampling window, or null if unavailable.

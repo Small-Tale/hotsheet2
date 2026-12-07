@@ -213,7 +213,10 @@ final annotation: the host/update metadata shares the Resources header's left ed
   timed sample, then each likely-critical
   callout (for example disk, §34.8) at full width, 8px apart (HS2-0EQMZZ). Resources follows: the resource
   card at a roomier scale, then GPU device activity only when the host reports two or more GPUs; with
-  one GPU, or none, the card's GPU gauge already says everything the list would (HS2-Y4ZTZ3). The page then shows one storage card per
+  one GPU, or none, the card's GPU gauge already says everything the list would (HS2-Y4ZTZ3). GPUs are
+  named by model, falling back to "GPU n" only when the host reports none; a lone GPU's model is the
+  gauge's hover title and part of its meter's accessible name, and a long model name in the devices
+  list truncates with the full name as its title (HS2-AYR4RY). The page then shows one storage card per
   included, present disk: the drive name on its own line, a compact usage bar with the free space beside
   it, vertically centered on the bar, and Read/Write rows of throughput and operations whose columns
   follow the card's own width, independent of the drive name; on a card too narrow for both, each

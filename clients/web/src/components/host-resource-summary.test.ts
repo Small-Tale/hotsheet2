@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { hostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
-import { compactRate, HostResourceSummary } from './host-resource-summary';
+import { compactRate, HostResourceSummary, singleGpuName } from './host-resource-summary';
 
 describe('Compact availability (HS2-7TCXXW)', () => {
   it('keeps the full metric name and explicit readings when neighboring data is missing', () => {
@@ -104,5 +104,39 @@ describe('HS2-GM2JXQ compact AI rate', () => {
     const unavailable = String(HostResourceSummary({ readings: hostGaugeDemoReadings }));
     expect(unavailable).toContain('aria-label="AI: Unavailable"');
     expect(unavailable).not.toContain('data-ai-rate-value');
+  });
+});
+
+describe('GPU model name (HS2-AYR4RY)', () => {
+  const withGpus = (names: string[]) => ({
+    ...hostGaugeDemoReadings,
+    hardware: hostGaugeDemoReadings.hardware!.map((row) =>
+      row.kind === 'gpu'
+        ? {
+            ...row,
+            devices: names.map((name, index) => ({
+              id: `gpu-${index}`,
+              name,
+              readings: [{ label: 'Activity', value: '25%', raw: 25 }],
+            })),
+          }
+        : row,
+    ),
+  });
+
+  it('names the only GPU on its gauge and never the numbered fallback', () => {
+    expect(singleGpuName(withGpus(['Apple M5 Pro']))).toBe('Apple M5 Pro');
+    expect(singleGpuName(withGpus(['GPU 1']))).toBeUndefined();
+    expect(singleGpuName(withGpus([]))).toBeUndefined();
+    expect(singleGpuName(withGpus(['Apple M5 Pro', 'AMD Radeon Pro W6800X']))).toBeUndefined();
+    expect(singleGpuName({ ...hostGaugeDemoReadings, hardware: undefined })).toBeUndefined();
+    for (const layout of ['compact', 'page'] as const) {
+      const named = String(HostResourceSummary({ readings: withGpus(['Apple M5 Pro']), layout }));
+      expect(named).toContain('aria-label="GPU: 0%" title="Apple M5 Pro"');
+      expect(named).toContain('Apple M5 Pro GPU utilization');
+      const plain = String(HostResourceSummary({ readings: withGpus(['GPU 1']), layout }));
+      expect(plain).not.toMatch(/aria-label="GPU: [^"]*" title=/);
+      expect(plain).toContain('"GPU utilization"');
+    }
   });
 });

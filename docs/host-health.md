@@ -304,6 +304,9 @@ the interface statistics reported by the routing subsystem. They run as the exis
   then the link-layer type, and are `other` without evidence. The port list is read again only when a
   new interface name appears. Host Stats shows the matching Lucide icon before each interface name,
   labeled with the type.
+- GPU devices are named by the IORegistry `model` of the accelerator (Apple silicon, for example
+  "Apple M5 Pro") or of its parent PCI display device (Intel Macs, stored as bytes); only a device
+  with no readable model falls back to "GPU n" (HS2-AYR4RY).
 - GPU activity uses the driver's device percent over its own sampling window (HS2-TZBFQN).
   One measured device supplies the summary. Multiple devices are shown individually, with no
   aggregate or inferred engine rates. Verification on Apple M5 Pro observed the counter
