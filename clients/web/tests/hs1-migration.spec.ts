@@ -349,6 +349,60 @@ test('keeps remote HS1 job details readable while backup writes are host-only (H
   expect(state.hostWrites).toBe(0);
 });
 
+test('wraps a long unbroken path in a failed import banner at every width (HS2-3BAZPF)', async ({ page }, testInfo) => {
+  // Synthetic temporary path only. Its long segment has no break opportunity (no "/", "-" or space), so
+  // only break-anywhere wrapping keeps it inside a phone-width banner.
+  const error = `/private/var/folders/T/hotsheetstablehome${'0123456789abcdef'.repeat(6)}/legacy.sqlite could not be read. Retry after closing Hot Sheet 1.`;
+  const failedImport: MigrationJob = {
+    id: 'legacy-import',
+    attempt: 'import-attempt',
+    revision: 1,
+    projectId: 'legacy',
+    root: '/work/legacy',
+    store: '/work/legacy.hs2',
+    kind: 'import',
+    sourceIdentity: 'legacy-db',
+    ownerPid: 1,
+    updatedAt: '',
+    status: 'failed',
+    warnings: [],
+    error,
+    progress: { version: 1, phase: 'copy_tickets' },
+  };
+  await mockHs1Project(page, 'hs1', failedImport);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/?store=legacy');
+  const job = page.locator('[data-component="hs1-job-banner"]');
+  await expect(job).toContainText('could not be read');
+  // Kerf 5.0.0-beta.151 wraps long unbroken tokens in StateBanner copy (KF-JJV8GS): nothing in the banner
+  // scrolls or spills past its edge, wide, at medium, at phone width and back.
+  /** How far any part of the banner's content reaches past the banner's own edge, or scrolls inside it. */
+  const overflow = () =>
+    job.evaluate((banner) => {
+      const edge = banner.getBoundingClientRect().right;
+      let worst = Math.max(0, banner.scrollWidth - banner.clientWidth);
+      for (const node of banner.querySelectorAll<HTMLElement>('*'))
+        worst = Math.max(worst, node.scrollWidth - node.clientWidth, node.getBoundingClientRect().right - edge);
+      return Math.round(worst);
+    });
+  for (const [width, scheme] of [
+    [1440, 'light'],
+    [1024, 'light'],
+    [390, 'light'],
+    [390, 'dark'],
+    [1440, 'dark'],
+  ] as const) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.emulateMedia({ colorScheme: scheme });
+    await expect(job).toContainText('legacy.sqlite');
+    await expect.poll(overflow, `${width} ${scheme}`).toBe(0);
+    await job.screenshot({
+      path: testInfo.outputPath(`hs1-import-failed-long-path-${width}-${scheme}.png`),
+      animations: 'disabled',
+    });
+  }
+});
+
 test('keeps diagnostic import warnings in Details without offering Retry (HS2-22SYSB)', async ({ page }, testInfo) => {
   const unmapped = 'warning: unmapped HS1 status "other" (1); using Not Started';
   const succeeded = (warnings: string[], actionableWarnings: string[]): MigrationJob => ({
