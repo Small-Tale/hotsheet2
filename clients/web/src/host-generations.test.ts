@@ -418,7 +418,16 @@ describe('process and relay evidence (HS2-ZCP4QG)', () => {
           now: time.now,
           keepNewest: 0,
         };
-        expect(pruneGenerations(snapshots, options)).toEqual([]);
+        // HS2-ZCP4QG: a loaded full suite once saw this prune evict the generation. Report the
+        // child's state and its process-table row so a recurrence names its cause.
+        const evicted = pruneGenerations(snapshots, options);
+        if (evicted.length > 0) {
+          const row = systemProcessTable()()?.filter(({ pid }) => pid === child.pid);
+          throw new Error(
+            `evicted a generation with a live child: exit=${String(child.exitCode)} signal=${String(child.signalCode)} ` +
+              `row=${JSON.stringify(row)} generation=${lease.root}`,
+          );
+        }
         expect(existsSync(lease.path('hotsheet-server'))).toBe(true);
         child.kill('SIGKILL');
         await new Promise((resolveExit) => child.once('exit', resolveExit));
