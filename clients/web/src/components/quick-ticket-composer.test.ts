@@ -15,17 +15,58 @@ import {
 describe('QuickTicketComposer', () => {
   it('HS2-Y32T8A disables the Up Next star, unpressed, for a source without Up Next', () => {
     const reason = 'Jira PROJ tickets do not support Up Next.',
+      render = (props: Partial<Parameters<typeof QuickTicketComposer>[0]>) =>
+        String(QuickTicketComposer({ expanded: true, ...props })),
       star = (props: Partial<Parameters<typeof QuickTicketComposer>[0]>) =>
-        /<button[^>]*data-action="toggle-new-ticket-up-next"[^>]*>/u.exec(
-          String(QuickTicketComposer({ expanded: true, ...props })),
-        )?.[0] ?? '';
+        /<button[^>]*data-action="toggle-new-ticket-destination"[^>]*>/u.exec(render(props))?.[0] ?? '';
     const disabled = star({ upNext: true, upNextDisabledReason: reason });
     expect(disabled).toContain(' disabled');
     expect(disabled).toContain('aria-pressed="false"');
     expect(disabled).toContain(`title="${reason}"`);
+    // HS2-SMH0K5: the menu's Up Next choice is disabled with the same reason; Backlog stays available.
+    const menuItem = (value: string) =>
+      new RegExp(`<button[^>]*value="${value}"[^>]*>`, 'u').exec(render({ upNextDisabledReason: reason }))?.[0] ?? '';
+    expect(menuItem('up-next')).toMatch(/aria-disabled="true"|\sdisabled/u);
+    expect(menuItem('backlog')).not.toMatch(/aria-disabled="true"|\sdisabled/u);
     const enabled = star({ upNext: true });
     expect(enabled).not.toContain(' disabled');
     expect(enabled).toContain('aria-pressed="true"');
+  });
+
+  it('HS2-SMH0K5 replaces Add to Backlog with one Up Next or Backlog destination control', () => {
+    const render = (props: Partial<Parameters<typeof QuickTicketComposer>[0]>) =>
+        String(QuickTicketComposer({ expanded: true, ...props })),
+      toggle = (markup: string) =>
+        /<button[^>]*data-action="toggle-new-ticket-destination"[^>]*>[\s\S]*?<\/button>/u.exec(markup)?.[0] ?? '',
+      checked = (markup: string, value: string) =>
+        /aria-checked="(true|false)"/u.exec(
+          new RegExp(`<button[^>]*value="${value}"[^>]*>`, 'u').exec(markup)?.[0] ?? '',
+        )?.[1];
+    const none = render({});
+    expect(none).not.toContain('new-ticket-backlog');
+    expect(none).not.toContain('Add to Backlog</');
+    expect(toggle(none)).toContain('aria-pressed="false"');
+    expect(toggle(none)).toContain('aria-label="Add new ticket to Up Next"');
+    expect(toggle(none)).toContain('data-lucide="star"');
+    expect(none).toContain('Choose Destination');
+    expect(checked(none, 'up-next')).toBe('true');
+    expect(checked(none, 'backlog')).toBe('false');
+
+    const backlog = render({ backlog: true });
+    expect(toggle(backlog)).toContain('aria-pressed="true"');
+    expect(toggle(backlog)).toContain('aria-label="Remove new ticket from Backlog"');
+    expect(toggle(backlog)).toContain('data-lucide="clock-3"');
+    expect(checked(backlog, 'backlog')).toBe('true');
+    expect(checked(backlog, 'up-next')).toBe('false');
+
+    // Neither on: the toggle keeps showing the last chosen destination, unpressed.
+    const lastBacklog = render({ lastDestination: 'backlog' });
+    expect(toggle(lastBacklog)).toContain('aria-pressed="false"');
+    expect(toggle(lastBacklog)).toContain('aria-label="Add new ticket to Backlog"');
+    expect(toggle(lastBacklog)).toContain('data-lucide="clock-3"');
+
+    // Creating locks the control with the rest of the form.
+    expect(toggle(render({ submitting: true }))).toContain(' disabled');
   });
 
   it('HS2-2Z11A5 identifies a follow-up source in the shared creation dialog', () => {
@@ -184,7 +225,7 @@ describe('QuickTicketComposer', () => {
     expect(expanded).toContain('value="New work"');
     expect(expanded).toContain('data-lucide="bug"');
     expect(expanded).toContain('name="new-ticket-details" rows="1" data-morph-skip>Why this matters</textarea>');
-    expect(expanded).toContain('data-action="toggle-new-ticket-up-next"');
+    expect(expanded).toContain('data-action="toggle-new-ticket-destination"');
     expect(expanded).toContain('aria-pressed="true"');
     expect(expanded).toMatch(/data-lucide="star"[^>]*fill="currentColor"/);
     expect(String(QuickTicketComposer({ expanded: true, upNext: false }))).toMatch(
@@ -250,7 +291,7 @@ describe('QuickTicketComposer', () => {
   it('keeps one-line details vertically resizable (auto-growing on touch) and places Up Next after category', () => {
     const css = readFileSync(new URL('./quick-ticket-composer.css', import.meta.url), 'utf8'),
       markup = String(QuickTicketComposer({ expanded: true }));
-    expect(markup).toMatch(/new-ticket-category[\s\S]*toggle-new-ticket-up-next[\s\S]*new-ticket-details/);
+    expect(markup).toMatch(/new-ticket-category[\s\S]*toggle-new-ticket-destination[\s\S]*new-ticket-details/);
     expect(markup).toMatch(/name="new-ticket-details"[^>]*data-morph-skip/);
     expect(css).toMatch(
       /__details textarea \{[^}]*min-height: var\(--hs-new-ticket-details-sidebar-height, remify\(40px\)\);[^}]*resize: var\(--hotsheet-textarea-resize, vertical\)/,

@@ -157,7 +157,7 @@ test('HS2-Y32T8A disables every Up Next control with its reason for a provider w
     // The new-ticket composer for this source cannot start a ticket in Up Next.
     await page.getByRole('button', { name: 'New ticket…', exact: true }).first().click();
     const composer = page.getByRole('dialog', { name: 'Create ticket' }),
-      composerStar = composer.locator('[data-action="toggle-new-ticket-up-next"]');
+      composerStar = composer.locator('[data-action="toggle-new-ticket-destination"]');
     await expect(composerStar).toBeDisabled();
     await expect(composerStar).toHaveAttribute('aria-pressed', 'false');
     await expect(composerStar).toHaveAttribute('title', reason);

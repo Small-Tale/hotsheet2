@@ -10,7 +10,10 @@ export const SEARCH_AND_COMPOSER_ACTIONS = {
   expandTicketComposer: action('expand-ticket-composer'),
   /** Minimize the open composer into the Minimized Tickets control, keeping its draft (HS2-3JR0ZH). */
   minimizeTicketComposer: action('minimize-ticket-composer'),
-  toggleNewTicketUpNext: action('toggle-new-ticket-up-next'),
+  /** The destination toggle: Up Next or Backlog, whichever it shows (HS2-SMH0K5). */
+  toggleNewTicketDestination: action('toggle-new-ticket-destination'),
+  /** A destination menu choice; the item's `value` is `up-next` or `backlog` (HS2-SMH0K5). */
+  chooseNewTicketDestination: action('choose-new-ticket-destination'),
   removeNewTicketAttachment: action('remove-new-ticket-attachment'),
   clearNewTicketAttachments: action('clear-new-ticket-attachments'),
   createTicketForm: action('create-ticket-form'),
@@ -31,7 +34,6 @@ export const SEARCH_AND_COMPOSER_TARGETS = {
   newTicketCategoryField: attr('name', 'new-ticket-category'),
   newTicketPriorityField: attr('name', 'new-ticket-priority'),
   newTicketMilestoneField: attr('name', 'new-ticket-milestone'),
-  newTicketBacklogField: attr('name', 'new-ticket-backlog'),
   newTicketSourceField: attr('name', 'new-ticket-source'),
   newTicketDropTarget: attr('data-new-ticket-drop-target', 'true'),
   newTicketAttachmentsField: attr('name', 'new-ticket-attachments'),

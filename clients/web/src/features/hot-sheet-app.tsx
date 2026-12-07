@@ -26,6 +26,7 @@ import { DesktopRemoteDialog } from '../components/desktop-remote-dialog';
 import { Hs1MigrationDialog } from '../components/hs1-migration';
 import type { ManualModelDialogState } from '../components/manual-model-dialog';
 import { ManualModelDialog } from '../components/manual-model-dialog';
+import { type NewTicketDestination } from '../components/new-ticket-destination';
 import { NoteMetadataDialog, type NoteMetadataDialogState } from '../components/note-metadata-dialog';
 import { type NotificationView } from '../components/notification-navigation';
 import { ticketPriorityValue } from '../components/priority-presentation';
@@ -152,6 +153,7 @@ export interface HotSheetAppDependencies {
   composerPriority: Signal<string>;
   composerMilestone: Signal<string>;
   composerBacklog: Signal<boolean>;
+  composerLastDestination: Signal<NewTicketDestination>;
   conversationExportDialog: Signal<ConversationExportDialogState | undefined>;
   conversationOpen: Signal<boolean>;
   conversationRenderRevision: Signal<number>;
@@ -318,6 +320,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
     composerPriority,
     composerMilestone,
     composerBacklog,
+    composerLastDestination,
     conversationExportDialog,
     conversationOpen,
     conversationRenderRevision,
@@ -671,6 +674,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
             composerTarget?.capabilities.milestones ? undefined : 'This ticket source does not support milestones.'
           }
           backlog={composerBacklog.value}
+          lastDestination={composerLastDestination.value}
           providerName={composerTarget?.name ?? provider?.name ?? 'Hot Sheet Git'}
           defaultSourceName={provider?.name ?? 'Hot Sheet Git'}
           sourceIsDefault={composerTarget?.default ?? true}

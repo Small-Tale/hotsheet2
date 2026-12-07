@@ -25,7 +25,7 @@ export interface ProjectWorkspaceSession {
     upNext: boolean;
     /** The composer's priority choice (HS2-V72HCC); sessions saved before it read `default`. */
     priority: string;
-    /** The composer's Add to Backlog choice (HS2-V72HCC). */
+    /** The composer.s Backlog destination (HS2-V72HCC, HS2-SMH0K5). */
     backlog: boolean;
     milestone?: string;
     attachments: StoredPendingAttachment[];

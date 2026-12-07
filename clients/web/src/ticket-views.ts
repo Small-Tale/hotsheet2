@@ -34,8 +34,8 @@ export const canCreateTicketInView = (view: TicketView): boolean => !['archive',
 export const newTicketStatusForView = (view: TicketView): 'not_started' | 'backlog' =>
   view === 'backlog' ? 'backlog' : 'not_started';
 /**
- * Where a new ticket lands. The composer's Add to Backlog choice (HS2-V72HCC) starts checked in the
- * Backlog view and unchecked elsewhere; Up Next always means Not Started, so the two never combine.
+ * Where a new ticket lands. The composer's Backlog destination (HS2-V72HCC, HS2-SMH0K5) starts on in
+ * the Backlog view and off elsewhere; Up Next always means Not Started, so the two never combine.
  */
 export const newTicketCreationPlacement = (upNext: boolean, backlog: boolean) => ({
   status: !upNext && backlog ? ('backlog' as const) : ('not_started' as const),

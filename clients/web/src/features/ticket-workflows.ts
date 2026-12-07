@@ -2856,7 +2856,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     if (trigger && document.activeElement !== trigger) trigger.focus({ preventScroll: true });
     const epoch = ++composerAttachmentEpoch,
       projectId = project()?.id;
-    // A fresh draft from the Backlog view starts with Add to Backlog checked; a restored draft keeps
+    // A fresh draft from the Backlog view starts in Backlog (HS2-SMH0K5); a restored draft keeps
     // its own choice (HS2-V72HCC).
     if (!composerTitle.value.trim() && !composerDetails.value.trim() && !composerUpNext.value)
       composerBacklog.value = newTicketStatusForView(selectedView.value) === 'backlog';

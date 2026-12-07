@@ -15,6 +15,12 @@ import { createScope } from 'kerfjs/scope';
 import type { CodeReview, DuplicateBacklink } from '../api';
 import type { LiveClaimNoticeProps } from '../components/active-claim';
 import { AdvisoryClaimNotice } from '../components/advisory-claim-notice';
+import {
+  chooseNewTicketDestination,
+  type NewTicketDestination,
+  type NewTicketDestinationState,
+  toggleNewTicketDestination,
+} from '../components/new-ticket-destination';
 import { NotificationCenter } from '../components/notification-center';
 import { OrchestrationTimelineView } from '../components/orchestration-timeline-view';
 import { type TicketPriority, ticketPriorityValue } from '../components/priority-presentation';
@@ -141,7 +147,7 @@ export const composerTitle = signal('');
 export const composerDetails = signal('');
 export const composerCategory = signal('task');
 export const composerUpNext = signal(false);
-/** The demo composer's priority and Add to Backlog choices (HS2-V72HCC). */
+/** The demo composer.s priority and Backlog destination (HS2-V72HCC, HS2-SMH0K5). */
 export const composerPriority = signal<TicketPriority>('default');
 const composerMilestone = signal('');
 const composerDemoMilestones = [
@@ -150,6 +156,13 @@ const composerDemoMilestones = [
   { value: 'stable', label: '1.0 Stable' },
 ];
 export const composerBacklog = signal(false);
+const composerLastDestination = signal<NewTicketDestination>('up-next');
+/** The demo composer's destination control (HS2-SMH0K5), mirroring the app's handler. */
+function applyDemoDestination({ upNext, backlog, last }: NewTicketDestinationState) {
+  composerUpNext.value = upNext;
+  composerBacklog.value = backlog;
+  composerLastDestination.value = last;
+}
 /** Writable ticket sources the demo composer can target (HS2-NZMJBJ). */
 export const composerSources = [
   { value: 'git-local', label: 'Hot Sheet Git', attachments: true },
@@ -584,6 +597,7 @@ export function QuickTicketComposerDemo() {
           milestone={composerMilestone.value}
           milestoneChoices={composerDemoMilestones}
           backlog={composerBacklog.value}
+          lastDestination={composerLastDestination.value}
           providerName={demoComposerSource().label}
           defaultSourceName={composerSources[0].label}
           sourceIsDefault={demoComposerSource().value === composerSources[0].value}
@@ -1090,9 +1104,14 @@ function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
       setSource: (source) => {
         composerSourcePick.value = source;
       },
-      toggleUpNext: () => {
-        composerUpNext.value = !composerUpNext.value;
-        if (composerUpNext.value) composerBacklog.value = false;
+      toggleDestination: () => {
+        applyDemoDestination(
+          toggleNewTicketDestination({
+            upNext: composerUpNext.value,
+            backlog: composerBacklog.value,
+            last: composerLastDestination.value,
+          }),
+        );
       },
       setPriority: (priority) => {
         composerPriority.value = ticketPriorityValue(priority);
@@ -1100,9 +1119,8 @@ function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
       setMilestone: (milestone) => {
         composerMilestone.value = milestone;
       },
-      setBacklog: (backlog) => {
-        composerBacklog.value = backlog;
-        if (backlog) composerUpNext.value = false;
+      chooseDestination: (destination) => {
+        applyDemoDestination(chooseNewTicketDestination(destination));
       },
       addFiles: (files) => {
         composerAttachments.value = [

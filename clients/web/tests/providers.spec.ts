@@ -16512,7 +16512,9 @@ test('switches to Queue so a ticket created in Backlog with Up Next stays visibl
   await page.getByRole('button', { name: 'New ticket…' }).click();
   const composer = page.getByRole('dialog', { name: 'Create ticket' });
   await composer.getByLabel('Ticket Title').fill('Websockets question');
-  await composer.locator('[data-action="toggle-new-ticket-up-next"]').click();
+  // A fresh Backlog-view draft starts in Backlog; the destination menu moves it to Up Next (HS2-SMH0K5).
+  await composer.getByRole('button', { name: 'Choose Destination' }).click();
+  await page.getByRole('menuitemradio', { name: 'Up Next' }).click();
   await composer.getByRole('button', { name: 'Create ticket' }).click();
   // The Up Next ticket becomes not_started (a Queue ticket), so the view switches to Queue and the ticket is visible + selected.
   await expect(sidebar.locator('[data-action="select-view"][data-item-id="all"]')).toHaveAttribute(
@@ -16533,7 +16535,9 @@ test('drags a newly created selected ticket without requiring reselection (HS2-6
   await page.getByRole('button', { name: 'New ticket…' }).click();
   const composer = page.getByRole('dialog', { name: 'Create ticket' });
   await composer.getByLabel('Ticket Title').fill('Drag immediately after creation');
-  await composer.locator('[data-action="toggle-new-ticket-up-next"]').click();
+  // A fresh Backlog-view draft starts in Backlog; the destination menu moves it to Up Next (HS2-SMH0K5).
+  await composer.getByRole('button', { name: 'Choose Destination' }).click();
+  await page.getByRole('menuitemradio', { name: 'Up Next' }).click();
   await composer.getByRole('button', { name: 'Create ticket' }).click();
   const created = page.locator('[data-component="summary-row"][data-ticket-slug="HS2-NEW001"]'),
     backlog = sidebar.locator('[data-ticket-drop-status="backlog"]');
@@ -17310,23 +17314,36 @@ test('creates a ticket with a chosen priority and in Backlog from the composer (
   const launcher = page.getByRole('button', { name: 'New ticket…' }),
     dialog = page.getByRole('dialog', { name: 'Create ticket' }),
     priority = dialog.locator('kui-select[name="new-ticket-priority"]'),
-    backlog = dialog.getByRole('checkbox', { name: 'Add to Backlog' }),
-    upNext = dialog.locator('[data-action="toggle-new-ticket-up-next"]');
+    // HS2-SMH0K5: one destination control replaces the star and the Add to Backlog checkbox.
+    destination = dialog.locator('[data-action="toggle-new-ticket-destination"]'),
+    chooseDestination = async (name: 'Up Next' | 'Backlog') => {
+      await dialog.getByRole('button', { name: 'Choose Destination' }).click();
+      await page.getByRole('menuitemradio', { name }).click();
+    };
   await launcher.click();
-  // Defaults: Default priority and Not Started (unchecked) outside the Backlog view.
+  // Defaults: Default priority and Not Started (the Up Next toggle unpressed) outside the Backlog view.
   await expect(priority).toHaveJSProperty('value', 'default');
-  await expect(backlog).not.toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Add to Backlog' })).toHaveCount(0);
+  await expect(destination).toHaveAttribute('aria-pressed', 'false');
+  await expect(destination).toHaveAccessibleName('Add new ticket to Up Next');
   await priority.locator('.kui-select__trigger').click();
   await priority.locator('.kui-select__option[data-value="high"]').click();
   await expect(priority).toHaveJSProperty('value', 'high');
-  await backlog.check();
-  await expect(backlog).toBeChecked();
-  // Up Next and Backlog are exclusive: each choice clears the other.
-  await upNext.click();
-  await expect(upNext).toHaveAttribute('aria-pressed', 'true');
-  await expect(backlog).not.toBeChecked();
-  await backlog.check();
-  await expect(upNext).toHaveAttribute('aria-pressed', 'false');
+  await chooseDestination('Backlog');
+  await expect(destination).toHaveAttribute('aria-pressed', 'true');
+  await expect(destination).toHaveAccessibleName('Remove new ticket from Backlog');
+  // Up Next and Backlog are exclusive: choosing one moves the toggle to it.
+  await chooseDestination('Up Next');
+  await expect(destination).toHaveAccessibleName('Remove new ticket from Up Next');
+  await expect(destination).toHaveAttribute('aria-pressed', 'true');
+  await chooseDestination('Backlog');
+  await expect(destination).toHaveAccessibleName('Remove new ticket from Backlog');
+  // The toggle turns the shown destination off and on again, keeping its icon.
+  await destination.click();
+  await expect(destination).toHaveAttribute('aria-pressed', 'false');
+  await expect(destination).toHaveAccessibleName('Add new ticket to Backlog');
+  await destination.click();
+  await expect(destination).toHaveAttribute('aria-pressed', 'true');
   await page.waitForTimeout(350); // let the dialog's open transition settle before the evidence capture
   await page.screenshot({ path: 'target/visual-captures/hs2-v72hcc-composer-wide.png' });
   await dialog.getByRole('textbox', { name: 'Ticket Title' }).fill('Prioritized backlog idea');
@@ -17338,22 +17355,32 @@ test('creates a ticket with a chosen priority and in Backlog from the composer (
     status: 'backlog',
     up_next: false,
   });
-  // The next draft starts over at the defaults.
+  // The next draft starts over at the defaults, its toggle still showing the last chosen Backlog.
   await launcher.click();
   await expect(priority).toHaveJSProperty('value', 'default');
-  await expect(backlog).not.toBeChecked();
+  await expect(destination).toHaveAttribute('aria-pressed', 'false');
+  await expect(destination).toHaveAccessibleName('Add new ticket to Backlog');
   await dialog.getByRole('textbox', { name: 'Ticket Title' }).fill('Plain queue ticket');
   await dialog.getByRole('button', { name: 'Create ticket' }).click();
   await expect(dialog).toBeHidden();
   expect(creates.at(-1)).toMatchObject({ title: 'Plain queue ticket', status: 'not_started', up_next: false });
   expect(creates.at(-1)).not.toHaveProperty('priority');
-  // A fresh draft from the Backlog view starts with Add to Backlog checked.
+  // Up Next through the menu creates a Not Started Up Next ticket (HS2-SMH0K5).
+  await launcher.click();
+  await chooseDestination('Up Next');
+  await expect(destination).toHaveAttribute('aria-pressed', 'true');
+  await dialog.getByRole('textbox', { name: 'Ticket Title' }).fill('Next up idea');
+  await dialog.getByRole('button', { name: 'Create ticket' }).click();
+  await expect(dialog).toBeHidden();
+  expect(creates.at(-1)).toMatchObject({ title: 'Next up idea', status: 'not_started', up_next: true });
+  // A fresh draft from the Backlog view starts in Backlog.
   await page
     .getByRole('button', { name: /Backlog/ })
     .first()
     .click();
   await launcher.click();
-  await expect(backlog).toBeChecked();
+  await expect(destination).toHaveAttribute('aria-pressed', 'true');
+  await expect(destination).toHaveAccessibleName('Remove new ticket from Backlog');
   await page.setViewportSize({ width: 560, height: 760 });
   await page.waitForTimeout(350);
   await page.screenshot({ path: 'target/visual-captures/hs2-v72hcc-composer-narrow.png' });

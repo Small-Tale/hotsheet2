@@ -1,6 +1,6 @@
 /* QuickTicketComposer: Kerf Row and Text own the source cluster, footer copy, and attachment messages
    and notices (HS2-PZB8T3). These rules lay out the composer's own dialog (Web Awesome dialog parts
-   under the existing L011 exception), form grid, Up Next toggle, priority/backlog placement row, auto-growing details textarea,
+   under the existing L011 exception), form grid, priority/milestone placement row, auto-growing details textarea,
    staged-attachment rows, drop zone, and mobile stacking, which no Kerf component
    expresses. */
 /* This app-owned drop shell surrounds a Kerf Button; the shell alone draws drag feedback. */
@@ -50,38 +50,8 @@
   align-items: end;
   gap: var(--kui-space-xs);
 }
-.quick-ticket-composer__up-next {
-  display: grid;
-  width: remify(44px);
-  height: remify(44px);
-  padding: 0;
-  border: 1px solid var(--wa-color-neutral-border-normal);
-  /* The same form-control radius as the category select beside it (HS2-8JYMCK). */
-  border-radius: var(--wa-form-control-border-radius);
-  color: var(--wa-color-neutral-on-quiet);
-  background: var(--wa-color-surface-default);
-  cursor: pointer;
-  place-items: center;
-}
-.quick-ticket-composer__up-next:not(:disabled):hover {
-  color: var(--hs-ticket-state-up-next);
-  background: var(--wa-color-neutral-fill-quiet);
-}
-.quick-ticket-composer__up-next[aria-pressed='true'] {
-  color: var(--hs-ticket-state-up-next);
-  border-color: var(--hs-ticket-state-up-next);
-}
-/* A source without Up Next keeps the star mounted but disabled (HS2-Y32T8A). */
-.quick-ticket-composer__up-next:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-.quick-ticket-composer__up-next:focus-visible {
-  outline: var(--wa-focus-ring);
-  outline-offset: 1px;
-}
-/* Priority and Add to Backlog (HS2-V72HCC): the priority select keeps the metadata column's width
-   and the Kerf Checkbox sits beside it on the select's centre line. */
+/* Priority (HS2-V72HCC), with the milestone beside it when the source has milestones. Up Next and
+   Backlog moved into the destination control beside Category (HS2-SMH0K5). */
 .quick-ticket-composer__placement {
   display: flex;
   min-width: 0;
@@ -93,15 +63,10 @@
 .quick-ticket-composer__priority {
   width: min(100%, remify(240px));
 }
-.quick-ticket-composer__backlog {
-  display: flex;
-  min-height: var(--wa-form-control-height);
-  align-items: center;
-}
 .quick-ticket-composer__placement[data-milestone='true'] {
   display: grid;
-  grid-template-areas: 'priority milestone backlog';
-  grid-template-columns: minmax(0, remify(240px)) minmax(remify(144px), 1fr) auto;
+  grid-template-areas: 'priority milestone';
+  grid-template-columns: minmax(0, remify(240px)) minmax(remify(144px), 1fr);
 }
 .quick-ticket-composer__priority {
   grid-area: priority;
@@ -110,12 +75,9 @@
   grid-area: milestone;
   min-width: 0;
 }
-.quick-ticket-composer__backlog {
-  grid-area: backlog;
-}
 @container (max-width: 40rem) {
   .quick-ticket-composer__placement[data-milestone='true'] {
-    grid-template-areas: 'priority' 'backlog' 'milestone';
+    grid-template-areas: 'priority' 'milestone';
     grid-template-columns: minmax(0, 1fr);
   }
 }

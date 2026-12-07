@@ -2803,7 +2803,7 @@ checkout name>`, where the host is the machine name the peer last reported on th
   **Minimized new-ticket composer (HS2-3JR0ZH).** The composer's dialog header has the same
   Minimize control (Lucide `minus`, a Kerf `Button` in the `wa-dialog` `header-actions` slot) beside
   Close, and the minimize chord minimizes it as it does a reader. Minimizing only hides the
-  composer: its title, details, category, Up Next, priority, Add to Backlog, and staged attachments
+  composer: its title, details, category, Up Next or Backlog destination, priority, and staged attachments
   stay in the composer draft and the project session, so nothing is discarded and nothing is
   created. It joins the same Minimized Tickets control as one item per project tab, labeled
   _New ticket: <title>_ (or _New ticket: Untitled_) with the launcher's Lucide `plus` icon and an
@@ -3858,12 +3858,19 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   to save stays attached and is retried on the next change; one that cannot be read on restore
   keeps its reference for the next reopen. The existing attachment warning reports both.
   Its expanded first row keeps the title beside the
-  category and an immediately trailing star toggle; the star creates directly in Up Next
-  (and therefore active Not Started). A second row holds a **Priority** select (Default
-  unless changed) and an **Add to Backlog** checkbox, unchecked by default and checked when a
-  fresh draft opens from the Backlog view; checked, the ticket is created in Backlog instead of
-  Not Started. Up Next and Add to Backlog are exclusive, so choosing one clears the other. Both
-  choices persist with the draft and reset after creation (HS2-V72HCC). A full-width
+  category and an immediately trailing **destination control** (HS2-SMH0K5): an icon toggle for
+  the shown destination, a star for **Up Next** or the Backlog clock for **Backlog**, with a
+  _Choose Destination_ menu of the two. Up Next creates the ticket directly in Up Next (and
+  therefore active Not Started); Backlog creates it in Backlog instead of Not Started; with the
+  toggle off it is created Not Started. Choosing a destination in the menu turns it on and the
+  other off, so the two are never both set; the toggle then turns the shown destination off and
+  on again. With neither on, the toggle shows the last destination chosen in this page session
+  (Up Next at first). A fresh draft opened from the Backlog view starts in Backlog. A source
+  without Up Next disables the Up Next choice, and the toggle while it shows Up Next, with its
+  reason (HS2-Y32T8A). Kerf's `SplitButton` is a loud labeled action without a pressed state, so
+  the control composes an icon-only pressed Kerf `Button` and a `PopupMenu` icon trigger until
+  KF-MC9HXC adds a quiet icon toggle split. A second row holds a **Priority** select (Default
+  unless changed). Both choices persist with the draft and reset after creation (HS2-V72HCC). A full-width
   Details textarea follows on its own row, starts one text line tall, and resizes vertically.
   On touch screens (a coarse primary pointer), which draw no resize grip, it and every other
   app textarea (details editor, notes, note replies, blocked reason, conflict merges, command

@@ -3,21 +3,26 @@ import '@awesome.me/webawesome/dist/styles/utilities/visually-hidden.css';
 import './quick-ticket-composer.css';
 
 import { Button } from '@kerfjs/ui/button';
-import { Checkbox } from '@kerfjs/ui/checkbox';
 import { foregroundColorVar } from '@kerfjs/ui/css-values';
 import { FileDropZone, FilePickerTrigger } from '@kerfjs/ui/file-picker';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
+import { PopupMenu } from '@kerfjs/ui/popup-menu';
 import { Row } from '@kerfjs/ui/row';
 import { Select } from '@kerfjs/ui/select';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
-import { Minus, Paperclip, Plus, Star, Trash2, TriangleAlert, Upload } from 'lucide';
+import { ChevronDown, Clock3, Minus, Paperclip, Plus, Star, Trash2, TriangleAlert, Upload } from 'lucide';
 
 import { SEARCH_AND_COMPOSER_ACTIONS, SEARCH_AND_COMPOSER_TARGETS } from '../interaction-attrs/search-and-composer';
 import { SHELL_AND_GLOBAL_TARGETS } from '../interaction-attrs/shell-and-global';
 import { NEW_TICKET_COMPOSER_DROP_KEY, NEW_TICKET_LAUNCHER_DROP_KEY } from '../ticket-drop-target';
 import { quietWebAwesomeNativeDialog } from '../wa-dialog-semantics';
+import {
+  type NewTicketDestination,
+  newTicketDestinationActive,
+  shownNewTicketDestination,
+} from './new-ticket-destination';
 import { type TicketPriority } from './priority-presentation';
 import { TicketCategorySelect } from './ticket-category-select';
 import { TicketPrioritySelect } from './ticket-priority-select';
@@ -43,6 +48,8 @@ export interface QuickTicketComposerProps {
   milestoneDisabledReason?: string;
   /** Create the ticket in Backlog instead of Not Started (HS2-V72HCC); Up Next clears it. */
   backlog?: boolean;
+  /** The destination the toggle shows while neither Up Next nor Backlog is on (HS2-SMH0K5). */
+  lastDestination?: NewTicketDestination;
   providerName?: string;
   /** The project default, which may differ from the selected or only writable source. */
   defaultSourceName?: string;
@@ -192,6 +199,70 @@ export function QuickTicketLauncher({
   );
 }
 
+const DESTINATION_COPY: Record<NewTicketDestination, { name: string; icon: typeof Star; iconName: string }> = {
+  'up-next': { name: 'Up Next', icon: Star, iconName: 'star' },
+  backlog: { name: 'Backlog', icon: Clock3, iconName: 'clock-3' },
+};
+
+/**
+ * The new ticket's destination (HS2-SMH0K5): an icon toggle for the shown destination, star for Up
+ * Next or clock for Backlog, and a menu that chooses between them; the two are never both on. Kerf's
+ * SplitButton is a loud labeled action without a pressed state, so until it offers a quiet icon
+ * toggle split (KF-MC9HXC) this composes an icon-only pressed Button and a PopupMenu icon trigger.
+ */
+function NewTicketDestinationControl({
+  upNext,
+  backlog,
+  lastDestination,
+  upNextDisabledReason,
+  disabled,
+}: {
+  upNext: boolean;
+  backlog: boolean;
+  lastDestination: NewTicketDestination;
+  upNextDisabledReason?: string;
+  disabled: boolean;
+}) {
+  const state = { upNext, backlog, last: lastDestination },
+    shown = shownNewTicketDestination(state),
+    active = newTicketDestinationActive(state),
+    { name, icon, iconName } = DESTINATION_COPY[shown],
+    unavailable = shown === 'up-next' ? upNextDisabledReason : undefined;
+  return (
+    <Row gap="xs" vAlign="middle" rootAttributes={{ 'data-new-ticket-destination': shown }}>
+      <Button
+        action={SEARCH_AND_COMPOSER_ACTIONS.toggleNewTicketDestination.value}
+        emphasis="plain"
+        pressed={active}
+        disabled={disabled || Boolean(unavailable)}
+        ariaLabel={active ? `Remove new ticket from ${name}` : `Add new ticket to ${name}`}
+        title={unavailable ?? (active ? `Remove from ${name}` : `Add to ${name}`)}
+        // Only the star fills when on, as everywhere else; a filled clock would hide its hands.
+        icon={
+          <LucideIcon icon={icon} name={iconName} appearance={active && shown === 'up-next' ? 'solid' : 'outline'} />
+        }
+      />
+      <PopupMenu
+        label="Choose Destination"
+        icon={<LucideIcon icon={ChevronDown} name="chevron-down" />}
+        caret={false}
+        disabled={disabled}
+        placement="bottom-end"
+        items={(['up-next', 'backlog'] as const).map((destination) => ({
+          kind: 'radio' as const,
+          label: DESTINATION_COPY[destination].name,
+          icon: <LucideIcon icon={DESTINATION_COPY[destination].icon} name={DESTINATION_COPY[destination].iconName} />,
+          action: SEARCH_AND_COMPOSER_ACTIONS.chooseNewTicketDestination.value,
+          value: destination,
+          checked: shown === destination,
+          disabled: destination === 'up-next' && Boolean(upNextDisabledReason),
+          disabledReason: destination === 'up-next' ? upNextDisabledReason : undefined,
+        }))}
+      />
+    </Row>
+  );
+}
+
 export function QuickTicketComposer({
   expanded = false,
   title = '',
@@ -205,6 +276,7 @@ export function QuickTicketComposer({
   milestoneChoices,
   milestoneDisabledReason,
   backlog = false,
+  lastDestination = 'up-next',
   providerName = 'Hot Sheet',
   defaultSourceName = providerName,
   sourceIsDefault = true,
@@ -286,24 +358,17 @@ export function QuickTicketComposer({
           />
           <div class="quick-ticket-composer__metadata">
             <TicketCategorySelect name="new-ticket-category" label="Category" value={category} />
-            <button
-              type="button"
-              class="quick-ticket-composer__up-next"
-              {...SEARCH_AND_COMPOSER_ACTIONS.toggleNewTicketUpNext.attrs}
-              disabled={Boolean(upNextDisabledReason)}
-              aria-pressed={String(upNext)}
-              aria-label={upNext ? 'Remove new ticket from Up Next' : 'Add new ticket to Up Next'}
-              title={upNextDisabledReason ?? (upNext ? 'Remove from Up Next' : 'Add to Up Next')}
-            >
-              <LucideIcon size="s" icon={Star} name="star" appearance={upNext ? 'solid' : 'outline'} />
-            </button>
+            <NewTicketDestinationControl
+              upNext={upNext}
+              backlog={backlog}
+              lastDestination={lastDestination}
+              upNextDisabledReason={upNextDisabledReason}
+              disabled={submitting}
+            />
           </div>
           <div class="quick-ticket-composer__placement" data-milestone={milestoneChoices ? 'true' : undefined}>
             <div class="quick-ticket-composer__priority">
               <TicketPrioritySelect name="new-ticket-priority" label="Priority" value={priority} />
-            </div>
-            <div class="quick-ticket-composer__backlog">
-              <Checkbox name="new-ticket-backlog" label="Add to Backlog" checked={backlog} />
             </div>
             {milestoneChoices && (
               <div class="quick-ticket-composer__milestone">

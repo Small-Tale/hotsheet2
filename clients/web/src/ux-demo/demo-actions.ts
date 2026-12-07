@@ -98,7 +98,7 @@ export const DEMO_ACTIONS = {
   toggleGalleryVolume: attr('data-action', 'toggle-gallery-volume'),
   toggleInspectorUpNext: attr('data-action', 'toggle-inspector-up-next'),
   toggleMarkdownExpanded: attr('data-action', 'toggle-markdown-expanded'),
-  toggleNewTicketUpNext: attr('data-action', 'toggle-new-ticket-up-next'),
+  toggleNewTicketDestination: attr('data-action', 'toggle-new-ticket-destination'),
   toggleProjectSidebar: attr('data-action', 'toggle-project-sidebar'),
   toggleReaderTextSize: attr('data-action', 'toggle-reader-text-size'),
   toggleRepositoryComparison: attr('data-action', 'toggle-repository-comparison'),

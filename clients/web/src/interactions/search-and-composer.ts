@@ -5,6 +5,12 @@ import { attr, delegate, delegateCapture, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { type TicketRow as WireTicketRow } from '../api';
+import {
+  chooseNewTicketDestination,
+  type NewTicketDestination,
+  type NewTicketDestinationState,
+  toggleNewTicketDestination,
+} from '../components/new-ticket-destination';
 import { ticketPriorityValue } from '../components/priority-presentation';
 import { STRANDED_ATTACHMENTS_MESSAGE } from '../components/quick-ticket-composer';
 import { wireQuickTicketComposer } from '../components/quick-ticket-composer-interactions';
@@ -86,6 +92,7 @@ export interface SearchAndComposerInteractionsDependencies {
   readonly composerPriority: Signal<string>;
   readonly composerMilestone: Signal<string>;
   readonly composerBacklog: Signal<boolean>;
+  readonly composerLastDestination: Signal<NewTicketDestination>;
   readonly composerSource: Signal<string | undefined>;
   readonly addNewTicketFiles: (files: FileList | File[]) => Promise<void>;
   readonly draftScope: (kind: 'composer' | 'not-working', projectId?: string) => string;
@@ -144,6 +151,7 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
     composerPriority,
     composerMilestone,
     composerBacklog,
+    composerLastDestination,
     composerSource,
     addNewTicketFiles,
     draftScope,
@@ -374,6 +382,12 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
     composerAttachmentMessage.value = '';
     composerAttachmentError.value = false;
   };
+  const applyComposerDestination = ({ upNext, backlog, last }: NewTicketDestinationState) => {
+    composerUpNext.value = upNext;
+    composerBacklog.value = backlog;
+    composerLastDestination.value = last;
+    scheduleProjectSessionPersistence();
+  };
   lifetime.add(
     wireQuickTicketComposer(document.body, {
       expand: openTicketComposer,
@@ -400,11 +414,16 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
         // A blocked-submit explanation is about the previous source; the new one shows its own state.
         if (composerAttachmentMessage.value === STRANDED_ATTACHMENTS_MESSAGE) resetComposerAttachmentMessage();
       },
-      toggleUpNext: () => {
-        composerUpNext.value = !composerUpNext.value;
-        // Up Next tickets start as Not Started, so the two placements are exclusive (HS2-V72HCC).
-        if (composerUpNext.value) composerBacklog.value = false;
-        scheduleProjectSessionPersistence();
+      // Up Next tickets start as Not Started, so the two placements are exclusive (HS2-V72HCC); one
+      // destination control toggles and chooses between them (HS2-SMH0K5).
+      toggleDestination: () => {
+        applyComposerDestination(
+          toggleNewTicketDestination({
+            upNext: composerUpNext.value,
+            backlog: composerBacklog.value,
+            last: composerLastDestination.value,
+          }),
+        );
       },
       setPriority: (priority) => {
         composerPriority.value = ticketPriorityValue(priority);
@@ -414,10 +433,8 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
         composerMilestone.value = milestone;
         scheduleProjectSessionPersistence();
       },
-      setBacklog: (backlog) => {
-        composerBacklog.value = backlog;
-        if (backlog) composerUpNext.value = false;
-        scheduleProjectSessionPersistence();
+      chooseDestination: (destination) => {
+        applyComposerDestination(chooseNewTicketDestination(destination));
       },
       addFiles: (files) => {
         void addNewTicketFiles(files);

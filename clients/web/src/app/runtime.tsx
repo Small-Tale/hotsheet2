@@ -100,6 +100,7 @@ import { wireLiveCiMenu } from '../components/live-ci-menu-interactions';
 import type { MarkdownEditorMode } from '../components/markdown-editor';
 import { MilestoneDialog } from '../components/milestone-dialog';
 import { milestoneInspectorPanel } from '../components/milestone-inspector';
+import { type NewTicketDestination } from '../components/new-ticket-destination';
 import { NoteDeliveryPopup } from '../components/note-delivery-popup';
 import {
   NO_RESPONSE_LINK,
@@ -1243,10 +1244,13 @@ export async function startHotSheetWebClient() {
     composerDetails = signal(''),
     composerCategory = signal(lastUsedTicketCategory),
     composerUpNext = signal(false),
-    // The composer's priority and Add to Backlog choices (HS2-V72HCC).
+    // The composer.s priority and Backlog destination (HS2-V72HCC, HS2-SMH0K5).
     composerPriority = signal('default'),
     composerMilestone = signal(''),
     composerBacklog = signal(false),
+    // The destination the Create ticket toggle shows while neither placement is on (HS2-SMH0K5); in
+    // memory for the page session, like the source pick.
+    composerLastDestination = signal<NewTicketDestination>('up-next'),
     // The new ticket's target source while the composer is open, and the last source a ticket was
     // created in per project — in memory only, never persisted (HS2-NZMJBJ).
     composerSource = signal<string | undefined>(undefined),
@@ -8001,6 +8005,7 @@ export async function startHotSheetWebClient() {
     composerPriority,
     composerMilestone,
     composerBacklog,
+    composerLastDestination,
     conversationExportDialog,
     conversationOpen,
     conversationRenderRevision,
@@ -9149,6 +9154,7 @@ export async function startHotSheetWebClient() {
     composerPriority,
     composerMilestone,
     composerBacklog,
+    composerLastDestination,
     composerSource,
     addNewTicketFiles,
     composerAttachments,

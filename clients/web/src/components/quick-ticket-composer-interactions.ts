@@ -3,6 +3,7 @@ import { createScope } from 'kerfjs/scope';
 
 import { routeFilePicker } from '../file-picker-routes';
 import { SEARCH_AND_COMPOSER_ACTIONS, SEARCH_AND_COMPOSER_TARGETS } from '../interaction-attrs/search-and-composer';
+import { type NewTicketDestination, newTicketDestinationValue } from './new-ticket-destination';
 import { NEW_TICKET_ATTACHMENT_PICKER } from './quick-ticket-composer';
 
 const COMPOSER = SEARCH_AND_COMPOSER_TARGETS.quickTicketComposer.selector;
@@ -31,11 +32,12 @@ export interface QuickTicketComposerBindings {
   readonly setCategory: (category: string) => void;
   /** The destination source pick; an empty pick is undefined. */
   readonly setSource: (source: string | undefined) => void;
-  readonly toggleUpNext: () => void;
+  /** The destination toggle was pressed (HS2-SMH0K5). */
+  readonly toggleDestination: () => void;
   readonly setPriority: (priority: string) => void;
   readonly setMilestone: (milestone: string) => void;
-  /** The Add to Backlog checkbox changed (HS2-V72HCC). */
-  readonly setBacklog: (backlog: boolean) => void;
+  /** The destination menu chose Up Next or Backlog (HS2-SMH0K5). */
+  readonly chooseDestination: (destination: NewTicketDestination) => void;
   /** Stage picked or dropped files on the new ticket. */
   readonly addFiles: (files: FileList | File[]) => void;
   readonly removeAttachment: (id: string | undefined) => void;
@@ -113,18 +115,19 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
     }),
   );
   lifetime.add(
-    delegate(root, 'change', SEARCH_AND_COMPOSER_TARGETS.newTicketBacklogField.selector, (_event, target) => {
-      bindings.setBacklog((target as HTMLElement & { checked: boolean }).checked);
-    }),
-  );
-  lifetime.add(
     delegate(root, 'change', SEARCH_AND_COMPOSER_TARGETS.newTicketSourceField.selector, (_event, target) => {
       bindings.setSource((target as Control).value || undefined);
     }),
   );
   lifetime.add(
-    delegate(root, 'click', SEARCH_AND_COMPOSER_ACTIONS.toggleNewTicketUpNext.selector, () => {
-      bindings.toggleUpNext();
+    delegate(root, 'click', SEARCH_AND_COMPOSER_ACTIONS.toggleNewTicketDestination.selector, () => {
+      bindings.toggleDestination();
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', SEARCH_AND_COMPOSER_ACTIONS.chooseNewTicketDestination.selector, (_event, target) => {
+      const destination = newTicketDestinationValue((target as HTMLElement).getAttribute('value') ?? undefined);
+      if (destination) bindings.chooseDestination(destination);
     }),
   );
   // The header's Kerf FilePickerTrigger and the FileDropZone report through Kerf's wiring contract

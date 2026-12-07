@@ -52,10 +52,10 @@ describe('wireQuickTicketComposer (HS2-NRW5ZR)', () => {
     setDetails: vi.fn(),
     setCategory: vi.fn(),
     setSource: vi.fn(),
-    toggleUpNext: vi.fn(),
+    toggleDestination: vi.fn(),
     setPriority: vi.fn(),
     setMilestone: vi.fn(),
-    setBacklog: vi.fn(),
+    chooseDestination: vi.fn(),
     addFiles: vi.fn(),
     removeAttachment: vi.fn(),
     clearAttachments: vi.fn(),
@@ -65,16 +65,18 @@ describe('wireQuickTicketComposer (HS2-NRW5ZR)', () => {
   };
   wireQuickTicketComposer({} as HTMLElement, bindings);
 
-  it('routes the draft fields, Up Next, attachment removal, and submit', () => {
+  it('routes the draft fields, the destination control, attachment removal, and submit', () => {
     handler('input', 'new-ticket-title')({}, { value: 'Title' });
     handler('input', 'new-ticket-details')({}, { value: 'Body' });
     handler('change', 'new-ticket-category')({}, { value: 'bug' });
     handler('change', 'new-ticket-source')({}, { value: '' });
     handler('change', 'new-ticket-source')({}, { value: 'git' });
-    handler('click', 'toggle-new-ticket-up-next')({}, {});
+    handler('click', 'toggle-new-ticket-destination')({}, {});
     handler('change', 'new-ticket-priority')({}, { value: 'high' });
-    handler('change', 'new-ticket-backlog')({}, { checked: true });
-    handler('change', 'new-ticket-backlog')({}, { checked: false });
+    // HS2-SMH0K5: menu choices report their destination; an unknown value is ignored.
+    handler('click', 'choose-new-ticket-destination')({}, { getAttribute: () => 'backlog' });
+    handler('click', 'choose-new-ticket-destination')({}, { getAttribute: () => 'up-next' });
+    handler('click', 'choose-new-ticket-destination')({}, { getAttribute: () => 'started' });
     handler('click', 'remove-new-ticket-attachment')({}, { dataset: { pendingAttachmentId: 'a' } });
     handler('click', 'clear-new-ticket-attachments')({}, {});
     const submit = cancelable();
@@ -83,9 +85,9 @@ describe('wireQuickTicketComposer (HS2-NRW5ZR)', () => {
     expect(bindings.setDetails).toHaveBeenCalledWith('Body');
     expect(bindings.setCategory).toHaveBeenCalledWith('bug');
     expect(bindings.setSource.mock.calls).toEqual([[undefined], ['git']]);
-    expect(bindings.toggleUpNext).toHaveBeenCalledTimes(1);
+    expect(bindings.toggleDestination).toHaveBeenCalledTimes(1);
     expect(bindings.setPriority).toHaveBeenCalledWith('high');
-    expect(bindings.setBacklog.mock.calls).toEqual([[true], [false]]);
+    expect(bindings.chooseDestination.mock.calls).toEqual([['backlog'], ['up-next']]);
     expect(bindings.removeAttachment).toHaveBeenCalledWith('a');
     expect(bindings.clearAttachments).toHaveBeenCalledTimes(1);
     expect(submit.preventDefault).toHaveBeenCalled();
