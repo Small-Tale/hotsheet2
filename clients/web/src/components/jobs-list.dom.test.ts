@@ -85,6 +85,51 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       resource.dispose();
     },
   );
+  it('HS2-DYQ20F shows a failed Jobs read as a retryable banner without the raw server message', async () => {
+    const job = demoJob();
+    const jobs = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('This tab belongs to a different remote project.'))
+      .mockResolvedValue({ checkout_id: job.checkout_id, epoch: 'epoch', cursor: 1, jobs: [job], unreadable: [] });
+    const resource = createJobsResource('project', job.checkout_id, {
+      jobs,
+      jobFeed: () => Promise.resolve({ cursor: 0, entries: [] }),
+      cancelJob: () => Promise.resolve(job),
+      dismissJob: () => Promise.resolve(undefined),
+    });
+    await resource.refresh();
+    const host = document.createElement('main');
+    document.body.append(host);
+    const render = () => {
+      host.innerHTML = String(
+        TicketBoard({
+          columns: [
+            {
+              id: 'started',
+              title: 'Started',
+              tickets: [ticket],
+              jobs: { projectId: 'project', state: resource.state.peek(), now: 0 },
+            },
+          ],
+        }),
+      );
+    };
+    render();
+    const banner = host.querySelector<HTMLElement>('[data-jobs-error]')!;
+    expect(banner.textContent).toContain('Jobs could not be loaded.');
+    expect(host.textContent).not.toContain('different remote project');
+    const stop = wireJobs(host, (id) => (id === 'project' ? resource : undefined));
+    banner.querySelector<HTMLButtonElement>('[data-action="retry-jobs"]')!.click();
+    await vi.waitFor(() => {
+      expect(resource.state.peek().page?.jobs).toHaveLength(1);
+    });
+    render();
+    expect(host.querySelector('[data-jobs-error]')).toBeNull();
+    expect(host.querySelector('[data-component="job-summary"]')).not.toBeNull();
+    expect(jobs).toHaveBeenCalledTimes(2);
+    stop();
+    resource.dispose();
+  });
   it('HS2-JR20NM sends a refused action through the toast callback, not an inline outcome', async () => {
     const job = demoJob();
     const resource = createJobsResource('project', job.checkout_id, {

@@ -1,9 +1,9 @@
 import { effect } from 'kerfjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { Api } from './api';
+import { Api, type ChangeEvent } from './api';
 import { createProjectJobs } from './project-jobs';
-import { remoteProjectId } from './remote-projects/identity';
+import { remoteCheckoutPath, remoteProjectId } from './remote-projects/identity';
 import { demoJob } from './ux-demo/jobs-fixtures';
 
 const urlOf = (input: RequestInfo | URL) =>
@@ -36,9 +36,10 @@ describe('HS2-JR20NM hosting-project Job routing', () => {
       expect(jobs.resources.value[a.id]?.state.value.page?.jobs[0].title).toBe('Host A');
       expect(jobs.resources.value[b.id]?.state.value.page?.jobs[0].title).toBe('Host B');
       expect(seen).toContain('Host A');
+      // HS2-DYQ20F: the path names the browser project, which the remote bridge translates.
       expect(fetch.mock.calls.map(([input]) => urlOf(input))).toEqual([
-        '/host-a/checkouts/same/jobs',
-        '/host-b/checkouts/same/jobs',
+        `/host-a/checkouts/${encodeURIComponent(a.id)}/jobs`,
+        `/host-b/checkouts/${encodeURIComponent(b.id)}/jobs`,
       ]);
       const old = jobs.resources.peek()[a.id];
       jobs.drop(a.id);
@@ -91,6 +92,46 @@ describe('HS2-JR20NM hosting-project Job routing', () => {
       ]);
       expect(fetch.mock.calls.slice(2).map(([, init]) => init?.method)).toEqual(['POST', 'POST']);
     } finally {
+      fetch.mockRestore();
+    }
+  });
+});
+
+describe('HS2-DYQ20F remote project Jobs through the bridge', () => {
+  it('routes every request by the browser project id and matches pages and events by the native checkout', async () => {
+    const project = { id: remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', 'native'), apiPath: '/remote' };
+    const job = demoJob({ checkout_id: 'native', status: 'succeeded', liveness: 'finished' });
+    let title = 'First read';
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = urlOf(input);
+      // The real bridge's translation refuses any path not naming this tab (the 403 this ticket fixes).
+      const [pathname, query] = url.slice('/remote'.length).split('?', 2);
+      if (!remoteCheckoutPath(pathname, query, project.id, 'native'))
+        return new Response(JSON.stringify({ error: 'This tab belongs to a different remote project.' }), {
+          status: 403,
+        });
+      if (pathname.endsWith('/dismiss')) return new Response(JSON.stringify({ id: job.id, dismissed: true }));
+      return new Response(
+        JSON.stringify({ checkout_id: 'native', epoch: 'e', cursor: 1, unreadable: [], jobs: [{ ...job, title }] }),
+      );
+    });
+    const jobs = createProjectJobs();
+    try {
+      await jobs.resync(project);
+      const resource = jobs.resources.peek()[project.id]!;
+      expect(resource.state.peek().error).toBeUndefined();
+      expect(resource.state.peek().page?.jobs[0].title).toBe('First read');
+      title = 'After event';
+      await jobs.events(project, [{ kind: 'jobs_changed', store: 'native', cursor: 2 } as ChangeEvent]);
+      expect(resource.state.peek().page?.jobs[0].title).toBe('After event');
+      await jobs.events(project, [{ kind: 'jobs_changed', store: project.id, cursor: 3 } as ChangeEvent]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(await resource.act(job.id, 'dismiss')).toBeUndefined();
+      expect(urlOf(fetch.mock.calls[2][0])).toBe(
+        `/remote/checkouts/${encodeURIComponent(project.id)}/jobs/${job.id}/dismiss`,
+      );
+    } finally {
+      jobs.dispose();
       fetch.mockRestore();
     }
   });

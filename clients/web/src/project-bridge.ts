@@ -37,7 +37,7 @@ import {
   privateRemoteConnection,
   requireCurrentRemoteBinding,
 } from './remote-projects/host';
-import { remoteHostLabel, remoteProjectId, remoteProjectTabName } from './remote-projects/identity';
+import { remoteCheckoutPath, remoteHostLabel, remoteProjectId, remoteProjectTabName } from './remote-projects/identity';
 import { remotePermissionList, type RemotePermissionScope } from './remote-projects/permissions';
 import {
   remoteTerminalItem,
@@ -2385,10 +2385,10 @@ export async function proxyProjectRequest(
       }
       let nativePath = path;
       if (pathname.startsWith('/checkouts/')) {
-        const match = /^\/checkouts\/([^/]+)(.*)$/.exec(pathname);
-        if (!match || decodeURIComponent(match[1]) !== projectId)
+        const translated = remoteCheckoutPath(pathname, query, projectId, target.remote.checkoutId);
+        if (!translated)
           return Response.json({ error: 'This tab belongs to a different remote project.' }, { status: 403 });
-        nativePath = `/checkouts/${encodeURIComponent(target.remote.checkoutId)}${match[2]}${query ? `?${query}` : ''}`;
+        nativePath = translated;
       }
       const serverPath = projectScopedServerPath(target.remote.checkoutId, nativePath);
       const response = await remoteRequest(

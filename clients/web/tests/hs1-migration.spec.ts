@@ -438,7 +438,7 @@ test('keeps diagnostic import warnings in Details without offering Retry (HS2-22
   const jobsResponse = await jobsRead;
   expect(jobsResponse.status()).toBe(200);
   expect(await jobsResponse.json()).toMatchObject({ jobs: [] });
-  const jobsError = page.getByText(/^Jobs: /u);
+  const jobsError = page.locator('[data-jobs-error]');
   await expect(jobsError).toHaveCount(0);
   const job = page.locator('[data-component="hs1-job-banner"]');
   await expect(job).toContainText('1 ticket imported');

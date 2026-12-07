@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseRemoteProjectId, remoteProjectId, remoteProjectTabName } from './identity';
+import { parseRemoteProjectId, remoteCheckoutPath, remoteProjectId, remoteProjectTabName } from './identity';
 
 const first = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const second = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
@@ -19,6 +19,27 @@ describe('HS2-BT4KN6 remote project identity', () => {
     expect(parseRemoteProjectId(`remote:${first}:%ZZ`)).toBeUndefined();
     expect(parseRemoteProjectId(`remote:${first}:a%2fb`)).toBeUndefined();
     expect(() => remoteProjectId(first, '')).toThrow();
+  });
+});
+
+describe('HS2-DYQ20F remote checkout path translation', () => {
+  const project = remoteProjectId(first, 'native / checkout');
+  it('translates the browser project id to the native checkout id and keeps the rest of the path', () => {
+    expect(
+      remoteCheckoutPath(`/checkouts/${encodeURIComponent(project)}/jobs`, undefined, project, 'native / checkout'),
+    ).toBe('/checkouts/native%20%2F%20checkout/jobs');
+    expect(
+      remoteCheckoutPath(`/checkouts/${encodeURIComponent(project)}/jobs/J1/feed`, 'after=3&limit=100', project, 'n'),
+    ).toBe('/checkouts/n/jobs/J1/feed?after=3&limit=100');
+  });
+  it('refuses the native id, another tab and malformed paths', () => {
+    expect(remoteCheckoutPath('/checkouts/native%20%2F%20checkout/jobs', undefined, project, 'native / checkout')).toBe(
+      undefined,
+    );
+    const other = remoteProjectId(second, 'native / checkout');
+    expect(remoteCheckoutPath(`/checkouts/${encodeURIComponent(other)}/jobs`, undefined, project, 'n')).toBeUndefined();
+    expect(remoteCheckoutPath('/checkouts/%ZZ/jobs', undefined, project, 'n')).toBeUndefined();
+    expect(remoteCheckoutPath('/tickets', undefined, project, 'n')).toBeUndefined();
   });
 });
 

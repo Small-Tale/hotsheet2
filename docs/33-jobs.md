@@ -150,7 +150,11 @@ A rejected action uses the shared toast without inventing a successful transitio
 a persistent cancellation failure recorded by the server remains in the Job details.
 
 Each browser project identity owns a resource using its hosting API and native
-checkout identity. `jobs_changed` invalidations and stream resync reread snapshots;
+checkout identity. Pages and change events name the native checkout; request
+paths name the browser project, so a remote tab's bridge translates the id and
+refuses any other (HS2-DYQ20F). A failed Jobs read shows the warning banner
+"Jobs could not be loaded." / "Hot Sheet could not read this project's Jobs."
+with Retry, never the raw server message; Jobs already shown stay beside it. `jobs_changed` invalidations and stream resync reread snapshots;
 bursts coalesce, old cursors are ignored, and a changed epoch resets feed state.
 Closing a project discards pending replies. There is no network polling. A local
 render clock updates ETA text using the server clock estimate; liveness and

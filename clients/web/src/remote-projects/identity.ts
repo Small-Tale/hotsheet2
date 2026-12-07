@@ -43,3 +43,26 @@ export function remoteHostLabel(hostName: string | null | undefined, origin: str
 export function remoteProjectTabName(hostName: string | null | undefined, origin: string, projectName: string): string {
   return `${remoteHostLabel(hostName, origin)} · ${projectName}`;
 }
+
+/**
+ * HS2-DYQ20F: a remote tab addresses checkout-scoped paths by its browser project id; the bridge
+ * translates that id to the remote host's native checkout id. A path naming any other checkout,
+ * including the native id itself, belongs to a different tab and is refused (`undefined`).
+ */
+export function remoteCheckoutPath(
+  pathname: string,
+  query: string | undefined,
+  projectId: string,
+  nativeCheckoutId: string,
+): string | undefined {
+  const match = /^\/checkouts\/([^/]+)(.*)$/.exec(pathname);
+  if (!match) return undefined;
+  let named: string;
+  try {
+    named = decodeURIComponent(match[1]);
+  } catch {
+    return undefined;
+  }
+  if (named !== projectId) return undefined;
+  return `/checkouts/${encodeURIComponent(nativeCheckoutId)}${match[2]}${query ? `?${query}` : ''}`;
+}

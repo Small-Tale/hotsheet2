@@ -1,7 +1,7 @@
 import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { JOB_ACTIONS, TICKET_JOBS_LINK_ACTION } from '../interaction-attrs/jobs';
+import { JOB_ACTIONS, JOBS_RETRY_ACTION, TICKET_JOBS_LINK_ACTION } from '../interaction-attrs/jobs';
 import { jobUrl } from '../job-presentation';
 import type { JobsResource } from '../jobs-resource';
 import { openExternal } from '../open-external';
@@ -26,6 +26,12 @@ export function wireJobs(
         region.querySelector<HTMLButtonElement>('[data-action="toggle-job"]')?.focus({ preventScroll: true });
         return;
       }
+    }),
+  );
+  scope.add(
+    delegate<HTMLElement>(root, 'click', JOBS_RETRY_ACTION.selector, (_event, target) => {
+      const project = target.closest<HTMLElement>('[data-jobs-project]')?.dataset.jobsProject;
+      if (project) void lookup(project)?.resync();
     }),
   );
   for (const [name, action] of Object.entries(JOB_ACTIONS)) {

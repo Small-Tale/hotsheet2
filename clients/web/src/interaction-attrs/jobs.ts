@@ -8,3 +8,6 @@ export const JOB_ACTIONS = {
 } as const;
 
 export const TICKET_JOBS_LINK_ACTION = action('show-ticket-jobs');
+
+/** HS2-DYQ20F: reread a project's Jobs after a failed read. */
+export const JOBS_RETRY_ACTION = action('retry-jobs');

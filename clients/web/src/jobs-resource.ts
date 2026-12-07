@@ -19,12 +19,18 @@ export interface JobsResourceState {
 type Transport = Pick<Api, 'jobs' | 'jobFeed' | 'cancelJob' | 'dismissJob'>;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** HS2-JR20NM: one hosting checkout, refreshed only by stream invalidations and explicit actions. */
+/**
+ * HS2-JR20NM: one hosting checkout, refreshed only by stream invalidations and explicit actions.
+ * `checkoutId` is the hosting server's native checkout id, which its pages and change events name.
+ * `route` is the id request paths carry: the same for a local project, and the browser project id
+ * for a remote tab, whose bridge translates it to the native id (HS2-DYQ20F).
+ */
 export function createJobsResource(
   projectId: string,
   checkoutId: string,
   transport: Transport,
   clocks: ServerClocks = serverClocks,
+  route: string = checkoutId,
 ) {
   const state = signal<JobsResourceState>({ loading: false, details: {} });
   let disposed = false;
@@ -59,7 +65,7 @@ export function createJobsResource(
         detail(id, { loading: true, error: undefined });
         try {
           // Read the current bounded tail, never an unbounded replay after a long disconnection.
-          const page = await transport.jobFeed(checkoutId, id, Math.max(0, job.feed.next_seq - 101));
+          const page = await transport.jobFeed(route, id, Math.max(0, job.feed.next_seq - 101));
           if (epoch === generation && state.peek().details[id]?.expanded) detail(id, { feed: page, loading: false });
         } catch (error) {
           if (epoch === generation) detail(id, { loading: false, error: message(error) });
@@ -82,7 +88,7 @@ export function createJobsResource(
         again = false;
         state.value = { ...state.peek(), loading: true };
         try {
-          const page = await transport.jobs(checkoutId, (response) => {
+          const page = await transport.jobs(route, (response) => {
             clocks.observe(projectId, responseDateMs(response));
           });
           if (!active()) return;
@@ -137,8 +143,8 @@ export function createJobsResource(
       if (action === 'dismiss' && job.liveness !== 'finished') return;
       detail(id, { busy: true });
       try {
-        if (action === 'cancel') await transport.cancelJob(checkoutId, id);
-        else await transport.dismissJob(checkoutId, id);
+        if (action === 'cancel') await transport.cancelJob(route, id);
+        else await transport.dismissJob(route, id);
         await refresh();
       } catch (error) {
         return message(error);

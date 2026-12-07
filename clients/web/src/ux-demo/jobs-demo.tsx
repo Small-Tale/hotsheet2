@@ -33,6 +33,14 @@ function JobsDemo() {
       <CatalogExample label="Started Column Jobs" viewport={{ width: 'sidebar' }}>
         <JobsList projectId="demo-jobs" state={resource.state.value} now={now} presentation="card" />
       </CatalogExample>
+      <CatalogExample label="Jobs Read Failed" viewport={{ width: 'sidebar' }}>
+        <JobsList
+          projectId="demo-jobs"
+          state={{ loading: false, error: 'Synthetic transport refusal', details: {} }}
+          now={now}
+          presentation="card"
+        />
+      </CatalogExample>
     </>
   );
 }

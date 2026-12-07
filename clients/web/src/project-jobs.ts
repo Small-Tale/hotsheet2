@@ -20,10 +20,14 @@ export function createProjectJobs() {
     if (paths.has(project.id) && paths.get(project.id) !== project.apiPath) drop(project.id);
     let resource = resources.peek()[project.id];
     if (!resource) {
+      // HS2-DYQ20F: pages and change events name the host's native checkout; request paths name
+      // the browser project, which a remote tab's bridge translates (and refuses any other id).
       resource = createJobsResource(
         project.id,
         parseRemoteProjectId(project.id)?.checkoutId ?? project.id,
         new Api(project.apiPath, '', { trackBusy: false }),
+        undefined,
+        project.id,
       );
       paths.set(project.id, project.apiPath);
       resources.value = { ...resources.peek(), [project.id]: resource };
