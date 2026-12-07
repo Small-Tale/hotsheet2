@@ -582,6 +582,8 @@ test('HS2-7HPXCY phone Search opens the full-screen search bar, steps through ma
     await railSearch.click();
     await expect(editor).toHaveText('File');
     await expect(status).toHaveText(/^\d+ of \d+$/);
+    // The field takes focus in the frame after the bar renders; keys sent before then miss it (HS2-HH87HW).
+    await expect(editor).toBeFocused();
     // Emptying the field hides the results line; Exit then ends the search.
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.press('Backspace');
