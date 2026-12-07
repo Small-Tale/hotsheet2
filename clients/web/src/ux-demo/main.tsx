@@ -59,7 +59,6 @@ import {
   settingsCollapsed,
   tabContextMenu,
   theme,
-  URL_PARAM,
   uxReviewProject,
 } from './components/demo-state';
 import { DEMO_ACTIONS } from './demo-actions';
@@ -138,7 +137,7 @@ demoListeners.add(
     { capture: true },
   ),
 );
-// Kerf owns the catalog chrome: selection with `?component=` mirrored through replaceState, the sidebar
+// Kerf owns the catalog chrome: selection (mirrored into `?component=` by `selectDemo` alone), the sidebar
 // (a transient overlay on a small screen through the app-owned `collapsed` flag), and the theme,
 // contrast, reduced-motion, and preview-background controls (HS2-HMVBZW).
 demoListeners.add(
@@ -171,7 +170,8 @@ demoListeners.add(
       backgroundStyle.value = style;
       saveDisplayPreferences();
     },
-    urlParam: URL_PARAM,
+    // No `urlParam`: `selectDemo` already mirrors the selection, and a second replaceState per
+    // selection hits WebKit's 100-per-10-seconds history limit in a fast catalog walk (HS2-Y45SRZ).
     revealSelection: true,
   }),
 );

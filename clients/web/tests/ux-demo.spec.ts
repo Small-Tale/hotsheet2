@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
-import { readClipboardText } from './clipboard-text';
+import { grantClipboardAccess, readClipboardText } from './clipboard-text';
 import { editLongTitleThroughWrappingEditor } from './title-editor-geometry';
 
 /** The ticket-row demo's primary example; its Linked Jobs example (HS2-4VK4BN) is a second row. */
@@ -749,6 +749,19 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) events.push(`navigated: ${frame.url()}`);
   });
+  // Each selection writes history once: WebKit throws after 100 replaceState calls in 10 seconds,
+  // which a doubled write per selection reached partway through this walk (HS2-Y45SRZ).
+  await page.addInitScript(() => {
+    const replaceState = history.replaceState.bind(history);
+    const counted = window as unknown as { hs2Y45srzReplaceStates: number };
+    counted.hs2Y45srzReplaceStates = 0;
+    history.replaceState = (...args: Parameters<History['replaceState']>) => {
+      counted.hs2Y45srzReplaceStates += 1;
+      replaceState(...args);
+    };
+  });
+  const replaceStates = () =>
+    page.evaluate(() => (window as unknown as { hs2Y45srzReplaceStates: number }).hs2Y45srzReplaceStates);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/ux-demo?component=${examples[0][0]}`);
@@ -756,12 +769,14 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
       events.length = 0;
       const started = Date.now();
       if (index > 0) {
+        const before = await replaceStates();
         await page
           .locator(`[data-item-id="${component}"]`)
           .first()
           .evaluate((node) => {
             (node as HTMLElement).click();
           });
+        expect(await replaceStates(), `${component} history writes`).toBe(before + 1);
       }
       await expect(page).toHaveURL(new RegExp(`[?&]component=${component}(?:&|$)`));
       const loadedMs = Date.now() - started;
@@ -1079,7 +1094,8 @@ test('wires the dedicated reviewed-match editor in both demo parents (HS2-400WZZ
 });
 
 test('offers remembered-answer row and selected actions in preview and dialog (HS2-PMZG5Y)', async ({ page }) => {
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  // WebKit has no clipboard-write permission; its menu click is the write gesture (HS2-8Z6TYM).
+  await grantClipboardAccess(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/ux-demo?component=permission-rules-settings');
   const example = page.locator('[data-demo-permission-rules]');
@@ -5404,7 +5420,12 @@ test('shows the ToolbarControlGroup variants with shared geometry', async ({ pag
   await expect(demo.getByRole('heading', { name: 'Single Button' })).toBeVisible();
 });
 
-test('catalogs forced-dark FloatingToolbar children across page themes (HS2-HW02QG)', async ({ page }, testInfo) => {
+test('catalogs forced-dark FloatingToolbar children across page themes (HS2-HW02QG)', async ({
+  page,
+  browserName,
+}, testInfo) => {
+  // macOS WebKit's default keyboard model skips buttons on Tab; Option+Tab reaches them (HS2-8Z6TYM).
+  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/ux-demo?component=floating-toolbar');
   const toolbar = page.getByRole('toolbar', { name: 'Preview Zoom Controls' }),
@@ -5434,7 +5455,7 @@ test('catalogs forced-dark FloatingToolbar children across page themes (HS2-HW02
     await zoom.hover();
     await expect(zoom).toHaveCSS('background-color', 'rgb(28, 28, 30)');
     await toolbar.getByRole('button', { name: 'Zoom Out' }).focus();
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(tab);
     await expect(zoom).toBeFocused();
     await expect(zoom).not.toHaveCSS('outline-style', 'none');
     await page.mouse.move(0, 0);
@@ -5700,12 +5721,21 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
   );
 });
 
-test('keeps QuickTicketComposer modal focus and dismissal in Web Awesome lifecycle order', async ({ page }) => {
+test('keeps QuickTicketComposer modal focus and dismissal in Web Awesome lifecycle order', async ({
+  page,
+  browserName,
+}) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/ux-demo?component=quick-ticket-composer');
   const launcher = page.getByRole('button', { name: /New ticket/ });
   const dialog = page.getByRole('dialog', { name: 'Create ticket' });
-  await launcher.click();
+  // WebKit never focuses a button on a mouse click, so focus would rightly return to the body. Open
+  // from the keyboard so both engines assert the return to the launcher (HS2-8Z6TYM).
+  const openFromLauncher = async () => {
+    await launcher.focus();
+    await page.keyboard.press('Enter');
+  };
+  await openFromLauncher();
   await expect(dialog).toHaveJSProperty('open', true);
   await expect(dialog.getByRole('textbox', { name: 'Ticket Title' })).toBeFocused();
   expect(await dialog.evaluate((node) => node.shadowRoot?.querySelector('dialog')?.matches(':modal'))).toBe(true);
@@ -5739,7 +5769,7 @@ test('keeps QuickTicketComposer modal focus and dismissal in Web Awesome lifecyc
   await expect(dialog).toBeHidden();
   await expect(launcher).toBeFocused();
 
-  await launcher.click();
+  await openFromLauncher();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
   await expect(launcher).toBeFocused();
@@ -5763,15 +5793,18 @@ test('keeps QuickTicketComposer modal focus and dismissal in Web Awesome lifecyc
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(dialog.getByRole('button', { name: 'Create ticket' })).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-sq71gk-composer-modal-390x844.png' });
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Emulation.setDeviceMetricsOverride', {
-    width: 195,
-    height: 422,
-    deviceScaleFactor: 2,
-    mobile: false,
-  });
-  await expect(dialog.getByRole('button', { name: 'Create ticket' })).toBeVisible();
-  await page.screenshot({ path: 'target/visual-captures/hs2-sq71gk-composer-modal-200-percent.png' });
+  // 200% zoom needs a CDP device-metrics override, which only Chromium offers (HS2-8Z6TYM).
+  if (browserName === 'chromium') {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 195,
+      height: 422,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+    await expect(dialog.getByRole('button', { name: 'Create ticket' })).toBeVisible();
+    await page.screenshot({ path: 'target/visual-captures/hs2-sq71gk-composer-modal-200-percent.png' });
+  }
 
   await page.goto('/ux-demo?component=ticket-row');
   await expect
@@ -6768,15 +6801,14 @@ test('pinches media without moving the gallery toolbar on a phone (HS2-BM78ME)',
   const beforeToolbar = (await toolbar.boundingBox())!,
     beforeImage = (await image.boundingBox())!;
   await stage.evaluate((node) => {
-    const touch = (x: number) => new Touch({ identifier: x, target: node, clientX: x, clientY: 100 });
-    const send = (type: string, gap: number, count = 2) =>
-      node.dispatchEvent(
-        new TouchEvent(type, {
-          bubbles: true,
-          cancelable: true,
-          touches: count === 2 ? [touch(0), touch(gap)] : [],
-        }),
-      );
+    // Desktop WebKit has no Touch or TouchEvent constructor, so send events of the same type carrying
+    // the `touches` list the gallery reads (HS2-8Z6TYM).
+    const send = (type: string, gap: number, count = 2) => {
+      const event = new UIEvent(type, { bubbles: true, cancelable: true });
+      const point = (identifier: number, clientX: number) => ({ identifier, target: node, clientX, clientY: 100 });
+      Object.defineProperty(event, 'touches', { value: count === 2 ? [point(0, 0), point(1, gap)] : [] });
+      node.dispatchEvent(event);
+    };
     send('touchstart', 100);
     send('touchmove', 130);
     send('touchend', 0, 0);
@@ -7858,10 +7890,12 @@ test('catalogs shared application tabs and terminal-drawer tabs', async ({ page 
     .screenshot({ path: 'target/visual-captures/hs2-gx51f7-app-tabs-narrow.png' });
   const demoTabStrip = page.getByRole('region', { name: 'Project and Terminal Tabs' }).locator('[data-kui-tab-list]');
   // Two short tabs only just overflow 390 px: by 1 px in the macOS UI font and not at all in the CI
-  // runner's Arial-metric Liberation Sans (HS2-8YHY6V). Check the scroll at the 320 px phone floor, where
-  // the strip is 64 px short of its tabs even in the narrower Arial metrics.
+  // runner's Arial-metric Liberation Sans (HS2-8YHY6V). Check the scroll at the 320 px phone floor. How
+  // far the strip overflows there is engine-specific: WebKit shrinks both tabs to Kerf's few-character
+  // minimum (13 px over), Chromium keeps the selected tab whole (45 px over), so assert the overflow and
+  // that scrolling reaches the last tab (HS2-8Z6TYM).
   await page.setViewportSize({ width: 320, height: 844 });
-  await expect.poll(() => demoTabStrip.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeGreaterThan(32);
+  await expect.poll(() => demoTabStrip.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeGreaterThan(0);
   await demoTabStrip.evaluate((node) => (node.scrollLeft = node.scrollWidth));
   await expect(page.getByRole('tab', { name: /Terminal tab/ })).toBeInViewport();
   await page.goto('/ux-demo?component=terminal-drawer');
@@ -8177,10 +8211,13 @@ test('operates the project tab bar across pointer, keyboard, and responsive stat
       );
     return centers;
   });
-  expect(Math.max(...animatedCenters.map(([x]) => x)) - Math.min(...animatedCenters.map(([x]) => x))).toBeLessThan(0.1);
-  expect(Math.max(...animatedCenters.map(([, y]) => y)) - Math.min(...animatedCenters.map(([, y]) => y))).toBeLessThan(
-    0.1,
-  );
+  // A rotating box's bounds round differently per engine (WebKit drifts about 0.11 px); an off-center
+  // transform origin wobbles by whole pixels, which 0.25 px still catches (HS2-Y45SRZ).
+  const wobble = (axis: 0 | 1) =>
+    Math.max(...animatedCenters.map((center) => center[axis])) -
+    Math.min(...animatedCenters.map((center) => center[axis]));
+  expect(wobble(0)).toBeLessThan(0.25);
+  expect(wobble(1)).toBeLessThan(0.25);
   // Kerf's max-content tabs never truncate a project name; the strip scrolls instead.
   for (const name of await tabBar.locator('.kui-tab-bar-item__name').all()) {
     expect(await name.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
@@ -10789,7 +10826,10 @@ test('completes tags, applies dates, and explains syntax in the TicketSearchFiel
     'tag:server',
     'tag:ui',
   ]);
-  await query.fill('parser tag:NE');
+  // Retype the query as a person does. Playwright's WebKit `fill` replaces a full selection with one
+  // multi-character insertText, which Kerf's editor commits early (KF-BDFQYY, HS2-JV6P59).
+  await query.press('ControlOrMeta+a');
+  await page.keyboard.type('parser tag:NE');
   await expect(suggestions.getByRole('button')).toHaveText(['tag:"needs design"']);
   await suggestions.getByRole('button', { name: 'tag:"needs design"' }).click();
   const chips = demo.locator('[data-component="search-field-token"]');

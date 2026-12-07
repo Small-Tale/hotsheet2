@@ -67,7 +67,8 @@ export function onDemoSelected(listener: (id: string) => void): () => void {
   };
 }
 
-/** Select a catalog entry and mirror it into `?component=` with `replaceState`, as `wireCatalog` does. */
+/** Select a catalog entry and mirror it into `?component=` with one `replaceState`; `wireCatalog` gets no
+ * `urlParam`, so a selection never writes history twice (HS2-Y45SRZ). */
 export function selectDemo(id: string): void {
   if (!findDemo(id)) return;
   selectedId.value = id;
