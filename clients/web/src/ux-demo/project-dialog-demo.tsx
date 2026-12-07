@@ -4,7 +4,8 @@ import { Row } from '@kerfjs/ui/row';
 import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { ProjectDialog, RemoteProjectDialog } from '../components/project-dialog';
+import { ProjectDialog } from '../components/project-dialog';
+import { RemoteProjectDialog } from '../components/remote-project-dialog';
 import { DemoEvent } from './components/demo-event';
 import type { DemoModule } from './demo-module';
 

@@ -17,7 +17,7 @@ import { CircleAlert, MessageSquare, SquareTerminal } from 'lucide';
 import { type ConversationActivity, type ConversationMessage, type ConversationUsage } from '../ai-conversation';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
 import { AIConversation } from './ai-conversation';
-import { TerminalPreview } from './terminal-dashboard';
+import { TerminalPreview } from './terminal-preview';
 
 interface ProjectCloseResourceBase {
   id: string;

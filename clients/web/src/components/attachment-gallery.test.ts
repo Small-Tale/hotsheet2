@@ -21,9 +21,9 @@ import {
   attachmentGallerySwipeGesture,
   attachmentGalleryZoomModel,
   attachmentGalleryZoomStops,
-  GalleryVolumePanel,
   releaseAttachmentGalleryVideo,
 } from './attachment-gallery';
+import { GalleryVolumePanel } from './gallery-volume-panel';
 
 describe('AttachmentGallery', () => {
   it('HS2-58BJ0P renders a straight arrow in a box grown around its line, leaving other shapes alone', () => {

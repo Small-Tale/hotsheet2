@@ -2,16 +2,14 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  AIConversationSurface,
-  AppTabMenuSurface,
-  CompatibilityBannerSurface,
-  ConnectionDetailsSurface,
-  GallerySurface,
-  NotWorkingSurface,
-  ReaderLayersSurface,
-  TicketContextMenuSurface,
-} from './reader-overlay-surfaces';
+import { AIConversationSurface } from './ai-conversation-surface';
+import { AppTabMenuSurface } from './app-tab-menu-surface';
+import { CompatibilityBannerSurface } from './compatibility-banner-surface';
+import { ConnectionDetailsSurface } from './connection-details-surface';
+import { GallerySurface } from './gallery-surface';
+import { NotWorkingSurface } from './not-working-surface';
+import { ReaderLayersSurface } from './reader-overlay-surfaces';
+import { TicketContextMenuSurface } from './ticket-context-menu-surface';
 
 describe('reader and overlay composition surfaces', () => {
   it('owns compatibility and connection-detail rendering', () => {

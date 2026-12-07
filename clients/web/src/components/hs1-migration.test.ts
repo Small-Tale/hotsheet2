@@ -3,14 +3,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import type { MigrationJob } from '../migration-progress';
-import {
-  Hs1CleanupBanner,
-  Hs1JobBanner,
-  Hs1JobDetailsDialog,
-  Hs1MigrationBanner,
-  Hs1MigrationDialog,
-  Hs1RegistrationRepairBanner,
-} from './hs1-migration';
+import { Hs1CleanupBanner } from './hs1-cleanup-banner';
+import { Hs1JobDetailsDialog } from './hs1-job-details-dialog';
+import { Hs1JobBanner, Hs1MigrationDialog } from './hs1-migration';
+import { Hs1MigrationBanner } from './hs1-migration-banner';
+import { Hs1RegistrationRepairBanner } from './hs1-registration-repair-banner';
 
 describe('HS1 migration presentation', () => {
   it('composes Kerf layout and the shared ShellBanner instead of app layout CSS (HS2-0KZJ2S)', () => {

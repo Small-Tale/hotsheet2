@@ -13,15 +13,11 @@ import type { SafeHtml } from 'kerfjs/jsx-runtime';
 
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { MINIMIZED_PROJECTS_LABEL, partitionMinimizedProjects } from '../project-minimization';
-import { type MinimizedProjectChoice, minimizedProjectMenuItem } from './project-strip-actions';
+import { type MinimizedProjectChoice, minimizedProjectMenuItem } from './add-project-action';
+import { PanelCollapseControl } from './panel-collapse-control';
 import { SearchScopeToolbar } from './search-scope-toolbar';
-import {
-  inspectorToggle,
-  type NavigationPanelParts,
-  PanelCollapseControl,
-  type SidebarPanelParts,
-} from './sidebar-panel';
-import { TicketViewAction, type TicketViewActionSpec } from './workspace-controls';
+import { inspectorToggle, type NavigationPanelParts, type SidebarPanelParts } from './sidebar-panel';
+import { TicketViewAction, type TicketViewActionSpec } from './ticket-view-action';
 
 /** The NavStack id of the workspace grid's ticket rail (`wireNavStack` finds it by this). */
 export const TERMINAL_TICKET_RAIL_STACK_ID = 'terminal-ticket-rail-stack';

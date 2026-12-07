@@ -6,6 +6,7 @@ import { Row } from '@kerfjs/ui/row';
 import { attr, delegate, delegateCapture, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
+import { AccountsSettings } from '../components/accounts-settings';
 import { draftFromDevelopmentReport } from '../components/development-strategy-settings-interactions';
 import { KeyboardSettings } from '../components/keyboard-settings';
 import {
@@ -20,7 +21,7 @@ import { type SettingsCategory } from '../components/settings-navigation';
 import { SettingsWorkspace } from '../components/settings-workspace';
 import { TerminalMemorySettings } from '../components/terminal-memory-settings';
 import { TicketSourceSetupDialog } from '../components/ticket-source-setup-dialog';
-import { AccountsSettings, TicketSourcesSettings } from '../components/ticket-sources-settings';
+import { TicketSourcesSettings } from '../components/ticket-sources-settings';
 import {
   trashDraftIsDirty,
   type TrashRetentionDraft,

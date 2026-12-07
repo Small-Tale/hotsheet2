@@ -1,7 +1,7 @@
 import { effect, type Signal, signal } from 'kerfjs';
 
 import { Api, type CustomView } from '../api';
-import type { SavedViewContextMenuState } from '../components/view-navigation';
+import type { SavedViewContextMenuState } from '../components/saved-view-context-menu';
 import { syncControlledOpen } from '../controlled-open';
 import { flushDraftInputs } from '../draft-input-coalescing';
 import { type InlineSearchToken, orderedSearchText } from '../inline-search';

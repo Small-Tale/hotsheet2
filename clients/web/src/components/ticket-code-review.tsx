@@ -32,6 +32,7 @@ import { hostActionsAvailableHere, hostOnlyDisabledReason } from '../host-only-a
 import { REPOSITORY_ACTIONS } from '../interaction-attrs/repository';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import type { FollowUpLinkAvailability } from '../ticket-follow-up-link';
+import { DiffToolMissingNotice } from './diff-tool-missing-notice';
 import { MarkdownPreview } from './markdown-preview';
 import { TicketInspectorPanel, type TicketInspectorPanelPresentation } from './ticket-inspector-panel';
 
@@ -407,20 +408,6 @@ export function TicketCodeReview({
     >
       {body}
     </TicketInspectorPanel>
-  );
-}
-
-/**
- * The notice shown where review actions need a configured Git diff tool. Code review owns it, and
- * the change-evidence dialog composes it rather than rendering this component's class (HS2-WP69TD).
- */
-export function DiffToolMissingNotice() {
-  return (
-    <div class="ticket-code-review__notice" role="status">
-      <Text variant="p" size="compact" tone="quiet" flush>
-        No Git diff tool is configured for this checkout. Set <code>diff.tool</code> to enable review actions.
-      </Text>
-    </div>
   );
 }
 

@@ -18,8 +18,11 @@ import { AiFeedbackDialog, type AiFeedbackDialogState } from '../components/ai-f
 import { AiLaunchDialog } from '../components/ai-launch-dialog';
 import { AppError } from '../components/app-error';
 import { AppLoadingIndicator } from '../components/app-loading-indicator';
+import { AppTabMenuSurface } from '../components/app-tab-menu-surface';
+import { AttachmentContextMenuSurface } from '../components/attachment-context-menu-surface';
 import { BulkTicketDialog, type BulkTicketDialogState } from '../components/bulk-ticket-dialog';
 import { ConfirmationDialog } from '../components/confirmation-dialog';
+import { ConnectionDetailsSurface } from '../components/connection-details-surface';
 import type { ConversationExportDialogState } from '../components/conversation-export-dialog';
 import { ConversationExportDialog } from '../components/conversation-export-dialog';
 import { DesktopRemoteDialog } from '../components/desktop-remote-dialog';
@@ -27,38 +30,30 @@ import { Hs1MigrationDialog } from '../components/hs1-migration';
 import type { ManualModelDialogState } from '../components/manual-model-dialog';
 import { ManualModelDialog } from '../components/manual-model-dialog';
 import { type NewTicketDestination } from '../components/new-ticket-destination';
+import { NotWorkingSurface } from '../components/not-working-surface';
 import { NoteMetadataDialog, type NoteMetadataDialogState } from '../components/note-metadata-dialog';
 import { type NotificationView } from '../components/notification-navigation';
 import { ticketPriorityValue } from '../components/priority-presentation';
 import { ProjectCloseDialog, type ProjectCloseDialogState } from '../components/project-close-dialog';
-import { ProjectDialog, projectDialogRoot, RemoteProjectDialog } from '../components/project-dialog';
+import { ProjectDialog, projectDialogRoot } from '../components/project-dialog';
 import { ProjectSourceChoiceDialog } from '../components/project-source-choice-dialog';
 import type { ProjectStripMode } from '../components/project-strip-actions';
 import { type AppTabMenuState } from '../components/project-tab-context-menu';
 import type { ExternalProviderKind, GithubAuthState } from '../components/provider-setup-form';
 import { QuickTicketComposer } from '../components/quick-ticket-composer';
-import {
-  AppTabMenuSurface,
-  AttachmentContextMenuSurface,
-  ConnectionDetailsSurface,
-  NotWorkingSurface,
-  ReaderLayersSurface,
-} from '../components/reader-overlay-surfaces';
-import { SavedViewDeleteDialog, SavedViewDialog } from '../components/saved-view-dialog';
+import { ReaderLayersSurface } from '../components/reader-overlay-surfaces';
+import { RemoteProjectDialog } from '../components/remote-project-dialog';
+import { SavedViewDeleteDialog } from '../components/saved-view-delete-dialog';
+import { SavedViewDialog } from '../components/saved-view-dialog';
 import { type SettingsCategory } from '../components/settings-navigation';
 import { TerminalBulkInputDialog } from '../components/terminal-bulk-input-dialog';
-import {
-  TerminalCopyDialog,
-  type TerminalCopyState,
-  TerminalEditMenu,
-  type TerminalEditMenuState,
-  TerminalPasteDialog,
-  type TerminalPasteState,
-} from '../components/terminal-clipboard-dialogs';
+import { TerminalCopyDialog, type TerminalCopyState } from '../components/terminal-copy-dialog';
 import { type TerminalDashboardGroup } from '../components/terminal-dashboard';
+import { TerminalEditMenu, type TerminalEditMenuState } from '../components/terminal-edit-menu';
+import { TerminalPasteDialog, type TerminalPasteState } from '../components/terminal-paste-dialog';
 import { TerminalRenameDialog, type TerminalRenameTarget } from '../components/terminal-rename-dialog';
+import { TerminalVisibilityDialog } from '../components/terminal-visibility-dialog';
 import {
-  TerminalVisibilityDialog,
   TerminalVisibilityNameDialog,
   type TerminalVisibilityNamePrompt,
 } from '../components/terminal-visibility-dialog';

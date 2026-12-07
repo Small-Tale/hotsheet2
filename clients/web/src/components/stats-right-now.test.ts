@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { rightNowRows, type RightNowTargets, rightNowTiles } from '../stats-right-now';
 import { GLANCE_FIXTURE_NOW as NOW, glanceScenario } from '../ux-demo/live-state-fixtures';
 import { GlanceSparkline, glanceSparklinePoints } from './glance-sparkline';
+import { GlobalWorkspaceSurface } from './global-workspace-surface';
 import { StatsProjectsTable } from './stats-projects-table';
 import { StatsRightNow, type StatsRightNowProps } from './stats-right-now';
-import { GlobalWorkspaceSurface } from './workspace-composition-surfaces';
 
 const targets: RightNowTargets = {
   projectFor: (state) => state.checkouts[0],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AddProjectAction, type MinimizedProjectChoice, minimizedProjectMenuItem } from './project-strip-actions';
+import { AddProjectAction, type MinimizedProjectChoice, minimizedProjectMenuItem } from './add-project-action';
 import { projectLocationIcon, projectStatusIndicators, ProjectTab } from './project-tab';
 
 const active: MinimizedProjectChoice = {

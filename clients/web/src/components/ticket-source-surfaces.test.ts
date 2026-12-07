@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { AccountsSettings } from './accounts-settings';
 import { providerName, ProviderSetupForm } from './provider-setup-form';
 import { TicketSourceSetupDialog } from './ticket-source-setup-dialog';
-import { AccountsSettings, TicketSourcesSettings } from './ticket-sources-settings';
+import { TicketSourcesSettings } from './ticket-sources-settings';
 
 describe('ticket source surfaces', () => {
   it('renders all ticket-source choices including an existing Git repository (HS2-7VB81E)', () => {

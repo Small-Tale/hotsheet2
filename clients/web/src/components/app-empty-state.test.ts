@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppEmptyState, ProjectOpeningState, ProjectRestoreState } from './app-empty-state';
+import { AppEmptyState } from './app-empty-state';
+import { ProjectOpeningState } from './project-opening-state';
+import { ProjectRestoreState } from './project-restore-state';
 
 describe('app empty states', () => {
   it('offers project opening from the empty application', () => {

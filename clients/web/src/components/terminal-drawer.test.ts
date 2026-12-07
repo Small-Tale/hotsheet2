@@ -5,7 +5,8 @@ import { createSearchFieldModel } from '@kerfjs/ui/search-field-model';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { allFeaturesOn, featureSettings, resetFeatureSettings } from '../feature-areas';
-import { AIConversation, type AIConversationProps, AIConversationToolbar } from './ai-conversation';
+import { AIConversation, type AIConversationProps } from './ai-conversation';
+import { AIConversationToolbar } from './ai-conversation-toolbar';
 import type { TerminalDashboardSession } from './terminal-dashboard';
 import { aiShellMenuItem, TerminalDrawer } from './terminal-drawer';
 

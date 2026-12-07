@@ -14,8 +14,8 @@ import { TicketBoard } from '../components/ticket-board';
 import { ticketInspectorPanel } from '../components/ticket-inspector';
 import { TicketList } from '../components/ticket-list';
 import { type TicketRowProps } from '../components/ticket-row';
+import type { TicketViewActionSpec } from '../components/ticket-view-action';
 import { type TerminalRailSurfaceProps } from '../components/workspace-composition-surfaces';
-import type { TicketViewActionSpec } from '../components/workspace-controls';
 import {
   WorkspaceControls,
   type WorkspaceSort,

@@ -1056,13 +1056,13 @@
       "name": "ChangeEvidenceDialog",
       "kind": "component",
       "purpose": "Ticket commit-range files grouped by evidence type.",
-      "source": "src/components/repository-status-popover.tsx",
+      "source": "src/components/change-evidence-dialog.tsx",
       "publicExports": [
         {
           "name": "ChangeEvidenceDialog"
         }
       ],
-      "sourceLinks": ["src/components/repository-status-popover.tsx"],
+      "sourceLinks": ["src/components/change-evidence-dialog.tsx"],
       "composition": {
         "parents": {
           "mode": "any",
@@ -1105,8 +1105,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/repository-status-popover.tsx",
-        "composition": "src/components/repository-status-popover.tsx"
+        "selection": "src/components/change-evidence-dialog.tsx",
+        "composition": "src/components/change-evidence-dialog.tsx"
       },
       "selection": {
         "useWhen": ["Hot Sheet needs ticket commit-range files grouped by evidence type."],
@@ -3086,13 +3086,13 @@
       "name": "TicketInspectorSkeleton",
       "kind": "component",
       "purpose": "Shape-preserving loading placeholder shown while the next ticket loads.",
-      "source": "src/components/ticket-inspector.tsx",
+      "source": "src/components/ticket-inspector-skeleton.tsx",
       "publicExports": [
         {
           "name": "TicketInspectorSkeleton"
         }
       ],
-      "sourceLinks": ["src/components/ticket-inspector.tsx"],
+      "sourceLinks": ["src/components/ticket-inspector-skeleton.tsx"],
       "composition": {
         "parents": {
           "mode": "any",
@@ -3135,8 +3135,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/ticket-inspector.tsx",
-        "composition": "src/components/ticket-inspector.tsx"
+        "selection": "src/components/ticket-inspector-skeleton.tsx",
+        "composition": "src/components/ticket-inspector-skeleton.tsx"
       },
       "selection": {
         "useWhen": ["Hot Sheet needs shape-preserving loading placeholder shown while the next ticket loads."],
@@ -6785,7 +6785,7 @@
       "name": "CorruptTicketInspector",
       "kind": "component",
       "purpose": "Right-rail recovery panel for an unreadable ticket file: the parse or update-required error, the file path, Reveal and AI repair actions, and the host-only disabled state on remote devices.",
-      "source": "src/components/corrupt-ticket-row.tsx",
+      "source": "src/components/corrupt-ticket-inspector.tsx",
       "publicExports": [
         {
           "name": "CorruptTicketInspector"
@@ -6794,7 +6794,7 @@
           "name": "corruptTicketInspectorPanel"
         }
       ],
-      "sourceLinks": ["src/components/corrupt-ticket-row.tsx"],
+      "sourceLinks": ["src/components/corrupt-ticket-inspector.tsx"],
       "composition": {
         "parents": {
           "mode": "any",
@@ -6840,8 +6840,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/corrupt-ticket-row.tsx",
-        "composition": "src/components/corrupt-ticket-row.tsx"
+        "selection": "src/components/corrupt-ticket-inspector.tsx",
+        "composition": "src/components/corrupt-ticket-inspector.tsx"
       },
       "selection": {
         "useWhen": ["Hot Sheet needs the inspector recovery flow for a ticket file it could not read."],
@@ -7482,13 +7482,13 @@
       "name": "FixedAspectTerminalCard",
       "kind": "component",
       "purpose": "Shared 5:3 terminal viewport card in preview, magnified, and phone magnified (toolbar / keyboard) variants.",
-      "source": "src/components/terminal-dashboard.tsx",
+      "source": "src/components/fixed-aspect-terminal-card.tsx",
       "publicExports": [
         {
           "name": "FixedAspectTerminalCard"
         }
       ],
-      "sourceLinks": ["src/components/terminal-dashboard.tsx"],
+      "sourceLinks": ["src/components/fixed-aspect-terminal-card.tsx"],
       "composition": {
         "parents": {
           "mode": "any",
@@ -7531,8 +7531,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/terminal-dashboard.tsx",
-        "composition": "src/components/terminal-dashboard.tsx"
+        "selection": "src/components/fixed-aspect-terminal-card.tsx",
+        "composition": "src/components/fixed-aspect-terminal-card.tsx"
       },
       "selection": {
         "useWhen": [
@@ -7742,13 +7742,13 @@
       "name": "TerminalCopyDialog",
       "kind": "component",
       "purpose": "Phone terminal Copy sheet: the buffer as native, long-press-selectable text; Copy takes the selection or everything.",
-      "source": "src/components/terminal-clipboard-dialogs.tsx",
+      "source": "src/components/terminal-copy-dialog.tsx",
       "publicExports": [
         {
           "name": "TerminalCopyDialog"
         }
       ],
-      "sourceLinks": ["src/components/terminal-clipboard-dialogs.tsx"],
+      "sourceLinks": ["src/components/terminal-copy-dialog.tsx"],
       "composition": {
         "parents": {
           "mode": "any",
@@ -7791,8 +7791,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/terminal-clipboard-dialogs.tsx",
-        "composition": "src/components/terminal-clipboard-dialogs.tsx"
+        "selection": "src/components/terminal-copy-dialog.tsx",
+        "composition": "src/components/terminal-copy-dialog.tsx"
       },
       "selection": {
         "useWhen": [
@@ -7870,13 +7870,13 @@
       "name": "TerminalPasteDialog",
       "kind": "component",
       "purpose": "Phone terminal Paste fallback when the clipboard cannot be read (denied or unavailable): paste natively, then send.",
-      "source": "src/components/terminal-clipboard-dialogs.tsx",
+      "source": "src/components/terminal-paste-dialog.tsx",
       "publicExports": [
         {
           "name": "TerminalPasteDialog"
         }
       ],
-      "sourceLinks": ["src/components/terminal-clipboard-dialogs.tsx"],
+      "sourceLinks": ["src/components/terminal-paste-dialog.tsx"],
       "composition": {
         "parents": {
           "mode": "any",
@@ -7919,8 +7919,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/terminal-clipboard-dialogs.tsx",
-        "composition": "src/components/terminal-clipboard-dialogs.tsx"
+        "selection": "src/components/terminal-paste-dialog.tsx",
+        "composition": "src/components/terminal-paste-dialog.tsx"
       },
       "selection": {
         "useWhen": [
@@ -7935,13 +7935,13 @@
       "name": "TerminalEditMenu",
       "kind": "component",
       "purpose": "Terminal edit menu opened from a touch long-press or a right-click with selected text. Copy writes the selection to the viewing device, Copy Text opens the Copy sheet, and Paste sends the clipboard to the terminal.",
-      "source": "src/components/terminal-clipboard-dialogs.tsx",
+      "source": "src/components/terminal-edit-menu.tsx",
       "publicExports": [
         {
           "name": "TerminalEditMenu"
         }
       ],
-      "sourceLinks": ["src/components/terminal-clipboard-dialogs.tsx"],
+      "sourceLinks": ["src/components/terminal-edit-menu.tsx"],
       "composition": {
         "parents": {
           "mode": "any",
@@ -7984,8 +7984,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/terminal-clipboard-dialogs.tsx",
-        "composition": "src/components/terminal-clipboard-dialogs.tsx"
+        "selection": "src/components/terminal-edit-menu.tsx",
+        "composition": "src/components/terminal-edit-menu.tsx"
       },
       "selection": {
         "useWhen": ["A terminal long-press or a right-click on a terminal selection needs clipboard actions."],
@@ -8483,13 +8483,13 @@
       "name": "Hs1MigrationBanner",
       "kind": "component",
       "purpose": "Project-owned measured, unknown, retry, imported, and verified-backup states for Hot Sheet 1.",
-      "source": "src/components/hs1-migration.tsx",
+      "source": "src/components/hs1-migration-banner.tsx",
       "publicExports": [
         {
           "name": "Hs1MigrationBanner"
         }
       ],
-      "sourceLinks": ["src/components/hs1-migration.tsx"],
+      "sourceLinks": ["src/components/hs1-migration-banner.tsx"],
       "composition": {
         "parents": {
           "mode": "any",
@@ -8532,8 +8532,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/hs1-migration.tsx",
-        "composition": "src/components/hs1-migration.tsx"
+        "selection": "src/components/hs1-migration-banner.tsx",
+        "composition": "src/components/hs1-migration-banner.tsx"
       },
       "selection": {
         "useWhen": [
@@ -10051,13 +10051,13 @@
       "name": "AccountsSettings",
       "kind": "component",
       "purpose": "Machine-wide provider sign-ins with their sources and the projects using each; Sign out for an unused account, plus the empty and error states (App Settings \u2192 Accounts).",
-      "source": "src/components/ticket-sources-settings.tsx",
+      "source": "src/components/accounts-settings.tsx",
       "publicExports": [
         {
           "name": "AccountsSettings"
         }
       ],
-      "sourceLinks": ["src/components/ticket-sources-settings.tsx"],
+      "sourceLinks": ["src/components/accounts-settings.tsx"],
       "composition": {
         "parents": {
           "mode": "any",
@@ -10100,8 +10100,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/ticket-sources-settings.tsx",
-        "composition": "src/components/ticket-sources-settings.tsx"
+        "selection": "src/components/accounts-settings.tsx",
+        "composition": "src/components/accounts-settings.tsx"
       },
       "selection": {
         "useWhen": [
@@ -11443,13 +11443,13 @@
       "name": "AddProjectAction",
       "kind": "component",
       "purpose": "The project strip's Add-project action: one native icon button in a single borderless compact ToolbarControlGroup.",
-      "source": "src/components/project-strip-actions.tsx",
+      "source": "src/components/add-project-action.tsx",
       "publicExports": [
         {
           "name": "AddProjectAction"
         }
       ],
-      "sourceLinks": ["src/components/project-strip-actions.tsx"],
+      "sourceLinks": ["src/components/add-project-action.tsx"],
       "composition": {
         "rendersAs": ["@kerfjs/ui:toolbar-control-group"],
         "parents": {
@@ -11492,8 +11492,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/project-strip-actions.tsx",
-        "composition": "src/components/project-strip-actions.tsx"
+        "selection": "src/components/add-project-action.tsx",
+        "composition": "src/components/add-project-action.tsx"
       },
       "selection": {
         "useWhen": [
@@ -11508,13 +11508,13 @@
       "name": "EmptyTrashAction",
       "kind": "component",
       "purpose": "The Trash view's standalone outlined danger Empty Trash button.",
-      "source": "src/components/workspace-controls.tsx",
+      "source": "src/components/empty-trash-action.tsx",
       "publicExports": [
         {
           "name": "EmptyTrashAction"
         }
       ],
-      "sourceLinks": ["src/components/workspace-controls.tsx"],
+      "sourceLinks": ["src/components/empty-trash-action.tsx"],
       "composition": {
         "rendersAs": ["@kerfjs/ui:button"],
         "parents": {
@@ -11558,8 +11558,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/workspace-controls.tsx",
-        "composition": "src/components/workspace-controls.tsx"
+        "selection": "src/components/empty-trash-action.tsx",
+        "composition": "src/components/empty-trash-action.tsx"
       },
       "selection": {
         "useWhen": ["Hot Sheet needs the Trash view's standalone outlined danger Empty Trash button."],
@@ -11645,13 +11645,13 @@
       "name": "QuickTicketLauncher",
       "kind": "component",
       "purpose": "The brand pill Kerf Button that opens the quick ticket composer and accepts dropped tickets and files.",
-      "source": "src/components/quick-ticket-composer.tsx",
+      "source": "src/components/quick-ticket-launcher.tsx",
       "publicExports": [
         {
           "name": "QuickTicketLauncher"
         }
       ],
-      "sourceLinks": ["src/components/quick-ticket-composer.tsx"],
+      "sourceLinks": ["src/components/quick-ticket-launcher.tsx"],
       "composition": {
         "rendersAs": ["@kerfjs/ui:button"],
         "parents": {
@@ -11703,8 +11703,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/quick-ticket-composer.tsx",
-        "composition": "src/components/quick-ticket-composer.tsx"
+        "selection": "src/components/quick-ticket-launcher.tsx",
+        "composition": "src/components/quick-ticket-launcher.tsx"
       },
       "selection": {
         "useWhen": [
@@ -11719,13 +11719,13 @@
       "name": "TicketViewAction",
       "kind": "component",
       "purpose": "Renders the current ticket view's primary action spec as QuickTicketLauncher or EmptyTrashAction.",
-      "source": "src/components/workspace-controls.tsx",
+      "source": "src/components/ticket-view-action.tsx",
       "publicExports": [
         {
           "name": "TicketViewAction"
         }
       ],
-      "sourceLinks": ["src/components/workspace-controls.tsx"],
+      "sourceLinks": ["src/components/ticket-view-action.tsx"],
       "composition": {
         "rendersAs": ["@kerfjs/ui:button"],
         "parents": {
@@ -11774,8 +11774,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/workspace-controls.tsx",
-        "composition": "src/components/workspace-controls.tsx"
+        "selection": "src/components/ticket-view-action.tsx",
+        "composition": "src/components/ticket-view-action.tsx"
       },
       "selection": {
         "useWhen": [
@@ -11881,13 +11881,13 @@
       "name": "WorkspaceIdentity",
       "kind": "component",
       "purpose": "The project name as Toolbar leading text, hidden at the narrowest toolbar widths.",
-      "source": "src/components/workspace-controls.tsx",
+      "source": "src/components/workspace-identity.tsx",
       "publicExports": [
         {
           "name": "WorkspaceIdentity"
         }
       ],
-      "sourceLinks": ["src/components/workspace-controls.tsx"],
+      "sourceLinks": ["src/components/workspace-identity.tsx"],
       "composition": {
         "rendersAs": ["@kerfjs/ui:toolbar-text"],
         "parents": {
@@ -11937,8 +11937,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/workspace-controls.tsx",
-        "composition": "src/components/workspace-controls.tsx"
+        "selection": "src/components/workspace-identity.tsx",
+        "composition": "src/components/workspace-identity.tsx"
       },
       "selection": {
         "useWhen": [

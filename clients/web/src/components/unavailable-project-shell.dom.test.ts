@@ -4,12 +4,9 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { allFeaturesOn, featureSettings, resetFeatureSettings } from '../feature-areas';
 import { unavailableProjectShell } from '../project-unavailable-shell';
 import { AppShell } from './app-shell';
-import { QuickTicketLauncher } from './quick-ticket-composer';
-import {
-  unavailableInspectorPanel,
-  unavailableSidebarPanel,
-  UnavailableTerminalDrawer,
-} from './workspace-composition-surfaces';
+import { QuickTicketLauncher } from './quick-ticket-launcher';
+import { UnavailableTerminalDrawer } from './unavailable-terminal-drawer';
+import { unavailableInspectorPanel, unavailableSidebarPanel } from './workspace-composition-surfaces';
 import { WorkspaceControls } from './workspace-controls';
 
 beforeEach(() => {

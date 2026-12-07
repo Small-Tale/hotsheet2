@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { createTicketSearchModel, replaceTicketSearch } from '../ticket-search-model';
-import { SavedViewDeleteDialog, SavedViewDialog } from './saved-view-dialog';
+import { SavedViewDeleteDialog } from './saved-view-delete-dialog';
+import { SavedViewDialog } from './saved-view-dialog';
 
 /** A Kerf-managed query model: `text` committed through the app parser, `typing` left as trailing text. */
 function queryModel(text = '', typing = '', tags: readonly string[] = ['design', 'docs', 'server']) {

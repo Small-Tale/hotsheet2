@@ -4,6 +4,7 @@ import { createScope } from 'kerfjs/scope';
 
 import { Api, ApiHttpError } from '../api';
 import { browserRandomId } from '../browser-id';
+import { PermissionPopupSurface } from '../components/permission-popup-surface';
 import {
   rememberedPermissionPreview,
   setRememberedPermissionPreview,
@@ -16,7 +17,6 @@ import {
   type PermissionRuleMatchKind,
   permissionRulesList,
 } from '../components/permission-rules-settings';
-import { PermissionPopupSurface } from '../components/reader-overlay-surfaces';
 import { beginInteractionTiming } from '../interaction-performance';
 import type { Project } from '../interactions/types';
 import { isRecord } from '../json-value';

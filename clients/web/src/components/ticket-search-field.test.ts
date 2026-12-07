@@ -5,13 +5,10 @@ import { describe, expect, it } from 'vitest';
 
 import { SEARCH_LIFECYCLE_ALIASES, SEARCH_LIFECYCLES } from '../inline-search';
 import { createTicketSearchModel, replaceTicketSearch } from '../ticket-search-model';
-import {
-  TICKET_SEARCH_ACTIONS,
-  TicketSearchDateHelper,
-  TicketSearchField,
-  TicketSearchFormField,
-  TicketSearchHelp,
-} from './ticket-search-field';
+import { TicketSearchDateHelper } from './ticket-search-date-helper';
+import { TICKET_SEARCH_ACTIONS, TicketSearchField } from './ticket-search-field';
+import { TicketSearchFormField } from './ticket-search-form-field';
+import { TicketSearchHelp } from './ticket-search-help';
 
 const tags = ['client', 'Docs', 'needs design', 'server'];
 

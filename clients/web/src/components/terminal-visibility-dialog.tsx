@@ -64,50 +64,6 @@ const TYPE_CHOICES: readonly {
   { value: 'chat', label: 'AI Chats', icon: MessageSquare, iconName: 'message-square' },
 ];
 
-export interface TerminalVisibilityNamePrompt {
-  mode: 'add' | 'rename';
-  groupId?: string;
-  value: string;
-}
-
-export function TerminalVisibilityNameDialog({ prompt }: { prompt?: TerminalVisibilityNamePrompt }) {
-  const adding = prompt?.mode === 'add';
-  return (
-    <div data-key="terminal-visibility-dialog">
-      <DialogSurface
-        label={adding ? 'Add Visibility Group' : 'Rename Visibility Group'}
-        preferredWidth={remify(448)}
-        viewportGutter={remify(16)}
-        rootAttributes={{
-          'data-key': 'terminal-visibility-dialog',
-          'data-terminal-visibility-name-dialog': '',
-          'data-controlled-open': String(Boolean(prompt)),
-        }}
-      >
-        <form {...TERMINALS_ACTIONS.submitTerminalVisibilityName.attrs}>
-          <List gap="l">
-            <TextField
-              name="terminal-visibility-group-name"
-              label="Group Name"
-              value={prompt?.value ?? ''}
-              required
-              autofocus
-            />
-            <Row hAlign="right" vAlign="middle" gap="xs">
-              <Button emphasis="plain" type="button" action={TERMINALS_ACTIONS.cancelTerminalVisibilityName.value}>
-                Cancel
-              </Button>
-              <Button emphasis="primary" type="submit">
-                {adding ? 'Add' : 'Rename'}
-              </Button>
-            </Row>
-          </List>
-        </form>
-      </DialogSurface>
-    </div>
-  );
-}
-
 export function TerminalVisibilityDialog({
   open,
   state,
@@ -326,6 +282,50 @@ export function TerminalVisibilityDialog({
             ]}
           />
         )}
+      </DialogSurface>
+    </div>
+  );
+}
+
+export interface TerminalVisibilityNamePrompt {
+  mode: 'add' | 'rename';
+  groupId?: string;
+  value: string;
+}
+
+export function TerminalVisibilityNameDialog({ prompt }: { prompt?: TerminalVisibilityNamePrompt }) {
+  const adding = prompt?.mode === 'add';
+  return (
+    <div data-key="terminal-visibility-dialog">
+      <DialogSurface
+        label={adding ? 'Add Visibility Group' : 'Rename Visibility Group'}
+        preferredWidth={remify(448)}
+        viewportGutter={remify(16)}
+        rootAttributes={{
+          'data-key': 'terminal-visibility-dialog',
+          'data-terminal-visibility-name-dialog': '',
+          'data-controlled-open': String(Boolean(prompt)),
+        }}
+      >
+        <form {...TERMINALS_ACTIONS.submitTerminalVisibilityName.attrs}>
+          <List gap="l">
+            <TextField
+              name="terminal-visibility-group-name"
+              label="Group Name"
+              value={prompt?.value ?? ''}
+              required
+              autofocus
+            />
+            <Row hAlign="right" vAlign="middle" gap="xs">
+              <Button emphasis="plain" type="button" action={TERMINALS_ACTIONS.cancelTerminalVisibilityName.value}>
+                Cancel
+              </Button>
+              <Button emphasis="primary" type="submit">
+                {adding ? 'Add' : 'Rename'}
+              </Button>
+            </Row>
+          </List>
+        </form>
       </DialogSurface>
     </div>
   );

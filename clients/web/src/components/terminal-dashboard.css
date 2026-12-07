@@ -189,41 +189,6 @@
 .terminal-tile__viewport-frame .terminal-viewport {
   inset: 0;
 }
-/* TerminalPreview (HS2-148B5C): a framed scaled preview that fills its positioned container, with a
-   connecting fallback until the live terminal attaches. Containers tune only its public tokens. */
-.terminal-preview {
-  position: absolute;
-  inset: 0;
-  background: var(--hs-terminal-background);
-}
-.terminal-preview__frame {
-  position: absolute;
-  inset: var(--terminal-preview-inset, var(--kui-space-l));
-  overflow: hidden;
-  border-radius: var(--terminal-preview-radius, var(--wa-border-radius-m));
-  background: var(--hs-terminal-background);
-  pointer-events: none;
-}
-.terminal-preview__frame .terminal-viewport {
-  inset: 0;
-}
-.terminal-preview__fallback {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  margin: 0;
-  color: var(--wa-color-neutral-on-loud);
-  background: var(--hs-terminal-background);
-  place-items: center;
-}
-.terminal-preview:has(
-    .terminal-viewport[data-connection='connected'],
-    .terminal-viewport[data-connection='reconnecting'],
-    .terminal-viewport[data-connection='ended']
-  )
-  .terminal-preview__fallback {
-  display: none;
-}
 /* xterm host: hidden until connected so a blank emulator never flashes. */
 .terminal-viewport {
   position: absolute;
@@ -526,57 +491,6 @@
   .terminal-dashboard__magnified {
     backdrop-filter: none;
   }
-}
-/* TerminalSession: the drawer's dedicated, keep-alive terminal (HS2-YNW0B3). It sits after the
-   shared viewport rules so the dedicated presentation wins in every connection state; the drawer
-   configures it only through its `mobile` and `focus` props. */
-.terminal-session {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  background: var(--hs-terminal-background);
-}
-/* The hidden attribute must win over the session's display. */
-.terminal-session[hidden] {
-  display: none;
-}
-/* Inset focus ring drawn over the terminal while it has focus. */
-.terminal-session:focus-within::after {
-  position: absolute;
-  z-index: 1;
-  border: 2px solid var(--wa-color-focus);
-  box-sizing: border-box;
-  content: '';
-  pointer-events: none;
-  inset: 0;
-}
-/* The dedicated viewport is in flow and fills the session with a small inset. */
-.terminal-session .terminal-viewport {
-  position: relative;
-  inset: auto;
-  display: block;
-  width: 100%;
-  height: 100%;
-  padding: var(--kui-space-xs);
-  overflow: hidden;
-  background: var(--hs-terminal-background);
-  box-sizing: border-box;
-}
-/* Focus mode fills the focused surface edge to edge, without the drawer's inset. */
-.terminal-session[data-focus='true'] .terminal-viewport {
-  padding: 0;
-}
-/* The phone scales xterm's root and gives it the inverse layout size, so the viewport must clip
-   rather than scroll: otherwise the oversized layout box pans the terminal off screen. */
-.terminal-session[data-mobile='true'] .terminal-viewport {
-  overflow: clip;
-}
-/* Match xterm's own surface to the terminal background token. */
-.terminal-session .xterm {
-  background: var(--hs-terminal-background);
 }
 /* The connection plug and, for the project's primary, the heart beside it stay on one line
    (HS2-1WFGX1). */

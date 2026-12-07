@@ -6,18 +6,11 @@ import { Select, type SelectChoice } from '@kerfjs/ui/select';
 import { batch, delegate, delegateCapture, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { AIConversationToolbar } from '../components/ai-conversation';
+import { AIConversationToolbar } from '../components/ai-conversation-toolbar';
 import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
+import { FixedAspectTerminalCard } from '../components/fixed-aspect-terminal-card';
 import { TerminalBulkInputDialog } from '../components/terminal-bulk-input-dialog';
 import { wireTerminalBulkInput } from '../components/terminal-bulk-input-interactions';
-import {
-  TerminalCopyDialog,
-  type TerminalCopyState,
-  TerminalEditMenu,
-  type TerminalEditMenuState,
-  TerminalPasteDialog,
-  type TerminalPasteState,
-} from '../components/terminal-clipboard-dialogs';
 import {
   type TerminalDashboardMenuRequest,
   wireTerminalClipboardActions,
@@ -27,10 +20,13 @@ import {
   wireTerminalRenameDialog,
   wireTerminalTextSizeControl,
 } from '../components/terminal-component-interactions';
-import { FixedAspectTerminalCard, TerminalDashboard } from '../components/terminal-dashboard';
+import { TerminalCopyDialog, type TerminalCopyState } from '../components/terminal-copy-dialog';
+import { TerminalDashboard } from '../components/terminal-dashboard';
 import { TerminalDrawer } from '../components/terminal-drawer';
+import { TerminalEditMenu, type TerminalEditMenuState } from '../components/terminal-edit-menu';
 import { TerminalFocusSearch } from '../components/terminal-focus-search';
 import { TerminalKeyBar } from '../components/terminal-key-bar';
+import { TerminalPasteDialog, type TerminalPasteState } from '../components/terminal-paste-dialog';
 import { TerminalRenameDialog, type TerminalRenameTarget } from '../components/terminal-rename-dialog';
 import { viewportSafePointerPosition } from '../context-menu-position';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';

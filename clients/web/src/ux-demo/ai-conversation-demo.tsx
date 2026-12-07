@@ -14,8 +14,9 @@ import {
   conversationTurnProgress,
   conversationUsage,
 } from '../ai-conversation';
-import { AIConversation, type AIConversationProps, AIConversationToolbar } from '../components/ai-conversation';
+import { AIConversation, type AIConversationProps } from '../components/ai-conversation';
 import { wireAiConversation } from '../components/ai-conversation-interactions';
+import { AIConversationToolbar } from '../components/ai-conversation-toolbar';
 import { syncControlledOpen } from '../controlled-open';
 import { conversationContextMessageIds } from '../conversation-context-menu';
 import {

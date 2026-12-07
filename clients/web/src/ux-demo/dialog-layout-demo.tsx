@@ -4,14 +4,11 @@ import { ValueTable, ValueTableRow } from '@kerfjs/ui/value-table';
 import { delegate, delegateCapture, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import {
-  Hs1CleanupBanner,
-  Hs1JobBanner,
-  Hs1JobDetailsDialog,
-  Hs1MigrationBanner,
-  Hs1MigrationDialog,
-  Hs1RegistrationRepairBanner,
-} from '../components/hs1-migration';
+import { Hs1CleanupBanner } from '../components/hs1-cleanup-banner';
+import { Hs1JobDetailsDialog } from '../components/hs1-job-details-dialog';
+import { Hs1JobBanner, Hs1MigrationDialog } from '../components/hs1-migration';
+import { Hs1MigrationBanner } from '../components/hs1-migration-banner';
+import { Hs1RegistrationRepairBanner } from '../components/hs1-registration-repair-banner';
 import { NotificationsPausedBanner } from '../components/notifications-paused-banner';
 import { syncControlledOpen } from '../controlled-open';
 import { PROJECT_LIFECYCLE_ACTIONS, PROJECT_LIFECYCLE_TARGETS } from '../interaction-attrs/project-lifecycle';

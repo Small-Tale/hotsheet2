@@ -19,7 +19,7 @@
         "accounts-settings"
       ],
       "publicTokens": [],
-      "source": "src/components/ticket-sources-settings.tsx",
+      "source": "src/components/accounts-settings.tsx",
       "geometry": {
         "margin": "none",
         "border": "child",
@@ -61,7 +61,7 @@
       ],
       "publicClasses": [],
       "publicTokens": [],
-      "source": "src/components/project-strip-actions.tsx",
+      "source": "src/components/add-project-action.tsx",
       "geometry": {
         "margin": "none",
         "border": "child",
@@ -494,7 +494,7 @@
         "change-evidence-dialog"
       ],
       "publicTokens": [],
-      "source": "src/components/repository-status-popover.tsx",
+      "source": "src/components/change-evidence-dialog.tsx",
       "geometry": {
         "margin": "none",
         "border": "child",
@@ -878,7 +878,7 @@
         "corrupt-ticket-inspector__body"
       ],
       "publicTokens": [],
-      "source": "src/components/corrupt-ticket-row.tsx",
+      "source": "src/components/corrupt-ticket-inspector.tsx",
       "geometry": {
         "margin": "none",
         "border": "child",
@@ -1017,7 +1017,7 @@
         "workspace-header__text-action"
       ],
       "publicTokens": [],
-      "source": "src/components/workspace-controls.tsx",
+      "source": "src/components/empty-trash-action.tsx",
       "geometry": {
         "margin": "none",
         "border": "child",
@@ -1061,7 +1061,7 @@
         "terminal-tile"
       ],
       "publicTokens": [],
-      "source": "src/components/terminal-dashboard.tsx",
+      "source": "src/components/fixed-aspect-terminal-card.tsx",
       "geometry": {
         "margin": "none",
         "border": "self",
@@ -1326,7 +1326,7 @@
       ],
       "publicClasses": [],
       "publicTokens": [],
-      "source": "src/components/hs1-migration.tsx",
+      "source": "src/components/hs1-migration-banner.tsx",
       "geometry": {
         "margin": "none",
         "border": "self",
@@ -2564,7 +2564,7 @@
         "quick-ticket-composer__launcher"
       ],
       "publicTokens": [],
-      "source": "src/components/quick-ticket-composer.tsx",
+      "source": "src/components/quick-ticket-launcher.tsx",
       "geometry": {
         "margin": "none",
         "border": "child",
@@ -3276,7 +3276,7 @@
         "terminal-copy-dialog"
       ],
       "publicTokens": [],
-      "source": "src/components/terminal-clipboard-dialogs.tsx",
+      "source": "src/components/terminal-copy-dialog.tsx",
       "geometry": {
         "margin": "none",
         "border": "child",
@@ -3351,7 +3351,7 @@
         "terminal-edit-menu"
       ],
       "publicTokens": [],
-      "source": "src/components/terminal-clipboard-dialogs.tsx",
+      "source": "src/components/terminal-edit-menu.tsx",
       "geometry": {
         "margin": "none",
         "border": "child",
@@ -3467,7 +3467,7 @@
         "terminal-paste-dialog"
       ],
       "publicTokens": [],
-      "source": "src/components/terminal-clipboard-dialogs.tsx",
+      "source": "src/components/terminal-paste-dialog.tsx",
       "geometry": {
         "margin": "none",
         "border": "child",
@@ -3958,7 +3958,7 @@
         "ticket-inspector"
       ],
       "publicTokens": [],
-      "source": "src/components/ticket-inspector.tsx",
+      "source": "src/components/ticket-inspector-skeleton.tsx",
       "geometry": {
         "margin": "none",
         "border": "child",
@@ -4306,7 +4306,7 @@
       ],
       "publicClasses": [],
       "publicTokens": [],
-      "source": "src/components/workspace-controls.tsx",
+      "source": "src/components/ticket-view-action.tsx",
       "geometry": {
         "margin": "none",
         "border": "child",
@@ -4451,7 +4451,7 @@
         "workspace-header__identity"
       ],
       "publicTokens": [],
-      "source": "src/components/workspace-controls.tsx",
+      "source": "src/components/workspace-identity.tsx",
       "geometry": {
         "margin": "none",
         "border": "child",

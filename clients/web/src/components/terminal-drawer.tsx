@@ -67,10 +67,10 @@ import {
   type TerminalContextMenuAction,
   TerminalDashboard,
   type TerminalDashboardSession,
-  TerminalSession,
 } from './terminal-dashboard';
 import { TerminalFocusSearch } from './terminal-focus-search';
 import { TerminalKeyBar } from './terminal-key-bar';
+import { TerminalSession } from './terminal-session';
 
 export interface TerminalDrawerChatTab {
   id: string;

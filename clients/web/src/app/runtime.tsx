@@ -127,18 +127,17 @@ import {
   showQuickTicketComposer,
 } from '../components/quick-ticket-composer';
 import type { CompactionPreviewState, RepositorySizeState } from '../components/repository-size';
+import { SavedViewContextMenu } from '../components/saved-view-context-menu';
 import { ServerBusyBars } from '../components/server-busy-bars';
 import { ServerBusyMessage } from '../components/server-busy-message';
 import { type SettingsCategory, settingsCategoryShown } from '../components/settings-navigation';
 import type { StatsDashboardState } from '../components/stats-dashboard';
 import type { TicketStatus } from '../components/status-badge';
-import {
-  type TerminalCopyState,
-  type TerminalEditMenuState,
-  type TerminalPasteState,
-} from '../components/terminal-clipboard-dialogs';
+import { type TerminalCopyState } from '../components/terminal-copy-dialog';
 import { type TerminalDashboardGroup } from '../components/terminal-dashboard';
+import { type TerminalEditMenuState } from '../components/terminal-edit-menu';
 import { GRID_SIDEBAR_PAGED_VIEW_ID } from '../components/terminal-operations-sidebar';
+import { type TerminalPasteState } from '../components/terminal-paste-dialog';
 import { type TerminalRenameTarget } from '../components/terminal-rename-dialog';
 import { type TerminalVisibilityNamePrompt } from '../components/terminal-visibility-dialog';
 import { type TicketCloseDialogState } from '../components/ticket-close-dialog';
@@ -149,7 +148,6 @@ import { type TicketReaderDialogElement } from '../components/ticket-reader';
 import type { TicketPriority, TicketRowProps } from '../components/ticket-row';
 import { wireTicketSchedule } from '../components/ticket-schedule-interactions';
 import { type TrashRetentionDraft, type TrashRetentionFeedback } from '../components/trash-settings';
-import { SavedViewContextMenu } from '../components/view-navigation';
 import {
   type WorkspaceSort,
   type WorkspaceSortDirection,

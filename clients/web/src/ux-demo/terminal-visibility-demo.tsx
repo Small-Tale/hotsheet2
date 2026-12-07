@@ -8,8 +8,8 @@ import { createScope } from 'kerfjs/scope';
 import { Eye } from 'lucide';
 
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
+import { TerminalVisibilityDialog } from '../components/terminal-visibility-dialog';
 import {
-  TerminalVisibilityDialog,
   TerminalVisibilityNameDialog,
   type TerminalVisibilityNamePrompt,
 } from '../components/terminal-visibility-dialog';

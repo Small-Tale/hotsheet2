@@ -9,6 +9,7 @@ import {
   isGalleryMediaAttachment,
   isVideoAttachment,
 } from '../attachment-references';
+import type { AttachmentContextMenuSurface } from '../components/attachment-context-menu-surface';
 import {
   attachmentGalleryAnnotationVisible,
   type AttachmentGalleryGeometry,
@@ -17,8 +18,7 @@ import {
   type AttachmentGallerySwipeGesture,
   releaseAttachmentGalleryVideo,
 } from '../components/attachment-gallery';
-import type { AttachmentContextMenuSurface } from '../components/reader-overlay-surfaces';
-import { GallerySurface } from '../components/reader-overlay-surfaces';
+import { GallerySurface } from '../components/gallery-surface';
 import type { GalleryAnnotationTool } from '../gallery-annotation-editor';
 import {
   beginGallerySession,

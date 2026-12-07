@@ -888,47 +888,19 @@ describe('web ESLint policy', () => {
 
     /**
      * Production files that still export more than one component, with the count each may not
-     * exceed. The maintainer's decision is to split unless that is infeasible or overly
-     * burdensome; splitting these 31 files (101 exported components, most sharing their parent's BEM
-     * block, private helpers, and `kerf.components.json` entry) is tracked by HS2-MYCPKZ. A count
-     * may only go down: the test fails when a file exceeds its count or an entry goes stale.
-     * `src/ux-demo/` is out of scope: each file there is one `DemoModule` (HS2-HMVBZW) whose Demo
-     * and Settings exports form a registered entry; HS2-X1083M splits multi-entry demo modules.
+     * exceed; the test fails when a file exceeds its count or an entry goes stale, so the list only
+     * shrinks. HS2-MYCPKZ split the other HS2-RFBAQ2 entries. Each part left here would leave a
+     * declared Kerf component source and so expose a Kerf UI doctor finding its parent's source
+     * exempts (a Web Awesome progress bar, a raw form, unwired paged views); HS2-FY0D9M fixes
+     * those findings and splits them. `src/ux-demo/` is out of scope: each file there is one
+     * `DemoModule` (HS2-HMVBZW) whose Demo and Settings exports form a registered entry;
+     * HS2-X1083M splits multi-entry demo modules.
      */
     const allowlist: Readonly<Record<string, number>> = {
-      'components/active-claim.tsx': 4,
-      'components/ai-content-label.tsx': 2,
-      'components/ai-conversation.tsx': 4,
-      'components/app-empty-state.tsx': 4,
-      'components/attachment-gallery.tsx': 2,
-      'components/corrupt-ticket-row.tsx': 2,
-      'components/hs1-migration.tsx': 6,
-      'components/note-card.tsx': 4,
-      'components/permission-request-card.tsx': 2,
-      'components/project-dialog.tsx': 2,
-      'components/project-strip-actions.tsx': 2,
-      'components/project-tab-context-menu.tsx': 2,
-      'components/provider-setup-form.tsx': 2,
-      'components/quick-ticket-composer.tsx': 2,
-      'components/reader-overlay-surfaces.tsx': 14,
-      'components/repository-status-popover.tsx': 2,
-      'components/saved-view-dialog.tsx': 2,
-      'components/sidebar-panel.tsx': 2,
-      'components/status-badge.tsx': 2,
-      'components/terminal-clipboard-dialogs.tsx': 3,
-      'components/terminal-dashboard.tsx': 7,
+      'components/hs1-migration.tsx': 2,
       'components/terminal-visibility-dialog.tsx': 2,
-      'components/ticket-code-review.tsx': 2,
-      'components/ticket-duplicate-backlinks.tsx': 2,
-      'components/ticket-inspector.tsx': 2,
-      'components/ticket-search-field.tsx': 4,
-      'components/ticket-sources-settings.tsx': 2,
-      'components/ticket-tag-editor.tsx': 2,
-      'components/view-navigation.tsx': 2,
-      'components/workspace-composition-surfaces.tsx': 7,
-      'components/workspace-controls.tsx': 4,
+      'components/workspace-composition-surfaces.tsx': 2,
     };
-
     const srcRoot = new URL('.', import.meta.url).pathname;
     function componentCounts(): Record<string, number> {
       const counts: Record<string, number> = {};

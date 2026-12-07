@@ -4,7 +4,9 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { allFeaturesOn, featureSettings, resetFeatureSettings } from '../feature-areas';
-import { ConfidenceBadge, confidenceBand, NoteCard, NoteEditor, RespondToFeedbackButton } from './note-card';
+import { ConfidenceBadge, confidenceBand, NoteCard } from './note-card';
+import { NoteEditor } from './note-editor';
+import { RespondToFeedbackButton } from './respond-to-feedback-button';
 
 // These tests exercise the features themselves, so every feature area is on (HS2-3GJZGG).
 beforeEach(() => {

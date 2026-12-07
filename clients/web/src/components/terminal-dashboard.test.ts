@@ -2,15 +2,12 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  FixedAspectTerminalCard,
-  TerminalDashboard,
-  TerminalDashboardControls,
-  type TerminalDashboardGroup,
-  TerminalPreview,
-  TerminalSession,
-  TerminalVisibilityControls,
-} from './terminal-dashboard';
+import { FixedAspectTerminalCard } from './fixed-aspect-terminal-card';
+import { TerminalDashboard, type TerminalDashboardGroup } from './terminal-dashboard';
+import { TerminalDashboardControls } from './terminal-dashboard-controls';
+import { TerminalPreview } from './terminal-preview';
+import { TerminalSession } from './terminal-session';
+import { TerminalVisibilityControls } from './terminal-visibility-controls';
 
 const groups: TerminalDashboardGroup[] = [
   {
@@ -43,6 +40,9 @@ const groups: TerminalDashboardGroup[] = [
   },
 ];
 const css = readFileSync(new URL('./terminal-dashboard.css', import.meta.url), 'utf8');
+// TerminalSession and TerminalPreview own their stylesheets since HS2-MYCPKZ.
+const sessionCss = readFileSync(new URL('./terminal-session.css', import.meta.url), 'utf8');
+const previewCss = readFileSync(new URL('./terminal-preview.css', import.meta.url), 'utf8');
 
 describe('TerminalDashboard', () => {
   it('offers a clear action only for a halted terminal in its More actions menu (HS2-6J79SA)', () => {
@@ -520,19 +520,23 @@ describe('TerminalDashboard', () => {
       'class="terminal-session" data-key="p:t1" data-mobile="false"',
     );
     expect(String(TerminalSession({ session, mobile: true }))).toContain('data-mobile="true"');
-    expect(css).toContainSource(".terminal-session[data-mobile='true'] .terminal-viewport { overflow: clip; }");
+    expect(sessionCss).toContainSource(".terminal-session[data-mobile='true'] .terminal-viewport { overflow: clip; }");
   });
   it('owns the dedicated session presentation and its focus-mode variant (HS2-YNW0B3)', () => {
     const session = { id: 't1', projectId: 'p', projectName: 'P', alive: true, busy: false, scrollback: '' };
     expect(String(TerminalSession({ session }))).toContain('data-focus="false"');
     expect(String(TerminalSession({ session, focus: true }))).toContain('data-focus="true"');
     expect(String(TerminalSession({ session, active: false }))).toMatch(/class="terminal-session"[^>]*hidden/);
-    expect(css).toMatchSource(/\.terminal-session \.terminal-viewport \{[^}]*padding: var\(--kui-space-xs\)/);
-    expect(css).toContainSource(".terminal-session[data-focus='true'] .terminal-viewport { padding: 0; }");
-    expect(css).toContainSource('.terminal-session .xterm { background: var(--hs-terminal-background); }');
-    // The dedicated rules follow the shared viewport rules so they win in every connection state.
-    expect(css.indexOf('.terminal-session .terminal-viewport {')).toBeGreaterThan(
-      css.indexOf(".terminal-viewport[data-connection='error'] {"),
+    expect(sessionCss).toMatchSource(/\.terminal-session \.terminal-viewport \{[^}]*padding: var\(--kui-space-xs\)/);
+    expect(sessionCss).toContainSource(".terminal-session[data-focus='true'] .terminal-viewport { padding: 0; }");
+    expect(sessionCss).toContainSource('.terminal-session .xterm { background: var(--hs-terminal-background); }');
+    // The dedicated rules follow the shared viewport rules so they win in every connection state: the
+    // session module imports its sheet after the dashboard sheet that holds those rules.
+    expect(css).toContain(".terminal-viewport[data-connection='error'] {");
+    const sessionSource = readFileSync(new URL('./terminal-session.tsx', import.meta.url), 'utf8');
+    expect(sessionSource.indexOf("import './terminal-dashboard.css';")).toBeGreaterThanOrEqual(0);
+    expect(sessionSource.indexOf("import './terminal-session.css';")).toBeGreaterThan(
+      sessionSource.indexOf("import './terminal-dashboard.css';"),
     );
     const drawerCss = readFileSync(new URL('./terminal-drawer.css', import.meta.url), 'utf8');
     expect(drawerCss).not.toContain('.terminal-session');
@@ -549,11 +553,11 @@ describe('TerminalDashboard', () => {
     expect(
       String(TerminalPreview({ projectId: 'p', terminalId: 't1', viewportKey: 'k', fallback: 'Waiting' })),
     ).toContain('Waiting');
-    expect(css).toMatchSource(
+    expect(previewCss).toMatchSource(
       /\.terminal-preview__frame \{[^}]*inset: var\(--terminal-preview-inset, var\(--kui-space-l\)\);[^}]*border-radius: var\(--terminal-preview-radius, var\(--wa-border-radius-m\)\)/,
     );
     // The fallback shows only while connecting; an ended stream keeps its last frame (HS2-QWT94V).
-    expect(css).toMatchSource(
+    expect(previewCss).toMatchSource(
       /\.terminal-preview:has\( \.terminal-viewport\[data-connection='connected'\], \.terminal-viewport\[data-connection='reconnecting'\], \.terminal-viewport\[data-connection='ended'\] \) \.terminal-preview__fallback \{ display: none; \}/,
     );
     expect(css).toMatchSource(

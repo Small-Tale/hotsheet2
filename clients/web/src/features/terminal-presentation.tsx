@@ -12,15 +12,16 @@ import {
   EMPTY_CONVERSATION,
 } from '../ai-conversation';
 import { type ToolConnection } from '../api';
-import { AIConversation, type AIConversationProps, AIConversationToolbar } from '../components/ai-conversation';
+import { AIConversation, type AIConversationProps } from '../components/ai-conversation';
+import { AIConversationSurface } from '../components/ai-conversation-surface';
+import { AIConversationToolbar } from '../components/ai-conversation-toolbar';
 import type { ConfidenceCalibrationState } from '../components/confidence-calibration';
+import { type GlobalWorkspaceSurfaceProps } from '../components/global-workspace-surface';
 import { type ProjectTabBarMode } from '../components/project-tab-bar';
-import { AIConversationSurface } from '../components/reader-overlay-surfaces';
 import type { CompactionPreviewState, RepositorySizeState } from '../components/repository-size';
 import type { StatsDashboardState } from '../components/stats-dashboard';
 import { type MobileMagnifiedTerminal, type TerminalDashboardGroup } from '../components/terminal-dashboard';
 import { type TerminalDrawerChatTab, type TerminalDrawerProps } from '../components/terminal-drawer';
-import { type GlobalWorkspaceSurfaceProps } from '../components/workspace-composition-surfaces';
 import type { PendingDrawerTab } from '../drawer-tab-order';
 import type { Project } from '../interactions/types';
 import type { MobileTerminalFocusState } from '../mobile-terminal-focus';

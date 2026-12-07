@@ -22,21 +22,7 @@ import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import { ToolbarText } from '@kerfjs/ui/toolbar-text';
 import { computed, type ReadonlySignal } from 'kerfjs';
 import type { SafeHtml } from 'kerfjs/jsx-runtime';
-import {
-  ArrowUp,
-  Bot,
-  Brain,
-  ChevronDown,
-  CircleAlert,
-  Copy,
-  Download,
-  Hourglass,
-  Image,
-  MessageSquare,
-  Paperclip,
-  Square,
-  X,
-} from 'lucide';
+import { ArrowUp, Bot, CircleAlert, Copy, Download, Hourglass, Image, MessageSquare, Paperclip, X } from 'lucide';
 
 import {
   type ConversationActivity,
@@ -51,13 +37,16 @@ import {
 import { contextMenuAnchor } from '../context-menu-position';
 import { activityGroupExpanded } from '../conversation-activity-disclosure';
 import { conversationContextMenu } from '../conversation-context-menu';
-import { hostActionsAvailableHere, hostOnlyDisabledReason } from '../host-only-actions';
 import { COMMANDS_AND_AI_ACTIONS, COMMANDS_AND_AI_TARGETS } from '../interaction-attrs/commands-and-ai';
 import type { PermissionItem } from '../permission-notifications';
-import { AIContentFeedback, AIContentLabel } from './ai-content-label';
+import { AIContentFeedback } from './ai-content-feedback';
+import { AIContentLabel } from './ai-content-label';
+import { AIConversationToolbar } from './ai-conversation-toolbar';
 import { MarkdownPreview } from './markdown-preview';
 import { PermissionRequestCard } from './permission-request-card';
-import { providerModelEffortEntries } from './provider-model-effort-menu';
+
+// The cataloged AIConversation surface publishes its host-toolbar part from its own module (HS2-MYCPKZ).
+export { AIConversationToolbar } from './ai-conversation-toolbar';
 
 export interface AIConversationProps {
   open: boolean;
@@ -139,7 +128,7 @@ function UsageLine({ usage }: { usage: ConversationUsage }) {
   );
 }
 
-export function ConversationMessages({
+function ConversationMessages({
   tool,
   messages,
   feedbackAvailable = false,
@@ -351,140 +340,6 @@ function handsetDevice(): ReadonlySignal<boolean> {
 }
 
 /**
- * The conversation's toolbar controls: the provider/model/effort selector, Save, and Stop. The
- * dialog renders them in its header toolbar; the bottom drawer renders them in its tab toolbar,
- * so the embedded presentation carries no title bar or settings row (HS2-DMH8MX, HS2-59F7WK).
- * Every control dispatches the same delegated actions `wireAiConversation` handles.
- */
-export function AIConversationToolbar({
-  tool,
-  messages,
-  busy,
-  interruptible,
-  presentation = 'dialog',
-  providerId,
-  providers = [],
-  canChangeProvider = false,
-  model,
-  effort,
-  models = [],
-  efforts = [],
-  canChangeModel = false,
-  canChangeEffort = false,
-  permissionMode,
-  permissionModes = [],
-  canChangePermissionMode = false,
-  readOnly = false,
-  readOnlyContext = 'saved',
-  hostActionsAvailable = hostActionsAvailableHere(),
-}: AIConversationProps) {
-  const previewOnly = readOnly && readOnlyContext === 'preview',
-    // The drawer's tab toolbar uses compact borderless groups beside its own controls, and its
-    // menu opens upward from the bottom drawer; the dialog header keeps contained default groups
-    // and opens the menu downward.
-    embedded = presentation === 'embedded',
-    groupStyle = embedded ? ({ appearance: 'borderless', size: 'compact' } as const) : {};
-  const saveAction = previewOnly ? null : (
-    <button
-      type="button"
-      {...COMMANDS_AND_AI_ACTIONS.saveConversation.attrs}
-      disabled={busy || messages.length === 0 || !hostActionsAvailable}
-      aria-label="Save Conversation"
-      title={
-        hostOnlyDisabledReason('conversation-export', hostActionsAvailable) ??
-        (busy ? 'Wait for the active response before saving' : 'Save conversation')
-      }
-    >
-      <LucideIcon icon={Download} name="download" />
-    </button>
-  );
-  const stopAction =
-    busy && interruptible ? (
-      <button
-        type="button"
-        {...COMMANDS_AND_AI_ACTIONS.stopConversation.attrs}
-        aria-label={`Stop ${tool}`}
-        title={`Stop ${tool}`}
-      >
-        <LucideIcon icon={Square} name="square" />
-      </button>
-    ) : null;
-  const activeModel = models.find((item) => item.id === model),
-    currentModelLabel = activeModel?.label ?? model ?? '',
-    customModel = model && !activeModel ? model : undefined,
-    currentEffort = effort ?? (efforts.length ? efforts[0] : undefined);
-  const providerChoices = providers.filter((item) => item.id !== providerId),
-    providerChangeable = canChangeProvider && providerChoices.length > 0,
-    currentProviderLabel = providers.find((item) => item.id === providerId)?.label ?? tool,
-    permissionChangeable = canChangePermissionMode && permissionModes.length > 0;
-  const sessionControls =
-    !readOnly &&
-    (providerChangeable ||
-      (canChangeModel && models.length) ||
-      (canChangeEffort && efforts.length) ||
-      permissionChangeable) ? (
-      <>
-        <ToolbarControlGroup single nestedDropdown content="mixed" {...groupStyle}>
-          <PopupMenu
-            label={
-              permissionChangeable
-                ? 'Change Provider, Model, Effort, and Permissions'
-                : 'Change Provider, Model, and Effort'
-            }
-            triggerContent={
-              <span class="ai-conversation__model" data-component="conversation-model-control">
-                <LucideIcon icon={Brain} name="brain" color={uiColor('neutral-on-quiet')} />
-                {canChangeModel && currentModelLabel ? (
-                  <span class="ai-conversation__model-name">
-                    <Text variant="span" size="compact" wrap="truncate" title={model}>
-                      {currentModelLabel}
-                    </Text>
-                  </span>
-                ) : null}
-                <LucideIcon icon={ChevronDown} name="chevron-down" color={uiColor('neutral-on-quiet')} />
-              </span>
-            }
-            caret={false}
-            placement={embedded ? 'top-end' : 'bottom-end'}
-            rootAttributes={{ 'data-conversation-model-menu': 'true' }}
-            items={providerModelEffortEntries({
-              actions: {
-                provider: 'select-conversation-provider',
-                model: 'select-conversation-model',
-                effort: 'select-conversation-effort',
-                manualModel: 'open-conversation-manual-model',
-                permissionMode: 'select-conversation-permission-mode',
-              },
-              providers: providerChangeable
-                ? { choices: providers, currentId: providerId, currentLabel: currentProviderLabel }
-                : undefined,
-              model:
-                canChangeModel && models.length > 0
-                  ? { choices: models, currentId: activeModel?.id, currentLabel: currentModelLabel, customModel }
-                  : undefined,
-              effort: canChangeEffort && efforts.length > 0 ? { efforts, current: currentEffort } : undefined,
-              permission: permissionChangeable ? { modes: permissionModes, current: permissionMode } : undefined,
-            })}
-          />
-        </ToolbarControlGroup>
-      </>
-    ) : null;
-  return (
-    <>
-      {sessionControls}
-      {(saveAction || stopAction) && (
-        <ToolbarControlGroup label={`${tool} Conversation Actions`} {...groupStyle}>
-          <>
-            {saveAction}
-            {stopAction}
-          </>
-        </ToolbarControlGroup>
-      )}
-    </>
-  );
-}
-
-/**
  * Below this chat height the chat is compact: the stuck banner takes its one-line form, the
  * selection status appears only when messages are selected, and the draft grows to 3 rows.
  */
@@ -517,7 +372,7 @@ export function embeddedComposerLayout(availableHeight: number | undefined): {
  * status whose title changes at most once a minute. `compact` (a short drawer chat, HS2-SZZGC6)
  * gives the banner its one-line short form, still with the Stop action.
  */
-export function ConversationTurnProgressLine({
+function ConversationTurnProgressLine({
   progress,
   tool,
   interruptible,

@@ -34,13 +34,13 @@ import {
   type AttachmentGallerySwipeGesture,
   attachmentGallerySwipeGesture,
   attachmentGalleryZoomModel,
-  GalleryVolumePanel,
 } from '../components/attachment-gallery';
 import {
   type AttachmentGalleryControlBindings,
   wireAttachmentGalleryControls,
   wireGalleryVolumeSurface,
 } from '../components/attachment-gallery-interactions';
+import { GalleryVolumePanel } from '../components/gallery-volume-panel';
 import { attachmentBatchPurpose } from '../components/ticket-attachments';
 import { wireTicketAttachmentActions } from '../components/ticket-attachments-interactions';
 import { copyText } from '../copy-text';

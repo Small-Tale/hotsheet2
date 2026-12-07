@@ -7,10 +7,10 @@ import {
   QuickTicketComposer,
   quickTicketComposerHidden,
   quickTicketComposerPanel,
-  QuickTicketLauncher,
   showQuickTicketComposer,
   strandedNewTicketAttachments,
 } from './quick-ticket-composer';
+import { QuickTicketLauncher } from './quick-ticket-launcher';
 
 describe('QuickTicketComposer', () => {
   it('HS2-Y32T8A disables the Up Next star, unpressed, for a source without Up Next', () => {

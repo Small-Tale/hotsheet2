@@ -25,7 +25,7 @@ import type { LiveClaimNoticeProps } from '../components/active-claim';
 import type { AdvisoryClaimNoticeProps } from '../components/advisory-claim-notice';
 import type { JobsListProps } from '../components/jobs-list';
 import { type MarkdownEditorMode } from '../components/markdown-editor';
-import type { NotWorkingSurface } from '../components/reader-overlay-surfaces';
+import type { NotWorkingSurface } from '../components/not-working-surface';
 import { type TicketStatus } from '../components/status-badge';
 import type { TicketBlockersProps } from '../components/ticket-blockers';
 import { type InspectorTab, type TicketInspectorProps } from '../components/ticket-inspector';

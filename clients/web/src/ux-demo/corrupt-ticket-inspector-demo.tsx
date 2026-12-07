@@ -3,7 +3,8 @@ import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import type { CorruptTicket } from '../api';
-import { CorruptTicketInspector, type CorruptTicketRecoveryState } from '../components/corrupt-ticket-row';
+import { CorruptTicketInspector } from '../components/corrupt-ticket-inspector';
+import { type CorruptTicketRecoveryState } from '../components/corrupt-ticket-row';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { DemoEvent } from './components/demo-event';
 import type { DemoModule } from './demo-module';

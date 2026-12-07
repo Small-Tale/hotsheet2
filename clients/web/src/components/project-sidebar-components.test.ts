@@ -12,7 +12,8 @@ import { DriveControl } from './drive-control';
 import { ProjectSidebar } from './project-sidebar';
 import { aggregateAlignedChartValues, chartDomainMaximum, ProjectSummary } from './project-summary';
 import { RepositorySummary } from './repository-summary';
-import { SavedViewContextMenu, ViewNavigation } from './view-navigation';
+import { SavedViewContextMenu } from './saved-view-context-menu';
+import { ViewNavigation } from './view-navigation';
 
 // These tests exercise the features themselves, so every feature area is on (HS2-3GJZGG).
 beforeEach(() => {

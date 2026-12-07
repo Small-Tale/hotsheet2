@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { TerminalCopyDialog, TerminalEditMenu, TerminalPasteDialog } from './terminal-clipboard-dialogs';
+import { TerminalCopyDialog } from './terminal-copy-dialog';
+import { TerminalEditMenu } from './terminal-edit-menu';
+import { TerminalPasteDialog } from './terminal-paste-dialog';
 
 describe('TerminalCopyDialog', () => {
   it('renders a closed dialog with no state', () => {

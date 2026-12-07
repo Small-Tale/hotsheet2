@@ -35,11 +35,8 @@ import { ticketInspectorPanel } from '../components/ticket-inspector';
 import { ticketInspectorPlaceholderPanel } from '../components/ticket-inspector-placeholder';
 import { TicketList } from '../components/ticket-list';
 import { ticketReaderNavigationView } from '../components/ticket-reader-view';
-import {
-  unavailableInspectorPanel,
-  unavailableSidebarPanel,
-  UnavailableTerminalDrawer,
-} from '../components/workspace-composition-surfaces';
+import { UnavailableTerminalDrawer } from '../components/unavailable-terminal-drawer';
+import { unavailableInspectorPanel, unavailableSidebarPanel } from '../components/workspace-composition-surfaces';
 import { WorkspaceControls, WorkspaceIdentity } from '../components/workspace-header';
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
 import { phoneReaderViewKey } from '../phone-navigation';

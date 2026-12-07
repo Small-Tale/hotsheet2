@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { hostHealthFixture, LONG_PROCESS_NAME } from '../ux-demo/host-health-fixtures';
+import { GlobalWorkspaceSurface } from './global-workspace-surface';
 import { StatsThisMac } from './stats-this-mac';
-import { GlobalWorkspaceSurface } from './workspace-composition-surfaces';
 
 const cardOf = (html: string, id: string) => new RegExp(`<[^>]*data-card="${id}"[^>]*>`).exec(html)?.[0] ?? '';
 

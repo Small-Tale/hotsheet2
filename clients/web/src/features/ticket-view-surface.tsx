@@ -2,9 +2,12 @@ import type { Signal } from 'kerfjs';
 
 import { type Capabilities, type CustomView, type TicketRow as WireTicketRow } from '../api';
 import { boardGroupMoveTargets } from '../board-pagination';
-import { TicketContextMenuSurface, type TicketContextMenuSurfaceProps } from '../components/reader-overlay-surfaces';
 import { type TicketStatus } from '../components/status-badge';
 import { type TicketCloseDialogState } from '../components/ticket-close-dialog';
+import {
+  TicketContextMenuSurface,
+  type TicketContextMenuSurfaceProps,
+} from '../components/ticket-context-menu-surface';
 import { type TicketPriority } from '../components/ticket-row';
 import { type TicketViewActionSpec } from '../components/workspace-header';
 import { featureOn } from '../feature-areas';

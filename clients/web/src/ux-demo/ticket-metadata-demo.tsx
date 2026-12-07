@@ -18,7 +18,7 @@ import {
   type AttachmentContextMenuOrigin,
   wireAttachmentContextMenuOpeners,
 } from '../components/attachment-context-menu-interactions';
-import { AttachmentGallery, attachmentGalleryZoomModel, GalleryVolumePanel } from '../components/attachment-gallery';
+import { AttachmentGallery, attachmentGalleryZoomModel } from '../components/attachment-gallery';
 import {
   type AttachmentGalleryControlBindings,
   wireAttachmentGalleryControls,
@@ -26,6 +26,7 @@ import {
 } from '../components/attachment-gallery-interactions';
 import { BulkTicketDialog } from '../components/bulk-ticket-dialog';
 import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
+import { GalleryVolumePanel } from '../components/gallery-volume-panel';
 import { type TicketAttachmentItem, TicketAttachments } from '../components/ticket-attachments';
 import { wireTicketAttachmentActions } from '../components/ticket-attachments-interactions';
 import { TicketBlockers } from '../components/ticket-blockers';

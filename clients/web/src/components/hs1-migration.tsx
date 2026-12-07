@@ -1,5 +1,5 @@
-import './hs1-migration.css';
 import '@awesome.me/webawesome/dist/components/progress-bar/progress-bar.js';
+import './hs1-migration.css';
 
 import { Button } from '@kerfjs/ui/button';
 import { uiColor } from '@kerfjs/ui/css-values';
@@ -8,25 +8,15 @@ import { ListInsetText } from '@kerfjs/ui/list-inset-text';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Row } from '@kerfjs/ui/row';
 import { StateBanner } from '@kerfjs/ui/state-banner';
-import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
 import { ValueTable, ValueTableRow } from '@kerfjs/ui/value-table';
-import { ArchiveRestore, Database, Trash2 } from 'lucide';
+import { ArchiveRestore } from 'lucide';
 
 import { hostActionsAvailableHere, hostOnlyDisabledReason } from '../host-only-actions';
 import { PROJECT_LIFECYCLE_ACTIONS, PROJECT_LIFECYCLE_TARGETS } from '../interaction-attrs/project-lifecycle';
 import { migrationCounter, type MigrationJob, migrationPercent, migrationPhaseLabel } from '../migration-progress';
-import { ShellBanner } from './shell-banner';
-
-/** A detected filesystem path shown as a compact code value inside the source ValueTable. */
-function SourcePath({ path }: { path: string }) {
-  return (
-    <Text variant="span" size="compact" wrap="anywhere">
-      <code>{path}</code>
-    </Text>
-  );
-}
+import { SourcePath } from './hs1-source-path';
 
 export interface Hs1MigrationDialogProps {
   projectName: string;
@@ -150,102 +140,6 @@ export function Hs1MigrationDialog({
   );
 }
 
-export function Hs1MigrationBanner({
-  databasePath,
-  hostActionsAvailable = hostActionsAvailableHere(),
-}: {
-  databasePath: string;
-  hostActionsAvailable?: boolean;
-}) {
-  const reason = hostOnlyDisabledReason('hs1-migration', hostActionsAvailable);
-  return (
-    <ShellBanner
-      component="hs1-migration-banner"
-      title="Hot Sheet 1 data is available to import"
-      detail={[databasePath, reason].filter(Boolean).join(' ')}
-      tone="info"
-      icon={<LucideIcon icon={Database} name="database" />}
-      action={
-        <button
-          type="button"
-          {...PROJECT_LIFECYCLE_ACTIONS.openHs1Migration.attrs}
-          disabled={Boolean(reason)}
-          title={reason}
-        >
-          Import…
-        </button>
-      }
-    />
-  );
-}
-export function Hs1CleanupBanner({
-  hostActionsAvailable = hostActionsAvailableHere(),
-}: {
-  hostActionsAvailable?: boolean;
-} = {}) {
-  const reason = hostOnlyDisabledReason('hs1-migration', hostActionsAvailable);
-  return (
-    <ShellBanner
-      component="hs1-cleanup-banner"
-      title="Hot Sheet 1 import is safely backed up"
-      detail={['The old local Hot Sheet 1 files can now be removed.', reason].filter(Boolean).join(' ')}
-      tone="success"
-      actionPlacement="below"
-      icon={<LucideIcon icon={Trash2} name="trash-2" />}
-      action={
-        <>
-          <button type="button" {...PROJECT_LIFECYCLE_ACTIONS.dismissHs1Cleanup.attrs}>
-            Dismiss
-          </button>
-          <button
-            type="button"
-            {...PROJECT_LIFECYCLE_ACTIONS.removeHs1Data.attrs}
-            disabled={Boolean(reason)}
-            title={reason}
-          >
-            Delete Old Files…
-          </button>
-        </>
-      }
-    />
-  );
-}
-
-export function Hs1RegistrationRepairBanner({
-  hostActionsAvailable = hostActionsAvailableHere(),
-}: {
-  hostActionsAvailable?: boolean;
-} = {}) {
-  const reason = hostOnlyDisabledReason('hs1-migration', hostActionsAvailable);
-  return (
-    <ShellBanner
-      component="hs1-cleanup-banner"
-      title="Hot Sheet 1 may reopen this imported project"
-      detail={['An old saved-project or channel registration remains after the local database was removed.', reason]
-        .filter(Boolean)
-        .join(' ')}
-      tone="warning"
-      actionPlacement="below"
-      icon={<LucideIcon icon={Database} name="database" />}
-      action={
-        <>
-          <button type="button" {...PROJECT_LIFECYCLE_ACTIONS.dismissHs1Cleanup.attrs}>
-            Dismiss
-          </button>
-          <button
-            type="button"
-            {...PROJECT_LIFECYCLE_ACTIONS.removeHs1Data.attrs}
-            disabled={Boolean(reason)}
-            title={reason}
-          >
-            Repair Old App Registration…
-          </button>
-        </>
-      }
-    />
-  );
-}
-
 /** The warnings a retry can resolve. A record saved before HS2-22SYSB names none, so all of its warnings count. */
 export const actionableWarnings = (job: MigrationJob) => job.actionableWarnings ?? job.warnings;
 
@@ -347,61 +241,5 @@ export function Hs1JobBanner({
         </List>
       </List>
     </div>
-  );
-}
-
-/**
- * A Hot Sheet 1 import or backup job's details, shown from its banner's Details button in a modal
- * dialog rather than expanded below the banner (HS2-EEBM4W): the destination, what progress means,
- * the error, and any warnings. Closing it (its close button or Escape) clears the app state.
- */
-export function Hs1JobDetailsDialog({ job }: { job?: MigrationJob }) {
-  if (!job) return null;
-  const subject = job.kind === 'import' ? 'Import' : 'Backup';
-  return (
-    <DialogSurface
-      label={`${subject} Details`}
-      describedBy="hs1-job-details-summary"
-      rootAttributes={{
-        'data-key': 'hs1-job-details-dialog',
-        ...PROJECT_LIFECYCLE_TARGETS.hs1JobDetailsDialog.attrs,
-        'data-controlled-open': 'true',
-      }}
-    >
-      <List gap="m">
-        <ListInsetText sides="rl">
-          <Text variant="p" tone="quiet" flush id="hs1-job-details-summary">
-            Progress describes the current phase. Completion includes verification and project setup.
-          </Text>
-        </ListInsetText>
-        <ValueTable label={`${subject} details`}>
-          <ValueTableRow
-            label={job.kind === 'import' ? 'Import destination' : 'Backup repository'}
-            value={<SourcePath path={job.store} />}
-          />
-          <ValueTableRow label="Phase" value={migrationPhaseLabel(job.progress)} />
-        </ValueTable>
-        {job.error || job.warnings.length > 0 ? (
-          <ListInsetText sides="rl">
-            <List gap="xs">
-              {job.error ? (
-                <Text variant="p" wrap="anywhere" flush>
-                  {job.error}
-                </Text>
-              ) : (
-                <></>
-              )}
-              {job.warnings.map((warning) => (
-                <Text variant="p" wrap="anywhere" flush>
-                  {warning}
-                </Text>
-              ))}
-            </List>
-          </ListInsetText>
-        ) : (
-          <></>
-        )}
-      </List>
-    </DialogSurface>
   );
 }

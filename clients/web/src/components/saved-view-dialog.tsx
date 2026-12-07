@@ -13,7 +13,7 @@ import {
   VIEWS_AND_SAVED_VIEWS_TARGETS,
 } from '../interaction-attrs/views-and-saved-views';
 import { inlineSearchTokens } from '../ticket-search-model';
-import { TicketSearchFormField } from './ticket-search-field';
+import { TicketSearchFormField } from './ticket-search-form-field';
 
 export interface SavedViewDialogProps {
   open: boolean;
@@ -109,64 +109,6 @@ export function SavedViewDialog({
             </footer>
           </List>
         </form>
-      </DialogSurface>
-    </div>
-  );
-}
-
-export function SavedViewDeleteDialog({
-  open,
-  name,
-  busy = false,
-  error = '',
-}: {
-  open: boolean;
-  name: string;
-  busy?: boolean;
-  error?: string;
-}) {
-  return (
-    <div data-key="saved-view-dialog-2">
-      <DialogSurface
-        label="Delete View?"
-        preferredWidth={remify(512)}
-        viewportGutter={remify(16)}
-        rootAttributes={{
-          'data-key': 'saved-view-dialog-2',
-          ...VIEWS_AND_SAVED_VIEWS_TARGETS.savedViewDeleteDialog.attrs,
-          'data-controlled-open': String(open),
-        }}
-      >
-        <List gap="l">
-          <Text tone="quiet">
-            Delete <strong>{name}</strong> for everyone using this ticket store? Tickets are not affected.
-          </Text>
-          {error ? (
-            <Text flush tone="danger" role="alert">
-              {error}
-            </Text>
-          ) : undefined}
-          <footer>
-            <Row hAlign="right" vAlign="middle" gap="xs">
-              <Button
-                emphasis="plain"
-                type="button"
-                action={VIEWS_AND_SAVED_VIEWS_ACTIONS.cancelDeleteSavedView.value}
-                disabled={busy || undefined}
-              >
-                Cancel
-              </Button>
-              <Button
-                tone={'danger'}
-                type="button"
-                action={VIEWS_AND_SAVED_VIEWS_ACTIONS.confirmDeleteSavedView.value}
-                disabled={busy || undefined}
-              >
-                {busy ? 'Deleting…' : 'Delete View'}
-              </Button>
-            </Row>
-          </footer>
-        </List>
       </DialogSurface>
     </div>
   );

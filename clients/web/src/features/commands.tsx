@@ -15,10 +15,10 @@ import {
   nextCommandDefinition,
   reorderCommandSettings as reorderCommandSettingsState,
 } from '../command-settings-workflow';
+import { CommandDialogSurface } from '../components/command-dialog-surface';
 import { CommandGroupDialog } from '../components/command-group-dialog';
 import { commandIconNeedsCatalog } from '../components/command-icon';
 import { COMMAND_EDITOR_DIALOG_ID, type CommandSettingsLoadState } from '../components/command-settings-editor';
-import { CommandDialogSurface } from '../components/reader-overlay-surfaces';
 import type { TicketStatus } from '../components/status-badge';
 import type { Control, Project } from '../interactions/types';
 import { loadLucideCatalog } from '../lucide-catalog';

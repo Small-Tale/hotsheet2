@@ -1,8 +1,9 @@
 import { signal } from 'kerfjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ChangeEvidenceView } from './change-evidence-dialog';
 import { type RepositoryBrowserBindings, wireRepositoryBrowser } from './repository-status-interactions';
-import type { ChangeEvidenceView, RepositoryFileMenu, RepositoryStatusView } from './repository-status-popover';
+import type { RepositoryFileMenu, RepositoryStatusView } from './repository-status-popover';
 import type { CodeReviewComparison } from './ticket-code-review';
 
 interface Registration {

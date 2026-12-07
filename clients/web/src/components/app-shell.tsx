@@ -24,7 +24,7 @@ import { SHELL_AND_GLOBAL_ACTIONS } from '../interaction-attrs/shell-and-global'
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
 import { STANDBY_ICON } from '../live-state-icons';
 import { WORKSPACE_TOOLBAR_LABEL } from '../workspace-toolbar-visibility';
-import type { MinimizedProjectChoice } from './project-strip-actions';
+import type { MinimizedProjectChoice } from './add-project-action';
 import type { ProjectTabProps } from './project-tab';
 import type { ProjectTabBarMode } from './project-tab-bar';
 import { ProjectTabBar } from './project-tab-bar';
@@ -34,7 +34,7 @@ import {
   workbenchRailPanel,
   workbenchSidebarPanel,
 } from './sidebar-panel';
-import { TicketViewAction, type TicketViewActionSpec } from './workspace-controls';
+import { TicketViewAction, type TicketViewActionSpec } from './ticket-view-action';
 
 /** The Workbench id; Kerf derives the panel ids `app-left-rail`, `app-right-rail`, and `app-bottom-drawer`. */
 export const APP_WORKBENCH_ID = 'app';

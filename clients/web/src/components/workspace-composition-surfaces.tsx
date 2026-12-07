@@ -1,37 +1,23 @@
 import '@kerfjs/ui/layout.css';
 
-import { Button } from '@kerfjs/ui/button';
 import { EmptyState } from '@kerfjs/ui/empty-state';
 import { List } from '@kerfjs/ui/list';
-import { Pane } from '@kerfjs/ui/pane';
-import { Text } from '@kerfjs/ui/text';
 import type { SafeHtml } from 'kerfjs/jsx-runtime';
 
-import { featureOn } from '../feature-areas';
-import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
 import type { UnavailableRegionMessage } from '../project-unavailable-shell';
-import { ConfidenceCalibration, type ConfidenceCalibrationState } from './confidence-calibration';
 import { MilestoneList, type MilestoneListProps } from './milestone-list';
 import { NotificationCenter } from './notification-center';
-import { NotificationNavigation, notificationNavigationPanel, type NotificationView } from './notification-navigation';
+import { notificationNavigationPanel, type NotificationView } from './notification-navigation';
 import { OrchestrationTimelineView, type OrchestrationTimelineViewProps } from './orchestration-timeline-view';
-import { ProjectSidebar, projectSidebarPanel, type ProjectSidebarProps } from './project-sidebar';
-import { type CompactionPreviewState, RepositorySize, type RepositorySizeState } from './repository-size';
-import { type SettingsCategory, SettingsNavigation, settingsNavigationPanel } from './settings-navigation';
+import { projectSidebarPanel, type ProjectSidebarProps } from './project-sidebar';
+import { type SettingsCategory, settingsNavigationPanel } from './settings-navigation';
 import { inspectorToggle, type NavigationPanelParts, type SidebarPanelParts } from './sidebar-panel';
-import { StatsDashboard, type StatsDashboardProps } from './stats-dashboard';
-import { StatsOvernight, type StatsOvernightProps } from './stats-overnight';
-import { StatsRightNow, type StatsRightNowProps } from './stats-right-now';
-import { StatsThisMac, type StatsThisMacProps } from './stats-this-mac';
-import { SystemsView, type SystemsViewProps } from './systems-view';
-import { TerminalDashboard, type TerminalDashboardProps } from './terminal-dashboard';
-import { TerminalDrawer, type TerminalDrawerProps } from './terminal-drawer';
 import {
   terminalOperationsPanel,
   type TerminalOperationsPanelProps,
   TerminalOperationsSidebar,
 } from './terminal-operations-sidebar';
-import { TerminalTicketRail, terminalTicketRailPanel, type TerminalTicketRailProps } from './terminal-ticket-rail';
+import { terminalTicketRailPanel, type TerminalTicketRailProps } from './terminal-ticket-rail';
 import { TicketBoard } from './ticket-board';
 import { TicketList } from './ticket-list';
 import { WorkerColumns, type WorkerColumnsProps } from './worker-columns';
@@ -56,23 +42,6 @@ export type SidebarSurfaceProps =
       paused?: boolean;
     }
   | { kind: 'project'; sidebar: ProjectSidebarProps };
-
-export function SidebarSurface(props: SidebarSurfaceProps) {
-  if (props.kind === 'settings')
-    return (
-      <SettingsNavigation
-        selected={props.selected}
-        orchestration={props.orchestration}
-        pairingRequests={props.pairingRequests}
-        collapseControl
-      />
-    );
-  if (props.kind === 'notifications')
-    return (
-      <NotificationNavigation selected={props.selected} counts={props.counts} paused={props.paused} collapseControl />
-    );
-  return <ProjectSidebar {...props.sidebar} />;
-}
 
 /** The shell's left-rail panel for the same routing, composed by the Workbench (HS2-RWGQWN). */
 export function sidebarSurfacePanel(props: SidebarSurfaceProps): SidebarPanelParts {
@@ -116,68 +85,9 @@ export function WorkspaceSurface(props: WorkspaceSurfaceProps) {
 export interface TerminalRailSurfaceProps {
   rail: TerminalTicketRailProps;
 }
-export function TerminalRailSurface({ rail }: TerminalRailSurfaceProps) {
-  return <TerminalTicketRail {...rail} />;
-}
 /** The workspace grid's right-rail panel for the same routing, composed by the Workbench (HS2-QQW6CT). */
 export function terminalRailSurfacePanel({ rail }: TerminalRailSurfaceProps): NavigationPanelParts {
   return terminalTicketRailPanel(rail);
-}
-
-export type GlobalWorkspaceSurfaceProps =
-  | { kind: 'terminals'; dashboard: TerminalDashboardProps }
-  /** The Systems screen's selected machine (HS2-DR0ZSQ). */
-  | { kind: 'systems'; systems: SystemsViewProps }
-  | {
-      kind: 'stats';
-      projectName?: string;
-      analytics: StatsDashboardProps['projects'];
-      /** Live glance numbers above the ticket flow (HS2-ERTNJ7). */
-      rightNow?: StatsRightNowProps;
-      /** The server host's health cards (HS2-NS0AYR). */
-      thisMac?: StatsThisMacProps;
-      /** The Overnight swimlanes (HS2-9AN4DN). */
-      overnight?: StatsOvernightProps;
-      calibration?: ConfidenceCalibrationState;
-      /** Git object and attachment sizes against GitHub's limits (HS2-QF44T7). */
-      repositorySize?: RepositorySizeState;
-      compaction?: CompactionPreviewState;
-    };
-
-export function GlobalWorkspaceSurface(props: GlobalWorkspaceSurfaceProps) {
-  if (props.kind === 'terminals') return <TerminalDashboard {...props.dashboard} />;
-  if (props.kind === 'systems') return <SystemsView {...props.systems} />;
-  if (props.projectName)
-    return (
-      // Per-project statistics (HS2-Q1WCCY): Kerf's Pane owns the scroll and outer inset, and a
-      // layout content stack separates the title from the report (HS2-3V3JY6).
-      <Pane element="section" label={`${props.projectName} Project Statistics`} deepInset>
-        <div class="kui-content">
-          <Text variant="h1" size="xlarge" flush>
-            {props.projectName} project statistics
-          </Text>
-          {props.rightNow && <StatsRightNow {...props.rightNow} />}
-          {props.overnight && <StatsOvernight {...props.overnight} />}
-          {props.thisMac && <StatsThisMac {...props.thisMac} />}
-          <StatsDashboard projects={props.analytics} />
-          {featureOn('confidence') && <ConfidenceCalibration state={props.calibration ?? { status: 'loading' }} />}
-          <RepositorySize state={props.repositorySize ?? { status: 'loading' }} compaction={props.compaction} />
-        </div>
-      </Pane>
-    );
-  return (
-    <Pane element="section" label="Cross-Project Stats" deepInset>
-      <div class="kui-content">
-        <Text variant="h1" size="xlarge" flush>
-          Cross-project statistics
-        </Text>
-        {props.rightNow && <StatsRightNow {...props.rightNow} />}
-        {props.overnight && <StatsOvernight {...props.overnight} />}
-        {props.thisMac && <StatsThisMac {...props.thisMac} />}
-        <StatsDashboard projects={props.analytics} crossProject />
-      </div>
-    </Pane>
-  );
 }
 
 function placeholderPanel(
@@ -246,38 +156,12 @@ export function unavailableInspectorPanel(message: UnavailableRegionMessage): Si
   });
 }
 
-/**
- * The terminal drawer's content while the selected project is not ready (HS2-H0QGK7): an empty state
- * with the drawer's own Hide action, since the project's terminal toolbar is not available.
- */
-export function UnavailableTerminalDrawer({ message }: { message: UnavailableRegionMessage }) {
-  return (
-    <List fill hAlign="center" vAlign="middle" rootAttributes={{ 'data-project-unavailable-region': 'drawer' }}>
-      <EmptyState
-        title={message.title}
-        detail={message.detail}
-        action={
-          <Button size="compact" action={TERMINALS_ACTIONS.toggleTerminalDrawer.value}>
-            Hide Terminal Drawer
-          </Button>
-        }
-      />
-    </List>
-  );
-}
-
-export interface ProjectTerminalDrawerSurfaceProps {
-  drawer?: TerminalDrawerProps;
-}
-export function ProjectTerminalDrawerSurface({ drawer }: ProjectTerminalDrawerSurfaceProps) {
-  return drawer ? <TerminalDrawer {...drawer} /> : <></>;
-}
-
 /** The grid sidebar's projects, All projects live numbers, and current page (HS2-EZSQDF). */
 export type TerminalOperationsSurfaceProps = TerminalOperationsPanelProps;
-export function TerminalOperationsSurface(props: TerminalOperationsSurfaceProps) {
-  return <TerminalOperationsSidebar {...props} />;
-}
 export function terminalOperationsSurfacePanel(props: TerminalOperationsSurfaceProps): SidebarPanelParts {
   return terminalOperationsPanel(props);
+}
+
+export function TerminalOperationsSurface(props: TerminalOperationsSurfaceProps) {
+  return <TerminalOperationsSidebar {...props} />;
 }

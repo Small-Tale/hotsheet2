@@ -26,11 +26,11 @@ import { OrchestrationTimelineView } from '../components/orchestration-timeline-
 import { type TicketPriority, ticketPriorityValue } from '../components/priority-presentation';
 import {
   QuickTicketComposer,
-  QuickTicketLauncher,
   showQuickTicketComposer,
   strandedNewTicketAttachments,
 } from '../components/quick-ticket-composer';
 import { wireQuickTicketComposer } from '../components/quick-ticket-composer-interactions';
+import { QuickTicketLauncher } from '../components/quick-ticket-launcher';
 import { TerminalTicketRail } from '../components/terminal-ticket-rail';
 import { TicketBoard, type TicketColumnProps } from '../components/ticket-board';
 import { DEFAULT_TICKET_CATEGORIES } from '../components/ticket-category-select';
@@ -39,8 +39,8 @@ import {
   TicketInspector,
   ticketInspectorPanel,
   type TicketInspectorProps,
-  TicketInspectorSkeleton,
 } from '../components/ticket-inspector';
+import { TicketInspectorSkeleton } from '../components/ticket-inspector-skeleton';
 import { TicketList } from '../components/ticket-list';
 import type { TicketRowProps } from '../components/ticket-row';
 import { statusMenuAnchorY } from '../components/ticket-status-menu';

@@ -20,11 +20,11 @@ import { PROJECT_LIFECYCLE_ACTIONS } from '../interaction-attrs/project-lifecycl
 import { ticketPrefixExampleSlug } from '../ticket-prefix';
 import { ContentTransition } from './content-transition';
 import { ProviderIcon } from './provider-icon';
+import { ProviderSetupBackButton } from './provider-setup-back-button';
 import {
   type ExternalProviderKind,
   type GithubAuthState,
   providerName,
-  ProviderSetupBackButton,
   ProviderSetupForm,
 } from './provider-setup-form';
 import { TicketSourceColorPicker } from './ticket-source-color-picker';

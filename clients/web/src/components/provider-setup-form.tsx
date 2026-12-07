@@ -12,14 +12,13 @@ import { Row } from '@kerfjs/ui/row';
 import { SunkenPanel } from '@kerfjs/ui/sunken-panel';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
-import type { AttrSpec } from 'kerfjs';
 import { Check, ChevronRight, Copy, ExternalLink, LogIn, RefreshCw } from 'lucide';
 
 import type { ProviderAccount, ProviderConnection } from '../api';
 import { DEFAULT_GITHUB_ATTACHMENT_BRANCH, DEFAULT_GITHUB_ATTACHMENT_FOLDER } from '../github-attachment-settings';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
-import { FlowBackButton } from './flow-back-button';
 import { ProviderIcon } from './provider-icon';
+import { ProviderSetupBackButton } from './provider-setup-back-button';
 import { TicketSourceColorPicker } from './ticket-source-color-picker';
 
 export type ExternalProviderKind = 'github' | 'gitlab' | 'jira';
@@ -101,16 +100,6 @@ function accountUsage(account: ProviderAccount, capitalized = true) {
     ? `used by ${account.projects.map((project) => project.alias).join(', ')}`
     : 'not used by any project yet';
   return capitalized ? usage.charAt(0).toUpperCase() + usage.slice(1) : usage;
-}
-
-/**
- * The "Ticket source types" back control at the top of a ticket-source setup screen. The provider
- * form and the ticket-source setup dialog's other screens (the remote backup form) compose it
- * with their own back action (HS2-WP69TD).
- */
-export function ProviderSetupBackButton({ action }: { action: AttrSpec<'data-action'> }) {
-  // The one chevron back affordance shared by multi-screen setup dialogs (HS2-WJ4JDW).
-  return <FlowBackButton action={action.value} label="Ticket source types" />;
 }
 
 export function ProviderSetupForm({

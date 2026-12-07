@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { addTicketTag, removeTicketTag, TicketTagEditor, TicketTagPopoverContent } from './ticket-tag-editor';
+import { addTicketTag, removeTicketTag, TicketTagEditor } from './ticket-tag-editor';
+import { TicketTagPopoverContent } from './ticket-tag-popover-content';
 
 describe('TicketTagEditor', () => {
   it('normalizes additions, rejects duplicates, and removes exact tags', () => {

@@ -8,16 +8,14 @@ import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 import { Activity, FolderGit2, Minus, Plus, Terminal } from 'lucide';
 
-import {
-  AppEmptyState,
-  AppMessageState,
-  ProjectOpeningState,
-  ProjectRestoreState,
-} from '../components/app-empty-state';
+import { AppEmptyState } from '../components/app-empty-state';
 import { AppError } from '../components/app-error';
+import { AppMessageState } from '../components/app-message-state';
 import { ClientUpdateNoticeBanner } from '../components/client-update-notice-banner';
 import { CodexHooksNoticeBanner } from '../components/codex-hooks-notice-banner';
 import { CodexInstructionBudgetBanner } from '../components/codex-instruction-budget-banner';
+import { ProjectOpeningState } from '../components/project-opening-state';
+import { ProjectRestoreState } from '../components/project-restore-state';
 import { ProjectSetupWarningBanner } from '../components/project-setup-warning-banner';
 import { RemoteApprovalReminderBanner } from '../components/remote-approval-reminder-banner';
 import { RemoteProjectPlaceholder } from '../components/remote-project-placeholder';

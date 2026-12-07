@@ -13,9 +13,9 @@ import { type DismissibleContextMenu, wireContextMenuDismissal } from '../compon
 import { type ProjectTabBarMode } from '../components/project-tab-bar';
 import { type AppTabMenuState } from '../components/project-tab-context-menu';
 import { type RepositoryFileMenu } from '../components/repository-status-popover';
-import { type TerminalEditMenuState } from '../components/terminal-clipboard-dialogs';
+import { type SavedViewContextMenuState } from '../components/saved-view-context-menu';
+import { type TerminalEditMenuState } from '../components/terminal-edit-menu';
 import { groupMemberSlugs } from '../components/ticket-collection-interactions';
-import { type SavedViewContextMenuState } from '../components/view-navigation';
 import { type WorkspaceViewMode } from '../components/workspace-header';
 import {
   type ContextPopupMenuElement,

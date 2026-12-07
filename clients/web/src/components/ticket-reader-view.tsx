@@ -5,11 +5,9 @@ import { Text } from '@kerfjs/ui/text';
 import type { SafeHtml } from 'kerfjs';
 
 import { INSPECTOR_AND_EDITOR_TARGETS } from '../interaction-attrs/inspector-and-editor';
-import {
-  AttachmentContextMenuSurface,
-  ChangeEvidenceSurface,
-  type ReaderLayerSurfaceProps,
-} from './reader-overlay-surfaces';
+import { AttachmentContextMenuSurface } from './attachment-context-menu-surface';
+import { ChangeEvidenceSurface } from './change-evidence-surface';
+import { type ReaderLayerSurfaceProps } from './reader-layer-surface';
 import type { SidebarPanelParts } from './sidebar-panel';
 import { TicketBlockerDialog } from './ticket-blocker-dialog';
 import { TicketFollowUpLinkDialog } from './ticket-follow-up-link-dialog';

@@ -20,9 +20,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/ticket-sources-settings.tsx"
+        "src/components/accounts-settings.tsx"
       ],
-      "source": "src/components/ticket-sources-settings.tsx",
+      "source": "src/components/accounts-settings.tsx",
       "parents": {
         "mode": "any",
         "entries": []
@@ -71,8 +71,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/ticket-sources-settings.tsx",
-        "composition": "src/components/ticket-sources-settings.tsx"
+        "selection": "src/components/accounts-settings.tsx",
+        "composition": "src/components/accounts-settings.tsx"
       }
     },
     {
@@ -152,9 +152,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/project-strip-actions.tsx"
+        "src/components/add-project-action.tsx"
       ],
-      "source": "src/components/project-strip-actions.tsx",
+      "source": "src/components/add-project-action.tsx",
       "rendersAs": [
         "@kerfjs/ui:toolbar-control-group"
       ],
@@ -205,8 +205,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/project-strip-actions.tsx",
-        "composition": "src/components/project-strip-actions.tsx"
+        "selection": "src/components/add-project-action.tsx",
+        "composition": "src/components/add-project-action.tsx"
       }
     },
     {
@@ -1458,9 +1458,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/repository-status-popover.tsx"
+        "src/components/change-evidence-dialog.tsx"
       ],
-      "source": "src/components/repository-status-popover.tsx",
+      "source": "src/components/change-evidence-dialog.tsx",
       "parents": {
         "mode": "any",
         "entries": []
@@ -1509,8 +1509,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/repository-status-popover.tsx",
-        "composition": "src/components/repository-status-popover.tsx"
+        "selection": "src/components/change-evidence-dialog.tsx",
+        "composition": "src/components/change-evidence-dialog.tsx"
       }
     },
     {
@@ -2614,9 +2614,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/corrupt-ticket-row.tsx"
+        "src/components/corrupt-ticket-inspector.tsx"
       ],
-      "source": "src/components/corrupt-ticket-row.tsx",
+      "source": "src/components/corrupt-ticket-inspector.tsx",
       "parents": {
         "mode": "any",
         "entries": []
@@ -2666,8 +2666,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/corrupt-ticket-row.tsx",
-        "composition": "src/components/corrupt-ticket-row.tsx"
+        "selection": "src/components/corrupt-ticket-inspector.tsx",
+        "composition": "src/components/corrupt-ticket-inspector.tsx"
       }
     },
     {
@@ -3023,9 +3023,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/workspace-controls.tsx"
+        "src/components/empty-trash-action.tsx"
       ],
-      "source": "src/components/workspace-controls.tsx",
+      "source": "src/components/empty-trash-action.tsx",
       "rendersAs": [
         "@kerfjs/ui:button"
       ],
@@ -3081,8 +3081,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/workspace-controls.tsx",
-        "composition": "src/components/workspace-controls.tsx"
+        "selection": "src/components/empty-trash-action.tsx",
+        "composition": "src/components/empty-trash-action.tsx"
       }
     },
     {
@@ -3162,9 +3162,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/terminal-dashboard.tsx"
+        "src/components/fixed-aspect-terminal-card.tsx"
       ],
-      "source": "src/components/terminal-dashboard.tsx",
+      "source": "src/components/fixed-aspect-terminal-card.tsx",
       "parents": {
         "mode": "any",
         "entries": []
@@ -3213,8 +3213,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/terminal-dashboard.tsx",
-        "composition": "src/components/terminal-dashboard.tsx"
+        "selection": "src/components/fixed-aspect-terminal-card.tsx",
+        "composition": "src/components/fixed-aspect-terminal-card.tsx"
       }
     },
     {
@@ -4026,9 +4026,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/hs1-migration.tsx"
+        "src/components/hs1-migration-banner.tsx"
       ],
-      "source": "src/components/hs1-migration.tsx",
+      "source": "src/components/hs1-migration-banner.tsx",
       "parents": {
         "mode": "any",
         "entries": []
@@ -4073,8 +4073,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/hs1-migration.tsx",
-        "composition": "src/components/hs1-migration.tsx"
+        "selection": "src/components/hs1-migration-banner.tsx",
+        "composition": "src/components/hs1-migration-banner.tsx"
       }
     },
     {
@@ -7796,9 +7796,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/quick-ticket-composer.tsx"
+        "src/components/quick-ticket-launcher.tsx"
       ],
-      "source": "src/components/quick-ticket-composer.tsx",
+      "source": "src/components/quick-ticket-launcher.tsx",
       "rendersAs": [
         "@kerfjs/ui:button"
       ],
@@ -7860,8 +7860,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/quick-ticket-composer.tsx",
-        "composition": "src/components/quick-ticket-composer.tsx"
+        "selection": "src/components/quick-ticket-launcher.tsx",
+        "composition": "src/components/quick-ticket-launcher.tsx"
       }
     },
     {
@@ -9986,9 +9986,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/terminal-clipboard-dialogs.tsx"
+        "src/components/terminal-copy-dialog.tsx"
       ],
-      "source": "src/components/terminal-clipboard-dialogs.tsx",
+      "source": "src/components/terminal-copy-dialog.tsx",
       "parents": {
         "mode": "any",
         "entries": []
@@ -10037,8 +10037,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/terminal-clipboard-dialogs.tsx",
-        "composition": "src/components/terminal-clipboard-dialogs.tsx"
+        "selection": "src/components/terminal-copy-dialog.tsx",
+        "composition": "src/components/terminal-copy-dialog.tsx"
       }
     },
     {
@@ -10196,9 +10196,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/terminal-clipboard-dialogs.tsx"
+        "src/components/terminal-edit-menu.tsx"
       ],
-      "source": "src/components/terminal-clipboard-dialogs.tsx",
+      "source": "src/components/terminal-edit-menu.tsx",
       "parents": {
         "mode": "any",
         "entries": []
@@ -10247,8 +10247,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/terminal-clipboard-dialogs.tsx",
-        "composition": "src/components/terminal-clipboard-dialogs.tsx"
+        "selection": "src/components/terminal-edit-menu.tsx",
+        "composition": "src/components/terminal-edit-menu.tsx"
       }
     },
     {
@@ -10541,9 +10541,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/terminal-clipboard-dialogs.tsx"
+        "src/components/terminal-paste-dialog.tsx"
       ],
-      "source": "src/components/terminal-clipboard-dialogs.tsx",
+      "source": "src/components/terminal-paste-dialog.tsx",
       "parents": {
         "mode": "any",
         "entries": []
@@ -10592,8 +10592,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/terminal-clipboard-dialogs.tsx",
-        "composition": "src/components/terminal-clipboard-dialogs.tsx"
+        "selection": "src/components/terminal-paste-dialog.tsx",
+        "composition": "src/components/terminal-paste-dialog.tsx"
       }
     },
     {
@@ -11989,9 +11989,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/ticket-inspector.tsx"
+        "src/components/ticket-inspector-skeleton.tsx"
       ],
-      "source": "src/components/ticket-inspector.tsx",
+      "source": "src/components/ticket-inspector-skeleton.tsx",
       "parents": {
         "mode": "any",
         "entries": []
@@ -12040,8 +12040,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/ticket-inspector.tsx",
-        "composition": "src/components/ticket-inspector.tsx"
+        "selection": "src/components/ticket-inspector-skeleton.tsx",
+        "composition": "src/components/ticket-inspector-skeleton.tsx"
       }
     },
     {
@@ -13068,9 +13068,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/workspace-controls.tsx"
+        "src/components/ticket-view-action.tsx"
       ],
-      "source": "src/components/workspace-controls.tsx",
+      "source": "src/components/ticket-view-action.tsx",
       "rendersAs": [
         "@kerfjs/ui:button"
       ],
@@ -13127,8 +13127,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/workspace-controls.tsx",
-        "composition": "src/components/workspace-controls.tsx"
+        "selection": "src/components/ticket-view-action.tsx",
+        "composition": "src/components/ticket-view-action.tsx"
       }
     },
     {
@@ -13513,9 +13513,9 @@
         }
       ],
       "sourceLinks": [
-        "src/components/workspace-controls.tsx"
+        "src/components/workspace-identity.tsx"
       ],
-      "source": "src/components/workspace-controls.tsx",
+      "source": "src/components/workspace-identity.tsx",
       "rendersAs": [
         "@kerfjs/ui:toolbar-text"
       ],
@@ -13577,8 +13577,8 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/workspace-controls.tsx",
-        "composition": "src/components/workspace-controls.tsx"
+        "selection": "src/components/workspace-identity.tsx",
+        "composition": "src/components/workspace-identity.tsx"
       }
     }
   ]

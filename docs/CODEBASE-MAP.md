@@ -548,7 +548,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/components/terminal-key-bar.tsx # Phone terminal accessory bar above the soft keyboard (HS2-CKS78M)
     src/components/terminal-focus-search.tsx # Phone full-screen terminal search bar: field and Exit, then count with Previous/Next once there is a query (HS2-7HPXCY)
     src/terminal-clipboard.ts # Phone terminal copy/paste: buffer-text snapshot, viewport events, clipboard read/write fallbacks (HS2-FRB545)
-    src/components/terminal-clipboard-dialogs.tsx # Phone terminal Copy sheet and Paste-fallback sheet (HS2-FRB545), and the long-press TerminalEditMenu (HS2-KKP8YJ)
+    src/components/terminal-copy-dialog.tsx # Phone terminal Copy sheet (HS2-FRB545); terminal-paste-dialog.tsx is the Paste-fallback sheet, terminal-edit-menu.tsx the long-press TerminalEditMenu (HS2-KKP8YJ), terminal-clipboard-sheet.ts their shared target type and width, and terminal-clipboard-dialogs.css their shared field style
     tests/terminal-theme.spec.ts # Terminals switch between light and dark xterm themes with the app/system scheme (HS2-QNSS9C)
     tests/terminal-clipboard.spec.ts # Phone terminal copy/paste flows, denied/unavailable fallback, desktop absence (HS2-FRB545)
     tests/terminal-connection-attribution.spec.ts # Isolated real-server two-terminal hook/MCP attribution, pending permission, production event convergence, reset and matching responsive badge captures (HS2-HBA9Z8)

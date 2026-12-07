@@ -6,7 +6,7 @@ import {
   type OrchestrationTimelineBindings,
   wireOrchestrationTimeline,
 } from '../components/orchestration-timeline-interactions';
-import { type SavedViewContextMenuState } from '../components/view-navigation';
+import { type SavedViewContextMenuState } from '../components/saved-view-context-menu';
 import { menuTriggerAnchor, revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';
 import { createCoalescedInput } from '../debounced-autosave';
 import { TICKET_GROUP_ACTIONS, TICKET_GROUP_TARGETS } from '../interaction-attrs/ticket-groups';

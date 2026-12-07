@@ -6,13 +6,12 @@ import { type OverlayHandle } from 'kerfjs/overlay';
 import { createScope } from 'kerfjs/scope';
 
 import {
-  TICKET_SEARCH_ACTIONS,
   TICKET_SEARCH_DATE_INPUT,
   TICKET_SEARCH_TIME_INPUT,
   TicketSearchDateHelper,
-  ticketSearchFieldId,
-  TicketSearchHelp,
-} from '../components/ticket-search-field';
+} from '../components/ticket-search-date-helper';
+import { TICKET_SEARCH_ACTIONS, ticketSearchFieldId } from '../components/ticket-search-field';
+import { TicketSearchHelp } from '../components/ticket-search-help';
 import { dateTokenFromInput, type SearchDatePrefix } from '../inline-search';
 import { data } from './dom';
 import { type InteractionTeardown } from './lifetime';

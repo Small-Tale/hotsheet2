@@ -11,7 +11,6 @@ import {
   insertRememberedPermissionPlaceholder,
   PermissionRequestCard,
   type PermissionRequestCardState,
-  PermissionRequestPopup,
   rememberedPermissionPreview,
   reviewedPermissionPattern,
   setRememberedPermissionPattern,
@@ -19,6 +18,7 @@ import {
   toggleRememberedPermissionSuggestion,
   updatePermissionCountdownText,
 } from '../components/permission-request-card';
+import { PermissionRequestPopup } from '../components/permission-request-popup';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import {
   formatPermissionCountdown,

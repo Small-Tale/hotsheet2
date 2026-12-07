@@ -1,0 +1,34 @@
+/* TerminalPreview (HS2-148B5C): a framed scaled preview that fills its positioned container, with a
+   connecting fallback until the live terminal attaches. Containers tune only its public tokens. Its live
+   viewport is placed by the shared `.terminal-viewport--scaled-preview` rule in terminal-dashboard.css,
+   which always overrode the frame's former `inset: 0` viewport rule (HS2-MYCPKZ). */
+.terminal-preview {
+  position: absolute;
+  inset: 0;
+  background: var(--hs-terminal-background);
+}
+.terminal-preview__frame {
+  position: absolute;
+  inset: var(--terminal-preview-inset, var(--kui-space-l));
+  overflow: hidden;
+  border-radius: var(--terminal-preview-radius, var(--wa-border-radius-m));
+  background: var(--hs-terminal-background);
+  pointer-events: none;
+}
+.terminal-preview__fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  margin: 0;
+  color: var(--wa-color-neutral-on-loud);
+  background: var(--hs-terminal-background);
+  place-items: center;
+}
+.terminal-preview:has(
+    .terminal-viewport[data-connection='connected'],
+    .terminal-viewport[data-connection='reconnecting'],
+    .terminal-viewport[data-connection='ended']
+  )
+  .terminal-preview__fallback {
+  display: none;
+}

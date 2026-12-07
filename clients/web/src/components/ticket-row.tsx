@@ -14,17 +14,19 @@ import { SEARCH_AND_COMPOSER_ACTIONS } from '../interaction-attrs/search-and-com
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { ticketDisplayNumber } from '../ticket-display-number';
 import type { TicketJobIndicatorPresentation } from '../ticket-jobs';
-import { ActiveClaimIndicator, ClaimEta } from './active-claim';
+import { ActiveClaimIndicator } from './active-claim-indicator';
+import { BlockedBadge } from './blocked-badge';
 import {
   categoryAbbreviation,
   defaultCategoryPresentation,
   resolveCategoryIcon,
   resolveCategoryIconColor,
 } from './category-presentation';
+import { ClaimEta } from './claim-eta';
 import { ConfidenceBadge } from './confidence-badge';
 import { PhaseEstimate } from './phase-estimate';
 import { priorityPresentation, type TicketPriority } from './priority-presentation';
-import { BlockedBadge, StatusBadge, type TicketStatus } from './status-badge';
+import { StatusBadge, type TicketStatus } from './status-badge';
 import { TagChip } from './tag-chip';
 import { TicketJobIndicator } from './ticket-job-indicator';
 import { TicketSourceIcon, type TicketSourceIdentity } from './ticket-source-icon';

@@ -2,10 +2,10 @@ import { delegate, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { Api, type CodeReview, type FullTicket, type RepositoryStatus } from '../api';
+import { type ChangeEvidenceView } from '../components/change-evidence-dialog';
 import { type RepositorySetupStep } from '../components/repository-setup';
 import { wireRepositoryBrowser } from '../components/repository-status-interactions';
 import {
-  type ChangeEvidenceView,
   repositoryAbsolutePath,
   type RepositoryFileMenu,
   type RepositoryStatusView,

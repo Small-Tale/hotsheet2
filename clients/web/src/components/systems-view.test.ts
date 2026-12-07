@@ -7,11 +7,11 @@ import {
   systemsDemoSidebar,
   systemsDemoView,
 } from '../ux-demo/systems-fixtures';
+import { GlobalWorkspaceSurface } from './global-workspace-surface';
 import { ProjectDashboardModes } from './project-strip-actions';
 import { SystemsInspector, systemsInspectorPanel } from './systems-inspector';
 import { SystemsSidebar, systemsSidebarPanel } from './systems-sidebar';
 import { SystemsView } from './systems-view';
-import { GlobalWorkspaceSurface } from './workspace-composition-surfaces';
 
 const html = (value: unknown) => String(value);
 

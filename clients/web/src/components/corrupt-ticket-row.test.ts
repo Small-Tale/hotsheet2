@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { corruptTicketIdentity, CorruptTicketInspector, CorruptTicketRow, revealFileLabel } from './corrupt-ticket-row';
+import { CorruptTicketInspector, revealFileLabel } from './corrupt-ticket-inspector';
+import { corruptTicketIdentity, CorruptTicketRow } from './corrupt-ticket-row';
 
 const corrupt = {
   store: 'local',

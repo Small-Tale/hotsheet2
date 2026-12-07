@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { PROJECT_LIFECYCLE_ACTIONS } from '../interaction-attrs/project-lifecycle';
-import { ProviderSetupBackButton } from './provider-setup-form';
-import { ChangeEvidenceDialog } from './repository-status-popover';
-import { DiffToolMissingNotice } from './ticket-code-review';
+import { ChangeEvidenceDialog } from './change-evidence-dialog';
+import { DiffToolMissingNotice } from './diff-tool-missing-notice';
+import { ProviderSetupBackButton } from './provider-setup-back-button';
 import { TicketPageMore } from './ticket-page-more';
 
 // Components compose the owner of a shared presentation rather than rendering its class (HS2-WP69TD).

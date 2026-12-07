@@ -13,14 +13,10 @@ import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import { ArchiveRestore, CircleAlert, Ellipsis, Minus, X } from 'lucide';
 
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
-import {
-  AddProjectAction,
-  type MinimizedProjectChoice,
-  ProjectDashboardModes,
-  type ProjectStripMode,
-} from './project-strip-actions';
+import { AddProjectAction, type MinimizedProjectChoice } from './add-project-action';
+import { ProjectDashboardModes, type ProjectStripMode } from './project-strip-actions';
 import { ProjectTab, type ProjectTabProps } from './project-tab';
-import { TicketViewAction, type TicketViewActionSpec } from './workspace-controls';
+import { TicketViewAction, type TicketViewActionSpec } from './ticket-view-action';
 
 export interface ProjectTabBarProps {
   tabs: ProjectTabProps[];

@@ -7,7 +7,6 @@ import { ListHeader } from '@kerfjs/ui/list-header';
 import { ListItem } from '@kerfjs/ui/list-item';
 import { LoadingSpinner } from '@kerfjs/ui/loading-spinner';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
-import { PopupMenu } from '@kerfjs/ui/popup-menu';
 import { Row } from '@kerfjs/ui/row';
 import {
   Archive,
@@ -16,14 +15,12 @@ import {
   FileWarning,
   type IconNode,
   Layers3,
-  Pencil,
   Plus,
   Search,
   ShieldAlert,
   Trash2,
 } from 'lucide';
 
-import { contextMenuAnchor, type TriggeredMenuState } from '../context-menu-position';
 import { viewTicketDropKey } from '../ticket-drop-target';
 
 export interface ViewNavigationItem {
@@ -44,11 +41,6 @@ export interface ViewNavigationProps {
   dropTargetId?: string;
   /** Offer Add view; false while the Ticket groups and saved views feature is off (HS2-3GJZGG). */
   addView?: boolean;
-}
-/** The saved view menu: at the pointer, or anchored to the row's menu button (HS2-52JZA3). */
-export interface SavedViewContextMenuState extends TriggeredMenuState {
-  id: string;
-  label: string;
 }
 const icons: Record<ViewNavigationItem['icon'], [IconNode, string]> = {
   'needs-review': [ShieldAlert, 'shield-alert'],
@@ -168,31 +160,5 @@ export function ViewNavigation({ items, selectedId, dropTargetId, addView = true
         </List>
       </List>
     </nav>
-  );
-}
-
-export function SavedViewContextMenu({ id, label, x, y }: SavedViewContextMenuState) {
-  return (
-    <PopupMenu
-      context
-      anchor={contextMenuAnchor(x, y)}
-      label={`${label} View Actions`}
-      rootAttributes={{ 'data-context-menu': 'saved-view', 'data-saved-view-id': id }}
-      items={[
-        {
-          label: 'Edit View…',
-          action: 'edit-saved-view',
-          icon: <LucideIcon icon={Pencil} name="pencil" />,
-          attributes: { 'data-item-id': id },
-        },
-        {
-          label: 'Delete View…',
-          action: 'delete-saved-view',
-          tone: 'danger',
-          icon: <LucideIcon icon={Trash2} name="trash-2" />,
-          attributes: { 'data-item-id': id },
-        },
-      ]}
-    />
   );
 }

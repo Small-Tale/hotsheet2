@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { TicketDuplicateBacklinks, TicketDuplicateTarget } from './ticket-duplicate-backlinks';
+import { TicketDuplicateBacklinks } from './ticket-duplicate-backlinks';
+import { TicketDuplicateTarget } from './ticket-duplicate-target';
 
 const collision = {
   reference: '@project-b/git-b:two',

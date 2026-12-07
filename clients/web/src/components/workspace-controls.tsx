@@ -1,15 +1,12 @@
 import './workspace-header.css';
 
-import { Button } from '@kerfjs/ui/button';
 import { foregroundColorVar, px } from '@kerfjs/ui/css-values';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu, type PopupMenuItem } from '@kerfjs/ui/popup-menu';
-import { Row } from '@kerfjs/ui/row';
 import type { SearchFieldModel } from '@kerfjs/ui/search-field-model';
 import { SegmentedControl, type SegmentedControlChoice } from '@kerfjs/ui/segmented-control';
 import { Select, type SelectChoice } from '@kerfjs/ui/select';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
-import { ToolbarText } from '@kerfjs/ui/toolbar-text';
 import type { IconNode } from 'lucide';
 import {
   ArrowDownAZ,
@@ -20,27 +17,21 @@ import {
   ClockArrowDown,
   ClockArrowUp,
   Columns3,
-  FolderPlus,
   List,
   ListSortAscending,
   ListSortDescending,
   MoreHorizontal,
-  Plus,
   RefreshCw,
   Search,
   Settings,
   Star,
-  Trash2,
   UsersRound,
   WandSparkles,
   Workflow,
 } from 'lucide';
 
 import { viewModeShown } from '../feature-areas';
-import { AUTOMATION_ACTIONS } from '../interaction-attrs/automation';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
-import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
-import { TICKET_GROUP_SETTINGS_ACTIONS } from '../interaction-attrs/ticket-groups';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { type WorkersLive, workersLiveTitle } from '../project-live-summary';
 import { createTicketSearchModel } from '../ticket-search-model';
@@ -49,7 +40,6 @@ import {
   type WorkspaceSort,
   type WorkspaceSortDirection,
 } from '../workspace-sort-direction';
-import { QuickTicketLauncher } from './quick-ticket-composer';
 import { pairingRequestsLabel } from './settings-navigation';
 import { TicketSearchField } from './ticket-search-field';
 
@@ -155,164 +145,6 @@ export interface WorkspaceHeaderProps {
    * this reason is its tooltip.
    */
   unavailableReason?: string;
-}
-
-/** The project name as Toolbar leading text; it hides at the narrowest toolbar widths. */
-export function WorkspaceIdentity({
-  projectName,
-  id,
-  headingLevel,
-}: {
-  projectName: string;
-  id?: string;
-  headingLevel?: 1 | 2 | 3 | 4 | 5 | 6;
-}) {
-  return (
-    <ToolbarText
-      className="workspace-header__identity"
-      hideBelow={px(224)}
-      text={projectName}
-      id={id}
-      size="large"
-      headingLevel={headingLevel}
-    />
-  );
-}
-
-/** The current ticket view's primary action: create a ticket, or empty the trash in the Trash view. It is
- * data so each placement renders it as literal zone JSX that Kerf's composition rule can check
- * (HS2-PNCDAE). */
-export type TicketViewActionSpec =
-  | {
-      kind: 'new-ticket';
-      attachmentsEnabled?: boolean;
-      label?: string;
-      size?: 'default' | 'compact';
-      /** A dragged ticket is over the launcher (HS2-G8EK08). */
-      dropTarget?: boolean;
-      /** The selected project is not ready: the launcher stays, disabled with this tooltip (HS2-H0QGK7). */
-      disabledReason?: string;
-    }
-  | { kind: 'empty-trash' }
-  /** Settings → Ticket sources: open the add-source dialog (HS2-G9J35B). */
-  | { kind: 'add-data-source' }
-  /** Settings → Ticket groups: name a new, empty group (HS2-GXKX1Q). */
-  | { kind: 'new-group' }
-  | { kind: 'new-milestone'; size?: 'default' | 'compact' }
-  /** Settings › Automation: add a rule (HS2-Q60S9A); `compact` shortens the label to "Rule…". */
-  | { kind: 'new-automation-rule'; size?: 'default' | 'compact' }
-  /** Settings → Commands: add a command group, then add a command (HS2-YKB7HS). `compact` (the
-   * narrow page header) uses small pills with shorter "Group…" and "Command…" labels. `ready: false`
-   * disables both until the project's command settings have loaded (HS2-A6K8D5). */
-  | { kind: 'command-settings'; size?: 'default' | 'compact'; ready?: boolean };
-
-/** The Trash view's standalone outlined danger action. */
-export function EmptyTrashAction() {
-  return (
-    <Button
-      emphasis="secondary"
-      tone="danger"
-      action={TICKET_SELECTION_ACTIONS.openEmptyTrash.value}
-      icon={<LucideIcon icon={Trash2} name="trash-2" />}
-    >
-      Empty Trash
-    </Button>
-  );
-}
-
-/** Renders a {@link TicketViewActionSpec} with standalone Kerf Buttons (HS2-H2ASWT). Settings pages
- * put their page-level add actions here, like New ticket… in ticket views; a trailing "…" marks an
- * action that opens a dialog or prompt (HS2-G9J35B, HS2-YKB7HS). */
-export function TicketViewAction({ action }: { action: TicketViewActionSpec }) {
-  switch (action.kind) {
-    case 'empty-trash':
-      return <EmptyTrashAction />;
-    case 'new-ticket':
-      return (
-        <QuickTicketLauncher
-          attachmentsEnabled={action.attachmentsEnabled}
-          label={action.label}
-          size={action.size}
-          dropTarget={action.dropTarget}
-          disabledReason={action.disabledReason}
-        />
-      );
-    case 'add-data-source':
-      return (
-        <Button
-          tone="brand"
-          shape="pill"
-          action={COMMANDS_AND_AI_ACTIONS.openProviderDialog.value}
-          icon={<LucideIcon size="s" icon={Plus} name="plus" />}
-        >
-          Data Source…
-        </Button>
-      );
-    case 'new-milestone':
-      return (
-        <Button
-          tone="brand"
-          shape="pill"
-          size={action.size}
-          action={MILESTONE_ACTIONS.create.value}
-          icon={<LucideIcon size="s" icon={Plus} name="plus" />}
-        >
-          {action.size === 'compact' ? 'Milestone…' : 'New Milestone…'}
-        </Button>
-      );
-    case 'new-automation-rule':
-      return (
-        <Button
-          tone="brand"
-          shape="pill"
-          size={action.size}
-          action={AUTOMATION_ACTIONS.newAutomationRule.value}
-          icon={<LucideIcon size="s" icon={Plus} name="plus" />}
-        >
-          {action.size === 'compact' ? 'Rule…' : 'New Rule…'}
-        </Button>
-      );
-    case 'new-group':
-      return (
-        <Button
-          tone="brand"
-          shape="pill"
-          action={TICKET_GROUP_SETTINGS_ACTIONS.newSettingsGroup.value}
-          icon={<LucideIcon size="s" icon={Plus} name="plus" />}
-        >
-          New Group
-        </Button>
-      );
-    case 'command-settings':
-      return (
-        <Row gap="xs" vAlign="middle">
-          <Button
-            emphasis="secondary"
-            shape="pill"
-            size={action.size === 'compact' ? 'compact' : 'default'}
-            title="Add a command group"
-            disabled={action.ready === false}
-            action={COMMANDS_AND_AI_ACTIONS.addCommandGroup.value}
-            icon={<LucideIcon size="s" icon={FolderPlus} name="folder-plus" />}
-          >
-            {action.size === 'compact' ? 'Group…' : 'Add group…'}
-          </Button>
-          <Button
-            tone="brand"
-            shape="pill"
-            size={action.size === 'compact' ? 'compact' : 'default'}
-            title="Add a custom command"
-            disabled={action.ready === false}
-            action={COMMANDS_AND_AI_ACTIONS.addCommandSetting.value}
-            icon={<LucideIcon size="s" icon={Plus} name="plus" />}
-          >
-            {action.size === 'compact' ? 'Command…' : 'Add command…'}
-          </Button>
-        </Row>
-      );
-    default:
-      return action satisfies never;
-  }
 }
 
 function workspaceModeChoices(

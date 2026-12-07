@@ -3,13 +3,10 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  ACTIVE_CLAIM_SPINNER_SIZE,
-  ActiveClaimIndicator,
-  ActiveClaimSpinner,
-  ClaimEta,
-  LiveClaimNotice,
-} from './active-claim';
+import { LiveClaimNotice } from './active-claim';
+import { ActiveClaimIndicator } from './active-claim-indicator';
+import { ACTIVE_CLAIM_SPINNER_SIZE, ActiveClaimSpinner } from './active-claim-spinner';
+import { ClaimEta } from './claim-eta';
 
 describe('active claim presentation (HS2-QKNQXC)', () => {
   it('renders a labeled yellow LoadingSpinner the row and header share (HS2-Y913AE)', () => {
@@ -19,7 +16,7 @@ describe('active claim presentation (HS2-QKNQXC)', () => {
     expect(ACTIVE_CLAIM_SPINNER_SIZE).toBe(16.8);
     expect(markup).toMatch(/<svg[^>]*class="kui-loading-spinner"[^>]*data-size/);
     expect(markup).toContain('var(--hs-ticket-state-up-next)');
-    const css = readFileSync(resolve(import.meta.dirname, 'active-claim.css'), 'utf8');
+    const css = readFileSync(resolve(import.meta.dirname, 'live-claim-notice.css'), 'utf8');
     expect(css).not.toContain('svg');
     expect(css).not.toContain('.active-claim-spinner');
   });
@@ -52,7 +49,7 @@ describe('active claim presentation (HS2-QKNQXC)', () => {
         }),
       ),
     ).toContain('data-component="loading-spinner"');
-    const css = readFileSync(resolve(import.meta.dirname, 'active-claim.css'), 'utf8');
+    const css = readFileSync(resolve(import.meta.dirname, 'live-claim-notice.css'), 'utf8');
     expect(css).not.toContain('.claim-eta__ring');
   });
 
@@ -96,7 +93,7 @@ describe('active claim presentation (HS2-QKNQXC)', () => {
   });
 
   it('styles only the notice gap; Kerf ProgressRing and Text own the ETA', () => {
-    const css = readFileSync(resolve(import.meta.dirname, 'active-claim.css'), 'utf8');
+    const css = readFileSync(resolve(import.meta.dirname, 'live-claim-notice.css'), 'utf8');
     expect(css).not.toContain('.claim-eta__ring');
     expect(css).toContain('.live-claim-notice {');
     expect(css.match(/^[^\s/*][^{]*\{/gm)).toHaveLength(1);

@@ -3,14 +3,13 @@ import './workspace-header.css';
 
 import { Toolbar } from '@kerfjs/ui/toolbar';
 
-import {
-  defaultWorkspaceSortDirection,
-  WorkspaceControls,
-  type WorkspaceHeaderProps,
-  WorkspaceIdentity,
-} from './workspace-controls';
+import { defaultWorkspaceSortDirection, WorkspaceControls, type WorkspaceHeaderProps } from './workspace-controls';
+import { WorkspaceIdentity } from './workspace-identity';
 
+export * from './empty-trash-action';
+export * from './ticket-view-action';
 export * from './workspace-controls';
+export * from './workspace-identity';
 
 /** Project identity beside the workspace controls in one real Toolbar (demo and standalone use). */
 export function WorkspaceHeader({

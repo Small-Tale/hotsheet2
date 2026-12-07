@@ -19,6 +19,7 @@ import {
 } from '../ux-demo/app-shell-demo';
 import { WORKSPACE_TOOLBAR_LABEL } from '../workspace-toolbar-visibility';
 import { AppShell } from './app-shell';
+import { AppTabContextMenu } from './app-tab-context-menu';
 import { ConnectionStateBanner } from './connection-state-banner';
 import { MainShell } from './main-shell';
 import {
@@ -28,7 +29,6 @@ import {
   projectTabActivitySegments,
 } from './project-tab';
 import { ProjectTabBar } from './project-tab-bar';
-import { AppTabContextMenu } from './project-tab-context-menu';
 import type { SidebarPanelParts } from './sidebar-panel';
 
 // These tests exercise the features themselves, so every feature area is on (HS2-3GJZGG).

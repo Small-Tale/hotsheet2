@@ -4,7 +4,8 @@ import { createScope } from 'kerfjs/scope';
 import { type ContextMenuPosition, menuTriggerAnchor, viewportSafePointerPosition } from '../context-menu-position';
 import { REPOSITORY_ACTIONS, REPOSITORY_TARGETS } from '../interaction-attrs/repository';
 import { updateRepositoryFileSelection } from '../repository-file-selection';
-import type { ChangeEvidenceView, RepositoryFileMenu, RepositoryStatusView } from './repository-status-popover';
+import type { ChangeEvidenceView } from './change-evidence-dialog';
+import type { RepositoryFileMenu, RepositoryStatusView } from './repository-status-popover';
 import type { CodeReviewComparison } from './ticket-code-review';
 
 /** Where a repository file menu was opened: the repository browser or a ticket's change evidence. */

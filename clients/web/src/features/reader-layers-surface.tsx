@@ -14,16 +14,14 @@ import {
 import type { AttachmentReferenceContext } from '../attachment-references';
 import type { LiveClaimNoticeProps } from '../components/active-claim';
 import type { AdvisoryClaimNoticeProps } from '../components/advisory-claim-notice';
+import type { AttachmentContextMenuSurface } from '../components/attachment-context-menu-surface';
+import type { ChangeEvidenceSurface } from '../components/change-evidence-surface';
 import type { JobsListProps } from '../components/jobs-list';
 import { type MarkdownEditorMode } from '../components/markdown-editor';
 import type { NoteCardProps } from '../components/note-card';
-import type {
-  AttachmentContextMenuSurface,
-  ChangeEvidenceSurface,
-  ReaderLayersSurface,
-  ReaderLayerSurfaceProps,
-} from '../components/reader-overlay-surfaces';
-import { ReaderLayerSurface } from '../components/reader-overlay-surfaces';
+import type { ReaderLayerSurfaceProps } from '../components/reader-layer-surface';
+import { ReaderLayerSurface } from '../components/reader-layer-surface';
+import type { ReaderLayersSurface } from '../components/reader-overlay-surfaces';
 import { type TicketStatus } from '../components/status-badge';
 import type { TicketBlockerDialogState } from '../components/ticket-blocker-dialog';
 import type { TicketBlockersProps } from '../components/ticket-blockers';

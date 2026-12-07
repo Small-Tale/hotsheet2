@@ -4,11 +4,11 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { RepositoryFile, RepositoryFileChange, RepositoryStatus } from '../api';
+import { ChangeEvidenceDialog } from './change-evidence-dialog';
+import { repositoryFileStatusLetter } from './repository-file-rows';
 import {
-  ChangeEvidenceDialog,
   repositoryAbsolutePath,
   repositoryFilesForView,
-  repositoryFileStatusLetter,
   RepositoryStatusPopover,
   repositoryStatusState,
 } from './repository-status-popover';
@@ -190,7 +190,10 @@ describe('RepositoryStatusPopover', () => {
   });
 
   it('composes Kerf components instead of restyling them, keeping only popover sizing and path ellipsis (HS2-HBFXQY)', () => {
-    const source = readFileSync(resolve(import.meta.dirname, 'repository-status-popover.tsx'), 'utf8');
+    // The popover and the file rows and menu it composes (one module each since HS2-MYCPKZ).
+    const source = ['repository-status-popover.tsx', 'repository-file-rows.tsx', 'repository-file-context-menu.tsx']
+      .map((name) => readFileSync(resolve(import.meta.dirname, name), 'utf8'))
+      .join('\n');
     // No stylesheet remains: Kerf owns the surface size, fill, list width, and path truncation (HS2-5242DR).
     expect(source).not.toMatch(/import '\.\/[a-z-]+\.css'/);
     expect(source).toContain('<PopoverDialogSurface');

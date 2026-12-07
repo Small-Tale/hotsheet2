@@ -18,36 +18,35 @@ import {
 import { type AppRegionId } from '../app-region-resize';
 import type { RailMotion } from '../breakpoint-rail-motion';
 import { showsClientUpdateNotice } from '../client-update-notice';
-import {
-  AppEmptyState,
-  AppMessageState,
-  ProjectOpeningState,
-  ProjectRestoreState,
-} from '../components/app-empty-state';
+import { AppEmptyState } from '../components/app-empty-state';
+import { AppMessageState } from '../components/app-message-state';
 import { type AppShellMobileView, type AppShellProps } from '../components/app-shell';
 import { ClientUpdateNoticeBanner } from '../components/client-update-notice-banner';
 import { CodexHooksNoticeBanner } from '../components/codex-hooks-notice-banner';
 import { CodexInstructionBudgetBanner } from '../components/codex-instruction-budget-banner';
+import { CompatibilityBannerSurface } from '../components/compatibility-banner-surface';
 import type { CorruptTicketRecoveryState } from '../components/corrupt-ticket-row';
 import { corruptTicketKey } from '../components/corrupt-ticket-row';
+import type { GlobalWorkspaceSurfaceProps } from '../components/global-workspace-surface';
+import { GlobalWorkspaceSurface } from '../components/global-workspace-surface';
 import { GroupRegistrySyncBanner } from '../components/group-registry-sync-banner';
-import {
-  Hs1CleanupBanner,
-  Hs1JobBanner,
-  Hs1JobDetailsDialog,
-  Hs1MigrationBanner,
-  Hs1RegistrationRepairBanner,
-} from '../components/hs1-migration';
+import { Hs1CleanupBanner } from '../components/hs1-cleanup-banner';
+import { Hs1JobDetailsDialog } from '../components/hs1-job-details-dialog';
+import { Hs1JobBanner } from '../components/hs1-migration';
+import { Hs1MigrationBanner } from '../components/hs1-migration-banner';
+import { Hs1RegistrationRepairBanner } from '../components/hs1-registration-repair-banner';
 import { MainShell } from '../components/main-shell';
 import { MinimizedTicketsControl, type MinimizedTicketSummary } from '../components/minimized-tickets-control';
 import { type NotificationView, notificationViewTitle } from '../components/notification-navigation';
 import { NotificationsPausedBanner } from '../components/notifications-paused-banner';
+import { ProjectOpeningState } from '../components/project-opening-state';
 import type { ProjectRestoreFailure } from '../components/project-restore-error';
 import { ProjectRestoreError, projectRestoreTabId } from '../components/project-restore-error';
+import { ProjectRestoreState } from '../components/project-restore-state';
 import { ProjectSetupWarningBanner } from '../components/project-setup-warning-banner';
 import type { ProjectStripMode } from '../components/project-strip-actions';
 import { type ProjectTabProps } from '../components/project-tab';
-import { CompatibilityBannerSurface } from '../components/reader-overlay-surfaces';
+import { ProjectTerminalDrawerSurface } from '../components/project-terminal-drawer-surface';
 import { RemoteApprovalReminderBanner } from '../components/remote-approval-reminder-banner';
 import { RemoteProjectPlaceholder } from '../components/remote-project-placeholder';
 import { RemoteReconnectingBanner } from '../components/remote-reconnecting-banner';
@@ -59,7 +58,8 @@ import { isNavigationPanel, type RailPanelParts, type SidebarPanelParts } from '
 import { SourceStaleNoticeBanner } from '../components/source-stale-notice-banner';
 import { systemsInspectorPanel } from '../components/systems-inspector';
 import { systemsSidebarPanel } from '../components/systems-sidebar';
-import { TerminalDashboardControls, type TerminalDashboardGroup } from '../components/terminal-dashboard';
+import { type TerminalDashboardGroup } from '../components/terminal-dashboard';
+import { TerminalDashboardControls } from '../components/terminal-dashboard-controls';
 import type { TerminalDrawerProps } from '../components/terminal-drawer';
 import { TicketGroupOperationBanner } from '../components/ticket-group-operation-banner';
 import type { TicketInspectorProps } from '../components/ticket-inspector';
@@ -72,16 +72,15 @@ import {
 } from '../components/ticket-inspector-surface';
 import { panelNavigationView } from '../components/ticket-reader-view';
 import { TicketStoreSyncBanner } from '../components/ticket-store-sync-banner';
+import type { TicketViewActionSpec } from '../components/ticket-view-action';
+import { UnavailableTerminalDrawer } from '../components/unavailable-terminal-drawer';
 import type {
-  GlobalWorkspaceSurfaceProps,
   SidebarSurfaceProps,
   TerminalOperationsSurfaceProps,
   TerminalRailSurfaceProps,
   WorkspaceSurfaceProps,
 } from '../components/workspace-composition-surfaces';
 import {
-  GlobalWorkspaceSurface,
-  ProjectTerminalDrawerSurface,
   sidebarSurfacePanel,
   statsInspectorPanel,
   statsSidebarPanel,
@@ -89,10 +88,8 @@ import {
   terminalRailSurfacePanel,
   unavailableInspectorPanel,
   unavailableSidebarPanel,
-  UnavailableTerminalDrawer,
   WorkspaceSurface,
 } from '../components/workspace-composition-surfaces';
-import type { TicketViewActionSpec } from '../components/workspace-controls';
 import {
   TicketViewAction,
   WorkspaceControls,

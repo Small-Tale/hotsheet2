@@ -588,6 +588,97 @@ describe('UX demo catalog', () => {
         'Toolbar zone content (identity, view-mode, sort, selection, search, overflow groups) of the cataloged WorkspaceHeader; declared in ai/component-composition.generated.json.',
       'project-strip-actions':
         'TabBar and Toolbar zone content (dashboard modes, Add project) of the cataloged ProjectTabBar; declared in ai/component-composition.generated.json.',
+      // HS2-MYCPKZ: modules split out of multi-component files so each exports one component.
+      'active-claim-indicator':
+        'Live-claim symbol rendered within TicketRow and LiveClaimNotice (both demo every claim state).',
+      'active-claim-spinner':
+        'Indeterminate live-claim spinner composed by ActiveClaimIndicator (demoed via TicketRow).',
+      'claim-eta': 'Live-claim ETA label rendered within TicketRow and LiveClaimNotice (demoed via TicketRow).',
+      'add-project-action':
+        'Add project TabBar action of the cataloged ProjectTabBar; declared in ai/component-composition.generated.json.',
+      'empty-trash-action':
+        'Empty Trash Toolbar zone action of the cataloged WorkspaceHeader; declared in ai/component-composition.generated.json.',
+      'ticket-view-action':
+        'Ticket view Toolbar zone action of the cataloged WorkspaceHeader and TerminalTicketRail; declared in ai/component-composition.generated.json.',
+      'workspace-identity':
+        'Identity Toolbar zone content of the cataloged WorkspaceHeader; declared in ai/component-composition.generated.json.',
+      'quick-ticket-launcher':
+        'Launcher of the cataloged QuickTicketComposer placed in the WorkspaceHeader toolbar; declared in ai/component-composition.generated.json.',
+      'ai-content-feedback': 'Feedback control beside the cataloged AIContentLabel within AIConversation (demoed).',
+      'ai-conversation-toolbar':
+        'Host-toolbar part of the cataloged AIConversation, published through its catalog entry (demoed).',
+      'app-message-state': 'Application message state rendered within the cataloged AppShell (demoed in App Chrome).',
+      'project-opening-state': 'Project-opening state rendered within the cataloged AppShell (demoed in App Chrome).',
+      'project-restore-state': 'Project-restore state rendered within the cataloged AppShell (demoed in App Chrome).',
+      'app-tab-context-menu': 'Context menu for the app tabs of ProjectTabBar, opened through AppTabMenuSurface.',
+      'blocked-badge': 'Blocked badge rendered within TicketRow and TicketInfoPanel beside the cataloged StatusBadge.',
+      'diff-tool-missing-notice':
+        'Missing diff tool notice rendered within the cataloged TicketCodeReview and ChangeEvidenceDialog.',
+      'disabled-badge':
+        'Disabled badge rendered within the cataloged TicketSourcesSettings and AccountsSettings demos.',
+      'settings-detail':
+        'Quiet detail text rendered within the cataloged TicketSourcesSettings and AccountsSettings demos.',
+      'duplicate-ticket-item':
+        'Duplicate ticket row rendered within TicketDuplicateBacklinks and TicketDuplicateTarget.',
+      'ticket-duplicate-target': 'Duplicate-of target panel rendered within TicketInfoPanel (demoed).',
+      'feedback-prompt': 'Feedback prompt rendered within the notes of TicketInfoPanel (demoed).',
+      'note-editor': 'Note editor rendered within the notes of TicketInfoPanel (demoed).',
+      'respond-to-feedback-button': 'Respond to feedback action rendered within the notes of TicketInfoPanel (demoed).',
+      'gallery-volume-panel': 'Video volume panel of the cataloged AttachmentGallery (demoed).',
+      'hs1-cleanup-banner':
+        'Hot Sheet 1 cleanup banner rendered within AppShell (demoed with the HS1 migration banner).',
+      'hs1-job-details-dialog': 'Job details dialog opened from Hs1JobBanner (demoed with the HS1 migration banner).',
+      'hs1-registration-repair-banner':
+        'Hot Sheet 1 registration repair banner rendered within AppShell (demoed with the HS1 migration banner).',
+      'hs1-source-path': 'Detected source path value rendered within the cataloged Hs1MigrationDialog (demoed).',
+      'panel-collapse-control': 'Collapse control rendered by the standalone TerminalTicketRail panel surface.',
+      'permission-request-popup': 'Popup wrapper around the cataloged PermissionRequestCard (demoed).',
+      'provider-setup-back-button':
+        'Back control rendered within the cataloged ProviderSetupForm flow of TicketSourceSetupDialog.',
+      'remote-project-dialog': 'Remote variant of the cataloged ProjectDialog (demoed in the project dialog demo).',
+      'repository-file-context-menu':
+        'File context menu rendered within the cataloged RepositoryStatusPopover and ChangeEvidenceDialog.',
+      'repository-file-rows':
+        'Changed-file rows rendered within the cataloged RepositoryStatusPopover and ChangeEvidenceDialog.',
+      'saved-view-context-menu': 'Saved-view context menu opened from the cataloged ViewNavigation.',
+      'saved-view-delete-dialog':
+        'Delete confirmation opened for a saved view from the cataloged SavedViewDialog flow.',
+      'terminal-card':
+        'Terminal tile card rendered within the cataloged TerminalDashboard and FixedAspectTerminalCard.',
+      'terminal-tile-state':
+        'Busy, idle, or exited state label rendered within TerminalCard and the workspace grid chat card.',
+      'terminal-dashboard-controls':
+        'Workspace grid toolbar controls rendered beside the cataloged TerminalDashboard in AppShell.',
+      'terminal-visibility-controls': 'Terminal visibility toggles rendered within TerminalDashboardControls.',
+      'terminal-preview': 'Framed scaled terminal preview composed into the project close dialog.',
+      'terminal-session': "The terminal drawer's dedicated keep-alive terminal, rendered within TerminalDrawer.",
+      'ticket-search-date-helper': 'Date helper of the cataloged TicketSearchField (demoed).',
+      'ticket-search-form-field':
+        'Form-field variant of the cataloged TicketSearchField used by SavedViewDialog (demoed).',
+      'ticket-search-help': 'Syntax help of the cataloged TicketSearchField (demoed).',
+      'ticket-search-surface-state':
+        'Live state region shared by the cataloged TicketSearchField and its form-field variant.',
+      'ticket-tag-popover-content': 'Tag popover content of TicketTagEditor within TicketInfoPanel (demoed).',
+      'ai-conversation-surface': 'Internal typed composition boundary around the cataloged AIConversation.',
+      'app-tab-menu-surface': 'Internal typed composition boundary around AppTabContextMenu.',
+      'attachment-context-menu-surface': 'Internal typed composition boundary around AttachmentContextMenu.',
+      'change-evidence-surface': 'Internal typed composition boundary around the cataloged ChangeEvidenceDialog.',
+      'command-dialog-surface': 'Internal typed composition boundary around the cataloged CommandRunDialog.',
+      'compatibility-banner-surface': 'Internal typed composition boundary around the cataloged ConnectionStateBanner.',
+      'connection-details-surface': 'Internal typed composition boundary around the cataloged ConnectionDetailsDialog.',
+      'gallery-surface': 'Internal typed composition boundary around the cataloged AttachmentGallery.',
+      'not-working-surface': 'Internal typed composition boundary around the cataloged NotWorkingDialog.',
+      'permission-popup-surface': 'Internal typed composition boundary around PermissionRequestPopup.',
+      'reader-layer-surface': 'Internal typed composition boundary around the cataloged TicketReader and its dialogs.',
+      'repository-status-surface': 'Internal typed composition boundary around the cataloged RepositoryStatusPopover.',
+      'ticket-context-menu-surface':
+        'Internal typed composition boundary around the ticket row and group context menus.',
+      'global-workspace-surface':
+        'Internal typed composition boundary whose constituent production surfaces are cataloged individually.',
+      'project-terminal-drawer-surface': 'Internal typed composition boundary around the cataloged TerminalDrawer.',
+      'sidebar-surface': 'Internal typed composition boundary whose constituent sidebars are cataloged individually.',
+      'unavailable-terminal-drawer':
+        'Unavailable-project terminal drawer placeholder rendered within the cataloged AppShell.',
     };
     const componentsDir = fileURLToPath(new URL('../components', import.meta.url));
     const files = readdirSync(componentsDir).filter((name) => name.endsWith('.tsx') && !name.endsWith('.test.tsx'));

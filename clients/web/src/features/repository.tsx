@@ -3,13 +3,14 @@ import type { Signal } from 'kerfjs';
 import { computed, signal } from 'kerfjs';
 
 import { Api, type CodeReview, type FullTicket, type MilestoneSearchListing } from '../api';
-import { ChangeEvidenceSurface, RepositoryStatusSurface } from '../components/reader-overlay-surfaces';
+import { type ChangeEvidenceView } from '../components/change-evidence-dialog';
+import { ChangeEvidenceSurface } from '../components/change-evidence-surface';
 import {
-  type ChangeEvidenceView,
   DETAIL_SCROLL_OWNER,
   type RepositoryFileMenu,
   type RepositoryStatusView,
 } from '../components/repository-status-popover';
+import { RepositoryStatusSurface } from '../components/repository-status-surface';
 import { type CodeReviewComparison } from '../components/ticket-code-review';
 import type { Project } from '../interactions/types';
 import { createRepositoryWorkflow } from './repository-workflow';

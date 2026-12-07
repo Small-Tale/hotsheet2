@@ -10,11 +10,6 @@ import { type ProjectRestoreFailure, projectRestoreTabId } from '../components/p
 import { type AppTabKind, type AppTabMenuState } from '../components/project-tab-context-menu';
 import { wireTerminalBulkInput } from '../components/terminal-bulk-input-interactions';
 import {
-  type TerminalCopyState,
-  type TerminalEditMenuState,
-  type TerminalPasteState,
-} from '../components/terminal-clipboard-dialogs';
-import {
   wireTerminalClipboardActions,
   wireTerminalClipboardSheets,
   wireTerminalDashboardMenu,
@@ -22,7 +17,10 @@ import {
   wireTerminalRenameDialog,
   wireTerminalTextSizeControl,
 } from '../components/terminal-component-interactions';
+import { type TerminalCopyState } from '../components/terminal-copy-dialog';
 import { type TerminalDashboardGroup, type TerminalDashboardSession } from '../components/terminal-dashboard';
+import { type TerminalEditMenuState } from '../components/terminal-edit-menu';
+import { type TerminalPasteState } from '../components/terminal-paste-dialog';
 import { type TerminalRenameTarget } from '../components/terminal-rename-dialog';
 import { type TerminalVisibilityNamePrompt } from '../components/terminal-visibility-dialog';
 import { revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';

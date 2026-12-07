@@ -2,10 +2,10 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { GlobalWorkspaceSurface } from './global-workspace-surface';
+import { ProjectTerminalDrawerSurface } from './project-terminal-drawer-surface';
+import { SidebarSurface } from './sidebar-surface';
 import {
-  GlobalWorkspaceSurface,
-  ProjectTerminalDrawerSurface,
-  SidebarSurface,
   statsInspectorPanel,
   statsSidebarPanel,
   TerminalOperationsSurface,

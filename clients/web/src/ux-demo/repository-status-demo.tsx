@@ -7,10 +7,9 @@ import { computed, delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import type { CodeReview, MilestoneSearchSummary, RepositoryStatus } from '../api';
+import { ChangeEvidenceDialog, type ChangeEvidenceView } from '../components/change-evidence-dialog';
 import { wireRepositoryBrowser } from '../components/repository-status-interactions';
 import {
-  ChangeEvidenceDialog,
-  type ChangeEvidenceView,
   repositoryAbsolutePath,
   type RepositoryFileMenu,
   RepositoryStatusPopover,

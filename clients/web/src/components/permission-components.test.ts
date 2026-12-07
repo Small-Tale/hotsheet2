@@ -17,7 +17,6 @@ import {
   changeRememberedPermissionPatternKind,
   insertRememberedPermissionPlaceholder,
   PermissionRequestCard,
-  PermissionRequestPopup,
   rememberedPermissionPreview,
   reviewedPermissionPattern,
   setRememberedPermissionPattern,
@@ -25,6 +24,7 @@ import {
   toggleRememberedPermissionSuggestion,
   updatePermissionCountdownText,
 } from './permission-request-card';
+import { PermissionRequestPopup } from './permission-request-popup';
 import { PERMISSION_RULE_BATCH_SIZE, permissionRulesList, PermissionRulesSettings } from './permission-rules-settings';
 
 const pending: PermissionItem = {
@@ -140,7 +140,8 @@ describe('permission presentation components', () => {
     const flow = String(PermissionRequestPopup({ item: pending, layer: 'flow' }));
     expect(flow).toContain('data-layer="flow"');
     expect(flow).not.toContain('popover=');
-    const css = readFileSync(resolve(import.meta.dirname, 'permission-request-card.css'), 'utf8');
+    // The popup's placement rules live in its own stylesheet (HS2-MYCPKZ).
+    const css = readFileSync(resolve(import.meta.dirname, 'permission-request-popup.css'), 'utf8');
     expect(css).toMatchSource(
       /\.permission-request-popup\[data-layer='flow'\] \{[^}]*position:relative;[^}]*inset:auto;[^}]*width:min\(remify\(704px\), 100%\);[^}]*pointer-events:auto/,
     );

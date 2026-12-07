@@ -8,12 +8,12 @@ import type { PermissionItem } from '../permission-notifications';
 import {
   AIConversation,
   type AIConversationProps,
-  AIConversationToolbar,
   embeddedComposerLayout,
   isConversationSurfaceLifecycleEvent,
   selectedActivityGroups,
 } from './ai-conversation';
-import { PermissionRequestPopup } from './permission-request-card';
+import { AIConversationToolbar } from './ai-conversation-toolbar';
+import { PermissionRequestPopup } from './permission-request-popup';
 
 const permission: PermissionItem = {
   id: 1,

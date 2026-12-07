@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { ProjectDialog, projectDialogRoot, RemoteProjectDialog } from './project-dialog';
+import { ProjectDialog, projectDialogRoot } from './project-dialog';
+import { RemoteProjectDialog } from './remote-project-dialog';
 
 describe('project dialogs', () => {
   it('uses the selected project root and a portable first-run fallback', () => {

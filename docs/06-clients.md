@@ -1858,16 +1858,24 @@ commands`, and the server's command saves). Switching between Archive and Delete
   returns to the page. One mutation watcher runs only while a toast shows or the stack is still
   inside a modal (`clients/web/src/toast-modal-host.ts`).
   The primary project and terminal layouts follow the same ownership boundary:
-  `components/workspace-composition-surfaces.tsx` owns the sidebar, ticket workspace,
-  terminal ticket rail, global terminal/statistics workspace, project terminal drawer,
-  and terminal-operations compositions. `main.tsx` derives typed props from application
+  `components/workspace-composition-surfaces.tsx` owns the ticket workspace, terminal ticket
+  rail, and terminal-operations compositions, and one sibling module per surface owns the
+  sidebar (`sidebar-surface.tsx`), global terminal/statistics workspace
+  (`global-workspace-surface.tsx`), and project terminal drawer
+  (`project-terminal-drawer-surface.tsx`, `unavailable-terminal-drawer.tsx`) compositions
+  (HS2-MYCPKZ). `main.tsx` derives typed props from application
   state and retains effects and event handling, but no longer owns those surfaces' render
   branches (HS2-KB7ZA4). Their constituent production components remain the cataloged
   review units, so the component catalog does not duplicate internal composition wrappers.
   Reader layers and app-level transient surfaces use the parallel
-  `components/reader-overlay-surfaces.tsx` boundary. It owns the reader stack and the
-  permission, AI conversation, repository/evidence, ticket/attachment menu, gallery,
-  command, connection, compatibility, app-tab, and not-working render adapters while
+  `components/*-surface.tsx` boundary: `reader-overlay-surfaces.tsx` owns the reader stack, and
+  one module per adapter (`reader-layer-surface.tsx`, `permission-popup-surface.tsx`,
+  `ai-conversation-surface.tsx`, `repository-status-surface.tsx`, `change-evidence-surface.tsx`,
+  `ticket-context-menu-surface.tsx`, `attachment-context-menu-surface.tsx`, `gallery-surface.tsx`,
+  `command-dialog-surface.tsx`, `connection-details-surface.tsx`, `compatibility-banner-surface.tsx`,
+  `app-tab-menu-surface.tsx`, `not-working-surface.tsx`; HS2-MYCPKZ) owns the permission, AI
+  conversation, repository/evidence, ticket/attachment menu, gallery, command, connection,
+  compatibility, app-tab, and not-working render adapters while
   `main.tsx` derives their typed models and retains lifecycle/event wiring (HS2-BMASD4).
   Those adapters are catalog-exempt because they compose production components whose
   standalone and in-context states already have catalog coverage.
@@ -6331,7 +6339,9 @@ shared activity slot, and, when the claim carries an ETA, the same progress ring
 left (or `Soon` once overrun) that list and column rows show (HS2-XQMDQB). It uses the rows'
 local ETA clock, so the countdown never triggers network requests, and it disappears as soon as
 the claim is released, expires, or the ticket reaches a terminal status. The spinner and ETA ring
-come from one shared component (`components/active-claim.tsx`) so rows and headers cannot drift.
+come from one set of shared components (`components/active-claim-indicator.tsx`,
+`active-claim-spinner.tsx` and `claim-eta.tsx`, composed by `active-claim.tsx`'s `LiveClaimNotice`)
+so rows and headers cannot drift.
 The inspector and reader compose the holder and ETA as a Kerf `StateBanner` with a
 public-token-colored `LoadingSpinner` when progress is indeterminate (HS2-Y913AE); the same-sized ETA ring
 occupies its icon slot while the estimate is on track (HS2-SNC0S3/1FYDF0). The time-left

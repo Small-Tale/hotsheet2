@@ -1,8 +1,5 @@
-import { collapsiblePanelToggleIcon } from '@kerfjs/ui/collapsible-panel';
-import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Pane, type PaneConfig, type PaneElement } from '@kerfjs/ui/pane';
 import { Toolbar } from '@kerfjs/ui/toolbar';
-import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import type {
   WorkbenchNavigationPanel,
   WorkbenchPanelToggle,
@@ -10,6 +7,8 @@ import type {
   WorkbenchStaticPanel,
 } from '@kerfjs/ui/workbench';
 import type { SafeHtml } from 'kerfjs/jsx-runtime';
+
+import { PanelCollapseControl } from './panel-collapse-control';
 
 /**
  * The parts of a shell side panel (HS2-RWGQWN, HS2-QQW6CT). The application shell hands them to
@@ -74,26 +73,6 @@ export function workbenchRailPanel(
   if (isNavigationPanel(parts))
     return { toolbar: { ...parts.toolbar, toggle: parts.toggle }, navStack: parts.navStack };
   return workbenchSidebarPanel(parts);
-}
-
-/**
- * The standard collapse control a standalone surface renders while open, mirroring the toggle the
- * Workbench renders for the docked panel (glyph per `side`, `aria-expanded`, "Hide …" label).
- */
-export function PanelCollapseControl({ toggle, side }: { toggle: WorkbenchPanelToggle; side: 'left' | 'right' }) {
-  return (
-    <ToolbarControlGroup appearance="borderless" single label={toggle.name}>
-      <button
-        type="button"
-        data-action={toggle.action}
-        aria-expanded="true"
-        aria-label={toggle.hideLabel ?? `Hide ${toggle.name}`}
-        title={toggle.hideLabel ?? `Hide ${toggle.name}`}
-      >
-        <LucideIcon {...collapsiblePanelToggleIcon(side, false)} />
-      </button>
-    </ToolbarControlGroup>
-  );
 }
 
 /** The Workbench panel fields a {@link SidebarPanelParts} provides; the shell adds state and sizing. */

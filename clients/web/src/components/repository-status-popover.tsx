@@ -7,16 +7,13 @@ import '@kerfjs/ui/split-view.css';
 import '@kerfjs/ui/state-banner.css';
 import '@kerfjs/ui/surface-scaffold.css';
 
-import { Badge } from '@kerfjs/ui/badge';
 import { remify, space, uiColor } from '@kerfjs/ui/css-values';
 import { EmptyState } from '@kerfjs/ui/empty-state';
 import { List } from '@kerfjs/ui/list';
-import { ListActionRow } from '@kerfjs/ui/list-action-row';
 import { ListHeader } from '@kerfjs/ui/list-header';
 import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Pane } from '@kerfjs/ui/pane';
-import { PopupMenu, type PopupMenuItem } from '@kerfjs/ui/popup-menu';
 import { Select } from '@kerfjs/ui/select';
 import { SplitView } from '@kerfjs/ui/split-view';
 import { StateBanner } from '@kerfjs/ui/state-banner';
@@ -30,15 +27,6 @@ import {
   ArrowDown,
   ArrowUp,
   CircleCheck,
-  CircleHelp,
-  Clipboard,
-  Copy,
-  Ellipsis,
-  ExternalLink,
-  FileCode2,
-  FileText,
-  FlaskConical,
-  FolderOpen,
   GitBranch,
   GitCommitHorizontal,
   GitCompare,
@@ -58,17 +46,18 @@ import type {
   RepositoryFileChange,
   RepositoryStatus,
 } from '../api';
-import { contextMenuAnchor, type TriggeredMenuState } from '../context-menu-position';
-import { hostActionsAvailableHere, hostOnlyDisabledReason } from '../host-only-actions';
+import { type TriggeredMenuState } from '../context-menu-position';
+import { hostActionsAvailableHere } from '../host-only-actions';
 import { REPOSITORY_ACTIONS, REPOSITORY_TARGETS } from '../interaction-attrs/repository';
 import type { RepositoryStatusView } from '../repository-state';
+import { RepositoryFileContextMenu } from './repository-file-context-menu';
+import { RepositoryFileRows } from './repository-file-rows';
 import { RepositorySetup, type RepositorySetupStep } from './repository-setup';
-import { type CodeReviewComparison, DiffToolMissingNotice, TicketCodeReview } from './ticket-code-review';
+import { type CodeReviewComparison, TicketCodeReview } from './ticket-code-review';
 
 export type RepositoryStatusState =
   'clean' | 'dirty' | 'ahead' | 'behind' | 'diverged' | 'conflicted' | 'uninitialized' | 'error';
 export type { RepositoryStatusView } from '../repository-state';
-export type ChangeEvidenceView = 'docs' | 'tests' | 'source' | 'other';
 /** A repository file's menu: at the pointer, or anchored to the row's menu button (HS2-52JZA3). */
 export interface RepositoryFileMenu extends TriggeredMenuState {
   path: string;
@@ -494,248 +483,6 @@ export function RepositoryStatusPopover({
   );
 }
 
-type RepositoryFileRow = Pick<RepositoryFile, 'path' | 'original_path'> & { change: RepositoryFileChange };
-
-const changeTone = (change: RepositoryFileChange) =>
-  change === 'added' ? 'success' : change === 'deleted' || change === 'unmerged' ? 'danger' : 'neutral';
-
-/** The divided, selectable file rows shared by Repository Status and Change evidence. */
-function RepositoryFileRows({
-  files,
-  label,
-  source,
-  emptyMessage,
-  selectedFiles,
-}: {
-  files: RepositoryFileRow[];
-  label: string;
-  source: 'repository' | 'ticket';
-  /** Omit while the first page is still loading so no empty state flashes. */
-  emptyMessage?: string;
-  selectedFiles: readonly string[];
-}) {
-  if (files.length === 0)
-    return emptyMessage ? (
-      <EmptyState
-        icon={<LucideIcon icon={CircleCheck} name="circle-check" size="l" color={uiColor('success-on-quiet')} />}
-        title={emptyMessage}
-      />
-    ) : (
-      <></>
-    );
-  return (
-    <div role="list" aria-label={label} data-repository-file-list>
-      {files.map((file, index) => (
-        <ListActionRow
-          action="select-repository-file"
-          itemId={file.path}
-          // Dividers only between rows, so Kerf rounds the last/only row's outer corners (KF-AQN4H7).
-          divider={index < files.length - 1 ? 'after' : 'none'}
-          state={file.change}
-          pressed={selectedFiles.includes(file.path)}
-          multiline
-          title={`${file.path} — ${fileChangeLabel(file.change)}. Select; right-click for actions; double-click to open`}
-          accessibleLabel={`${file.path}, ${fileChangeLabel(file.change)}. Select file`}
-          icon={
-            <Badge tone={changeTone(file.change)} shape="rounded" size="compact" ariaHidden>
-              {repositoryFileStatusLetter(file.change)}
-            </Badge>
-          }
-          label={middleEllipsisPath(file.path)}
-          description={file.original_path ? <>from {middleEllipsisPath(file.original_path)}</> : undefined}
-          trailingAction={REPOSITORY_ACTIONS.openRepositoryFileMenuTrigger.attrs['data-action']}
-          trailingActionLabel={`Actions for ${file.path}`}
-          trailingActionIcon={<LucideIcon size="s" icon={Ellipsis} name="ellipsis" />}
-          trailingActionAttributes={{ 'data-file-menu-source': source, 'aria-haspopup': 'menu' }}
-        />
-      ))}
-    </div>
-  );
-}
-
-const evidenceViews = [
-  { id: 'docs', label: 'Docs', icon: FileText, iconName: 'file-text' },
-  { id: 'tests', label: 'Tests', icon: FlaskConical, iconName: 'flask-conical' },
-  { id: 'source', label: 'Source', icon: FileCode2, iconName: 'file-code-2' },
-  { id: 'other', label: 'Other', icon: CircleHelp, iconName: 'circle-help' },
-] as const;
-
-export function ChangeEvidenceDialog({
-  review,
-  view = 'docs',
-  embedded = false,
-  fileMenu,
-  selectedFiles = [],
-  platform,
-  compact = false,
-  hostActionsAvailable = hostActionsAvailableHere(),
-}: {
-  review?: CodeReview;
-  view?: ChangeEvidenceView;
-  embedded?: boolean;
-  /** A compact device class stacks the views above the files in one column (HS2-B2MD8Z). */
-  compact?: boolean;
-  fileMenu?: RepositoryFileMenu;
-  selectedFiles?: readonly string[];
-  platform?: RepositoryStatus['platform'];
-  /** False on a remote client: open, reveal, and diff-tool actions render disabled (HS2-TYS5SS). */
-  hostActionsAvailable?: boolean;
-}) {
-  const files = review?.files ?? [],
-    visible = files.filter((file) => file.category === view);
-  const heading = (
-    <Toolbar
-      dividerSides=""
-      leading={
-        <>
-          <ToolbarControlGroup single tileTone="brand">
-            <LucideIcon color={uiColor('brand-on-quiet')} icon={GitCompare} name="git-compare" />
-          </ToolbarControlGroup>
-          <ToolbarText
-            text="Change Evidence"
-            id="change-evidence-title"
-            size="xlarge"
-            description="Files changed across the ticket's complete commit range"
-          />
-        </>
-      }
-    />
-  );
-  const navigation = (
-    <nav aria-label="Change Evidence Views">
-      {compact ? <ListHeader label="Views" /> : <></>}
-      {evidenceViews.map((item) => (
-        <ListItem
-          action="select-change-evidence-view"
-          itemId={item.id}
-          selected={view === item.id}
-          icon={<LucideIcon icon={item.icon} name={item.iconName} />}
-          label={item.label}
-          status={String(files.filter((file) => file.category === item.id).length)}
-        />
-      ))}
-    </nav>
-  );
-  const fileRows = (
-    <>
-      {review && !review.difftool && <DiffToolMissingNotice />}
-      <RepositoryFileRows
-        files={visible}
-        label={`${view} change evidence`}
-        source="ticket"
-        emptyMessage={`No ${view} files.`}
-        selectedFiles={selectedFiles}
-      />
-    </>
-  );
-  return (
-    <PopoverDialogSurface
-      id={embedded ? undefined : 'change-evidence-dialog'}
-      className="change-evidence-dialog"
-      presentation={embedded ? 'embedded' : 'overlay'}
-      preferredWidth={remify(832)}
-      height={remify(512)}
-      viewportGutter={space('xs')}
-      bodyLayout="fill"
-      rootAttributes={{ 'data-repository-surface': 'change-evidence', 'data-view': view }}
-      labelledBy="change-evidence-title"
-    >
-      {compact ? (
-        <Pane label="Change Evidence" header={heading} contentLabel={`${view} Change Evidence`}>
-          {navigation}
-          {fileRows}
-        </Pane>
-      ) : (
-        <SplitView
-          id="change-evidence-split"
-          label="Change Evidence"
-          listWidth={{ size: 240, maxFraction: 0.4 }}
-          list={
-            <Pane
-              label="Change Evidence Views"
-              header={<Toolbar label="Views" leading={<ToolbarText text="Views" />} />}
-            >
-              {navigation}
-            </Pane>
-          }
-          detail={
-            <Pane label="Change Evidence" header={heading} contentLabel={`${view} Change Evidence`}>
-              {fileRows}
-            </Pane>
-          }
-        />
-      )}
-      {fileMenu?.source === 'ticket' && (
-        <RepositoryFileContextMenu menu={fileMenu} platform={platform} hostActionsAvailable={hostActionsAvailable} />
-      )}
-    </PopoverDialogSurface>
-  );
-}
-
-const fileMenuItem = (
-  action: string,
-  path: string,
-  label: string,
-  icon: Parameters<typeof LucideIcon>[0]['icon'],
-  iconName: string,
-  disabled = false,
-  disabledReason?: string,
-): PopupMenuItem => ({
-  label,
-  disabled: disabled || Boolean(disabledReason),
-  ...(disabledReason ? { disabledReason } : {}),
-  icon: <LucideIcon size="s" icon={icon} name={iconName} />,
-  attributes: { 'data-repository-file-action': action, 'data-repository-file-path': path },
-});
-
-function RepositoryFileContextMenu({
-  menu,
-  platform,
-  hostActionsAvailable,
-}: {
-  menu: RepositoryFileMenu;
-  platform?: RepositoryStatus['platform'];
-  hostActionsAvailable: boolean;
-}) {
-  const multiple = (menu.paths?.length ?? 1) > 1;
-  const reveal =
-    platform === 'macos' ? 'Show in Finder' : platform === 'windows' ? 'Show in File Explorer' : 'Show in file manager';
-  return (
-    <PopupMenu
-      context
-      anchor={contextMenuAnchor(menu.x, menu.y)}
-      label="File Actions"
-      rootAttributes={{ 'data-context-menu': 'repository-file' }}
-      items={[
-        fileMenuItem('show-diff', menu.path, 'Show Diff', GitCompare, 'git-compare', !menu.diff),
-        fileMenuItem(
-          'open',
-          menu.path,
-          'Open',
-          ExternalLink,
-          'external-link',
-          multiple,
-          hostOnlyDisabledReason('open-file', hostActionsAvailable),
-        ),
-        fileMenuItem(
-          'reveal',
-          menu.path,
-          reveal,
-          FolderOpen,
-          'folder-open',
-          multiple,
-          hostOnlyDisabledReason('reveal-file', hostActionsAvailable),
-        ),
-        { kind: 'divider' },
-        fileMenuItem('copy-path', menu.path, 'Copy Relative Path', Clipboard, 'clipboard'),
-        ...(menu.absolutePath
-          ? [fileMenuItem('copy-absolute-path', menu.absolutePath, 'Copy Absolute Path', Copy, 'copy')]
-          : []),
-      ]}
-    />
-  );
-}
-
 export function repositoryFilesForView(files: RepositoryFile[], view: RepositoryStatusView): RepositoryFile[] {
   if (view === 'commits') return [];
   return files.filter((file) =>
@@ -771,27 +518,4 @@ function repositoryFileChange(
   if (view === 'conflicted') return 'unmerged';
   if (view === 'untracked') return 'untracked';
   return file[view] ?? 'modified';
-}
-
-export function repositoryFileStatusLetter(change: RepositoryFileChange): string {
-  return change === 'untracked'
-    ? '?'
-    : change === 'type_changed'
-      ? 'T'
-      : change === 'unmerged'
-        ? 'U'
-        : change[0].toUpperCase();
-}
-
-function fileChangeLabel(change: RepositoryFileChange): string {
-  return change === 'type_changed' ? 'Type changed' : change[0].toUpperCase() + change.slice(1);
-}
-
-/** A path truncated in the middle, keeping its file name visible (Kerf Text, KF-XYA6VR). */
-function middleEllipsisPath(path: string) {
-  return (
-    <Text variant="span" border="none" wrap="truncate" truncate="middle" truncateKeep="segment">
-      {path}
-    </Text>
-  );
 }

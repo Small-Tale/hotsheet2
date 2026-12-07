@@ -5,10 +5,11 @@ import { allFeaturesOn, featureSettings, resetFeatureSettings } from '../feature
 import { hostOnlyActionMessage, hostOnlyDisabledReason } from '../host-only-actions';
 import { AIConversation } from './ai-conversation';
 import { AttachmentContextMenu } from './attachment-context-menu';
-import { corruptTicketInspectorPanel } from './corrupt-ticket-row';
+import { ChangeEvidenceDialog } from './change-evidence-dialog';
+import { corruptTicketInspectorPanel } from './corrupt-ticket-inspector';
 import { Hs1MigrationDialog } from './hs1-migration';
 import { ProjectDialog } from './project-dialog';
-import { ChangeEvidenceDialog, RepositoryStatusPopover } from './repository-status-popover';
+import { RepositoryStatusPopover } from './repository-status-popover';
 import { TerminalDrawer } from './terminal-drawer';
 import { TicketCodeReview } from './ticket-code-review';
 import { TicketSourceSetupDialog } from './ticket-source-setup-dialog';

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { BlockedBadge, StatusBadge, statusPresentation, type TicketStatus } from './status-badge';
+import { BlockedBadge } from './blocked-badge';
+import { StatusBadge, statusPresentation, type TicketStatus } from './status-badge';
 
 describe('StatusBadge', () => {
   it('tints each status through a Kerf Badge tone and renders Blocked as a solid Badge (HS2-3FMK0T)', () => {

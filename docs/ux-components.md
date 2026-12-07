@@ -894,8 +894,9 @@ owner of editor normalization before the controlled query state rerenders (HS2-H
   | `leading`  | `ProjectDashboardModes`: a borderless, compact `ToolbarControlGroup` of native pressed icon buttons (raised brand selection)                                                |
   | `trailing` | `AddProjectAction`: one native icon button in a single borderless, compact `ToolbarControlGroup`                                                                            |
   | `end`      | `TicketViewAction`: renders `QuickTicketLauncher` (a brand Kerf `Button` pill, `size="compact"` for compact headings) or `EmptyTrashAction` (outlined danger Kerf `Button`) |
-  - The strip owns no control chrome. Those components live in `project-strip-actions.tsx` and
-    `workspace-controls.tsx`, and `kerf.components.json` declares them
+  - The strip owns no control chrome. Those components live in `project-strip-actions.tsx`,
+    `add-project-action.tsx`, `ticket-view-action.tsx`, `quick-ticket-launcher.tsx` and
+    `empty-trash-action.tsx` (one component per module, HS2-MYCPKZ), and `kerf.components.json` declares them
     `rendersAs` `@kerfjs/ui:toolbar-control-group` or `@kerfjs/ui:button`.
   - `workspaceAction` and AppShell's `projectTabAction` are a `TicketViewActionSpec`
     (`{ kind: 'new-ticket' }` or `{ kind: 'empty-trash' }`), not markup. The demo shows both.

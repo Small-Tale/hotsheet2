@@ -6,7 +6,8 @@ import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarText } from '@kerfjs/ui/toolbar-text';
 import { batch, signal } from 'kerfjs';
 
-import { TicketSearchField, TicketSearchFormField } from '../components/ticket-search-field';
+import { TicketSearchField } from '../components/ticket-search-field';
+import { TicketSearchFormField } from '../components/ticket-search-form-field';
 import { createTicketSearchModel, replaceTicketSearch } from '../ticket-search-model';
 import { DemoEvent } from './components/demo-event';
 import { onDemoSelected } from './components/demo-state';

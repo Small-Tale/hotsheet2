@@ -1,25 +1,18 @@
 import '@kerfjs/ui/floating-toolbar.css';
 import './terminal-dashboard.css';
 
-import { Badge } from '@kerfjs/ui/badge';
-import { px, uiColor } from '@kerfjs/ui/css-values';
+import { uiColor } from '@kerfjs/ui/css-values';
 import { FloatingToolbar } from '@kerfjs/ui/floating-toolbar';
 import { List } from '@kerfjs/ui/list';
 import { ListHeader } from '@kerfjs/ui/list-header';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu, type PopupMenuEntry } from '@kerfjs/ui/popup-menu';
-import { Row } from '@kerfjs/ui/row';
-import { Select } from '@kerfjs/ui/select';
 import { Text } from '@kerfjs/ui/text';
 import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import {
   CircleCheck,
-  ClipboardPaste,
-  Copy,
-  Ellipsis,
   ExternalLink,
-  Eye,
   EyeOff,
   Heart,
   HeartOff,
@@ -28,56 +21,30 @@ import {
   Minimize2,
   Minus,
   Plus,
-  TriangleAlert,
-  X,
 } from 'lucide';
 
 import type { TerminalAiConnection, TerminalHalt, TerminalOrchestrator } from '../api';
 import { contextMenuAnchor } from '../context-menu-position';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
 import type { MobileTerminalViewport } from '../mobile-terminal-focus';
-import { aiConnectionIcon, aiConnectionLabel, type AiConnectionState, aiPrimaryIcon } from '../terminal-ai-connection';
+import { type AiConnectionState } from '../terminal-ai-connection';
 import { feedbackPrimaryMenuItem } from '../terminal-feedback-primary';
 import {
   TERMINAL_TILE_HORIZONTAL_CHROME,
   TERMINAL_TILE_VERTICAL_CHROME,
   terminalDrawerGridLayout,
   terminalGridLayout,
-  terminalPreviewText,
 } from '../terminal-grid-layout';
-import { orchestratorTabNameKeep } from '../terminal-names';
 import { terminalPhysicalScale } from '../terminal-viewport';
 import {
   TERMINAL_VISIBILITY_TYPES,
   type TerminalVisibilityGroup,
   type TerminalVisibilityType,
 } from '../terminal-visibility';
-import { TerminalKeyBar, type TerminalKeyBarProps } from './terminal-key-bar';
-
-/**
- * The grid tile's `project › terminal` caption, cut in the middle to keep a kept suffix (HS2-3RBYJK).
- * The suffix tells two sessions of one project apart, so a box too narrow for both parts collapses
- * the head to an ellipsis and keeps the suffix whole (HS2-4BY5TT, Kerf KF-0VGEKH).
- */
-function TileCaption({ caption, keep }: { caption: string; keep: number | undefined }) {
-  return keep === undefined ? (
-    <Text variant="span" weight="strong" wrap="truncate" color={uiColor('neutral-on-normal')}>
-      {caption}
-    </Text>
-  ) : (
-    <Text
-      variant="span"
-      weight="strong"
-      wrap="truncate"
-      truncate="middle"
-      truncateKeep={keep}
-      truncatePriority="suffix"
-      color={uiColor('neutral-on-normal')}
-    >
-      {caption}
-    </Text>
-  );
-}
+import { FixedAspectTerminalCard } from './fixed-aspect-terminal-card';
+import { keyFor, TerminalCard } from './terminal-card';
+import { type TerminalKeyBarProps } from './terminal-key-bar';
+import { TileState } from './terminal-tile-state';
 
 export interface TerminalDashboardSession {
   id: string;
@@ -189,8 +156,6 @@ const ALL_CONTEXT_MENU_ACTIONS: readonly TerminalContextMenuAction[] = [
   'clear-halt',
   'feedback-primary',
 ];
-
-const keyFor = (session: TerminalDashboardSession) => `${session.projectId}:${session.id}`;
 /** The tile menu's feedback-primary command (HS2-H3S7YQ), shared with the drawer tab menu's rule. */
 function feedbackPrimaryEntry(session: TerminalDashboardSession, key: string): PopupMenuEntry {
   const item = feedbackPrimaryMenuItem(session);
@@ -214,444 +179,6 @@ function feedbackPrimaryEntry(session: TerminalDashboardSession, key: string): P
 const chatKeyFor = (chat: WorkspaceGridChat) => `${chat.projectId}:${chat.id}`;
 export const WORKSPACE_CHAT_PREVIEW_NATURAL_WIDTH = 300;
 export const WORKSPACE_CHAT_PREVIEW_NATURAL_HEIGHT = 180;
-/** A terminal tile's liveness as a labeled Kerf status dot: busy or working (success), idle or ready (neutral), or exited (danger). */
-function TileState({ state }: { state: string }) {
-  // The app-owned wrapper keeps the state's hover explanation; Kerf's Badge carries the accessible name.
-  return (
-    <span class="terminal-tile__state" title={state}>
-      <Badge
-        size="dot"
-        tone={state === 'Busy' || state === 'Working' ? 'success' : state === 'Exited' ? 'danger' : 'neutral'}
-        label={state}
-      />
-    </span>
-  );
-}
-
-export function TerminalVisibilityControls({
-  hiddenCount = 0,
-  groups = [],
-  activeId = 'default',
-  scope = 'dashboard',
-}: {
-  hiddenCount?: number;
-  groups?: readonly TerminalVisibilityGroup[];
-  activeId?: string;
-  scope?: string;
-}) {
-  const choices = groups.map((group) => ({ value: group.id, label: group.name }));
-  return (
-    <div class="terminal-dashboard-controls__visibility-group" data-visibility-scope={scope}>
-      <Toolbar
-        trailing={
-          <>
-            <ToolbarControlGroup single>
-              <button
-                type="button"
-                {...TERMINALS_ACTIONS.openTerminalVisibility.attrs}
-                aria-label="Manage workspace visibility"
-                title="Manage Workspace Visibility"
-              >
-                <LucideIcon icon={Eye} name="eye" />
-                {hiddenCount > 0 && (
-                  <Badge placement="corner" tone="warning" appearance="solid" size="compact" ariaHidden>
-                    {hiddenCount}
-                  </Badge>
-                )}
-              </button>
-            </ToolbarControlGroup>
-            <ToolbarControlGroup single>
-              <Select
-                className="terminal-dashboard-controls__visibility-select"
-                name="terminal-visibility-group"
-                ariaLabel="Terminal Visibility Group"
-                // The control group paints the pill chrome and focus ring around the trigger.
-                presentation="toolbar-borderless"
-                size="compact"
-                focusRingOwner="group"
-                value={activeId}
-                minTriggerWidth={px(88)}
-                maxTriggerWidth={px(160)}
-                choices={choices}
-                renderSelected={(choice) => <span>{choice.label}</span>}
-              />
-            </ToolbarControlGroup>
-          </>
-        }
-      />
-    </div>
-  );
-}
-
-export function TerminalDashboardControls({
-  hiddenCount = 0,
-  visibilityGroups = [],
-  activeVisibilityGroupId = 'default',
-  visibilityScope = 'dashboard',
-}: {
-  hiddenCount?: number;
-  visibilityGroups?: readonly TerminalVisibilityGroup[];
-  activeVisibilityGroupId?: string;
-  visibilityScope?: string;
-}) {
-  return (
-    // Kerf Row hosts the visibility controls beside workspace header actions (HS2-1Q6GER).
-    <Row vAlign="middle" gap="xs" rootAttributes={{ 'data-terminal-dashboard-controls': 'true' }}>
-      <TerminalVisibilityControls
-        hiddenCount={hiddenCount}
-        groups={visibilityGroups}
-        activeId={activeVisibilityGroupId}
-        scope={visibilityScope}
-      />
-    </Row>
-  );
-}
-
-/**
- * How a terminal card sizes itself: `grid` takes the tile size its grid sets, and `aspect` takes its
- * container's width and an intrinsic height with a 5:3 viewport (HS2-0X36TX).
- */
-export type TerminalCardFit = 'grid' | 'aspect';
-
-function TerminalCard({
-  session,
-  mode = 'preview',
-  previewPaused = false,
-  mobile,
-  touchClipboard = false,
-  fit = 'grid',
-}: {
-  session: TerminalDashboardSession;
-  mode?: 'preview' | 'magnified';
-  previewPaused?: boolean;
-  mobile?: MobileMagnifiedTerminal;
-  touchClipboard?: boolean;
-  fit?: TerminalCardFit;
-}) {
-  const key = keyFor(session);
-  const dashboardPreview = mode === 'preview',
-    magnified = mode === 'magnified',
-    // Phone chrome and touch-first desktops (HS2-FRB545, HS2-5DHHPV) put Copy and Paste in the toolbar.
-    clipboardActions = magnified && (Boolean(mobile) || touchClipboard);
-  const preview = terminalPreviewText(session.scrollback) || 'Terminal is ready.';
-  const viewport =
-    dashboardPreview && previewPaused ? (
-      <div
-        class="terminal-tile__preview-placeholder"
-        data-component="terminal-preview-placeholder"
-        data-project-id={session.projectId}
-        data-terminal-id={session.id}
-        aria-hidden="true"
-      />
-    ) : (
-      <div
-        class={`terminal-viewport${dashboardPreview ? ' terminal-viewport--scaled-preview' : ''}`}
-        data-key={`${dashboardPreview ? 'preview' : 'viewport'}:${key}`}
-        data-morph-skip
-        data-component="terminal-viewport"
-        data-project-id={session.projectId}
-        data-terminal-id={session.id}
-        data-display-mode={dashboardPreview ? 'scaled-preview' : 'interactive'}
-        data-mount-policy={dashboardPreview ? 'visible-progressive' : 'immediate'}
-        data-grid-policy={dashboardPreview ? 'dashboard-80x24' : undefined}
-        data-geometry-ready="false"
-        aria-hidden={dashboardPreview ? 'true' : undefined}
-        aria-label={dashboardPreview ? undefined : `${session.title ?? session.id} interactive terminal`}
-      />
-    );
-  return (
-    <article
-      class="terminal-tile"
-      data-key={key}
-      {...TERMINALS_TARGETS.terminalTile.attrs}
-      data-fixed-aspect-terminal-card={mode}
-      data-fit={fit}
-      data-terminal-key={key}
-      data-busy={String(session.busy)}
-      data-alive={String(session.alive)}
-      data-halted={session.halt ? 'true' : undefined}
-      data-magnified={String(magnified)}
-      data-mobile-chrome={magnified && mobile ? 'true' : undefined}
-      data-keyboard-visible={magnified && mobile ? String(mobile.keyboardVisible) : undefined}
-      data-preview-only={String(dashboardPreview)}
-      data-preview-paused={String(dashboardPreview && previewPaused)}
-      data-action={dashboardPreview ? 'preview-terminal' : undefined}
-      tabindex={dashboardPreview ? '0' : undefined}
-      aria-label={dashboardPreview ? `Preview ${session.title ?? session.id}` : undefined}
-    >
-      <div class="terminal-tile__preview">
-        <pre>{preview}</pre>
-        <div class="terminal-tile__viewport-frame">{viewport}</div>
-      </div>
-      {magnified && mobile?.keyboardVisible && mobile.keyBar && <TerminalKeyBar {...mobile.keyBar} />}
-      {/* App-owned footer slot: it keeps the card's fixed footer band and phone ordering, and tunes the
-          Kerf Toolbar inside it only through public toolbar tokens (HS2-XHA5QA). */}
-      <div class="terminal-tile__footer">
-        <Toolbar
-          position="footer"
-          label={`${session.title ?? session.id} Terminal`}
-          leading={
-            <>
-              {magnified && mobile && (
-                <ToolbarControlGroup single appearance="borderless" content="icon">
-                  <button
-                    type="button"
-                    class="terminal-tile__close"
-                    {...TERMINALS_ACTIONS.closeMagnifiedTerminal.attrs}
-                    aria-label={`Close ${session.title ?? session.id}`}
-                    title="Close"
-                  >
-                    <LucideIcon size="s" icon={X} name="x" />
-                  </button>
-                </ToolbarControlGroup>
-              )}
-              {session.halt ? (
-                // A halted AI session (HS2-HJ4D1H) replaces the state dot: it is waiting for the user.
-                <span
-                  class="terminal-tile__halt"
-                  role="img"
-                  aria-label={`Stopped: ${session.halt.message}`}
-                  title={`Stopped: ${session.halt.message}`}
-                >
-                  <LucideIcon size="s" icon={TriangleAlert} name="triangle-alert" color={uiColor('danger-on-quiet')} />
-                </span>
-              ) : (
-                <>
-                  <TileState state={session.busy ? 'Busy' : session.alive ? 'Idle' : 'Exited'} />
-                  {session.aiConnection && (
-                    <span
-                      class="terminal-tile__ai-connection"
-                      data-ai-connection={session.aiConnection}
-                      data-ai-primary={session.feedback_primary === true ? 'true' : undefined}
-                      role="img"
-                      aria-label={aiConnectionLabel(
-                        session.aiConnection,
-                        session.ai_connection?.agent,
-                        session.tool,
-                        session.last_hook_report ?? session.ai_connection,
-                        session.mcp_connected,
-                        session.feedback_primary,
-                      )}
-                      title={aiConnectionLabel(
-                        session.aiConnection,
-                        session.ai_connection?.agent,
-                        session.tool,
-                        session.last_hook_report ?? session.ai_connection,
-                        session.mcp_connected,
-                        session.feedback_primary,
-                      )}
-                    >
-                      <LucideIcon
-                        size="s"
-                        icon={aiConnectionIcon(session.aiConnection).icon}
-                        name={aiConnectionIcon(session.aiConnection).name}
-                        color={uiColor(aiConnectionIcon(session.aiConnection).tone)}
-                      />
-                      {(() => {
-                        // The primary role beside the plug, as on the drawer tab (HS2-1WFGX1).
-                        const primary = aiPrimaryIcon(session.aiConnection, session.feedback_primary);
-                        return primary ? (
-                          <LucideIcon size="s" icon={primary.icon} name={primary.name} color={uiColor(primary.tone)} />
-                        ) : undefined;
-                      })()}
-                    </span>
-                  )}
-                </>
-              )}
-              <button
-                type="button"
-                class="terminal-tile__identity"
-                {...TERMINALS_ACTIONS.openTerminalProject.attrs}
-                data-item-id={key}
-                aria-label={`Open ${session.title ?? session.id} in ${session.projectName}`}
-              >
-                {magnified && mobile ? (
-                  // Phone toolbar: the terminal's own name leads, with its project as a subtitle, so a narrow
-                  // identity still names the terminal instead of truncating inside the project (HS2-8NQRJB).
-                  <>
-                    <strong>{session.title ?? session.id}</strong>
-                    <span class="terminal-tile__identity-project">{session.projectName}</span>
-                  </>
-                ) : (
-                  // An orchestrator's sessions of one project differ only in their run suffix, so the caption
-                  // keeps it and ellipsizes the middle, as the drawer tab does (HS2-3RBYJK, HS2-8KZF59).
-                  <TileCaption
-                    caption={`${session.projectName} › ${session.title ?? session.id}`}
-                    keep={session.orchestrator ? orchestratorTabNameKeep(session.title ?? session.id) : undefined}
-                  />
-                )}
-              </button>
-              {/* Progress follows the identity in the shrinking leading zone, so the trailing zone holds
-                  one unwrappable action group and a narrow card truncates the identity instead. */}
-              {session.progress !== undefined && (
-                <Text variant="span" size="compact" tone="quiet">
-                  {session.progress}%
-                </Text>
-              )}
-            </>
-          }
-          trailing={
-            <>
-              {/* Kerf's borderless control group owns the actions' sizing, hover, and focus chrome. */}
-              <ToolbarControlGroup
-                appearance="borderless"
-                content="icon"
-                size={magnified && mobile ? 'default' : 'compact'}
-                label="Terminal Actions"
-              >
-                {clipboardActions && (
-                  <button
-                    type="button"
-                    class="terminal-tile__clipboard"
-                    {...TERMINALS_ACTIONS.copyTerminalText.attrs}
-                    aria-label="Copy Terminal Text"
-                    title="Copy terminal text"
-                  >
-                    <LucideIcon size="s" icon={Copy} name="copy" />
-                  </button>
-                )}
-                {clipboardActions && (
-                  <button
-                    type="button"
-                    class="terminal-tile__clipboard"
-                    {...TERMINALS_ACTIONS.pasteTerminalText.attrs}
-                    aria-label="Paste"
-                    title="Paste"
-                  >
-                    <LucideIcon size="s" icon={ClipboardPaste} name="clipboard-paste" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  class="terminal-tile__menu"
-                  {...TERMINALS_ACTIONS.openTerminalContextMenu.attrs}
-                  data-item-id={key}
-                  aria-label={`More Actions for ${session.title ?? session.id}`}
-                  title="More actions"
-                >
-                  <LucideIcon size="s" icon={Ellipsis} name="ellipsis" />
-                </button>
-                {/* The phone toolbar leaves this to More actions → Open (and the identity), so the identity keeps
-                    room beside Copy and Paste at 390px (HS2-8NQRJB). */}
-                {magnified && !mobile && (
-                  <button
-                    type="button"
-                    class="terminal-tile__open"
-                    {...TERMINALS_ACTIONS.openTerminalProject.attrs}
-                    data-terminal-key={key}
-                    aria-label={`Open ${session.title ?? session.id} in Project Terminal Drawer`}
-                    title="Open in project terminal drawer"
-                  >
-                    <LucideIcon size="s" icon={ExternalLink} name="external-link" />
-                  </button>
-                )}
-              </ToolbarControlGroup>
-            </>
-          }
-        />
-      </div>
-    </article>
-  );
-}
-
-export function FixedAspectTerminalCard({
-  session,
-  mode = 'preview',
-  mobile,
-  touchClipboard,
-  fit = 'grid',
-}: {
-  session: TerminalDashboardSession;
-  mode?: 'preview' | 'magnified';
-  mobile?: MobileMagnifiedTerminal;
-  /** Touch-first desktop: show the Copy and Paste toolbar actions (HS2-5DHHPV). */
-  touchClipboard?: boolean;
-  /** `grid` (default) sizes from the enclosing grid; `aspect` fills the container's width at 5:3. */
-  fit?: TerminalCardFit;
-}) {
-  return <TerminalCard session={session} mode={mode} mobile={mobile} touchClipboard={touchClipboard} fit={fit} />;
-}
-
-/**
- * A live, non-interactive terminal preview that fills its positioned container (HS2-148B5C): a
- * framed 1280×768 scaled viewport over the terminal background, with `fallback` text shown until the
- * live terminal connects. Containers tune it through `--terminal-preview-inset` (frame inset,
- * default `--kui-space-l`) and `--terminal-preview-radius` (frame radius, default
- * `--wa-border-radius-m`); the preview owns the frame, canvas, and fallback toggle. Once its mirrored
- * grid renders, it publishes the grid's own aspect as `--terminal-preview-grid-aspect` on its
- * container (and `data-grid-aspect` on its root), so a container can give the frame that aspect and
- * the grid fills it on both axes (HS2-RBS46R).
- */
-export function TerminalPreview({
-  projectId,
-  terminalId,
-  viewportKey,
-  fallback = 'Connecting to the live terminal…',
-}: {
-  projectId: string;
-  terminalId: string;
-  /** Stable morph key of the live viewport, so a re-render keeps the mounted terminal. */
-  viewportKey: string;
-  fallback?: string;
-}) {
-  return (
-    <div class="terminal-preview" data-component="terminal-preview">
-      <div class="terminal-preview__frame">
-        <div
-          class="terminal-viewport terminal-viewport--scaled-preview"
-          data-key={viewportKey}
-          data-morph-skip
-          data-component="terminal-viewport"
-          data-project-id={projectId}
-          data-terminal-id={terminalId}
-          data-display-mode="scaled-preview"
-          data-geometry-ready="false"
-          aria-hidden="true"
-        />
-      </div>
-      <p class="terminal-preview__fallback">{fallback}</p>
-    </div>
-  );
-}
-
-export function TerminalSession({
-  session,
-  active = true,
-  mobile = false,
-  focus = false,
-}: {
-  session: TerminalDashboardSession;
-  active?: boolean;
-  /** Phone presentation: the scaled xterm is clipped rather than scrolled by its viewport. */
-  mobile?: boolean;
-  /** Focus-mode presentation: the viewport drops its inset and fills the focused surface. */
-  focus?: boolean;
-}) {
-  return (
-    <section
-      class="terminal-session"
-      data-key={keyFor(session)}
-      data-mobile={String(mobile)}
-      data-focus={String(focus)}
-      data-component="terminal-session"
-      data-terminal-key={keyFor(session)}
-      hidden={!active}
-      aria-label={`${session.title ?? session.id} Terminal`}
-    >
-      <div
-        class="terminal-viewport terminal-viewport--dedicated"
-        data-key={`dedicated-viewport:${keyFor(session)}`}
-        data-morph-skip
-        data-component="terminal-viewport"
-        data-display-mode="interactive"
-        data-mount-policy="keep-alive"
-        data-project-id={session.projectId}
-        data-terminal-id={session.id}
-        aria-label={`${session.title ?? session.id} interactive terminal`}
-      />
-    </section>
-  );
-}
 
 /** The grid can cold-create a dedicated viewport before its drawer session has ever rendered. */
 export function createDedicatedTerminalTileViewport(projectId: string, terminalId: string): HTMLElement {
@@ -671,7 +198,7 @@ export function createDedicatedTerminalTileViewport(projectId: string, terminalI
   return element;
 }
 
-export function WorkspaceGridChatCard({ chat, previewScale = 1 }: { chat: WorkspaceGridChat; previewScale?: number }) {
+function WorkspaceGridChatCard({ chat, previewScale = 1 }: { chat: WorkspaceGridChat; previewScale?: number }) {
   const key = chatKeyFor(chat),
     state = chat.busy ? 'Working' : 'Ready',
     scale = Math.max(0, previewScale);

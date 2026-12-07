@@ -20,6 +20,7 @@ import {
   type PermissionRule,
 } from '../permission-notifications';
 import type { ThemePreference } from '../theme-preference';
+import { AccountsSettings, type AccountsSettingsProps } from './accounts-settings';
 import { type AiBackupDialogState, AiToolSettings } from './ai-tool-settings';
 import { AutomationRuleDialog, type AutomationRuleDialogProps } from './automation-rule-dialog';
 import { AutomationSettings, type AutomationSettingsProps } from './automation-settings';
@@ -44,12 +45,7 @@ import { StandbySettings, type StandbySettingsProps } from './standby-settings';
 import { TerminalMemorySettings, type TerminalMemorySettingsProps } from './terminal-memory-settings';
 import { ThemePicker } from './theme-picker';
 import { TicketGroupSettings, type TicketGroupSettingsProps } from './ticket-group-settings';
-import {
-  AccountsSettings,
-  type AccountsSettingsProps,
-  TicketSourcesSettings,
-  type TicketSourcesSettingsProps,
-} from './ticket-sources-settings';
+import { TicketSourcesSettings, type TicketSourcesSettingsProps } from './ticket-sources-settings';
 import { type TrashRetentionDraft, type TrashRetentionFeedback, TrashSettings } from './trash-settings';
 
 function switchFeedback(setting?: ProjectSwitchFeedback) {
