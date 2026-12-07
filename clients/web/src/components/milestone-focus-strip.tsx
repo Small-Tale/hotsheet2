@@ -25,7 +25,9 @@ export function MilestoneFocusStrip({ projectId, value, choices }: MilestoneFocu
       data-component="milestone-focus-strip"
       data-milestone-focus-project={projectId}
     >
-      <Row hAlign="center" controlInsets="trl">
+      {/* The board's top edge already sits below the work area's inset, so the strip takes no top
+          inset and keeps the 8px control inset below it, apart from the column headers (HS2-PNQX7K). */}
+      <Row hAlign="center" controlInsets="rbl">
         {ChoiceChips<MilestoneFocus>({
           // One radio group per project, so two strips on one page never share a checked choice.
           name: `milestone-focus:${projectId}`,

@@ -74,6 +74,16 @@ const stripGeometry = (group: Locator) =>
     };
   });
 
+/** The focus strip's chips against the board's top edge and the first column header below them (HS2-PNQX7K). */
+const stripSpacing = (group: Locator) =>
+  group.evaluate((node) => {
+    const board = node.closest('[data-component="ticket-board"]')!,
+      chips = node.querySelector('label')!.getBoundingClientRect(),
+      header = board.querySelector('.ticket-board-column__header')!.getBoundingClientRect(),
+      top = board.getBoundingClientRect().top;
+    return { above: Math.round(chips.top - top), below: Math.round(header.top - chips.bottom) };
+  });
+
 test('HS2-HC6CVE pinned milestones focus Queue, Backlog, and Archive lanes and the Queue columns', async ({
   page,
   browserName,
@@ -199,6 +209,15 @@ test('HS2-HC6CVE pinned milestones focus Queue, Backlog, and Archive lanes and t
       await expect(lanes).toHaveCount(0);
       await expect(inColumn(page, 'not-started', docsWork.slug)).toBeVisible();
       await capture('queue-columns-centered-1440');
+    });
+
+    await test.step('The strip sits near the board top with more room below it than above (HS2-PNQX7K)', async () => {
+      for (const width of [1440, 1024, 1700, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        const space = await stripSpacing(strip);
+        expect(space).toEqual({ above: 0, below: 8 });
+        await capture(`hs2-pnqx7k-strip-${width}`);
+      }
     });
 
     await test.step('Pinned shows the union of the strip milestones and one chip shows one milestone', async () => {

@@ -568,7 +568,8 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
     in any milestone the strip shows. A milestone choice shows that milestone alone. The status
     columns keep their pagination, and a focused column counts its loaded matches ("at least" while
     the status has more). The strip is centered while it fits and starts at its leading edge,
-    scrolling sideways, when it does not. Backlog and Archive keep their single column without a
+    scrolling sideways, when it does not. It sits at the board's top edge with an 8px space
+    below it, so it reads apart from the column headers (HS2-PNQX7K). Backlog and Archive keep their single column without a
     strip. The browser remembers each project's choice across reloads. A choice whose milestone is no
     longer eligible falls back to All, and returns if the milestone is pinned again.
   - **Freshness.** Opening one of these views reads the viewer's pins once per project, and the
