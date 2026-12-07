@@ -64,6 +64,28 @@ export function estimatedJobFraction(job: JobView, now: number): number | undefi
   return Math.min(JOB_ESTIMATE_CAP, (now - start) / span);
 }
 
+/**
+ * HS2-1ZVWK0: a CI watch's run identity repeats the header status, the active step bar and the run
+ * link, so the details leave it out; CLI and MCP keep it, and grouping still reads it.
+ */
+export const CI_RUN_IDENTITY_KEYS: ReadonlySet<string> = new Set([
+  'current_step',
+  'run_attempt',
+  'run_head_sha',
+  'run_id',
+  'run_status',
+]);
+
+/** Producer latest-values a reader acts on, under humanized labels rather than raw keys. */
+export function jobDetailFields(job: JobView): Array<{ key: string; label: string; value: string }> {
+  return Object.entries(job.latest)
+    .filter(([key]) => !(job.kind.family === 'watch' && CI_RUN_IDENTITY_KEYS.has(key)))
+    .map(([key, value]) => {
+      const words = key.replace(/[_-]+/gu, ' ').trim();
+      return { key, label: words.charAt(0).toUpperCase() + words.slice(1), value };
+    });
+}
+
 export function jobUrl(job: JobView): string | undefined {
   if (!job.capabilities.open_url || !job.url) return;
   try {

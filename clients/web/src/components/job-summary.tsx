@@ -11,7 +11,7 @@ import { ChevronDown, ChevronRight, ExternalLink, Square, X } from 'lucide';
 
 import type { JobView } from '../api';
 import { JOB_ACTIONS, JOB_OUTPUT_ACTION } from '../interaction-attrs/jobs';
-import { jobPresentation, jobStepProgress, jobStepRows, jobUrl } from '../job-presentation';
+import { jobDetailFields, jobPresentation, jobStepProgress, jobStepRows, jobUrl } from '../job-presentation';
 import type { JobDetailsState } from '../jobs-resource';
 
 export interface JobSummaryProps {
@@ -131,9 +131,9 @@ export function JobSummary({ projectId, job, now, details, presentation = 'row' 
               />
             );
           })}
-          {Object.entries(job.latest).map(([key, value]) => (
+          {jobDetailFields(job).map(({ key, label, value }) => (
             <Text variant="p" size="compact" wrap="anywhere" data-key={`latest:${key}`}>
-              {key}: {value}
+              {label}: {value}
             </Text>
           ))}
           {outputLines > 0 && (

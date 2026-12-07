@@ -151,6 +151,11 @@ A Job that has never written output shows no Output section, rather than an empt
 or disabled one (HS2-JYXWZ1): owned processes write their stdout and stderr lines
 and reported Jobs their `feed` reports, while CI watches never write a feed, so
 they never show Output.
+Producer latest-values appear under humanized labels ("Passed: 12", "Watch:
+retrying"), never raw keys. A CI watch's run identity (`current_step`,
+`run_attempt`, `run_head_sha`, `run_id`, `run_status`) is left out of the details
+because it repeats the status, the active step bar and the run link; `job show`
+and MCP keep it (HS2-1ZVWK0).
 Cancel appears only for a declared capability on an active Job, Open only for a
 declared HTTP(S) URL, and Dismiss only after the server reports a terminal state.
 A rejected action uses the shared toast without inventing a successful transition;

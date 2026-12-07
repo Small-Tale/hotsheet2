@@ -98,6 +98,51 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       resource.dispose();
     },
   );
+  it('HS2-1ZVWK0 leaves the CI run metadata out of an expanded Started Job and labels other values', () => {
+    const watch = demoJob({
+      kind: { family: 'watch', name: 'github-actions' },
+      latest: {
+        current_step: 'Build',
+        run_attempt: '1',
+        run_head_sha: 'f6c37db',
+        run_id: '4776',
+        run_status: 'in_progress',
+      },
+    });
+    const runner = demoJob({
+      id: '01M6FXNGCHPJB35XDTCDS5VSN8',
+      kind: { family: 'owned', name: 'vitest' },
+      latest: { passed: '12', failed: '1' },
+    });
+    document.body.innerHTML = String(
+      TicketBoard({
+        columns: [
+          {
+            id: 'started',
+            title: 'Started',
+            tickets: [ticket],
+            jobs: {
+              projectId: 'project',
+              now: 0,
+              state: {
+                loading: false,
+                details: { [watch.id]: { expanded: true }, [runner.id]: { expanded: true } },
+                page: { checkout_id: watch.checkout_id, epoch: 'e', cursor: 1, jobs: [watch, runner], unreadable: [] },
+              },
+            },
+          },
+        ],
+      }),
+    );
+    const [ci, tests] = Array.from(document.querySelectorAll<HTMLElement>('[data-component="job-summary"]'));
+    for (const raw of ['current_step', 'run_attempt', 'run_head_sha', 'run_id', 'run_status', 'f6c37db', '4776'])
+      expect(ci.textContent).not.toContain(raw);
+    expect(ci.querySelector('[data-key^="latest:"]')).toBeNull();
+    expect(Array.from(tests.querySelectorAll('[data-key^="latest:"]'), (node) => node.textContent.trim())).toEqual([
+      'Passed: 12',
+      'Failed: 1',
+    ]);
+  });
   it('HS2-JYXWZ1 shows no Output section for a Job that never wrote output, and counts lines otherwise', () => {
     const render = (next_seq: number) => {
       const job = demoJob({ kind: { family: 'watch', name: 'github-actions' }, feed: { first_seq: 1, next_seq } });

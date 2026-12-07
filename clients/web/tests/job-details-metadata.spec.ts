@@ -1,0 +1,99 @@
+import { expect, test } from '@playwright/test';
+
+import type { JobsPage, JobView } from '../src/api';
+import { openMockedProject } from './open-mocked-project';
+import { seedLocalGitTickets } from './real-ticket-fixture';
+import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
+
+// HS2-1ZVWK0: an expanded CI-watch Job no longer lists its raw run metadata. Only a CI monitor
+// writes a watch Job's latest values, so the route presents the real server's reported Job as a
+// GitHub Actions watch with the five run-identity keys every CI producer writes.
+test('HS2-1ZVWK0 an expanded CI watch Job shows no raw run metadata @ci-webkit', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const server = await realTicketServer({
+    seed: (fixture) => seedLocalGitTickets(fixture, [{ status: 'started', count: 1 }]).then(() => undefined),
+  });
+  const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+  try {
+    const job = await server.request<JobView & { producer_token: { owner: string; generation: number } }>(
+      `/checkouts/${server.checkoutId}/jobs/report`,
+      'POST',
+      { action: 'start', title: 'CI on main for 8c88cd7', job_key: 'synthetic-ci' },
+    );
+    for (const [id, label, done, total, status] of [
+      ['build', 'Build', 10, 16, 'active'],
+      ['lint', 'Lint', 10, 10, 'succeeded'],
+    ] as const)
+      await server.request(`/checkouts/${server.checkoutId}/jobs/report`, 'POST', {
+        action: 'step',
+        id: job.id,
+        producer_token: job.producer_token,
+        step: { id, label, status, weight: 1, done, total, unit: 'steps' },
+      });
+    await page.route(`**${apiPath}/**`, async (route) => {
+      const incoming = new URL(route.request().url());
+      const endpoint = incoming.pathname.slice(apiPath.length);
+      const response = await proxyFetch(route, {
+        url: `${server.url}${endpoint}${incoming.search}`,
+        headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        timeout: 60_000,
+      });
+      if (endpoint !== `/checkouts/${server.checkoutId}/jobs`) return route.fulfill({ response });
+      const jobs = (await response.json()) as JobsPage;
+      for (const item of jobs.jobs) {
+        item.kind = { family: 'watch', name: 'github-actions' };
+        item.latest = {
+          current_step: 'Build',
+          run_attempt: '1',
+          run_head_sha: 'f6c37db429e594b44292f8ba392515412d550bf0',
+          run_id: '47766293766',
+          run_status: 'in_progress',
+        };
+      }
+      return route.fulfill({ response, json: jobs });
+    });
+    await routeProjectChangeSocket(page, server, server.checkoutId);
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+      route.fulfill({
+        status: 201,
+        json: { id: server.checkoutId, root: server.root, name: 'Synthetic CI', stores: [server.store], apiPath },
+      }),
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByRole('button', { name: 'Columns View', exact: true }).click();
+    const started = page.locator('[data-column-id="started"]');
+    const summary = started.locator(`[data-job-id="${job.id}"]`);
+    await summary.getByRole('button', { name: 'Expand CI on main for 8c88cd7', exact: true }).click();
+    await expect(summary).toContainText('10/16 steps · active');
+    for (const raw of ['current_step', 'run_attempt', 'run_head_sha', 'run_id', 'run_status', 'f6c37db', '47766293766'])
+      await expect(summary).not.toContainText(raw);
+    await expect(summary.locator('[data-job-output]')).toHaveCount(0);
+
+    await page.mouse.move(2, 2);
+    for (const [label, width] of [
+      ['wide', 1440],
+      ['medium', 900],
+      ['narrow', 390],
+      ['wide-again', 1440],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await started.evaluate((element) => {
+        element.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'start' });
+      });
+      await expect(summary).toBeInViewport();
+      await waitForSettledMotion(page);
+      await page.screenshot({ path: testInfo.outputPath(`ci-details-${label}-${width}.png`), animations: 'disabled' });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await summary.screenshot({ path: testInfo.outputPath('ci-details-dark.png'), animations: 'disabled' });
+    expect(errors).toEqual([]);
+  } finally {
+    await server.stop(page);
+  }
+});

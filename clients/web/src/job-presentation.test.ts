@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import type { JobView } from './api';
 import {
+  CI_RUN_IDENTITY_KEYS,
   estimatedJobFraction,
   JOB_ESTIMATE_CAP,
+  jobDetailFields,
   jobPresentation,
   jobStepProgress,
   jobStepRows,
@@ -133,6 +135,39 @@ describe('HS2-JR20NM Job boundary and presentation', () => {
     it('gives no estimate before the start time on the render clock', () => {
       expect(estimatedJobFraction(waiting, start)).toBeUndefined();
       expect(estimatedJobFraction(waiting, 0)).toBeUndefined();
+    });
+  });
+  describe('HS2-1ZVWK0 Job detail fields', () => {
+    const ciLatest = {
+      current_step: 'coverage (Rust, gated)',
+      run_attempt: '1',
+      run_head_sha: 'f6c37db429e594b44292f8ba392515412d550bf0',
+      run_id: '47766293766',
+      run_status: 'in_progress',
+    };
+    it('leaves a CI watch run identity out of the details', () => {
+      const watch = demoJob({ kind: { family: 'watch', name: 'github-actions' }, latest: ciLatest });
+      expect(jobDetailFields(watch)).toEqual([]);
+      expect([...CI_RUN_IDENTITY_KEYS].sort()).toEqual(Object.keys(ciLatest).sort());
+      expect(jobDetailFields({ ...watch, latest: { ...ciLatest, watch: 'retrying' } })).toEqual([
+        { key: 'watch', label: 'Watch', value: 'retrying' },
+      ]);
+    });
+    it('keeps other producer values under humanized labels, never raw snake_case keys', () => {
+      const runner = demoJob({
+        kind: { family: 'owned', name: 'vitest' },
+        latest: { passed: '12', failed: '0', last_test_file: 'synthetic.test.ts', 'retry-count': '2' },
+      });
+      expect(jobDetailFields(runner).map(({ label, value }) => `${label}: ${value}`)).toEqual([
+        'Passed: 12',
+        'Failed: 0',
+        'Last test file: synthetic.test.ts',
+        'Retry count: 2',
+      ]);
+      // A reported Job's own run_id is its producer's value, not a CI watch's identity.
+      expect(jobDetailFields(demoJob({ latest: { run_id: '7' } }))).toEqual([
+        { key: 'run_id', label: 'Run id', value: '7' },
+      ]);
     });
   });
   it('opens only declared http(s) targets and preserves step hierarchy', () => {
