@@ -1387,6 +1387,10 @@ it snaps to Gauges, then Triage, and back, and the page dots follow. Scroll a
 long page vertically and confirm the dots stay fixed at the bottom. Reload and
 confirm the last page returns. Kerf browser-tests a real swipe in Chromium only
 (`KF-0QJ2K3`); the Hot Sheet suite covers dots, arrow keys, and trackpad scroll.
+On a Mac, also swipe two fingers horizontally on the trackpad in Safari: each short
+swipe settles on the adjacent page. Playwright's WebKit wheel is a phaseless
+wheel tick, not a trackpad gesture, so only this manual check covers Safari's
+gesture path (HS2-RHJB8B).
 
 ### Selected host gauges and CI layout
 

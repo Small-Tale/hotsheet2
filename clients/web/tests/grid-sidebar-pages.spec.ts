@@ -306,7 +306,11 @@ test('pages the workspace grid sidebar by dot, arrow key, and trackpad scroll an
   await expect.poll(() => pageOffset(pager)).toBeLessThan(1);
   const viewportBox = (await pager.locator('.kui-paged-view__viewport').boundingBox())!;
   await page.mouse.move(viewportBox.x + viewportBox.width / 2, viewportBox.y + 80);
-  await page.mouse.wheel(-viewportBox.width, 0);
+  // Scroll most of a page, as a short swipe does. A full page width lands exactly on the gauges
+  // snap point, and WebKit snaps a phaseless wheel tick (the only kind Playwright can synthesize
+  // there) on to the next point in its direction, so the step must not land on a snap point
+  // (HS2-RHJB8B). Every engine settles 60% of a page on the nearer, previous page.
+  await page.mouse.wheel(-Math.round(viewportBox.width * 0.6), 0);
   await expect(pager).toHaveAttribute('data-page', 'gauges');
   await expect.poll(() => storedPage(page)).toBe('gauges');
 
