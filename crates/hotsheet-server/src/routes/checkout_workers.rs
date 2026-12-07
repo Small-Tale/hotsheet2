@@ -218,16 +218,36 @@ pub(crate) async fn get_integration_strategies(
 /// Replace the policy through the same validated write as the `coordination strategy-*`
 /// commands. A live integrator keeps its recorded strategy; the policy applies to the next
 /// registration of a new integrator session.
+///
+/// HS2-NK2F6K: with `If-Match: <revision>` (the report's `revision`) the write applies only
+/// if the stored policy is unchanged since that read, else 412 and nothing is written.
 pub(crate) async fn put_integration_strategies(
     State(state): State<AppState>,
     RoutePath(reference): RoutePath<String>,
+    headers: axum::http::HeaderMap,
     Json(policy): Json<StrategyPolicy>,
 ) -> Result<Json<StrategyReport>, ApiError> {
     let (checkout, settings) = crate::routes::project_tools::checkout_settings(&state, &reference)?;
     let checkout_id = checkout.id;
+    let expected = match headers.get(axum::http::header::IF_MATCH) {
+        Some(value) => Some(
+            value
+                .to_str()
+                .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "invalid If-Match revision"))?
+                .trim()
+                .trim_matches('"')
+                .to_owned(),
+        ),
+        None => None,
+    };
     policy
-        .write(&settings)
-        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
+        .write_if_revision(&settings, expected.as_deref())
+        .map_err(|error| match error {
+            hotsheet_coordination::strategy::StrategyPolicyError::Stale(message) => {
+                ApiError::new(StatusCode::PRECONDITION_FAILED, message)
+            }
+            error => ApiError::new(StatusCode::BAD_REQUEST, error.to_string()),
+        })?;
     let policy = StrategyPolicy::read(&settings)
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
     note_strategy_change(&state, &checkout_id);

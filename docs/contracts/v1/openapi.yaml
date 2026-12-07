@@ -17061,7 +17061,14 @@ paths:
       operationId: put_integration_strategies
       description:
         Replace the policy through the same validated write as the coordination strategy commands. A live integrator
-        keeps its recorded strategy.
+        keeps its recorded strategy. With If-Match set to a report's revision the write applies only if the policy is
+        unchanged since that read; otherwise 412 and nothing is written (HS2-NK2F6K).
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -34469,7 +34476,11 @@ components:
       required:
         - policy
         - registry
+        - revision
       properties:
+        revision:
+          type: string
+          description: Content revision of the policy, for a conditional replacement with If-Match (HS2-NK2F6K).
         policy:
           $ref: '#/components/schemas/IntegrationStrategyPolicy'
         registry:

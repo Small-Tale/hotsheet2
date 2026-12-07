@@ -8797,10 +8797,59 @@ async fn hs2_ney1qh_integration_strategy_policy_and_active_strategy_round_trip_o
         .await
         .unwrap();
     assert_eq!(saved.status(), StatusCode::OK);
-    assert_eq!(
-        body_json(saved).await["policy"]["allowed"][0]["reason"],
-        "throughput"
-    );
+    let saved = body_json(saved).await;
+    assert_eq!(saved["policy"]["allowed"][0]["reason"], "throughput");
+    // HS2-NK2F6K: a conditional replacement applies only to the revision it read. The
+    // initial read is stale now, so its write is refused and changes nothing; the current
+    // revision (quoted, as an ETag may be) applies; an unconditional write still works.
+    let initial_revision = initial["revision"].as_str().unwrap().to_owned();
+    let current_revision = saved["revision"].as_str().unwrap().to_owned();
+    assert_ne!(initial_revision, current_revision);
+    let conditional = |revision: String, reason: &str| {
+        let mut request = authed(
+            "PUT",
+            &route,
+            Some(
+                &serde_json::json!({"default": "serial", "allowed": [{"strategy": "batch", "reason": reason}]})
+                    .to_string(),
+            ),
+        );
+        request.headers_mut().insert(
+            axum::http::header::IF_MATCH,
+            axum::http::HeaderValue::from_str(&revision).unwrap(),
+        );
+        app.clone().oneshot(request)
+    };
+    let stale = conditional(initial_revision, "stale").await.unwrap();
+    assert_eq!(stale.status(), StatusCode::PRECONDITION_FAILED);
+    let unchanged = body_json(
+        app.clone()
+            .oneshot(authed("GET", &route, None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(unchanged["policy"]["allowed"][0]["reason"], "throughput");
+    assert_eq!(unchanged["revision"], current_revision.as_str());
+    let fresh = conditional(format!("\"{current_revision}\""), "current")
+        .await
+        .unwrap();
+    assert_eq!(fresh.status(), StatusCode::OK);
+    let fresh = body_json(fresh).await;
+    assert_eq!(fresh["policy"]["allowed"][0]["reason"], "current");
+    let restored = app
+        .clone()
+        .oneshot(authed(
+            "PUT",
+            &route,
+            Some(
+                &serde_json::json!({"default": "serial", "allowed": [{"strategy": "batch", "reason": "throughput"}]})
+                    .to_string(),
+            ),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(restored.status(), StatusCode::OK);
     // The REST write and the headless policy read are one committed project setting.
     let settings = hotsheet_ticketing::Settings::for_project(&project);
     let policy = hotsheet_coordination::StrategyPolicy::read(&settings).unwrap();

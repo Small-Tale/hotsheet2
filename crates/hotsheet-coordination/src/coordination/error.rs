@@ -135,6 +135,7 @@ impl From<StrategyPolicyError> for CoordinationError {
             StrategyPolicyError::Invalid(_)
             | StrategyPolicyError::Conflict(_)
             | StrategyPolicyError::Unsupported(_)
+            | StrategyPolicyError::Stale(_)
             | StrategyPolicyError::InvalidSetting { .. } => Self::Conflict(message),
         }
     }

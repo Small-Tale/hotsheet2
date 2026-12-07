@@ -69,6 +69,12 @@ describe('HS2-N0KNHK integration policy response boundary', () => {
   ];
   it('accepts an omitted allowed list and allowed entries with optional settings', () => {
     expect(parseIntegrationStrategyReport({ policy: { default: 'serial' }, registry }).policy.allowed).toEqual([]);
+    // HS2-NK2F6K: the revision a conditional save sends back; absent from older servers.
+    expect(parseIntegrationStrategyReport({ policy: { default: 'serial' }, registry, revision: 'abc' }).revision).toBe(
+      'abc',
+    );
+    expect(parseIntegrationStrategyReport({ policy: { default: 'serial' }, registry }).revision).toBeUndefined();
+    expect(() => parseIntegrationStrategyReport({ policy: { default: 'serial' }, registry, revision: 7 })).toThrow();
     const allowed = [{ strategy: 'ci-staged', reason: 'Synthetic', staging_branch: 'integration' }];
     expect(parseIntegrationStrategyReport({ policy: { default: 'ci-staged', allowed }, registry }).policy).toEqual({
       default: 'ci-staged',

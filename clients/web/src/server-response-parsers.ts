@@ -219,7 +219,13 @@ export const parseIntegrationStrategyReport: ResponseParser<IntegrationStrategyR
       invalid(what);
     return item;
   });
-  return { policy: { ...policy, allowed }, registry } as unknown as IntegrationStrategyReport;
+  // HS2-NK2F6K: the policy's revision, sent back as If-Match on a conditional save.
+  if (body.revision !== undefined && typeof body.revision !== 'string') invalid(what);
+  return {
+    policy: { ...policy, allowed },
+    registry,
+    ...(typeof body.revision === 'string' ? { revision: body.revision } : {}),
+  } as unknown as IntegrationStrategyReport;
 };
 
 /** Shared development policy with resolved provenance (HS2-NBDXPW). */

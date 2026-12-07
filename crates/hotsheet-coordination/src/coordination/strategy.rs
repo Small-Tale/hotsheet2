@@ -29,6 +29,9 @@ pub enum StrategyPolicyError {
     Conflict(String),
     #[error("{0}")]
     Unsupported(String),
+    /// HS2-NK2F6K: a conditional write's expected revision no longer matches the policy.
+    #[error("{0}")]
+    Stale(String),
     #[error("invalid {key} setting: {error}")]
     InvalidSetting {
         key: &'static str,
@@ -285,6 +288,9 @@ pub struct StrategyPolicy {
 pub struct StrategyReport {
     pub policy: StrategyPolicy,
     pub registry: [StrategyDescriptor; 3],
+    /// HS2-NK2F6K: the policy's content revision, for a conditional replacement
+    /// (`If-Match`), so a read-modify-write cannot overwrite another client's edit.
+    pub revision: String,
 }
 
 impl StrategyPolicy {
@@ -303,10 +309,45 @@ impl StrategyPolicy {
     }
 
     pub fn report(self) -> StrategyReport {
+        let revision = self.revision();
         StrategyReport {
             policy: self,
             registry: REGISTRY,
+            revision,
         }
+    }
+
+    /// HS2-NK2F6K: a content revision of the policy (16 hex digits of the SHA-256 of its
+    /// JSON). Equal policies share a revision, so it changes exactly when the policy does.
+    pub fn revision(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let bytes = serde_json::to_vec(self).unwrap_or_default();
+        Sha256::digest(&bytes)
+            .iter()
+            .take(8)
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    /// HS2-NK2F6K: replace the policy only if the stored one still has `expected` revision,
+    /// checked under the same settings lock as the write. `None` replaces unconditionally.
+    pub fn write_if_revision(
+        &self,
+        settings: &Settings,
+        expected: Option<&str>,
+    ) -> PolicyResult<()> {
+        Self::write_shared(settings, |map| {
+            if let Some(expected) = expected {
+                let current = Self::from_shared_map(map)?.revision();
+                if current != expected {
+                    return Err(StrategyPolicyError::Stale(format!(
+                        "the integration strategy policy changed since it was read (revision {current}, expected {expected}); read it again"
+                    )));
+                }
+            }
+            Ok(self.clone())
+        })
+        .map(|_| ())
     }
 
     pub fn validate(&self) -> PolicyResult<()> {

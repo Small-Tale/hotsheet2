@@ -2420,6 +2420,7 @@ export async function startHotSheetWebClient() {
           const updated = await api.saveIntegrationStrategies(
             id,
             allowIntegration(integration.policy, required, reason),
+            integration.revision,
           );
           integrationReports.value = { ...integrationReports.value, [id]: updated };
           allowed = mode;

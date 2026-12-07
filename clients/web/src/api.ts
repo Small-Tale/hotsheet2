@@ -233,6 +233,8 @@ export interface IntegrationStrategyPolicy {
 export interface IntegrationStrategyReport {
   policy: IntegrationStrategyPolicy;
   registry: Array<{ name: IntegrationStrategy; implemented: boolean; ticket: string; summary: string }>;
+  /** HS2-NK2F6K: the policy's content revision, for a conditional save (`If-Match`). */
+  revision?: string;
 }
 
 export interface GuidanceOverview {
@@ -3143,10 +3145,12 @@ export class Api {
   integrationStrategies = (checkout: string) =>
     this.parsed(parseIntegrationStrategyReport, `/checkouts/${encodeURIComponent(checkout)}/integration-strategies`);
   /** Replace the integration-strategy policy through the same validation as `coordination strategy-allow`. */
-  saveIntegrationStrategies = (checkout: string, policy: IntegrationStrategyPolicy) =>
+  saveIntegrationStrategies = (checkout: string, policy: IntegrationStrategyPolicy, expectedRevision?: string) =>
     this.parsed(parseIntegrationStrategyReport, `/checkouts/${encodeURIComponent(checkout)}/integration-strategies`, {
       method: 'PUT',
       body: JSON.stringify(policy),
+      // HS2-NK2F6K: replace only the policy that was read; a concurrent edit answers 412.
+      ...(expectedRevision ? { headers: { 'If-Match': expectedRevision } } : {}),
     });
   saveDevelopmentStrategy = (checkout: string, policy: DevelopmentStrategyPolicy) =>
     this.parsed(parseDevelopmentStrategyReport, `/checkouts/${encodeURIComponent(checkout)}/development-strategy`, {
