@@ -911,6 +911,9 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       ticket = selectedTicket.value;
     return current && ticket ? ticketDraftKey(current.id, ticket.qualified_id, field, noteId) : undefined;
   }
+  /** A linked reader frame's recovery destination: its own project, qualified ticket and note (HS2-R6QW4C). */
+  const linkedFrameDraftKey = (frame: TicketReaderFrame, field: TicketDraftField, noteId?: string) =>
+    ticketDraftKey(frame.projectId, frame.ticket.qualified_id, field, noteId);
   function persistSelectedDraft(field: TicketDraftField, base: string, draft: string, noteId?: string) {
     const storage = draftStorage(),
       key = selectedDraftKey(field, noteId);
@@ -952,9 +955,11 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     field: TicketDraftField,
     current: string,
     noteId?: string,
+    frame?: TicketReaderFrame,
   ): { draft: string; base: string } | undefined {
+    // A linked reader frame restores its own ticket's copy, whichever frame of the stack it is (HS2-R6QW4C).
     const storage = draftStorage(),
-      key = selectedDraftKey(field, noteId);
+      key = frame ? linkedFrameDraftKey(frame, field, noteId) : selectedDraftKey(field, noteId);
     if (!storage || !key) return undefined;
     const plan = planTicketDraftRestore(loadRestorableTicketDraft(storage, key), current);
     if (plan.kind === 'none') {
@@ -962,14 +967,17 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       return undefined;
     }
     if (plan.kind === 'conflict') {
-      showFieldConflict({
+      const conflict = {
         key: field === 'note' ? `note:${noteId ?? ''}` : field,
         field,
         label: ticketFieldLabel(field),
         base: plan.base,
         mine: plan.mine,
         theirs: plan.theirs,
-      });
+      };
+      // The frame's own card owns it, so Use Theirs / Apply settle this frame's copy (HS2-JT2AFG).
+      if (frame) replaceLinkedReaderFrame(frame.id, (item) => showReaderFieldConflict(item, conflict));
+      else showFieldConflict(conflict);
       return undefined;
     }
     // A merged restore opens on the combined text with the current value as its base, so the focus-loss
@@ -994,9 +1002,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
   /** The recovery destination a linked reader frame's conflict card owns (HS2-JT2AFG). */
   const linkedConflictDestination = (frame: TicketReaderFrame) =>
     frame.fieldConflict &&
-    conflictDestination(frame.fieldConflict.conflict, (field, noteId) =>
-      ticketDraftKey(frame.projectId, frame.ticket.qualified_id, field, noteId),
-    );
+    conflictDestination(frame.fieldConflict.conflict, (field, noteId) => linkedFrameDraftKey(frame, field, noteId));
   /**
    * A field conflict owns the edit at `destination`, so a failed save there is neither kept nor retried:
    * the inspector's card, or a linked reader frame's card (HS2-Y0VRXR, HS2-JT2AFG). The frame now holds
@@ -1358,7 +1364,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
             : field === 'blocked_reason'
               ? frame.edit.blockedReasonBase
               : frame.edit.noteBase;
-        const key = ticketDraftKey(frame.projectId, frame.ticket.qualified_id, field, noteId),
+        const key = linkedFrameDraftKey(frame, field, noteId),
           predecessor =
             previous?.destination === key
               ? field === 'blocked_reason'
@@ -1386,18 +1392,64 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           committedFieldText(linkedReaderStack.value.find((frame) => frame.id === id)?.ticket, field, noteId?.(value)),
         conflictOwns,
       });
+      // Typing refreshes the frame's local recovery copy as the inspector's does, so an ordinary
+      // browser crash or reload keeps the text for the next open of that ticket's editor; a save that
+      // lands clears the copy it committed (HS2-RE1PS6, HS2-R6QW4C).
+      const frameNow = () => linkedReaderStack.value.find((item) => item.id === id);
+      const persist = (field: TicketDraftField, draft: string, noteId?: string) => {
+        const frame = frameNow(),
+          storage = draftStorage();
+        if (!frame || !storage) return;
+        const base =
+          field === 'details'
+            ? frame.edit.detailsBase
+            : field === 'blocked_reason'
+              ? frame.edit.blockedReasonBase
+              : frame.edit.noteBase;
+        saveTicketDraft(storage, linkedFrameDraftKey(frame, field, noteId), { base, draft });
+      };
+      const committing =
+        <T>(
+          field: TicketDraftField,
+          save: (value: T) => Promise<boolean>,
+          text: (value: T) => string,
+          noteId?: (value: T) => string,
+        ) =>
+        async (value: T) => {
+          const frame = frameNow(),
+            clearCommitted = prepareCommittedDraftCleanup(
+              draftStorage(),
+              frame && linkedFrameDraftKey(frame, field, noteId?.(value)),
+              field,
+              text(value),
+            );
+          const saved = await save(value);
+          if (saved) clearCommitted();
+          return saved;
+        };
       saves = {
-        details: createFocusLossAutosave((value) => updateLinkedReader(id, { details: value }), {
-          prepareRecovery: (value, predecessor) => capture('details', value, undefined, predecessor),
-          retry: retry('details', plain),
-        }),
-        note: createFocusLossAutosave(
-          ({ id: noteId, value }) =>
-            updateLinkedReader(
-              id,
-              noteEditPatch(linkedReaderStack.value.find((frame) => frame.id === id)?.ticket, noteId, value),
-            ),
+        details: createFocusLossAutosave(
+          committing('details', (value: string) => updateLinkedReader(id, { details: value }), plain),
           {
+            persist: (value) => {
+              persist('details', value);
+            },
+            prepareRecovery: (value, predecessor) => capture('details', value, undefined, predecessor),
+            retry: retry('details', plain),
+          },
+        ),
+        note: createFocusLossAutosave(
+          committing(
+            'note',
+            ({ id: noteId, value }: { id: string; value: string }) =>
+              updateLinkedReader(id, noteEditPatch(frameNow()?.ticket, noteId, value)),
+            noteText,
+            noteValueId,
+          ),
+          {
+            persist: ({ id: noteId, value }) => {
+              persist('note', value, noteId);
+            },
             prepareRecovery: ({ id: noteId, value }, predecessor) =>
               capture(
                 'note',
@@ -1410,10 +1462,20 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
             retry: retry('note', noteText, noteValueId),
           },
         ),
-        blocked: createFocusLossAutosave((value) => updateLinkedReader(id, { blocked_reason: value.trim() || null }), {
-          prepareRecovery: (value, predecessor) => capture('blocked_reason', value, undefined, predecessor),
-          retry: retry('blocked_reason', trimmed),
-        }),
+        blocked: createFocusLossAutosave(
+          committing(
+            'blocked_reason',
+            (value: string) => updateLinkedReader(id, { blocked_reason: value.trim() || null }),
+            trimmed,
+          ),
+          {
+            persist: (value) => {
+              persist('blocked_reason', value);
+            },
+            prepareRecovery: (value, predecessor) => capture('blocked_reason', value, undefined, predecessor),
+            retry: retry('blocked_reason', trimmed),
+          },
+        ),
         respond: (value, requestId) =>
           updateLinkedReader(id, {
             note: value,

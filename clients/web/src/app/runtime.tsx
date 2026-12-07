@@ -8305,7 +8305,7 @@ export async function startHotSheetWebClient() {
   function beginDetailsEdit(reader = false, frame?: TicketReaderFrame) {
     if (frame) {
       if (!frame.capabilities.update) return;
-      const restored = restoreTicketDraft('details', frame.ticket.details);
+      const restored = restoreTicketDraft('details', frame.ticket.details, undefined, frame);
       replaceLinkedReaderFrame(frame.id, (current) => ({
         ...current,
         edit: {

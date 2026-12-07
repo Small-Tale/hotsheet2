@@ -114,6 +114,7 @@ export interface InspectorAndEditorInteractionsDependencies {
     field: 'details' | 'title' | 'blocked_reason' | 'note',
     current: string,
     noteId?: string,
+    frame?: TicketReaderFrame,
   ) => { draft: string; base: string } | undefined;
   /** Drop a field's recovery copy once its conflict card is resolved (HS2-7D3MPP). */
   readonly clearConflictRecoveryCopy: (conflict: TicketFieldConflict) => void;
@@ -761,7 +762,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
     if (note.kind === 'feedback_needed') beginFeedbackPromptEdit(id);
     if (frame) {
       if (!frame.capabilities.note_edit) return;
-      const restored = restoreTicketDraft('note', note.text, id);
+      const restored = restoreTicketDraft('note', note.text, id, frame);
       replaceLinkedReaderFrame(frame.id, (current) => ({
         ...current,
         edit: {
@@ -1492,7 +1493,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   function beginBlockedReasonEdit(reader = false, frame?: TicketReaderFrame) {
     if (frame) {
       if (!frame.capabilities.update) return;
-      const restored = restoreTicketDraft('blocked_reason', frame.ticket.blocked_reason ?? '');
+      const restored = restoreTicketDraft('blocked_reason', frame.ticket.blocked_reason ?? '', undefined, frame);
       replaceLinkedReaderFrame(frame.id, (current) => ({
         ...current,
         edit: {

@@ -1,7 +1,16 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import type { Attachment } from '../src/api';
-import { GALLERY_PNG, mockLayeredProjects, openProjects, projects, source, target } from './layered-projects-fixture';
+import {
+  deep,
+  GALLERY_PNG,
+  mockLayeredProjects,
+  openProjects,
+  projects,
+  source,
+  target,
+} from './layered-projects-fixture';
+import { projectTab } from './open-mocked-project';
 import { phoneBack, phoneReaderViews, phoneTicketView, ticketReader } from './phone-stack';
 import { attachmentRevealLabel } from './platform-labels';
 
@@ -1438,4 +1447,138 @@ test('keeps inline feedback replies and choices per linked reader frame (HS2-ANR
   );
   await expect(choiceItems(workspaceReader).nth(0)).toHaveAttribute('aria-selected', 'true');
   await expect(choiceItems(workspaceReader).nth(1)).toHaveAttribute('aria-selected', 'false');
+});
+
+test('recovers stacked linked reader text after an ordinary browser crash and reopen (HS2-R6QW4C)', async ({
+  page,
+}) => {
+  const original = deep.details;
+  let details = original,
+    noteText = 'Synthetic deep note',
+    token = 'token-deep',
+    crashed = false;
+  const patches: Array<Record<string, unknown>> = [];
+  const ticketJson = () => ({
+    store: deep.connection_id,
+    ...deep,
+    details,
+    blocked_reason: null,
+    concurrency_token: token,
+    notes: [
+      {
+        id: 'N1',
+        kind: 'regular',
+        created_at: '2026-09-11T00:02:00Z',
+        edited_at: '2026-09-11T00:02:00Z',
+        text: noteText,
+      },
+    ],
+    attachments: [],
+  });
+  // The stack's top frame: the same slug as the frame beneath it, in a different project.
+  const routeDeep = () =>
+    page.route('**/project-api/third-project/**/tickets/git-deep%3Adeep', async (route) => {
+      const request = route.request();
+      if (request.method() === 'GET') return route.fulfill({ json: ticketJson() });
+      if (request.method() !== 'PATCH') return route.fallback();
+      // A crashed browser's writes never reach the server.
+      if (crashed) return route.abort();
+      const patch = request.postDataJSON() as Record<string, unknown>;
+      patches.push(patch);
+      if (typeof patch.details === 'string') details = patch.details;
+      if (typeof patch.note === 'string') noteText = patch.note;
+      token = `committed-${patches.length}`;
+      return route.fulfill({ json: ticketJson() });
+    });
+  const drafts = () =>
+    page.evaluate(() =>
+      Object.fromEntries(
+        Object.entries(localStorage)
+          .filter(([key]) => key.startsWith('hotsheet.ticket-draft:'))
+          .map(([key, value]) => {
+            const { base, draft } = JSON.parse(value) as { base: string; draft: string };
+            return [key, { base, draft }];
+          }),
+      ),
+    );
+  const detailsKey = 'hotsheet.ticket-draft:third-project:git-deep:deep:details',
+    noteKey = 'hotsheet.ticket-draft:third-project:git-deep:deep:note:N1';
+  const openStack = async (reopen = false) => {
+    // A reload keeps the open project tabs; reopening only selects the workspace ticket again.
+    if (reopen) {
+      await projectTab(page, 'Kerf').click();
+      await page.locator('[data-component="summary-row"][data-ticket-slug="KF-ROOT01"]').click();
+    } else {
+      await mockLayeredProjects(page);
+      await routeDeep();
+      await page.setViewportSize({ width: 1200, height: 900 });
+      await openProjects(page);
+    }
+    await page.locator('#app-right-rail').getByRole('link', { name: '@target-project/HS2-LINK01' }).click();
+    await page
+      .getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Hot Sheet 2' })
+      .getByRole('link', { name: '@third-project/HS2-LINK01' })
+      .click();
+    const reader = page.getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Deep Work' });
+    await expect(reader).toContainText('Same slug, different project');
+    return reader;
+  };
+  const crashAndReopen = async () => {
+    crashed = true;
+    await page.reload();
+    crashed = false;
+    return openStack(true);
+  };
+  const editNote = async (frame: Locator) => {
+    await frame
+      .locator('[data-note-id="N1"] .note-card__body p')
+      .first()
+      .click({ position: { x: 4, y: 4 } });
+    return frame.getByRole('textbox', { name: 'Note body' });
+  };
+
+  // 1. Typing in the top linked reader keeps a local copy keyed by its own project, ticket and field,
+  //    with the text the edit started from, and never writes while typing (HS2-RE1PS6).
+  let reader = await openStack();
+  await reader.locator('[data-action="edit-markdown"]').click({ position: { x: 4, y: 4 } });
+  let editor = reader.getByRole('textbox', { name: 'Ticket details' });
+  await editor.fill('Deep draft survives a crash.');
+  await expect.poll(drafts).toEqual({ [detailsKey]: { base: original, draft: 'Deep draft survives a crash.' } });
+  expect(patches).toEqual([]);
+
+  // 2. The browser goes away before any focus loss; reopening the same frame restores the text.
+  reader = await crashAndReopen();
+  expect(patches).toEqual([]);
+  expect(Object.keys(await drafts())).toEqual([detailsKey]);
+  await reader.locator('[data-action="edit-markdown"]').click({ position: { x: 4, y: 4 } });
+  editor = reader.getByRole('textbox', { name: 'Ticket details' });
+  await expect(editor).toHaveValue('Deep draft survives a crash.');
+  await expect(page.locator('.app-toast')).toContainText('Restored an unsaved edit.');
+  expect(patches).toEqual([]);
+
+  // 3. The next focus loss saves it once to the frame's own ticket and clears the copy.
+  await editor.blur();
+  await expect.poll(() => patches.map((patch) => patch.details)).toEqual(['Deep draft survives a crash.']);
+  expect(patches[0]).toMatchObject({ expected_token: 'token-deep' });
+  await expect.poll(drafts).toEqual({});
+
+  // 4. A note edit crashes too, and someone else rewrites that note before the reopen: the frame's own
+  //    conflict card keeps both versions, and Use Theirs settles the copy.
+  await (await editNote(reader)).fill('Synthetic note typed before a crash');
+  await expect
+    .poll(drafts)
+    .toEqual({ [noteKey]: { base: 'Synthetic deep note', draft: 'Synthetic note typed before a crash' } });
+  noteText = 'Synthetic note rewritten elsewhere';
+  token = 'remote-note';
+  reader = await crashAndReopen();
+  await editNote(reader);
+  const card = reader.getByRole('region', { name: 'Resolve note Conflict' });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('Synthetic note rewritten elsewhere');
+  await expect(card.getByRole('textbox', { name: 'Merged note' })).toHaveValue('Synthetic note typed before a crash');
+  expect(patches).toHaveLength(1);
+  await card.getByRole('button', { name: 'Use Theirs' }).click();
+  await expect(card).toHaveCount(0);
+  await expect.poll(drafts).toEqual({});
+  expect(patches).toHaveLength(1);
 });

@@ -1144,6 +1144,11 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   edited note), so it never moves the control being clicked and a double-click into Details
   lands in the editor; a title or Up Next conflict, and any conflict while another section or
   the loading placeholder is shown, stays in the inspector header (HS2-3TSEAX).
+  A link-opened reader keeps the same local copy for its own frame, keyed by that frame's
+  project, qualified ticket, field, and note id, so an ordinary browser crash or reload
+  before focus loss leaves the text for the next open of that editor, stacked same-slug
+  readers in different projects never share a copy, a restore conflict shows in that
+  frame's own card, and a landed save clears the copy it committed (HS2-R6QW4C).
   Conflicts are resolved automatically whenever both edits can be kept (HS2-JJ3R1G).
   The card appears only for edits that overlap. Every path runs the same three-way merge
   with the edit-start value as its base: a restored copy, a save rebased before sending,

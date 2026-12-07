@@ -1431,7 +1431,11 @@ older save, failed copy/retry, cancel/replacement/success/refill; `ticket-draft-
 distinguishes strict capture from tolerant ordinary browser persistence. Real-parent
 `desktop-native-close.spec.ts` covers inspector/workspace-reader/linked-reader held saves,
 selective local quota, retry ACK before old response, and fresh-origin draft reopening.
-HS2-R6QW4C separately tracks baseline linked-reader ordinary-browser crash recovery.
+`ticket-reader-stack.spec.ts # recovers stacked linked reader text after an ordinary browser crash and reopen (HS2-R6QW4C)`
+covers baseline linked-reader ordinary-browser recovery: a same-slug reader stacked in another project
+persists its details while typing without a write, a crash (writes aborted) and reload restore it with a toast,
+the next focus loss saves once to the frame's own project with the original token and clears the copy, and a
+crashed note edit rewritten remotely reopens in the frame's own conflict card, where Use Theirs clears it.
 `desktop-native-recovery-cleanup.spec.ts` covers a held older details/note save
 finishing during native drain after newer exact whitespace capture, and equal-text
 recovery for another selected ticket. Draft-store and label units pin pre-await
