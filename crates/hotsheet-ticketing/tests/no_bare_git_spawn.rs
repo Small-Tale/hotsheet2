@@ -275,8 +275,12 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
     ),
     (
         "hotsheet-aitools/src/probe.rs",
-        "env_dynamic=1",
-        Verdict::Safe("test-only helper: the absolute test executable, a constant variable"),
+        "env_dynamic=2",
+        Verdict::Safe(
+            "test-only helper: the absolute test executable, a constant variable; \
+             HS2-Q6MEYE: CLAUDE_CODE_TMPDIR names the probe's own workspace and never \
+             affects how the already-resolved program is found",
+        ),
     ),
     (
         "hotsheet-aitools/src/procio.rs",
@@ -372,9 +376,10 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
     ),
     (
         // HS2-S1FEYY: the sign-in probe runs in a fresh probe workspace; the program is
-        // resolved to an absolute path first, so the cwd change is safe.
+        // resolved to an absolute path first, so the cwd change is safe. HS2-Q6MEYE: the
+        // version probe does the same.
         "hotsheet-server/src/host_health/capabilities.rs",
-        "cwd=1",
+        "cwd=2",
         Verdict::Resolved,
     ),
     (

@@ -253,8 +253,14 @@ fn program_version(program: &str, args: &[&str], probes: bool) -> (bool, Option<
     if !probes {
         return (true, None);
     }
-    let mut command = hotsheet_ticketing::git::launch(&found);
-    command.args(args);
+    // HS2-Q6MEYE: in a private probe workspace (HS2-BNDRYP), never the server's own
+    // directory, so anything the tool writes there goes with the workspace.
+    let Ok(workspace) = hotsheet_aitools::probe::probe_workspace() else {
+        return (true, None);
+    };
+    let mut command =
+        hotsheet_ticketing::git::launch_resolved(&found, None, Some(workspace.path()));
+    command.args(args).current_dir(workspace.path());
     match hotsheet_aitools::probe::run_probe_within(&mut command, VERSION_PROBE) {
         Ok(output) if output.status.success() => {
             let version = parse_version(&String::from_utf8_lossy(&output.stdout))

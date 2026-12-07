@@ -4341,6 +4341,10 @@ into a newly hosted store, which then failed the HS1 backup readiness check. If 
 directory cannot be made, discovery keeps the bundled catalogs and runs nothing. The store
 ignore rules deliberately do not list `.hotsheet/`: Hot Sheet does not run tools there, and
 `.hotsheet/` is the HS1 project marker that migration detects.
+A probe running in that directory also gets `CLAUDE_CODE_TMPDIR` set to it unless the
+caller set it, so Claude Code's per-run scratch tree lands inside the directory and is
+removed with it rather than accumulating under Claude's own temp root (HS2-Q6MEYE). The
+host's tool version check runs in such a directory as well.
 The provenance review (HS2-3VHPFR, 2026-10-08) found no documented offline check
 strong enough to prove an installed `agy` is the agent CLI across supported platforms.
 Google's current [Unix installer](https://antigravity.google/cli/install.sh) and

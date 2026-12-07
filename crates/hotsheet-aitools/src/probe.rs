@@ -332,7 +332,34 @@ pub fn in_flight_probes() -> usize {
 /// directory is removed when the returned guard drops, taking anything a probe wrote
 /// with it, and no other user can have prepared it.
 pub fn probe_workspace() -> std::io::Result<tempfile::TempDir> {
-    crate::temporary::directory("hotsheet-ai-probe-")
+    crate::temporary::directory(PROBE_WORKSPACE_PREFIX)
+}
+
+/// The name prefix of every [`probe_workspace`].
+pub(crate) const PROBE_WORKSPACE_PREFIX: &str = "hotsheet-ai-probe-";
+
+/// Claude Code's setting for its own scratch root. Without it, Claude makes a per-cwd
+/// tree under its system temp root for every run, and nothing removes it (HS2-Q6MEYE).
+const CLAUDE_SCRATCH_ENV: &str = "CLAUDE_CODE_TMPDIR";
+
+/// Keep a tool's scratch files inside the probe workspace it runs in, so they go when
+/// the workspace does (HS2-Q6MEYE). Only a command whose working directory is a
+/// [`probe_workspace`] is changed, and a caller's explicit setting wins. Claude
+/// requires the directory to be private, which a probe workspace already is.
+pub(crate) fn confine_tool_scratch(command: &mut Command) {
+    let Some(directory) = command.get_current_dir().map(std::path::Path::to_path_buf) else {
+        return;
+    };
+    let in_workspace = directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with(PROBE_WORKSPACE_PREFIX));
+    let explicit = command
+        .get_envs()
+        .any(|(key, _)| key == std::ffi::OsStr::new(CLAUDE_SCRATCH_ENV));
+    if in_workspace && !explicit {
+        command.env(CLAUDE_SCRATCH_ENV, directory);
+    }
 }
 
 /// Run `command` to completion within [`probe_timeout`], capturing stdout and stderr.
@@ -369,6 +396,7 @@ pub(crate) fn run_probe_typed(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    confine_tool_scratch(command);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -885,4 +913,51 @@ fn hs2_yydtgs_cleanup_does_not_report_success_without_a_leader_status() {
         !finish(pid, &finished, &record),
         "repeat cleanup keeps its observed result"
     );
+}
+
+#[cfg(test)]
+mod hs2_q6meye_tests {
+    use std::process::Command;
+
+    use super::{CLAUDE_SCRATCH_ENV, confine_tool_scratch, probe_workspace};
+
+    fn scratch(command: &Command) -> Option<std::path::PathBuf> {
+        command
+            .get_envs()
+            .find(|(key, _)| *key == CLAUDE_SCRATCH_ENV)
+            .and_then(|(_, value)| value.map(std::path::PathBuf::from))
+    }
+
+    #[test]
+    fn hs2_q6meye_a_probe_in_its_workspace_keeps_claude_scratch_there() {
+        let workspace = probe_workspace().unwrap();
+        let mut command = Command::new("claude");
+        command.current_dir(workspace.path());
+        confine_tool_scratch(&mut command);
+        assert_eq!(scratch(&command).as_deref(), Some(workspace.path()));
+        // Applying it again is harmless.
+        confine_tool_scratch(&mut command);
+        assert_eq!(scratch(&command).as_deref(), Some(workspace.path()));
+    }
+
+    #[test]
+    fn hs2_q6meye_other_directories_and_explicit_settings_are_left_alone() {
+        let other = tempfile::tempdir().unwrap();
+        let mut elsewhere = Command::new("claude");
+        elsewhere.current_dir(other.path());
+        confine_tool_scratch(&mut elsewhere);
+        assert_eq!(scratch(&elsewhere), None);
+
+        let mut no_directory = Command::new("claude");
+        confine_tool_scratch(&mut no_directory);
+        assert_eq!(scratch(&no_directory), None);
+
+        let workspace = probe_workspace().unwrap();
+        let mut explicit = Command::new("claude");
+        explicit
+            .current_dir(workspace.path())
+            .env(CLAUDE_SCRATCH_ENV, other.path());
+        confine_tool_scratch(&mut explicit);
+        assert_eq!(scratch(&explicit).as_deref(), Some(other.path()));
+    }
 }
