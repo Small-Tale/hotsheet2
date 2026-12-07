@@ -4480,6 +4480,19 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
   suppression. The idle probe and daemon attachment test checks both activity and allowance
   readings across reconnect. Local and paired CLI and MCP share the same host read.
 
+### Codex terminal context from the rollout (HS2-1F2YAB)
+
+- Unit, `crates/hotsheet-aitools/src/codex_rollout_watch.rs # hs2_1f2yab_*`:
+  - a reading with a window, and one without;
+  - no reading for rate limits only, a zero count, a record before the report, or a foreign session;
+  - a zero window counts as no window;
+  - a partly written record waits for its newline.
+- Server, `crates/hotsheet-server/src/routes/terminals/provider_usage.rs # hs2_1f2yab_codex_rollout_context_reaches_only_the_bound_terminal_session`, through the authenticated router:
+  - refuses another provider or session;
+  - a later record of the same millisecond replaces the earlier one; an older one is ignored;
+  - a replaced session clears the reading and refuses late readings.
+- No provider session is launched; all records are synthetic.
+
 ### Claude Code session telemetry (HS2-B93V1H)
 
 - The parser fixtures cover subscription exhaustion and independent resets, missing windows,

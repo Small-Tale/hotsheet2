@@ -113,9 +113,11 @@ pub(crate) fn record_session_usage(
             return false;
         }
         let mut observations = state.terminal_provider_usage.observations.lock_or_recover();
+        // A later record with the same millisecond replaces the earlier one: callers deliver a
+        // source's records in order (HS2-1F2YAB). Only a strictly older reading is ignored.
         if observations
             .get(terminal_id)
-            .is_some_and(|previous| previous.observed_at_ms >= observation.observed_at_ms)
+            .is_some_and(|previous| previous.observed_at_ms > observation.observed_at_ms)
         {
             return true;
         }
@@ -208,6 +210,138 @@ mod tests {
         });
         let typed = parse_status_line(input.to_string().as_bytes(), at).unwrap();
         serde_json::to_value(typed).unwrap()
+    }
+
+    #[tokio::test]
+    async fn hs2_1f2yab_codex_rollout_context_reaches_only_the_bound_terminal_session() {
+        use hotsheet_aitools::codex_rollout_watch::ContextReading;
+        let tmp = tempfile::tempdir().unwrap();
+        let store = FsStore::init(tmp.path().join("tickets"), &StoreMetadata::new("HS")).unwrap();
+        let state = AppState::new(store, "synthetic-secret".into())
+            .unwrap()
+            .with_machine_home(tmp.path().join("machine"));
+        let router = crate::app(state.clone());
+        let id = "terminal-codex";
+        assert!(
+            request(
+                &router,
+                "POST",
+                "/terminals",
+                json!({"command":"cat","id":id}),
+                true
+            )
+            .await
+            .status()
+            .is_success()
+        );
+        let bind = |session: &'static str| {
+            let router = router.clone();
+            async move {
+                request(
+                    &router,
+                    "POST",
+                    "/terminals/terminal-codex/ai-connection",
+                    json!({"agent":"codex","session_id":session}),
+                    true,
+                )
+                .await
+                .status()
+            }
+        };
+        assert_eq!(bind("synthetic-codex-a").await, StatusCode::NO_CONTENT);
+        state
+            .terminal_ai_connections
+            .lock_or_recover()
+            .get_mut(id)
+            .unwrap()
+            .at = (OffsetDateTime::now_utc() - time::Duration::seconds(10))
+            .format(&Rfc3339)
+            .unwrap();
+        let at = time_ms(OffsetDateTime::now_utc()) - 1000;
+        let reading = |used_tokens, context_window_tokens, observed_at_ms| {
+            super::super::codex_watch::codex_context_observation(&ContextReading {
+                observed_at_ms,
+                used_tokens,
+                context_window_tokens,
+            })
+        };
+        let endpoint = "/terminals/terminal-codex/provider-usage";
+        let read = || {
+            let router = router.clone();
+            async move { json_body(request(&router, "GET", endpoint, Value::Null, true).await).await }
+        };
+        assert!(read().await["observation"].is_null());
+        // Another provider or native session never takes the reading.
+        assert!(!record_session_usage(
+            &state,
+            id,
+            "claude",
+            "synthetic-codex-a",
+            reading(9, None, at)
+        ));
+        assert!(!record_session_usage(
+            &state,
+            id,
+            "codex",
+            "synthetic-codex-b",
+            reading(9, None, at)
+        ));
+        assert!(record_session_usage(
+            &state,
+            id,
+            "codex",
+            "synthetic-codex-a",
+            reading(1000, Some(272_000), at)
+        ));
+        let first = read().await;
+        assert_eq!(first["provider"], "codex");
+        assert_eq!(first["observation"]["context"]["used_tokens"], 1000);
+        assert_eq!(
+            first["observation"]["context"]["context_window_tokens"],
+            272_000
+        );
+        assert!(first["observation"]["context"]["used_percentage"].is_null());
+        // A later record of the same millisecond replaces it; an older one does not.
+        assert!(record_session_usage(
+            &state,
+            id,
+            "codex",
+            "synthetic-codex-a",
+            reading(1500, None, at)
+        ));
+        assert!(record_session_usage(
+            &state,
+            id,
+            "codex",
+            "synthetic-codex-a",
+            reading(700, Some(1), at - 1)
+        ));
+        let latest = read().await;
+        assert_eq!(latest["observation"]["context"]["used_tokens"], 1500);
+        assert!(latest["observation"]["context"]["context_window_tokens"].is_null());
+        // A replaced session clears the reading and refuses the old session's late ones.
+        assert_eq!(bind("synthetic-codex-b").await, StatusCode::NO_CONTENT);
+        assert!(read().await["observation"].is_null());
+        assert!(!record_session_usage(
+            &state,
+            id,
+            "codex",
+            "synthetic-codex-a",
+            reading(2000, None, at + 1)
+        ));
+        assert!(read().await["observation"].is_null());
+        assert!(
+            request(
+                &router,
+                "DELETE",
+                "/terminals/terminal-codex",
+                Value::Null,
+                true
+            )
+            .await
+            .status()
+            .is_success()
+        );
     }
 
     #[tokio::test]

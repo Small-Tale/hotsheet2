@@ -438,6 +438,22 @@ stream's `drive_provider_usage` event carries the connection ID so a reader refr
 polling, and native identifiers and raw counters stay out of the shared host and turn streams.
 A connection of another checkout is not found, and closing the chat forgets its reading.
 
+A Codex session launched in a Hot Sheet terminal reports the same context reading from its
+own rollout (HS2-1F2YAB). The existing per-session rollout watch reads `event_msg`
+`token_count` records:
+
+- `info.last_token_usage.total_tokens` becomes the context's `used_tokens`.
+- `info.model_context_window` becomes its window, only when present and nonzero.
+
+Nothing else in those records is read, and no percentage is inferred. A record without `info`
+(rate limits only), a zero count, a record from before the session reported, and a rollout for
+another session give no reading. The reading goes through the same exact-binding check as a
+Claude status line: only the terminal's current `codex` binding to that native session, and
+never older than the binding. `GET /terminals/{id}/provider-usage` serves it. A later record
+of the same millisecond replaces the earlier one; an older record is ignored. Replacing or
+ending the session clears it. After a server restart the restored watch has no live
+connection, so the reading stays unavailable until the session reports again (HS2-1BK0TS).
+
 Claude Code reports optional five-hour and seven-day subscription windows independently, along
 with context size, percentages and token counters when available. Gateway spend stays separate
 and preserves the reported USD estimate and limit, period and percentage. The dollar values can

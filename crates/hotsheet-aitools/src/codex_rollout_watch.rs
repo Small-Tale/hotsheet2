@@ -37,6 +37,11 @@
 //! Directory waits and other platforms use the shared `hotsheet_jobs::watch::PathWatcher`
 //! (HS2-654VBY); no wake issues a network request.
 //!
+//! - `event_msg` `token_count {info?: {last_token_usage {total_tokens}, model_context_window?}}`
+//!   is the session's latest context reading (codex 0.166.0 and 0.172.0 rollout fixtures;
+//!   HS2-1F2YAB): the last response's total is the active context, beside the model's window
+//!   when Codex reports it. A record without `info` (rate limits only) carries no reading.
+//!
 //! Only those numeric and identifying fields, and an asked question's titles and option labels,
 //! are parsed. Prompts, tool calls, and agent output in the same file are skipped unread by the
 //! typed parser and never logged. The rollout is an
@@ -64,6 +69,8 @@ pub enum RolloutSignal {
     Resumed,
     /// One model response's numeric usage.
     Usage(ResponseUsage),
+    /// The session's latest context reading (HS2-1F2YAB).
+    Context(ContextReading),
     /// The agent asked the user a question it waits on asynchronously (HS2-D0QTGB).
     Question(AskedQuestion),
     /// User input reached the session, answering or superseding an asked question.
@@ -95,6 +102,36 @@ pub const MAX_QUESTIONS: usize = 4;
 const MAX_TITLE_CHARS: usize = 500;
 const MAX_OPTIONS: usize = 8;
 const MAX_OPTION_CHARS: usize = 200;
+
+/// The latest active context of a Codex session, from a `token_count` record (HS2-1F2YAB).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextReading {
+    /// The record's own timestamp, in milliseconds since the Unix epoch.
+    pub observed_at_ms: u64,
+    /// The last response's total tokens: the context the next turn starts from.
+    pub used_tokens: u64,
+    /// The model's context window, only when Codex reports it.
+    pub context_window_tokens: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct TokenCountEvent {
+    #[serde(default)]
+    info: Option<TokenCountInfo>,
+}
+
+#[derive(Deserialize)]
+struct TokenCountInfo {
+    #[serde(default)]
+    last_token_usage: Option<LastTokenUsage>,
+    #[serde(default)]
+    model_context_window: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct LastTokenUsage {
+    total_tokens: u64,
+}
 
 /// The numeric usage of one Codex model response, keyed for deduplication by `response_id`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -227,14 +264,11 @@ impl RolloutReader {
             }
             return None;
         }
-        let live = line
+        let at = line
             .timestamp
             .as_deref()
             .and_then(|value| OffsetDateTime::parse(value, &Rfc3339).ok())
-            .is_some_and(|at| at >= self.live_after);
-        if !live {
-            return None;
-        }
+            .filter(|at| *at >= self.live_after)?;
         match line.kind.as_str() {
             "event_msg" => {
                 let event: EventPayload = serde_json::from_value(payload.clone()).ok()?;
@@ -248,6 +282,23 @@ impl RolloutReader {
                     "item_completed" => {
                         let completed: CompletedItem = serde_json::from_value(payload).ok()?;
                         item_signal(completed.item)
+                    }
+                    "token_count" => {
+                        let info = serde_json::from_value::<TokenCountEvent>(payload)
+                            .ok()?
+                            .info?;
+                        let used_tokens = info.last_token_usage?.total_tokens;
+                        let observed_at_ms =
+                            u64::try_from(at.unix_timestamp_nanos() / 1_000_000).ok()?;
+                        (used_tokens > 0 && observed_at_ms > 0).then(|| {
+                            RolloutSignal::Context(ContextReading {
+                                observed_at_ms,
+                                used_tokens,
+                                context_window_tokens: info
+                                    .model_context_window
+                                    .filter(|window| *window > 0),
+                            })
+                        })
                     }
                     _ => None,
                 }
@@ -956,6 +1007,102 @@ mod tests {
             reader.feed_line(&completed("2026-11-05T00:59:59Z", asked)),
             None
         );
+    }
+
+    fn token_count(ts: &str, info: serde_json::Value) -> String {
+        json!({"timestamp":ts,"type":"event_msg","payload":{"type":"token_count","info":info,"rate_limits":{"primary":{"used_percent":10.0}}}}).to_string()
+    }
+
+    #[test]
+    fn hs2_1f2yab_token_counts_give_the_latest_context_and_window_only_when_reported() {
+        let mut reader = RolloutReader::new(SESSION, at("2026-11-05T01:00:00Z"));
+        // Before the rollout names this session nothing counts, even a live context reading.
+        let first = token_count(
+            "2026-11-05T01:00:05Z",
+            json!({"last_token_usage":{"total_tokens":1200},"model_context_window":272000}),
+        );
+        assert_eq!(reader.feed_line(&first), None);
+        assert_eq!(reader.feed_line(&meta(SESSION)), None);
+        assert_eq!(
+            reader.feed_line(&first),
+            Some(RolloutSignal::Context(ContextReading {
+                observed_at_ms: 1_793_840_405_000,
+                used_tokens: 1200,
+                context_window_tokens: Some(272_000),
+            }))
+        );
+        // A numerator alone keeps the window unknown; the cumulative total is not read.
+        assert_eq!(
+            reader.feed_line(&token_count(
+                "2026-11-05T01:00:06.250Z",
+                json!({"last_token_usage":{"total_tokens":3400},"total_token_usage":{"total_tokens":9999}}),
+            )),
+            Some(RolloutSignal::Context(ContextReading {
+                observed_at_ms: 1_793_840_406_250,
+                used_tokens: 3400,
+                context_window_tokens: None,
+            }))
+        );
+        // Rate limits only, an empty count, a zero window and a record from before the report
+        // carry no reading; a zero window is no window.
+        for info in [
+            serde_json::Value::Null,
+            json!({}),
+            json!({"last_token_usage":{"total_tokens":0},"model_context_window":272000}),
+        ] {
+            assert_eq!(
+                reader.feed_line(&token_count("2026-11-05T01:00:07Z", info)),
+                None
+            );
+        }
+        assert_eq!(
+            reader.feed_line(&token_count(
+                "2026-11-05T01:00:07Z",
+                json!({"last_token_usage":{"total_tokens":10},"model_context_window":0}),
+            )),
+            Some(RolloutSignal::Context(ContextReading {
+                observed_at_ms: 1_793_840_407_000,
+                used_tokens: 10,
+                context_window_tokens: None,
+            }))
+        );
+        assert_eq!(
+            reader.feed_line(&token_count(
+                "2026-11-05T00:59:59Z",
+                json!({"last_token_usage":{"total_tokens":10}}),
+            )),
+            None
+        );
+        // A rollout for another session never verifies.
+        let mut foreign = RolloutReader::new(SESSION, at("2026-11-05T01:00:00Z"));
+        foreign.feed_line(&meta("00000000-0000-7000-8000-0000000000ff"));
+        assert_eq!(foreign.feed_line(&first), None);
+    }
+
+    #[test]
+    fn hs2_1f2yab_a_partly_written_token_count_waits_for_its_newline() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rollout.jsonl");
+        let mut reader = RolloutReader::new(SESSION, at("2026-11-05T00:00:00Z"));
+        let mut file = File::create(&path).unwrap();
+        writeln!(file, "{}", meta(SESSION)).unwrap();
+        let line = token_count(
+            "2026-11-05T01:00:00Z",
+            json!({"last_token_usage":{"total_tokens":42}}),
+        );
+        let (head, tail) = line.split_at(30);
+        write!(file, "{head}").unwrap();
+        file.flush().unwrap();
+        assert!(reader.read_appended(&path).unwrap().is_empty());
+        writeln!(file, "{tail}").unwrap();
+        file.flush().unwrap();
+        assert!(matches!(
+            reader.read_appended(&path).unwrap().as_slice(),
+            [RolloutSignal::Context(ContextReading {
+                used_tokens: 42,
+                ..
+            })]
+        ));
     }
 
     #[test]

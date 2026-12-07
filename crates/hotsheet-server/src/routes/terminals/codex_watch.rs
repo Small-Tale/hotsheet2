@@ -237,6 +237,17 @@ fn start_watch(state: &AppState, record: WatchRecord) -> bool {
                     RolloutSignal::UserInput => {
                         clear_codex_question_on_input(&signal_state, &signal_id, &signal_session);
                     }
+                    RolloutSignal::Context(reading) => {
+                        // HS2-1F2YAB: only the terminal's current `codex` binding to this native
+                        // session takes the reading, through the authorized terminal usage read.
+                        super::provider_usage::record_session_usage(
+                            &signal_state,
+                            &signal_id,
+                            "codex",
+                            &signal_session,
+                            codex_context_observation(&reading),
+                        );
+                    }
                     RolloutSignal::Usage(usage) => {
                         let target = turn_target.get_or_insert_with(target).clone();
                         let event = metrics::UsageEvent {
@@ -419,6 +430,33 @@ fn is_uuid(id: &str) -> bool {
 /// Whether terminal `id`'s watch still follows the Codex session `session_id`. The watch map,
 /// not the reported connection, decides: every connection change re-syncs or stops the watch,
 /// and a watch resumed after a restart runs before Codex reports anything again (HS2-H8BZGY).
+/// A Codex rollout context reading as a session usage observation: the used tokens and, only
+/// when Codex reports it, the window. No percentage is inferred (HS2-1F2YAB).
+pub(super) fn codex_context_observation(
+    reading: &hotsheet_aitools::codex_rollout_watch::ContextReading,
+) -> hotsheet_ticketing::provider_usage::session::SessionUsageObservation {
+    use hotsheet_ticketing::provider_usage::UsageAvailability;
+    use hotsheet_ticketing::provider_usage::session::{
+        SessionContextUsage, SessionUsageObservation,
+    };
+    SessionUsageObservation {
+        observed_at_ms: reading.observed_at_ms,
+        subscription: Default::default(),
+        gateway_spend: None,
+        context: Some(SessionContextUsage {
+            observed_at_ms: reading.observed_at_ms,
+            availability: UsageAvailability::Available,
+            context_window_tokens: reading.context_window_tokens,
+            used_tokens: Some(reading.used_tokens),
+            used_percentage: None,
+            remaining_percentage: None,
+            total_input_tokens: None,
+            total_output_tokens: None,
+            current_usage: None,
+        }),
+    }
+}
+
 fn is_current(state: &AppState, id: &str, session_id: &str) -> bool {
     watched_session(state, id).is_some_and(|(watched, _)| watched == session_id)
 }
