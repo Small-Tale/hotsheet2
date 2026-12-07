@@ -56,8 +56,11 @@ import {
 } from './terminal-search';
 import {
   followTerminalTheme,
+  inverseSearchMatchContrastCss,
   resolveTerminalSearchDecorations,
   resolveTerminalTheme,
+  type TerminalSearchDecorationColors,
+  terminalSelectionOpaqueColors,
   watchTerminalScheme,
 } from './terminal-theme';
 import { registerTerminalTicketLinkProvider } from './terminal-ticket-links';
@@ -176,6 +179,8 @@ function followTerminalScrollback(element: HTMLElement, terminal: Terminal, fixe
 // The canvas footprint of each mirroring preview's grid: it is anchored top-left and fills the canvas
 // along one axis only, so the frame fits this footprint rather than the whole canvas (HS2-RBS46R).
 const previewGridFootprints = new WeakMap<HTMLElement, { width: number; height: number }>();
+/** Distinct scopes for each viewport's search contrast rules (HS2-1930X3). */
+let searchContrastScopes = 0;
 
 /**
  * Records a mirroring preview's fitted grid, then publishes its aspect as
@@ -1659,10 +1664,40 @@ function initializeTerminalViewport(
       revealAfterResize = false,
       searching = false,
       holdResults: ((results: TerminalSearchResults) => void) | undefined;
-    const searchOptions = (incremental: boolean) => ({
-      incremental,
-      decorations: resolveTerminalSearchDecorations(element),
-    });
+    // HS2-1930X3: the DOM renderer leaves inverse default-color text unadjusted on a highlight, so while
+    // matches are highlighted a scoped style gives that text the contrast xterm gives every other cell.
+    let searchContrastStyle: HTMLStyleElement | undefined;
+    const showInverseMatchContrast = (decorations: TerminalSearchDecorationColors) => {
+      element.dataset.terminalSearchContrast ??= String((searchContrastScopes += 1));
+      const css = inverseSearchMatchContrastCss(
+        `[data-terminal-search-contrast="${element.dataset.terminalSearchContrast}"]`,
+        // The active match is also selected, and the DOM renderer paints a selected cell in the opaque
+        // selection color instead of the match color.
+        [
+          decorations.matchBackground,
+          decorations.activeMatchBackground,
+          ...terminalSelectionOpaqueColors(terminal.options.theme ?? {}),
+        ],
+        terminal.options.theme?.background ?? '',
+        TERMINAL_SEARCH_MINIMUM_CONTRAST,
+      );
+      if (!searchContrastStyle) {
+        searchContrastStyle = element.ownerDocument.createElement('style');
+        searchContrastStyle.dataset.terminalSearchContrastStyle = '';
+        element.append(searchContrastStyle);
+      }
+      if (searchContrastStyle.textContent !== css) searchContrastStyle.textContent = css;
+    };
+    const hideInverseMatchContrast = () => {
+      searchContrastStyle?.remove();
+      searchContrastStyle = undefined;
+    };
+    own(hideInverseMatchContrast);
+    const searchOptions = (incremental: boolean) => {
+      const decorations = resolveTerminalSearchDecorations(element);
+      showInverseMatchContrast(decorations);
+      return { incremental, decorations };
+    };
     const selectionOnScreen = () => {
       const range = terminal.getSelectionPosition(),
         top = terminal.buffer.active.viewportY;
@@ -1732,6 +1767,7 @@ function initializeTerminalViewport(
           searchAddon.clearDecorations();
           terminal.clearSelection();
         }
+        hideInverseMatchContrast();
         if (contrastBeforeSearch !== undefined) {
           terminal.options.minimumContrastRatio = contrastBeforeSearch;
           contrastBeforeSearch = undefined;
@@ -1739,8 +1775,8 @@ function initializeTerminalViewport(
         detail.found = false;
         return;
       }
-      // A highlight replaces the cell background under text of any color (the DOM renderer misses inverse
-      // default-color text, HS2-1930X3), so while matches are highlighted xterm raises text contrast to AA.
+      // A highlight replaces the cell background under text of any color, so while matches are highlighted
+      // xterm raises text contrast to AA (inverse default-color text gets its own rule, HS2-1930X3).
       if (contrastBeforeSearch === undefined) {
         contrastBeforeSearch = terminal.options.minimumContrastRatio ?? 1;
         terminal.options.minimumContrastRatio = TERMINAL_SEARCH_MINIMUM_CONTRAST;

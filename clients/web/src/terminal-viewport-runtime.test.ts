@@ -150,7 +150,12 @@ const terminalTheme = vi.hoisted(() => ({
   searchColors: { matchBackground: '#fde68a', activeMatchBackground: '#f59e0b' },
   schemeWatchers: [] as Array<{ apply: () => void; stop: ReturnType<typeof vi.fn> }>,
 }));
-vi.mock('./terminal-theme', () => ({
+vi.mock('./terminal-theme', async (importOriginal) => ({
+  // HS2-1930X3: the inverse-text contrast rules are pure; the runtime uses the real ones.
+  inverseSearchMatchContrastCss: (await importOriginal<typeof import('./terminal-theme')>())
+    .inverseSearchMatchContrastCss,
+  terminalSelectionOpaqueColors: (await importOriginal<typeof import('./terminal-theme')>())
+    .terminalSelectionOpaqueColors,
   resolveTerminalTheme: () => terminalTheme.theme,
   resolveTerminalSearchDecorations: () => ({ ...terminalTheme.searchColors }),
   followTerminalTheme: () => {
@@ -305,9 +310,22 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+/** A style element the runtime appends to a fake viewport (HS2-1930X3). */
+interface FakeStyle {
+  dataset: Record<string, string>;
+  textContent: string;
+  remove: ReturnType<typeof vi.fn>;
+}
+
 function element() {
+  const appended: FakeStyle[] = [];
   const mock = {
-    dataset: { displayMode: 'interactive' },
+    dataset: { displayMode: 'interactive' } as Record<string, string>,
+    appended,
+    append: vi.fn((child: FakeStyle) => appended.push(child)),
+    ownerDocument: {
+      createElement: () => ({ dataset: {}, textContent: '', remove: vi.fn() }) satisfies FakeStyle,
+    },
     style: {},
     classList: { contains: () => false },
     closest: () => null,
@@ -319,6 +337,7 @@ function element() {
   };
   return {
     viewport: mock as unknown as HTMLElement,
+    appended,
     removed: mock.removeEventListener,
     listeners: mock.addEventListener,
   };
@@ -434,7 +453,7 @@ describe('terminal search (HS2-TWZSZF)', () => {
   it('loads the search addon on the first query, steps both ways, clears the selection, and ignores previews', () => {
     searchAddons.length = 0;
     terminalTheme.schemeWatchers.length = 0;
-    const { viewport, listeners } = element();
+    const { viewport, listeners, appended } = element();
     const dispatched = (viewport as unknown as { dispatchEvent: ReturnType<typeof vi.fn> }).dispatchEvent;
     const dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'one' });
     // HS2-M5QPED: once it can search, the viewport announces it so an open search reaches it.
@@ -462,6 +481,15 @@ describe('terminal search (HS2-TWZSZF)', () => {
     expect(terminal.options.allowProposedApi).toBe(true);
     // While matches are highlighted, text keeps WCAG AA contrast against them.
     expect(terminal.options.minimumContrastRatio).toBe(TERMINAL_SEARCH_MINIMUM_CONTRAST);
+    // HS2-1930X3: one scoped style keeps inverse default-color text legible on each highlight color.
+    expect(appended).toHaveLength(1);
+    const scope = (viewport as unknown as { dataset: Record<string, string> }).dataset.terminalSearchContrast;
+    expect(scope).toMatch(/^\d+$/);
+    expect(appended[0].textContent).toContain(
+      `[data-terminal-search-contrast="${scope}"] .xterm-rows span.xterm-fg-257`,
+    );
+    expect(appended[0].textContent).toContain('background-color:#fde68a');
+    expect(appended[0].textContent).toContain('background-color:#f59e0b');
     expect(ask('nano', 'next', false)).toBe(true);
     expect(ask('nano', 'previous', false)).toBe(true);
     expect(ask('missing')).toBe(false);
@@ -496,6 +524,10 @@ describe('terminal search (HS2-TWZSZF)', () => {
     (viewport as unknown as { isConnected: boolean }).isConnected = true;
     watcher.apply();
     expect(addon.clearDecorations).toHaveBeenCalledTimes(1);
+    // The same style follows the new colors.
+    expect(appended).toHaveLength(1);
+    expect(appended[0].textContent).toContain('background-color:#5c4813');
+    expect(appended[0].textContent).not.toContain('background-color:#fde68a');
     expect(addon.findNext).toHaveBeenCalledWith('nano', {
       incremental: true,
       decorations: { matchBackground: '#5c4813', activeMatchBackground: '#b45309' },
@@ -506,15 +538,20 @@ describe('terminal search (HS2-TWZSZF)', () => {
     expect(ask('')).toBe(false);
     expect(terminal.clearSelection).toHaveBeenCalledTimes(1);
     expect(addon.clearDecorations).toHaveBeenCalledTimes(1);
+    // The contrast style leaves with the highlights.
+    expect(appended[0].remove).toHaveBeenCalledTimes(1);
     // The terminal's own contrast setting returns, and a refill raises it again.
     expect(terminal.options.minimumContrastRatio).toBe(1);
     expect(ask('nano')).toBe(true);
     expect(terminal.options.minimumContrastRatio).toBe(TERMINAL_SEARCH_MINIMUM_CONTRAST);
+    expect(appended).toHaveLength(2);
+    expect((viewport as unknown as { dataset: Record<string, string> }).dataset.terminalSearchContrast).toBe(scope);
     expect(ask('')).toBe(false);
     expect(terminal.options.minimumContrastRatio).toBe(1);
     addon.findNext.mockClear();
     watcher.apply();
     expect(addon.findNext).not.toHaveBeenCalled();
+    expect(appended[1].remove).toHaveBeenCalledTimes(1);
     dispose();
     expect(addon.resultsSubscription.dispose).toHaveBeenCalledTimes(1);
     expect(watcher.stop).toHaveBeenCalledTimes(1);

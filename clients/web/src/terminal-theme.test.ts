@@ -4,11 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   buildTerminalTheme,
+  contrastRatio,
+  ensureContrast,
   hexColor,
+  inverseSearchMatchContrastCss,
   LIGHT_TERMINAL_ANSI,
   parseComputedColor,
   resolveTerminalSearchDecorations,
   terminalSchemeFor,
+  terminalSelectionOpaqueColors,
 } from './terminal-theme';
 
 const luminance = (hex: string) => {
@@ -125,5 +129,75 @@ describe('terminal search highlight colors (HS2-M5QPED)', () => {
       expect(contrast(light, '#1d1d1f'), `${name} light`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(dark, '#f5f5f7'), `${name} dark`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe('HS2-1930X3 inverse-video text on search highlights', () => {
+  const rgb = (hex: string) =>
+    [
+      Number.parseInt(hex.slice(1, 3), 16),
+      Number.parseInt(hex.slice(3, 5), 16),
+      Number.parseInt(hex.slice(5, 7), 16),
+      1,
+    ] as const;
+  const ruleColors = (css: string) => [...css.matchAll(/color: (#[0-9a-f]{6});/g)].map((match) => match[1]);
+
+  it('keeps a color that already contrasts and moves one that does not until it does', () => {
+    expect(ensureContrast(rgb('#ffffff'), rgb('#000000'), 4.5)).toEqual(rgb('#000000'));
+    for (const [background, foreground, ratio] of [
+      ['#fde68a', '#ffffff', 4.5],
+      ['#f59e0b', '#ffffff', 4.5],
+      ['#4a4a4b', '#000000', 4.5],
+      ['#7a5c00', '#000000', 4.5],
+      ['#fde68a', '#ffffff', 2.25],
+    ] as const) {
+      const adjusted = ensureContrast(rgb(background), rgb(foreground), ratio);
+      expect(contrastRatio(rgb(background), adjusted), `${foreground} on ${background}`).toBeGreaterThanOrEqual(ratio);
+    }
+    // A mid-gray highlight cannot reach 21:1 either way: the closer attempt (black here) is returned.
+    expect(ensureContrast(rgb('#777777'), rgb('#ffffff'), 21)).toEqual([0, 0, 0, 1]);
+  });
+
+  it('writes one legible rule per highlight color, plus a dim rule, scoped to one terminal', () => {
+    for (const [scheme, background] of [
+      ['light', 'rgb(255, 255, 255)'],
+      ['dark', 'rgb(0, 0, 0)'],
+    ] as const) {
+      const css = inverseSearchMatchContrastCss('[data-scope="1"]', ['#FDE68A', '#fde68a', '#f59e0b'], background, 4.5),
+        lines = css.split('\n');
+      expect(lines, scheme).toHaveLength(4);
+      expect(lines.every((line) => line.startsWith('[data-scope="1"] .xterm-rows span.xterm-fg-257[style*='))).toBe(
+        true,
+      );
+      expect(lines[0]).toContain('[style*="background-color:#fde68a"] {');
+      expect(lines[1]).toContain('[style*="background-color:#fde68a"].xterm-dim {');
+      expect(lines[2]).toContain('[style*="background-color:#f59e0b"] {');
+      const [match, matchDim, active, activeDim] = ruleColors(css);
+      expect(contrastRatio(rgb('#fde68a'), rgb(match)), scheme).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(rgb('#fde68a'), rgb(matchDim)), scheme).toBeGreaterThanOrEqual(2.25);
+      expect(contrastRatio(rgb('#f59e0b'), rgb(active)), scheme).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(rgb('#f59e0b'), rgb(activeDim)), scheme).toBeGreaterThanOrEqual(2.25);
+    }
+    // A hex theme background works too; colors that do not parse produce no rules.
+    expect(inverseSearchMatchContrastCss('[x]', ['#fde68a'], '#ffffff', 4.5)).not.toBe('');
+    expect(inverseSearchMatchContrastCss('[x]', ['#fde68a'], 'not a color', 4.5)).toBe('');
+    expect(inverseSearchMatchContrastCss('[x]', ['yellow', 'rgb(1, 2, 3)'], '#ffffff', 4.5)).toBe('');
+  });
+
+  it('blends the selection colors over the background as xterm paints a selected cell', () => {
+    const light = buildTerminalTheme('rgb(255, 255, 255)', 'rgb(29, 29, 31)'),
+      dark = buildTerminalTheme('rgb(0, 0, 0)', 'rgb(245, 245, 247)');
+    // The colors the DOM renderer painted under a selected match in Chromium (HS2-1930X3 spec).
+    expect(terminalSelectionOpaqueColors(light)).toEqual(['#cdcdce', '#cdcdce']);
+    expect(terminalSelectionOpaqueColors(dark)).toEqual(['#4a4a4b', '#4a4a4b']);
+    expect(
+      terminalSelectionOpaqueColors({
+        background: '#000000',
+        selectionBackground: '#336699',
+        selectionInactiveBackground: 'rgba(255, 255, 255, 0.5)',
+      }),
+    ).toEqual(['#336699', '#808080']);
+    expect(terminalSelectionOpaqueColors({ selectionBackground: '#336699' })).toEqual([]);
+    expect(terminalSelectionOpaqueColors({ background: '#000000' })).toEqual([]);
   });
 });

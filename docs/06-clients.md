@@ -4775,8 +4775,12 @@ empty field collapses it back to the icon. Every match is highlighted and the ac
 strongly (HS2-M5QPED), in the `--hs-terminal-search-match` and `--hs-terminal-search-active-match`
 theme tokens (`light-dark()` pairs resolved to the `#rrggbb` form xterm decorations need, and
 repainted when the color scheme changes). While matches are highlighted, xterm's
-`minimumContrastRatio` is 4.5 so text stays legible on them (the DOM renderer misses
-inverse-video default-color text: `HS2-1930X3`). A borderless text control in its own Kerf `ToolbarControlGroup` after the open field shows the count (clicking it steps to the next match, Shift-click to the previous one, and keeps typing in the field; it is disabled with no matches):
+`minimumContrastRatio` is 4.5 so text stays legible on them. xterm's DOM renderer (the one
+Chromium and WebKit use) checks inverse-video default-color text, such as nano's bars, against the
+wrong color and never adjusts it, so while matches are highlighted the viewport adds a scoped style
+that gives such text on a match, active-match or selection background the theme background adjusted
+to the same 4.5:1 (half for dim text), removed with the highlights (HS2-1930X3; upstream report
+`HS2-8EVWBP`, WebGL renderer check `HS2-A2K5EC`). A borderless text control in its own Kerf `ToolbarControlGroup` after the open field shows the count (clicking it steps to the next match, Shift-click to the previous one, and keeps typing in the field; it is disabled with no matches):
 "3 of 12", "No matches", or "1000+ matches" past the addon's 1000-match highlight limit. The count
 follows query edits and re-counts when output arrives while the search is open. The active match
 survives a drawer or window resize (HS2-SWY5DQ). When the terminal reflows, xterm drops or strands the

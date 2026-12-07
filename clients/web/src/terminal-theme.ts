@@ -51,6 +51,118 @@ function relativeLuminance([red, green, blue]: Rgba): number {
   return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue);
 }
 
+/** Parse `#rrggbb` (the form xterm decorations take). */
+function parseHexColor(value: string): Rgba | undefined {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(value.trim());
+  return match
+    ? [Number.parseInt(match[1], 16), Number.parseInt(match[2], 16), Number.parseInt(match[3], 16), 1]
+    : undefined;
+}
+
+/** WCAG contrast ratio of two opaque colors. */
+export function contrastRatio(first: Rgba, second: Rgba): number {
+  const [light, dark] = [relativeLuminance(first), relativeLuminance(second)].sort((left, right) => right - left);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/**
+ * `foreground`, moved toward black or white in xterm's 10% steps until it reaches `ratio` against
+ * `background`: first the way it already differs, then the other way; failing both, the closer
+ * attempt. The same adjustment xterm's `minimumContrastRatio` makes, so corrected cells match it.
+ */
+export function ensureContrast(background: Rgba, foreground: Rgba, ratio: number): Rgba {
+  if (contrastRatio(background, foreground) >= ratio) return foreground;
+  const step = (color: Rgba, darken: boolean): Rgba => {
+    let next: Rgba = color;
+    for (let index = 0; index < 64 && contrastRatio(background, next) < ratio; index += 1) {
+      const moved = next
+        .slice(0, 3)
+        .map((channel) =>
+          darken ? channel - Math.max(0, Math.ceil(channel * 0.1)) : channel + Math.ceil((255 - channel) * 0.1),
+        );
+      if (moved.every((channel, at) => channel === next[at])) break;
+      next = [moved[0], moved[1], moved[2], 1];
+    }
+    return next;
+  };
+  const darkenFirst = relativeLuminance(foreground) <= relativeLuminance(background),
+    first = step(foreground, darkenFirst);
+  if (contrastRatio(background, first) >= ratio) return first;
+  const second = step(foreground, !darkenFirst);
+  return contrastRatio(background, second) > contrastRatio(background, first) ? second : first;
+}
+
+const hex = (color: Rgba) =>
+  `#${color
+    .slice(0, 3)
+    .map((channel) => Math.round(channel).toString(16).padStart(2, '0'))
+    .join('')}`;
+
+/** xterm's DOM-renderer class for text drawn in the inverted default foreground (the theme background). */
+const XTERM_INVERSE_DEFAULT_FOREGROUND_CLASS = 'xterm-fg-257';
+
+/**
+ * HS2-1930X3: rules that keep inverse-video default-color text legible on a search highlight in
+ * xterm's DOM renderer (the renderer Chromium and WebKit use, `terminalShouldUseWebgl`).
+ *
+ * That renderer checks the minimum contrast of such text against the theme foreground, not the
+ * swapped one it draws (the theme background), so it never adjusts it: nano's bars kept pale text on
+ * a pale highlight in the light scheme and dark on dark in the dark scheme. A highlighted cell carries
+ * the match color as an inline `background-color`, so each rule selects that text on one highlight
+ * color and gives it the theme background adjusted to `ratio`, as xterm would. Any other cell with
+ * the same inline background and class is the same case (inverse text on that color) and is drawn
+ * correctly too. Dim text needs half the ratio, as in xterm. Returns no rules when a color does not
+ * parse. Retired once xterm fixes the check upstream (HS2-8EVWBP).
+ */
+export function inverseSearchMatchContrastCss(
+  scope: string,
+  highlights: readonly string[],
+  themeBackground: string,
+  ratio: number,
+): string {
+  const background = parseComputedColor(themeBackground) ?? parseHexColor(themeBackground);
+  if (!background) return '';
+  const opaque: Rgba = [background[0], background[1], background[2], 1];
+  return [...new Set(highlights.map((value) => value.toLowerCase()))]
+    .flatMap((value) => {
+      const highlight = parseHexColor(value);
+      if (!highlight) return [];
+      const cell = `${scope} .xterm-rows span.${XTERM_INVERSE_DEFAULT_FOREGROUND_CLASS}[style*="background-color:${value}"]`;
+      return [
+        `${cell} { color: ${hex(ensureContrast(highlight, opaque, ratio))}; }`,
+        `${cell}.xterm-dim { color: ${hex(ensureContrast(highlight, opaque, ratio / 2))}; }`,
+      ];
+    })
+    .join('\n');
+}
+
+/**
+ * The opaque selection colors xterm's DOM renderer paints under selected text (the active search match
+ * is selected): the theme's selection colors blended over its background, exactly as xterm blends them
+ * (alpha rounded to a byte, each channel rounded), as `#rrggbb`.
+ */
+export function terminalSelectionOpaqueColors(
+  theme: Pick<ITheme, 'background' | 'selectionBackground' | 'selectionInactiveBackground'>,
+): string[] {
+  const background = theme.background
+    ? (parseComputedColor(theme.background) ?? parseHexColor(theme.background))
+    : undefined;
+  if (!background) return [];
+  return [theme.selectionBackground, theme.selectionInactiveBackground ?? theme.selectionBackground].flatMap(
+    (value) => {
+      const selection = value ? (parseComputedColor(value) ?? parseHexColor(value)) : undefined;
+      if (!selection) return [];
+      const alpha = Math.round(selection[3] * 255) / 255,
+        blended = background
+          .slice(0, 3)
+          .map((channel, index) =>
+            alpha === 1 ? selection[index] : channel + Math.round((selection[index] - channel) * alpha),
+          );
+      return [hex([blended[0], blended[1], blended[2], 1])];
+    },
+  );
+}
+
 /** The scheme a resolved terminal background belongs to. */
 export function terminalSchemeFor(background: string): TerminalScheme {
   const rgba = parseComputedColor(background);

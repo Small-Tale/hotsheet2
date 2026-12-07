@@ -607,3 +607,86 @@ test('HS2-7HPXCY phone Search opens the full-screen search bar, steps through ma
   await exit.click();
   await expect(drawer).toHaveAttribute('data-focus-mode', 'false');
 });
+
+test('HS2-1930X3 inverse-video text inside a search match keeps AA contrast in both schemes', async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  const { drawer, viewport } = await openDrawerTerminal(page);
+  // The DOM renderer is what Chromium and WebKit draw terminals with (`terminalShouldUseWebgl`).
+  await expect(viewport).toHaveAttribute('data-renderer', 'dom');
+  const group = drawer.locator('.kui-toolbar-control-group[data-content="search"]'),
+    editor = group.locator('[data-search-field-editor="terminal-search"]'),
+    count = drawer.locator('[data-terminal-search-count]'),
+    rule = viewport.locator('style[data-terminal-search-contrast-style]');
+  await group.getByRole('button', { name: 'Search Terminal' }).click();
+  await expect(editor).toBeFocused();
+  // "File" sits twice in nano's inverse-video bars, drawn in the default colors swapped (`ESC[7m`): the
+  // active match (also the selection) and a second match each paint their own background.
+  await page.keyboard.type('File');
+  await expect(count).toHaveText('1 of 2');
+  /** Every highlighted cell's text color against its painted background, as a WCAG ratio. */
+  const highlightedCells = () =>
+    viewport.locator('.xterm-rows span[style*="background-color"]').evaluateAll((cells) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) throw new Error('2d context unavailable');
+      const luminance = (color: string) => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((value) => {
+          const srgb = value / 255;
+          return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      return cells.map((cell) => {
+        const style = getComputedStyle(cell),
+          foreground = luminance(style.color),
+          background = luminance(style.backgroundColor);
+        return {
+          text: cell.textContent,
+          background: style.backgroundColor,
+          inverse: cell.classList.contains('xterm-fg-257'),
+          ratio: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05),
+        };
+      });
+    });
+  const legibility = async () => {
+    const cells = await highlightedCells();
+    return {
+      text: cells.map((cell) => cell.text).join(''),
+      backgrounds: new Set(cells.map((cell) => cell.background)).size,
+      inverse: cells.every((cell) => cell.inverse),
+      legible: cells.every((cell) => cell.ratio >= 4.5),
+    };
+  };
+  // Light, dark, and back: a scheme change repaints the highlights and the rule in the new colors.
+  for (const scheme of ['light', 'dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await expect(viewport.locator('.xterm-viewport')).toHaveCSS(
+      'background-color',
+      scheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)',
+    );
+    await expect
+      .poll(legibility, `${scheme} highlighted inverse text`)
+      .toEqual({ text: 'FileFile', backgrounds: 2, inverse: true, legible: true });
+    await viewport.screenshot({ path: testInfo.outputPath(`hs2-1930x3-inverse-match-${scheme}.png`) });
+  }
+  // A match in plain (not inverse) text stays legible as before.
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('columns');
+  await expect(count).toHaveText('1 of 1');
+  await expect.poll(legibility).toEqual({ text: 'columns', backgrounds: 1, inverse: false, legible: true });
+  // Clearing the search removes the rule with the highlights; searching again restores both.
+  await expect(rule).toHaveCount(1);
+  await group.getByRole('button', { name: 'Clear Terminal Search' }).click();
+  await expect(count).toHaveCount(0);
+  await expect(rule).toHaveCount(0);
+  await page.keyboard.type('Justify');
+  await expect(count).toHaveText('1 of 1');
+  await expect(rule).toHaveCount(1);
+  await expect.poll(legibility).toEqual({ text: 'Justify', backgrounds: 1, inverse: true, legible: true });
+});
