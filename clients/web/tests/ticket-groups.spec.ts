@@ -565,7 +565,7 @@ test('HS2-4AYKJK drags a board group to another column, collapsed members includ
   }, page);
 });
 
-test('HS2-PRXD39 drags tickets into and out of groups', async ({ page }) => {
+test('HS2-PRXD39 drags tickets into and out of groups @ci-webkit', async ({ page }) => {
   test.setTimeout(180_000);
   await withServer(async (server, tickets) => {
     await open(page, server);
@@ -662,7 +662,9 @@ test('HS2-PRXD39 drags tickets into and out of groups', async ({ page }) => {
   }, page);
 });
 
-test('HS2-1BBXER keeps a column’s drop highlight while the pointer crosses its children', async ({ page }) => {
+test('HS2-1BBXER keeps a column’s drop highlight while the pointer crosses its children @ci-webkit', async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   await withServer(async (server, tickets) => {
     await open(page, server);

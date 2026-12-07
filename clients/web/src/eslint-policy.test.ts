@@ -419,6 +419,20 @@ describe('web ESLint policy', () => {
     expect(spec.match(/@ci-webkit/g)).toHaveLength(2);
   });
 
+  it('HS2-KXDYT0 runs the cross-column ticket drag regressions in the required WebKit route', () => {
+    // WebKit takes a crossing move's drop operation from `dragenter` (HS2-SSD28G); Chromium repeats
+    // `dragover` on every move, so only WebKit catches a column that accepts on `dragover` alone.
+    const packageSource = readFileSync(new URL('../package.json', import.meta.url), 'utf8');
+    const script = packageSource.match(/"test:ci:webkit": "([^"]+)"/)?.[1];
+    expect(script).toContain('tests/ticket-groups.spec.ts');
+    const spec = readFileSync(new URL('../tests/ticket-groups.spec.ts', import.meta.url), 'utf8');
+    expect(spec.match(/'HS2-PRXD39 drags tickets into and out of groups @ci-webkit'/g)).toHaveLength(1);
+    expect(
+      spec.match(/'HS2-1BBXER keeps a column’s drop highlight while the pointer crosses its children @ci-webkit'/g),
+    ).toHaveLength(1);
+    expect(spec.match(/@ci-webkit/g)).toHaveLength(2);
+  });
+
   it('HS2-WM3SBV ignores generated web target files globally', () => {
     const config = readFileSync(new URL('../eslint.config.mjs', import.meta.url), 'utf8');
     const globalIgnores = config.match(/ignores: \[([\s\S]*?)\]/)?.[1];

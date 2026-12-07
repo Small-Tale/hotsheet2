@@ -1378,8 +1378,9 @@ fast for an idle client. Two rules follow:
   replace a fix.
   A separate bounded WebKit job runs the tests marked `@ci-webkit` in WebKit as the default
   engine: the inspector popup-anchor regression (HS2-HASXWP), the native prompt
-  replacements, and the chat message menu (HS2-FZ4RQN). That is 6 tests, not a WebKit run of
-  the suite.
+  replacements, the chat message menu (HS2-FZ4RQN), and the cross-column ticket drags whose
+  crossing move WebKit accepts only on `dragenter` (HS2-SSD28G, HS2-KXDYT0). On 2026-12-07
+  that was 14 tests in 5 files, not a WebKit run of the suite.
 - The `check` job also validates the feature double-coverage matrix. Its validator accepts
   formatter-padded Markdown cells, ignores table separators, and checks every feature row
   and evidence reference, including rejecting rows outside the matrix markers. Repository guidance
@@ -1405,12 +1406,12 @@ Environment opt-in profilers (`firefox-pty-profile`, `real-pty-profile`,
 
 <!-- browser-engine-matrix:begin -->
 
-| Workflow        | Job            | Default engine | Selection                                                                                       | Spec-launched engines                                                          |
-| --------------- | -------------- | -------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `ci.yml`        | `webkit-popup` | webkit         | native-prompt-replacements, note-click-reflow, project-live-section, providers; grep @ci-webkit | none                                                                           |
-| `ci.yml`        | `check`        | chromium       | providers; grep @ci-smoke                                                                       | none                                                                           |
-| `ci.yml`        | `browser-full` | chromium       | all specs                                                                                       | webkit: browser-draft-files, browser-ids-lan, terminal-replay, terminal-safari |
-| `platforms.yml` | `core`         | chromium       | all specs                                                                                       | webkit: browser-draft-files, browser-ids-lan, terminal-replay, terminal-safari |
+| Workflow        | Job            | Default engine | Selection                                                                                                      | Spec-launched engines                                                          |
+| --------------- | -------------- | -------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `ci.yml`        | `webkit-popup` | webkit         | native-prompt-replacements, note-click-reflow, project-live-section, providers, ticket-groups; grep @ci-webkit | none                                                                           |
+| `ci.yml`        | `check`        | chromium       | providers; grep @ci-smoke                                                                                      | none                                                                           |
+| `ci.yml`        | `browser-full` | chromium       | all specs                                                                                                      | webkit: browser-draft-files, browser-ids-lan, terminal-replay, terminal-safari |
+| `platforms.yml` | `core`         | chromium       | all specs                                                                                                      | webkit: browser-draft-files, browser-ids-lan, terminal-replay, terminal-safari |
 
 <!-- browser-engine-matrix:end -->
 
