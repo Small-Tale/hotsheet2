@@ -269,8 +269,11 @@ final annotation: the host/update metadata shares the Resources header's left ed
   each second from a second render-only display clock that runs only while the page and the project
   sidebar show, the section is compact, and one of its chips is running with a known
   start; it writes the same render clock and never issues a request. Queued and failed chips carry no
-  clock. In compact mode each visible CI run occupies its own line below the gauges (HS2-JR5ADM).
-  A change in the width of the clock or its label keeps the branch row and views in place.
+  clock. In compact mode the gauges, chips, Needs-you action and every visible CI run share one
+  flow, side by side, and wrap onto a further line only when the sidebar is too narrow for the next
+  pill (HS2-T1N4H8, replacing HS2-JR5ADM's line per run); a long CI chip still truncates. A change in
+  the width of the clock or its label keeps the branch row and views in place unless it moves a pill
+  across that wrap point.
 - **Several CI runs (HS2-D3JJ49).** When several runs are in flight (several workflows, or several
   checkouts or branches), each gets its own chip, the same Kerf `Badge`, and its own expanded row; nothing
   is aggregated. A chip's face names what tells the runs apart: the workflow when their workflows differ

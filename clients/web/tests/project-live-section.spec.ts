@@ -791,7 +791,9 @@ test('HS2-JR5ADM leaves the branch row fixed when the CI clock changes format @c
     await expect(waiting).toBeVisible();
     await expect(chip).toHaveText('CI · 1:05');
     await expect(linkedChip).toHaveAttribute('data-run-url', runUrl);
-    await expect(live.locator('[data-live-ci-line]')).toHaveCount(2);
+    // HS2-T1N4H8: the runs share the one flow row with Needs you instead of a line each.
+    await expect(live.locator('[data-live-ci-line]')).toHaveCount(0);
+    await expect(live.locator('[data-live-compact-row] [data-live-chip="ci"]')).toHaveCount(2);
     await expect(waiting).toBeVisible();
     const branchTop = (await branch.boundingBox())!.y;
     for (const [seconds, face] of [
@@ -822,6 +824,119 @@ test('HS2-JR5ADM leaves the branch row fixed when the CI clock changes format @c
     }
     await page.emulateMedia({ colorScheme: 'dark' });
     await sidebar.screenshot({ path: `target/visual-captures/hs2-jr5adm-${browserName}-dark.png` });
+  } finally {
+    await server.stop(page);
+  }
+});
+
+/**
+ * Each Live chip in DOM order with its box, and the flow row's content box. A chip may start a new
+ * line only when it would not have fit after the previous chip on the line above (HS2-T1N4H8).
+ */
+const liveFlow = (live: Locator) =>
+  live.evaluate((section) => {
+    const row = section.querySelector<HTMLElement>('[data-live-compact-row]')!,
+      style = getComputedStyle(row),
+      box = row.getBoundingClientRect();
+    return {
+      left: box.left + parseFloat(style.paddingLeft),
+      right: box.right - parseFloat(style.paddingRight),
+      gap: parseFloat(style.columnGap) || 0,
+      chips: Array.from(row.querySelectorAll<HTMLElement>('[data-live-chip]')).map((chip) => {
+        const rect = chip.getBoundingClientRect();
+        return { kind: chip.dataset.liveChip, top: rect.top, left: rect.left, right: rect.right, width: rect.width };
+      }),
+    };
+  });
+
+test('HS2-T1N4H8 flows the compact Live pills side by side and wraps only when needed', async ({ page }, testInfo) => {
+  test.setTimeout(150_000);
+  const server = await realTicketServer();
+  const reportedAt = Date.now(),
+    startedAt = reportedAt - 65_000;
+  let runs: ReturnType<typeof demoLiveCiRuns> = demoLiveCiRuns('failed').map((run) => ({
+    ...run,
+    checkout: server.checkoutId,
+    reported_at_ms: reportedAt,
+    run_url: 'https://github.com/acme/widgets/actions/runs/41',
+  }));
+  const state = () => ({
+    ...demoLiveState('attention'),
+    store: server.store,
+    checkouts: [server.checkoutId],
+    claims: [],
+    ci_runs: runs,
+  });
+  try {
+    await page.routeWebSocket(/.*/, (route) => void route.close());
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openProject(page, server, () =>
+      page.route('**/live-state', (route) => {
+        const current = state();
+        return route.fulfill({ json: { epoch_ms: current.epoch_ms, stores: [current] } });
+      }),
+    );
+    const rail = page.locator('#app-left-rail'),
+      sidebar = page.locator('section[aria-label="Project sidebar"]').first(),
+      live = sidebar.locator('[data-component="project-live-section"]'),
+      separator = rail.getByRole('separator', { name: 'Resize Sidebar rail' });
+    const flows = async (label: string) => {
+      await expect(live.locator('[data-live-chip="waiting"]')).toBeVisible({ timeout: 30_000 });
+      const flow = await liveFlow(live);
+      expect(flow.chips.length, label).toBeGreaterThan(1);
+      for (const [index, chip] of flow.chips.entries()) {
+        // Every chip, truncated or not, stays inside the row.
+        expect(chip.left, `${label}: ${chip.kind} start`).toBeGreaterThanOrEqual(flow.left - 1);
+        expect(chip.right, `${label}: ${chip.kind} end`).toBeLessThanOrEqual(flow.right + 1);
+        const previous = flow.chips.at(index - 1);
+        if (index === 0 || !previous || Math.abs(previous.top - chip.top) <= 2) continue;
+        // A chip on a new line did not fit after the previous one.
+        expect(previous.right + flow.gap + chip.width, `${label}: ${chip.kind} wrapped early`).toBeGreaterThan(
+          flow.right,
+        );
+      }
+      return flow;
+    };
+    // The reviewed case: Needs you and one failed CI run share the first line.
+    await expect(separator).toHaveAttribute('aria-valuenow', '272');
+    const reviewed = await flows('272 failed');
+    expect(reviewed.chips.map((chip) => chip.kind)).toEqual(['waiting', 'ci']);
+    expect(Math.abs(reviewed.chips[0].top - reviewed.chips[1].top)).toBeLessThanOrEqual(2);
+    await live.screenshot({ path: testInfo.outputPath('hs2-t1n4h8-failed-272.png') });
+    await separator.press('Home');
+    await expect(separator).toHaveAttribute('aria-valuenow', '250');
+    await flows('250 failed');
+    await live.screenshot({ path: testInfo.outputPath('hs2-t1n4h8-failed-250.png') });
+    // Several runs, one with a long workflow name: they wrap only when needed and a long chip truncates.
+    runs = [
+      ...runs,
+      ...demoLiveCiRuns('running').flatMap((run) => {
+        const report = { ...run, checkout: server.checkoutId, started_at_ms: startedAt, reported_at_ms: reportedAt };
+        return [
+          { ...report, workflow: 'Platforms' },
+          {
+            ...report,
+            workflow: 'Nightly cross-platform release candidate packaging',
+            run_url: 'https://github.com/acme/widgets/actions/runs/42',
+          },
+        ];
+      }),
+    ];
+    await page.reload();
+    await expect(live.locator('[data-live-chip="ci"]')).toHaveCount(3, { timeout: 30_000 });
+    for (const [step, width] of [1440, 1024, 390, 1440].entries()) {
+      await showProjectSidebarAt(page, width);
+      await flows(`several ${width}`);
+      await live.screenshot({ path: testInfo.outputPath(`hs2-t1n4h8-several-${step}-${width}.png`) });
+    }
+    for (let step = 0; step < 12; step += 1) await separator.press('ArrowRight');
+    const widened = Number(await separator.getAttribute('aria-valuenow'));
+    expect(widened).toBeGreaterThan(300);
+    await flows(`several rail ${widened}`);
+    await live.screenshot({ path: testInfo.outputPath(`hs2-t1n4h8-several-rail-${widened}.png`) });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await flows('several dark');
+    await live.screenshot({ path: testInfo.outputPath(`hs2-t1n4h8-several-dark.png`) });
   } finally {
     await server.stop(page);
   }

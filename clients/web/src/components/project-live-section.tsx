@@ -120,8 +120,8 @@ function detailRow(
 
 /**
  * The project sidebar's Live section (HS2-F788GW, docs/34-glance-surfaces.md §34.6). Compact (the
- * default) keeps the gauges and activity chips on the first row and gives each CI run its own line
- * (HS2-JR5ADM). Expanded shows the `m1` detail rows. Explanations live in titles and accessible names
+ * default) flows the gauges, activity chips and CI runs side by side, wrapping only when needed
+ * (HS2-T1N4H8). Expanded shows the `m1` detail rows. Explanations live in titles and accessible names
  * (§34.4), except that the CI chip names itself and its elapsed time (`CI · 1:05`, HS2-505PHC); host
  * conditions past a threshold keep a full-width callout in both modes (§34.1).
  */
@@ -217,6 +217,7 @@ function linkedCiChip(chip: LiveChip, ci: ProjectLiveSummary['ci'], naming: CiRu
       {...(chip.text ? { icon: glyph } : {})}
       rootAttributes={{
         'data-live-chip': 'ci',
+        ...ciRunKey(ci),
         'data-run-url': ci.runUrl,
         ...(clear ? ciClearAttributes(clear) : {}),
       }}
@@ -252,7 +253,11 @@ function compactBadge(chip: LiveChip, summary: ProjectLiveSummary, naming: CiRun
       shape="pill"
       title={chip.title}
       label={chip.title}
-      rootAttributes={{ 'data-live-chip': chip.kind, ...(clear ? ciClearAttributes(clear) : {}) }}
+      rootAttributes={{
+        'data-live-chip': chip.kind,
+        ...(chip.ci ? ciRunKey(chip.ci) : {}),
+        ...(clear ? ciClearAttributes(clear) : {}),
+      }}
       {...(chip.kind === 'ci' ? { maxWidth: pct(100) } : {})}
       {...(chip.text ? { icon: glyph } : {})}
     >
@@ -261,19 +266,17 @@ function compactBadge(chip: LiveChip, summary: ProjectLiveSummary, naming: CiRun
   );
 }
 
-function compactCiLine(ci: ProjectLiveSummary['ci'], content: SafeHtml, insets: boolean) {
-  return (
-    <Row
-      vAlign="middle"
-      {...(insets ? { controlInsets: 'rl' as const } : {})}
-      rootAttributes={{ 'data-key': `ci:${ci.branch}:${ci.workflow ?? ''}`, 'data-live-ci-line': '' }}
-    >
-      {content}
-    </Row>
-  );
+/** A CI run's chip keeps its node while its clock text changes (HS2-JR5ADM). */
+function ciRunKey(ci: ProjectLiveSummary['ci']) {
+  return { 'data-key': `ci:${ci.branch}:${ci.workflow ?? ''}` };
 }
 
-/** HS2-JR5ADM gives both passive and linked CI runs individual rows. */
+/**
+ * HS2-T1N4H8: the compact pills are one wrapping flow. The gauges, passive badges and passive CI
+ * runs, the Needs-you action chip, and each linked CI run sit side by side and wrap only when the
+ * sidebar is too narrow (replacing HS2-JR5ADM's line per run). Action chips stay outside the
+ * disclosure button, beside it in the same flow (HS2-6NWFWH).
+ */
 function compactContent(summary: ProjectLiveSummary, interactive: boolean, showGauges: boolean) {
   const chips = liveChips(summary),
     waiting = chips.find((chip) => chip.kind === 'waiting'),
@@ -284,50 +287,37 @@ function compactContent(summary: ProjectLiveSummary, interactive: boolean, showG
     linkedRuns = runs.filter(({ ci }) => ci.runUrl !== undefined);
   // HS2-6NWFWH: independently clickable chips cannot provide the disclosure's hit area.
   const needsDisclosureLabel = interactive && !showGauges && badges.length === 0 && passiveRuns.length === 0;
-  // One inset owner per row. When Needs you is alongside the disclosure, the outer row owns the
-  // insets and top-aligns the action with the first line even if there are passive CI rows below it.
-  const content = (
-    <List gap="2xs">
-      <Row
-        gap="xs"
-        vAlign="middle"
-        wrap
-        // Chips are bordered controls: their border lines up with the resource box above, so the row
-        // takes control insets, not text insets (HS2-CYA9RD).
-        controlInsets={needsDisclosureLabel ? (waiting ? 'tb' : 'trbl') : waiting ? undefined : 'rl'}
-      >
-        {showGauges && gauges(summary, false)}
-        {badges.map((chip) => compactBadge(chip, summary, naming))}
-        {needsDisclosureLabel && (
-          <Text variant="span" size="compact">
-            Show live details
-          </Text>
-        )}
-      </Row>
-      {passiveRuns.map(({ chip, ci }) => compactCiLine(ci, compactBadge(chip, summary, naming), !waiting))}
-    </List>
-  );
-  // A passive line with only the Needs-you chip renders no empty first slot, whose gap would push
-  // that chip off the resource box's edge (HS2-CYA9RD).
-  const empty = !showGauges && badges.length === 0 && passiveRuns.length === 0 && !needsDisclosureLabel;
-  const toggle = interactive ? liveToggle(summary, false, content) : empty ? undefined : content;
-  return (
-    <List gap="2xs">
-      {waiting ? (
-        <Row
-          gap="xs"
-          vAlign={passiveRuns.length ? 'top' : 'middle'}
-          controlInsets="rl"
-          rootAttributes={{ 'data-live-compact-row': '' }}
-        >
-          {toggle}
-          {waitingChip(waiting, summary)}
-        </Row>
-      ) : (
-        toggle
+  const passive = (
+    <>
+      {showGauges && gauges(summary, false)}
+      {badges.map((chip) => compactBadge(chip, summary, naming))}
+      {passiveRuns.map(({ chip }) => compactBadge(chip, summary, naming))}
+      {needsDisclosureLabel && (
+        <Text variant="span" size="compact">
+          Show live details
+        </Text>
       )}
-      {linkedRuns.map(({ chip, ci }) => compactCiLine(ci, linkedCiChip(chip, ci, naming), true))}
-    </List>
+    </>
+  );
+  // A passive line with nothing in it renders no row, whose insets would add an empty slot (HS2-CYA9RD).
+  const empty = !showGauges && badges.length === 0 && passiveRuns.length === 0 && !needsDisclosureLabel;
+  if (!interactive && empty && !waiting && linkedRuns.length === 0) return undefined;
+  // Chips are bordered controls: their border lines up with the resource box above, so the one flow
+  // row takes control insets, not text insets (HS2-CYA9RD).
+  return (
+    <Row gap="xs" vAlign="middle" wrap controlInsets="rl" rootAttributes={{ 'data-live-compact-row': '' }}>
+      {interactive
+        ? liveToggle(
+            summary,
+            false,
+            <Row gap="xs" vAlign="middle" wrap {...(needsDisclosureLabel ? { controlInsets: 'tb' as const } : {})}>
+              {passive}
+            </Row>,
+          )
+        : passive}
+      {waiting && waitingChip(waiting, summary)}
+      {linkedRuns.map(({ chip, ci }) => linkedCiChip(chip, ci, naming))}
+    </Row>
   );
 }
 

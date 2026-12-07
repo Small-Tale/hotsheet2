@@ -286,8 +286,14 @@ describe('ProjectLiveSection main CI (HS2-57BYEA)', () => {
     );
     const compact = String(ProjectLiveSection({ summary: several }));
     expect(compact.match(/data-live-chip="ci"/gu)).toHaveLength(2);
-    expect(count(compact, /data-live-ci-line=""/)).toBe(2);
-    expect(compact.indexOf('data-live-ci-line')).toBeGreaterThan(compact.lastIndexOf('data-component="glance-gauge"'));
+    // HS2-T1N4H8: one wrapping flow row holds the gauges and every run's chip, each keyed by its run.
+    expect(count(compact, /data-live-compact-row=""/)).toBe(1);
+    expect(count(compact, /data-live-ci-line=""/)).toBe(0);
+    expect(compact).toContain('data-key="ci:main:CI"');
+    expect(compact).toContain('data-key="ci:main:Platforms"');
+    expect(compact.indexOf('data-live-chip="ci"')).toBeGreaterThan(
+      compact.lastIndexOf('data-component="glance-gauge"'),
+    );
     expect(compact).toContain('CI · 1:05');
     expect(compact).toContain('Platforms · 3:10');
     expect(compact).toContain('title="main Platforms running for 3:10 · 9f8e7d6"');
