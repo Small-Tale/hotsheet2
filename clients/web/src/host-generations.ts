@@ -453,11 +453,31 @@ function spellings(directory: string): string[] {
   }
 }
 
-/** Whether any live process executes from `directory`; an unknown table counts as yes. */
+/**
+ * Whether any live process executes from `directory`; an unknown table counts as yes. macOS `ps`
+ * prints only the short command name when it cannot read a process's arguments (seen right after
+ * exec under load), so a non-absolute entry naming one of the generation's binaries also counts as
+ * yes (HS2-ZCP4QG): a missed live executable must never make its generation removable.
+ */
 export function executesFrom(directory: string, table: readonly ProcessEntry[] | undefined): boolean {
   if (!table) return true;
   const names = spellings(directory);
-  return table.some(({ executable }) => underDirectory(executable, names));
+  let binaries: string[] | undefined;
+  return table.some(({ executable }) => {
+    if (underDirectory(executable, names)) return true;
+    if (executable.startsWith('/')) return false;
+    binaries ??= generationBinaryNames(directory);
+    return binaries.some((name) => name === executable || name.startsWith(executable));
+  });
+}
+
+/** The executable names in a generation's `bin/` (short `ps` names may be truncated prefixes). */
+function generationBinaryNames(directory: string): string[] {
+  try {
+    return readdirSync(resolve(directory, 'bin'));
+  } catch {
+    return [];
+  }
 }
 
 /** The relay LaunchAgents directory, as `hotsheet-terminals` resolves it. */

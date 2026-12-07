@@ -364,6 +364,14 @@ describe('process and relay evidence (HS2-ZCP4QG)', () => {
     expect(executesFrom(folder, [{ pid: 1, birth: '', executable: `${folder}${sep}bin${sep}x` }])).toBe(true);
     expect(executesFrom(folder, [{ pid: 1, birth: '', executable: `${folder}0${sep}bin${sep}x` }])).toBe(false);
     expect(executesFrom(folder, undefined)).toBe(true);
+    // HS2-ZCP4QG: macOS `ps` falls back to the short (possibly truncated) command name when it
+    // cannot read a process's arguments; one naming a binary here still counts as executing.
+    mkdirSync(resolve(folder, 'bin'), { recursive: true });
+    writeFileSync(resolve(folder, 'bin', 'hotsheet-server'), '');
+    expect(executesFrom(folder, [{ pid: 2, birth: '', executable: 'hotsheet-server' }])).toBe(true);
+    expect(executesFrom(folder, [{ pid: 2, birth: '', executable: 'hotsheet-serv' }])).toBe(true);
+    expect(executesFrom(folder, [{ pid: 2, birth: '', executable: 'zsh' }])).toBe(false);
+    expect(executesFrom(folder, [{ pid: 2, birth: '', executable: '/usr/bin/hotsheet-server' }])).toBe(false);
   });
 
   it('reads relay agents from the override directory and treats an unreadable one as naming everything', () => {
