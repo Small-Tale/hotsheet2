@@ -757,6 +757,9 @@ pub(crate) async fn checkout_repository_status(
         .checkout_registry
         .resolve(&reference)
         .map_err(|e| ApiError::new(StatusCode::NOT_FOUND, e.to_string()))?;
+    // HS2-GMYHNT: this client reads the status itself; the monitor compares once more so
+    // every other client hears of a change a lagging stream has not reported yet.
+    state.catch_up_checkout_repository(&checkout.id);
     let root: std::path::PathBuf = checkout.root.into();
     tokio::task::spawn_blocking(move || repository_browser::discover(&root))
         .await

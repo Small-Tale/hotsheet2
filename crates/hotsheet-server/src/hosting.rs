@@ -217,6 +217,14 @@ impl AppState {
         Ok(true)
     }
 
+    /// HS2-GMYHNT: ask the checkout's repository monitor, if one runs, to compare once more,
+    /// because a client just asked about the checkout. Never blocks on the monitor.
+    pub(crate) fn catch_up_checkout_repository(&self, checkout_id: &str) {
+        if let Some(watch) = self.repository_watchers.lock_or_recover().get(checkout_id) {
+            watch.request_catch_up();
+        }
+    }
+
     pub(crate) fn watch_checkout_repository(
         &self,
         checkout: &hotsheet_ticketing::checkouts::Checkout,

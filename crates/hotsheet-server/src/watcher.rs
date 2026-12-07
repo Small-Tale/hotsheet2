@@ -57,6 +57,46 @@ pub(crate) struct RepositoryWatchHandle {
     stop: std::sync::mpsc::Sender<()>,
     pub(crate) watches_git: bool,
     pub(crate) milestone_settings: Option<Arc<CheckoutMilestoneSettingsWatch>>,
+    catch_up: RepositoryCatchUp,
+}
+
+impl RepositoryWatchHandle {
+    /// HS2-GMYHNT: a client asked about this checkout (it connected, reconnected or read
+    /// its repository status), so compare everything once more now rather than when a
+    /// lagging stream reports it. Returns at once.
+    pub(crate) fn request_catch_up(&self) {
+        self.catch_up.request();
+    }
+}
+
+/// HS2-GMYHNT: lets a native repository monitor be asked to compare the checkout once more.
+///
+/// The monitor re-reads Git status only when its stream reports an event, and a backlogged
+/// `fseventsd` holds those for minutes. A request hands the monitor a rescan delivery on
+/// its own event channel, so it wakes at once and compares settings, registries and Git
+/// status as it does after a platform rescan, through its refresh gate (which coalesces a
+/// burst of requests). Requests come from client actions only, never a timer. A monitor
+/// that compares on its own cadence (the Git-status fallback, a folder checkout) never
+/// connects, and a request to it does nothing.
+#[derive(Clone, Default)]
+pub(crate) struct RepositoryCatchUp(
+    Arc<Mutex<Option<std::sync::mpsc::Sender<hotsheet_jobs::watch::Delivery>>>>,
+);
+
+impl RepositoryCatchUp {
+    /// Deliver later requests to the monitor reading `events`.
+    fn connect(&self, events: std::sync::mpsc::Sender<hotsheet_jobs::watch::Delivery>) {
+        *self.0.lock_or_recover() = Some(events);
+    }
+
+    /// Ask the connected monitor to compare once more; false when none is connected.
+    pub(crate) fn request(&self) -> bool {
+        self.0.lock_or_recover().as_ref().is_some_and(|events| {
+            events
+                .send(Ok(hotsheet_jobs::watch::rescan_event()))
+                .is_ok()
+        })
+    }
 }
 
 impl Drop for RepositoryWatchHandle {
@@ -1413,6 +1453,7 @@ pub(crate) fn spawn_repository_watcher(
             events,
             event_log,
             milestone_settings: Some(milestone_settings),
+            catch_up: RepositoryCatchUp::default(),
         },
         has_repository,
         if has_repository {
@@ -1488,6 +1529,8 @@ pub(crate) struct RepositoryMonitorSignals {
     pub(crate) events: broadcast::Sender<ChangeEvent>,
     pub(crate) event_log: Arc<Mutex<EventLog>>,
     pub(crate) milestone_settings: Option<Arc<CheckoutMilestoneSettingsWatch>>,
+    /// HS2-GMYHNT: how the handle asks the monitor to compare once more.
+    pub(crate) catch_up: RepositoryCatchUp,
 }
 
 /// One checkout monitor's loop: runs on its own thread until the stop channel fires.
@@ -1503,6 +1546,7 @@ fn spawn_repository_monitor(
 ) -> anyhow::Result<RepositoryWatchHandle> {
     let (stop_tx, stop_rx) = std::sync::mpsc::channel();
     let milestone_settings = signals.milestone_settings.clone();
+    let catch_up = signals.catch_up.clone();
     std::thread::Builder::new()
         .name(format!("hotsheet-repository-{checkout_id}"))
         .spawn(move || monitor(root, checkout_id, signals, stop_rx))?;
@@ -1510,6 +1554,7 @@ fn spawn_repository_monitor(
         stop: stop_tx,
         watches_git,
         milestone_settings,
+        catch_up,
     })
 }
 
@@ -1946,6 +1991,7 @@ pub(crate) fn run_native_repository_monitor_with(
         events,
         event_log,
         milestone_settings,
+        catch_up,
     } = &signals;
     let mut previous = git_repository_fingerprint(&root);
     let mut registry = group_registry_fingerprint(&root);
@@ -1960,6 +2006,10 @@ pub(crate) fn run_native_repository_monitor_with(
         Vec::new()
     };
     let (tx, rx) = std::sync::mpsc::channel();
+    // HS2-GMYHNT: a catch-up request arrives as a rescan on this channel. One sent while the
+    // bridge below still runs waits here and costs one more comparison once the stream is
+    // live, which follows a bridge read anyway.
+    catch_up.connect(tx.clone());
     // Starting a native stream can take many seconds on a busy Mac (HS2-XAHR91), so it starts
     // on its own thread while this one keeps the old Git-status poll going as a bridge.
     let stream_git_dirs = filter.git_dirs.clone();
@@ -2071,6 +2121,20 @@ pub(crate) fn run_native_repository_monitor_with(
         match rx.recv_timeout(gate.wait(Instant::now())) {
             Ok(result) => {
                 probe.delivered.fetch_add(1, Ordering::Relaxed);
+                // HS2-GMYHNT: a platform rescan or error (events were lost), or a client's
+                // catch-up request, may cover any change: settings and registries too, not
+                // only Git status.
+                let rescan = match &result {
+                    Ok(event) => event.need_rescan(),
+                    Err(_) => true,
+                };
+                if rescan {
+                    registry_touched = true;
+                    milestones_touched = true;
+                    milestone_settings_touched = milestone_settings.is_some();
+                    gate.note_event(Instant::now());
+                    continue;
+                }
                 if milestone_settings
                     .as_ref()
                     .is_some_and(|settings| settings.touches(&result))
@@ -2171,6 +2235,7 @@ fn run_git_repository_monitor(
         events,
         event_log,
         milestone_settings,
+        ..
     } = signals;
     let mut unchanged_rounds = 0_u8;
     loop {
@@ -2841,6 +2906,7 @@ mod watcher_tests {
                 events,
                 event_log: event_log.clone(),
                 milestone_settings: Some(zone.clone()),
+                catch_up: Default::default(),
             },
             true,
             run_git_repository_monitor,
@@ -3217,6 +3283,7 @@ mod watcher_tests {
                 events,
                 event_log: Arc::new(Mutex::new(EventLog::default())),
                 milestone_settings: None,
+                catch_up: Default::default(),
             },
             true,
             run_git_repository_monitor,
@@ -3244,6 +3311,8 @@ mod watcher_tests {
     struct InProcessRepositoryMonitor {
         stop: std::sync::mpsc::Sender<()>,
         worker: Option<std::thread::JoinHandle<()>>,
+        /// HS2-GMYHNT: what the monitor's handle would ask a catch-up through.
+        catch_up: super::RepositoryCatchUp,
     }
 
     impl Drop for InProcessRepositoryMonitor {
@@ -3267,6 +3336,8 @@ mod watcher_tests {
         stream: &hotsheet_jobs::watch::InProcessStream,
     ) -> InProcessRepositoryMonitor {
         let (stop_tx, stop_rx) = std::sync::mpsc::channel();
+        let catch_up = super::RepositoryCatchUp::default();
+        let thread_catch_up = catch_up.clone();
         let probe = Arc::new(super::RepositoryMonitorProbe::on_stream(stream.clone()));
         let (root, checkout_id, thread_probe) =
             (root.to_path_buf(), checkout_id.to_owned(), probe.clone());
@@ -3278,6 +3349,7 @@ mod watcher_tests {
                     events,
                     event_log: Arc::new(Mutex::new(EventLog::default())),
                     milestone_settings: None,
+                    catch_up: thread_catch_up,
                 },
                 stop_rx,
                 false,
@@ -3287,6 +3359,7 @@ mod watcher_tests {
         let monitor = InProcessRepositoryMonitor {
             stop: stop_tx,
             worker: Some(worker),
+            catch_up,
         };
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         while probe.streams() == 0 {
@@ -3353,6 +3426,66 @@ mod watcher_tests {
         expect_quiet(&mut receiver, "an idle checkout").await;
     }
 
+    /// HS2-GMYHNT: a stream that lags behind (held here, as a backlogged `fseventsd` holds
+    /// its events) delays a working-tree change only until a client asks about the checkout:
+    /// the catch-up request compares at once and announces the change, the held event is
+    /// not announced again when it arrives, and a request with nothing changed is silent.
+    #[tokio::test]
+    async fn hs2_gmyhnt_a_catch_up_request_announces_a_change_a_held_stream_has_not_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = &hotsheet_sync::paths::canonicalize(dir.path()).unwrap();
+        git(root, &["init", "--quiet"]);
+        let (events, _) = tokio::sync::broadcast::channel(16);
+        let mut receiver = events.subscribe();
+        let stream = hotsheet_jobs::watch::InProcessStream::default();
+        let monitor = in_process_monitor(root, "checkout-lag", events, &stream);
+        // Let the read that follows the stream's start settle.
+        tokio::time::sleep(Duration::from_millis(1_000)).await;
+        while receiver.try_recv().is_ok() {}
+        let quiet = async |receiver: &mut tokio::sync::broadcast::Receiver<super::ChangeEvent>,
+                           what: &str| {
+            let quiet = tokio::time::timeout(Duration::from_millis(1_500), receiver.recv()).await;
+            assert!(quiet.is_err(), "{what} must not be announced");
+        };
+
+        stream.hold();
+        std::fs::write(root.join("visible.txt"), "working tree").unwrap();
+        stream.changed(&root.join("visible.txt"));
+        quiet(&mut receiver, "a change the held stream has not reported").await;
+
+        assert!(
+            monitor.catch_up.request(),
+            "the native monitor accepts catch-ups"
+        );
+        let event = tokio::time::timeout(Duration::from_secs(10), receiver.recv())
+            .await
+            .expect("the catch-up announced the change")
+            .unwrap();
+        assert_eq!(event.kind, "repository_changed");
+        assert_eq!(event.store, "checkout-lag");
+
+        stream.release();
+        quiet(&mut receiver, "the late event of an announced change").await;
+        assert!(monitor.catch_up.request());
+        quiet(&mut receiver, "a catch-up with nothing changed").await;
+    }
+
+    /// HS2-GMYHNT: a catch-up asks nothing of a monitor that never connected (the Git-status
+    /// fallback and folder monitors compare on their own), and stops reaching a monitor
+    /// that stopped.
+    #[test]
+    fn hs2_gmyhnt_a_catch_up_needs_a_running_native_monitor() {
+        let catch_up = super::RepositoryCatchUp::default();
+        assert!(!catch_up.request());
+        let (events, received) = std::sync::mpsc::channel();
+        catch_up.connect(events);
+        assert!(catch_up.request());
+        let delivered = received.try_recv().unwrap().unwrap();
+        assert!(delivered.need_rescan());
+        drop(received);
+        assert!(!catch_up.request());
+    }
+
     /// HS2-BN9MMJ: the repository monitor's real-stream smoke test. Once the platform's
     /// stream has started (the Git-status bridge has stopped), a working-tree write is
     /// announced only if that stream reports it. The bound fails only a delivery that never
@@ -3375,6 +3508,7 @@ mod watcher_tests {
                     events,
                     event_log: Arc::new(Mutex::new(EventLog::default())),
                     milestone_settings: None,
+                    catch_up: Default::default(),
                 },
                 stop_rx,
                 true,
@@ -3446,6 +3580,7 @@ mod watcher_tests {
                                 events,
                                 event_log: Arc::new(Mutex::new(EventLog::default())),
                                 milestone_settings: None,
+                                catch_up: Default::default(),
                             },
                             true,
                             run_git_repository_monitor,
@@ -3530,6 +3665,7 @@ mod watcher_tests {
                                 events,
                                 event_log: Arc::new(Mutex::new(EventLog::default())),
                                 milestone_settings: None,
+                                catch_up: Default::default(),
                             },
                             true,
                             run_git_repository_monitor,

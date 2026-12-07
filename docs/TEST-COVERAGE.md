@@ -6987,6 +6987,10 @@ Consumer tests on it (no `fseventsd` timing):
 - `hotsheet-server/src/watcher.rs`: `native_repository_monitor_announces_status_changes_only` and
   the native half of `repository_monitors_announce_group_registry_changes` run the production
   monitor on the in-process stream (`RepositoryMonitorProbe::on_stream`).
+  `hs2_gmyhnt_a_catch_up_request_announces_a_change_a_held_stream_has_not_reported` (held stream:
+  no announcement, a catch-up request announces the change once, the released event and a
+  catch-up with nothing changed are silent) and `hs2_gmyhnt_a_catch_up_needs_a_running_native_monitor`
+  (no monitor connected, a stopped monitor) cover the request-driven catch-up (HS2-GMYHNT).
 
 Real-stream smoke tests, one per consumer module, wait for the stream to be live and then for an
 ordered delivery, bounded by `REAL_STREAM_TEST_BOUND` (five minutes):

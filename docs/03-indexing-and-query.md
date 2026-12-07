@@ -348,8 +348,14 @@ by the follower's own requests, never by a timer:
   records only when the remote-tracking fingerprint or the pool state actually changed. The
   fingerprint counts only the `refs/remotes/` lines of `packed-refs`, so packing local branches or
   tags is no push. A rescan notice (the platform dropped events) reads the state.
-- The native repository monitor still re-reads Git status only on events; its catch-up under a
-  backlog is HS2-GMYHNT.
+- The native repository monitor is caught up the same way (HS2-GMYHNT): when a client opens a
+  change stream for the checkout (a WebSocket connect or reconnect, or each long poll) or reads
+  `GET /checkouts/{ref}/repository/status`, the monitor is handed a rescan on its own event
+  channel. It wakes at once and compares checkout settings, the group and milestone registries and
+  Git status, as after a platform rescan or error (which now re-reads the registries and settings
+  too), through its refresh gate: at most one Git status read per 750 ms, so a burst of requests
+  costs one. A change is announced once; the late stream event finds nothing new. The Git-status
+  fallback and folder monitors compare on their own and ignore the request.
 
 Consumer tests run on `hotsheet_jobs::watch::InProcessStream`, an in-process stand-in for the
 platform service that routes reported events by registered path and depth, in order, and can be

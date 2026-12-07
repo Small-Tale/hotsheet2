@@ -230,6 +230,9 @@ fn begin_presence(
                 state.hosted_source(source);
             }
             state.watch_checkout_repository(&checkout);
+            // HS2-GMYHNT: a (re)connecting client may have missed changes a lagging
+            // stream has not reported yet; the monitor compares once more.
+            state.catch_up_checkout_repository(&checkout.id);
         });
     }
     lease
