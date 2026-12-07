@@ -451,8 +451,16 @@ another session give no reading. The reading goes through the same exact-binding
 Claude status line: only the terminal's current `codex` binding to that native session, and
 never older than the binding. `GET /terminals/{id}/provider-usage` serves it. A later record
 of the same millisecond replaces the earlier one; an older record is ignored. Replacing or
-ending the session clears it. After a server restart the restored watch has no live
-connection, so the reading stays unavailable until the session reports again (HS2-1BK0TS).
+ending the session clears it.
+
+After a server restart, the watch restored for a terminal the broker kept alive keeps reporting
+before Codex reports again (HS2-1BK0TS). With no live connection, the restored watch's exact
+identity is the binding: the terminal, the native session and the persisted report time. It
+takes readings for that session from that time on, and `GET /terminals/{id}/provider-usage`
+serves them as `codex`. A live connection always takes precedence. If the same session reports
+again, the reading is kept and later readings are bounded by the new report. Another session or
+provider clears the reading and refuses the restored watch's late readings. Stopping a restored
+watch with no live connection drops its reading.
 
 Claude Code reports optional five-hour and seven-day subscription windows independently, along
 with context size, percentages and token counters when available. Gateway spend stays separate

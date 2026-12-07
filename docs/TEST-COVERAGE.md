@@ -4506,6 +4506,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
   - refuses another provider or session;
   - a later record of the same millisecond replaces the earlier one; an older one is ignored;
   - a replaced session clears the reading and refuses late readings.
+- Server, `crates/hotsheet-server/src/routes/terminals/provider_usage.rs # hs2_1bk0ts_a_restored_codex_watch_keeps_its_session_context_reading` and `# hs2_1bk0ts_another_providers_report_replaces_a_restored_reading` (HS2-1BK0TS), with watches resumed from persisted records and no new report:
+  - readings for the watch's own session from its report time, served as `codex`;
+  - another provider, another session or an earlier reading is refused;
+  - the same session reporting again keeps the reading, then bounds later readings by that report;
+  - another Codex session or a Claude report clears it and refuses late readings from the old watch;
+  - stopping a restored watch with no connection drops the reading and the binding.
 - No provider session is launched; all records are synthetic.
 
 ### Claude Code session telemetry (HS2-B93V1H)

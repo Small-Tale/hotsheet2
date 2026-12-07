@@ -43,6 +43,9 @@ const WATCH_DIR: &str = "codex-usage";
 pub struct CodexSessionWatch {
     session_id: String,
     codex_home: PathBuf,
+    /// When the session reported, in Unix milliseconds: a restored watch's readings start
+    /// there (HS2-1BK0TS).
+    reported_at_ms: u64,
     _watch: RolloutWatch,
 }
 
@@ -108,11 +111,39 @@ pub(crate) fn watched_session(state: &AppState, id: &str) -> Option<(String, Pat
         .map(|watch| (watch.session_id.clone(), watch.codex_home.clone()))
 }
 
+/// The provider whose rollout format these watches read; a watch's readings are this
+/// provider's (HS2-1BK0TS).
+const ROLLOUT_PROVIDER: &str = "codex";
+
+/// The exact identity a terminal's watch follows (HS2-1BK0TS).
+pub(super) struct WatchBinding {
+    pub(super) provider: &'static str,
+    pub(super) session_id: String,
+    /// When the session reported, in Unix milliseconds.
+    pub(super) reported_at_ms: u64,
+}
+
+/// The identity terminal `id`'s watch follows. With no live connection, this exact verified
+/// identity authorizes the watch's own context readings, so a watch restored after a server
+/// restart keeps reporting (HS2-1BK0TS).
+pub(super) fn watched_binding(state: &AppState, id: &str) -> Option<WatchBinding> {
+    state
+        .codex_session_watches
+        .lock_or_recover()
+        .get(id)
+        .map(|watch| WatchBinding {
+            provider: ROLLOUT_PROVIDER,
+            session_id: watch.session_id.clone(),
+            reported_at_ms: watch.reported_at_ms,
+        })
+}
+
 /// Start following `record`'s rollout and persist the record; `false` when its Codex home
 /// cannot be watched.
 fn start_watch(state: &AppState, record: WatchRecord) -> bool {
     let live_after = OffsetDateTime::parse(&record.reported_at, &Rfc3339)
         .unwrap_or_else(|_| OffsetDateTime::now_utc());
+    let reported_at_ms = u64::try_from(live_after.unix_timestamp_nanos() / 1_000_000).unwrap_or(0);
     let signal_state = state.clone();
     let (signal_id, signal_session) = (record.terminal.clone(), record.session_id.clone());
     let persisted_checkout = record.usage_checkout.clone();
@@ -282,6 +313,7 @@ fn start_watch(state: &AppState, record: WatchRecord) -> bool {
         CodexSessionWatch {
             session_id: record.session_id,
             codex_home: record.codex_home,
+            reported_at_ms,
             _watch: watch,
         },
     );
@@ -392,9 +424,20 @@ pub fn resume_codex_session_watches(state: &AppState, alive: &[String]) {
     }
 }
 
-/// Drop terminal `id`'s watch, stopping its watcher, and forget its persisted record.
+/// Drop terminal `id`'s watch, stopping its watcher, and forget its persisted record. With no
+/// live session connection, the terminal's reading came from this watch and goes with it
+/// (HS2-1BK0TS); a live connection's own reading is kept.
 pub(crate) fn stop_codex_session_watch(state: &AppState, id: &str) {
     let removed = state.codex_session_watches.lock_or_recover().remove(id);
+    if removed.is_some() {
+        let connections = state.terminal_ai_connections.lock_or_recover();
+        if !connections
+            .get(id)
+            .is_some_and(|connection| connection.session_id.is_some())
+        {
+            state.terminal_provider_usage.forget(id);
+        }
+    }
     drop(removed);
     if let Some(path) = record_path(state, id) {
         let _ = std::fs::remove_file(path);
@@ -427,9 +470,6 @@ fn is_uuid(id: &str) -> bool {
         })
 }
 
-/// Whether terminal `id`'s watch still follows the Codex session `session_id`. The watch map,
-/// not the reported connection, decides: every connection change re-syncs or stops the watch,
-/// and a watch resumed after a restart runs before Codex reports anything again (HS2-H8BZGY).
 /// A Codex rollout context reading as a session usage observation: the used tokens and, only
 /// when Codex reports it, the window. No percentage is inferred (HS2-1F2YAB).
 pub(super) fn codex_context_observation(
@@ -457,6 +497,9 @@ pub(super) fn codex_context_observation(
     }
 }
 
+/// Whether terminal `id`'s watch still follows the Codex session `session_id`. The watch map,
+/// not the reported connection, decides: every connection change re-syncs or stops the watch,
+/// and a watch resumed after a restart runs before Codex reports anything again (HS2-H8BZGY).
 fn is_current(state: &AppState, id: &str, session_id: &str) -> bool {
     watched_session(state, id).is_some_and(|(watched, _)| watched == session_id)
 }

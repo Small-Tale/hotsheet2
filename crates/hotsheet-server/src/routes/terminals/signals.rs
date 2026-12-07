@@ -887,10 +887,18 @@ pub(crate) async fn connect_terminal_ai(
     let changed = {
         let mut connections = state.terminal_ai_connections.lock_or_recover();
         let previous = connections.insert(id.clone(), connection);
-        if previous
-            .as_ref()
-            .is_some_and(|previous| previous.agent != agent || previous.session_id != watch_session)
-        {
+        // HS2-1BK0TS: with no previous connection, a reading can only have come from a Codex
+        // watch restored after a restart; it stays only for that same Codex session.
+        let restored_kept = || {
+            super::codex_watch::watched_binding(&state, &id).is_some_and(|binding| {
+                agent.as_deref() == Some(binding.provider)
+                    && watch_session.as_deref() == Some(binding.session_id.as_str())
+            })
+        };
+        if previous.as_ref().map_or_else(
+            || !restored_kept(),
+            |previous| previous.agent != agent || previous.session_id != watch_session,
+        ) {
             state.terminal_provider_usage.forget(&id);
         }
         previous.is_none_or(|previous| previous.agent != agent)

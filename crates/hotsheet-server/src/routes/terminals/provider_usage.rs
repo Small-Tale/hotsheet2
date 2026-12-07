@@ -36,11 +36,16 @@ pub(crate) async fn read_terminal_provider_usage(
         return Err(ApiError::not_found(&id));
     }
     let connections = state.terminal_ai_connections.lock_or_recover();
-    let connection = connections
+    let provider = match connections
         .get(&id)
         .filter(|connection| connection.session_id.is_some())
-        .ok_or_else(session_unavailable)?;
-    let provider = connection.agent.clone().ok_or_else(session_unavailable)?;
+    {
+        Some(connection) => connection.agent.clone().ok_or_else(session_unavailable)?,
+        // HS2-1BK0TS: a Codex watch restored after a restart, before Codex reports again.
+        None => super::codex_watch::watched_binding(&state, &id)
+            .map(|binding| binding.provider.to_owned())
+            .ok_or_else(session_unavailable)?,
+    };
     let now = time_ms(OffsetDateTime::now_utc());
     let mut observation = state
         .terminal_provider_usage
@@ -87,7 +92,9 @@ pub(crate) async fn report_claude_status_line(
 }
 
 /// Publish usage only for the existing registered binding. Lock the connection before
-/// the cache, as the lifecycle code does when retiring an observation.
+/// the cache, as the lifecycle code does when retiring an observation. With no live session
+/// connection, a terminal's current Codex watch is that binding for its own session from its
+/// report time (HS2-1BK0TS); a live connection always takes precedence.
 pub(crate) fn record_session_usage(
     state: &AppState,
     terminal_id: &str,
@@ -101,15 +108,30 @@ pub(crate) fn record_session_usage(
     }
     {
         let connections = state.terminal_ai_connections.lock_or_recover();
-        let Some(connection) = connections.get(terminal_id).filter(|connection| {
-            connection.agent.as_deref() == Some(provider)
-                && connection.session_id.as_deref() == Some(native_session_id)
-        }) else {
-            return false;
-        };
-        if let Ok(started) = OffsetDateTime::parse(&connection.at, &Rfc3339)
-            && observation.observed_at_ms < time_ms(started)
+        let started_ms = match connections
+            .get(terminal_id)
+            .filter(|connection| connection.session_id.is_some())
         {
+            Some(connection) => {
+                if connection.agent.as_deref() != Some(provider)
+                    || connection.session_id.as_deref() != Some(native_session_id)
+                {
+                    return false;
+                }
+                OffsetDateTime::parse(&connection.at, &Rfc3339)
+                    .ok()
+                    .map(time_ms)
+            }
+            None => match super::codex_watch::watched_binding(state, terminal_id) {
+                Some(binding)
+                    if binding.provider == provider && binding.session_id == native_session_id =>
+                {
+                    Some(binding.reported_at_ms)
+                }
+                _ => return false,
+            },
+        };
+        if started_ms.is_some_and(|started| observation.observed_at_ms < started) {
             return false;
         }
         let mut observations = state.terminal_provider_usage.observations.lock_or_recover();
@@ -335,6 +357,306 @@ mod tests {
                 &router,
                 "DELETE",
                 "/terminals/terminal-codex",
+                Value::Null,
+                true
+            )
+            .await
+            .status()
+            .is_success()
+        );
+    }
+
+    /// HS2-1BK0TS: a Codex watch restored after a server restart keeps the terminal's context
+    /// reading with no new report, for its own session from its report time only. The same
+    /// session reporting again keeps it; another session or provider replaces it and refuses
+    /// the old watch's late readings; stopping a restored watch drops its reading.
+    #[tokio::test]
+    async fn hs2_1bk0ts_a_restored_codex_watch_keeps_its_session_context_reading() {
+        use hotsheet_aitools::codex_rollout_watch::ContextReading;
+        let tmp = tempfile::tempdir().unwrap();
+        let store = FsStore::init(tmp.path().join("tickets"), &StoreMetadata::new("HS")).unwrap();
+        let state = AppState::new(store, "synthetic-secret".into())
+            .unwrap()
+            .with_machine_home(tmp.path().join("machine"));
+        let router = crate::app(state.clone());
+        let home = tmp.path().join("codex");
+        std::fs::create_dir_all(&home).unwrap();
+        let (a, b) = (
+            "00000000-0000-0000-0000-0000000001a1",
+            "00000000-0000-0000-0000-0000000001b2",
+        );
+        let reported = OffsetDateTime::now_utc() - time::Duration::seconds(10);
+        let reported_ms = time_ms(reported);
+        let dir = state.machine_home().join("codex-usage");
+        std::fs::create_dir_all(&dir).unwrap();
+        for id in ["terminal-restored", "terminal-ended"] {
+            assert!(
+                request(
+                    &router,
+                    "POST",
+                    "/terminals",
+                    json!({"command":"cat","id":id}),
+                    true
+                )
+                .await
+                .status()
+                .is_success()
+            );
+            std::fs::write(
+                dir.join(format!("{id}.json")),
+                json!({"terminal":id,"session_id":a,"codex_home":home,
+                    "reported_at":reported.format(&Rfc3339).unwrap()})
+                .to_string(),
+            )
+            .unwrap();
+        }
+        // The restart: no connection, only the persisted watches of live terminals.
+        super::super::codex_watch::resume_codex_session_watches(
+            &state,
+            &["terminal-restored".to_owned(), "terminal-ended".to_owned()],
+        );
+        let id = "terminal-restored";
+        assert!(
+            state
+                .terminal_ai_connections
+                .lock_or_recover()
+                .get(id)
+                .is_none()
+        );
+        let reading = |used_tokens, observed_at_ms| {
+            super::super::codex_watch::codex_context_observation(&ContextReading {
+                observed_at_ms,
+                used_tokens,
+                context_window_tokens: Some(272_000),
+            })
+        };
+        let read = |id: &'static str| {
+            let router = router.clone();
+            async move {
+                let response = request(
+                    &router,
+                    "GET",
+                    &format!("/terminals/{id}/provider-usage"),
+                    Value::Null,
+                    true,
+                )
+                .await;
+                (response.status(), json_body(response).await)
+            }
+        };
+        let (status, empty) = read(id).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(empty["provider"], "codex");
+        assert!(empty["observation"].is_null());
+        let at = time_ms(OffsetDateTime::now_utc()) - 1000;
+        // Only the watch's own Codex session, from its report time on.
+        assert!(!record_session_usage(
+            &state,
+            id,
+            "claude",
+            a,
+            reading(9, at)
+        ));
+        assert!(!record_session_usage(
+            &state,
+            id,
+            "codex",
+            b,
+            reading(9, at)
+        ));
+        assert!(!record_session_usage(
+            &state,
+            id,
+            "codex",
+            a,
+            reading(9, reported_ms - 1)
+        ));
+        assert!(record_session_usage(
+            &state,
+            id,
+            "codex",
+            a,
+            reading(1200, at)
+        ));
+        let (_, restored) = read(id).await;
+        assert_eq!(restored["observation"]["context"]["used_tokens"], 1200);
+        // The same session reporting again keeps the reading and the binding.
+        let bind = |agent: &'static str, session: &'static str| {
+            let router = router.clone();
+            let home = home.clone();
+            async move {
+                request(
+                    &router,
+                    "POST",
+                    "/terminals/terminal-restored/ai-connection",
+                    json!({"agent":agent,"session_id":session,"codex_home":home}),
+                    true,
+                )
+                .await
+                .status()
+            }
+        };
+        assert_eq!(bind("codex", a).await, StatusCode::NO_CONTENT);
+        let (_, kept) = read(id).await;
+        assert_eq!(kept["observation"]["context"]["used_tokens"], 1200);
+        // The live connection now bounds the readings from its own report time.
+        let after = time_ms(OffsetDateTime::now_utc());
+        assert!(!record_session_usage(
+            &state,
+            id,
+            "codex",
+            a,
+            reading(1250, at + 1)
+        ));
+        assert!(record_session_usage(
+            &state,
+            id,
+            "codex",
+            a,
+            reading(1300, after)
+        ));
+        assert_eq!(
+            read(id).await.1["observation"]["context"]["used_tokens"],
+            1300
+        );
+        // Another session replaces it: cleared, and the old session's late readings refused.
+        assert_eq!(bind("codex", b).await, StatusCode::NO_CONTENT);
+        let (_, replaced) = read(id).await;
+        assert!(replaced["observation"].is_null());
+        assert!(!record_session_usage(
+            &state,
+            id,
+            "codex",
+            a,
+            reading(1400, after)
+        ));
+        assert!(read(id).await.1["observation"].is_null());
+
+        // A restored watch replaced by another provider's first report loses its reading too.
+        let ended = "terminal-ended";
+        assert!(record_session_usage(
+            &state,
+            ended,
+            "codex",
+            a,
+            reading(500, at)
+        ));
+        assert_eq!(
+            read(ended).await.1["observation"]["context"]["used_tokens"],
+            500
+        );
+        // Stopping the restored watch with no live connection drops its reading and binding.
+        super::super::codex_watch::stop_codex_session_watch(&state, ended);
+        assert_eq!(read(ended).await.0, StatusCode::NOT_FOUND);
+        assert!(!record_session_usage(
+            &state,
+            ended,
+            "codex",
+            a,
+            reading(600, at + 1)
+        ));
+        assert!(
+            state
+                .terminal_provider_usage
+                .observations
+                .lock_or_recover()
+                .get(ended)
+                .is_none()
+        );
+        for id in ["terminal-restored", "terminal-ended"] {
+            let path = format!("/terminals/{id}");
+            assert!(
+                request(&router, "DELETE", &path, Value::Null, true)
+                    .await
+                    .status()
+                    .is_success()
+            );
+        }
+    }
+
+    /// HS2-1BK0TS: a restored Codex watch's reading never survives another provider's report.
+    #[tokio::test]
+    async fn hs2_1bk0ts_another_providers_report_replaces_a_restored_reading() {
+        use hotsheet_aitools::codex_rollout_watch::ContextReading;
+        let tmp = tempfile::tempdir().unwrap();
+        let store = FsStore::init(tmp.path().join("tickets"), &StoreMetadata::new("HS")).unwrap();
+        let state = AppState::new(store, "synthetic-secret".into())
+            .unwrap()
+            .with_machine_home(tmp.path().join("machine"));
+        let router = crate::app(state.clone());
+        let home = tmp.path().join("codex");
+        std::fs::create_dir_all(&home).unwrap();
+        let session = "00000000-0000-0000-0000-0000000001c3";
+        let id = "terminal-switched";
+        assert!(
+            request(
+                &router,
+                "POST",
+                "/terminals",
+                json!({"command":"cat","id":id}),
+                true
+            )
+            .await
+            .status()
+            .is_success()
+        );
+        let dir = state.machine_home().join("codex-usage");
+        std::fs::create_dir_all(&dir).unwrap();
+        let reported = OffsetDateTime::now_utc() - time::Duration::seconds(10);
+        std::fs::write(
+            dir.join(format!("{id}.json")),
+            json!({"terminal":id,"session_id":session,"codex_home":home,
+                "reported_at":reported.format(&Rfc3339).unwrap()})
+            .to_string(),
+        )
+        .unwrap();
+        super::super::codex_watch::resume_codex_session_watches(&state, &[id.to_owned()]);
+        let at = time_ms(OffsetDateTime::now_utc()) - 1000;
+        let observation = super::super::codex_watch::codex_context_observation(&ContextReading {
+            observed_at_ms: at,
+            used_tokens: 800,
+            context_window_tokens: None,
+        });
+        assert!(record_session_usage(
+            &state,
+            id,
+            "codex",
+            session,
+            observation.clone()
+        ));
+        let status = request(
+            &router,
+            "POST",
+            &format!("/terminals/{id}/ai-connection"),
+            json!({"agent":"claude","session_id":"synthetic-claude"}),
+            true,
+        )
+        .await
+        .status();
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let response = request(
+            &router,
+            "GET",
+            &format!("/terminals/{id}/provider-usage"),
+            Value::Null,
+            true,
+        )
+        .await;
+        let body = json_body(response).await;
+        assert_eq!(body["provider"], "claude");
+        assert!(body["observation"].is_null(), "{body}");
+        assert!(!record_session_usage(
+            &state,
+            id,
+            "codex",
+            session,
+            observation
+        ));
+        assert!(
+            request(
+                &router,
+                "DELETE",
+                &format!("/terminals/{id}"),
                 Value::Null,
                 true
             )
