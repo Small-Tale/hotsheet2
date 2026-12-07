@@ -4721,7 +4721,6 @@ mod freshness_tests {
     #[test]
     #[ignore = "measurement harness for HS2-CP4HJ7; prints registration latencies"]
     fn hs2_cp4hj7_measure_native_registration_under_churn() {
-        use notify::Watcher as _;
         use std::sync::atomic::{AtomicBool, Ordering};
         let setting = |name: &str, default: usize| {
             std::env::var(name)
@@ -4757,7 +4756,7 @@ mod freshness_tests {
             let tickets = root.join("tickets");
             std::fs::create_dir_all(&tickets).unwrap();
             let started = Instant::now();
-            let mut sequential = notify::recommended_watcher(|_| {}).unwrap();
+            let mut sequential = crate::watcher::recommended_stream(Box::new(|_| {})).unwrap();
             sequential
                 .watch(&root, notify::RecursiveMode::NonRecursive)
                 .unwrap();
