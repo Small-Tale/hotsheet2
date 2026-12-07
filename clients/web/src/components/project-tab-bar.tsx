@@ -218,6 +218,9 @@ export function ProjectTabBar({
         // Selecting a project loads/refreshes it, so keep manual activation: arrow keys move roving focus
         // only and the user selects with Enter/Space/click (HS2-08ZG4J). `wireTabBars` reads this.
         activation="manual"
+        // An overflowing strip settles at whole-tab starts, so selecting a later tab never leaves an
+        // earlier one clipped at the start edge (HS2-3PKQM2), as the terminal drawer's strip does.
+        snapTabs
         // The strip has no visible track (see project-tab-bar.css), so it is Kerf's trackless rail: the rail
         // draws the overflow divider on each edge with tabs scrolled out of view (HS2-19VRFW).
         presentation="rail"

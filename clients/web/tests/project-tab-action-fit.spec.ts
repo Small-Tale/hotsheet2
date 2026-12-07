@@ -126,6 +126,78 @@ test('HS2-B0RJBY folds the dashboards before the launcher compacts and keeps Sys
   }
 });
 
+// HS2-3PKQM2: an overflowing project strip settles at whole-tab starts (Kerf `snapTabs`), so selecting a
+// later tab never leaves an earlier one clipped at the strip's start edge (its name and close control cut
+// away, only its Up Next badge showing), across desktop resizes (narrower widths use the mobile project Select).
+// Kerf keeps a partial tab at the trailing edge as its documented overflow cue; its opt-in whole-tab mode
+// (KF-77PCKT) is a separate decision (HS2-3PKQM2 follow-up).
+test('HS2-3PKQM2 never clips a project tab at the strip start after selecting a later tab', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openDemoProject(page, false, 1, DEFAULT_TERMINALS);
+  const strip = page.locator('.project-tab-bar:not(.project-tab-bar--mobile)'),
+    tabStrip = strip.locator('.kui-tab-bar__tabs'),
+    tabs = strip.locator('[data-tab-kind="project"]');
+  for (const name of ['synthetic-alpha', 'synthetic-bravo', 'synthetic-charlie', 'synthetic-delta']) {
+    await page.route('**/__hotsheet/folders/choose', (route) => route.fulfill({ json: { path: `/work/${name}` } }));
+    await page.route('**/__hotsheet/projects/open', (route) =>
+      route.fulfill({
+        status: 201,
+        json: {
+          ...project('demo-checkout', `/work/${name}`),
+          id: name,
+          apiPath: '/__hotsheet/project-api/demo-checkout',
+        },
+      }),
+    );
+    const count = await tabs.count();
+    await strip.getByRole('button', { name: 'Add Project' }).click();
+    await page.getByRole('button', { name: 'Local Project' }).click();
+    await expect(tabs).toHaveCount(count + 1);
+  }
+  /**
+   * How far the strip's start edge cuts into a tab: 0 when every tab is either wholly inside the strip
+   * from that edge or wholly scrolled out past it.
+   */
+  const startClip = () =>
+    tabStrip.evaluate((element) => {
+      const edge = element.getBoundingClientRect().left;
+      let clip = 0;
+      for (const tab of element.querySelectorAll<HTMLElement>('[data-tab-kind="project"]')) {
+        const box = tab.getBoundingClientRect();
+        if (box.left < edge - 0.5 && box.right > edge + 0.5) clip = Math.max(clip, box.right - edge);
+      }
+      return Math.round(clip);
+    });
+  for (const [width, label] of [
+    [1024, 'medium'],
+    [1280, 'medium-wide'],
+    [1600, 'wide'],
+    [1024, 'medium-again'],
+  ] as const) {
+    await page.setViewportSize({ width, height: 768 });
+    for (const index of [1, 2, 3]) {
+      await tabs.nth(index).click();
+      await expect(tabs.nth(index)).toHaveAttribute('data-selected', 'true');
+      await expect.poll(startClip, `${label} tab ${index}`).toBe(0);
+      // The selected tab itself settles wholly inside the strip.
+      await expect
+        .poll(
+          () =>
+            tabStrip.evaluate((element) => {
+              const strip = element.getBoundingClientRect(),
+                selected = element.querySelector('[data-selected="true"]')!.getBoundingClientRect();
+              return Math.round(Math.max(0, strip.left - selected.left, selected.right - strip.right));
+            }),
+          `${label} tab ${index} selected tab inside the strip`,
+        )
+        .toBe(0);
+    }
+    await strip.screenshot({ path: testInfo.outputPath(`hs2-3pkqm2-strip-${label}.png`) });
+  }
+});
+
 // HS2-19VRFW: tabs scrolled out of the project strip are announced by Kerf's rail overflow dividers on the
 // edge they are hidden beyond; the dividers follow the scroll position and leave once every tab fits.
 test('HS2-19VRFW marks each strip edge that hides project tabs and clears the marks when they fit', async ({

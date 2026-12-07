@@ -725,6 +725,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   (HS2-B0RJBY). Tabs scrolled out of view are marked by a divider on each strip edge they hide
   beyond, which follows the scroll position and clears once every tab fits: the strip is Kerf's
   trackless `rail` TabBar, whose overflow dividers `wireScrollDividers` drives (HS2-19VRFW).
+  An overflowing strip settles at whole-tab starts (Kerf `snapTabs`), so selecting a later tab
+  never leaves an earlier one clipped at the start edge, and the selected tab is always wholly
+  inside the strip; only an unselected tab can be cut at the trailing edge, under its divider
+  (HS2-3PKQM2, KF-729NM1, KF-2WNNHE).
   One project at 1024px with the inspector open keeps the full `New ticket…` label. Settings → Commands' `Add group…` and `Add command…` pills shorten to their
   compact `Group…` and `Command…` form under the same rule, so at medium widths such as 1100px with
   both rails open the project tab keeps its label (HS2-MQPY61). The overflow, the launcher's width, and the bar's spare room (`endFree`) come only from
