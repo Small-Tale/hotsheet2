@@ -14,6 +14,14 @@
  * the proof itself, asks subscribers for a catch-up read (HS2-BN9MMJ). A subscriber
  * reads once after subscribing, so a change is either in that read, in a catch-up
  * read, or delivered by the proven stream.
+ *
+ * A proven stream can still miss a change. libuv re-registers the process-wide stream
+ * from "now" whenever any watcher in the process starts or stops (HS2-6SX53X), and it
+ * discards batches fseventsd flags as user- or kernel-dropped under load (HS2-ZFZCZ1);
+ * fseventsd can also lag by seconds. So while anyone subscribes to a proven stream,
+ * subscribers are asked for a catch-up read every `catchUpMs`. That bounds a lost or late
+ * event to one round instead of the long poll's idle timeout. The read is of the local
+ * file only; the client's long poll is unaffected.
  */
 
 /** The subset of a native directory watcher this module relies on. */
@@ -44,6 +52,8 @@ export interface SharedDirectoryWatchOptions {
   /** The first probe round; each unanswered round doubles it up to `probeWaitMaxMs`. */
   probeWaitMs?: number;
   probeWaitMaxMs?: number;
+  /** How often a proven stream's subscribers re-read, bounding a change it never reports. */
+  catchUpMs?: number;
 }
 
 /** Probe file names; a dot-file ending in `.tmp` is never a migration checkpoint. */
@@ -51,6 +61,8 @@ export const DIRECTORY_PROBE_PREFIX = '.hotsheet-watch-probe.';
 export const SHARED_WATCH_LINGER_MS = 60_000;
 export const SHARED_WATCH_PROBE_WAIT_MS = 100;
 export const SHARED_WATCH_PROBE_WAIT_MAX_MS = 5_000;
+/** Measured fseventsd lag on a loaded host was 0-2.6 s, with one 23.7 s outlier (HS2-ZFZCZ1). */
+export const SHARED_WATCH_CATCH_UP_MS = 2_000;
 let probeSequence = 0;
 
 /** Never keep a process alive for a lingering watcher or an unanswered probe. */
@@ -70,6 +82,7 @@ export class SharedDirectoryWatch {
   private probeTimer?: ReturnType<typeof setTimeout>;
   private probeWait = 0;
   private probes = new Set<string>();
+  private catchUpTimer?: ReturnType<typeof setTimeout>;
 
   constructor(private options: SharedDirectoryWatchOptions) {}
 
@@ -98,9 +111,11 @@ export class SharedDirectoryWatch {
     this.subscribers.set(id, { filename, subscriber });
     if (!this.native) this.start();
     else if (!this.proven && !this.probeTimer) this.startProbing();
+    else if (this.proven) this.startCatchUp();
     return () => {
       if (!this.subscribers.delete(id) || this.subscribers.size) return;
       this.stopProbing();
+      this.stopCatchUp();
       if (this.native)
         this.linger = unrefTimer(
           setTimeout(() => {
@@ -146,6 +161,8 @@ export class SharedDirectoryWatch {
       this.notify((entry) => {
         entry.subscriber.recheck();
       });
+      // A callback may have unsubscribed, or subscribed and so started the cadence.
+      if (this.subscribers.size) this.startCatchUp();
     }
     if (filename === null)
       this.notify((entry) => {
@@ -186,6 +203,27 @@ export class SharedDirectoryWatch {
     );
   }
 
+  /** One shared round at a time: a later subscriber joins the running cadence. */
+  private startCatchUp() {
+    if (this.catchUpTimer) return;
+    this.catchUpTimer = unrefTimer(
+      setTimeout(() => {
+        this.catchUpTimer = undefined;
+        // Teardown and the last unsubscribe clear this timer, so the stream is proven
+        // and watched whenever it fires.
+        this.notify((entry) => {
+          entry.subscriber.recheck();
+        });
+        if (this.subscribers.size) this.startCatchUp();
+      }, this.options.catchUpMs ?? SHARED_WATCH_CATCH_UP_MS),
+    );
+  }
+
+  private stopCatchUp() {
+    clearTimeout(this.catchUpTimer);
+    this.catchUpTimer = undefined;
+  }
+
   private stopProbing() {
     clearTimeout(this.probeTimer);
     this.probeTimer = undefined;
@@ -210,6 +248,7 @@ export class SharedDirectoryWatch {
     this.generation++;
     this.proven = false;
     this.stopProbing();
+    this.stopCatchUp();
     const native = this.native;
     this.native = undefined;
     native?.close();

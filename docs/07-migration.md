@@ -427,7 +427,13 @@ reads its checkpoint once after subscribing. Until the shared stream delivers it
 event, the watcher writes `.hotsheet-watch-probe.*.tmp` probe files with backoff (100 ms
 doubling to 5 s), and each unanswered round, as well as the first delivery, triggers a
 catch-up read. A change made before the stream registered therefore resolves the poll
-promptly instead of after the idle timeout. Reload/reopen joins the saved attempt,
+promptly instead of after the idle timeout. A proven stream can still miss a change:
+libuv re-registers the process-wide stream from "now" whenever any watcher in the
+process starts or stops (HS2-6SX53X), and it discards batches `fseventsd` flags as
+dropped under load (HS2-ZFZCZ1). While any poll is subscribed, the proven watcher
+therefore also asks for a catch-up read of the local checkpoint every 2 seconds, so a
+lost or late event delays a foreign poll by at most that long. These reads never touch
+the network. Reload/reopen joins the saved attempt,
 and stale revisions cannot overwrite a retry. Invalid/version-skewed or immediate idle
 watch responses stop watching with an explicit Reconnect action rather than looping.
 The stable project id, attempt id, and increasing revision keep background completion

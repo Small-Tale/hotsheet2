@@ -383,8 +383,11 @@ describe('migration ownership adversaries', () => {
   );
 
   // HS2-R1KHPN: the shared watcher's real-stream smoke test (docs/test-quarantine.md,
-  // "Native file-event latency"). Once the shared stream has proven itself live it stops
-  // catch-up reads, so only native delivery can resolve the poll before its idle bound.
+  // "Native file-event latency"). A proven stream's bounded catch-up reads (HS2-ZFZCZ1)
+  // can also resolve the poll, so the test records the names the native watcher reports
+  // and requires the checkpoint's own name. libuv discards batches fseventsd flags as
+  // dropped, so the owner's progress is re-sent at the re-read interval until reported
+  // (as in HS2-G64AHV), never waiting the 300 s bound on one lost event.
   // A refused watcher (EMFILE, as under the Claude Code sandbox) fails it at once.
   it(
     'delivers a foreign checkpoint change through the shared native directory watcher',
@@ -402,9 +405,15 @@ describe('migration ownership adversaries', () => {
         locks.lock,
       );
       let refusal: Error | undefined;
+      const reported = new Set<string>();
+      let arrived = () => {};
       const observed: WatchDirectory = (path, changed) => {
         try {
-          const watcher = nativeWatchDirectory(path, changed);
+          const watcher = nativeWatchDirectory(path, (filename) => {
+            if (filename) reported.add(filename);
+            changed(filename);
+            arrived();
+          });
           watcher.on('error', (error) => {
             refusal = error;
           });
@@ -427,10 +436,23 @@ describe('migration ownership adversaries', () => {
         }
         warmUp.abort();
         await warming;
-        // The proven stream outlives that poll; this one hears the change only from it.
+        // The proven stream outlives that poll and must report the next checkpoint.
+        const checkpoint = `${current.id}.json`;
+        reported.clear();
         const waiting = b.watch(owner.root, current.revision, undefined, REAL_WATCHER_TEST_BOUND_MS);
-        await emit({ version: 1, phase: 'reading_source' });
-        await a.flush();
+        for (let sent = 1; !reported.has(checkpoint); sent++) {
+          if (refusal) throw refusal;
+          await emit({ version: 1, phase: 'reading_source', completed: sent });
+          await a.flush();
+          await new Promise<void>((done) => {
+            const again = setTimeout(done, CHECKPOINT_REREAD_INTERVAL_MS);
+            arrived = () => {
+              if (!reported.has(checkpoint)) return;
+              clearTimeout(again);
+              done();
+            };
+          });
+        }
         let changed = await waiting;
         while (changed?.revision === current.revision)
           changed = await b.watch(owner.root, current.revision, undefined, REAL_WATCHER_TEST_BOUND_MS);
@@ -559,6 +581,75 @@ describe('migration ownership adversaries', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  // HS2-ZFZCZ1 / HS2-6SX53X: a proven stream can still lose a change (a dropped FSEvents
+  // batch, or libuv re-registering the process-wide stream). The bounded catch-up
+  // cadence resolves the poll within a round or two, not at the idle timeout.
+  it('resolves a foreign change a proven stream drops through the catch-up cadence, not the idle timeout', async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), 'migration-watch-dropped-'));
+    const locks = memoryLocks();
+    let emit: (event: MigrationProgress) => void | Promise<void> = () => {};
+    const a = new MigrationJobs(
+      directory,
+      async (_job, progress) => {
+        emit = progress;
+        return new Promise<undefined>(() => {});
+      },
+      undefined,
+      locks.lock,
+    );
+    const watchers: (EventEmitter & { close: () => void })[] = [];
+    // Reports only probes: every checkpoint change is dropped.
+    const dropping: WatchDirectory = (_path, changed) => {
+      const watcher = Object.assign(new EventEmitter(), { close: vi.fn() });
+      watchers.push(watcher);
+      void (async () => {
+        while (watchers.length === 1) {
+          const probe = (await readdir(directory).catch(() => [])).find((name) =>
+            name.startsWith('.hotsheet-watch-probe.'),
+          );
+          if (probe) {
+            changed(probe);
+            return;
+          }
+          await new Promise((done) => setImmediate(done));
+        }
+      })();
+      return watcher;
+    };
+    const b = new MigrationJobs(directory, vi.fn(), undefined, locks.lock, undefined, dropping);
+    try {
+      const current = await a.start(owner);
+      const warmUp = new AbortController(),
+        warming = b.watch(owner.root, current.revision, warmUp.signal, 60_000);
+      while (!b.foreignWatchLive) await new Promise((done) => setImmediate(done));
+      warmUp.abort();
+      await warming;
+      // Change the checkpoint only after the poll's own reads (before and after
+      // subscribing) have finished, so neither of them can see it.
+      const snapshot = b.snapshot.bind(b);
+      let reads = 0;
+      vi.spyOn(b, 'snapshot').mockImplementation(async (root) => {
+        const job = await snapshot(root);
+        reads++;
+        return job;
+      });
+      const waiting = b.watch(owner.root, current.revision, undefined, 60_000);
+      while (reads < 2) await new Promise((done) => setImmediate(done));
+      await emit({ version: 1, phase: 'reading_source' });
+      await a.flush();
+      const started = Date.now();
+      expect((await waiting)?.revision).toBeGreaterThan(current.revision);
+      expect(Date.now() - started).toBeLessThan(30_000);
+      expect(reads).toBeGreaterThan(2);
+      expect(b.foreignWatchLive).toBe(true);
+      expect(watchers).toHaveLength(1);
+    } finally {
+      b.close();
+      await a.flush();
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   // HS2-R1KHPN: the poll ends without closing the shared watcher (closing one blocks
   // the event loop on macOS); a later error closes it and must not revive the poll.
