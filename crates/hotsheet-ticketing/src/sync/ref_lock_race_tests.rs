@@ -17,8 +17,9 @@ use super::tests::{commit_file, ok};
 #[cfg(unix)]
 use crate::sync_health::{SyncState, health};
 
-/// Fast raced retries and a settle window far above the hook's release delay, so the
-/// transient-lock tests do not depend on scheduling under load.
+/// Fast raced retries and a settle window far above the time the hook's holder takes to
+/// see the failed Git process exit, so the transient-lock tests do not depend on
+/// scheduling under load.
 #[cfg(unix)]
 fn patient(retries: u32) -> SyncLimits {
     SyncLimits {
@@ -28,11 +29,6 @@ fn patient(retries: u32) -> SyncLimits {
         ..SyncLimits::default()
     }
 }
-
-/// How long the simulated Git process holds the lock: longer than Git's own lock retry
-/// (`core.filesRefLockTimeout`, 100 ms by default), so the fetch really fails on it.
-#[cfg(unix)]
-const HOLD_MS: u32 = 300;
 
 /// A short settle window for locks that are expected to stay.
 fn brief() -> SyncLimits {
@@ -50,9 +46,16 @@ fn brief() -> SyncLimits {
 ///
 /// A `reference-transaction` hook in its `preparing` state runs before Git takes the
 /// ref's lock, so creating the lock there makes the fetch fail with Git's own
-/// `Unable to create '<...>.lock': File exists` once Git's own short lock retry ends. A
-/// detached process then removes it after `release_ms` (`None`: never, a lock that stays
-/// held), at most `limit` times.
+/// `Unable to create '<...>.lock': File exists` once Git's own short lock retry ends. With
+/// `release`, a detached process removes it as soon as that Git process has exited, so the
+/// lock is gone moments after the failure the sync sees (without it, the lock stays held),
+/// at most `limit` times.
+///
+/// HS2-G9Z0B2: the release used to come a fixed 300 ms after the hook. Under host load Git
+/// could reach the ref lock only after that, take it, and the fetch succeeded: a cycle
+/// meant to race then integrated the peer's commit early, so the outage test's recovery
+/// cycle reported `pulled: false`. Holding the lock until the failing Git process exits
+/// makes every limited fetch fail on it whatever the scheduling.
 /// After race `break_after` it also moves the remote away, like a real outage.
 ///
 /// Unix-only like the other hook tests (HS2-6EW369): a POSIX shell script with an
@@ -64,22 +67,20 @@ struct LockHoldingGit {
 
 #[cfg(unix)]
 impl LockHoldingGit {
-    fn install(
-        store: &Path,
-        limit: u32,
-        release_ms: Option<u32>,
-        break_after: Option<u32>,
-    ) -> Self {
+    fn install(store: &Path, limit: u32, release: bool, break_after: Option<u32>) -> Self {
         let counter = store.parent().unwrap().join("lock-races");
         let git_dir = store.join(".git");
         let remote = store.parent().unwrap().join("remote.git");
         let moved = store.parent().unwrap().join("remote.moved");
-        let release = release_ms.map_or_else(String::new, |ms| {
-            format!(
-                "(sleep {}; rm -f \"$lock\") </dev/null >/dev/null 2>&1 &\n",
-                f64::from(ms) / 1000.0
-            )
-        });
+        // The hook's parent is the Git process whose ref transaction it prepares; the
+        // holder's wait is bounded by that process's own lifetime.
+        let release = if release {
+            "git_pid=$PPID\n\
+             (while kill -0 \"$git_pid\" 2>/dev/null; do sleep 0.02; done; rm -f \"$lock\") \
+             </dev/null >/dev/null 2>&1 &\n"
+        } else {
+            ""
+        };
         let outage = break_after.map_or_else(String::new, |at| {
             format!(
                 "[ \"$n\" -eq {at} ] && mv '{}' '{}'\n",
@@ -165,7 +166,7 @@ fn hs2_8bsdba_a_fetch_that_meets_a_briefly_held_tracking_lock_is_retried_not_blo
         ok(&peer, &["push", "--quiet"]);
         commit_file(&store, &format!("local-{round}.md"), "local\n");
         let _ = std::fs::remove_file(store.parent().unwrap().join("lock-races"));
-        let holder = LockHoldingGit::install(&store, 1, Some(HOLD_MS), None);
+        let holder = LockHoldingGit::install(&store, 1, true, None);
 
         let report = sync_once_with(&store, patient(PUSH_RACE_RETRIES));
 
@@ -206,7 +207,7 @@ fn hs2_8bsdba_repeated_transient_locks_report_raced_then_recover() {
     commit_file(&peer, "peer.md", "peer\n");
     ok(&peer, &["push", "--quiet"]);
     commit_file(&store, "local.md", "local\n");
-    let holder = LockHoldingGit::install(&store, 1_000, Some(HOLD_MS), None);
+    let holder = LockHoldingGit::install(&store, 1_000, true, None);
 
     assert_eq!(sync_once_with(&store, patient(2)), SyncReport::PushRaced);
     assert_eq!(holder.races(), 3, "the first fetch and two retries");
@@ -242,7 +243,7 @@ fn hs2_8bsdba_a_transient_lock_then_a_real_outage_is_offline_then_recovers() {
     commit_file(&peer, "peer.md", "peer\n");
     ok(&peer, &["push", "--quiet"]);
     commit_file(&store, "local.md", "local\n");
-    let holder = LockHoldingGit::install(&store, 1, Some(HOLD_MS), Some(1));
+    let holder = LockHoldingGit::install(&store, 1, true, Some(1));
 
     assert_eq!(sync_once_with(&store, patient(3)), SyncReport::Offline);
     assert_eq!(holder.races(), 1);
@@ -276,7 +277,7 @@ fn hs2_8bsdba_a_lock_that_stays_held_after_the_fetch_is_still_blocked() {
     commit_file(&peer, "peer.md", "peer\n");
     ok(&peer, &["push", "--quiet"]);
     commit_file(&store, "local.md", "local\n");
-    let holder = LockHoldingGit::install(&store, 1, None, None);
+    let holder = LockHoldingGit::install(&store, 1, false, None);
 
     assert_eq!(sync_once_with(&store, brief()), SyncReport::Blocked);
     assert_eq!(holder.races(), 1, "no retry for a lock that stays");
