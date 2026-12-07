@@ -1,8 +1,45 @@
-.host-stats-page__readings,
 .host-stats-page__network-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) max-content max-content;
   column-gap: var(--kui-space-xs);
   row-gap: var(--kui-space-2xs);
   align-items: baseline;
+}
+
+/* HS2-V16J2X: the usage bar takes the line's free width and the free-space text sits beside it,
+   centered on the bar. */
+.host-stats-page__capacity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  column-gap: var(--kui-space-xs);
+  align-items: center;
+}
+
+/* HS2-V16J2X: the Read/Write rows size from their own card width, never from the drive name. */
+.host-stats-page__readings-frame {
+  container-type: inline-size;
+}
+
+.host-stats-page__readings {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  column-gap: var(--kui-space-xs);
+  row-gap: var(--kui-space-2xs);
+  align-items: baseline;
+}
+
+.host-stats-page__operations {
+  justify-self: end;
+  min-inline-size: 0;
+}
+
+/* Too narrow for label, rate and ops/s side by side: each ops/s moves under its rate. */
+@container (inline-size < 13.5rem) {
+  .host-stats-page__readings {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+
+  .host-stats-page__operations {
+    grid-column: 2;
+  }
 }

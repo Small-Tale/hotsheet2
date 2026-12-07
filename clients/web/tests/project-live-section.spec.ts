@@ -2087,8 +2087,9 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
             return { x, y, right };
           }),
         );
-        expect(Math.abs(bytes.y - readOps.y)).toBeLessThanOrEqual(1);
-        expect(readOps.x).toBeGreaterThan(bytes.right);
+        // Ops/s sits beside its rate, or under it once the card is too narrow (HS2-V16J2X).
+        if (Math.abs(bytes.y - readOps.y) <= 1) expect(readOps.x).toBeGreaterThan(bytes.right);
+        else expect(readOps.y).toBeGreaterThan(bytes.y);
         expect(Math.abs(readOps.right - writeOps.right)).toBeLessThanOrEqual(1);
         expect(await host.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
         await host.screenshot({ path: testInfo.outputPath(`sidebar-hardware-${scheme}-${step}-${width}.png`) });

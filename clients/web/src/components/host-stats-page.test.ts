@@ -65,6 +65,32 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(markup).not.toMatch(/>\s*Network I\/O\s*</);
   });
 
+  it('HS2-V16J2X gives the drive name its own line and puts free space beside the usage bar', () => {
+    const markup = String(HostStatsPage({ readings: hostGaugeDemoReadings }));
+    const card = markup.slice(markup.indexOf('aria-label="External SSD storage statistics"'));
+    const name = card.indexOf('data-storage-name'),
+      capacity = card.indexOf('host-stats-page__capacity'),
+      bar = card.indexOf('data-component="progress-bar"'),
+      free = card.indexOf('900 GB free'),
+      readings = card.indexOf('host-stats-page__readings');
+    expect(name).toBeGreaterThan(-1);
+    // The name line holds only the drive icon and name; free space follows on the bar's line.
+    expect(card.slice(name, capacity)).toContain('External SSD');
+    expect(card.slice(name, capacity)).not.toContain('free');
+    expect(capacity).toBeLessThan(bar);
+    expect(bar).toBeLessThan(free);
+    expect(free).toBeLessThan(readings);
+    // Each ops/s reading sits in its own placement cell so a narrow card can move it under its rate.
+    expect(card).toMatch(/host-stats-page__operations">\s*<span[^>]*>42 ops\/s</);
+    const unknown = String(
+      HostStatsPage({
+        readings: { ...hostGaugeDemoReadings, disks: [{ ...hostGaugeDemoReadings.disks![0], free_bytes: null }] },
+      }),
+    );
+    expect(unknown).toContain('Capacity unavailable');
+    expect(unknown).not.toContain('host-stats-page__capacity');
+  });
+
   it('keeps individual measurements with no GPU host total (HS2-GJZWAB)', () => {
     const hardware: HostHardwareRow[] = [
       { kind: 'disk', name: 'Disk I/O', status: 'unavailable', summary: [], devices: [] },

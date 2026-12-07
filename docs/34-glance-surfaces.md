@@ -213,8 +213,10 @@ final annotation: the host/update metadata shares the Resources header's left ed
   timed sample, then each likely-critical
   callout (for example disk, §34.8) at full width, 8px apart (HS2-0EQMZZ). Resources follows: the resource
   card at a roomier scale, then GPU device activity. The page then shows one storage card per
-  included, present disk with free/total capacity, a compact usage bar, and fixed columns for read/write
-  throughput and operations. Network uses directional icons and fixed Interface/Down/Up columns;
+  included, present disk: the drive name on its own line, a compact usage bar with the free space beside
+  it, vertically centered on the bar, and Read/Write rows of throughput and operations whose columns
+  follow the card's own width, independent of the drive name; on a card too narrow for both, each
+  operations rate moves under its throughput (HS2-V16J2X). Network uses directional icons and fixed Interface/Down/Up columns;
   interfaces whose real RX and TX rates are both zero are omitted (HS2-36NG1C, HS2-CS9NXD,
   HS2-TB428B). Under the Network heading its box is titled "I/O", and its down/up totals wrap under
   the title instead of running past the box on a narrow rail (HS2-7NM16H). Missing or stale values remain unavailable rather than becoming zero.

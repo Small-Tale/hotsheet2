@@ -1,0 +1,241 @@
+import { expect, type Locator, type Page, test } from '@playwright/test';
+
+import type { HostCpuFrame } from '../src/host-cpu-feed';
+import type { HostHardwareFrame } from '../src/host-hardware-feed';
+import type { HostHealthSnapshot } from '../src/host-health';
+import { demoHardwareFrame } from '../src/ux-demo/host-gauge-fixtures';
+import { demoHostHealth } from '../src/ux-demo/live-section-fixtures';
+import { openMockedProject } from './open-mocked-project';
+import { showProjectSidebarAt } from './project-sidebar-layout';
+import { proxyFetch, realTicketServer } from './real-ticket-server';
+
+/**
+ * The Host Stats page changes from the maintainer's Resources review (HS2-2DEZ8F), exercised in the real
+ * app on an isolated server. Host readings are synthetic frames served through the app's own long polls:
+ * each `after=<seq>` request waits until a newer frame is published.
+ */
+
+type Server = Awaited<ReturnType<typeof realTicketServer>>;
+
+const GIB = 1024 ** 3;
+const WIDTHS = [1280, 760, 390, 1280] as const;
+
+function longPoll<Frame extends { seq: number }>(first: Frame) {
+  let frames = [first];
+  let wake = () => {};
+  let next = new Promise<void>((resolve) => (wake = resolve));
+  return {
+    publish: (frame: Omit<Frame, 'seq'>) => {
+      frames = [...frames, { ...frame, seq: frames.length + 1 } as Frame];
+      wake();
+      next = new Promise<void>((resolve) => (wake = resolve));
+    },
+    async answer(after: string | null): Promise<Frame> {
+      const seen = after === null ? 0 : Number(after);
+      while (frames.at(-1)!.seq <= seen) await next;
+      return frames.at(-1)!;
+    },
+  };
+}
+
+async function openHostStatsPage(
+  page: Page,
+  server: Server,
+  { snapshot, hardware, cpu }: { snapshot: HostHealthSnapshot; hardware: HostHardwareFrame; cpu?: HostCpuFrame },
+) {
+  const hardwareFeed = longPoll(hardware);
+  const apiPath = `/__hotsheet/project-api/${encodeURIComponent(server.checkoutId)}`;
+  await page.routeWebSocket(/.*/, (route) => void route.close());
+  await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+    route.fulfill({
+      status: 201,
+      json: { id: server.checkoutId, root: server.root, name: 'live', stores: [server.store], apiPath },
+    }),
+  );
+  await page.route(`**${apiPath}/**`, async (route) => {
+    const incoming = new URL(route.request().url());
+    try {
+      const response = await proxyFetch(route, {
+        url: `${server.url}${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
+        headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        timeout: 60_000,
+      });
+      await route.fulfill({ response });
+    } catch {
+      await route.abort().catch(() => undefined);
+    }
+  });
+  await page.route(/\/host-health(\?.*)?$/u, (route) => route.fulfill({ json: snapshot }));
+  await page.route('**/host-health/hardware*', async (route) => {
+    const frame = await hardwareFeed.answer(new URL(route.request().url()).searchParams.get('after'));
+    await route.fulfill({ json: frame }).catch(() => undefined);
+  });
+  if (cpu)
+    await page.route('**/host-health/cpu*', async (route) => {
+      if (new URL(route.request().url()).searchParams.has('after')) return;
+      await route.fulfill({ json: cpu }).catch(() => undefined);
+    });
+  await page.goto('/');
+  await openMockedProject(page);
+  const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
+  const pager = sidebar.locator('#project-sidebar-pages');
+  await pager.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
+  await expect(pager).toHaveAttribute('data-page', 'host-stats');
+  const host = pager.locator('[data-host-stats-page]');
+  await expect(host.locator('[data-host-resource-summary="page"]')).toBeVisible({ timeout: 30_000 });
+  return {
+    sidebar,
+    host,
+    publish: (frame: Omit<HostHardwareFrame, 'seq'>) => {
+      hardwareFeed.publish(frame);
+    },
+  };
+}
+
+function hostSnapshot(now: number): HostHealthSnapshot {
+  const snapshot = demoHostHealth('normal');
+  snapshot.sampled_at = new Date(now).toISOString();
+  snapshot.valid_until_ms = now + 10 * 60_000;
+  snapshot.signals.memory.available_bytes = 11 * GIB;
+  snapshot.signals.memory.total_bytes = 32 * GIB;
+  return snapshot;
+}
+
+/** Wait for the paged view's slide to rest so geometry and captures are stable. */
+async function settled(page: Page, region: Locator) {
+  await expect
+    .poll(async () => {
+      const before = (await region.boundingBox())?.x;
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+      return before === (await region.boundingBox())?.x;
+    })
+    .toBe(true);
+}
+
+/** Every painted text box stays inside the framed card and no two overlap (as HS2-7NM16H checks). */
+async function expectTextsInside(card: Locator, label: string) {
+  const boxes = await card.evaluate(async (root) => {
+    await document.fonts.ready;
+    const frame = root.getBoundingClientRect();
+    const texts = Array.from(root.querySelectorAll('[data-component="text"]')).map((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      // A truncated name paints only inside its own box, ellipsis included.
+      const box = range.getBoundingClientRect(),
+        own = node.getBoundingClientRect();
+      return {
+        text: node.textContent,
+        left: Math.max(box.left, own.left),
+        right: Math.min(box.right, own.right),
+        top: box.top,
+        bottom: box.bottom,
+      };
+    });
+    return { frame: { left: frame.left, right: frame.right }, texts };
+  });
+  for (const text of boxes.texts) {
+    if (text.right - text.left === 0) continue;
+    expect(text.left, `${label} ${text.text}`).toBeGreaterThanOrEqual(boxes.frame.left);
+    expect(text.right, `${label} ${text.text}`).toBeLessThanOrEqual(boxes.frame.right);
+  }
+  for (const [index, a] of boxes.texts.entries())
+    for (const b of boxes.texts.slice(index + 1)) {
+      const overlap =
+        Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 &&
+        Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+      expect(overlap, `${label}: "${a.text}" overlaps "${b.text}"`).toBe(false);
+    }
+}
+
+test('HS2-V16J2X keeps Storage drive cards in bounds with the name on its own line and free space by the bar', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(150_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const snapshot = hostSnapshot(now);
+    const drive = (id: string, label: string, free: number, total: number) => ({
+      id,
+      label,
+      mount: `/synthetic/volumes/${id}`,
+      store: false,
+      manual: false,
+      decision: 'included' as const,
+      present: true,
+      status: 'normal' as const,
+      reason: null,
+      free_bytes: free * GIB,
+      total_bytes: total * GIB,
+      consumption_bytes_per_hour: 0,
+      hours_to_full: null,
+    });
+    // The reviewer's capture: an internal disk and an external one, plus a long synthetic name.
+    snapshot.disks = [
+      drive('disk-internal', 'Macintosh HD', 437, 926),
+      drive('disk-external', 'ExtOwc', 2816, 3726),
+      drive('disk-long', 'Synthetic Archive Volume With A Very Long Name', 120, 4000),
+    ];
+    const hardware = demoHardwareFrame(now);
+    const rates = (read: number, write: number, readOps: number, writeOps: number) => ({
+      read_bytes_per_second: read,
+      write_bytes_per_second: write,
+      read_operations_per_second: readOps,
+      write_operations_per_second: writeOps,
+    });
+    hardware.readings!.disk.devices = [
+      { id: 'disk-internal', name: 'disk3', rates: rates(7_200_000, 4_800_000, 170.2, 157.4) },
+      { id: 'disk-external', name: 'disk5', rates: rates(228_500, 3_900_000, 42.8, 262.5) },
+      { id: 'disk-long', name: 'disk7', rates: rates(999_900_000, 888_800_000, 99_999.9, 88_888.8) },
+    ];
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { sidebar, host } = await openHostStatsPage(page, server, { snapshot, hardware });
+    const cards = host.locator('[data-host-hardware="disk"] [aria-label$="storage statistics"]');
+    await expect(cards).toHaveCount(3);
+    await expect(cards.first().getByText('7.2 MB/s', { exact: true })).toBeVisible({ timeout: 30_000 });
+
+    const check = async (label: string) => {
+      for (const card of await cards.all()) {
+        await expectTextsInside(card, label);
+        const geometry = await card.evaluate((root) => {
+          const rect = (selector: string) => root.querySelector(selector)!.getBoundingClientRect();
+          const name = rect('[data-storage-name]'),
+            track = rect('[data-component="progress-bar"] progress'),
+            free = [...root.querySelectorAll('.host-stats-page__capacity [data-component="text"]')].at(-1)!;
+          return { name, track, free: free.getBoundingClientRect(), overflow: root.scrollWidth - root.clientWidth };
+        });
+        // The name has its own line, above the bar; the free space is beside the bar, centered on it.
+        expect(geometry.name.bottom, label).toBeLessThanOrEqual(geometry.track.top);
+        expect(geometry.free.left, label).toBeGreaterThan(geometry.track.right);
+        const center = (box: { top: number; bottom: number }) => (box.top + box.bottom) / 2;
+        expect(Math.abs(center(geometry.free) - center(geometry.track)), label).toBeLessThanOrEqual(1.5);
+        expect(geometry.overflow, label).toBeLessThanOrEqual(1);
+        // Each ops/s reading ends at the same edge as the others in its card, beside or under its rate.
+        const ends = await card
+          .locator('.host-stats-page__operations')
+          .evaluateAll((cells) => cells.map((cell) => Math.round(cell.getBoundingClientRect().right)));
+        expect(new Set(ends).size, label).toBe(1);
+      }
+    };
+
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of WIDTHS.entries()) {
+        await showProjectSidebarAt(page, width);
+        await settled(page, host);
+        await check(`${scheme} ${width}`);
+        await host
+          .locator('[data-host-hardware="disk"]')
+          .screenshot({ path: testInfo.outputPath(`hs2-v16j2x-${scheme}-${step}-${width}.png`) });
+      }
+    }
+    const separator = page.locator('#app-left-rail').getByRole('separator', { name: 'Resize Sidebar rail' });
+    await separator.press('Home');
+    await settled(page, host);
+    await check('narrowest rail');
+    await sidebar.screenshot({ path: testInfo.outputPath('hs2-v16j2x-narrowest-rail-dark.png') });
+  } finally {
+    await server.stop(page);
+  }
+});

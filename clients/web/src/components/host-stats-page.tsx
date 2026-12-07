@@ -21,21 +21,29 @@ function paired(readings: readonly HostHardwareReading[] | undefined, label: str
   return readings?.find((reading) => reading.label === label);
 }
 
+/**
+ * HS2-V16J2X: the Read and Write rows own their columns, independent of the drive name above. While
+ * the card is wide enough each row reads label, rate, ops/s; a narrow card moves ops/s under its rate.
+ */
 function readingGrid(rates: readonly HostHardwareReading[] = [], operations: readonly HostHardwareReading[] = []) {
   const labels = [...new Set([...rates, ...operations].map((reading) => reading.label))];
   return (
-    <div class="host-stats-page__readings">
-      {labels.flatMap((label) => [
-        <Text variant="span" size="compact" tone="quiet">
-          {label}
-        </Text>,
-        <Text variant="span" size="compact" align="end" wrap="nowrap">
-          {paired(rates, label)?.value ?? '—'}
-        </Text>,
-        <Text variant="span" size="compact" tone="quiet" align="end" wrap="nowrap">
-          {paired(operations, label)?.value ?? ''}
-        </Text>,
-      ])}
+    <div class="host-stats-page__readings-frame">
+      <div class="host-stats-page__readings">
+        {labels.flatMap((label) => [
+          <Text variant="span" size="compact" tone="quiet">
+            {label}
+          </Text>,
+          <Text variant="span" size="compact" align="end" wrap="nowrap">
+            {paired(rates, label)?.value ?? '—'}
+          </Text>,
+          <span class="host-stats-page__operations">
+            <Text variant="span" size="compact" tone="quiet" wrap="nowrap">
+              {paired(operations, label)?.value ?? ''}
+            </Text>
+          </span>,
+        ])}
+      </div>
     </div>
   );
 }
@@ -91,25 +99,30 @@ function StorageCard({
   return (
     <ContentItem frame="framed" ariaLabel={`${name} storage statistics`}>
       <List gap="xs">
-        <Row gap="xs" hAlign="full" vAlign="baseline">
-          <Row gap="xs" vAlign="middle">
-            <LucideIcon icon={HardDrive} name="hard-drive" size="s" />
-            <Text variant="span" weight="strong" wrap="truncate">
-              {name}
-            </Text>
-          </Row>
-          <Text variant="span" size="compact" tone="quiet" wrap="nowrap">
-            {capacityFree !== undefined ? `${formatBytes(capacityFree)} free` : 'Capacity unavailable'}
+        {/* HS2-V16J2X: the drive name has its own line; free space sits beside the usage bar. */}
+        <Row gap="xs" vAlign="middle" rootAttributes={{ 'data-storage-name': '' }}>
+          <LucideIcon icon={HardDrive} name="hard-drive" size="s" />
+          <Text variant="span" weight="strong" wrap="truncate" title={name}>
+            {name}
           </Text>
         </Row>
-        {used !== undefined && capacityTotal !== undefined && (
-          <ProgressBar
-            ariaLabel={`${name} storage used`}
-            value={used}
-            max={capacityTotal}
-            valueText={`${formatBytes(used)} of ${formatBytes(capacityTotal)} used`}
-            size="compact"
-          />
+        {used !== undefined && capacityTotal !== undefined && capacityFree !== undefined ? (
+          <div class="host-stats-page__capacity">
+            <ProgressBar
+              ariaLabel={`${name} storage used`}
+              value={used}
+              max={capacityTotal}
+              valueText={`${formatBytes(used)} of ${formatBytes(capacityTotal)} used`}
+              size="compact"
+            />
+            <Text variant="span" size="compact" tone="quiet" wrap="nowrap">
+              {`${formatBytes(capacityFree)} free`}
+            </Text>
+          </div>
+        ) : (
+          <Text variant="span" size="compact" tone="quiet">
+            Capacity unavailable
+          </Text>
         )}
         {readingGrid(rates, operations)}
       </List>
