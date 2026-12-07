@@ -27756,6 +27756,78 @@ for (const width of [390, 1280] as const)
     await expect.poll(async () => (await geometry()).lastBottom <= (await geometry()).formTop - 8).toBe(true);
   });
 
+for (const width of [390, 1280] as const)
+  test(`keeps a failed turn's diagnostics and the retry readable in a default-height drawer chat at ${width}px (HS2-VBEP60)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width < 640 ? 844 : 800 });
+    await mockProject(page);
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+    const drawer = page.locator('[data-component="terminal-drawer"]');
+    await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+    await drawer.locator('[data-terminal-drawer-create]').getByText('AI Chat', { exact: true }).click();
+    // The drawer keeps its default (short, not maximized) height.
+    await expect(drawer).not.toHaveAttribute('data-maximized', 'true');
+    expect((await drawer.boundingBox())!.height).toBeLessThanOrEqual(330);
+    const host = drawer.locator('[data-component="ai-conversation"]'),
+      field = host.getByRole('textbox', { name: 'Message Codex' }),
+      transcript = host.locator('.ai-conversation__transcript');
+    const box = (locator: Locator) => locator.evaluate((node) => node.getBoundingClientRect().toJSON() as DOMRect);
+    /** The part of `locator` visible between the transcript top and the floating composer. */
+    const visibleInTranscript = async (locator: Locator) => {
+      const [item, scroller, form] = await Promise.all([
+        box(locator),
+        box(transcript),
+        box(host.locator('.ai-conversation__composer')),
+      ]);
+      return { top: item.top >= scroller.top, bottom: item.bottom <= form.top, height: item.height };
+    };
+    await field.fill('Fail this turn.');
+    await field.press('Enter');
+    const popup = page.getByRole('dialog', { name: 'AI session halted' });
+    await popup.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    const alert = host.getByRole('alert');
+    await expect(alert).toContainText('Selected model is at capacity');
+    // The whole diagnostic shows above the composer without maximizing, and the composer stays usable.
+    await expect.poll(() => visibleInTranscript(alert)).toMatchObject({ top: true, bottom: true });
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: `target/visual-captures/hs2-vbep60-default-drawer-failure-${width}.png` });
+    // Wide to medium to phone and back keeps the diagnostic and composer in view at each size.
+    if (width === 1280)
+      for (const [label, next, height] of [
+        ['medium', 900, 800],
+        ['narrow', 390, 844],
+        ['wide-again', 1280, 800],
+      ] as const) {
+        await page.setViewportSize({ width: next, height });
+        await expect(alert).toBeVisible();
+        await transcript.evaluate((node) => {
+          node.scrollTop = node.scrollHeight;
+        });
+        await expect.poll(() => visibleInTranscript(alert)).toMatchObject({ top: true, bottom: true });
+        await expect(field).toBeInViewport({ ratio: 1 });
+        await page.screenshot({ path: `target/visual-captures/hs2-vbep60-default-drawer-failure-${label}.png` });
+      }
+    // The transcript still scrolls back to the message that failed.
+    await transcript.evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    const asked = host.locator('.ai-conversation__message').filter({ hasText: 'Fail this turn.' });
+    await expect.poll(() => visibleInTranscript(asked)).toMatchObject({ top: true, bottom: true });
+    // A successful retry replaces the diagnostic, and its reply shows above the composer.
+    await field.fill('Retry successfully.');
+    await field.press('Enter');
+    const reply = host.locator('.ai-conversation__message').filter({ hasText: 'Retry completed successfully.' });
+    await expect(reply).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    await expect.poll(() => visibleInTranscript(reply)).toMatchObject({ top: true, bottom: true });
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: `target/visual-captures/hs2-vbep60-default-drawer-success-${width}.png` });
+  });
+
 for (const [server, content] of [
   ['ahead of', 'Run the long suite on a server ahead.'],
   ['behind', 'Run the long suite on a server behind.'],
