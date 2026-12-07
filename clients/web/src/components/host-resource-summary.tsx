@@ -54,11 +54,22 @@ function MetricValue({ text }: { text: string }) {
   );
 }
 
-function Dial({ label, percent, device }: { label: string; percent: number | undefined; device?: string }) {
+function Dial({
+  label,
+  percent,
+  device,
+  caption = label,
+}: {
+  label: string;
+  percent: number | undefined;
+  device?: string;
+  /** The visible label when it says more than the metric's name, "CPU (10 core)" (HS2-D2TY03). */
+  caption?: string;
+}) {
   return (
     <section class="host-resource-summary__metric" aria-label={`${label}: ${value(percent)}`} title={device}>
-      <Text variant="span" size="compact" tone="quiet" align="center">
-        {label}
+      <Text variant="span" size="compact" tone="quiet" align="center" wrap="nowrap">
+        {caption}
       </Text>
       {percent === undefined ? (
         <span class="host-resource-summary__placeholder" aria-hidden="true" />
@@ -159,7 +170,11 @@ export function HostResourceSummary({
   const compact = layout === 'compact';
   const metrics = (
     <Grid columns={compact ? 4 : 2} gap={compact ? '2xs' : 'm'}>
-      <Dial label="CPU" percent={livePercent(readings.cpu)} />
+      <Dial
+        label="CPU"
+        percent={livePercent(readings.cpu)}
+        {...(compact || readings.cpuCoreCount === undefined ? {} : { caption: `CPU (${readings.cpuCoreCount} core)` })}
+      />
       <Dial label="GPU" percent={gpuPercent(readings)} device={singleGpuName(readings)} />
       <Memory
         percent={livePercent(readings.memory)}

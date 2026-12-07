@@ -16,6 +16,8 @@ export interface HostGaugeReadings {
   /** The host's physical memory (HS2-NX41K9); capacity does not go stale with the sample. */
   memoryTotalBytes?: number;
   cpuCores?: readonly number[];
+  /** Logical cores in the host's newest live CPU frame (HS2-D2TY03), the per-core meter's count; it does not go stale. */
+  cpuCoreCount?: number;
   cpuTrend: readonly number[];
   hardware?: readonly HostHardwareRow[];
   disks?: readonly HostHealthDiskVolume[];
@@ -46,6 +48,12 @@ function recentCpuTrend(history: HostHealthCpuHistory | undefined): number[] {
     samples.push(Math.round(percent));
   }
   return samples.length > 1 ? samples.reverse() : [];
+}
+
+/** HS2-D2TY03: a frame's logical core count, the same cores the per-core meter draws; none without a reading. */
+function coreCount(frame: HostCpuFeedState['frame']): number | undefined {
+  const cores: unknown = frame?.core_percent;
+  return Array.isArray(cores) && cores.length > 0 ? cores.length : undefined;
 }
 
 /** Project the selected host's current values. Absence never becomes zero. */
@@ -101,6 +109,7 @@ export function hostGaugeReadings(
     memory,
     ...(total != null && Number.isFinite(total) && total > 0 ? { memoryTotalBytes: total } : {}),
     ...(cores?.length && cores.every((value) => asPercent(value) !== undefined) ? { cpuCores: cores } : {}),
+    ...(coreCount(frame) ? { cpuCoreCount: coreCount(frame) } : {}),
     cpuTrend: stale ? [] : recentCpuTrend(snapshot?.signals.cpu.history),
     ...(hardware ? { hardware: hostHardwareRows(hardware, nowMs) } : {}),
     // A feed that answered without a sample time (starting, unavailable) makes no freshness claim unless it failed.

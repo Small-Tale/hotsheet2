@@ -572,3 +572,53 @@ test('HS2-NX41K9 labels the Resources RAM metric with the total memory, "RAM (32
     await server.stop(page);
   }
 });
+
+test('HS2-D2TY03 labels the Resources CPU metric with the core count, "CPU (10 core)"', async ({ page }, testInfo) => {
+  test.setTimeout(150_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const snapshot = hostSnapshot(now);
+    // The reviewer's ten per-core bars above the gauges.
+    const cores = [12, 30, 88, 5, 41, 63, 9, 27, 54, 70];
+    const cpu: HostCpuFrame = {
+      seq: 1,
+      status: 'live',
+      sampled_at: new Date(now).toISOString(),
+      busy_percent: 40,
+      core_percent: cores,
+      interval_ms: 2_000,
+    };
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { sidebar, host } = await openHostStatsPage(page, server, {
+      snapshot,
+      hardware: demoHardwareFrame(now),
+      cpu,
+    });
+    const resources = host.locator('[data-host-resource-summary="page"]');
+    await expect(metricLabel(resources, 'CPU')).toHaveText('CPU (10 core)', { timeout: 30_000 });
+    // The count matches the per-core meter it sits under.
+    await expect(resources.locator('[data-component="cpu-core-meter"]')).toHaveAttribute('data-cores', '10');
+    await expect(resources.getByRole('region', { name: 'CPU: 40%' })).toBeVisible();
+    await expect(metricLabel(resources, 'RAM')).toHaveText('RAM (32 GB)');
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of WIDTHS.entries()) {
+        await showProjectSidebarAt(page, width);
+        await settled(page, host);
+        await expectSingleLineLabels(resources, `${scheme} ${width}`);
+        await resources.screenshot({ path: testInfo.outputPath(`hs2-d2ty03-${scheme}-${step}-${width}.png`) });
+      }
+    }
+    await page.locator('#app-left-rail').getByRole('separator', { name: 'Resize Sidebar rail' }).press('Home');
+    await settled(page, host);
+    await expectSingleLineLabels(resources, 'narrowest rail');
+    await resources.screenshot({ path: testInfo.outputPath('hs2-d2ty03-narrowest-rail-dark.png') });
+    await sidebar.getByRole('tab', { name: 'Page 1 of 2: Project' }).click();
+    const compact = sidebar.locator('[data-host-resource-summary="compact"]');
+    await expect(metricLabel(compact, 'CPU')).toHaveText('CPU');
+  } finally {
+    await server.stop(page);
+  }
+});

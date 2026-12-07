@@ -58,6 +58,7 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
       memory: { status: 'live', percent: 50, valueText: '50%, 16 GB of 32 GB used' },
       memoryTotalBytes: 32 * gib,
       cpuCores: [0],
+      cpuCoreCount: 1,
       cpuTrend: [32, 17],
       report: { ageMs: 2_000, current: true },
     });
@@ -98,6 +99,8 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
       const readings = hostGaugeReadings(sampled, feed, 'Build server', now);
       expect(readings.cpuTrend).toEqual([32, 17]);
       expect(readings.cpuCores).toBeUndefined();
+      // The core count is the frame's own; a stale, failed or partly unreadable frame still has it (HS2-D2TY03).
+      expect(readings.cpuCoreCount).toBe(feed.frame.core_percent.length || undefined);
     }
   });
 
@@ -122,6 +125,7 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
       hasReport: true,
       cpu: { status: 'stale' },
       memory: { status: 'unavailable' },
+      cpuCoreCount: 1,
       cpuTrend: [],
       report: { ageMs: 15_000, current: false },
     });

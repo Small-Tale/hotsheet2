@@ -206,7 +206,7 @@ export function HostResourceSummaryDemo() {
       </CatalogExample>
       <CatalogExample label="Host Stats with Per-Core CPU" viewport={{ width: 'sidebar' }}>
         <HostResourceSummary
-          readings={{ ...hostGaugeDemoReadings, cpuCores: [14, 33, 72, 0, 46, 11, 86, 38] }}
+          readings={{ ...hostGaugeDemoReadings, cpuCores: [14, 33, 72, 0, 46, 11, 86, 38], cpuCoreCount: 8 }}
           summary={projectSidebarLiveSummary}
           layout="page"
         />

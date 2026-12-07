@@ -160,3 +160,16 @@ describe('RAM total label (HS2-NX41K9)', () => {
     expect(small).toContain('RAM (8 GB)');
   });
 });
+
+describe('CPU core count label (HS2-D2TY03)', () => {
+  it('names the core count on Host Stats in the RAM label format and keeps the compact label short', () => {
+    const readings = { ...hostGaugeDemoReadings, cpuCoreCount: 10 };
+    const page = String(HostResourceSummary({ readings, layout: 'page' }));
+    expect(page).toMatch(/aria-label="CPU: 42%"[^]*?>\s*CPU \(10 core\)\s*</);
+    const compact = String(HostResourceSummary({ readings, layout: 'compact' }));
+    expect(compact).not.toContain('CPU (10 core)');
+    expect(compact).toMatch(/aria-label="CPU: 42%"[^]*?>\s*CPU\s*</);
+    const unknown = String(HostResourceSummary({ readings: hostGaugeDemoReadings, layout: 'page' }));
+    expect(unknown).toMatch(/aria-label="CPU: 42%"[^]*?>\s*CPU\s*</);
+  });
+});
