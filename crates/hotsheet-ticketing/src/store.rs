@@ -850,7 +850,19 @@ impl FsStore {
                 source,
             }
         })?;
+        self.announce_ticket_write(&path);
         Ok(path)
+    }
+
+    /// HS2-WMTD66: once a ticket file is durable, wake this store's long-lived local waiters
+    /// directly as well (coordination `next` and the worker view), so a waiter whose proven
+    /// file-event stream has since fallen behind still reads the claim, release or edit.
+    /// The channel is keyed by the store's `tickets` directory, which every coordination pool
+    /// selecting this store binds. Best-effort: it never fails or blocks the write.
+    fn announce_ticket_write(&self, path: &Path) {
+        if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+            hotsheet_sync::wake::WakeChannel::for_path(&self.root.join("tickets")).notify(name);
+        }
     }
 
     fn ensure_current_writer_format(&self) -> Result<(), StoreError> {
@@ -1663,6 +1675,7 @@ impl FsStore {
                 published.push(final_dir);
             }
             hotsheet_sync::files::replace(&staged_ticket, &ticket_path)?;
+            self.announce_ticket_write(&ticket_path);
             Ok::<(), std::io::Error>(())
         })();
         let _ = fs::remove_dir_all(&stage_root);

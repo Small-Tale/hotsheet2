@@ -1144,3 +1144,45 @@ fn hs2_7qpj05_sources_only_other_projects_link_do_not_fence_this_project() {
             .contains("unknown to the configured source metadata")
     );
 }
+
+/// HS2-WMTD66: the waiters' producer wake binds the selected store's ticket channel beside
+/// the pool's, and a ticket written through the store arrives as a change under
+/// `<store>/tickets`, which `next` and the worker view treat as a ticket change.
+#[cfg(unix)]
+#[test]
+fn hs2_wmtd66_producer_wake_delivers_a_ticket_write_under_the_store_tickets() {
+    let (_root, c) = fixture();
+    let (sender, received) = std::sync::mpsc::channel();
+    let listeners = c.producer_wake(move |event| {
+        let _ = sender.send(event);
+    });
+    assert_eq!(listeners.len(), 2, "the pool and the ticket channel");
+    let store = hotsheet_ticketing::FsStore::open_without_maintenance(&c.source).unwrap();
+    let created = hotsheet_ticketing::ops::create(
+        &store,
+        hotsheet_model::Ulid::new(),
+        "HS",
+        hotsheet_model::Timestamp::from_datetime(time::OffsetDateTime::now_utc()),
+        hotsheet_ticketing::NewTicket {
+            title: "synthetic ticket".into(),
+            ..hotsheet_ticketing::NewTicket::default()
+        },
+    )
+    .unwrap();
+    let tickets = c.source.join("tickets");
+    let expected = tickets.join(format!("{}.md", created.id));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        let event = received
+            .recv_timeout(remaining)
+            .expect("the ticket write woke the listener")
+            .unwrap();
+        // The pool may announce its own writes too; only the ticket file is under test.
+        if event.paths.contains(&expected) {
+            assert!(event.paths.iter().all(|path| path.starts_with(&tickets)));
+            break;
+        }
+    }
+    drop(listeners);
+}

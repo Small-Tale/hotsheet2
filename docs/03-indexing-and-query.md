@@ -363,7 +363,7 @@ by the follower's own requests, never by a timer:
   around the moment a waiter armed by at most that re-check. The orchestration settings follower
   keeps its one-second safety read (HS2-WD475E).
 - A backlog that begins after the probe arrived (HS2-GE6B3K) is covered by producer notification
-  (HS2-6YGPF9, `hotsheet_jobs::wake`). Every durable coordination pool write
+  (HS2-6YGPF9, `hotsheet_sync::wake`, re-exported as `hotsheet_jobs::wake`). Every durable coordination pool write
   (`Coordinator::persist_pool_json`: `state.json` and the batch and speculation ledgers, from the
   CLI, server routes and MCP alike) also sends one non-blocking datagram naming the written file to
   each waiter's socket in the pool's channel, `/tmp/hotsheet2-wake-<euid>/<key>/` (`<key>`: 16 hex
@@ -376,7 +376,17 @@ by the follower's own requests, never by a timer:
   nothing is repaired. A writer never fails or waits: a missing channel has no waiters, a full
   socket already holds a wake, and a socket that refuses (its waiter was killed) is removed.
   Starting to listen also removes sockets whose process has exited and channels left empty; a
-  dropped listener removes its socket and an emptied channel. File events remain the fallback and
+  dropped listener removes its socket and an emptied channel.
+- Ticket-store writes wake the same waiters (HS2-WMTD66). Claims, releases and edits go through
+  `hotsheet-ticketing`, not the pool, so each durable ticket write (`FsStore` ticket writes and
+  the ticket-with-attachments commit) also notifies a second channel. That channel is keyed by
+  the store's canonical `tickets` directory, which is all a ticket writer knows. When the `next`
+  waiter and the worker view start listening, they bind this channel for their selected store
+  beside the pool's, and deliver each datagram as a change under `<store>/tickets`, which they
+  already treat as a ticket change. Measured before the change: with the stream proven and then
+  held, a new Up Next ticket did not wake a worker view within 60 s; after it, the view woke in
+  about 0.2 s. A notify costs about 17 µs per write with no waiter and 47 µs with one (debug
+  build). Trash purges remove only trashed tickets, which no queue reads, and do not notify. File events remain the fallback and
   the only path on Windows, where `ReadDirectoryChangesW` delivers per handle in the kernel without
   a shared daemon that can fall behind. There is no timer and no polling. Ticket-store writes
   (claims, edits) still wake a dispatcher or integrator `next` through file events only

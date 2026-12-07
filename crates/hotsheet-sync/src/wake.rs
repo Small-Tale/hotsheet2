@@ -1,6 +1,6 @@
 //! HS2-6YGPF9: producer wake notifications for long-lived local waiters.
 //!
-//! A [`crate::watch::BackgroundWatcher`] is proven live once its stream delivers a probe
+//! A `hotsheet_jobs::watch::BackgroundWatcher` is proven live once its stream delivers a probe
 //! (HS2-HQJTR6), but a backlog in macOS `fseventsd` can begin after that proof and hold a
 //! real change past any bound (HS2-GE6B3K). Writers of the state such a waiter follows
 //! therefore also signal it directly. The file-event path stays as it is: this channel is
@@ -53,8 +53,7 @@ impl WakeChannel {
 
     /// [`Self::for_path`] in an explicit base directory, so tests never touch the real one.
     pub fn in_base(base: &Path, identity: &Path) -> Self {
-        let identity =
-            hotsheet_sync::paths::canonicalize(identity).unwrap_or_else(|_| identity.to_owned());
+        let identity = crate::paths::canonicalize(identity).unwrap_or_else(|_| identity.to_owned());
         let key = format!(
             "{:x}",
             Sha256::digest(identity.to_string_lossy().as_bytes())

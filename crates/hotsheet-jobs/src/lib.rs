@@ -63,7 +63,8 @@ mod store;
 #[cfg(any(target_os = "linux", test))]
 mod tree_plan;
 /// HS2-6YGPF9: writers wake long-lived local waiters directly, beside their file events.
-pub mod wake;
+/// The channel lives in `hotsheet-sync` so the ticket store signals it too (HS2-WMTD66).
+pub use hotsheet_sync::wake;
 pub mod watch;
 
 pub use ancestry::{HostRepository, RepositoryHosts, remote_host_path};

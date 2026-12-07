@@ -54,27 +54,43 @@ impl Coordinator {
     /// HS2-6YGPF9: listen for this pool's writers, who wake their waiters directly after
     /// each durable write, and hand `deliver` the file they wrote as a change event. The
     /// waiter's own relevance and cursor checks then decide, exactly as for a file event,
-    /// so a lease renewal still schedules no queue scan. Bind before the first read. `None`
-    /// (an unsupported platform or an unsafe channel directory) leaves the file events alone.
-    pub(super) fn producer_wake<F>(&self, mut deliver: F) -> Option<WakeListener>
+    /// so a lease renewal still schedules no queue scan. Bind before the first read. An
+    /// unsupported platform or an unsafe channel directory leaves the file events alone.
+    ///
+    /// HS2-WMTD66: also listen on the selected store's ticket channel, which ticket writers
+    /// signal after each durable ticket write, delivered as a change under `<store>/tickets`.
+    /// Its key is computed here, when the directory exists, so it matches the writers'.
+    pub(super) fn producer_wake<F>(&self, deliver: F) -> Vec<WakeListener>
     where
-        F: FnMut(Delivery) + Send + 'static,
+        F: FnMut(Delivery) + Clone + Send + 'static,
     {
         #[cfg(test)]
         if !self
             .producer_wake
             .load(std::sync::atomic::Ordering::Relaxed)
         {
-            return None;
+            return Vec::new();
         }
-        let directory = self.directory.clone();
-        self.wake
-            .listen(move |name| {
-                deliver(Ok(
-                    Event::new(EventKind::Modify(ModifyKind::Any)).add_path(directory.join(name))
-                ));
+        let tickets = self.source.join("tickets");
+        let channels = [
+            (self.wake.clone(), self.directory.clone()),
+            (
+                hotsheet_jobs::wake::WakeChannel::for_path(&tickets),
+                tickets.clone(),
+            ),
+        ];
+        channels
+            .into_iter()
+            .filter_map(|(channel, directory)| {
+                let mut deliver = deliver.clone();
+                channel
+                    .listen(move |name| {
+                        deliver(Ok(Event::new(EventKind::Modify(ModifyKind::Any))
+                            .add_path(directory.join(name))));
+                    })
+                    .ok()
             })
-            .ok()
+            .collect()
     }
 
     fn lock_waiter(&self, request: &WaitRequest) -> Result<FileLock, CoordinationError> {

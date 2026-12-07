@@ -13,13 +13,16 @@
 //! override counts as unset (HS2-15ZN8E). [`files`] holds the one atomic file
 //! replacement that works on Windows while readers hold the target open (HS2-J5DCJH).
 //! [`secret::SecretString`] is the one credential type whose `Debug` prints `<redacted>`
-//! (HS2-A8T481).
+//! (HS2-A8T481). [`wake`] is the producer wake channel: writers of state a long-lived local
+//! waiter follows signal it directly beside its file events (HS2-6YGPF9). It lives here so
+//! the ticket store can signal it as well as the coordination pool (HS2-WMTD66).
 
 pub mod atomic;
 pub mod env_path;
 pub mod files;
 pub mod paths;
 pub mod secret;
+pub mod wake;
 
 use std::sync::{
     Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,

@@ -1480,4 +1480,68 @@ mod tests {
             && row.tickets.is_empty()));
         assert_eq!(renewed.past_workers, 0);
     }
+
+    /// HS2-WMTD66: a stream proven live that then falls behind reports no ticket-store write,
+    /// so a ticket change (a new Up Next ticket, a claim or a release) reaches a waiter only
+    /// when the ticket writer wakes it directly, as pool writers do (HS2-6YGPF9).
+    #[test]
+    fn hs2_wmtd66_a_ticket_write_wakes_a_waiter_whose_stream_lags_after_proof() {
+        let (root, coordinator) = crate::coordination::tests::fixture();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let initial = coordinator.snapshot(now).unwrap();
+        let observer = Coordinator::open_with_registry_home(
+            &root.path().join("project"),
+            &root.path().join("store"),
+            root.path().join("home"),
+        )
+        .unwrap();
+        let stream = hotsheet_jobs::watch::InProcessStream::default();
+        *observer.stream.lock().unwrap() = Some(stream.clone());
+        let cursor = WorkerView::worker_state_cursor(&initial);
+        // A request deadline far beyond the hang guard: only a wake can end this wait.
+        let wait = ObservedWait::start(observer, cursor, HANG_GUARD * 10, None);
+        assert_eq!(wait.next_step(), WatchStep::Armed);
+        loop {
+            let step = wait.next_step();
+            if step == WatchStep::StreamStatus {
+                break;
+            }
+            assert!(
+                matches!(step, WatchStep::IdleSlice | WatchStep::Rescanned),
+                "{step:?}"
+            );
+        }
+        stream.hold();
+        let started = std::time::Instant::now();
+        let store =
+            hotsheet_ticketing::FsStore::open_without_maintenance(&coordinator.source).unwrap();
+        let created = hotsheet_ticketing::ops::create(
+            &store,
+            hotsheet_model::Ulid::new(),
+            "HS",
+            hotsheet_model::Timestamp::from_datetime(time::OffsetDateTime::now_utc()),
+            hotsheet_ticketing::NewTicket {
+                title: "synthetic ready ticket".into(),
+                up_next: true,
+                ..hotsheet_ticketing::NewTicket::default()
+            },
+        )
+        .unwrap();
+        let (changed, steps) = wait.finish();
+        let elapsed = started.elapsed();
+        assert!(
+            steps.is_empty() || steps == vec![WatchStep::Rescanned],
+            "woken by the ticket write itself after {elapsed:?}: {steps:?}"
+        );
+        assert!(
+            changed
+                .local_queue
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .any(|entry| entry.slug == created.slug),
+            "the wake read the new ticket"
+        );
+        assert_eq!(stream.starts(), 1, "the stream stayed registered and held");
+    }
 }

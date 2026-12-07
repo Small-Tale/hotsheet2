@@ -922,7 +922,8 @@ reported readiness. The measurements and the trace are in
     (HS2-6YGPF9): pool writers signal both waiters directly over
     `hotsheet_jobs::wake` (per-pool datagram sockets in a private `/tmp`
     channel; `docs/03-indexing-and-query.md` describes it), beside these file
-    events;
+    events, and ticket-store writers signal them over the store's own channel
+    (HS2-WMTD66);
   - the Codex rollout follower moves its subscription without waiting, and a
     dropped follower releases its callback at once;
   - the Claude transcript follower (HS2-PTK0CK) keeps its single recursive macOS

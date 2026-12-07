@@ -7102,7 +7102,7 @@ Consumer tests on it (no `fseventsd` timing):
   `authority_tests::hs2_hqjtr6_a_lagging_stream_delays_a_waiting_dispatcher_only_until_its_recheck`
   (`next` registers on an authority change the held stream never reports). Both turn the
   HS2-6YGPF9 producer wake off, so they still prove the re-check alone.
-- `hotsheet-jobs/src/wake.rs # hs2_6ygpf9_*` (HS2-6YGPF9): a notify wakes a listener with the
+- `hotsheet-sync/src/wake.rs # hs2_6ygpf9_*` (HS2-6YGPF9; moved from `hotsheet-jobs` by HS2-WMTD66): a notify wakes a listener with the
   written file name; the channel is keyed by the canonical directory; notifying without a listener
   (no channel, emptied channel) is harmless and creates nothing; a stale (refusing) socket is
   pruned while live ones still wake and non-socket files are left alone; every listener wakes and
@@ -7113,7 +7113,13 @@ Consumer tests on it (no `fseventsd` timing):
   own binary as the writer process (cross-process).
   `hotsheet-coordination worker_view::tests::hs2_6ygpf9_a_stream_that_lags_after_proof_is_woken_by_the_writer`:
   the stream is proven live and then held (the HS2-GE6B3K gap), and a registration from another
-  coordinator wakes the view at once with a single rescan. Cross-process through the CLI:
+  coordinator wakes the view at once with a single rescan.
+  `hotsheet-coordination worker_view::tests::hs2_wmtd66_a_ticket_write_wakes_a_waiter_whose_stream_lags_after_proof`
+  (HS2-WMTD66): the same proven-then-held stream, and a new Up Next ticket written through the
+  ticket store wakes the view, which reads it. Without the ticket channel it timed out at the hang
+  guard. `tests::hs2_wmtd66_producer_wake_delivers_a_ticket_write_under_the_store_tickets` binds
+  both channels and receives the ticket write as a change under `<store>/tickets`, the path `next`
+  treats as a ticket change. Cross-process through the CLI:
   `hotsheet-cli::coordination_dispatcher hs2_twzw7x_unregistered_dispatcher_idles_past_half_lease_and_peer_expiry_then_continues`
   (the writing `integrator authority` process wakes the long-idle waiter directly).
 
