@@ -540,6 +540,8 @@ test('shows inspector signal tickets as the shared ticket cards and opens them (
             // the stack replaces the view while it lands.
             await expect(phoneTopView(page)).toBeVisible();
             await expect(async () => {
+              // Sub-budget action cap (HS2-4DCFMG): bounds one toPass attempt so a tap the stack
+              // replaced is retried instead of waiting out the test budget (HS2-R2XQ47).
               if (!(await card.isVisible())) await milestoneCard.click({ timeout: 2_000 });
               await expect(card).toBeVisible({ timeout: 2_000 });
             }).toPass();
