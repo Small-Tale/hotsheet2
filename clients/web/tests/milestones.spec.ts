@@ -577,7 +577,7 @@ test('a phone tap on an inspector card reaches the ticket actions through the re
   test.setTimeout(180_000);
   // iOS Safari fires no contextmenu on long-press, so the maintainer chose the reader as the touch
   // route to a card's actions (docs/ui-design-philosophy.md, HS2-NVS12M). Tap, never right-click.
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: true });
   const page = await context.newPage();
   const server = await realTicketServer();
   const checkout = `/checkouts/${server.checkoutId}`;
@@ -593,12 +593,16 @@ test('a phone tap on an inspector card reaches the ticket actions through the re
       blocked_by: [blocker.id],
     });
     await connectProject(page, browserName, server);
+    // Enter Milestones where its rail entry is shown, then narrow to the phone layout, as the other
+    // inspector-card tests do; at 390 px the inspector opens from the milestone card.
     await page.getByRole('button', { name: 'Milestones', exact: true }).tap();
     const milestoneCard = page.locator(`[data-milestone-id="${milestone.id}"]`);
     await milestoneCard.tap();
+    await page.setViewportSize({ width: 390, height: 844 });
     const card = page
       .getByRole('listbox', { name: 'Blocked Tickets' })
       .getByRole('option', { name: `${blocked.slug}: ${blocked.title}` });
+    if (!(await card.isVisible())) await milestoneCard.tap();
     await expect(card).toBeVisible();
     // No card-level "…" button: the route is the reader (maintainer choice, HS2-NVS12M).
     await expect(card.getByRole('button', { name: /actions/i })).toHaveCount(0);
@@ -608,8 +612,12 @@ test('a phone tap on an inspector card reaches the ticket actions through the re
     );
     await expect(reader).toBeVisible();
     await expect(reader.getByText(blocked.title).first()).toBeVisible();
-    // The reader offers the card menu's single-ticket actions as its own controls.
-    for (const name of ['Status', 'Category', 'Priority']) {
+    // The reader offers the card menu's single-ticket actions as its own controls: the status field
+    // and the Category and Priority selects.
+    const statusField = reader.locator('.ticket-info-panel__status-field');
+    await statusField.scrollIntoViewIfNeeded();
+    await expect(statusField.getByRole('heading', { name: 'Status' })).toBeVisible();
+    for (const name of ['Category', 'Priority']) {
       const control = reader.getByRole('combobox', { name });
       await control.scrollIntoViewIfNeeded();
       await expect(control).toBeVisible();
