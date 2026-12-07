@@ -72,6 +72,8 @@ async function openProject(
   beforeLoad?: () => Promise<unknown>,
   /** The browser's id for the project: a `remote:` id opens it as a cross-server tab (HS2-4R99XY). */
   projectId = server.checkoutId,
+  /** Sees each proxied response body before the page receives it, so it orders ahead of what the page does next. */
+  observe?: (path: string, body: Buffer) => void,
 ) {
   const apiPath = `/__hotsheet/project-api/${encodeURIComponent(projectId)}`;
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
@@ -89,6 +91,7 @@ async function openProject(
         headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
         timeout: 60_000,
       });
+      if (observe) observe(path, await response.body());
       await route.fulfill({ response });
     } catch {
       await route.abort().catch(() => undefined);
@@ -665,12 +668,25 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
       void route.close();
     });
     await page.setViewportSize({ width: 1280, height: 900 });
-    const requests: string[] = [];
+    // One ordered log of the page's requests and of the change deliveries that may cause one. A delivery is
+    // logged before the page receives it, so any request it causes follows it here (HS2-WGPTMS).
+    const requests: string[] = [],
+      jobsChanged = 'DELIVERED jobs_changed';
     page.on('request', (request) => {
       const url = new URL(request.url());
       if (url.pathname.startsWith('/__hotsheet/')) requests.push(`${request.method()} ${url.pathname}`);
     });
-    await openProject(page, server);
+    await openProject(page, server, undefined, server.checkoutId, (path, body) => {
+      if (!path.startsWith('/ws/poll')) return;
+      let events: Array<{ kind: string; store?: string }> = [];
+      try {
+        events = (JSON.parse(body.toString()) as { events?: typeof events }).events ?? [];
+      } catch {
+        return;
+      }
+      if (events.some((event) => event.kind === 'jobs_changed' && event.store === server.checkoutId))
+        requests.push(jobsChanged);
+    });
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
     const live = sidebar.locator('[data-component="project-live-section"]');
     await expect(live).toHaveAttribute('data-mode', 'compact', { timeout: 30_000 });
@@ -695,17 +711,27 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
       const match = /(\d+):(\d\d)$/u.exec((await chip.textContent()) ?? '');
       return match ? Number(match[1]) * 60 + Number(match[2]) : Number.NaN;
     };
-    // Let the report's own change delivery settle, then watch three ticks: the clock adds no request, so
-    // the only traffic is the change stream's own long poll (the WebSocket is refused here).
+    // Watch three ticks: the clock adds no request, so the only traffic is the change stream's own long
+    // poll (the WebSocket is refused here) and what its deliveries cause. The running report starts the real
+    // Job monitor's CI watch, whose `jobs_changed` events re-read the Jobs list; under load they land while
+    // the chip ticks (HS2-WGPTMS), so each Jobs read must follow its own delivery. Anything else is a defect.
     await expect.poll(seconds).toBeGreaterThan(await seconds());
     const quietFrom = requests.length,
       firstTick = await seconds();
     await expect.poll(seconds, { timeout: 10_000 }).toBeGreaterThanOrEqual(firstTick + 3);
-    const whileTicking = requests.slice(quietFrom);
+    const ticked = requests.slice(),
+      whileTicking = ticked.slice(quietFrom),
+      unexplained: string[] = [];
     testInfo.annotations.push({ type: 'requests-while-ticking', description: whileTicking.join(', ') });
-    expect(
-      whileTicking.filter((request) => !/^GET \/__hotsheet\/project-api\/[^/]+\/ws\/poll$/u.test(request)),
-    ).toEqual([]);
+    let undelivered = 0;
+    ticked.forEach((entry, index) => {
+      if (entry === jobsChanged) undelivered++;
+      else if (/^GET \/__hotsheet\/project-api\/[^/]+\/ws\/poll$/u.test(entry)) return;
+      else if (/^GET \/__hotsheet\/project-api\/[^/]+\/checkouts\/[^/]+\/jobs$/u.test(entry) && undelivered > 0)
+        undelivered--;
+      else if (index >= quietFrom) unexplained.push(entry);
+    });
+    expect(unexplained).toEqual([]);
 
     await page.mouse.move(640, 880);
     const capture = async (name: string) => {

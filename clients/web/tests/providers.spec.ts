@@ -7946,18 +7946,23 @@ test('keeps dashboard terminals inset and scaled through aggressive viewport res
     await expect(preview).toHaveAttribute('data-natural-size', '1280x768');
     await expect(preview).toHaveAttribute('data-grid-size', initialGrid!);
     expect(Number(await preview.getAttribute('data-scale'))).toBeGreaterThan(0);
-    expect(
-      await preview.evaluate((element) => {
-        const frame = element.parentElement!.getBoundingClientRect(),
-          screen = element.querySelector<HTMLElement>('.xterm-screen')!.getBoundingClientRect();
-        return (
-          screen.left >= frame.left - 1 &&
-          screen.top >= frame.top - 1 &&
-          screen.right <= frame.right + 1 &&
-          screen.bottom <= frame.bottom + 1
-        );
-      }),
-    ).toBe(true);
+    // The scale follows the frame one animation frame after layout (ResizeObserver, then
+    // requestAnimationFrame), so a shrink briefly shows the previous, larger scale. Wait for the fitted
+    // scale; a preview that never fits still fails here (HS2-WGPTMS).
+    await expect
+      .poll(async () =>
+        preview.evaluate((element) => {
+          const frame = element.parentElement!.getBoundingClientRect(),
+            screen = element.querySelector<HTMLElement>('.xterm-screen')!.getBoundingClientRect();
+          return (
+            screen.left >= frame.left - 1 &&
+            screen.top >= frame.top - 1 &&
+            screen.right <= frame.right + 1 &&
+            screen.bottom <= frame.bottom + 1
+          );
+        }),
+      )
+      .toBe(true);
   }
   await page.screenshot({ path: 'target/visual-captures/hs2-281qc8-terminal-resize-after.png', fullPage: true });
 });
