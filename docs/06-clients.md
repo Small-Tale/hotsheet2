@@ -979,7 +979,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   same budget. Timed server routes return `Server-Timing: handler;dur=<ms>`, so each
   report separates server handler time from browser, bridge, or queueing time.
   In development, the project API bridge appends `bridge`, `bridge_queue`, and
-  `upstream` durations to that header and a random trace id. Request reports
+  `upstream` durations to that header and a random trace id. The local production
+  host's bridge (`createDevApp('local-host')`) keeps every local endpoint but adds
+  neither, and does not serve `/__hotsheet/dev/latency` (HS2-EA1RJC). Request reports
   record dispatch-to-headers, body read/parse, next paint, and the browser's
   Resource Timing pre-request interval when available. The fields are absent
   when the corresponding stage cannot be observed. Route labels template ids

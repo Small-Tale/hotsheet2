@@ -2,9 +2,10 @@
  * Local production host (HS2-587N4D): serves the built web client (`dist/`) with the same local
  * bridge the Vite dev server mounts, without loading Vite. `npm run prod` builds both and starts it.
  *
- * The bridge is `createDevApp(true)`: every local endpoint (project open, API proxy with the server
- * secret, folder picking, migration) stays enabled because this is the same local-machine host as
- * `npm run dev`. The host always serves the `/ux-demo` component catalog (HS2-EF4BGZ).
+ * The bridge is `createDevApp('local-host')`: every local endpoint (project open, API proxy with the
+ * server secret, folder picking, migration) stays enabled because this is the same local-machine host
+ * as `npm run dev`, while development diagnostics (bridge `Server-Timing` stages, trace ids and
+ * `/__hotsheet/dev/latency`) stay off (HS2-EA1RJC). The host always serves the `/ux-demo` component catalog (HS2-EF4BGZ).
  * The production browser bundle loads its code as a separate on-demand chunk.
  */
 import { createHash } from 'node:crypto';
@@ -470,7 +471,7 @@ export function clientReadyFile(environment: MachineHomeEnvironment = process.en
  */
 export function createLocalHostApp(
   distRoot: string,
-  bridge: Hono = createDevApp(true),
+  bridge: Hono = createDevApp('local-host'),
   desktopStorageDirectory = desktopStorageDirectoryFrom(),
   gateway: MiddlewareHandler = peerGateway(),
 ): Hono {

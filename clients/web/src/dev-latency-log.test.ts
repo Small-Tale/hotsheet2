@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createDevLatencyLog, devLatencyLogPath } from './dev-latency-log';
-import { createDevApp } from './dev-server';
+import { type BridgeMode, createDevApp } from './dev-server';
 import { projectSessionRegistry } from './project-bridge';
 
 const report = (label: string, duration_ms = 420) => ({
@@ -72,7 +72,7 @@ describe('dev latency log', () => {
 });
 
 describe('dev bridge latency route', () => {
-  const app = (dev: boolean, recorded: unknown[] = []) =>
+  const app = (dev: BridgeMode, recorded: unknown[] = []) =>
     createDevApp(
       dev,
       undefined,
@@ -120,12 +120,26 @@ describe('dev bridge latency route', () => {
     expect((await app(false).request('/__hotsheet/dev/latency', { method: 'POST', body: '{}' })).status).toBe(404);
   });
 
+  it('is absent from the local production host bridge (HS2-EA1RJC)', async () => {
+    const recorded: unknown[] = [];
+    const posted = await app('local-host', recorded).request('/__hotsheet/dev/latency', {
+      method: 'POST',
+      body: JSON.stringify({ reports: [report('click a')] }),
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(posted.status).toBe(404);
+    expect(recorded).toHaveLength(0);
+    expect((await app('local-host').request('/__hotsheet/dev/latency')).status).toBe(404);
+  });
+
   it('adds correlation and bridge stages only to a development project API response', async () => {
     const registry = projectSessionRegistry(),
       project = 'timing-fixture-project',
       fetchMock = vi
         .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(Response.json({ requests: [] }, { headers: { 'server-timing': 'handler;dur=0.5' } }));
+        .mockImplementation(() =>
+          Promise.resolve(Response.json({ requests: [] }, { headers: { 'server-timing': 'handler;dur=0.5' } })),
+        );
     registry.set(project, { url: 'http://127.0.0.1:19999', secret: 'private-fixture', storeIds: [] });
     try {
       const path = `/__hotsheet/project-api/${project}/permissions`;
@@ -138,6 +152,12 @@ describe('dev bridge latency route', () => {
       expect(response.headers.get('x-hotsheet-trace-id')).toMatch(/^[\da-f-]{36}$/);
       expect(response.headers.get('server-timing')).not.toContain('private-fixture');
       expect((await app(false).request(path)).status).toBe(404);
+      // HS2-EA1RJC: the local production host proxies the same request without bridge diagnostics.
+      const hosted = await app('local-host').request(path);
+      expect(hosted.status).toBe(200);
+      expect(await hosted.json()).toEqual({ requests: [] });
+      expect(hosted.headers.get('server-timing')).toBe('handler;dur=0.5');
+      expect(hosted.headers.has('x-hotsheet-trace-id')).toBe(false);
     } finally {
       fetchMock.mockRestore();
       registry.delete(project);

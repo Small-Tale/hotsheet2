@@ -138,8 +138,17 @@ const remoteMachines = createRemoteMachineBridge({
   request: remoteRequest,
 });
 
+/**
+ * Which bridge `createDevApp` builds (HS2-EA1RJC). `true` is the Vite development bridge, which
+ * also serves development diagnostics: the project API's bridge `Server-Timing` stages and
+ * `x-hotsheet-trace-id`, and the latency log at `/__hotsheet/dev/latency`. `'local-host'` is the
+ * local production host: every local-machine endpoint, without those diagnostics. `false` serves
+ * no local-machine endpoint.
+ */
+export type BridgeMode = boolean | 'local-host';
+
 export function createDevApp(
-  dev = true,
+  dev: BridgeMode = true,
   reveal = revealCorruptTicket,
   chooseFolder: () => Promise<string | undefined> = () => chooseLocalFolder(),
   setupGit = prepareLocalGitTicketStore,
@@ -171,6 +180,8 @@ export function createDevApp(
   } = { list: listRegisteredProjects, remove: removeRegisteredProject },
   machines: Pick<RemoteMachineBridge, 'proxy' | 'forget'> = remoteMachines,
 ): Hono {
+  const local = dev !== false,
+    diagnostics = dev === true;
   const app = new Hono();
   app.use('/__hotsheet/*', async (context, next) => {
     if (!remoteBrowserAuthRequired()) return next();
@@ -236,7 +247,7 @@ export function createDevApp(
   // The development latency monitor's durable log (HS2-ZGBQ5Q): the browser posts each slow
   // interaction/request once (event-driven, never polled); GET reads the recent reports back.
   app.post('/__hotsheet/dev/latency', async (context) => {
-    if (!dev) return context.notFound();
+    if (!diagnostics) return context.notFound();
     try {
       return context.json({ accepted: await latencyLog.record(await context.req.json()) });
     } catch (error) {
@@ -244,7 +255,7 @@ export function createDevApp(
     }
   });
   app.get('/__hotsheet/dev/latency', (context) => {
-    if (!dev) return context.notFound();
+    if (!diagnostics) return context.notFound();
     return context.json({ file: latencyLog.file, reports: latencyLog.recent() });
   });
   const conversationExports = createConversationExportBridge(chooseFolder);
@@ -418,7 +429,7 @@ export function createDevApp(
     }
   });
   app.post('/__hotsheet/projects/open', async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     try {
       const body = await context.req.json<{ root: string; ticketStore?: string }>();
       return context.json(await openLocalProject(body.root, body.ticketStore), 201);
@@ -433,7 +444,7 @@ export function createDevApp(
     }
   });
   app.post('/__hotsheet/server/recover-unhealthy', async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     try {
       await recover(await context.req.json<UnhealthyServerRecovery>());
       return context.json({ recovered: true });
@@ -445,7 +456,7 @@ export function createDevApp(
     }
   });
   app.post('/__hotsheet/folders/choose', async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     try {
       return context.json({ path: await chooseFolder() });
     } catch (error) {
@@ -456,7 +467,7 @@ export function createDevApp(
     }
   });
   app.post('/__hotsheet/conversation-exports/destination', async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     try {
       const body = await context.req.json<{ suggestedName: string }>();
       return context.json({ destination: await conversationExports.chooseDestination(body.suggestedName) });
@@ -468,7 +479,7 @@ export function createDevApp(
     }
   });
   app.post('/__hotsheet/conversation-exports/write', async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     try {
       return context.json(await conversationExports.write(await context.req.json<ConversationExportPayload>()), 201);
     } catch (error) {
@@ -479,7 +490,7 @@ export function createDevApp(
     }
   });
   app.post('/__hotsheet/conversation-exports/open', async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     try {
       return context.json({ conversation: await conversationExports.open() });
     } catch (error) {
@@ -490,7 +501,7 @@ export function createDevApp(
     }
   });
   app.post('/__hotsheet/projects/setup-git', async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     try {
       const body = await context.req.json<{ root: string; location?: string; existingOnly?: boolean }>();
       if (body.existingOnly !== undefined && typeof body.existingOnly !== 'boolean')
@@ -508,7 +519,7 @@ export function createDevApp(
     }
   });
   app.post('/__hotsheet/projects/setup-git-remote', async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     try {
       const body = await context.req.json<{ store: string; remote: string }>();
       await connectRemote(body.store, body.remote);
@@ -518,7 +529,7 @@ export function createDevApp(
     }
   });
   app.post('/__hotsheet/projects/migrate-hs1', async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     try {
       const body = await context.req.json<{ root: string; location?: string }>();
       return context.json(await migrate(body.root, body.location), 201);
@@ -530,7 +541,7 @@ export function createDevApp(
     }
   });
   app.post('/__hotsheet/projects/migration-jobs', async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     try {
       return context.json(await jobs.start(await context.req.json<MigrationStart>()), 202);
     } catch (error) {
@@ -538,7 +549,7 @@ export function createDevApp(
     }
   });
   const migrationStatus = async (context: Context, registeredOnly: boolean) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     try {
       const root = context.req.query('root'),
         rawAfter = context.req.query('after');
@@ -557,7 +568,7 @@ export function createDevApp(
   app.get('/__hotsheet/projects/migration-jobs', (context) => migrationStatus(context, false));
   app.get(REMOTE_MIGRATION_JOBS_PATH, (context) => migrationStatus(context, true));
   app.delete('/__hotsheet/projects/:project/hs1-data', async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     try {
       return context.json({ removed: await removeHs1(context.req.param('project')) });
     } catch (error) {
@@ -570,7 +581,7 @@ export function createDevApp(
   // Every open project's change long-poll over one browser request (HS2-6W1NNF), so projects
   // whose WebSockets fail cannot fill the browser's per-origin HTTP/1.1 connection pool.
   app.post(CHANGE_MUX_PATH, async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     let body: unknown;
     try {
       body = await context.req.json();
@@ -588,21 +599,21 @@ export function createDevApp(
     return context.json(await multiplexChangePolls(request, forward, context.req.raw.signal));
   });
   app.all('/__hotsheet/project-api/:project/*', async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     const prefix = `/__hotsheet/project-api/${encodeURIComponent(context.req.param('project'))}`;
     const path = context.req.path.slice(prefix.length) || '/';
-    return traceDevBridgeRequest((mark) =>
+    const forward = (mark?: (phase: 'dispatch' | 'headers') => void) =>
       proxyProjectRequest(
         context.req.param('project'),
         `${path}${new URL(context.req.url).search}`,
         context.req.raw,
         undefined,
         mark,
-      ),
-    );
+      );
+    return diagnostics ? traceDevBridgeRequest(forward) : forward();
   });
   app.post('/__hotsheet/projects/:project/corrupt-tickets/reveal', async (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     try {
       const body = await context.req.json<{ path: string }>();
       await reveal(context.req.param('project'), body.path);
@@ -615,7 +626,7 @@ export function createDevApp(
     }
   });
   app.get('/ux-demo', (context) => {
-    if (!dev) return context.notFound();
+    if (!local) return context.notFound();
     return context.html(`<!doctype html>
 <html lang="en">
   <head>
