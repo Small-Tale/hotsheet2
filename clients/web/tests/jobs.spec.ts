@@ -283,7 +283,14 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
     await disclosure.focus();
     await disclosure.press('Enter');
     await expect(summary.getByText('Checks / Unit tests', { exact: true })).toBeVisible();
+    // HS2-JYXWZ1: Output is a counted disclosure, collapsed until opened.
+    const output = summary.locator('[data-job-output]');
+    await expect(output).not.toHaveAttribute('open');
+    await expect(summary.getByText('Synthetic checks started', { exact: true })).toBeHidden();
+    await summary.screenshot({ path: testInfo.outputPath('job-output-closed.png'), animations: 'disabled' });
+    await output.locator('summary').click();
     await expect(summary.getByText('Synthetic checks started', { exact: true })).toBeVisible();
+    await summary.getByRole('button', { name: 'Collapse Check synthetic workspace', exact: true }).focus();
     await report({ action: 'progress', ...producer, step: 'unit', done: 7, total: 10 });
     await expect(summary).toContainText('70%');
     await report({ action: 'feed', ...producer, stream: 'out', text: 'Synthetic stream update delivered' });

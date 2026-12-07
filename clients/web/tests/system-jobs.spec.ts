@@ -150,6 +150,8 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
       text: 'Synthetic remote output',
     });
     await expect(remote).toContainText('80%');
+    // HS2-JYXWZ1: Output appears once the Job has written a line; it opens on request.
+    await remote.locator('[data-job-output] > summary').click();
     await expect(remote).toContainText('Synthetic remote output');
     await expect(local).toContainText('20%');
     await expect(local).not.toContainText('Synthetic remote output');

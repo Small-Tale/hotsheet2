@@ -2342,7 +2342,9 @@ empty-ticket overlay.
 
 Expand, collapse and reopen a Job; change progress and append output from the CLI.
 Confirm pushed changes without periodic Jobs requests, safe literal output, missing
-feed-range indication, and no feed reads while collapsed. Check cancel support and
+feed-range indication, and no feed reads while collapsed. Output is a closed
+disclosure counting lines; it reads the feed only when opened and is absent for a
+Job that never wrote output, such as a CI watch (HS2-JYXWZ1). Check cancel support and
 server refusals, an HTTP(S) Open action, finished dismissal, lease expiry/stalled,
 and hosting-side retention removal. Disconnect and reconnect the browser, restart
 the isolated server, and reopen the project; stale replies must not revive removed

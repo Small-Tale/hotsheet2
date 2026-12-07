@@ -5,6 +5,8 @@ import { responseDateMs, type ServerClocks, serverClocks } from './server-clock'
 
 export interface JobDetailsState {
   expanded: boolean;
+  /** HS2-JYXWZ1: the Output disclosure is open; its feed loads only then. */
+  outputOpen?: boolean;
   feed?: JobFeedPage;
   loading?: boolean;
   error?: string;
@@ -18,6 +20,8 @@ export interface JobsResourceState {
 }
 type Transport = Pick<Api, 'jobs' | 'jobFeed' | 'cancelJob' | 'dismissJob'>;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** HS2-JYXWZ1: a feed is read only for an expanded Job whose Output disclosure is open. */
+const readsOutput = (details: JobDetailsState | undefined) => Boolean(details?.expanded && details.outputOpen);
 
 /**
  * HS2-JR20NM: one hosting checkout, refreshed only by stream invalidations and explicit actions.
@@ -49,24 +53,25 @@ export function createJobsResource(
     state.value = { ...current, details: { ...current.details, [id]: { ...current.details[id], ...patch } } };
   }
   function feed(id: string): Promise<void> {
-    if (!active() || !state.peek().details[id]?.expanded) return Promise.resolve();
+    if (!active() || !readsOutput(state.peek().details[id])) return Promise.resolve();
     const pending = feeds.get(id);
     if (pending) {
       feedAgain.add(id);
-      return pending;
+      // A request that lands after the loop's last check but before its cleanup is not lost.
+      return pending.then(() => (feedAgain.has(id) ? feed(id) : undefined));
     }
     const operation = (async () => {
       do {
         feedAgain.delete(id);
         const current = state.peek();
         const job = current.page?.jobs.find((item) => item.id === id);
-        if (!active() || !job || !current.details[id]?.expanded) return;
+        if (!active() || !job || !readsOutput(current.details[id])) return;
         const epoch = generation;
         detail(id, { loading: true, error: undefined });
         try {
           // Read the current bounded tail, never an unbounded replay after a long disconnection.
           const page = await transport.jobFeed(route, id, Math.max(0, job.feed.next_seq - 101));
-          if (epoch === generation && state.peek().details[id]?.expanded) detail(id, { feed: page, loading: false });
+          if (epoch === generation && readsOutput(state.peek().details[id])) detail(id, { feed: page, loading: false });
         } catch (error) {
           if (epoch === generation) detail(id, { loading: false, error: message(error) });
         }
@@ -81,7 +86,8 @@ export function createJobsResource(
     if (!active()) return Promise.resolve();
     if (reading) {
       again = true;
-      return reading;
+      // A refresh that lands after the loop's last check but before its cleanup is not lost.
+      return reading.then(() => (again ? refresh() : undefined));
     }
     reading = (async () => {
       do {
@@ -99,11 +105,16 @@ export function createJobsResource(
           const details = Object.fromEntries(
             page.jobs.map((job) => {
               const old = previous.details[job.id];
-              return [job.id, changedEpoch ? { expanded: old?.expanded ?? false } : (old ?? { expanded: false })];
+              return [
+                job.id,
+                changedEpoch
+                  ? { expanded: old?.expanded ?? false, outputOpen: old?.outputOpen }
+                  : (old ?? { expanded: false }),
+              ];
             }),
           );
           state.value = { page, details, loading: false };
-          await Promise.all(page.jobs.filter((job) => details[job.id].expanded).map((job) => feed(job.id)));
+          await Promise.all(page.jobs.filter((job) => readsOutput(details[job.id])).map((job) => feed(job.id)));
         } catch (error) {
           if (active()) state.value = { ...state.peek(), loading: false, error: message(error) };
         }
@@ -134,6 +145,13 @@ export function createJobsResource(
       if (!current) return;
       detail(id, { expanded: !current.expanded });
       if (!current.expanded) void feed(id);
+    },
+    /** HS2-JYXWZ1: the Output disclosure's native toggle; opening it reads the bounded feed tail. */
+    output(id: string, open: boolean) {
+      const current = state.peek().details[id];
+      if (!current || Boolean(current.outputOpen) === open) return;
+      detail(id, { outputOpen: open });
+      if (open) void feed(id);
     },
     async act(id: string, action: 'cancel' | 'dismiss') {
       const current = state.peek();

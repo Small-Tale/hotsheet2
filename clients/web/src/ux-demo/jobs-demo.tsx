@@ -61,6 +61,8 @@ function reset() {
       liveness: 'stalled',
       progress: null,
       eta: null,
+      // HS2-JYXWZ1: a Job that never wrote output shows no Output section.
+      feed: { first_seq: 1, next_seq: 1 },
     }),
   ];
   const resource = createJobsResource('demo-jobs', 'demo-checkout', {

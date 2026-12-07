@@ -126,8 +126,8 @@ Jobs appear at the top of List View and the top of the **Started** column in
 Column View, separate from ticket rows. The ticket details header links to a
 Job it spawned. Workers view has a **System** column for each connected system,
 showing that system's Jobs. A compact summary shows title, status, progress, and
-ETA; expansion shows the step tree and bounded feed. The feed is collapsed by
-default. These surfaces do not make a Job draggable or editable as a ticket.
+ETA; expansion shows the step tree and the bounded feed behind a counted Output
+disclosure. The feed is collapsed by default. These surfaces do not make a Job draggable or editable as a ticket.
 
 The headless CLI can list, inspect, tail, cancel, retry, and dismiss Jobs and
 start owned, watch, and reported work. MCP provides equivalent observation and
@@ -142,8 +142,15 @@ revocation rules. Feed content is never included in notification payloads.
 The List and Started-column summaries share one static Job component outside the
 ticket listboxes. Ticket counts, selection, dragging and pagination still count
 only tickets; Jobs and Started tickets use one column scroller. Expanding a Job
-shows its hierarchical step labels and the latest 100 feed entries. Output is
-plain text; a missing earlier range is identified. Only expanded Jobs fetch feeds.
+shows its hierarchical step labels and, when the Job has written output, a
+collapsed **Output** disclosure counting the lines written (`feed.next_seq − 1`,
+from the Job view, without a feed read). Opening it shows the latest 100 feed
+entries as plain text; a missing earlier range is identified. Only an open Output
+of an expanded Job fetches its feed, and stream refreshes reread only open ones.
+A Job that has never written output shows no Output section, rather than an empty
+or disabled one (HS2-JYXWZ1): owned processes write their stdout and stderr lines
+and reported Jobs their `feed` reports, while CI watches never write a feed, so
+they never show Output.
 Cancel appears only for a declared capability on an active Job, Open only for a
 declared HTTP(S) URL, and Dismiss only after the server reports a terminal state.
 A rejected action uses the shared toast without inventing a successful transition;

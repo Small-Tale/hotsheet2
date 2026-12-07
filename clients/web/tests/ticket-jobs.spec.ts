@@ -76,6 +76,8 @@ test('HS2-4VK4BN linked Jobs in ticket summaries, header and reader @ci-webkit',
     const summary = body.locator(`[data-job-id="${job.id}"]`);
     await expect(summary.getByRole('button', { name: 'Expand Synthetic linked checks' })).toBeFocused();
     await page.keyboard.press('Enter');
+    // HS2-JYXWZ1: Output is a counted disclosure, collapsed until opened.
+    await summary.locator('[data-job-output] > summary').click();
     await expect(summary).toContainText('Synthetic linked output');
     await report({ action: 'progress', ...producer, step: 'unit', done: 7 });
     await expect(link).toContainText('70%');

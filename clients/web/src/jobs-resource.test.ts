@@ -84,11 +84,15 @@ describe('HS2-JR20NM Jobs resource', () => {
     await resource.refresh();
     expect(resource.state.value.error).toBeUndefined();
   });
-  it('reads bounded output only while expanded; collapse and empty/refill reset it', async () => {
+  it('reads bounded output only while expanded with Output open; collapse and empty/refill reset it', async () => {
     const { transport, resource } = setup();
     transport.jobs.mockResolvedValue(snapshot([{ ...job, feed: { first_seq: 100, next_seq: 301 } }]));
     await resource.refresh();
     resource.toggle(job.id);
+    await resource.refresh();
+    // HS2-JYXWZ1: expanding alone reads no feed; opening Output does.
+    expect(transport.jobFeed).not.toHaveBeenCalled();
+    resource.output(job.id, true);
     await resource.refresh();
     expect(transport.jobFeed).toHaveBeenLastCalledWith(job.checkout_id, job.id, 200);
     expect(resource.state.value.details[job.id]!.feed).toEqual(output);
@@ -108,6 +112,7 @@ describe('HS2-JR20NM Jobs resource', () => {
     const old = deferred<JobFeedPage>();
     transport.jobFeed.mockReturnValueOnce(old.promise);
     resource.toggle(job.id);
+    resource.output(job.id, true);
     transport.jobs.mockResolvedValue(snapshot([job], 'restarted'));
     const read = resource.resync();
     await Promise.resolve();
@@ -120,6 +125,7 @@ describe('HS2-JR20NM Jobs resource', () => {
     await resource.refresh();
     transport.jobFeed.mockRejectedValueOnce(new Error('feed unavailable'));
     resource.toggle(job.id);
+    resource.output(job.id, true);
     await Promise.resolve();
     await Promise.resolve();
     expect(resource.state.value.details[job.id]!.error).toBe('feed unavailable');
@@ -131,6 +137,32 @@ describe('HS2-JR20NM Jobs resource', () => {
     pending.resolve(output);
     await Promise.resolve();
     expect(resource.state.value.details[job.id]!.feed).toBeUndefined();
+  });
+  it('HS2-JYXWZ1 reads Output only while open, across refreshes, close, reopen and a changed epoch', async () => {
+    const { transport, resource } = setup();
+    await resource.refresh();
+    resource.output(job.id, true);
+    expect(transport.jobFeed).not.toHaveBeenCalled();
+    expect(resource.state.value.details[job.id]!.outputOpen).toBe(true);
+    resource.toggle(job.id);
+    await vi.waitFor(() => {
+      expect(resource.state.value.details[job.id]!.feed).toEqual(output);
+    });
+    expect(transport.jobFeed).toHaveBeenCalledOnce();
+    await resource.applyEvents([event(10)]);
+    expect(transport.jobFeed).toHaveBeenCalledTimes(2);
+    resource.output(job.id, true);
+    expect(transport.jobFeed).toHaveBeenCalledTimes(2);
+    resource.output(job.id, false);
+    await resource.applyEvents([event(11)]);
+    expect(transport.jobFeed).toHaveBeenCalledTimes(2);
+    transport.jobs.mockResolvedValue(snapshot([job], 'restarted'));
+    resource.output(job.id, true);
+    await resource.resync();
+    expect(resource.state.value.details[job.id]).toMatchObject({ expanded: true, outputOpen: true });
+    expect(transport.jobFeed).toHaveBeenCalledTimes(4);
+    resource.output('missing', true);
+    expect(resource.state.value.details.missing).toBeUndefined();
   });
   it('deduplicates actions, exposes server refusals, and never optimistically finishes', async () => {
     const { transport, resource } = setup();

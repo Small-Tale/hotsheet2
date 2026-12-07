@@ -66,6 +66,19 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       await resource.refresh();
       render();
       expect(summary().querySelector('[aria-expanded="true"]')).not.toBeNull();
+      // HS2-JYXWZ1: expanding shows a collapsed, counted Output; opening it reads the feed.
+      expect(transport.jobFeed).not.toHaveBeenCalled();
+      const output = summary().querySelector<HTMLDetailsElement>('[data-job-output]')!;
+      expect(output.open).toBe(false);
+      expect(output.querySelector('summary')?.textContent).toContain('1 line');
+      output.open = true;
+      output.dispatchEvent(new Event('toggle'));
+      await vi.waitFor(() => {
+        expect(resource.state.peek().details[job.id]?.feed).toBeDefined();
+      });
+      render();
+      expect(transport.jobFeed).toHaveBeenCalledOnce();
+      expect(summary().querySelector<HTMLDetailsElement>('[data-job-output]')!.open).toBe(true);
       expect(summary().textContent).toContain('<script>synthetic output</script>');
       expect(summary().querySelector('script')).toBeNull();
       click('open-job-url');
@@ -85,6 +98,35 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       resource.dispose();
     },
   );
+  it('HS2-JYXWZ1 shows no Output section for a Job that never wrote output, and counts lines otherwise', () => {
+    const render = (next_seq: number) => {
+      const job = demoJob({ kind: { family: 'watch', name: 'github-actions' }, feed: { first_seq: 1, next_seq } });
+      document.body.innerHTML = String(
+        TicketList({
+          tickets: [ticket],
+          jobs: {
+            projectId: 'project',
+            now: 0,
+            state: {
+              loading: false,
+              details: { [job.id]: { expanded: true } },
+              page: { checkout_id: job.checkout_id, epoch: 'epoch', cursor: 1, jobs: [job], unreadable: [] },
+            },
+          },
+        }),
+      );
+      return document.querySelector<HTMLElement>('[data-component="job-summary"]')!;
+    };
+    let summary = render(1);
+    expect(summary.querySelector('[data-job-output]')).toBeNull();
+    expect(summary.textContent).not.toContain('Output');
+    expect(summary.textContent).not.toContain('No output yet');
+    summary = render(4);
+    const output = summary.querySelector<HTMLDetailsElement>('[data-job-output]')!;
+    expect(output.open).toBe(false);
+    expect(output.querySelector('summary')?.textContent).toMatch(/Output\s*3 lines/u);
+    expect(output.querySelector('[data-key^="feed:"]')).toBeNull();
+  });
   it('HS2-GS868H marks an ETA estimate in the Started card text and its accessible names', () => {
     const job = demoJob({
       status: 'waiting',

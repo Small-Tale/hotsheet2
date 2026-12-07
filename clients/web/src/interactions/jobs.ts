@@ -1,7 +1,7 @@
-import { delegate } from 'kerfjs';
+import { delegate, delegateCapture } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { JOB_ACTIONS, JOBS_RETRY_ACTION, TICKET_JOBS_LINK_ACTION } from '../interaction-attrs/jobs';
+import { JOB_ACTIONS, JOB_OUTPUT_ACTION, JOBS_RETRY_ACTION, TICKET_JOBS_LINK_ACTION } from '../interaction-attrs/jobs';
 import { jobUrl } from '../job-presentation';
 import type { JobsResource } from '../jobs-resource';
 import { openExternal } from '../open-external';
@@ -32,6 +32,15 @@ export function wireJobs(
     delegate<HTMLElement>(root, 'click', JOBS_RETRY_ACTION.selector, (_event, target) => {
       const project = target.closest<HTMLElement>('[data-jobs-project]')?.dataset.jobsProject;
       if (project) void lookup(project)?.resync();
+    }),
+  );
+  scope.add(
+    delegateCapture<HTMLDetailsElement>(root, 'toggle', JOB_OUTPUT_ACTION.selector, (_event, target) => {
+      const summary = target.closest<HTMLElement>('[data-job-id][data-job-project]');
+      const id = summary?.dataset.jobId;
+      const project = summary?.dataset.jobProject;
+      if (!id || !project) return;
+      lookup(project)?.output(id, target.open);
     }),
   );
   for (const [name, action] of Object.entries(JOB_ACTIONS)) {
