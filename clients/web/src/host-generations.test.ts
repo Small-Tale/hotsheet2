@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -396,19 +397,46 @@ describe('process and relay evidence (HS2-ZCP4QG)', () => {
     async () => {
       const { snapshots, root } = fixture();
       // HS2-ZCP4QG: the running Node binary stands in for the server. A copied `/bin/sleep` was
-      // a multi-call coreutils on Linux CI (it exits when renamed) and a relocated platform
-      // binary on macOS that a loaded full suite saw die at once (`ps` showed it `<defunct>`).
+      // a multi-call coreutils on Linux CI (it exits when renamed) and, on macOS, a platform
+      // binary the kernel kills outside the system volume. A relocated Homebrew Node cannot find
+      // its `@rpath/libnode` dylib and aborts in dyld; the library path below keeps it loadable.
+      // Either way the doomed child was still in the process table when an unloaded prune ran,
+      // so the test passed alone and failed only when a loaded run let it die first.
+      const node = realpathSync(process.execPath);
       const sleeper = resolve(root, 'target/sleeper');
-      copyFileSync(process.execPath, sleeper, constants.COPYFILE_FICLONE);
+      copyFileSync(node, sleeper, constants.COPYFILE_FICLONE);
       chmodSync(sleeper, 0o755);
+      const libraries = [resolve(dirname(node), '../lib'), dirname(node)].join(':');
       const time = clock(Date.now());
       const lease = acquireGeneration(snapshots, [{ name: 'hotsheet-server', source: sleeper }], { now: time.now });
-      const child = spawn(lease.path('hotsheet-server'), ['-e', 'setTimeout(() => {}, 30_000)'], {
-        detached: true,
-        stdio: 'ignore',
-      });
-      await new Promise((resolveSpawn) => child.once('spawn', resolveSpawn));
+      const child = spawn(
+        lease.path('hotsheet-server'),
+        ['-e', "process.stdout.write('ready\\n'); setTimeout(() => {}, 30_000)"],
+        {
+          detached: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: { ...process.env, DYLD_LIBRARY_PATH: libraries, LD_LIBRARY_PATH: libraries },
+        },
+      );
       try {
+        // HS2-ZCP4QG: prune only once the stand-in is demonstrably running from the generation,
+        // never while it may still be dying from a failed load.
+        let stderr = '';
+        child.stderr.on('data', (chunk: Buffer) => {
+          stderr += chunk.toString();
+        });
+        const ready = await new Promise<boolean>((resolveReady) => {
+          child.stdout.on('data', (chunk: Buffer) => {
+            if (chunk.toString().includes('ready')) resolveReady(true);
+          });
+          child.once('exit', () => {
+            resolveReady(false);
+          });
+          child.once('error', () => {
+            resolveReady(false);
+          });
+        });
+        expect(ready, `stand-in exited before it ran: ${stderr}`).toBe(true);
         lease.release();
         time.advance(GENERATION_GRACE_MS * 2);
         const options = {
