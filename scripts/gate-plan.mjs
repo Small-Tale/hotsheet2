@@ -65,6 +65,7 @@ export const ROOT_TOOLING_TESTS = [
   'verified-worktree-cleanup',
   'ci-failure-parse',
   'ci-failure-attribution',
+  'failing-test-coverage',
   'integration-record',
   'gate-plan',
   'gate-edge-plan',

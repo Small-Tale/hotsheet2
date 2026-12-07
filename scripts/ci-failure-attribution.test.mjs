@@ -11,7 +11,9 @@ import {
   areaOf,
   attribute,
   changedFiles,
+  FAILING_COVERAGE_ARTIFACT,
   fetchRun,
+  fetchRunCoverage,
   fileAll,
   MARKER,
   nextestFiles,
@@ -28,6 +30,7 @@ import {
 } from './ci-failure-attribution.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import { parseLog } from './ci-failure-parse.mjs';
+import { relabel } from './failing-test-coverage.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
@@ -492,6 +495,78 @@ test('HS2-HAHX20 fetchRun reads every attempt through gh and refuses a run still
     () => fetchRun('9003', { run: gh({ attempt: 1, status: 'in_progress' }) }),
     /attribute it after CI completes/,
   );
+});
+
+test("HS2-WJFE7P a red run's failing-test coverage artifact feeds ranking; a run without one adds none", () => {
+  // What scripts/failing-test-coverage.mjs uploads: llvm-cov records labelled with the failing test.
+  const uploaded = relabel(
+    [
+      'TN:',
+      'SF:/home/runner/work/demo/demo/crates/demo-store/src/log.rs',
+      'DA:3,2',
+      'end_of_record',
+      'TN:',
+      'SF:/home/runner/.cargo/registry/src/index/dep-1.0.0/src/lib.rs',
+      'DA:1,1',
+      'end_of_record',
+    ].join('\n'),
+    'index::tests::rebuilds',
+  );
+  const downloads = [];
+  const gh = (artifact) => (binary, args) => {
+    assert.equal(binary, 'gh');
+    if (args.includes('--json'))
+      return {
+        status: 0,
+        stdout: JSON.stringify({ databaseId: 77, attempt: 1, conclusion: 'failure', status: 'completed' }),
+      };
+    if (args[1] === 'download') {
+      downloads.push(args);
+      if (!artifact) return { status: 1, stderr: 'no valid artifacts found to download' };
+      writeFileSync(join(args.at(-1), 'failing-test-coverage.lcov'), artifact);
+      return { status: 0 };
+    }
+    return { status: 0, stdout: '' };
+  };
+  const scratch = () => mkdtempSync(join(tmpdir(), 'hs2-wjfe7p-'));
+  const red = fetchRun('77', { run: gh(uploaded), scratch });
+  assert.deepEqual(downloads[0].slice(0, 5), ['run', 'download', '77', '--name', FAILING_COVERAGE_ARTIFACT]);
+  assert.deepEqual(red.coverage, [uploaded]);
+  const repo = memoryRepo(MODULES);
+  const coverage = parseLcov(red.coverage[0], repo.files);
+  assert.deepEqual(
+    [...coverage].map(([key, files]) => [key, [...files]]),
+    [['index::tests::rebuilds', ['crates/demo-store/src/log.rs']]],
+  );
+  const ranked = rankFailure(
+    failure({ framework: 'nextest', test: 'demo-store index::tests::rebuilds', binary: 'demo-store' }),
+    tickets(['TS-FFFFFF', ['crates/demo-store/src/format.rs']], ['TS-GGGGGG', ['crates/demo-store/src/log.rs']]),
+    repo,
+    rankingContext(repo, { coverage }),
+  );
+  assert.equal(summary(ranked)[0], 'TS-GGGGGG covers_changed 52');
+
+  // An older or green run has no artifact: nothing is added and the scratch directory is gone.
+  let made;
+  assert.deepEqual(
+    fetchRunCoverage('78', {
+      run: gh(null),
+      scratch: () => (made = scratch()),
+    }),
+    [],
+  );
+  assert.equal(existsSync(made), false);
+  // A green run is not asked.
+  const before = downloads.length;
+  const green = fetchRun('79', {
+    run: (binary, args) =>
+      args.includes('--json')
+        ? { status: 0, stdout: JSON.stringify({ attempt: 1, conclusion: 'success', status: 'completed' }) }
+        : assert.fail(`unexpected gh ${args.join(' ')}`),
+    scratch,
+  });
+  assert.deepEqual(green.coverage, []);
+  assert.equal(downloads.length, before);
 });
 
 /** An in-memory stand-in for `hotsheet-cli` with the same command shapes the filer uses. */

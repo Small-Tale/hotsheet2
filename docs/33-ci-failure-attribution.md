@@ -14,6 +14,7 @@ node scripts/ci-failure-attribution.mjs --manifest <batch.json> --store <ticket-
 
 # Rank with per-test coverage where it exists (HS2-73RY95); repeatable.
 node scripts/ci-failure-attribution.mjs ... --coverage <per-test.lcov>
+# (--run also reads the run's failing-test-coverage-lcov artifact, HS2-WJFE7P.)
 
 # Print the proposed follow-ups without writing anything.
 node scripts/ci-failure-attribution.mjs ... --dry-run
@@ -85,7 +86,17 @@ For each failure, every batch ticket gets its strongest signal:
 
 The repository has no CODEOWNERS file, so path ownership means the area that owns a path.
 
-Coverage is read from lcov, grouped by test name (`TN:`). A name is a test file (resolved like a failure's paths) or a test id; for nextest, the test path without the binary. Only source records with at least one hit line count. Suite-level lcov, whose test name is empty, cannot say what one failing test ran, so it is ignored. vitest and the migrator emit only suite-level lcov today, and Rust emits none; producing per-test coverage in CI is HS2-WJFE7P.
+Coverage is read from lcov, grouped by test name (`TN:`). A name is a test file (resolved like a failure's paths) or a test id; for nextest, the test path without the binary. Only source records with at least one hit line count. Suite-level lcov, whose test name is empty, cannot say what one failing test ran, so it is ignored. vitest and the migrator emit only suite-level lcov.
+
+**Per-test coverage from CI (HS2-WJFE7P).** When the instrumented test run of the `coverage (Rust, gated)` job fails, two steps follow it, and a green run skips both:
+
+- `scripts/failing-test-coverage.mjs` reads the failed tests from that run's nextest JUnit report (at most five; ids that cannot go in a filter are skipped and counted). For each one it clears the profiles, reruns that test alone with `cargo llvm-cov nextest --no-report -E 'binary_id(..) & test(=..)'` against the instrumented build already in the target directory, so nothing rebuilds, and writes its `cargo llvm-cov report --lcov` with every record labelled `TN:<test path>`.
+- The step uploads the result as the `failing-test-coverage-lcov` artifact.
+
+Measured locally on 2026-12-08 against the whole-workspace instrumented build: one failing test took 19 s end to end, mostly the workspace-wide `llvm-cov report`. Its lcov resolved to the one repository file the test executes. So the five-test cap bounds the added time on a red run to a few minutes, and the step has a 30-minute timeout. A rerun that passes as a flake still records what it executed, because the coverage, not the outcome, is the signal. With `--run`, attribution downloads that artifact when the run has one and ranks with it as if it were given with `--coverage`. A green run, or one from before the artifact existed, adds none, so batch (HS2-9G0M3V) and CI-staged (HS2-GT57BQ) attribution use it without a new flag. This was chosen over a per-test map of every test on every run: attribution only asks about the tests that failed, a full map would need thousands of profile exports per run, and the rerun covers the exact red commit. Limits:
+
+- A Rust failure seen only by `fmt · clippy · test`, and not by the coverage job, has no coverage.
+- vitest, Playwright and migrator failures stay suite-level.
 
 The Rust module graph reads `crate::`, `super::`, `self::` and the crate's own name (from its integration tests), in `use` items, `use` brace groups and expressions, and resolves each to the deepest module file it names. A `#[path = "foo_tests.rs"] mod tests;` sibling is the module `foo::tests`, so its `super` is `foo`. A nextest test path through such a module names both files, and the module it tests keeps `failure_file_changed`. Uses are direct: the failing file's, plus those of the module it tests when it reaches that module through `super`. Uses are not chained through the crate, other crates are left to `crate_dependency`, and the crate root (`lib.rs`, `main.rs`) never counts as a used module, so the signal separates one module from the rest of its crate.
 
@@ -104,6 +115,5 @@ A failure that appears in an earlier attempt but not in the latest, a run whose 
 ## Not yet built
 
 - Optional bisect of suspect commits on a scratch branch, in the background, updating the follow-up with the result: HS2-9PHHHS.
-- Per-test coverage produced in CI, so `covers_changed` has data to read: HS2-WJFE7P.
 
 Batch mode supplies the manifest and invokes the command after a red covering run (HS2-9G0M3V). Its completion rule, that a ticket completes only once each failure its batch caused has a linked follow-up, reads the `filed` output.

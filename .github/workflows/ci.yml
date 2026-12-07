@@ -181,7 +181,7 @@ jobs:
         env:
           # Keep Ubuntu's global Zsh completion cache out of the disposable checkout (HS2-XM6M6M).
           skip_global_compinit: '1'
-        run: node --test --import ./scripts/root-test-reads-preload.mjs scripts/test-quiet.test.mjs scripts/test-profile.test.mjs scripts/gate-timings.test.mjs scripts/gate-review.test.mjs scripts/playwright-retries.test.mjs scripts/ci-gate.test.mjs scripts/gate-plan.test.mjs scripts/gate-budget.test.mjs scripts/gate-test-plan.test.mjs scripts/gate-case-rerun.test.mjs scripts/gate-ticket-profile.test.mjs scripts/local-gate.test.mjs scripts/job-progress.test.mjs scripts/installed-dependencies.test.mjs scripts/git-hooks.test.mjs scripts/windows-crt-directives.test.mjs scripts/windows-crt-link-correlation.test.mjs scripts/throughput-baseline.test.mjs scripts/platform-matrix.test.mjs scripts/browser-engines.test.mjs scripts/main-integration-options.test.mjs scripts/main-integration-authority.test.mjs scripts/integration-batch.test.mjs scripts/ci-completion-proposal.test.mjs scripts/verified-worktree-cleanup.test.mjs scripts/ci-failure-parse.test.mjs scripts/ci-failure-attribution.test.mjs scripts/integration-record.test.mjs scripts/gate-edge-plan.test.mjs scripts/main-integration-window.test.mjs scripts/macos-dev-signing.test.mjs scripts/root-test-reads.test.mjs scripts/windows-cfg-check.test.mjs scripts/script-test-temp-cleanup.test.mjs
+        run: node --test --import ./scripts/root-test-reads-preload.mjs scripts/test-quiet.test.mjs scripts/test-profile.test.mjs scripts/gate-timings.test.mjs scripts/gate-review.test.mjs scripts/playwright-retries.test.mjs scripts/ci-gate.test.mjs scripts/gate-plan.test.mjs scripts/gate-budget.test.mjs scripts/gate-test-plan.test.mjs scripts/gate-case-rerun.test.mjs scripts/gate-ticket-profile.test.mjs scripts/local-gate.test.mjs scripts/job-progress.test.mjs scripts/installed-dependencies.test.mjs scripts/git-hooks.test.mjs scripts/windows-crt-directives.test.mjs scripts/windows-crt-link-correlation.test.mjs scripts/throughput-baseline.test.mjs scripts/platform-matrix.test.mjs scripts/browser-engines.test.mjs scripts/main-integration-options.test.mjs scripts/main-integration-authority.test.mjs scripts/integration-batch.test.mjs scripts/ci-completion-proposal.test.mjs scripts/verified-worktree-cleanup.test.mjs scripts/ci-failure-parse.test.mjs scripts/ci-failure-attribution.test.mjs scripts/failing-test-coverage.test.mjs scripts/integration-record.test.mjs scripts/gate-edge-plan.test.mjs scripts/main-integration-window.test.mjs scripts/macos-dev-signing.test.mjs scripts/root-test-reads.test.mjs scripts/windows-cfg-check.test.mjs scripts/script-test-temp-cleanup.test.mjs
 
       - name: Test browser shard completeness guard
         run: node --test scripts/verify-playwright-shards.test.mjs
@@ -390,6 +390,7 @@ jobs:
           echo "$RUNNER_TEMP/git-filter-repo/bin" >> "$GITHUB_PATH"
 
       - name: Collect Rust coverage
+        id: collect
         # `-D warnings` breaks coverage instrumentation builds; unset it here. `--no-report`
         # runs the tests + collects profiles once; the report/gate steps reuse them.
         # Clean the dedicated target before collection so reused profile names
@@ -427,6 +428,29 @@ jobs:
         # a real regression fails the job without flaking on normal fluctuation. Raise as
         # coverage climbs.
         run: cargo llvm-cov report --summary-only --fail-under-lines 80
+
+      # HS2-WJFE7P: per-test coverage of the failing tests only, for CI failure attribution
+      # (docs/33). Each failed test (at most five) reruns alone against the instrumented build
+      # above, so nothing rebuilds, and its lcov is labelled with the test's name. A green run
+      # skips both steps.
+      - name: Coverage of the failing tests
+        if: failure() && steps.collect.outcome == 'failure'
+        timeout-minutes: 30
+        env:
+          RUSTFLAGS: ''
+        run: >-
+          node scripts/failing-test-coverage.mjs
+          --junit target/nextest/default/junit.xml
+          --out failing-test-coverage.lcov --limit 5
+          -- dbus-run-session -- bash .github/scripts/with-secret-service.sh
+
+      - name: Upload the failing tests' coverage
+        if: failure() && steps.collect.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: failing-test-coverage-lcov
+          path: failing-test-coverage.lcov
+          if-no-files-found: ignore
 
   # The full Playwright suite, sharded (HS2-D95TXJ). Locally agents run only the specs a
   # ticket affects; this job verifies the whole browser suite during the `final_testing`

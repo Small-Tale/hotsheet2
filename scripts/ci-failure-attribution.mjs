@@ -13,7 +13,8 @@
 // follow-up, only the flake bug docs/test-quarantine.md requires (reused across runs). `--dry-run`
 // prints the proposals and writes nothing. docs/33-ci-failure-attribution.md describes the contract.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { command } from './ci-completion-proposal.mjs';
@@ -830,7 +831,33 @@ export function fileAll(result, { store, projectId, run = command, actor = {} })
 // CI inputs
 
 /** Parse the failed output of a GitHub Actions run through `gh`, comparing attempts for flakes. */
-export function fetchRun(runId, { project, run = command } = {}) {
+// HS2-WJFE7P: the coverage job of a red run uploads per-test lcov of its failing Rust tests under this name
+// (scripts/failing-test-coverage.mjs). Green runs, and runs from before it existed, have none.
+export const FAILING_COVERAGE_ARTIFACT = 'failing-test-coverage-lcov';
+
+/** The per-test lcov texts a run uploaded, or none when the run has no such artifact. */
+export function fetchRunCoverage(
+  runId,
+  { project, run = command, scratch = () => mkdtempSync(join(tmpdir(), 'hs2-attribution-coverage-')) } = {},
+) {
+  const directory = scratch();
+  try {
+    const downloaded = run(
+      'gh',
+      ['run', 'download', String(runId), '--name', FAILING_COVERAGE_ARTIFACT, '--dir', directory],
+      project,
+    );
+    if (downloaded.status !== 0 || !existsSync(directory)) return [];
+    return readdirSync(directory)
+      .filter((name) => name.endsWith('.lcov'))
+      .sort()
+      .map((name) => readFileSync(join(directory, name), 'utf8'));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+export function fetchRun(runId, { project, run = command, scratch } = {}) {
   const viewed = run(
     'gh',
     ['run', 'view', String(runId), '--json', 'databaseId,attempt,conclusion,status,headSha,url'],
@@ -858,6 +885,7 @@ export function fetchRun(runId, { project, run = command } = {}) {
       conclusion: info.conclusion,
     },
     parsed: combineAttempts(latest, earlier),
+    coverage: info.conclusion === 'success' ? [] : fetchRunCoverage(runId, { project, run, scratch }),
   };
 }
 
@@ -938,6 +966,7 @@ export function main(argv, { run: spawn = command, log = console.log, cwd = proc
   }
   const coverage = new Map();
   for (const path of options.coverage) parseLcov(readFileSync(resolve(cwd, path), 'utf8'), repo.files, coverage);
+  for (const text of input.coverage ?? []) parseLcov(text, repo.files, coverage);
   const result = attribute({ manifest, parsed: input.parsed, run: input.run, repo, coverage });
   if (options['dry-run']) {
     result.dryRun = true;
