@@ -5902,7 +5902,10 @@ dispatcher (§26.30) while it lasts.
   it as `coordination_pool_changed`, which the target feed answers as
   `pool_changed: true` (omitted when false, and by an older host). Either a pool
   change or a change of the released run's own ticket wakes the loop while the run
-  reads `intervened`, whether or not a session of the owner is still there.
+  reads `intervened`, whether or not a session of the owner is still there. A write
+  that only renews availability leases (each session's `expires_at`, and the pool's
+  `revision`) is no pool change (HS2-ASS407): the relay renews a site worker in its
+  home's pool on every pass, and counting that would make each pass wake the next.
 - **Reported** like any assignment: the `assignments` member of `plan` and `tick` adds
   `returned_at_ms`, the decision log's `assignment` record has detail
   `review_returned`, and `scheduler explain` answers `no_live_dispatcher` with the
@@ -7531,6 +7534,18 @@ offered the run's exact ticket to it, the session is told with the request kind
 `site_assigned` (§26.16). The host pushes the same request only once. The session's
 waiting run reads the home's pool in `scheduler_assignments`. Its assignment names
 `home_target_id`, and the waiting rules of §26.24 apply to the home's dispatcher.
+
+**Woken by the home (HS2-ASS407).** The offer and the acceptance are recorded only by
+an applied pass's relay, and nothing on the run's own site reports either. So the home
+of every unfinished run on another site is followed, and a page of the home's target
+feed wakes the loop when its pool changed (the dispatcher offered the ticket) or the
+run's ticket changed in the home's own clone (the site's claim arrived), whether or
+not a session of the owner is on the home. A pool event the platform stream drops is
+read at the follower's next request (the checkout watch reconciles on every request,
+HS2-BN9MMJ), so it is late by at most one long poll. A run the site already sees
+`dispatched` while the home still offers its ticket waiting `claim_not_taken` is
+asked about again on the release schedule below, counted from the dispatch and ending
+at the same cap, without asking a person.
 
 **Joined on a site (HS2-26Z8KB).** A session on such a site counts as joined when it
 is a member of either pool: its own site clone's (the host's listing, as for any

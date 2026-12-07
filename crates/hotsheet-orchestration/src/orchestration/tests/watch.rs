@@ -2646,6 +2646,98 @@ fn hs2_esvyqh_a_pool_change_or_a_ticket_change_wakes_a_released_run() {
     assert!(!step(&mut state, &mut tx));
 }
 
+/// HS2-ASS407: the home of an unfinished run on another site of its project is
+/// followed, and a change of its pool (the dispatcher's offer) or of the run's ticket in
+/// the home's clone (the site's claim arriving) wakes the scheduler, whose relay tells
+/// the site's session or records the acceptance. No session of the owner is on the
+/// home, and the run is still worked, not released. While target 2 is not a site of
+/// target 1 the same changes wake nothing; another ticket's change wakes nothing.
+#[test]
+fn hs2_ass407_a_home_pool_or_ticket_change_wakes_an_unfinished_site_run() {
+    let feed = Arc::new(Feed::default());
+    let m = machine_with(10, false, unsupported, Some(feed.clone()));
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let actions = [TargetAction::TicketsRead, TargetAction::WorkStart];
+    bind_and_allow(&m, 1, &actions, &mut tx);
+    bind_and_allow(&m, 2, &actions, &mut tx);
+    let orchestration = m.orchestration_ticket("Coordinate");
+    let ticket = target_ticket(&m, "Worked on a site");
+    m.runtime
+        .run_dispatch(
+            &m.owner.id,
+            serde_json::from_value(json!({
+                "ticket": {"connection_id": m.owner_connection(),
+                    "native_id": orchestration.id.to_string()},
+                "target_id": id(2), "connection_id": m.target_connection(),
+                "native_id": ticket.id.to_string(), "operation_id": "op-site",
+                "worker_id": "site-worker",
+            }))
+            .unwrap(),
+            Some(&worker()),
+            &mut tx,
+        )
+        .unwrap();
+    let connection = m.target_connection();
+    let mut state = WatchState::default();
+    let step = |state: &mut WatchState, tx: &mut Transaction<'_>| {
+        m.runtime.watch_step(&m.owner.id, &id(1), state, 8_000, tx)
+    };
+    // Target 1 is no one's home yet: nothing to follow there.
+    assert!(!step(&mut state, &mut tx).active);
+    assert!(
+        m.runtime
+            .site_handoff_watch_homes(
+                &m.owner.id,
+                &m.runtime.run_list(&m.owner.id, false).unwrap()
+            )
+            .is_empty()
+    );
+    let revision = m.runtime.declarations(&m.owner.id).unwrap().revision;
+    m.runtime
+        .request(
+            "PATCH",
+            &format!("/checkouts/{}/orchestration/targets/{}", m.owner.id, id(2)),
+            &json!({"expected_revision": revision, "label": "Target", "site_of": id(1)}),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(
+        m.runtime.site_handoff_watch_homes(
+            &m.owner.id,
+            &m.runtime.run_list(&m.owner.id, false).unwrap()
+        ),
+        vec![id(1)],
+        "the home of a run that is still worked is followed"
+    );
+    let first = step(&mut state, &mut tx);
+    assert!(first.active, "{first:?}");
+    assert!(!step(&mut state, &mut tx).woke_scheduler, "nothing changed");
+    for _ in 0..2 {
+        feed.pool_changed();
+        let woken = step(&mut state, &mut tx);
+        assert!(
+            woken.woke_scheduler,
+            "an offer in the home's pool: {woken:?}"
+        );
+    }
+    assert!(
+        !step(&mut state, &mut tx).woke_scheduler,
+        "nothing changed since"
+    );
+    feed.push(&connection, &ticket);
+    assert!(
+        step(&mut state, &mut tx).woke_scheduler,
+        "the site's claim reached the home's clone"
+    );
+    let other = target_ticket(&m, "Unrelated");
+    feed.push(&connection, &other);
+    assert!(!step(&mut state, &mut tx).woke_scheduler);
+}
+
 /// HS2-QY5YRN: a planned ticket's effective due date reaches the ready work from the
 /// target read (its own date, else its open milestone's, in the target project's zone),
 /// and a ticket edit, a milestone change and a time-zone change each re-read it from

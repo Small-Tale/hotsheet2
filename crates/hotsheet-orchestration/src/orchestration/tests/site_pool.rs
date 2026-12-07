@@ -635,6 +635,85 @@ fn hs2_rcr4a6_a_released_handoff_is_asked_about_again_with_a_doubling_interval()
     assert!(!SITE_EVIDENCE_LAG.contains(&"handoff_out_of_scope"));
 }
 
+/// HS2-ASS407: a dispatched site run whose home still offers the ticket waiting for the
+/// claim (`claim_not_taken`) is asked again on the release schedule, counted from the
+/// dispatch, until the cap. Any other phase, waiting code or run state names no time.
+#[test]
+fn hs2_ass407_a_claim_the_home_has_not_seen_is_asked_about_again_from_the_dispatch() {
+    use crate::orchestration::assignment::{SITE_HANDOFF_GIVE_UP_MS, site_accept_retry_at};
+    use crate::orchestration::site_pool::HostedPoolAssignment;
+    use hotsheet_ticketing::orchestration::{Run, RunState};
+    let dispatched = 5_000_000_u64;
+    let run = |state: &str| -> Run {
+        serde_json::from_value(serde_json::json!({
+            "run_id": "run-1", "owner_checkout_id": "owner", "operation_id": "op",
+            "ticket": {"connection_id": "owner-connection", "native_id": "goal"},
+            "target": {"target_id": "site", "connection_id": "store", "native_id": "ticket"},
+            "mode": "dispatcher", "state": state,
+            "created_at_ms": 1_000, "updated_at_ms": dispatched,
+            "history": [
+                {"at_ms": 1_000, "to": "queued"},
+                {"at_ms": dispatched, "from": "queued", "to": state},
+            ],
+        }))
+        .unwrap()
+    };
+    let assigned = |phase: Phase, waiting: Option<&str>| HostedPoolAssignment {
+        assignment_id: "assign-1".into(),
+        connection_id: "store".into(),
+        native_id: "ticket".into(),
+        slug: "TGT-1".into(),
+        phase,
+        base: "0".repeat(40),
+        commit: None,
+        recorded: None,
+        waiting: waiting.map(Into::into),
+    };
+    let lagging = assigned(Phase::Offered, Some("claim_not_taken"));
+    let dispatched_run = run("dispatched");
+    assert_eq!(dispatched_run.state, RunState::Dispatched);
+    for (now, at) in [
+        (dispatched, dispatched + 1_000),
+        (dispatched + 1_000, dispatched + 3_000),
+        (dispatched + 63_000, dispatched + 123_000),
+    ] {
+        assert_eq!(
+            site_accept_retry_at(&dispatched_run, Some(&lagging), now),
+            Some(at),
+            "now {now}"
+        );
+    }
+    assert_eq!(
+        site_accept_retry_at(
+            &dispatched_run,
+            Some(&lagging),
+            dispatched + SITE_HANDOFF_GIVE_UP_MS
+        ),
+        None,
+        "the cap ends the timed asks"
+    );
+    for (run, assignment) in [
+        (run("queued"), Some(lagging.clone())),
+        (run("intervened"), Some(lagging.clone())),
+        (
+            dispatched_run.clone(),
+            Some(assigned(Phase::Accepted, None)),
+        ),
+        (
+            dispatched_run.clone(),
+            Some(assigned(Phase::Offered, Some("worker_holds_another_claim"))),
+        ),
+        (dispatched_run.clone(), None),
+    ] {
+        assert_eq!(
+            site_accept_retry_at(&run, assignment.as_ref(), dispatched),
+            None,
+            "{:?} {assignment:?}",
+            run.state
+        );
+    }
+}
+
 /// HS2-26Z8KB: membership of the home's pool makes a site session joined only while
 /// it has not joined, and only once its role reached it; the relay's own registration
 /// says nothing about a session whose prompt is pending, failed or not yet known.

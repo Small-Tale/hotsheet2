@@ -388,12 +388,40 @@ fn remote_tracking_lines(text: &str) -> Vec<String> {
 /// HS2-ESVYQH: the coordination pool's state file, by its size and a hash of its
 /// contents. HS2-BN9MMJ: not its modification time, which two same-size writes within
 /// one filesystem timestamp tick share, so the second write would look unchanged.
+///
+/// HS2-ASS407: a pool write that only renews availability leases (each session's
+/// `expires_at`, and the `revision` every write bumps) is no change. The orchestrator's
+/// own relay renews a site worker's lease in the home's pool on every pass, and a pool
+/// change wakes that pass; counting renewals would make each pass wake the next.
+/// Bytes that are not a JSON object are fingerprinted whole.
 fn pool_fingerprint(common: &Path) -> Option<(u64, u64)> {
     use std::hash::{Hash, Hasher};
     let bytes = std::fs::read(common.join(POOL_DIRECTORY).join("state.json")).ok()?;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    Some((bytes.len() as u64, hasher.finish()))
+    match serde_json::from_slice::<serde_json::Value>(&bytes) {
+        Ok(serde_json::Value::Object(mut state)) => {
+            state.remove("revision");
+            for role in ["integrator", "dispatcher"] {
+                if let Some(serde_json::Value::Object(session)) = state.get_mut(role) {
+                    session.remove("expires_at");
+                }
+            }
+            if let Some(serde_json::Value::Object(workers)) = state.get_mut("workers") {
+                for session in workers.values_mut() {
+                    if let serde_json::Value::Object(session) = session {
+                        session.remove("expires_at");
+                    }
+                }
+            }
+            let canonical = serde_json::Value::Object(state).to_string();
+            canonical.hash(&mut hasher);
+            Some((canonical.len() as u64, hasher.finish()))
+        }
+        _ => {
+            bytes.hash(&mut hasher);
+            Some((bytes.len() as u64, hasher.finish()))
+        }
+    }
 }
 
 /// HS2-ESVYQH: whether a changed path under `common` is the coordination pool: its
@@ -444,6 +472,7 @@ fn is_remote_tracking(common: &Path, path: &Path) -> bool {
 mod tests {
     use super::*;
     use hotsheet_jobs::watch::InProcessStream;
+    use serde_json::json;
 
     fn git(dir: &Path, args: &[&str]) {
         let status = hotsheet_ticketing::git::launch("git")
@@ -600,7 +629,7 @@ mod tests {
         });
         for revision in 1..=3 {
             let mut temporary = tempfile::NamedTempFile::new_in(&pool).unwrap();
-            let text = format!("{{\"revision\":{revision}}}");
+            let text = format!("{{\"revision\":{revision},\"stopped\":\"{revision}\"}}");
             std::io::Write::write_all(&mut temporary, text.as_bytes()).unwrap();
             stream.changed(temporary.path());
             stream.changed(&pool.join("state.lock"));
@@ -626,10 +655,10 @@ mod tests {
         let pool = dir.path().join(POOL_DIRECTORY);
         std::fs::create_dir_all(&pool).unwrap();
         let state = pool.join("state.json");
-        std::fs::write(&state, b"{\"revision\":1}").unwrap();
+        std::fs::write(&state, b"{\"stopped\":\"1\"}").unwrap();
         let tick = std::fs::metadata(&state).unwrap().modified().unwrap();
         let first = pool_fingerprint(dir.path());
-        std::fs::write(&state, b"{\"revision\":2}").unwrap();
+        std::fs::write(&state, b"{\"stopped\":\"2\"}").unwrap();
         std::fs::File::options()
             .write(true)
             .open(&state)
@@ -814,6 +843,56 @@ mod tests {
         git(&clone, &["push", "-q", "origin", "main:refs/heads/later"]);
         stream.report(hotsheet_jobs::watch::rescan_event().add_path(common.clone()));
         assert_eq!(recorded(&log), 2, "a rescan notice reads the refs");
+    }
+
+    /// HS2-ASS407: a pool write that only renews availability leases is no change, so the
+    /// relay's own renewal of a site worker in the home's pool never wakes the pass that
+    /// made it. An offer the dispatcher writes while the stream holds (and then drops)
+    /// its event is still recorded once, by the follower's next request.
+    #[test]
+    fn hs2_ass407_lease_renewals_are_no_pool_change_and_a_dropped_offer_is_caught_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let clone = repository(dir.path());
+        let common = canonical(&clone.join(".git"));
+        let pool = common.join(POOL_DIRECTORY);
+        let state = pool.join("state.json");
+        std::fs::create_dir_all(&pool).unwrap();
+        let write = |revision: u64, expires_at: i64, offered: bool| {
+            let assignments = if offered {
+                json!({"assign-1": {"worker": "site-worker", "phase": "offered"}})
+            } else {
+                json!({})
+            };
+            let text = json!({
+                "version": 9, "revision": revision,
+                "dispatcher": {"id": "dispatcher", "generation": "d1", "expires_at": expires_at},
+                "workers": {"site-worker": {"id": "site-worker", "generation": "g1",
+                    "expires_at": expires_at}},
+                "assignments": assignments,
+            });
+            std::fs::write(&state, text.to_string()).unwrap();
+        };
+        write(1, 1_000, false);
+        let log = Arc::new(Mutex::new(EventLog::default()));
+        let (events, _keep) = broadcast::channel(64);
+        let watches = CodeRefWatches::default();
+        let stream = InProcessStream::default();
+        follow_live(&watches, &stream, &clone, &log, &events);
+        for renewal in 2..=4 {
+            write(renewal, 1_000 + i64::try_from(renewal).unwrap(), false);
+            stream.changed(&state);
+            watches.follow_with("checkout", &clone, &log, &events, stream.start_stream());
+        }
+        assert_eq!(pool_changes(&log), 0, "a lease renewal is no pool change");
+        // The stream falls behind and never reports the offer.
+        stream.hold();
+        write(5, 2_000, true);
+        stream.changed(&state);
+        assert_eq!(pool_changes(&log), 0);
+        watches.follow_with("checkout", &clone, &log, &events, stream.start_stream());
+        assert_eq!(pool_changes(&log), 1, "the next request reads the offer");
+        watches.follow_with("checkout", &clone, &log, &events, stream.start_stream());
+        assert_eq!(pool_changes(&log), 1, "recorded once");
     }
 
     /// HS2-BN9MMJ: only the remote-tracking lines of `packed-refs` (with their peeled

@@ -18,7 +18,9 @@ use serde::Serialize;
 
 use super::runs::field_ms;
 use super::sessions::{HostedRoles, HostedSessionList};
-use super::site_pool::{HostedPoolMember, HostedPoolReply, MAX_MEMBER_LEASE_SECONDS};
+use super::site_pool::{
+    HostedPoolAssignment, HostedPoolMember, HostedPoolReply, MAX_MEMBER_LEASE_SECONDS,
+};
 use super::tickets::encode;
 use super::*;
 
@@ -111,6 +113,33 @@ pub fn site_handoff_retry_at(released_at_ms: u64, now_ms: u64) -> Option<u64> {
         at = at.saturating_add(interval);
     }
     Some(at.min(give_up))
+}
+
+/// HS2-ASS407: the next time to ask the home again about a site run whose worker's
+/// claim the site saw (the run is `dispatched`) while the home's clone has not (its
+/// pool still offers the ticket, waiting `claim_not_taken`). The claim's arrival in the
+/// home's clone wakes the loop; should that event be lost, the home is asked again on
+/// [`site_handoff_retry_at`]'s doubling schedule from the dispatch, ending at the same
+/// cap. No person is asked: once released, the handoff's own asks take over. Pure.
+pub fn site_accept_retry_at(
+    run: &Run,
+    assigned: Option<&HostedPoolAssignment>,
+    now_ms: u64,
+) -> Option<u64> {
+    let lagging = assigned.is_some_and(|assigned| {
+        assigned.phase == crate::coordination::Phase::Offered
+            && assigned.waiting.as_deref() == Some("claim_not_taken")
+    });
+    if run.state != RunState::Dispatched || !lagging {
+        return None;
+    }
+    let dispatched_at = run
+        .history
+        .iter()
+        .rev()
+        .find(|transition| transition.to == RunState::Dispatched)?
+        .at_ms;
+    site_handoff_retry_at(dispatched_at, now_ms)
 }
 
 /// HS2-RQDH0Q: the stored outcome of a release whose handoff the home still had not
@@ -733,7 +762,9 @@ impl OrchestrationRuntime {
                 .flatten();
             let now_ms = tx.clock.now_ms();
             let lag = released_at_ms.zip(lagging);
-            let retry_at_ms = lag.and_then(|(at, _)| site_handoff_retry_at(at, now_ms));
+            let retry_at_ms = lag
+                .and_then(|(at, _)| site_handoff_retry_at(at, now_ms))
+                .or_else(|| site_accept_retry_at(run, assigned, now_ms));
             // HS2-RQDH0Q: past the cap a person is asked instead of the home on a timer.
             let attention = lag
                 .filter(|_| retry_at_ms.is_none())

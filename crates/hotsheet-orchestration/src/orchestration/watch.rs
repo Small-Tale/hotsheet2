@@ -260,13 +260,12 @@ impl OrchestrationRuntime {
             .or_else(|| replanner.clone())
             .or_else(|| trigger_reader.clone())
             .or_else(|| {
-                if !other_runs.iter().any(released_site_run) {
-                    return None;
-                }
+                // HS2-ASS407: the home of any unfinished run on another site of its
+                // project, whose offer and acceptance the home's pool records.
                 let sites = self.active_project_sites(owner_id);
                 other_runs
                     .iter()
-                    .filter(|run| released_run_home(&sites, run) == Some(target_id))
+                    .filter(|run| site_run_home(&sites, run) == Some(target_id))
                     .find_map(supervisor)
             })
         else {
@@ -419,7 +418,33 @@ impl OrchestrationRuntime {
                             }))
                 })
             };
-        if home_handoff || wakes_scheduler(&page, &sessions, &runs, caught_up) {
+        // HS2-ASS407: this target is the home of an unfinished run on another site, and
+        // its pool changed (the dispatcher offered the run's ticket, or the relay
+        // recorded a step) or the run's ticket changed in the home's own clone (the
+        // site's claim arrived, which the home records as accepted). Only an applied
+        // pass's relay tells the site's session or records the acceptance; nothing on
+        // the run's own site reports either. A lease renewal is no pool change.
+        let home_site =
+            (page.pool_changed || !page.events.is_empty()) && !other_runs.is_empty() && {
+                let sites = self.active_project_sites(owner_id);
+                other_runs
+                    .iter()
+                    .filter(|run| site_run_home(&sites, run) == Some(target_id))
+                    .any(|run| {
+                        page.pool_changed
+                            || page.events.iter().any(|event| {
+                                affects_ticket(
+                                    event,
+                                    sites.home_connection(
+                                        &run.target.target_id,
+                                        &run.target.connection_id,
+                                    ),
+                                    &run.target.native_id,
+                                )
+                            })
+                    })
+            };
+        if home_handoff || home_site || wakes_scheduler(&page, &sessions, &runs, caught_up) {
             self.scheduler_wake(owner_id);
             step.woke_scheduler = true;
         }
@@ -542,15 +567,13 @@ impl OrchestrationRuntime {
         step
     }
 
-    /// Also follow the home site of a released run on another site. A home with
-    /// no pending handoff adds no follower.
+    /// Also follow the home site of an unfinished run on another site: its pool
+    /// records the run's offer, acceptance and handoff (HS2-ASS407; before, only a
+    /// released run's home). A home with no such run adds no follower.
     pub fn site_handoff_watch_homes(&self, owner_id: &str, runs: &[Run]) -> Vec<String> {
-        if !runs.iter().any(released_site_run) {
-            return Vec::new();
-        }
         let sites = self.active_project_sites(owner_id);
         runs.iter()
-            .filter_map(|run| released_run_home(&sites, run))
+            .filter_map(|run| site_run_home(&sites, run))
             .map(str::to_owned)
             .collect()
     }
@@ -565,6 +588,13 @@ fn released_site_run(run: &Run) -> bool {
                 .rev()
                 .find(|transition| transition.to == RunState::Intervened)
                 .is_some_and(|transition| transition.reason.as_deref() == Some("claim_released")))
+}
+
+/// HS2-ASS407: the project's home of an unfinished run on another site of it.
+fn site_run_home<'a>(sites: &'a ProjectSites, run: &'a Run) -> Option<&'a str> {
+    let target = &run.target.target_id;
+    let home = sites.home_of(target);
+    (!run.state.is_terminal() && home != target).then_some(home)
 }
 
 fn released_run_home<'a>(sites: &'a ProjectSites, run: &'a Run) -> Option<&'a str> {
