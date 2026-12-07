@@ -952,3 +952,74 @@ async fn hs2_b2pavj_http_mcp_reports_on_the_host_and_read_only_cannot_report() {
     );
     assert_eq!(fx.store().list(&fx.checkout).unwrap().jobs.len(), 1);
 }
+
+#[tokio::test]
+async fn hs2_eywd98_reported_writes_publish_jobs_changed_without_a_file_event() {
+    // The fixture's file-event service delivers nothing unless a test reports a write, so every
+    // invalidation below comes from the route itself, as it must when fseventsd is backlogged.
+    let fx = Fixture::new();
+    let published = |fx: &Fixture| {
+        fx.state
+            .event_log
+            .lock()
+            .unwrap()
+            .recent_job_change_cursors(&fx.checkout)
+            .len()
+    };
+    let report = |body: Value| {
+        let router = fx.router.clone();
+        let path = fx.route("/report");
+        async move {
+            let (status, answer, _) = request(
+                &router,
+                "POST",
+                &path,
+                &[("x-hotsheet-secret", SECRET)],
+                Some(body),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            answer
+        }
+    };
+    assert_eq!(published(&fx), 0);
+    let job = report(json!({
+        "action": "start",
+        "title": "Synthetic announced Job",
+        "job_key": "synthetic-announced",
+    }))
+    .await;
+    assert_eq!(published(&fx), 1, "a reported start publishes at once");
+    report(json!({
+        "action": "finish",
+        "id": job["id"],
+        "producer_token": job["producer_token"],
+        "status": "succeeded",
+    }))
+    .await;
+    assert_eq!(published(&fx), 2, "a reported finish publishes at once");
+    let (status, answer) = fx
+        .request(
+            "POST",
+            &fx.route(&format!("/{}/dismiss", job["id"].as_str().unwrap())),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(published(&fx), 3, "a dismissal publishes at once");
+    // A rejected report changes nothing and publishes nothing.
+    let (status, _, _) = request(
+        &fx.router,
+        "POST",
+        &fx.route("/report"),
+        &[("x-hotsheet-secret", SECRET)],
+        Some(json!({
+            "action": "finish",
+            "id": "missing",
+            "producer_token": job["producer_token"],
+            "status": "failed",
+        })),
+    )
+    .await;
+    assert_ne!(status, StatusCode::OK);
+    assert_eq!(published(&fx), 3);
+}

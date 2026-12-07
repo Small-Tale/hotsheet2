@@ -98,6 +98,14 @@ fn context(state: &AppState, reference: &str) -> Result<(String, JobStore), ApiE
     Ok((checkout.id, JobStore::at(state.machine_home())))
 }
 
+/// HS2-EYWD98: publish a Job write this server just made at once. The watcher otherwise sees
+/// it only when the platform file-event service delivers it, which a loaded `fseventsd` holds
+/// back for seconds. This is the same change scan a snapshot request already runs; an unchanged
+/// store publishes nothing, and a scan failure leaves the write to the file event.
+fn announce(state: &AppState) {
+    let _ = state.start_job_watcher();
+}
+
 fn reconcile(state: &AppState, store: &JobStore, checkout: &str) -> Result<(), ApiError> {
     match JournalProbe::load(&hotsheet_process_journal::ProcessJournal::at(
         state.machine_home(),
@@ -182,6 +190,7 @@ pub(crate) async fn cancel_job(
         } else {
             store.request_cancel(&checkout, &id).map_err(job_error)?
         };
+        announce(&state);
         if job.kind.family == ProducerFamily::Reported && job.status.is_active() {
             job = hotsheet_launch::job_control::cancel_reported(&store, &checkout, &id).map_err(
                 |_| {
@@ -201,6 +210,7 @@ pub(crate) async fn cancel_job(
                     .with_code("job_monitor_unavailable")
             })?;
         }
+        announce(&state);
         Ok(job.view(store.now_ms()))
     })
     .await
@@ -219,6 +229,7 @@ pub(crate) async fn dismiss_job(
     blocking(move || {
         let (checkout, store) = context(&state, &reference)?;
         store.dismiss(&checkout, &id).map_err(job_error)?;
+        announce(&state);
         Ok(Dismissed {
             id,
             dismissed: true,
@@ -246,7 +257,7 @@ pub(crate) async fn report_job(
             .checkout_registry
             .resolve(&checkout)
             .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "Checkout not found"))?;
-        hotsheet_launch::job_reporting::report(
+        let reported = hotsheet_launch::job_reporting::report(
             state.machine_home(),
             &checkout,
             std::path::Path::new(&record.root),
@@ -256,7 +267,9 @@ pub(crate) async fn report_job(
             Ok(error) => job_error(error),
             Err(_) => ApiError::new(StatusCode::BAD_REQUEST, "Job report rejected")
                 .with_code("job_invalid"),
-        })
+        });
+        announce(&state);
+        reported
     })
     .await
 }
