@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  CHECKPOINT_REREAD_INTERVAL_MS,
   type DirectoryWatcher,
   MigrationJobs,
   type MigrationOwner,
@@ -350,21 +351,29 @@ describe('migration ownership adversaries', () => {
           refusal = error;
           arrived();
         });
-        // FSEvents registers its stream asynchronously and drops earlier changes. A
-        // delivered probe proves the stream is live; later changes arrive in order.
-        while (!seen.has('probe.json')) {
-          if (refusal) throw refusal;
-          await replace('probe.json');
-        }
-        const checkpoint = `${'a'.repeat(64)}.json`;
-        const delivered = new Promise<void>((done, fail) => {
-          arrived = () => {
-            if (refusal) fail(refusal);
-            else if (seen.has(checkpoint)) done();
-          };
-        });
-        await replace(checkpoint);
-        await delivered;
+        // FSEvents registers its stream asynchronously and drops earlier changes, and
+        // libuv discards any batch fseventsd flags as user- or kernel-dropped, so under
+        // an fseventsd backlog a change on a live stream can be lost outright, not only
+        // late (HS2-G64AHV). Replace a name again at the module's re-read interval until
+        // the stream reports it; pacing also keeps the probe from flooding fseventsd
+        // (an unpaced probe wrote hundreds of files per run).
+        const replaceUntilReported = async (name: string) => {
+          while (!seen.has(name)) {
+            if (refusal) throw refusal;
+            await replace(name);
+            await new Promise<void>((done) => {
+              const again = setTimeout(done, CHECKPOINT_REREAD_INTERVAL_MS);
+              arrived = () => {
+                if (!refusal && !seen.has(name)) return;
+                clearTimeout(again);
+                done();
+              };
+            });
+          }
+        };
+        await replaceUntilReported('probe.json');
+        await replaceUntilReported(`${'a'.repeat(64)}.json`);
+        if (refusal) throw refusal;
       } finally {
         watcher?.close();
         await rm(directory, { recursive: true, force: true });

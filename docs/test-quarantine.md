@@ -52,7 +52,10 @@ watcher blocks the event loop until `fseventsd` re-registers the process's strea
 real watcher inside an ordinary unit test can push it past its timeout under load
 (HS2-E0185C). Inject the module's watcher seam (for example `WatchDirectory` in
 `src/migration-jobs.ts`) and keep one real-watcher smoke test bounded like
-`REAL_STREAM_TEST_BOUND`.
+`REAL_STREAM_TEST_BOUND`. libuv also discards FSEvents batches that `fseventsd` flags as
+user- or kernel-dropped, so under a backlog a change on a live stream can be lost, not only
+late (HS2-G64AHV). A Node smoke test therefore re-sends its change at the module's re-read
+interval until the stream reports it, rather than assuming one write is delivered.
 
 ## Quarantined tests
 
