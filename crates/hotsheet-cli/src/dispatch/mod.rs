@@ -46,6 +46,7 @@ pub(crate) mod screensaver;
 pub(crate) mod server;
 pub(crate) mod setup;
 pub(crate) mod store;
+pub(crate) mod terminal_brokers;
 pub(crate) mod terminal_relay;
 pub(crate) mod tickets;
 pub(crate) mod usage_reroute;
@@ -193,6 +194,7 @@ impl Cmd {
             | Settings { .. }
             | HostDisks { .. }
             | TerminalRelay { .. }
+            | TerminalBrokers { .. }
             | Screensaver { .. }
             | PermissionHook { .. }
             | ClaudeStatusLine { .. }
@@ -238,6 +240,7 @@ impl Cmd {
                 | Cmd::Resource { .. }
                 | Cmd::RemoteChange { .. }
                 | Cmd::TerminalRelay { .. }
+                | Cmd::TerminalBrokers { .. }
                 | Cmd::Screensaver { .. }
                 | Cmd::Serve { list: true, .. }
         )
@@ -292,6 +295,7 @@ impl Cmd {
                 | Cmd::Job { .. }
                 | Cmd::Guidance { .. }
                 | Cmd::TerminalRelay { .. }
+                | Cmd::TerminalBrokers { .. }
                 | Cmd::Screensaver { .. }
                 | Cmd::Setup { diagnose: true, .. }
                 | Cmd::Serve { .. }

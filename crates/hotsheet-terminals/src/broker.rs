@@ -401,6 +401,15 @@ pub async fn run_broker_process(
 ) -> std::io::Result<()> {
     let socket = socket.as_ref();
     let (listener, _ownership) = crate::broker_socket::bind(socket)?;
+    // Once per broker start, off the serving path: remove namespaces idle for a day
+    // (HS2-RHJ221). Each prune takes the namespace's own locks, so live ones are kept.
+    let _ = std::thread::Builder::new()
+        .name("broker-namespace-prune".to_owned())
+        .spawn(|| {
+            let _ = crate::broker_socket::prune_stale_namespaces(
+                crate::broker_socket::STALE_NAMESPACE_AGE,
+            );
+        });
     let owner_pid = test_server_owner_pid()?;
     disconnect_startup_stderr()?;
     let serve = serve_broker_with_idle(

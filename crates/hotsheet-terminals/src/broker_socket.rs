@@ -148,11 +148,16 @@ fn user_id() -> u32 {
     unsafe { libc::geteuid() }
 }
 
+/// The per-user short directory that holds every broker and relay namespace.
+pub fn broker_directory() -> PathBuf {
+    PathBuf::from(format!("/tmp/hotsheet2-brokers-{}", user_id()))
+}
+
 /// A deterministic socket namespace isolated by both effective user and configured home.
 /// `/tmp` is intentional: macOS's normal per-user temporary directory can itself exceed
 /// the Unix socket limit. Only socket/lock files live here; durable state stays in `home`.
 pub fn socket_path(home: &Path, project: &str) -> io::Result<PathBuf> {
-    let directory = PathBuf::from(format!("/tmp/hotsheet2-brokers-{}", user_id()));
+    let directory = broker_directory();
     ensure_private_directory(&directory)?;
     let home = hotsheet_sync::paths::canonicalize(home)
         .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join(home));
@@ -168,7 +173,7 @@ pub fn socket_path(home: &Path, project: &str) -> io::Result<PathBuf> {
 /// private short directory and is keyed by the canonical home, so a test or development home
 /// never reaches the relay of the user's real home.
 pub fn relay_socket_path(home: &Path) -> io::Result<PathBuf> {
-    let directory = PathBuf::from(format!("/tmp/hotsheet2-brokers-{}", user_id()));
+    let directory = broker_directory();
     ensure_private_directory(&directory)?;
     Ok(directory.join(format!(
         "relay-{}.sock",
@@ -193,11 +198,9 @@ pub fn home_key(home: &Path, purpose: &str) -> String {
 /// before another server is allowed to decide that the legacy namespace is absent.
 pub fn select_socket(home: &Path, project: &str) -> io::Result<PathBuf> {
     let canonical = socket_path(home, project)?;
-    let selection = open_lock(&canonical.with_extension("namespace.sock"))?;
-    // SAFETY: selection owns a valid descriptor, retained until selection completes.
-    if unsafe { libc::flock(selection.as_raw_fd(), libc::LOCK_EX) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
+    // Retained until selection completes.
+    let _selection = lock_current(&canonical.with_extension("namespace.sock"), libc::LOCK_EX)?
+        .ok_or_else(|| io::Error::from(io::ErrorKind::WouldBlock))?;
     match fs::symlink_metadata(canonical.with_extension("lock")) {
         Ok(_) => {
             let _marker = open_lock(&canonical)?;
@@ -336,16 +339,10 @@ pub fn prepare_parent(socket: &Path) -> io::Result<()> {
 
 pub(crate) fn bind(socket: &Path) -> io::Result<(UnixListener, SocketOwnership)> {
     prepare_parent(socket)?;
-    let lock = open_lock(socket)?;
-    // SAFETY: lock owns a valid descriptor for the lifetime of the returned guard.
-    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        let error = io::Error::last_os_error();
-        return Err(if error.kind() == io::ErrorKind::WouldBlock {
-            io::Error::new(error.kind(), OwnershipContended(error))
-        } else {
-            error
-        });
-    }
+    let Some(lock) = lock_current(socket, libc::LOCK_EX | libc::LOCK_NB)? else {
+        let error = io::Error::from_raw_os_error(libc::EWOULDBLOCK);
+        return Err(io::Error::new(error.kind(), OwnershipContended(error)));
+    };
     match fs::symlink_metadata(socket) {
         Ok(_) => {
             if socket_identity(socket).is_none() {
@@ -410,6 +407,224 @@ fn valid_lock(metadata: &fs::Metadata) -> bool {
         && metadata.uid() == user_id()
         && metadata.mode() & 0o777 == 0o600
         && metadata.nlink() == 1
+}
+
+/// Open `socket`'s lock file and `flock` it with `operation`, returning `None` on
+/// non-blocking contention. A prune unlinks a lock inode only while holding it, so a
+/// process that opened the old inode before the unlink can acquire it afterwards; such a
+/// lock guards nothing, so reopen the current inode and lock again (HS2-RHJ221).
+fn lock_current(socket: &Path, operation: libc::c_int) -> io::Result<Option<File>> {
+    loop {
+        let lock = open_lock(socket)?;
+        // SAFETY: lock owns a valid descriptor; on success the lock lives as long as it.
+        if unsafe { libc::flock(lock.as_raw_fd(), operation) } != 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::WouldBlock {
+                return Ok(None);
+            }
+            return Err(error);
+        }
+        if held_inode_is_current(&lock, &socket.with_extension("lock"))? {
+            return Ok(Some(lock));
+        }
+    }
+}
+
+/// Whether `path` still names the inode `lock` refers to.
+fn held_inode_is_current(lock: &File, path: &Path) -> io::Result<bool> {
+    let held = lock.metadata()?;
+    match fs::symlink_metadata(path) {
+        Ok(current) => Ok(current.dev() == held.dev() && current.ino() == held.ino()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Unlink `path` only while `lock` holds the exact inode it names (HS2-RHJ221).
+fn unlink_held(lock: &File, path: &Path) -> io::Result<()> {
+    if !held_inode_is_current(lock, path)? {
+        return Ok(());
+    }
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Namespaces untouched this long are pruned when a detached broker starts (HS2-RHJ221).
+pub const STALE_NAMESPACE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// What a prune did with one namespace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PruneOutcome {
+    /// Its socket and lock files were removed.
+    Removed,
+    /// An owner holds a lock or its socket accepts connections.
+    Live,
+    /// A file changed within the minimum age.
+    Recent,
+    /// An unexpected file type or an uncertain probe kept it in place.
+    Kept,
+}
+
+/// Counts of namespaces per [`PruneOutcome`] in one sweep.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PruneReport {
+    pub removed: usize,
+    pub live: usize,
+    pub recent: usize,
+    pub kept: usize,
+}
+
+/// Prune stale namespaces in the per-user broker directory (HS2-RHJ221). A missing
+/// directory has nothing to prune; an unsafe one is reported, never repaired.
+pub fn prune_stale_namespaces(min_age: Duration) -> io::Result<PruneReport> {
+    let directory = broker_directory();
+    match fs::symlink_metadata(&directory) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(PruneReport::default());
+        }
+        Err(error) => return Err(error),
+        Ok(_) => ensure_private_directory(&directory)?,
+    }
+    prune_stale_namespaces_in(&directory, min_age)
+}
+
+/// [`prune_stale_namespaces`] for an explicit directory, so tests never touch the real one.
+pub fn prune_stale_namespaces_in(directory: &Path, min_age: Duration) -> io::Result<PruneReport> {
+    let mut stems = std::collections::BTreeSet::new();
+    for entry in fs::read_dir(directory)? {
+        let name = entry?.file_name();
+        if let Some(stem) = name.to_str().and_then(namespace_stem) {
+            stems.insert(stem.to_owned());
+        }
+    }
+    let mut report = PruneReport::default();
+    for stem in stems {
+        let socket = directory.join(format!("{stem}.sock"));
+        match prune_namespace_older_than(&socket, Some(min_age)) {
+            Ok(PruneOutcome::Removed) => report.removed += 1,
+            Ok(PruneOutcome::Live) => report.live += 1,
+            Ok(PruneOutcome::Recent) => report.recent += 1,
+            Ok(PruneOutcome::Kept) | Err(_) => report.kept += 1,
+        }
+    }
+    Ok(report)
+}
+
+/// The namespace key of a broker (`<32 hex>`) or relay (`relay-<16 hex>`) file name.
+fn namespace_stem(name: &str) -> Option<&str> {
+    let stem = name
+        .strip_suffix(".namespace.lock")
+        .or_else(|| name.strip_suffix(".lock"))
+        .or_else(|| name.strip_suffix(".sock"))?;
+    let (key, length) = match stem.strip_prefix("relay-") {
+        Some(key) => (key, 16),
+        None => (stem, 32),
+    };
+    (key.len() == length
+        && key
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+    .then_some(stem)
+}
+
+/// Remove one namespace now, whatever its age, for test teardown: the same lock and
+/// liveness checks as a sweep, so a live owner's namespace is never removed (HS2-RHJ221).
+pub fn prune_namespace(socket: &Path) -> io::Result<PruneOutcome> {
+    prune_namespace_older_than(socket, None)
+}
+
+/// Take the namespace (selection) lock, then the ownership lock, both non-blocking, so
+/// contention proves a live selection or owner. Then confirm the socket is gone or
+/// refuses, and unlink each file while holding its exact inode (HS2-RHJ221).
+///
+/// Removing the canonical marker lets a later selection adopt a legacy home socket again;
+/// only pre-upgrade builds create those, and a canonical marker never coexists with an
+/// adopted legacy namespace, so the marker carries no state a selection cannot rebuild.
+fn prune_namespace_older_than(
+    socket: &Path,
+    min_age: Option<Duration>,
+) -> io::Result<PruneOutcome> {
+    let owner_path = socket.with_extension("lock");
+    let namespace_path = socket.with_extension("namespace.lock");
+    if let Some(min_age) = min_age
+        && touched_within(&[socket, &owner_path, &namespace_path], min_age)?
+    {
+        return Ok(PruneOutcome::Recent);
+    }
+    let namespace_existed = fs::symlink_metadata(&namespace_path).is_ok();
+    let owner_existed = fs::symlink_metadata(&owner_path).is_ok();
+    let Some(namespace) = lock_current(
+        &socket.with_extension("namespace.sock"),
+        libc::LOCK_EX | libc::LOCK_NB,
+    )?
+    else {
+        return Ok(PruneOutcome::Live);
+    };
+    let outcome = match lock_current(socket, libc::LOCK_EX | libc::LOCK_NB)? {
+        None => PruneOutcome::Live,
+        Some(owner) => {
+            let outcome = remove_stale_socket(socket)?;
+            if outcome == PruneOutcome::Removed || !owner_existed {
+                unlink_held(&owner, &owner_path)?;
+            }
+            outcome
+        }
+    };
+    // Never leave behind a lock file this prune created for itself.
+    if outcome == PruneOutcome::Removed || !namespace_existed {
+        unlink_held(&namespace, &namespace_path)?;
+    }
+    Ok(outcome)
+}
+
+/// With the ownership lock held: remove a refused or vanished owned socket.
+fn remove_stale_socket(socket: &Path) -> io::Result<PruneOutcome> {
+    match fs::symlink_metadata(socket) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(PruneOutcome::Removed),
+        Err(error) => return Err(error),
+        Ok(_) => {}
+    }
+    if socket_identity(socket).is_none() {
+        return Ok(PruneOutcome::Kept);
+    }
+    match probe_existing_socket(|| connect_probe(socket).map(|_| ())) {
+        // A lockless listener (a legacy broker) still owns the namespace.
+        Ok(()) => Ok(PruneOutcome::Live),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+            ) =>
+        {
+            match fs::remove_file(socket) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+                _ => Ok(PruneOutcome::Removed),
+            }
+        }
+        Err(_) => Ok(PruneOutcome::Kept),
+    }
+}
+
+/// Whether any existing path was modified less than `min_age` ago (or in the future).
+fn touched_within(paths: &[&Path], min_age: Duration) -> io::Result<bool> {
+    let now = std::time::SystemTime::now();
+    for path in paths {
+        let modified = match fs::symlink_metadata(path) {
+            Ok(metadata) => metadata.modified()?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        let recent = match now.duration_since(modified) {
+            Ok(age) => age < min_age,
+            Err(_) => true,
+        };
+        if recent {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn open_lock(socket: &Path) -> io::Result<File> {
@@ -596,7 +811,9 @@ mod tests {
             legacy
         );
         other.join().unwrap();
-        fs::remove_file(canonical.with_extension("namespace.lock")).unwrap();
+        assert_eq!(prune_namespace(&canonical).unwrap(), PruneOutcome::Removed);
+        assert!(!canonical.with_extension("namespace.lock").exists());
+        assert!(!canonical.with_extension("lock").exists());
     }
 
     #[test]
@@ -608,8 +825,9 @@ mod tests {
         let legacy = directory.join("project.sock");
         let _listener = std::os::unix::net::UnixListener::bind(legacy).unwrap();
         assert_eq!(select_socket(home.path(), "project").unwrap(), canonical);
-        fs::remove_file(canonical.with_extension("namespace.lock")).unwrap();
-        fs::remove_file(canonical.with_extension("lock")).unwrap();
+        assert_eq!(prune_namespace(&canonical).unwrap(), PruneOutcome::Removed);
+        assert!(!canonical.with_extension("namespace.lock").exists());
+        assert!(!canonical.with_extension("lock").exists());
     }
 
     #[test]
@@ -752,5 +970,174 @@ mod tests {
         let error = prepare_parent(&socket).unwrap_err();
         assert!(error.to_string().contains("use a shorter socket path"));
         assert!(!socket.exists());
+    }
+
+    const KEY: &str = "0123456789abcdef0123456789abcdef";
+
+    fn namespace_files(socket: &Path) -> [bool; 3] {
+        [
+            fs::symlink_metadata(socket).is_ok(),
+            socket.with_extension("lock").exists(),
+            socket.with_extension("namespace.lock").exists(),
+        ]
+    }
+
+    /// A broker that exited without cleanup: its socket inode and both persistent locks.
+    fn stale_namespace(socket: &Path) {
+        drop(std::os::unix::net::UnixListener::bind(socket).unwrap());
+        drop(open_lock(socket).unwrap());
+        drop(open_lock(&socket.with_extension("namespace.sock")).unwrap());
+        assert_eq!(namespace_files(socket), [true; 3]);
+    }
+
+    #[tokio::test]
+    async fn hs2_rhj221_a_pruned_namespace_is_removed_and_can_be_recreated() {
+        let root = fixture();
+        let socket = root.path().join(format!("{KEY}.sock"));
+        stale_namespace(&socket);
+        assert_eq!(prune_namespace(&socket).unwrap(), PruneOutcome::Removed);
+        assert_eq!(namespace_files(&socket), [false; 3]);
+        // Pruning an absent namespace is idempotent and creates nothing.
+        assert_eq!(prune_namespace(&socket).unwrap(), PruneOutcome::Removed);
+        assert_eq!(namespace_files(&socket), [false; 3]);
+
+        let (listener, owner) = bind(&socket).unwrap();
+        let connected = connect_probe(&socket).unwrap();
+        let (accepted, _) = tokio::time::timeout(Duration::from_secs(1), listener.accept())
+            .await
+            .expect("re-created listener did not accept")
+            .unwrap();
+        assert!(owner_lock_held(&socket).unwrap());
+        drop((connected, accepted, listener, owner));
+    }
+
+    #[tokio::test]
+    async fn hs2_rhj221_a_live_owner_or_selection_is_never_pruned() {
+        let root = fixture();
+        let socket = root.path().join(format!("{KEY}.sock"));
+        let (listener, owner) = bind(&socket).unwrap();
+        let identity = socket_identity(&socket);
+        assert_eq!(prune_namespace(&socket).unwrap(), PruneOutcome::Live);
+        let report = prune_stale_namespaces_in(root.path(), Duration::ZERO).unwrap();
+        assert_eq!((report.live, report.removed), (1, 0));
+        assert_eq!(socket_identity(&socket), identity, "live socket removed");
+        assert!(socket.with_extension("lock").exists());
+        // The prune never leaves a namespace lock it created for itself.
+        assert!(!socket.with_extension("namespace.lock").exists());
+        assert!(owner_lock_held(&socket).unwrap());
+        drop((listener, owner));
+
+        // A selection in progress holds the namespace lock.
+        let selecting =
+            lock_current(&socket.with_extension("namespace.sock"), libc::LOCK_EX).unwrap();
+        assert_eq!(prune_namespace(&socket).unwrap(), PruneOutcome::Live);
+        assert!(socket.with_extension("namespace.lock").exists());
+        drop(selecting);
+
+        // A lockless listener (a legacy broker) still accepts, so it is kept.
+        assert_eq!(prune_namespace(&socket).unwrap(), PruneOutcome::Removed);
+        let legacy = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        assert_eq!(prune_namespace(&socket).unwrap(), PruneOutcome::Live);
+        assert_eq!(namespace_files(&socket), [true, false, false]);
+        drop(legacy);
+        assert_eq!(prune_namespace(&socket).unwrap(), PruneOutcome::Removed);
+        assert_eq!(namespace_files(&socket), [false; 3]);
+    }
+
+    #[test]
+    fn hs2_rhj221_sweeps_keep_recent_unrelated_and_non_socket_files() {
+        let root = fixture();
+        let stale = root.path().join(format!("{KEY}.sock"));
+        stale_namespace(&stale);
+        let relay = root.path().join("relay-0123456789abcdef.sock");
+        stale_namespace(&relay);
+        let regular = root.path().join("fedcba9876543210fedcba9876543210.sock");
+        fs::write(&regular, "keep").unwrap();
+        for unrelated in [
+            "notes.txt",
+            "ABCDEF0123456789ABCDEF0123456789.lock",
+            "relay-x.sock",
+        ] {
+            fs::write(root.path().join(unrelated), "keep").unwrap();
+        }
+
+        let report = prune_stale_namespaces_in(root.path(), Duration::from_secs(3600)).unwrap();
+        assert_eq!(
+            report,
+            PruneReport {
+                recent: 3,
+                ..PruneReport::default()
+            }
+        );
+        assert_eq!(namespace_files(&stale), [true; 3]);
+
+        let report = prune_stale_namespaces_in(root.path(), Duration::ZERO).unwrap();
+        assert_eq!(
+            report,
+            PruneReport {
+                removed: 2,
+                kept: 1,
+                ..PruneReport::default()
+            }
+        );
+        assert_eq!(namespace_files(&stale), [false; 3]);
+        assert_eq!(namespace_files(&relay), [false; 3]);
+        assert_eq!(fs::read_to_string(&regular).unwrap(), "keep");
+        assert!(!regular.with_extension("lock").exists());
+        for unrelated in [
+            "notes.txt",
+            "ABCDEF0123456789ABCDEF0123456789.lock",
+            "relay-x.sock",
+        ] {
+            assert!(root.path().join(unrelated).exists(), "{unrelated}");
+        }
+    }
+
+    #[test]
+    fn hs2_rhj221_a_locker_waiting_on_a_pruned_inode_relocks_the_current_one() {
+        let root = fixture();
+        let socket = root.path().join(format!("{KEY}.sock"));
+        let lock_path = socket.with_extension("lock");
+        let pruning = lock_current(&socket, libc::LOCK_EX).unwrap().unwrap();
+        let waiter_socket = socket.clone();
+        let waiter = std::thread::spawn(move || {
+            lock_current(&waiter_socket, libc::LOCK_EX)
+                .unwrap()
+                .unwrap()
+        });
+        // Let the waiter open the old inode and block on it before the unlink.
+        std::thread::sleep(Duration::from_millis(100));
+        unlink_held(&pruning, &lock_path).unwrap();
+        assert!(!lock_path.exists());
+        drop(pruning);
+        let held = waiter.join().unwrap();
+        assert!(held_inode_is_current(&held, &lock_path).unwrap());
+        // A second locker now contends on the same, current inode.
+        assert!(
+            lock_current(&socket, libc::LOCK_EX | libc::LOCK_NB)
+                .unwrap()
+                .is_none()
+        );
+        drop(held);
+    }
+
+    #[test]
+    fn hs2_rhj221_namespace_stems_match_only_broker_and_relay_keys() {
+        assert_eq!(namespace_stem(&format!("{KEY}.sock")), Some(KEY));
+        assert_eq!(namespace_stem(&format!("{KEY}.lock")), Some(KEY));
+        assert_eq!(namespace_stem(&format!("{KEY}.namespace.lock")), Some(KEY));
+        assert_eq!(
+            namespace_stem("relay-0123456789abcdef.lock"),
+            Some("relay-0123456789abcdef")
+        );
+        for name in [
+            "notes.txt",
+            "0123.sock",
+            "relay-0123456789abcdef0.sock",
+            "0123456789ABCDEF0123456789ABCDEF.sock",
+            "0123456789abcdef0123456789abcdef.txt",
+        ] {
+            assert_eq!(namespace_stem(name), None, "{name}");
+        }
     }
 }

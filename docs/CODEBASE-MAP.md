@@ -917,6 +917,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/import_recovery.rs #   Read-only legacy attachment diagnostics, explicit selected restoration, and source-bound omission evidence
       src/import_timestamps.rs # Valid HS2 timestamps for HS1 tickets; missing created_at -> earliest recorded time or import time, with warnings (HS2-K7JG39)
       tests/cli.rs, tests/migrate.rs #  E2E for each binary (assert_cmd)
+      src/dispatch/terminal_brokers.rs # HS2-RHJ221 `terminal-brokers prune [--min-age-hours] [--json]`: headless safe prune of stale detached-broker namespaces
       src/dispatch/terminal_relay.rs # HS2-HYF56Y `terminal-relay install|status|uninstall [--server] [--json]`: headless macOS relay LaunchAgent workflow (the desktop app runs the same install)
       tests/terminal_relay.rs # HS2-HYF56Y headless install/idempotent reinstall/status/uninstall against a fake launchctl that starts the real relay; no-desktop-session refusal writes nothing
       tests/git_env_isolation.rs # real hotsheet-cli under hook-style GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE aimed at a sentinel repo: init/new/edit/sync touch only the store (HS2-RRD417)
@@ -1097,7 +1098,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       #   On Windows, broker clients/streams explicitly reject use and the server hosts terminals in process (HS2-2TD7M7); detached persistence remains Unix-only.
       #   resize_replay is a backward-compatible request that updates retention for running broker PTYs (HS2-56G204)
       src/viewer_output.rs   #   Back-pressure-safe attach output (HS2-J52ZJ7): pump_viewer_output drains a Terminal's fan-out into a bounded 32-frame queue, coalescing while the viewer is slow (PendingOutput) and replacing from scrollback only past 256 KiB; shared by the server attach and the broker stream
-      src/broker_socket.rs   # Short per-user/home/project socket namespace; private-directory validation, exclusive no-follow ownership locks, stale-owned-socket recovery and inode-matched cleanup
+      src/broker_socket.rs   # Short per-user/home/project socket namespace; private-directory validation, exclusive no-follow ownership locks, stale-owned-socket recovery and inode-matched cleanup; lock-held, inode-checked prune of stale namespaces at broker start and via `terminal-brokers prune` (HS2-RHJ221)
       src/bootstrap.rs       # macOS Mach bootstrap namespace probe (live/dead/indeterminate); broker `health` op and dead-namespace spawn refusal (HS2-CY01TZ)
       src/launch_relay.rs    # HS2-HYF56Y desktop-session terminal launch relay: hello/launch line-JSON protocol, same-uid peer check, BrokerLauncher trait, authenticated client (owned 0700 dir + owned socket + getpeereid), RelayUnavailable fallback reasons, broker-build match
       src/launch_agent.rs    # HS2-HYF56Y relay LaunchAgent: plist (Aqua, KeepAlive, AbandonProcessGroup), injectable Launchctl, idempotent install/status/uninstall, desktop-session (Aqua + live namespace) gate; HOTSHEET_LAUNCHCTL / HOTSHEET_LAUNCH_AGENTS_DIR overrides
@@ -1229,7 +1230,7 @@ MCP Job tool definitions, routing and serverless parity live in
   `coordination`, `orchestration`, `remote`, `resource`; local-server reads `commands`,
   `terminal`, `lifecycle`, `ticket-flow`, `live-state`, `ci`, `activity`,
   `notifications`; machine-local `live-history`, `notify`, `remote-change`, `job`,
-  `host-disks`, `terminal-relay`, `screensaver`, `processes`; reports
+  `host-disks`, `terminal-relay`, `terminal-brokers`, `screensaver`, `processes`; reports
   `confidence-report`, `phase-report`, `metrics`, `reprice`, `feedback-synthesis`; AI
   tools `launch`, `trigger`, `work`, `permission-hook`, `permission-discard`,
   `hook-diagnose`.

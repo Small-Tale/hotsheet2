@@ -4278,6 +4278,7 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 
 - Behavior: A transient `WouldBlock` during the old-socket liveness probe gets a bounded retry; only connection refusal or disappearance permits stale-socket removal, while other errors fail closed.
 - Unit: `crates/hotsheet-terminals/src/broker_socket.rs # socket_probe_retries_only_transient_would_block` covers recovery, retry exhaustion, and immediate non-transient failure.
+- Unit (HS2-RHJ221): `crates/hotsheet-terminals/src/broker_socket.rs # hs2_rhj221_a_pruned_namespace_is_removed_and_can_be_recreated`, `# hs2_rhj221_a_live_owner_or_selection_is_never_pruned`, `# hs2_rhj221_sweeps_keep_recent_unrelated_and_non_socket_files`, `# hs2_rhj221_a_locker_waiting_on_a_pruned_inode_relocks_the_current_one` and `# hs2_rhj221_namespace_stems_match_only_broker_and_relay_keys` cover the safe prune; `crates/hotsheet-cli/tests/terminal_brokers.rs # hs2_rhj221_prune_removes_stale_namespaces_and_keeps_live_owners` drives the headless `terminal-brokers prune` command.
 - End to end: `crates/hotsheet-terminals/src/broker_socket.rs # binding_is_exclusive_then_reclaims_stale_socket_after_release` exercises owned stale-socket recovery and cleanup.
 
 ### Broker kill and exiting-terminal transitions (HS2-582G8R)

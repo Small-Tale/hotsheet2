@@ -136,9 +136,9 @@ struct SocketFiles(PathBuf);
 
 impl Drop for SocketFiles {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-        let _ = fs::remove_file(self.0.with_extension("lock"));
-        let _ = fs::remove_file(self.0.with_extension("namespace.lock"));
+        // The safe prune keeps a still-live owner's files instead of unlinking held locks
+        // (HS2-RHJ221).
+        let _ = hotsheet_terminals::broker_socket::prune_namespace(&self.0);
     }
 }
 

@@ -50,6 +50,11 @@ impl Drop for Fixture {
             // SAFETY: the pid was written by this fixture's own fake launchctl.
             unsafe { libc::kill(pid, libc::SIGKILL) };
         }
+        // Remove the relay namespace this isolated home created; a still-exiting relay's
+        // held lock keeps its files for a later sweep (HS2-RHJ221).
+        if let Ok(socket) = hotsheet_terminals::broker_socket::relay_socket_path(&self.home) {
+            let _ = hotsheet_terminals::broker_socket::prune_namespace(&socket);
+        }
     }
 }
 

@@ -536,6 +536,12 @@ enum Cmd {
         #[command(subcommand)]
         cmd: dispatch::terminal_relay::TerminalRelayCmd,
     },
+    /// Maintain the per-user detached terminal broker directory (HS2-RHJ221): `prune` removes
+    /// stale socket and lock files that no live broker owns. Brokers run the same prune on start.
+    TerminalBrokers {
+        #[command(subcommand)]
+        cmd: dispatch::terminal_brokers::TerminalBrokersCmd,
+    },
     /// Install, inspect, or remove the macOS screen saver (HS2-MZM988): a real screen saver that
     /// shows the standby screen, so macOS asks for the account password when it ends.
     Screensaver {

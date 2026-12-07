@@ -62,7 +62,22 @@ struct Fixture {
     store: PathBuf,
 }
 
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        // Remove the namespaces this isolated home created, through the safe prune that keeps
+        // any still-live owner's files (HS2-RHJ221).
+        let broker = hotsheet_terminals::broker_socket::socket_path(&self.home, &self.project());
+        for socket in [broker, self.relay_socket_path()].into_iter().flatten() {
+            let _ = hotsheet_terminals::broker_socket::prune_namespace(&socket);
+        }
+    }
+}
+
 impl Fixture {
+    fn relay_socket_path(&self) -> std::io::Result<PathBuf> {
+        hotsheet_terminals::broker_socket::relay_socket_path(&self.home)
+    }
+
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");

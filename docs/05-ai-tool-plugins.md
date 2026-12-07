@@ -1279,8 +1279,18 @@ install --server <bundled hotsheet-server>` before it starts the local bridge. T
     A transient `WouldBlock` while probing an old socket is retried briefly; cleanup
     requires a free owner lock plus connection refusal or disappearance and never removes
     a socket whose liveness is uncertain.
-    Lock files remain in place to avoid unlink/recreate races; they hold no durable
+    Lock files remain in place while a namespace is in use; they hold no durable
     application data and the operating system releases their lock on process exit.
+    Stale namespaces are pruned safely (HS2-RHJ221): a prune takes the namespace-selection
+    lock and then the ownership lock, both non-blocking, so contention means a live
+    selection or owner and keeps the namespace. With both held it confirms the socket is
+    gone or refuses connections, then unlinks the socket and each lock only while holding
+    that exact inode. Every locker re-checks after `flock` that its inode is still the one
+    at the path and relocks otherwise, so a process that waited on a pruned inode never
+    shares ownership with one that locked the fresh file. Each detached broker sweeps the
+    directory once at startup, in the background, for namespaces untouched for 24 hours;
+    `hotsheet-cli terminal-brokers prune [--min-age-hours <n>] [--json]` runs the same
+    sweep headlessly, and test fixtures prune their isolated homes' namespaces on teardown.
     If initial broker readiness exhausts its existing probe window, its diagnostic names
     the spawned PID, observed exit status or still-running state, and last probe error
     kind/numeric OS error (HS2-C8J6WS). Direct launches capture the broker's startup
