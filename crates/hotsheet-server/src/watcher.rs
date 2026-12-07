@@ -1836,6 +1836,10 @@ fn announce_repository_change(
 pub(crate) struct RepositoryMonitorProbe {
     /// Every delivery the platform handed the monitor.
     delivered: AtomicU64,
+    /// HS2-DNVWQT: the paths of deliveries inside an excluded directory (the first 256).
+    /// Rescans and coalesced events, more frequent under an `fseventsd` backlog, name no
+    /// such path, so these, not `delivered`, show whether exclusion works.
+    inside_excluded: Mutex<Vec<std::path::PathBuf>>,
     /// Streams started (the first one and each replacement).
     streams: AtomicU64,
     /// The directories the live stream leaves out.
@@ -1855,9 +1859,15 @@ impl RepositoryMonitorProbe {
         }
     }
 
-    #[cfg(test)]
+    // HS2-DNVWQT: only the Unix measurement still reads the raw delivery count.
+    #[cfg(all(test, unix))]
     pub(crate) fn delivered(&self) -> u64 {
         self.delivered.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn inside_excluded(&self) -> Vec<std::path::PathBuf> {
+        self.inside_excluded.lock_or_recover().clone()
     }
 
     #[cfg(test)]
@@ -2172,6 +2182,17 @@ pub(crate) fn run_native_repository_monitor_with(
                     Ok(event) => event.need_rescan(),
                     Err(_) => true,
                 };
+                if let Ok(event) = &result
+                    && !rescan
+                {
+                    let excluded = probe.excluded.lock_or_recover().clone();
+                    let mut inside = probe.inside_excluded.lock_or_recover();
+                    for path in &event.paths {
+                        if inside.len() < 256 && excluded.iter().any(|dir| path.starts_with(dir)) {
+                            inside.push(path.clone());
+                        }
+                    }
+                }
                 if rescan {
                     registry_touched = true;
                     milestones_touched = true;

@@ -328,9 +328,13 @@ mod monitor_tests {
     impl Monitor {
         /// Wait for the next `repository_changed` announcement.
         fn announced(&mut self, what: &str) {
+            // HS2-DNVWQT: this test proves that tracked changes still arrive through an
+            // excluding platform stream, so the announcement must come from a real delivery
+            // (no catch-up request). A loaded `fseventsd` was seen holding one past 30 s;
+            // allow the same bound as a stream start or replacement on a loaded Mac.
             wait_for(
                 what,
-                Duration::from_secs(30),
+                PLATFORM,
                 || matches!(self.changes.try_recv(), Ok(event) if event.kind == "repository_changed"),
             );
         }
@@ -380,16 +384,29 @@ mod monitor_tests {
         // Churn in both excluded trees, then a tracked change: announced, and on macOS and
         // Linux (HS2-236XY3) the churn never reached the monitor.
         while monitor.changes.try_recv().is_ok() {}
-        let before = monitor.probe.delivered();
-        churn(&root.join("target/debug/deps"), 400);
-        churn(&root.join(".claude/worktrees/agent/target/debug"), 400);
+        let churned = [
+            root.join("target/debug/deps"),
+            root.join(".claude/worktrees/agent/target/debug"),
+        ];
+        churn(&churned[0], 400);
+        churn(&churned[1], 400);
         std::fs::write(root.join("tracked.txt"), "visible").unwrap();
         monitor.announced("a tracked change beside the churn");
-        let delivered = monitor.probe.delivered() - before;
+        // HS2-DNVWQT: look only at deliveries naming the trees churned after both exclusions
+        // were live. A loaded `fseventsd` adds rescans and coalesced root events, and may still
+        // deliver the pre-exclusion churn late; neither says anything about exclusion.
+        let inside: Vec<_> = monitor
+            .probe
+            .inside_excluded()
+            .into_iter()
+            .filter(|path| churned.iter().any(|dir| path.starts_with(dir)))
+            .collect();
         if cfg!(any(target_os = "macos", target_os = "linux")) {
             assert!(
-                delivered < 40,
-                "{delivered} deliveries for 800 excluded writes"
+                inside.is_empty(),
+                "{} deliveries named churn inside an excluded tree (800 writes): {:?}",
+                inside.len(),
+                &inside[..inside.len().min(5)]
             );
         }
 
