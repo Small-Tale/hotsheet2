@@ -2092,7 +2092,12 @@ checkout name>`, where the host is the machine name the peer last reported on th
   and ranked after the local tabs in the registry's saved order, unless the user
   dragged the strip into a mixed order: a drag also saves the combined local-and-remote order
   (`hotsheet.project-tab-order.v1`, local roots and remote project ids), and startup ranks both
-  kinds of tab by it, with tabs it does not name after it in the old order (HS2-NRBWGF). Every host opens
+  kinds of tab by it, with tabs it does not name after it in the old order (HS2-NRBWGF). A drag
+  moves the whole shown strip, opened tabs, still-opening local tabs and remote placeholders alike,
+  and re-ranks every tab by its new position, so a reconnecting (or expired or revoked) placeholder
+  is dragged like an opened tab, keeps its new place while it waits and across reloads, and opens
+  there (HS2-76EZFJ). A loading placeholder is Kerf's `pending` tab, which Kerf keeps undraggable
+  (KF-0X86ZV, follow-up `HS2-G3MEYK`). Every host opens
   in parallel; each tab becomes the real project in the same position as soon as its own open
   succeeds, so a slow or unreachable host only keeps its own tab loading (HS2-EJ5K09). A tab whose
   first open is still running is Kerf's named `pending` tab and shows "Opening <name>…". A tab

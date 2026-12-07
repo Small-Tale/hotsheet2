@@ -8,7 +8,14 @@
  * startup ranks both kinds of tab by it, falling back to the old ranks for a tab it does not name.
  */
 
+import { parseRemoteProjectId } from './remote-projects/identity';
+import { remotePlaceholderProjectId } from './remote-projects/reconnect';
+import { reorderTabs, type TabDropPosition } from './tab-order';
+
 export const PROJECT_TAB_ORDER_KEY = 'hotsheet.project-tab-order.v1';
+
+/** A still-opening remembered local root's tab id (HS2-2BEJXD); never a project id. */
+export const PENDING_PROJECT_TAB_PREFIX = 'pending:';
 
 /** The saved combined order, or empty when none was saved or it cannot be read. */
 export function loadProjectTabOrder(storage: Pick<Storage, 'getItem'>): string[] {
@@ -48,4 +55,40 @@ export function projectTabRanks(order: readonly string[]): (key: string, fallbac
 export function pendingRestoreRoots(pending: readonly string[], registeredRoots: readonly string[]): string[] {
   const registered = new Set(registeredRoots);
   return pending.filter((root) => !registered.has(root));
+}
+
+/**
+ * The strip-order key of a project-strip tab (HS2-76EZFJ): a still-opening local root by its root, a
+ * not-yet-open remote placeholder by the project id it will open as, and a registered project by its
+ * root (local) or id (remote), the same keys `currentProjectTabOrder` lists and the saved order uses.
+ * Any other tab (a restore failure) has none and is not reordered.
+ */
+export function projectStripOrderKey(
+  tabId: string,
+  projects: ReadonlyArray<{ id: string; root: string }>,
+): string | undefined {
+  if (tabId.startsWith(PENDING_PROJECT_TAB_PREFIX)) return tabId.slice(PENDING_PROJECT_TAB_PREFIX.length) || undefined;
+  const placeholder = remotePlaceholderProjectId(tabId);
+  if (placeholder !== undefined) return placeholder || undefined;
+  const project = projects.find((item) => item.id === tabId);
+  if (!project) return undefined;
+  return parseRemoteProjectId(project.root) ? project.id : project.root;
+}
+
+/**
+ * One project-strip drag over the whole shown order (HS2-76EZFJ): opened tabs, still-opening local
+ * roots and not-yet-open remote placeholders move alike. Returns the new order, or `undefined` when
+ * either tab is not in the strip order or nothing moved. Every tab is then re-ranked by its index in
+ * the result, so a placeholder keeps the new place while it waits and when it opens.
+ */
+export function reorderProjectStrip(
+  order: readonly string[],
+  sourceKey: string | undefined,
+  targetKey: string | undefined,
+  position: TabDropPosition,
+): string[] | undefined {
+  if (sourceKey === undefined || targetKey === undefined || sourceKey === targetKey) return undefined;
+  if (!order.includes(sourceKey) || !order.includes(targetKey)) return undefined;
+  const next = reorderTabs(order, (key) => key, sourceKey, targetKey, position);
+  return next.every((key, index) => key === order[index]) ? undefined : next;
 }

@@ -409,6 +409,41 @@ describe('HS2-WNK73S remote reconnect state machine', () => {
   });
 });
 
+describe('HS2-76EZFJ reordering remote placeholders', () => {
+  it('re-ranks waiting placeholders in the new order, and the opened tab takes the new rank', async () => {
+    const { clock, hosts, opened, reconnect, ids } = setup({ [HOST_A]: false, [HOST_B]: false });
+    await reconnect.restore(
+      seeds([
+        [HOST_A, 'alpha'],
+        [HOST_B, 'beta'],
+      ]),
+    );
+    expect(ids()).toEqual(['alpha', 'beta']);
+    const before = reconnect.placeholders.value;
+    // A rank function that names nothing, or repeats the same ranks, changes nothing.
+    reconnect.rerank(() => undefined);
+    reconnect.rerank((id) => before.find((item) => item.id === id)?.rank);
+    expect(reconnect.placeholders.value).toBe(before);
+    // The drag put beta first.
+    const ranks = new Map([
+      [remoteProjectId(HOST_B, 'beta'), 1],
+      [remoteProjectId(HOST_A, 'alpha'), 2],
+    ]);
+    reconnect.rerank((id) => ranks.get(id));
+    expect(ids()).toEqual(['beta', 'alpha']);
+    expect(reconnect.placeholders.value.map((item) => item.rank)).toEqual([1, 2]);
+    // The reconnecting state survives the move.
+    expect(reconnect.placeholders.value.every((item) => item.phase === 'reconnecting')).toBe(true);
+    // A partial re-rank keeps the other placeholder's rank.
+    reconnect.rerank((id) => (id === remoteProjectId(HOST_A, 'alpha') ? 0 : undefined));
+    expect(ids()).toEqual(['alpha', 'beta']);
+    hosts.up[HOST_A] = true;
+    await clock.advance(2_000);
+    expect(opened).toEqual([`0:${remoteProjectId(HOST_A, 'alpha')}`]);
+    expect(ids()).toEqual(['beta']);
+  });
+});
+
 describe('HS2-4B0KSD expired and revoked approvals', () => {
   /** A host whose probe answers with a classified failure. */
   function classified(failure: string | undefined) {

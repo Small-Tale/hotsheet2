@@ -192,7 +192,7 @@ import { createFollowUpLinkController } from '../features/follow-up-link';
 import { createGalleryController } from '../features/gallery';
 import { createHaltedSessionsController } from '../features/halted-sessions';
 import { createHotSheetApp } from '../features/hot-sheet-app';
-import { createHotSheetShell, PENDING_PROJECT_TAB_PREFIX } from '../features/hot-sheet-shell';
+import { createHotSheetShell } from '../features/hot-sheet-shell';
 import { createInspectorSurface } from '../features/inspector-surface';
 import { createLinkedReaderSubjects } from '../features/linked-reader-subject';
 import { createMilestoneMemberRows } from '../features/milestone-member-rows';
@@ -329,7 +329,14 @@ import {
 import { openProjectFetch, restoreRememberedProjects } from '../project-startup';
 import { projectTabActionFit } from '../project-tab-action-fit';
 import { reselectReturnsHome } from '../project-tab-home';
-import { loadProjectTabOrder, pendingRestoreRoots, projectTabRanks } from '../project-tab-order';
+import {
+  loadProjectTabOrder,
+  PENDING_PROJECT_TAB_PREFIX,
+  pendingRestoreRoots,
+  projectStripOrderKey,
+  projectTabRanks,
+  reorderProjectStrip,
+} from '../project-tab-order';
 import { createProjectTabRefreshCoordinator } from '../project-tab-refresh';
 import {
   appendUniqueTicketRows,
@@ -385,7 +392,7 @@ import {
 } from '../setting-scopes';
 import { createSidebarHostCpu, createSidebarHostFeed } from '../sidebar-host-cpu';
 import { systemJobColumns } from '../system-jobs';
-import { interleaveByRank } from '../tab-order';
+import { interleaveByRank, type TabDropPosition } from '../tab-order';
 import type { TerminalBulkInputState } from '../terminal-bulk-input';
 import {
   TERMINAL_GRID_DEFAULT_ACROSS,
@@ -909,7 +916,8 @@ export async function startHotSheetWebClient() {
     // Remembered roots still opening in the background after the active project was revealed (HS2-2BEJXD).
     projectRestorePendingRoots = signal<readonly string[]>(rememberedRoots);
   // The combined local-and-remote tab order a drag saved; ranks both kinds of tab on reload (HS2-NRBWGF).
-  const projectTabRank = projectTabRanks(loadProjectTabOrder(localStorage));
+  // A drag in this session replaces it, so still-opening roots keep their new places (HS2-76EZFJ).
+  let projectTabRank = projectTabRanks(loadProjectTabOrder(localStorage));
   const pendingRestoreEntries = <T,>(item: (root: string) => T) =>
     pendingRestoreRoots(
       projectRestorePendingRoots.value,
@@ -1799,6 +1807,7 @@ export async function startHotSheetWebClient() {
     projectsPendingActivation,
     isProjectOpening,
     projectRestoreRank,
+    setProjectRestoreRanks,
     hs1SourceIdentity,
     retainProjectRestoreFailure,
     wireOpenedProject,
@@ -2350,6 +2359,34 @@ export async function startHotSheetWebClient() {
           .map((placeholder) => ({ rank: placeholder.rank, item: placeholder.id })),
       ],
     );
+  /**
+   * One project-strip drag (HS2-76EZFJ): reorder the whole shown order, opened tabs, still-opening
+   * roots and remote placeholders alike, then rank every tab by its new index, so the interleave
+   * that draws the strip, a placeholder that opens later and a root that registers later all agree.
+   */
+  function reorderProjectTabs(sourceId: string, targetId: string, position: TabDropPosition): boolean {
+    const next = reorderProjectStrip(
+      currentProjectTabOrder(),
+      projectStripOrderKey(sourceId, projects.value),
+      projectStripOrderKey(targetId, projects.value),
+      position,
+    );
+    if (!next) return false;
+    const index = new Map(next.map((key, at) => [key, at])),
+      rankOf = (item: Project) =>
+        index.get(projectStripOrderKey(item.id, projects.value) ?? item.id) ?? Number.MAX_SAFE_INTEGER;
+    projects.value = [...projects.value].sort((left, right) => rankOf(left) - rankOf(right));
+    setProjectRestoreRanks([
+      ...projects.value.map((item) => [item.id, rankOf(item)] as const),
+      ...remoteReconnect.placeholders.peek().flatMap((item) => {
+        const rank = index.get(item.id);
+        return rank === undefined ? [] : [[item.id, rank] as const];
+      }),
+    ]);
+    remoteReconnect.rerank((id) => index.get(id));
+    projectTabRank = projectTabRanks(next);
+    return true;
+  }
   const currentRememberedProjectRoots = () => [
     ...new Set([
       ...interleaveByRank(
@@ -8750,6 +8787,7 @@ export async function startHotSheetWebClient() {
     openProject,
     currentRememberedProjectRoots,
     currentProjectTabOrder,
+    reorderProjectTabs,
     persistDrawerTabOrder,
     currentDrawerTabIds,
     focusDrawerTab,

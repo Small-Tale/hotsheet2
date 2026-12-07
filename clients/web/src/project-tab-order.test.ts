@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import {
   loadProjectTabOrder,
+  PENDING_PROJECT_TAB_PREFIX,
   pendingRestoreRoots,
   PROJECT_TAB_ORDER_KEY,
+  projectStripOrderKey,
   projectTabRanks,
+  reorderProjectStrip,
   saveProjectTabOrder,
 } from './project-tab-order';
-import { REMOTE_TAB_RANK_BASE } from './remote-projects/reconnect';
+import { remoteProjectId } from './remote-projects/identity';
+import { REMOTE_TAB_RANK_BASE, remotePlaceholderTabId } from './remote-projects/reconnect';
 
 const memory = (initial?: string) => {
   const values = new Map<string, string>(initial === undefined ? [] : [[PROJECT_TAB_ORDER_KEY, initial]]);
@@ -74,5 +78,70 @@ describe('HS2-YK0PAN pending restore tabs', () => {
     expect(pendingRestoreRoots(['/work/alpha'], ['/work/alpha'])).toEqual([]);
     expect(pendingRestoreRoots([], ['/work/alpha'])).toEqual([]);
     expect(pendingRestoreRoots(['/work/alpha'], [])).toEqual(['/work/alpha']);
+  });
+});
+
+describe('HS2-76EZFJ project strip drags over placeholders', () => {
+  const remote = remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', 'one'),
+    waiting = remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAW', 'two'),
+    projects = [
+      { id: 'alpha', root: '/work/alpha' },
+      { id: remote, root: remote },
+    ];
+
+  it('keys every kind of strip tab the way the saved order does', () => {
+    expect(projectStripOrderKey('alpha', projects)).toBe('/work/alpha');
+    expect(projectStripOrderKey(remote, projects)).toBe(remote);
+    expect(projectStripOrderKey(remotePlaceholderTabId(waiting), projects)).toBe(waiting);
+    expect(projectStripOrderKey(`${PENDING_PROJECT_TAB_PREFIX}/work/beta`, projects)).toBe('/work/beta');
+    // A restore failure tab, an unknown id, or an empty prefixed id has no strip key.
+    expect(projectStripOrderKey('restore-failure:/work/gone', projects)).toBeUndefined();
+    expect(projectStripOrderKey(remotePlaceholderTabId(''), projects)).toBeUndefined();
+    expect(projectStripOrderKey(PENDING_PROJECT_TAB_PREFIX, projects)).toBeUndefined();
+  });
+
+  it('moves a placeholder, a pending root, or an opened tab across the mixed order', () => {
+    const order = ['/work/alpha', waiting, '/work/beta', remote];
+    expect(reorderProjectStrip(order, waiting, '/work/alpha', 'before')).toEqual([
+      waiting,
+      '/work/alpha',
+      '/work/beta',
+      remote,
+    ]);
+    expect(reorderProjectStrip(order, waiting, remote, 'after')).toEqual([
+      '/work/alpha',
+      '/work/beta',
+      remote,
+      waiting,
+    ]);
+    expect(reorderProjectStrip(order, '/work/beta', '/work/alpha', 'before')).toEqual([
+      '/work/beta',
+      '/work/alpha',
+      waiting,
+      remote,
+    ]);
+    // An opened tab dropped past a placeholder lands beyond it, not back behind it.
+    expect(reorderProjectStrip(order, '/work/alpha', '/work/beta', 'after')).toEqual([
+      waiting,
+      '/work/beta',
+      '/work/alpha',
+      remote,
+    ]);
+  });
+
+  it('reports no move for unknown, identical, or position-preserving drops', () => {
+    const order = ['/work/alpha', waiting, remote];
+    expect(reorderProjectStrip(order, undefined, waiting, 'before')).toBeUndefined();
+    expect(reorderProjectStrip(order, waiting, undefined, 'before')).toBeUndefined();
+    expect(reorderProjectStrip(order, waiting, waiting, 'after')).toBeUndefined();
+    expect(reorderProjectStrip(order, '/work/gone', waiting, 'after')).toBeUndefined();
+    expect(reorderProjectStrip(order, waiting, '/work/alpha', 'after')).toBeUndefined();
+    expect(reorderProjectStrip(order, waiting, remote, 'before')).toBeUndefined();
+  });
+
+  it('ranks the whole new order so a later reload or registration keeps it', () => {
+    const next = reorderProjectStrip(['/work/alpha', waiting, remote], remote, '/work/alpha', 'before')!,
+      rank = projectTabRanks(next);
+    expect([remote, '/work/alpha', waiting].map((key) => rank(key, 99))).toEqual([0, 1, 2]);
   });
 });

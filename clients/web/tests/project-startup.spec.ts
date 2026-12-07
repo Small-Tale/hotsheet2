@@ -1516,6 +1516,71 @@ test('keeps a dragged mix of local and remote project tabs in order across reloa
   ]);
 });
 
+test('drags a reconnecting remote placeholder like an opened tab and keeps its place when it opens (HS2-76EZFJ)', async ({
+  page,
+}) => {
+  await startupFixture(page, ['alpha', 'beta'], 'alpha', false);
+  const remote = await remoteRegistryFixture(page, [
+    { id: STUDIO, label: 'Studio', checkouts: ['one'] },
+    { id: LAPTOP, label: 'Laptop', checkouts: ['two'] },
+  ]);
+  remote.up.set(STUDIO, false);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const studio = remoteProjectId(STUDIO, 'one'),
+    laptop = remoteProjectId(LAPTOP, 'two'),
+    placeholderId = `remote-placeholder:${studio}`,
+    tab = (id: string) => page.locator(`[data-tab-kind="project"][data-project-id="${id}"]`),
+    drag = async (source: string, target: string, side: 'before' | 'after') => {
+      const bounds = (await tab(target).boundingBox())!,
+        dataTransfer = await page.evaluateHandle(() => new DataTransfer()),
+        event = {
+          dataTransfer,
+          clientX: side === 'before' ? bounds.x + 1 : bounds.x + bounds.width - 1,
+          clientY: bounds.y + bounds.height / 2,
+        };
+      await tab(source).dispatchEvent('dragstart', event);
+      await tab(target).dispatchEvent('dragover', event);
+      await tab(target).dispatchEvent('drop', event);
+      await tab(source).dispatchEvent('dragend', event);
+    };
+  await expect(tab(placeholderId)).toHaveAttribute('data-disconnected', 'true');
+  await expect(tab(laptop)).toBeVisible();
+  await expect(tab('beta')).toBeVisible();
+  await expect.poll(() => projectTabIds(page)).toEqual(['alpha', 'beta', placeholderId, laptop]);
+  // The reconnecting placeholder is draggable, like the opened tabs.
+  await expect(tab(placeholderId)).toHaveAttribute('draggable', 'true');
+  // Drag the placeholder to the front of the strip.
+  await drag(placeholderId, 'alpha', 'before');
+  await expect.poll(() => projectTabIds(page)).toEqual([placeholderId, 'alpha', 'beta', laptop]);
+  // An opened tab dropped past the placeholder lands beyond it rather than snapping back.
+  await drag(laptop, placeholderId, 'before');
+  await expect.poll(() => projectTabIds(page)).toEqual([laptop, placeholderId, 'alpha', 'beta']);
+  await drag('alpha', 'beta', 'after');
+  await expect.poll(() => projectTabIds(page)).toEqual([laptop, placeholderId, 'beta', 'alpha']);
+  for (const width of [1440, 900, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.screenshot({ path: `target/visual-captures/hs2-76ezfj-dragged-placeholder-${width}.png` });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The order is saved: a reload brings the placeholder back in its dragged place.
+  await page.reload();
+  await expect(tab(placeholderId)).toHaveAttribute('data-disconnected', 'true');
+  await expect(tab(laptop)).toBeVisible();
+  await expect(tab('alpha')).toBeVisible();
+  await expect.poll(() => projectTabIds(page)).toEqual([laptop, placeholderId, 'beta', 'alpha']);
+  // The host answers: selecting the placeholder retries at once and opens the project in its place.
+  remote.up.set(STUDIO, true);
+  await tab(placeholderId).click();
+  await expect(tab(studio)).toHaveAttribute('data-selected', 'true');
+  expect(await projectTabIds(page)).toEqual([laptop, studio, 'beta', 'alpha']);
+  // The local reopen list stays local-only, in the dragged order.
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('hotsheet.open-projects') ?? '[]'))).toEqual([
+    '/work/beta',
+    '/work/alpha',
+  ]);
+});
+
 test('keeps an unreachable remote tab reconnecting and opens it in place once the host answers (HS2-WNK73S)', async ({
   page,
 }) => {

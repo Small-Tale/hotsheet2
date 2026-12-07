@@ -332,6 +332,20 @@ export function createRemoteReconnect(dependencies: RemoteReconnectDependencies)
     return item;
   }
 
+  /**
+   * A project-strip drag moved tabs (HS2-76EZFJ): each placeholder `rankOf` names takes its new
+   * rank, and the opened tab takes the same rank when it opens.
+   */
+  function rerank(rankOf: (projectId: string) => number | undefined) {
+    const current = placeholders.peek(),
+      next = current.map((item) => {
+        const rank = rankOf(item.id);
+        return rank === undefined || rank === item.rank ? item : { ...item, rank };
+      });
+    if (next.every((item, index) => item === current[index])) return;
+    placeholders.value = next.sort((left, right) => left.rank - right.rank);
+  }
+
   function dispose() {
     disposed = true;
     for (const state of bindings.values()) if (state.timer !== undefined) timers.clearTimeout(state.timer);
@@ -341,7 +355,7 @@ export function createRemoteReconnect(dependencies: RemoteReconnectDependencies)
   /** Whether a retry timer is armed for a host (tests and diagnostics). */
   const scheduled = (bindingId: string) => bindings.get(bindingId)?.timer !== undefined;
 
-  return { placeholders, restore, retryNow, renewalRequested, wake, forget, dispose, scheduled };
+  return { placeholders, restore, retryNow, renewalRequested, wake, forget, rerank, dispose, scheduled };
 }
 
 export type RemoteReconnect = ReturnType<typeof createRemoteReconnect>;

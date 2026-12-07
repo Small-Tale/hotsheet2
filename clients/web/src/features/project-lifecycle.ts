@@ -1674,6 +1674,10 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     isProjectOpening: (projectId: string) => projectsOpening.has(projectId),
     /** A restored project's remembered startup position, when it was registered by startup restore. */
     projectRestoreRank: (id: string) => restoreRanks.get(id),
+    /** A project-strip drag re-ranked the strip: later registrations land by the new ranks (HS2-76EZFJ). */
+    setProjectRestoreRanks: (ranks: Iterable<readonly [string, number]>) => {
+      for (const [id, rank] of ranks) restoreRanks.set(id, rank);
+    },
     hs1SourceIdentity,
     retainProjectRestoreFailure,
     wireOpenedProject,

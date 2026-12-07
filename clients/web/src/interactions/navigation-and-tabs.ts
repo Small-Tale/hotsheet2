@@ -10,14 +10,18 @@ import { reorderDrawerTabIds } from '../drawer-tab-order';
 import { statsOpenerEnabled } from '../feature-areas';
 import { NAVIGATION_AND_TABS_ACTIONS, NAVIGATION_AND_TABS_TARGETS } from '../interaction-attrs/navigation-and-tabs';
 import { saveProjectTabOrder } from '../project-tab-order';
-import { reorderTabs } from '../tab-order';
+import type { TabDropPosition } from '../tab-order';
 import { type TicketView } from '../ticket-views';
 import { data } from './dom';
 import { type Control, type Project } from './types';
 
 /** Live application bindings used by this handler group. */
 export interface NavigationAndTabInteractionsDependencies {
-  readonly projects: Signal<Project[]>;
+  /**
+   * Move one project-strip tab before or after another over the whole shown order, placeholders
+   * included, and re-rank every tab; `false` when nothing moved (HS2-76EZFJ).
+   */
+  readonly reorderProjectTabs: (sourceId: string, targetId: string, position: TabDropPosition) => boolean;
   readonly currentRememberedProjectRoots: () => string[];
   /** Every project tab key in shown order, local and remote together (HS2-NRBWGF). */
   readonly currentProjectTabOrder: () => string[];
@@ -60,7 +64,7 @@ export interface NavigationAndTabInteractionsDependencies {
 export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabInteractionsDependencies) {
   const lifetime = createScope();
   const {
-    projects,
+    reorderProjectTabs,
     currentRememberedProjectRoots,
     currentProjectTabOrder,
     project,
@@ -93,7 +97,7 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
       activation: 'manual',
       onReorder: ({ barId, sourceId, targetId, position }) => {
         if (barId === PROJECT_TAB_BAR_ID) {
-          projects.value = reorderTabs(projects.value, (item) => item.id, sourceId, targetId, position);
+          if (!reorderProjectTabs(sourceId, targetId, position)) return;
           localStorage.setItem('hotsheet.open-projects', JSON.stringify(currentRememberedProjectRoots()));
           // Remote tabs are not in that list; keep the mixed order across reloads (HS2-NRBWGF).
           saveProjectTabOrder(localStorage, currentProjectTabOrder());

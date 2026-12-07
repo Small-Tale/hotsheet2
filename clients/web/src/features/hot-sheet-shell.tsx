@@ -113,6 +113,7 @@ import { PHONE_WORKSPACE_READER, phoneNavigationBackLabel, type PhoneNavigationE
 import type { WorkersLive } from '../project-live-summary';
 import { minimizedProjectDescription } from '../project-minimization';
 import { projectTabDropKind } from '../project-tab-file-drop';
+import { PENDING_PROJECT_TAB_PREFIX } from '../project-tab-order';
 import { unavailableProjectKind, unavailableProjectShell } from '../project-unavailable-shell';
 import type { DesktopRemoteServer } from '../remote-projects/client';
 import { parseRemoteProjectId } from '../remote-projects/identity';
@@ -137,9 +138,6 @@ import type { SystemsController } from './systems';
 
 /** The views whose toolbar search filters tickets: List, Columns, and Workers (HS2-N7T4HV). */
 const ticketSearchView = (mode: WorkspaceViewMode) => mode === 'list' || mode === 'board' || mode === 'workers';
-
-/** Tab id prefix of a remembered project that is still opening (HS2-2BEJXD, HS2-XGSSK1). */
-export const PENDING_PROJECT_TAB_PREFIX = 'pending:';
 
 /** Live application bindings createHotSheetShell reads (HS2-K0VC2C). */
 export interface HotSheetShellDependencies {
@@ -520,7 +518,8 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
                   pending: item.phase === 'loading',
                   busy: item.phase === 'reconnecting' && item.connecting,
                   disconnected: item.phase === 'reconnecting',
-                  draggable: false,
+                  // Placeholders reorder like opened tabs (HS2-76EZFJ); Kerf keeps a loading (`pending`)
+                  // tab undraggable (KF-0X86ZV).
                 },
               },
             })),
