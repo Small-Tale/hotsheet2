@@ -111,6 +111,12 @@ The web client's project settings category **Automation** comes right after Mile
   the dialog with the fields kept.
 - **Ids.** A new rule's id is its name in lowercase letters, digits and `-` plus a four-character
   random suffix, unique in the list and never `group-new-tickets`.
-- **Freshness.** The list is read when the category opens and when the project is activated
-  while it shows. The server does not yet announce rule changes, so another client's edit
-  appears on the next open (HS2-PV2F9H).
+- **Freshness (HS2-PV2F9H).** The list is read when the category opens and when the project is
+  activated while it shows. Any change to `automation_rules` or `auto_group_new_tickets`, whether
+  made through `PUT /automation-rules`, `PUT /ticket-creation-settings`, the settings registry
+  route, or by another process editing `.hotsheet2/settings.json` (the CLI, a pull), is announced
+  as one replayable, checkout-scoped `automation_changed` event that carries no values. The
+  checkout's settings watch compares the effective values, so a write that changes nothing
+  announces nothing. While Automation shows for that project, the client rereads the rules, the
+  Group new tickets switch and its storage scope quietly; a reread never replaces a list this
+  client is still writing. A stream resync rereads them too.

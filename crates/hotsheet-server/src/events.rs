@@ -528,6 +528,26 @@ impl AppState {
         }
     }
 
+    /// Tell clients that a checkout's automation rules or Group new tickets switch may have
+    /// changed through this server (HS2-PV2F9H): the checkout's settings watch compares the
+    /// effective values and announces `automation_changed` only when they moved. Without a watch,
+    /// the event goes out directly.
+    pub(crate) fn announce_automation_settings_changed(
+        &self,
+        checkout: &hotsheet_ticketing::checkouts::Checkout,
+    ) {
+        let watch = self.repository_watchers.with_lock(|watchers| {
+            watchers
+                .get(&checkout.id)
+                .and_then(|watch| watch.milestone_settings.clone())
+        });
+        if let Some(watch) = watch {
+            watch.refresh();
+        } else {
+            self.emit(crate::watcher::automation_change_event(&checkout.id));
+        }
+    }
+
     /// Announce every group registry publication state change in this process
     /// ([`Self::announce_group_registry_sync`]) until the returned guard drops (HS2-1CWD0H).
     /// The server holds it for its run; the changes come from the background committer about

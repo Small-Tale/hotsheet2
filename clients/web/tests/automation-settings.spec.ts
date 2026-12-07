@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -312,5 +313,80 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await server.stop();
+  }
+});
+
+test('HS2-PV2F9H Automation follows rule and Group new tickets changes made by another client and the CLI', async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer();
+  const first = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const second = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const [one, two] = [await first.newPage(), await second.newPage()];
+  try {
+    await server.request<FullTicket>(`/checkouts/${server.checkoutId}/tickets`, 'POST', {
+      title: 'Automation fixture',
+      category: 'task',
+      tags: [],
+    });
+    await server.request(`/checkouts/${server.checkoutId}/automation-rules`, 'PUT', {
+      rules: [
+        {
+          id: 'triage-bugs-a1b2',
+          name: 'Triage incoming bugs',
+          enabled: true,
+          when: 'type:bug',
+          action: { kind: 'triage', instructions: 'Set priority from the impact described.' },
+        },
+      ],
+    });
+    const showAutomation = async (page: Page) => {
+      await openProject(page, server, []);
+      await page.getByLabel('Settings View').click();
+      await page
+        .getByRole('navigation', { name: 'Project Settings' })
+        .getByRole('button', { name: 'Automation', exact: true })
+        .click();
+      return page.getByRole('region', { name: 'Automation Settings' });
+    };
+    const [regionOne, regionTwo] = [await showAutomation(one), await showAutomation(two)];
+    const triage = (region: Locator) => region.getByRole('switch', { name: 'Triage incoming bugs' });
+    await expect(triage(regionTwo)).toBeChecked();
+
+    // The first client switches the rule off; the second follows without reopening the category.
+    await triage(regionOne).click();
+    await expect(triage(regionOne)).not.toBeChecked();
+    await expect(triage(regionTwo)).not.toBeChecked();
+
+    // The first client turns Group new tickets off; the second's switch follows.
+    await regionOne.getByRole('switch', { name: 'Group new tickets' }).click();
+    await expect(regionTwo.getByRole('switch', { name: 'Group new tickets' })).not.toBeChecked();
+
+    // The CLI replaces the rules; both clients show the new list.
+    execFileSync(
+      server.cli,
+      [
+        'settings',
+        'set',
+        'automation_rules',
+        JSON.stringify([
+          {
+            id: 'cli-rule-c3d4',
+            name: 'Added from the CLI',
+            when: '',
+            action: { kind: 'triage', instructions: 'Tag it.' },
+          },
+        ]),
+      ],
+      { env: server.env, cwd: server.root },
+    );
+    for (const region of [regionOne, regionTwo]) {
+      await expect(region.getByRole('switch', { name: 'Added from the CLI' })).toBeVisible();
+      await expect(triage(region)).toHaveCount(0);
+    }
+  } finally {
+    await server.stop(one);
+    await Promise.all([first.close(), second.close()]);
   }
 });

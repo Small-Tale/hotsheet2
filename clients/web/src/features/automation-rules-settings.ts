@@ -84,7 +84,10 @@ export function createAutomationRulesSettings<P extends ControllerProject>(
     return read(current)
       .then((rules) => {
         if (latestRead.get(current.id) !== version) return;
-        store(current.id, { rules, saving: view(current.id).saving });
+        // A change announced during this client's own write must not replace the list being written
+        // (HS2-PV2F9H); the write stores the server's answer when it finishes.
+        if (view(current.id).saving) return;
+        store(current.id, { rules });
       })
       .catch((reason: unknown) => {
         if (latestRead.get(current.id) !== version) return;

@@ -110,6 +110,7 @@ enum Before {
     None,
     TimeZone(Option<String>),
     MilestoneThresholds(RollupThresholds),
+    Automation,
 }
 
 fn before_write(
@@ -126,6 +127,13 @@ fn before_write(
                 .ok()
                 .map(|zone| zone.name),
         );
+    }
+    if key == hotsheet_ticketing::automation::SETTING
+        || key == hotsheet_ticketing::AUTO_GROUP_NEW_TICKETS_SETTING
+    {
+        // A baseline before the write, so the settings watch sees the change (HS2-PV2F9H).
+        state.watch_checkout_repository(checkout);
+        return Before::Automation;
     }
     if key == THRESHOLDS_SETTING {
         state.watch_checkout_repository(checkout);
@@ -159,6 +167,10 @@ fn after_write(
         }
         Before::MilestoneThresholds(before) => {
             before != settings.milestone_rollup_thresholds().unwrap_or_default()
+        }
+        Before::Automation => {
+            state.announce_automation_settings_changed(checkout);
+            false
         }
         Before::None => false,
     };

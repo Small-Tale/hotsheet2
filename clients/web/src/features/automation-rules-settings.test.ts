@@ -57,6 +57,40 @@ describe('Automation rules settings controller (HS2-Q60S9A)', () => {
     expect(writes).toHaveLength(3);
   });
 
+  it('applies a change announced by another client, but never over its own write in progress (HS2-PV2F9H)', async () => {
+    let server = [rule('a')];
+    let finishWrite: (() => void) | undefined;
+    const project = { id: 'p' };
+    const controller = createAutomationRulesSettings({
+      project: () => project,
+      read: () => Promise.resolve(server),
+      write: (_project, rules) =>
+        new Promise((resolve) => {
+          finishWrite = () => {
+            server = [...rules];
+            resolve(server);
+          };
+        }),
+      confirm: () => Promise.resolve(true),
+      random: () => 0,
+    });
+    await controller.refresh();
+    // Another client adds a rule: the announced refresh shows it.
+    server = [rule('a'), rule('b')];
+    await controller.refresh();
+    expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['a', 'b']);
+    // This client's own write is in progress when an announcement's read answers with the old list.
+    const toggling = controller.toggle('b', false);
+    await Promise.resolve();
+    await controller.refresh();
+    expect(controller.view('p').rules?.map((entry) => entry.enabled)).toEqual([true, false]);
+    expect(controller.view('p').saving).toBe(true);
+    finishWrite?.();
+    await toggling;
+    expect(controller.view('p').rules?.map((entry) => entry.enabled)).toEqual([true, false]);
+    expect(controller.view('p').saving).toBeUndefined();
+  });
+
   it('keeps the list and shows a refused list write as a write failure', async () => {
     const { controller, failNext } = setup();
     await controller.refresh();

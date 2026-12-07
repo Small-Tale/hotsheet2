@@ -155,6 +155,12 @@ export function containsMilestonesChange(response: PollResponse, projectId: stri
   return response.events.some((event) => event.kind === 'milestones_changed' && event.id === checkoutId);
 }
 
+/** The checkout's automation rules or Group new tickets switch changed (HS2-PV2F9H). */
+export function containsAutomationChange(response: PollResponse, projectId: string): boolean {
+  const checkoutId = parseRemoteProjectId(projectId)?.checkoutId ?? projectId;
+  return response.events.some((event) => event.kind === 'automation_changed' && event.id === checkoutId);
+}
+
 /** A local orchestration gate changed the checkout's milestone risk (HS2-FVRRQ4). */
 export function containsMilestoneRiskChange(response: PollResponse, projectId: string): boolean {
   const checkoutId = parseRemoteProjectId(projectId)?.checkoutId ?? projectId;

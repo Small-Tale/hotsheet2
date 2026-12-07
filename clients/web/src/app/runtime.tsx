@@ -5694,6 +5694,23 @@ export async function startHotSheetWebClient() {
       orchestrationSurfaceRef.current?.changed(target);
       orchestrationView.sessionsChanged(target.id);
     },
+    // HS2-PV2F9H: another client or the CLI changed the automation rules or the Group new tickets
+    // switch; reread them quietly while Settings › Automation shows for that project.
+    automationChanged: (target) => {
+      const current = project();
+      if (
+        viewMode.value !== 'settings' ||
+        settingsCategory() !== 'automation' ||
+        current?.id !== target.id ||
+        current.apiPath !== target.apiPath
+      )
+        return;
+      void Promise.all([
+        refreshTicketCreationSettings(current, true),
+        settingScopes.refresh(current.id, AUTOMATION_SCOPED_KEYS, true),
+        automationRules.refresh(current),
+      ]);
+    },
     milestonesChanged: (target) => {
       refreshMilestoneRegistry(target);
       const current = settingsMilestoneProject();

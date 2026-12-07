@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { PollResponse } from './api';
 import {
+  containsAutomationChange,
   containsGroupRegistrySyncChange,
   containsMilestoneRegistrySyncChange,
   containsMilestoneRiskChange,
@@ -124,6 +125,19 @@ describe('project change long polling', () => {
     expect(containsMilestonesChange(changed, remote('checkout-two'))).toBe(false);
     expect(containsMilestonesChange(changed, 'checkout-two')).toBe(false);
     expect(containsMilestonesChange(response(9, 'updated'), '01')).toBe(false);
+    expect(containsTicketChange(changed)).toBe(false);
+  });
+
+  it('scopes automation setting changes to local and remote checkouts (HS2-PV2F9H)', () => {
+    const changed = response(8, 'automation_changed');
+    changed.events[0].id = 'checkout-one';
+    const remote = (checkoutId: string) => remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', checkoutId);
+    expect(containsAutomationChange(changed, 'checkout-one')).toBe(true);
+    expect(containsAutomationChange(changed, remote('checkout-one'))).toBe(true);
+    expect(containsAutomationChange(changed, remote('checkout-two'))).toBe(false);
+    expect(containsAutomationChange(changed, 'checkout-two')).toBe(false);
+    expect(containsAutomationChange(response(9, 'milestones_changed'), 'checkout-one')).toBe(false);
+    expect(containsMilestonesChange(changed, 'checkout-one')).toBe(false);
     expect(containsTicketChange(changed)).toBe(false);
   });
 

@@ -22,6 +22,7 @@ import type { LiveStateStore } from '../live-state';
 import type { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
 import { parsePermissionResolution } from '../permission-notifications';
 import {
+  containsAutomationChange,
   containsGroupRegistrySyncChange,
   containsMilestoneRegistrySyncChange,
   containsMilestoneRiskChange,
@@ -97,6 +98,8 @@ export interface ProjectChangeStreamsDependencies {
   reloadTicketGroups?: (target: Project) => Promise<unknown>;
   /** Reread visible milestone or deadline state on checkout invalidation or stream resync (HS2-S39PG2). */
   milestonesChanged?: (target: Project) => void;
+  /** Reread Settings › Automation, when it shows, after its settings change or the stream resyncs (HS2-PV2F9H). */
+  automationChanged?: (target: Project) => void;
   /** Reread an open milestone workspace when a local orchestration gate changes (HS2-FVRRQ4). */
   milestoneRiskChanged?: (target: Project) => void;
   /**
@@ -335,6 +338,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     providerQueue,
     reloadTicketGroups,
     milestonesChanged,
+    automationChanged,
     milestoneRiskChanged,
     liveStates,
     remoteLiveStates,
@@ -489,6 +493,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             onStreamHealth?.(current.id, true);
             if (reason !== 'initial') orchestrationChanged?.(current);
             milestonesChanged?.(current);
+            automationChanged?.(current);
             providerQueue?.resync(current.id);
             await Promise.all([
               jobs?.resync(current),
@@ -629,6 +634,8 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               void loadTicketStoreSync(current);
             if (orchestrationChanged && containsOrchestrationChange(response, current.id))
               orchestrationChanged(current);
+            if (automationChanged && !response.overflow && containsAutomationChange(response, current.id))
+              automationChanged(current);
             if (!response.overflow) {
               if (milestonesChanged && containsMilestonesChange(response, current.id)) milestonesChanged(current);
               else if (containsMilestoneRegistrySyncChange(response, current.id))

@@ -35,7 +35,9 @@ pub(crate) async fn put_checkout_ticket_creation_settings(
     Path(reference): Path<String>,
     Json(value): Json<TicketCreationSettings>,
 ) -> Result<Json<TicketCreationSettings>, ApiError> {
-    let (_, settings) = checkout_settings(&state, &reference)?;
+    let (checkout, settings) = checkout_settings(&state, &reference)?;
+    // A baseline before the write, so the settings watch sees the change (HS2-PV2F9H).
+    state.watch_checkout_repository(&checkout);
     settings
         .set(
             hotsheet_ticketing::AUTO_GROUP_NEW_TICKETS_SETTING,
@@ -43,5 +45,6 @@ pub(crate) async fn put_checkout_ticket_creation_settings(
             hotsheet_ticketing::Scope::Shared,
         )
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
+    state.announce_automation_settings_changed(&checkout);
     Ok(Json(value))
 }

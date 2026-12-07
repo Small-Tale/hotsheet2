@@ -1292,6 +1292,35 @@ pub(crate) fn milestones_change_event(checkout_id: &str) -> ChangeEvent {
     }
 }
 
+/// The checkout's automation rules or its Group new tickets switch changed (HS2-PV2F9H).
+pub(crate) const AUTOMATION_CHANGE_KIND: &str = "automation_changed";
+
+/// Tell clients showing Settings › Automation to read the rules and the Group new tickets switch
+/// again (HS2-PV2F9H, docs/39 §39.4). Carries no values or paths.
+pub(crate) fn automation_change_event(checkout_id: &str) -> ChangeEvent {
+    ChangeEvent {
+        kind: AUTOMATION_CHANGE_KIND.to_string(),
+        ..milestones_change_event(checkout_id)
+    }
+}
+
+/// The effective automation settings, compared as stored values (HS2-PV2F9H).
+#[derive(Default, PartialEq, Eq)]
+struct AutomationSettingsSnapshot {
+    rules: Option<serde_json::Value>,
+    auto_group: Option<serde_json::Value>,
+}
+
+impl AutomationSettingsSnapshot {
+    fn read(settings: &hotsheet_ticketing::Settings) -> Self {
+        let value = |key: &str| settings.get_effective(key).ok().flatten();
+        Self {
+            rules: value(hotsheet_ticketing::automation::SETTING),
+            auto_group: value(hotsheet_ticketing::AUTO_GROUP_NEW_TICKETS_SETTING),
+        }
+    }
+}
+
 #[derive(Default, PartialEq, Eq)]
 struct MilestoneSettingsSnapshot {
     zone: Option<String>,
@@ -1312,11 +1341,13 @@ impl MilestoneSettingsSnapshot {
 }
 
 /// One effective settings observation per checkout (HS2-WSZ6HY, HS2-ZAF8AV). Hosted writes
-/// and filesystem watches compare a single shared snapshot under the same lock.
+/// and filesystem watches compare a single shared snapshot under the same lock. It also covers
+/// the automation settings (HS2-PV2F9H), announced with their own event.
 pub(crate) struct CheckoutMilestoneSettingsWatch {
     settings: hotsheet_ticketing::Settings,
     paths: Vec<std::path::PathBuf>,
     seen: Mutex<MilestoneSettingsSnapshot>,
+    automation: Mutex<AutomationSettingsSnapshot>,
     checkout_id: String,
     events: broadcast::Sender<ChangeEvent>,
     event_log: Arc<Mutex<EventLog>>,
@@ -1330,7 +1361,9 @@ impl CheckoutMilestoneSettingsWatch {
     ) -> Self {
         let settings = checkout.settings();
         let seen = MilestoneSettingsSnapshot::read(&settings);
+        let automation = AutomationSettingsSnapshot::read(&settings);
         Self {
+            automation: Mutex::new(automation),
             settings,
             paths: path_spellings(FsPath::new(&checkout.root))
                 .iter()
@@ -1368,6 +1401,17 @@ impl CheckoutMilestoneSettingsWatch {
                 &self.event_log,
                 &self.events,
                 milestones_change_event(&self.checkout_id),
+            );
+        }
+        drop(seen);
+        let mut automation = self.automation.lock_or_recover();
+        let next = AutomationSettingsSnapshot::read(&self.settings);
+        if next != *automation {
+            *automation = next;
+            emit_change(
+                &self.event_log,
+                &self.events,
+                automation_change_event(&self.checkout_id),
             );
         }
     }

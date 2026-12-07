@@ -1227,3 +1227,91 @@ async fn hs2_95heeq_checkout_expressions_combine_due_dates_and_commit_evidence_b
             .contains(&slug(&inherited))
     );
 }
+
+/// HS2-PV2F9H: automation rule and Group new tickets writes through every route, and an edit of
+/// the settings file by another process, announce one replayable `automation_changed` for the
+/// checkout; an unchanged write announces nothing.
+#[tokio::test]
+async fn hs2_pv2f9h_automation_setting_writes_announce_automation_changed() {
+    let p = project();
+    let router = &p.router;
+    let checkout_id = p.base.strip_prefix("/checkouts/").unwrap().to_owned();
+    let changes = async |cursor: u64, timeout_ms: u64| {
+        let page = p.poll_changes(cursor, timeout_ms).await;
+        let ids = page["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|event| event["kind"] == "automation_changed")
+            .map(|event| {
+                assert_eq!(event["id"], event["store"], "{event}");
+                assert!(event["message"].is_null(), "{event}");
+                event["id"].as_str().unwrap().to_owned()
+            })
+            .collect::<Vec<_>>();
+        (ids, page["cursor"].as_u64().unwrap())
+    };
+    let rules = json!({"rules": [{"id": "triage", "name": "Triage", "when": "type:bug",
+        "action": {"kind": "triage", "instructions": "Set a priority."}}]});
+    let cursor = p.poll_changes(0, 0).await["cursor"].as_u64().unwrap();
+
+    ok(
+        router,
+        "PUT",
+        &format!("{}/automation-rules", p.base),
+        Some(rules.clone()),
+    )
+    .await;
+    let (events, cursor) = changes(cursor, 0).await;
+    assert_eq!(events, std::slice::from_ref(&checkout_id));
+    // The same list again changes nothing.
+    ok(
+        router,
+        "PUT",
+        &format!("{}/automation-rules", p.base),
+        Some(rules),
+    )
+    .await;
+    let (events, cursor) = changes(cursor, 0).await;
+    assert!(events.is_empty(), "{events:?}");
+
+    ok(
+        router,
+        "PUT",
+        &format!("{}/ticket-creation-settings", p.base),
+        Some(json!({"auto_group_new_tickets": false})),
+    )
+    .await;
+    let (events, cursor) = changes(cursor, 0).await;
+    assert_eq!(events, std::slice::from_ref(&checkout_id));
+
+    ok(
+        router,
+        "PUT",
+        &format!("{}/settings/auto_group_new_tickets", p.base),
+        Some(json!({"scope": "shared", "value": true})),
+    )
+    .await;
+    let (events, cursor) = changes(cursor, 0).await;
+    assert_eq!(events, std::slice::from_ref(&checkout_id));
+
+    // Another process (the CLI) edits the shared settings file: the watcher announces it.
+    hotsheet_ticketing::Settings::for_project(&p.root)
+        .set(
+            hotsheet_ticketing::automation::SETTING,
+            json!([]),
+            hotsheet_ticketing::Scope::Shared,
+        )
+        .unwrap();
+    let mut cursor = cursor;
+    let mut seen = Vec::new();
+    for _ in 0..20 {
+        let (events, next) = changes(cursor, 500).await;
+        cursor = next;
+        seen.extend(events);
+        if !seen.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(seen, [checkout_id]);
+}
