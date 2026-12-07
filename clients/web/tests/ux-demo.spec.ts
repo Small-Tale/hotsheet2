@@ -1964,8 +1964,8 @@ test('represents the compact terminal ticket rail in the UX catalog', async ({ p
     heading: geometry.headingPadding,
     content: geometry.contentPadding,
   }).toEqual({ project: '8px', controls: '8px', heading: '8px', content: geometry.contentPadding });
-  // The list sits on the active view's Pane-owned sunken scroll surface.
-  await expect(rail.locator('.kui-nav-stack__view[data-nav-active="true"] .kui-pane')).toHaveAttribute(
+  // HS2-ZJX00P: the list sits on the sidebar's normal surface, not a sunken one.
+  await expect(rail.locator('.kui-nav-stack__view[data-nav-active="true"] .kui-pane')).not.toHaveAttribute(
     'data-appearance',
     'sunken',
   );
