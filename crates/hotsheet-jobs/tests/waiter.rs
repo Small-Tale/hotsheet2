@@ -110,8 +110,19 @@ fn hs2_n1qdzw_a_dropped_waiter_can_be_started_again_on_the_same_directory() {
         live(&waiter);
         assert_eq!(waiter.platform_starts(), 1);
         settle(&waiter);
-        std::fs::write(root.path().join(format!("round-{round}")), b"x").unwrap();
-        assert!(wakes(&waiter), "round {round}");
+        // HS2-1R2QBA: a saturated `fseventsd` can hold or drop one event, so write a fresh
+        // file each half second until the restarted waiter hears one (the HS2-G64AHV
+        // pattern), within the loaded-Mac bound. A waiter that never restarts still fails.
+        let deadline = Instant::now() + Duration::from_secs(120);
+        let mut attempt = 0;
+        loop {
+            std::fs::write(root.path().join(format!("round-{round}-{attempt}")), b"x").unwrap();
+            if waiter.wait(Duration::from_millis(500)) {
+                break;
+            }
+            attempt += 1;
+            assert!(Instant::now() < deadline, "round {round}: no wake in 120 s");
+        }
     }
 }
 

@@ -738,6 +738,16 @@ fn an_idle_monitor_step_wakes_no_watcher() {
 
     let jobs = fx.home.path().join("jobs");
     let waiter = hotsheet_jobs::ChangeWaiter::new(&jobs).unwrap();
+    // HS2-1R2QBA: a waiter returns before its platform stream exists (HS2-F6F42W). Without
+    // this, the store write below could happen before the stream started and never be seen.
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    while !waiter.is_live() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the platform never started the stream"
+        );
+        let _ = waiter.wait(Duration::from_millis(200));
+    }
     // Steps with nothing due take locks and read, but change nothing a watcher reports.
     // Otherwise every step would wake the monitor again, forever. HS2-MBZHRX: the watcher
     // reports a create, modify or remove of any file but a lock file, so compare exactly
@@ -759,12 +769,11 @@ fn an_idle_monitor_step_wakes_no_watcher() {
     settle(&waiter);
     fx.store.stop_watching(CHECKOUT, &job.id).unwrap();
     assert_ne!(watched_contents(&jobs), before);
+    // HS2-1R2QBA: a real delivery; a saturated `fseventsd` has held one past 10 s.
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
     let mut woke = false;
-    for _ in 0..20 {
-        woke |= waiter.wait(Duration::from_millis(500));
-        if woke {
-            break;
-        }
+    while !woke && std::time::Instant::now() < deadline {
+        woke = waiter.wait(Duration::from_millis(500));
     }
     assert!(woke, "a store write must wake the watcher");
 }
