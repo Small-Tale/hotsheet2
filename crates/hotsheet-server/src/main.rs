@@ -59,7 +59,7 @@ struct Cli {
     /// Shared secret required on `X-Hotsheet-Secret` (generated + printed if omitted).
     #[arg(long)]
     secret: Option<hotsheet_sync::secret::SecretString>,
-    /// Index database file (default: ${HOTSHEET_HOME:-~/.hotsheet2}/index/<project-id>.v<schema>.sqlite).
+    /// Index database file (default: ${HOTSHEET_HOME:-~/.hotsheet2}/index/<store-hash>.v<schema>.sqlite).
     #[arg(long)]
     index: Option<PathBuf>,
     /// Stop the running server for this store (explicit shutdown), then exit. A server
@@ -1058,7 +1058,7 @@ fn git_email(path: &std::path::Path) -> Option<String> {
     (!email.is_empty()).then_some(email)
 }
 
-/// `${HOTSHEET_HOME:-~/.hotsheet2}/index/<project-id>.v<schema>.sqlite`, keyed by a hash of the store's path
+/// `${HOTSHEET_HOME:-~/.hotsheet2}/index/<store-hash>.v<schema>.sqlite`, keyed by a hash of the store's path
 /// (machine-local, gitignored, disposable — `docs/03` §3.2).
 fn default_index_path(store: &FsStore) -> Result<PathBuf> {
     // HS2's own machine home (${HOTSHEET_HOME:-~/.hotsheet2}) — NOT ~/.hotsheet, which

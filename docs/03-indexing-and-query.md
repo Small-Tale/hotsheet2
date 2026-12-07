@@ -6,10 +6,12 @@
 > from it (structured filter + FTS prefix search), and runs a **`notify` filesystem
 > watcher** (`spawn_watcher`, debounced) that reindexes changed files by content-hash
 > and broadcasts change events — so a CLI/git edit shows up live. The index is
-> **file-backed** at `${HOTSHEET_HOME:-~/.hotsheet2}/index/<hash>.v<schema>.sqlite` and **restored + reconciled on
+> **file-backed** at `${HOTSHEET_HOME:-~/.hotsheet2}/index/<store-hash>.v<schema>.sqlite` (one file per store,
+> keyed by the canonical store path, §3.2) and **restored + reconciled on
 > launch** (`Index::open_reconciled`: keep valid rows, re-read only the changed delta,
 > rebuild if corrupt). Built: the `hotsheet-cli reindex` command, the git-diff
-> reconcile fast path (§3.4), the `blocked_by`/`assignees`/`reviews` facet tables, and
+> reconcile fast path (§3.4), the `tags`/`assignees`/`reviews` facet tables (`blocked_by`
+> is stored on the ticket row as `blocked_by_json`, not a facet table), and
 > **keyset paging** (`page_after` cursor) + `me` identity resolution (§3.5, HS2-TCDTCH).
 > **Not yet:** no-server incremental index maintenance (HS2-8XXZBV). The watcher's
 > git-diff fast path is built. SQLite + FTS5 is the recommendation; §3.7.
@@ -80,28 +82,32 @@ durable is ever _only_ in the index.
 ## 3.2 The choice: SQLite + FTS5
 
 **Recommendation: SQLite with the FTS5 extension**, one index database per
-machine per project (not committed — it's a cache).
+machine per store (not committed — it's a cache).
 
 Why SQLite:
 
 - **Embedded, zero-config, transactional** — no server, single file, mature.
 - **Both query shapes in one store.** Structured filtering/sorting (status,
   priority, category, tags, up_next, claim state, blocked reason) _and_ full-text
-  search (FTS5 over slug + title + tags + body + notes) in the same database,
+  search (FTS5 over slug + title + tags + body + notes + attachment names + legacy
+  HS1 number) in the same database,
   joined in one query. No second system to keep in sync.
 - **Excellent bindings in both candidate core languages** (`rusqlite` for Rust,
   `mattn/go-sqlite3`/`modernc.org/sqlite` for Go).
 - **Fast cold start.** On first run (or after `reindex`), we walk the store once
   and bulk-insert; thereafter only changed files are re-read (§3.4).
 
-Location: `${HOTSHEET_HOME:-~/.hotsheet2}/index/<project-id>.v<schema>.sqlite` (machine-local, gitignored,
-disposable). Keyed so a project spanning multiple stores has one index. The file name carries
-the index `SCHEMA_VERSION` (`hotsheet_index::index_file_name`): opening rebuilds any file whose
+Location: `${HOTSHEET_HOME:-~/.hotsheet2}/index/<store-hash>.v<schema>.sqlite` (machine-local, gitignored,
+disposable). `<store-hash>` is the first 16 hex characters of the SHA-256 of the canonical store
+path (`hotsheet_index::default_index_path`; the server's registered-store path
+`multistore::index_path_for` derives the same key through `git_connection_id`), so each store has
+its own index file and a project or checkout linked to several stores has one index per store.
+The file name carries the index `SCHEMA_VERSION` (`hotsheet_index::index_file_name`): opening rebuilds any file whose
 schema differs, so binaries from different builds (an orphaned older server, a stale installed
 CLI) each keep their own file instead of downgrading the schema under a newer running process
 (`no such column`, HS2-8ZM4PT). Files left behind by older schema generations are inert caches,
 pruned by `hotsheet_index::prune_stale_index_files` at server start and after `hotsheet-cli
-reindex` (HS2-Y0PAEM): an unversioned `<project-id>.sqlite` or a `.v<N>` below this build's
+reindex` (HS2-Y0PAEM): an unversioned `<store-hash>.sqlite` or a `.v<N>` below this build's
 schema is removed with its `-wal`/`-shm`/`-journal` sidecars **only when no live connection
 holds it**. The probe takes a non-blocking exclusive SQLite lock (`locking_mode=EXCLUSIVE`,
 `BEGIN EXCLUSIVE`), which fails while any process keeps the file open, because every open
@@ -669,7 +675,8 @@ query(filter, sort, text?, paging) -> TicketRow[]
   and cursor comparisons reuse it. Schema 28 rebuilds the disposable cache to
   populate these keys. The row carries its original timestamp string. HTTP and MCP
   checkout reads both accept `direction=ascending|descending` and default to ascending.
-- **text:** an FTS5 `MATCH` over slug/title/tags/details/notes, joined with the structured
+- **text:** an FTS5 `MATCH` over slug/title/tags/details/notes/attachments/legacy_number
+  (the `tickets_fts` columns in `crates/hotsheet-index/src/lib.rs`), joined with the structured
   filter in one SQL statement.
 - **projection:** a query returns compact `TicketRow`s. The Markdown `details` body
   is the one large field, so a list is **compact by default** — the body is omitted

@@ -850,7 +850,7 @@ enum Cmd {
     /// index looks stale. Writes to the same path the server reads (docs/03 §3.4), then
     /// prunes index files older schema generations left that no running process holds.
     Reindex {
-        /// Index database file (default: ${HOTSHEET_HOME}/index/<project-id>.v<schema>.sqlite).
+        /// Index database file (default: ${HOTSHEET_HOME}/index/<store-hash>.v<schema>.sqlite).
         #[arg(long)]
         index: Option<PathBuf>,
     },
