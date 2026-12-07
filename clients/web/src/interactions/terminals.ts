@@ -186,6 +186,8 @@ export interface TerminalInteractionsDependencies {
   readonly terminalGroups: Signal<TerminalDashboardGroup[]>;
   readonly terminalRename: Signal<TerminalRenameTarget | undefined>;
   readonly closeDrawerTabIds: (ids: readonly string[]) => Promise<void>;
+  /** Why a remote project's terminals can't be renamed or ended here (read-only or ended access, HS2-X8E1M2). */
+  readonly terminalsLocked?: (projectId: string) => string | undefined;
   readonly saveTerminalName: (projectId: string, terminalId: string, name: string) => void;
   /** HS2-6MNMVB: a person takes over (and optionally pauses) a terminal's orchestrator session. */
   readonly takeOverHostedSession: (terminalId: string, pause: boolean) => Promise<void>;
@@ -273,6 +275,7 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
     terminalGroups,
     terminalRename,
     closeDrawerTabIds,
+    terminalsLocked,
     saveTerminalName,
     resetTerminalName,
     terminalSearchModel,
@@ -1265,6 +1268,8 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
       const orchestrator = terminal?.orchestrator;
       // HS2-H3S7YQ: a terminal tab offers choosing its session for feedback notifications.
       const feedback = kind === 'terminal' && terminal ? feedbackPrimaryMenuItem(terminal) : undefined;
+      // HS2-X8E1M2: a read-only remote terminal's commands are disabled with the drawer's reason.
+      const locked = kind === 'terminal' ? terminalsLocked?.(project()?.id ?? '') : undefined;
       appTabContextMenu.value = {
         kind,
         id,
@@ -1272,6 +1277,7 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
         ...(kind === 'project' ? { restoreFailure: data(target).restoreFailure === 'true' } : {}),
         ...(orchestrator ? { orchestrator: { owner: orchestrator.owner } } : {}),
         ...(feedback ? { feedback } : {}),
+        ...(locked ? { lockedReason: locked } : {}),
         ...viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
       };
     }),
@@ -1292,6 +1298,8 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
                 ]
               : currentDrawerTabIds(project()?.id ?? ''),
           action = data(target).tabAction;
+        // A disabled command explains itself in its tooltip and does nothing.
+        if (target.getAttribute('aria-disabled') === 'true') return;
         if (action === 'minimize' && menu.kind === 'project') {
           appTabContextMenu.value = undefined;
           minimizeProjectTab(menu.id);
@@ -1303,8 +1311,6 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
           return;
         }
         if ((action === 'feedback-primary-choose' || action === 'feedback-primary-clear') && menu.kind === 'terminal') {
-          // A disabled command explains itself in its tooltip and does nothing.
-          if (target.getAttribute('aria-disabled') === 'true') return;
           appTabContextMenu.value = undefined;
           const projectId = project()?.id;
           if (projectId)

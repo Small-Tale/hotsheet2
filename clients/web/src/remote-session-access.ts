@@ -50,3 +50,42 @@ export function drawerAccessNotice(
     detail: `${access.reason} Terminals there can’t be started or opened.`,
   };
 }
+
+/** The change event kind a server pushes when any session's role or validity changes (HS2-A3TDNH). */
+const SESSION_CHANGED_EVENT = 'browser_grants';
+
+/**
+ * Whether a remote tab's change events say this computer's session on that server may have changed
+ * (HS2-X8E1M2). The server's anonymous grants event names no device, so the desktop re-reads its own
+ * session, which stays the one source of truth.
+ */
+export function remoteSessionMayHaveChanged(events: readonly { kind: string }[]): boolean {
+  return events.some((event) => event.kind === SESSION_CHANGED_EVENT);
+}
+
+/**
+ * Re-reads remote servers' sessions on demand, one read per server at a time (HS2-X8E1M2): a request
+ * while that server's read runs schedules exactly one more, so every tab on one server and a burst of
+ * events share reads. A failed read is dropped; the next event or resync asks again. Nothing runs on a
+ * timer.
+ */
+export function createRemoteSessionFollower(read: (bindingId: string) => Promise<void>) {
+  const running = new Map<string, Promise<void>>(),
+    again = new Set<string>();
+  return function recheck(bindingId: string): Promise<void> {
+    const current = running.get(bindingId);
+    if (current) {
+      again.add(bindingId);
+      return current;
+    }
+    const run = (async () => {
+      do {
+        again.delete(bindingId);
+        await read(bindingId).catch(() => undefined);
+      } while (again.has(bindingId));
+      running.delete(bindingId);
+    })();
+    running.set(bindingId, run);
+    return run;
+  };
+}

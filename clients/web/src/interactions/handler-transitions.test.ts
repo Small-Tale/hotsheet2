@@ -95,7 +95,7 @@ function handler(event: string, selector: string, capture = false) {
   expect(found!.root).toBe(document.body);
   return found!.handle;
 }
-const target = (dataset: Record<string, string>) => ({ dataset }) as unknown as Element;
+const target = (dataset: Record<string, string>) => ({ dataset, getAttribute: () => null }) as unknown as Element;
 
 beforeEach(() => {
   registrations.length = 0;

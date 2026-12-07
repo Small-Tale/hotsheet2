@@ -781,6 +781,29 @@ describe('application shell components', () => {
     );
   });
 
+  it('HS2-X8E1M2 disables every command of a locked remote terminal tab with the read-only reason', () => {
+    const reason = 'Build host gave this computer read-only access, so terminals there can’t be started or opened.';
+    const locked = String(
+      AppTabContextMenu({
+        kind: 'terminal',
+        id: 'term',
+        x: 10,
+        y: 20,
+        orchestrator: { owner: 'orchestrator' },
+        feedback: { command: 'choose', label: 'Notify This Session', description: 'Sends feedback here.' },
+        lockedReason: reason,
+      }),
+    );
+    const items = locked.match(/<[^>]*data-tab-action="[^"]+"[^>]*>/g) ?? [];
+    expect(items.length).toBeGreaterThanOrEqual(8);
+    for (const item of items) {
+      expect(item).toContain('aria-disabled="true"');
+      expect(item).toContain(`title="${reason}"`);
+    }
+    const open = String(AppTabContextMenu({ kind: 'terminal', id: 'term', x: 10, y: 20 }));
+    expect(open).not.toContain('aria-disabled="true"');
+  });
+
   it('shares context-menu actions across project and terminal tabs with Option reversing direction', () => {
     const project = String(AppTabContextMenu({ kind: 'project', id: 'one', x: 10, y: 20 }));
     const terminal = String(AppTabContextMenu({ kind: 'terminal', id: 'term', x: 10, y: 20, direction: 'left' }));

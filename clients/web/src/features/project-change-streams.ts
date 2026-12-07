@@ -41,6 +41,7 @@ import type { createRefreshBarrier } from '../refresh-barrier';
 import type { RemoteHostHealth } from '../remote-host-health';
 import type { RemoteLiveStates } from '../remote-live-states';
 import { isRemoteProjectId } from '../remote-projects/identity';
+import { remoteSessionMayHaveChanged } from '../remote-session-access';
 import { type ServerClocks, serverClocks } from '../server-clock';
 import { parsePollResponse } from '../server-response-parsers';
 import type { createDriveConversationsController } from './drive-conversations';
@@ -165,6 +166,12 @@ export interface ProjectChangeStreamsDependencies {
     applyEvents: (events: readonly ChangeEvent[]) => Promise<void> | undefined;
     resync: () => Promise<void>;
   };
+  /**
+   * A remote tab's server may have changed this computer's session there (HS2-X8E1M2): its
+   * `browser_grants` events, each resync after the first, and the stream failing after it was live
+   * ask the runtime to re-read that server's session. No timer asks.
+   */
+  remoteSessionChanged?: (projectId: string) => void;
   /** Stats' Overnight timeline (HS2-9AN4DN): each stream resync re-reads the recorded history once. */
   liveHistory?: { resync: () => Promise<void> };
   /**
@@ -349,6 +356,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     featureSettings,
     browserGrants,
     pairingRequests,
+    remoteSessionChanged,
     liveHistory,
     onStreamHealth,
   } = dependencies;
@@ -480,6 +488,9 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           : hostHealth;
         const wake = createProjectChangeWake();
         streamWakes.set(current.id, wake);
+        // HS2-X8E1M2: a remote tab follows its server's view of this computer's session.
+        const remoteSession = isRemoteProjectId(current.id) ? remoteSessionChanged : undefined;
+        let streamLive = false;
         const stopStream = startStream(current, {
           wake,
           client: new Api(current.apiPath),
@@ -490,7 +501,10 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           // after an outage or overflow (opening the project already loaded them).
           onResync: contained(async (reason, cursor) => {
             if (reason === 'initial') handshakeGap.handshake(cursor);
+            streamLive = true;
             onStreamHealth?.(current.id, true);
+            // Opening the tab already read the session; a later resync may have missed a grants event.
+            if (reason !== 'initial') remoteSession?.(current.id);
             if (reason !== 'initial') orchestrationChanged?.(current);
             milestonesChanged?.(current);
             automationChanged?.(current);
@@ -516,9 +530,14 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           // Only the transport reports here: the handlers contain their own failures.
           onError: () => {
             onStreamHealth?.(current.id, false);
+            // A stream that stops after it was live may have lost its session; retries do not re-read.
+            if (streamLive) remoteSession?.(current.id);
+            streamLive = false;
           },
           onEvents: contained(async (response) => {
+            streamLive = true;
             onStreamHealth?.(current.id, true);
+            if (remoteSession && remoteSessionMayHaveChanged(response.events)) remoteSession(current.id);
             if (!response.overflow) providerQueue?.events(current.id, response.events);
             if (!response.overflow) void jobs?.events(current, response.events);
             projectLiveStore?.applyEvents(response.events);

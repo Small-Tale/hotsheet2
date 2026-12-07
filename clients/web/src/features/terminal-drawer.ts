@@ -53,6 +53,11 @@ export interface TerminalDrawerDependencies {
   showToast: (message: string) => void;
   /** A drawer item could not start in this project; a remote project re-reads its access (HS2-NHB2XF). */
   creationFailed?: (projectId: string) => void;
+  /**
+   * Why this remote project's terminals can't be changed here (read-only or ended access, HS2-X8E1M2):
+   * closing tabs then leaves its terminals running, since the server would refuse to end them.
+   */
+  terminalsLocked?: (projectId: string) => string | undefined;
   project: () => Project | undefined;
   conversationConnectionId: Signal<string | undefined>;
   driveConnectionsByProject: Signal<Record<string, ToolConnection[]>>;
@@ -592,7 +597,8 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
       requested = new Set(ids),
       terminalIds = new Set(group.sessions.map((item) => item.id)),
       chatIds = new Set((terminalDrawerChatsByProject.value[current.id] ?? []).map((item) => item.id)),
-      closing = order.filter((id) => requested.has(id) && (terminalIds.has(id) || chatIds.has(id))),
+      locked = Boolean(dependencies.terminalsLocked?.(current.id)),
+      closing = order.filter((id) => requested.has(id) && ((terminalIds.has(id) && !locked) || chatIds.has(id))),
       closingTerminals = closing.filter((id) => terminalIds.has(id));
     if (closing.length === 0) return;
     appTabContextMenu.value = undefined;

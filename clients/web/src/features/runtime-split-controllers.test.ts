@@ -789,6 +789,64 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     owner.dispose();
   });
 
+  it('change streams: a remote tab re-reads its server session on grants events, later resyncs and a drop, never idle (HS2-X8E1M2)', async () => {
+    const remote = { ...project('remote'), id: 'remote:01ARZ3NDEKTSV4RRFFQ69G5FAV:launch' };
+    const projects = signal([project('a'), remote]),
+      noop = vi.fn(async () => undefined),
+      remoteSessionChanged = vi.fn(),
+      owner = createProjectChangeStreamsController({
+        projects,
+        project: () => projects.value[0],
+        shellMode: signal('stats'),
+        statsProjectId: signal(undefined),
+        localTicketMutationBarrier: createRefreshBarrier(),
+        localTicketChangeAcknowledgements: new LocalTicketChangeAcknowledgements(),
+        projectTabRefresh: { request: noop },
+        turnStreamEvents: () => [],
+        conversationPersistence: { flush: vi.fn() } as never,
+        updateConversation: vi.fn(),
+        conversationForActivity: vi.fn(),
+        refreshDriveConnections: noop,
+        refreshPermissions: noop,
+        serverResolvedPermission: vi.fn(),
+        permissionRulesChanged: vi.fn(),
+        applyTerminalRenamed: vi.fn(),
+        refreshTerminalDashboard: noop,
+        refreshProviderOutbox: noop,
+        refreshCommands: noop,
+        refreshCustomViews: noop,
+        refreshRepositoryStatus: noop,
+        loadConfidenceReport: noop,
+        loadRepositorySize: noop,
+        remoteSessionChanged,
+      });
+    owner.syncProjectChangeStreams();
+    const grants = [{ cursor: 4, store: '', kind: 'browser_grants', id: '', slug: '' }],
+      other = [{ cursor: 5, store: 'x', kind: 'ticket_updated', id: 't', slug: 'HS2-1' }];
+    // Opening already read the session: the first handshake reads nothing more.
+    await streams.onResync.get('/api/remote')!('initial');
+    await streams.onResync.get('/api/a')!('initial');
+    expect(remoteSessionChanged).not.toHaveBeenCalled();
+    // A grants event reaches only the remote tab's server; other events and local tabs read nothing.
+    await streams.onEvents.get('/api/remote')!({ cursor: 5, overflow: false, events: [...other, ...grants] });
+    await streams.onEvents.get('/api/remote')!({ cursor: 5, overflow: false, events: other });
+    await streams.onEvents.get('/api/a')!({ cursor: 4, overflow: false, events: grants });
+    expect(remoteSessionChanged.mock.calls).toEqual([[remote.id]]);
+    // A drop after it was live reads once; retries that keep failing do not read again.
+    streams.onError.get('/api/remote')!(new Error('401'));
+    streams.onError.get('/api/remote')!(new Error('401'));
+    streams.onError.get('/api/remote')!(new Error('401'));
+    expect(remoteSessionChanged).toHaveBeenCalledTimes(2);
+    // The reconnect resync may have missed an event: it reads again, and a later drop reads once more.
+    await streams.onResync.get('/api/remote')!('reconnect');
+    expect(remoteSessionChanged).toHaveBeenCalledTimes(3);
+    streams.onError.get('/api/remote')!(new Error('offline'));
+    expect(remoteSessionChanged).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(remoteSessionChanged).toHaveBeenCalledTimes(4);
+    owner.dispose();
+  });
+
   it('change streams: pairing_requests events and every resync re-read the waiting requests, idle time reads nothing (HS2-BZHMEV)', async () => {
     const projects = signal([project('a'), project('b')]),
       noop = vi.fn(async () => undefined),

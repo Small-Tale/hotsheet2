@@ -34,6 +34,11 @@ export interface AppTabMenuState {
   orchestrator?: Pick<TerminalOrchestrator, 'owner'>;
   /** HS2-H3S7YQ: a terminal tab's feedback-primary command, enabled or disabled with its reason. */
   feedback?: FeedbackPrimaryMenuItem;
+  /**
+   * HS2-X8E1M2: why this terminal can't be renamed or ended here (read-only or ended remote access).
+   * Every command on the terminal's tab is disabled with it, since each one changes the remote server.
+   */
+  lockedReason?: string;
 }
 export function AppTabContextMenu({
   kind,
@@ -44,6 +49,7 @@ export function AppTabContextMenu({
   orchestrator,
   restoreFailure = false,
   feedback,
+  lockedReason,
 }: {
   kind: AppTabKind;
   id: string;
@@ -53,6 +59,7 @@ export function AppTabContextMenu({
   orchestrator?: Pick<TerminalOrchestrator, 'owner'>;
   restoreFailure?: boolean;
   feedback?: FeedbackPrimaryMenuItem;
+  lockedReason?: string;
 }) {
   const directional =
     direction === 'left'
@@ -113,6 +120,7 @@ export function AppTabContextMenu({
         ]
       : []),
   ];
+  const shown = lockedReason ? actions.map((item) => ({ ...item, disabledReason: lockedReason })) : actions;
   const { legacyId, label, action } = (() => {
     switch (kind) {
       case 'project':
@@ -143,7 +151,7 @@ export function AppTabContextMenu({
       anchor={contextMenuAnchor(x, y)}
       label={`${label} Tab Actions`}
       rootAttributes={{ 'data-context-menu': 'app-tab', 'data-tab-kind': kind, 'data-tab-id': id, ...legacyId }}
-      items={actions.flatMap((item): PopupMenuEntry[] => [
+      items={shown.flatMap((item): PopupMenuEntry[] => [
         ...(item.id === 'close-all' || (kind === 'project' && !restoreFailure && item.id === 'close')
           ? [{ kind: 'divider' } as const]
           : []),

@@ -362,7 +362,12 @@ import {
   remoteTabPlaceholders,
   wireRemoteReconnectWakeups,
 } from '../remote-projects/reconnect';
-import { drawerAccessNotice, type RemoteSessionAccess, remoteSessionAccess } from '../remote-session-access';
+import {
+  createRemoteSessionFollower,
+  drawerAccessNotice,
+  type RemoteSessionAccess,
+  remoteSessionAccess,
+} from '../remote-session-access';
 import { remoteFailureKind, remoteFailureText } from '../remote-session-lifetime';
 import { remoteTabToReveal } from '../remote-tab-reveal';
 import { createRenderMetrics } from '../render-metrics';
@@ -2173,15 +2178,30 @@ export async function startHotSheetWebClient() {
     else next.delete(bindingId);
     remoteAccess.value = next;
   }
-  /** A drawer item failed to start on a remote tab: its access may have changed since the tab opened. */
+  /** One coalesced session re-read per server: its role, validity and approval lifetime (HS2-X8E1M2). */
+  const rereadRemoteSession = createRemoteSessionFollower(async (bindingId) => {
+    const answer = await desktopRemoteSession(bindingId);
+    recordRemoteAccess(bindingId, answer);
+    const lifetime = sessionLifetimeOf(answer.device);
+    if (lifetime) {
+      const item = projects.peek().find((candidate) => parseRemoteProjectId(candidate.id)?.bindingId === bindingId);
+      approvalReminders.set(
+        bindingId,
+        desktopRemoteServers.peek().find((server) => server.id === bindingId)?.label ??
+          item?.remoteHost ??
+          item?.name ??
+          bindingId,
+        lifetime,
+      );
+    }
+  });
+  /**
+   * A remote tab's access may have changed since it opened: a drawer item failed to start there
+   * (HS2-NHB2XF), or its change stream delivered a grants event, resynced or dropped (HS2-X8E1M2).
+   */
   function recheckRemoteAccess(projectId: string) {
     const bindingId = parseRemoteProjectId(projectId)?.bindingId;
-    if (!bindingId) return;
-    void desktopRemoteSession(bindingId)
-      .then((answer) => {
-        recordRemoteAccess(bindingId, answer);
-      })
-      .catch(() => undefined);
+    if (bindingId) void rereadRemoteSession(bindingId);
   }
   function remoteDrawerAccessNotice(projectId: string) {
     const bindingId = parseRemoteProjectId(projectId)?.bindingId;
@@ -3467,6 +3487,7 @@ export async function startHotSheetWebClient() {
   }
   const terminalDrawer = createTerminalDrawerController({
     creationFailed: recheckRemoteAccess,
+    terminalsLocked: (projectId) => remoteDrawerAccessNotice(projectId)?.detail,
     projects,
     selectedProjectId,
     terminalGroups,
@@ -5861,6 +5882,7 @@ export async function startHotSheetWebClient() {
     standbySettings: { applyEvents: standby.applySettingsEvents, resync: standby.resyncSettings },
     featureSettings: { applyEvents: featureAreas.applyEvents, resync: featureAreas.resync },
     browserGrants,
+    remoteSessionChanged: recheckRemoteAccess,
     pairingRequests,
     onStreamHealth: (projectId, live) => {
       standby.streamHealth(projectId, live);
@@ -8839,6 +8861,7 @@ export async function startHotSheetWebClient() {
     terminalGroups,
     terminalRename,
     closeDrawerTabIds,
+    terminalsLocked: (projectId: string) => remoteDrawerAccessNotice(projectId)?.detail,
     saveTerminalName,
     resetTerminalName,
     viewportMobile,

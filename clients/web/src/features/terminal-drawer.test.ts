@@ -43,7 +43,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function owner(tabIds: () => string[] = () => ['t1', 't2', 'ai-chat:c']) {
+function owner(
+  tabIds: () => string[] = () => ['t1', 't2', 'ai-chat:c'],
+  extra: { terminalsLocked?: (projectId: string) => string | undefined } = {},
+) {
   const bindings = {
       projects: signal([project]),
       selectedProjectId: signal('a'),
@@ -89,6 +92,7 @@ function owner(tabIds: () => string[] = () => ['t1', 't2', 'ai-chat:c']) {
     refreshActivatedProject: vi.fn(async () => undefined),
     refreshProject: vi.fn(async () => undefined),
     refreshCommands: vi.fn(async () => undefined),
+    ...extra,
   });
   return { drawer, bindings, calls };
 }
@@ -681,6 +685,28 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
     expect(bindings.terminalDrawerSelected.value).toBe('grid');
     expect(views).toEqual(['t1', 't2', 'grid']);
     dispose();
+  });
+
+  it('HS2-X8E1M2 leaves a locked remote project terminals running and still closes its chats', async () => {
+    let locked: string | undefined = 'Read-only access.';
+    const { drawer, bindings } = owner(undefined, { terminalsLocked: () => locked });
+    bindings.terminalGroups.value = sessions('t1', 't2');
+    bindings.terminalDrawerChatsByProject.value = {
+      a: [{ id: 'ai-chat:c', connectionId: 'c', tool: 'claude', name: 'chat' }],
+    };
+    bindings.terminalDrawerSelected.value = 't1';
+    // Close All from the chat tab: only the chat closes, and no terminal delete reaches the server.
+    await drawer.closeDrawerTabIds(['t1', 't2', 'ai-chat:c']);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(bindings.terminalDrawerChatsByProject.value.a).toEqual([]);
+    expect(bindings.terminalDrawerSelected.value).toBe('t1');
+    await drawer.closeTerminalIds(['t2']);
+    expect(fetchMock).not.toHaveBeenCalled();
+    // Read-write again: closing ends the terminal as before.
+    locked = undefined;
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
+    await drawer.closeTerminalIds(['t2']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('closes a selected AI chat straight to its neighbor', async () => {

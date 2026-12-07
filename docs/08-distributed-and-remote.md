@@ -529,6 +529,20 @@ re-reads that server's session once, so a later downgrade or revocation is picke
 that event, without polling. The server stays the authority: an unknown role (an older
 peer, a certificate binding or an unreachable host) leaves the actions enabled.
 
+**Following role changes live (HS2-X8E1M2).** The remote server pushes its anonymous
+`browser_grants` change event (HS2-A3TDNH) to every subscriber when any session's role,
+renewal or validity changes, and a remote tab's change stream passes it through the bridge
+unchanged. On that event, on each resync after the first (which may have missed one), and
+when the stream drops after it was live, the desktop re-reads that server's
+`GET /remotes/{id}/session`. Reads coalesce per server: every tab on one server and a burst
+of events share one read, and one more follows a change during a read. Nothing reads on a
+timer. So an upgrade attaches existing terminals and re-enables the drawer while the tab
+stays open, and a downgrade locks it before anything is refused. While the drawer shows a
+Read-Only or No Access notice, its terminal tabs have no close button, every command in a
+terminal tab's context menu (Rename, the Close commands, takeover and feedback) is disabled
+with the notice's reason, and closing tabs from an AI chat tab closes only chats. Kerf's
+TabBarItem has no disabled close with a reason yet (KF-M6YVD5), so the tab is fixed for now.
+
 **Remote AI prompts (HS2-HSFVHC).** A question or permission prompt raised by an AI
 session in a remote tab's terminal is answered through that tab's project API on the
 hosting server, so the waiting hook there receives it exactly as it would from a local

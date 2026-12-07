@@ -339,7 +339,10 @@ describe('TerminalDrawer', () => {
       expect(markup).not.toContain('data-component="terminal-viewport"');
       // The existing terminals keep their tabs.
       expect(markup).toContain('Terminal 1');
+      // HS2-X8E1M2: the server would refuse to end them, so their tabs offer no close (KF-M6YVD5).
+      expect(markup).not.toContain('data-action="close-terminal-tab"');
     }
+    expect(drawer('one')).toContain('data-action="close-terminal-tab"');
     // Without a notice the same items start terminals and the viewport mounts.
     const open = drawer('one');
     for (const id of ['default-shell', 'ai-shell', 'ai-chat']) expect(item(open, id), id).not.toMatch(disabled);

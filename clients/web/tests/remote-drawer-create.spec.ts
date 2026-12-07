@@ -434,3 +434,169 @@ test('explains read-only and revoked remote access in the drawer (HS2-NHB2XF)', 
     await server.stop(page).catch(() => undefined);
   }
 });
+
+// HS2-X8E1M2: the remote server changes this computer's role while its tab stays open. Its change stream
+// pushes the anonymous grants event; the desktop re-reads its own session (no polling) and the drawer
+// follows: an upgrade attaches the existing terminal and offers rename and close, a downgrade disables
+// them again with the read-only reason.
+test('follows remote role changes live and locks rename and close while read-only (HS2-X8E1M2)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const binding = '01M7S5JGSGWFWB3A2WHJ0P2NTC',
+      remoteId = `remote:${binding}:${server.checkoutId}`,
+      apiPath = `/__hotsheet/project-api/${encodeURIComponent(remoteId)}`;
+    let role: 'read_only' | 'read_write' = 'read_only';
+    const sessions = [{ id: 'archive-shell', cwd: remoteId, alive: true, busy: false }];
+    const attached: string[] = [],
+      writes: string[] = [],
+      sessionReads: number[] = [];
+    const changeSockets: WebSocketRoute[] = [];
+    let cursor = 0;
+    await page.addInitScript((root) => {
+      localStorage.setItem('hotsheet.open-projects', JSON.stringify([root]));
+    }, remoteId);
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+      route.fulfill({
+        status: 201,
+        json: {
+          id: remoteId,
+          root: remoteId,
+          name: 'Archive host · Launch',
+          remoteHost: 'Archive host',
+          stores: [],
+          apiPath,
+        },
+      }),
+    );
+    await page.route('**/__hotsheet/remotes', (route) => route.fulfill({ json: [] }));
+    await page.route(/\/__hotsheet\/remotes\/[^/]+\/session$/, (route) => {
+      sessionReads.push(sessionReads.length);
+      const now = Math.floor(Date.now() / 1000);
+      return route.fulfill({
+        json: {
+          binding_id: binding,
+          device: {
+            role,
+            renewed_at: now,
+            expires_at: now + 90 * 86_400,
+            idle_expires_at: now + 30 * 86_400,
+            reminder_day: null,
+            renewal_requested_at: null,
+          },
+        },
+      });
+    });
+    await page.routeWebSocket(/\/__hotsheet\/project-api\/remote[^/]+\/terminals\/[^/]+\/attach/, (socket) => {
+      attached.push(socket.url());
+      socket.send(Buffer.from('Live remote output\r\n'));
+    });
+    await page.routeWebSocket(/\/__hotsheet\/project-api\/remote[^/]+\/ws\/sync/, (socket) => {
+      changeSockets.push(socket);
+    });
+    // The remote server changed some session's grants: the anonymous event it pushes to every subscriber.
+    const pushGrantsEvent = () => {
+      cursor += 1;
+      for (const socket of changeSockets)
+        socket.send(JSON.stringify({ cursor, store: '', kind: 'browser_grants', id: '', slug: '' }));
+    };
+    await page.context().route(`**${apiPath}/**`, async (route) => {
+      const request = route.request();
+      const incoming = new URL(request.url());
+      const path = incoming.pathname
+        .slice(apiPath.length)
+        .replace(`/checkouts/${encodeURIComponent(remoteId)}`, `/checkouts/${server.checkoutId}`);
+      if (path === '/terminals' && request.method() === 'GET') return route.fulfill({ json: sessions });
+      // The server is the authority: a read-only session may not rename or end a terminal.
+      if (/^\/terminals\/[^/]+/.test(path) && request.method() !== 'GET') {
+        writes.push(`${request.method()} ${path}`);
+        return route.fulfill({ status: 403, json: { error: 'read-only access' } });
+      }
+      if (path === '/connections' || path === '/drive/sessions') return route.fulfill({ json: [] });
+      if (path === '/ws/poll') return route.fulfill({ json: { cursor, events: [], overflow: false } });
+      try {
+        const response = await proxyFetch(route, {
+          url: `${server.url}${path}${incoming.search}`,
+          headers: { ...request.headers(), 'X-Hotsheet-Secret': server.secret },
+          timeout: 60_000,
+        });
+        await route.fulfill({ response });
+      } catch {
+        await route.abort().catch(() => undefined);
+      }
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('[data-tab-kind="project"][data-location="remote"]')).toHaveCount(1);
+    await expect.poll(() => sessionReads.length).toBe(1);
+    await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+    const drawer = page.locator('[data-component="terminal-drawer"]'),
+      notice = drawer.locator('[data-drawer-access-notice]'),
+      terminalTab = drawer.locator('[data-tab-kind="terminal"]'),
+      menu = page.locator('[data-context-menu="app-tab"]'),
+      readOnly = 'Archive host gave this computer read-only access, so terminals there can’t be started or opened.';
+    await expect(notice).toContainText('Read-Only Access');
+    await expect(terminalTab).toHaveCount(1);
+    await expect.poll(() => changeSockets.length).toBeGreaterThan(0);
+
+    // Read-only: the terminal tab has no close, and every command in its menu says why and does nothing.
+    const expectLocked = async () => {
+      await expect(terminalTab.locator('[data-action="close-terminal-tab"]')).toHaveCount(0);
+      await terminalTab.click({ button: 'right' });
+      for (const name of ['Rename…', 'Close Tab', 'Close All Tabs']) {
+        const item = menu.getByRole('menuitem', { name, exact: true });
+        await expect(item).toHaveAttribute('aria-disabled', 'true');
+        await expect(item).toHaveAttribute('title', readOnly);
+      }
+      await menu.getByRole('menuitem', { name: 'Rename…' }).click({ force: true });
+      await expect(page.locator('[name="terminal-name"]')).not.toBeVisible();
+      await page.keyboard.press('Escape');
+    };
+    await expectLocked();
+    await terminalTab.getByRole('tab').click();
+    await expect(drawer.locator('[data-component="terminal-viewport"]')).toHaveCount(0);
+    for (const [width, height] of [
+      [1440, 900],
+      [1024, 768],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(notice).toBeVisible();
+      await terminalTab.click({ button: 'right' });
+      await expect(page.getByRole('menu', { name: 'Terminal Tab Actions' })).toBeVisible();
+      await page.screenshot({
+        path: `target/visual-captures/hs2-x8e1m2-read-only-menu-${width}x${height}.png`,
+        animations: 'disabled',
+      });
+      await page.keyboard.press('Escape');
+    }
+
+    // The host upgrades this computer while the tab stays open: one grants event, one session read.
+    role = 'read_write';
+    const before = sessionReads.length;
+    pushGrantsEvent();
+    await expect(notice).toHaveCount(0);
+    expect(sessionReads.length).toBe(before + 1);
+    await expect(drawer.locator('[data-component="terminal-viewport"]')).toContainText('Live remote output');
+    expect(attached).toHaveLength(1);
+    await expect(terminalTab.locator('[data-action="close-terminal-tab"]')).toHaveCount(1);
+    await terminalTab.click({ button: 'right' });
+    await expect(menu.getByRole('menuitem', { name: 'Rename…' })).not.toHaveAttribute('aria-disabled', 'true');
+    await page.screenshot({
+      path: 'target/visual-captures/hs2-x8e1m2-upgraded-menu-1440x900.png',
+      animations: 'disabled',
+    });
+    await page.keyboard.press('Escape');
+
+    // And downgrades it again: the drawer locks without a refused action first.
+    role = 'read_only';
+    pushGrantsEvent();
+    await expect(notice).toContainText(readOnly);
+    expect(sessionReads.length).toBe(before + 2);
+    await expectLocked();
+    expect(writes).toEqual([]);
+  } finally {
+    await server.stop(page).catch(() => undefined);
+  }
+});
