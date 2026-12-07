@@ -2,6 +2,7 @@ import '@kerfjs/ui/layout.css';
 
 import { Badge } from '@kerfjs/ui/badge';
 import { List } from '@kerfjs/ui/list';
+import { ListHeader } from '@kerfjs/ui/list-header';
 import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PagedView } from '@kerfjs/ui/paged-view';
@@ -12,6 +13,7 @@ import { type GridSidebarLive, liveStateTitle, liveWordColor, triageOrder } from
 import type { HostGaugeReadings } from '../host-gauges';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
+import { MINIMIZED_PROJECTS_LABEL, partitionMinimizedProjects } from '../project-minimization';
 import { GridSidebarGauges } from './grid-sidebar-gauges';
 import { GridSidebarGroup } from './grid-sidebar-group';
 import { GridSidebarTriageRow, statsOpenerProps } from './grid-sidebar-triage-row';
@@ -115,6 +117,13 @@ export interface TerminalOperationsPanelProps {
   /** The page to show; Completion by default. */
   page?: GridSidebarPage;
   host?: HostGaugeReadings;
+  /**
+   * Minimized project tabs (HS2-RNW1YT): their groups move after the open projects under a
+   * collapsed Minimized Projects header. All projects still counts them.
+   */
+  minimizedProjectIds?: readonly string[];
+  /** Whether the Minimized Projects group is expanded; collapsed by default. */
+  minimizedExpanded?: boolean;
 }
 
 /** Today's completion charts: the unchanged first page. */
@@ -192,39 +201,64 @@ function triageSummaryBody(live: GridSidebarLive | undefined) {
  */
 export function gridSidebarPageContent(
   page: GridSidebarPage,
-  { projects, allLive, host }: TerminalOperationsPanelProps,
+  { projects, allLive, host, minimizedProjectIds = [], minimizedExpanded = false }: TerminalOperationsPanelProps,
 ) {
   const aggregate = projects.length > 1 ? aggregateTerminalProjectSummaries(projects) : undefined;
-  const ordered = page === 'triage' ? triageOrder(projects) : projects;
-  const groups: TerminalProjectSummary[] = aggregate ? [{ ...aggregate, live: allLive }, ...ordered] : [...ordered];
+  // HS2-RNW1YT: open projects keep their order; minimized ones follow under their own header.
+  const { open, minimized } = partitionMinimizedProjects(
+    page === 'triage' ? triageOrder(projects) : projects,
+    (project) => project.id,
+    minimizedProjectIds,
+  );
+  const groups: TerminalProjectSummary[] = aggregate ? [{ ...aggregate, live: allLive }, ...open] : [...open];
+  const minimizedRegion = `grid-sidebar-minimized-${page}`;
   // Project gauges read against the All projects scale so their needles compare (HS2-VFQM4D), as the
   // completion charts share the aggregate's maximum (HS2-C9JM65).
   const sharedScale =
     aggregate && allLive
       ? { tokensPeakPerMinute: allLive.tokensPeakPerMinute, ticketsPeakPerHour: allLive.ticketsPeakPerHour }
       : undefined;
+  const projectGroup = (group: TerminalProjectSummary) => (
+    <GridSidebarGroup projectId={group.id} name={group.name} divider={group.id === 'all'}>
+      {page === 'completion' ? (
+        completionBody(group, aggregate)
+      ) : page === 'gauges' ? (
+        <GridSidebarGauges
+          projectId={group.id}
+          name={group.name}
+          live={group.live}
+          showState={group.id !== 'all'}
+          scale={group.id === 'all' ? undefined : sharedScale}
+        />
+      ) : group.id === 'all' ? (
+        triageSummaryBody(group.live)
+      ) : (
+        <GridSidebarTriageRow projectId={group.id} name={group.name} live={group.live} />
+      )}
+    </GridSidebarGroup>
+  );
   return (
     <List gap="m" controlInsets="trbl" rootAttributes={{ 'data-grid-sidebar-page': page }}>
       {page === 'gauges' && host && <HostGauges readings={host} showTrend />}
-      {groups.map((group) => (
-        <GridSidebarGroup projectId={group.id} name={group.name} divider={group.id === 'all'}>
-          {page === 'completion' ? (
-            completionBody(group, aggregate)
-          ) : page === 'gauges' ? (
-            <GridSidebarGauges
-              projectId={group.id}
-              name={group.name}
-              live={group.live}
-              showState={group.id !== 'all'}
-              scale={group.id === 'all' ? undefined : sharedScale}
-            />
-          ) : group.id === 'all' ? (
-            triageSummaryBody(group.live)
-          ) : (
-            <GridSidebarTriageRow projectId={group.id} name={group.name} live={group.live} />
-          )}
-        </GridSidebarGroup>
-      ))}
+      {groups.map(projectGroup)}
+      {minimized.length > 0 && (
+        <ListHeader
+          label={MINIMIZED_PROJECTS_LABEL}
+          inline
+          toggle
+          action={NAVIGATION_AND_TABS_ACTIONS.toggleGridSidebarMinimizedProjects.value}
+          expanded={minimizedExpanded}
+          count={minimized.length}
+          countLabel={`${minimized.length} minimized project${minimized.length === 1 ? '' : 's'}`}
+          controls={minimizedRegion}
+          rootAttributes={{ 'data-grid-sidebar-minimized': '' }}
+        />
+      )}
+      {minimized.length > 0 && minimizedExpanded && (
+        <List id={minimizedRegion} gap="m" rootAttributes={{ 'data-grid-sidebar-minimized-groups': '' }}>
+          {minimized.map(projectGroup)}
+        </List>
+      )}
     </List>
   );
 }

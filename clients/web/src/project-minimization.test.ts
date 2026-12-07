@@ -4,6 +4,7 @@ import {
   loadMinimizedProjects,
   minimizedProjectDescription,
   minimizeProject,
+  partitionMinimizedProjects,
   restoreProject,
   saveMinimizedProjects,
   visibleProjectIds,
@@ -70,5 +71,29 @@ describe('HS2-4Q9DVS project minimization', () => {
         { ...projects[1], remoteHost: 'Host A' },
       ]),
     ).toBe('/two');
+  });
+});
+
+describe('HS2-RNW1YT minimized-project grouping', () => {
+  const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+  const id = (item: { id: string }) => item.id;
+
+  it('lists open projects first and minimized ones after, each in tab order', () => {
+    expect(partitionMinimizedProjects(items, id, ['d', 'b'])).toEqual({
+      open: [{ id: 'a' }, { id: 'c' }],
+      minimized: [{ id: 'b' }, { id: 'd' }],
+    });
+  });
+
+  it('keeps every project open when none is minimized, and ignores ids that are not listed', () => {
+    expect(partitionMinimizedProjects(items, id, [])).toEqual({ open: items, minimized: [] });
+    expect(partitionMinimizedProjects(items, id, ['gone'])).toEqual({ open: items, minimized: [] });
+  });
+
+  it('moves a project back when it is restored, and handles every project minimized', () => {
+    const all = items.map(id);
+    expect(partitionMinimizedProjects(items, id, all)).toEqual({ open: [], minimized: items });
+    expect(partitionMinimizedProjects(items, id, restoreProject(all, 'c')).open).toEqual([{ id: 'c' }]);
+    expect(partitionMinimizedProjects([], id, all)).toEqual({ open: [], minimized: [] });
   });
 });

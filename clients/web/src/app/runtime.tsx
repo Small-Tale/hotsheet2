@@ -7322,6 +7322,7 @@ export async function startHotSheetWebClient() {
     liveStates,
     hostGauges: sidebarHostGauges,
     storage: localStorage,
+    minimizedProjectIds,
   });
   const { terminalOperationsSurfaceProps } = terminalOperationsSurface;
   const disposeSidebarCpu = effect(() => {
@@ -8728,6 +8729,9 @@ export async function startHotSheetWebClient() {
       setShellMode('systems');
     },
     selectTerminalRailProject,
+    toggleGridSidebarMinimizedProjects: () => {
+      terminalOperationsSurface.toggleMinimizedProjects();
+    },
     selectTicketView: (next, options) => {
       if (viewMode.peek() === 'milestones') {
         viewMode.value = ticketViewMode.peek();

@@ -207,6 +207,59 @@ describe('TerminalOperationsSidebar', () => {
       expect(groupsOf(String(gridSidebarPageContent('triage', { projects: live })))).toEqual(['all', 'two', 'one']);
     });
 
+    it('groups minimized projects after the open ones under a collapsed header on every page (HS2-RNW1YT)', () => {
+      const three = [...live, { id: 'three', name: 'Three', completedToday: 1, inProgress: 0, trend: [0, 0, 1] }];
+      const header = /data-grid-sidebar-minimized=""/;
+      for (const page of GRID_SIDEBAR_PAGES) {
+        const collapsed = String(gridSidebarPageContent(page, { projects: three, minimizedProjectIds: ['one'] }));
+        // All projects still counts every open project, minimized ones included.
+        expect(groupsOf(collapsed), page).toEqual(['all', 'two', 'three']);
+        expect(collapsed, page).toMatch(header);
+        expect(collapsed, page).toContain('Minimized Projects');
+        expect(collapsed, page).toContain('aria-expanded="false"');
+        expect(collapsed, page).toContain('1 minimized project');
+        expect(collapsed, page).toContain('data-action="toggle-grid-sidebar-minimized-projects"');
+        expect(collapsed, page).not.toContain('data-grid-sidebar-minimized-groups');
+        const expanded = String(
+          gridSidebarPageContent(page, { projects: three, minimizedProjectIds: ['one'], minimizedExpanded: true }),
+        );
+        expect(groupsOf(expanded), page).toEqual(['all', 'two', 'three', 'one']);
+        expect(expanded, page).toContain('aria-expanded="true"');
+        expect(expanded, page).toContain(`aria-controls="grid-sidebar-minimized-${page}"`);
+        expect(expanded, page).toContain(`id="grid-sidebar-minimized-${page}"`);
+        // The header follows the open groups and precedes the minimized ones.
+        expect(expanded.search(header), page).toBeGreaterThan(expanded.indexOf('data-project-id="three"'));
+        expect(expanded.search(header), page).toBeLessThan(expanded.indexOf('data-project-id="one"'));
+      }
+      expect(
+        String(gridSidebarPageContent('completion', { projects: three, minimizedProjectIds: ['one', 'three'] })),
+      ).toContain('2 minimized projects');
+      // Triage orders by need inside each group: Two needs more than Three and One.
+      expect(
+        groupsOf(
+          String(
+            gridSidebarPageContent('triage', {
+              projects: three,
+              minimizedProjectIds: ['two'],
+              minimizedExpanded: true,
+            }),
+          ),
+        ),
+      ).toEqual(['all', 'one', 'three', 'two']);
+      // No minimized project, no header; a stale id draws nothing either.
+      for (const ids of [[], ['gone']]) {
+        expect(String(gridSidebarPageContent('completion', { projects: three, minimizedProjectIds: ids }))).not.toMatch(
+          header,
+        );
+      }
+      // Every project minimized: All projects stays, and only the header follows it.
+      const all = String(
+        gridSidebarPageContent('completion', { projects: three, minimizedProjectIds: ['one', 'two', 'three'] }),
+      );
+      expect(groupsOf(all)).toEqual(['all']);
+      expect(all).toContain('3 minimized projects');
+    });
+
     it('pages Completion, Gauges, and Triage through Kerf PagedView, Completion by default (HS2-EZSQDF)', () => {
       const markup = String(TerminalOperationsSidebar({ projects: live, allLive }));
       expect(markup).toContain(`id="${GRID_SIDEBAR_PAGED_VIEW_ID}"`);

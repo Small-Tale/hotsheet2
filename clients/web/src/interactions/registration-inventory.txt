@@ -83,6 +83,7 @@ navigation-and-tabs	delegate	document.body	'click'	'[data-action="repair-corrupt
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="select-corrupt-ticket"]'
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="set-shell-mode"]'
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="select-terminal-rail-project"]'
+navigation-and-tabs	delegate	document.body	'click'	'[data-action="toggle-grid-sidebar-minimized-projects"]'
 navigation-and-tabs	delegate	document.body	'change'	'kui-select[name="terminal-rail-view"]'
 navigation-and-tabs	delegate	document.body	'change'	'kui-select[name="mobile-view"]'
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="select-systems-machine"]'

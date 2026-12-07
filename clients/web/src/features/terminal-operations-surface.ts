@@ -29,6 +29,8 @@ export interface TerminalOperationsSurfaceDependencies {
   hostGauges?: (project: Project) => HostGaugeReadings | undefined;
   /** Per-viewer storage for the grid sidebar's chosen page (HS2-EZSQDF); `localStorage` in the app. */
   storage?: Pick<Storage, 'getItem' | 'setItem'>;
+  /** Minimized project tabs, grouped after the open projects (HS2-RNW1YT). */
+  minimizedProjectIds?: Signal<string[]>;
 }
 
 /** Re-render cadence for decaying rates: whole minutes, matching the token rate's window. */
@@ -50,7 +52,10 @@ export function createTerminalOperationsSurface(dependencies: TerminalOperations
     tickets,
     liveStates,
     storage,
+    minimizedProjectIds,
   } = dependencies;
+  /** The Minimized Projects group starts collapsed in each session (HS2-RNW1YT). */
+  const minimizedExpanded = signal(false);
   /** The grid sidebar's page: the viewer's last choice, Completion by default (HS2-EZSQDF). */
   const gridSidebarPage = signal<GridSidebarPage>(parseGridSidebarPage(readStoredPage(storage)));
   const glanceClock = signal(Date.now());
@@ -97,10 +102,12 @@ export function createTerminalOperationsSurface(dependencies: TerminalOperations
     const allLive = gridSidebarLive([...hosted.values()], now);
     const page = gridSidebarPage.value;
     const current = page === 'gauges' && projects.value.find((item) => item.id === selectedProjectId.value);
+    const minimized = minimizedProjectIds?.value ?? [];
     return {
       projects: summaries,
       ...(allLive ? { allLive } : {}),
       page,
+      ...(minimized.length ? { minimizedProjectIds: minimized, minimizedExpanded: minimizedExpanded.value } : {}),
       ...(current ? { host: dependencies.hostGauges?.(current) } : {}),
     };
   }
@@ -125,11 +132,23 @@ export function createTerminalOperationsSurface(dependencies: TerminalOperations
       },
     });
   }
+  /** Expand or collapse the Minimized Projects group on every sidebar page (HS2-RNW1YT). */
+  function toggleMinimizedProjects() {
+    minimizedExpanded.value = !minimizedExpanded.value;
+  }
   function dispose() {
     if (clockTimer !== undefined) clearTimeout(clockTimer);
     clockTimer = undefined;
   }
-  return { terminalOperationsSurfaceProps, gridSidebarPage, selectGridSidebarPage, wire, dispose };
+  return {
+    terminalOperationsSurfaceProps,
+    gridSidebarPage,
+    selectGridSidebarPage,
+    minimizedExpanded,
+    toggleMinimizedProjects,
+    wire,
+    dispose,
+  };
 }
 
 function readStoredPage(storage: Pick<Storage, 'getItem'> | undefined): string | null {

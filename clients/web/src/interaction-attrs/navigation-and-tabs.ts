@@ -20,6 +20,8 @@ export const NAVIGATION_AND_TABS_ACTIONS = {
   selectProjectTab: action('select-project-tab'),
   /** Switch the workspace grid ticket rail to the row's `data-project-id` (HS2-2609BW). */
   selectTerminalRailProject: action('select-terminal-rail-project'),
+  /** Expand or collapse the workspace grid sidebar's Minimized Projects group (HS2-RNW1YT). */
+  toggleGridSidebarMinimizedProjects: action('toggle-grid-sidebar-minimized-projects'),
   retryProjectRestore: action('retry-project-restore'),
   /** Retry a remembered remote project's placeholder tab now (HS2-WNK73S). */
   retryRemoteProject: action('retry-remote-project'),

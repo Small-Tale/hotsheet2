@@ -12,6 +12,7 @@ import { ToolbarText } from '@kerfjs/ui/toolbar-text';
 import type { SafeHtml } from 'kerfjs/jsx-runtime';
 
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
+import { MINIMIZED_PROJECTS_LABEL, partitionMinimizedProjects } from '../project-minimization';
 import { type MinimizedProjectChoice, minimizedProjectMenuItem } from './project-strip-actions';
 import { SearchScopeToolbar } from './search-scope-toolbar';
 import {
@@ -63,23 +64,23 @@ export function terminalRailProjectMenuItems(
   selectedProjectId: string,
   minimizedProjects: readonly MinimizedProjectChoice[] = [],
 ): PopupMenuEntry[] {
-  const minimized = new Set(minimizedProjects.map((item) => item.id)),
+  const minimizedIds = minimizedProjects.map((item) => item.id),
     select = NAVIGATION_AND_TABS_ACTIONS.selectTerminalRailProject.value;
-  const open: PopupMenuEntry[] = projects
-    .filter((project) => !minimized.has(project.id))
-    .map((project) => ({
+  const open: PopupMenuEntry[] = partitionMinimizedProjects(projects, (project) => project.id, minimizedIds).open.map(
+    (project) => ({
       label: project.name,
       checked: project.id === selectedProjectId,
       action: select,
       attributes: { 'data-project-id': project.id },
-    }));
+    }),
+  );
   if (minimizedProjects.length === 0) return open;
   return [
     ...open,
     ...(open.length > 0 ? [{ kind: 'divider' } as const] : []),
     {
-      label: 'Minimized Projects',
-      checked: minimized.has(selectedProjectId),
+      label: MINIMIZED_PROJECTS_LABEL,
+      checked: minimizedIds.includes(selectedProjectId),
       attributes: { 'data-rail-minimized-projects': 'true' },
       submenu: minimizedProjects.map((item) => ({
         ...minimizedProjectMenuItem(item),

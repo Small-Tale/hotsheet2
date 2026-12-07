@@ -1878,6 +1878,23 @@ test('represents aggregate and per-project terminal operations in the UX catalog
   await page.setViewportSize({ width: 390, height: 1200 });
   await expect(sidebar).toBeVisible();
   await rail.screenshot({ path: 'target/visual-captures/hs2-737h3x-terminal-operations-narrow.png' });
+  // HS2-RNW1YT: a minimized project leaves the open order for a collapsed Minimized Projects header.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page
+    .locator('[data-settings="grid-sidebar"] [name="minimized"]')
+    .evaluate((node: HTMLElement & { value: string }) => {
+      node.value = 'one';
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  const minimizedToggle = sidebar.locator('[data-grid-sidebar-minimized]').getByRole('button');
+  await expect(minimizedToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(sidebar.locator('[data-project-id="best-in-manila"]')).toHaveCount(0);
+  await minimizedToggle.click();
+  await expect(minimizedToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(
+    sidebar.locator('[data-grid-sidebar-minimized-groups] [data-grid-sidebar-group][data-project-id="best-in-manila"]'),
+  ).toBeVisible();
+  await rail.screenshot({ path: 'target/visual-captures/hs2-rnw1yt-terminal-operations-minimized.png' });
 });
 
 test('represents the compact terminal ticket rail in the UX catalog', async ({ page }) => {

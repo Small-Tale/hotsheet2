@@ -232,3 +232,30 @@ describe('grid sidebar live numbers and page (HS2-EZSQDF)', () => {
     expect(surface.gridSidebarPage.value).toBe('triage');
   });
 });
+
+describe('grid sidebar Minimized Projects group (HS2-RNW1YT)', () => {
+  it('passes minimized tabs through, starts collapsed, and toggles on every page', () => {
+    const minimizedProjectIds = signal<string[]>([]);
+    const surface = surfaceWith({ minimizedProjectIds });
+    expect(surface.terminalOperationsSurfaceProps()).not.toHaveProperty('minimizedProjectIds');
+    minimizedProjectIds.value = ['p2'];
+    expect(surface.terminalOperationsSurfaceProps()).toMatchObject({
+      minimizedProjectIds: ['p2'],
+      minimizedExpanded: false,
+    });
+    // Every open project, minimized ones included, still feeds All projects.
+    expect(surface.terminalOperationsSurfaceProps().projects.map((item) => item.id)).toEqual(['p1', 'p2']);
+    surface.toggleMinimizedProjects();
+    expect(surface.terminalOperationsSurfaceProps().minimizedExpanded).toBe(true);
+    surface.selectGridSidebarPage('triage');
+    expect(surface.terminalOperationsSurfaceProps().minimizedExpanded).toBe(true);
+    surface.toggleMinimizedProjects();
+    expect(surface.terminalOperationsSurfaceProps().minimizedExpanded).toBe(false);
+    // Restoring the last minimized project removes the group; minimizing again starts it as left.
+    minimizedProjectIds.value = [];
+    expect(surface.terminalOperationsSurfaceProps()).not.toHaveProperty('minimizedExpanded');
+    minimizedProjectIds.value = ['p1'];
+    expect(surface.terminalOperationsSurfaceProps().minimizedProjectIds).toEqual(['p1']);
+    surface.dispose();
+  });
+});

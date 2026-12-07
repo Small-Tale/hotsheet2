@@ -53,6 +53,25 @@ export function restoreProject(minimized: readonly string[], id: string): string
   return minimized.filter((candidate) => candidate !== id);
 }
 
+/** The heading of the group that collects minimized projects after the open ones (HS2-2609BW). */
+export const MINIMIZED_PROJECTS_LABEL = 'Minimized Projects';
+
+/**
+ * One definition of minimized-project grouping for project lists (HS2-2609BW, HS2-RNW1YT,
+ * HS2-VYN8Q0): open projects first, then minimized ones, each keeping the input (tab) order.
+ */
+export function partitionMinimizedProjects<T>(
+  items: readonly T[],
+  projectIdOf: (item: T) => string,
+  minimizedIds: readonly string[],
+): { open: T[]; minimized: T[] } {
+  const hidden = new Set(minimizedIds);
+  const open: T[] = [],
+    minimized: T[] = [];
+  for (const item of items) (hidden.has(projectIdOf(item)) ? minimized : open).push(item);
+  return { open, minimized };
+}
+
 /** Duplicate names need a host or path so every restore command names one project clearly. */
 export function minimizedProjectDescription(
   project: MinimizedProjectIdentity,

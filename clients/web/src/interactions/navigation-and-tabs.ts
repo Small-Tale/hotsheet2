@@ -39,6 +39,8 @@ export interface NavigationAndTabInteractionsDependencies {
   /** Show Systems, with one machine selected when named (HS2-DR0ZSQ, HS2-JF3EA3). */
   readonly selectSystemsMachine: (machineId: string | undefined) => void;
   readonly selectTerminalRailProject: (next: string) => void;
+  /** Expand or collapse the grid sidebar's Minimized Projects group (HS2-RNW1YT). */
+  readonly toggleGridSidebarMinimizedProjects: () => void;
   readonly selectTicketView: (next: TicketView, { refresh }?: { refresh?: boolean }) => void;
   readonly selectProjectTab: (next: string) => void;
   readonly retryProjectRestore: (root: string) => Promise<void>;
@@ -76,6 +78,7 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
     statsProjectId,
     setShellMode,
     selectTerminalRailProject,
+    toggleGridSidebarMinimizedProjects,
     selectTicketView,
     selectProjectTab,
     retryProjectRestore,
@@ -192,6 +195,12 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
         if (id) selectTerminalRailProject(id);
       },
     ),
+  );
+  lifetime.add(
+    // The grid sidebar's Minimized Projects header (HS2-RNW1YT).
+    delegate(document.body, 'click', NAVIGATION_AND_TABS_ACTIONS.toggleGridSidebarMinimizedProjects.selector, () => {
+      toggleGridSidebarMinimizedProjects();
+    }),
   );
   lifetime.add(
     delegate(document.body, 'change', 'kui-select[name="terminal-rail-view"]', (_event, target) => {

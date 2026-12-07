@@ -363,6 +363,16 @@ reads "No live state". Every body opens that project's statistics, as the comple
 All pages share one group component (header, divider, and a per-page body slot), so project order,
 alignment, and scroll position match across pages (HS2-E1AQE8).
 
+**Minimized projects (HS2-RNW1YT):** open projects keep their groups in tab order (triage: by need).
+Minimized projects follow under a final **Minimized Projects** Kerf `ListHeader` toggle with their
+count, collapsed by default each session; expanding it shows their groups in the same order, and the
+open state is shared by every page. All projects still counts every open project, minimized ones
+included. The grouping is the one `partitionMinimizedProjects` definition in
+`clients/web/src/project-minimization.ts` that the rail switcher's Minimized Projects submenu uses
+(HS2-2609BW). The maintainer's review asked for minimized projects to be reachable behind a final
+item "rather than listing them all right away", so the sidebar uses a collapsed section, not a
+plain heading.
+
 **Paging (HS2-EZSQDF):** swipe, horizontal trackpad scroll, dot click, and arrow keys change pages. The page
 dots float **fixed at the bottom of the sidebar** above scrolling content (approved with
 `r3-grid-sidebar-page1`). The selected page persists per viewer; Completion is the default. Paging uses

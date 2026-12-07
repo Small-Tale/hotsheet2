@@ -19,6 +19,7 @@ import {
 } from '../components/terminal-operations-sidebar';
 import { allFeaturesOn, FEATURE_AREAS, featureSettings, featureSettingsView } from '../feature-areas';
 import { type GridSidebarLive, LIVE_WORD_LABELS } from '../grid-sidebar-live';
+import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
 import { hostGaugeDemoReadings, remoteHostGaugeDemoReadings } from './host-gauge-fixtures';
@@ -99,15 +100,26 @@ export const GRID_SIDEBAR_DEMO_ALL: GridSidebarLive = live('may_be_stuck', {
 
 type DemoLiveSource = 'received' | 'none';
 type DemoStatistics = 'on' | 'off';
+/** Which catalog projects are minimized tabs (HS2-RNW1YT). */
+type DemoMinimized = 'none' | 'one' | 'two';
+const DEMO_MINIMIZED_IDS: Readonly<Record<DemoMinimized, readonly string[]>> = {
+  none: [],
+  one: ['best-in-manila'],
+  two: ['hotsheet2', 'best-in-manila'],
+};
 const DEFAULTS = {
   page: 'completion' as GridSidebarPage,
   live: 'received' as DemoLiveSource,
   statistics: 'on' as DemoStatistics,
+  minimized: 'none' as DemoMinimized,
 };
 export const gridSidebarDemoSettings = {
   page: signal<GridSidebarPage>(DEFAULTS.page),
   live: signal<DemoLiveSource>(DEFAULTS.live),
   statistics: signal<DemoStatistics>(DEFAULTS.statistics),
+  minimized: signal<DemoMinimized>(DEFAULTS.minimized),
+  /** The Minimized Projects header's state; the production header toggles it. */
+  minimizedExpanded: signal(false),
 };
 
 /**
@@ -129,6 +141,8 @@ function applyDemoStatistics(statistics: DemoStatistics): void {
 export function resetGridSidebarDemo(root?: ParentNode): void {
   gridSidebarDemoSettings.page.value = DEFAULTS.page;
   gridSidebarDemoSettings.live.value = DEFAULTS.live;
+  gridSidebarDemoSettings.minimized.value = DEFAULTS.minimized;
+  gridSidebarDemoSettings.minimizedExpanded.value = false;
   if (gridSidebarDemoSettings.statistics.value !== DEFAULTS.statistics) applyDemoStatistics(DEFAULTS.statistics);
   if (root) syncSettingsControls(root, 'grid-sidebar', { values: { ...DEFAULTS } });
 }
@@ -148,7 +162,7 @@ export function TerminalOperationsSidebarDemo() {
   return (
     <CatalogExample
       label="Interactive"
-      note="Choose the page, whether live state has arrived, and whether the statistics features are on in settings. Hover a gauge or state glyph for its value, duration, or cause."
+      note="Choose the page, whether live state has arrived, whether the statistics features are on, and which projects are minimized in settings. Hover a gauge or state glyph for its value, duration, or cause."
       viewport={{ width: 'sidebar' }}
     >
       <TerminalOperationsSidebar
@@ -156,6 +170,8 @@ export function TerminalOperationsSidebarDemo() {
         {...(received ? { allLive: GRID_SIDEBAR_DEMO_ALL } : {})}
         host={received ? hostGaugeDemoReadings : remoteHostGaugeDemoReadings}
         page={gridSidebarDemoSettings.page.value}
+        minimizedProjectIds={DEMO_MINIMIZED_IDS[gridSidebarDemoSettings.minimized.value]}
+        minimizedExpanded={gridSidebarDemoSettings.minimizedExpanded.value}
       />
     </CatalogExample>
   );
@@ -202,6 +218,16 @@ export function TerminalOperationsSidebarSettings() {
         choices={[
           { value: 'on', label: 'On' },
           { value: 'off', label: 'Off' },
+        ]}
+      />
+      <Select
+        name="minimized"
+        label="Minimized Projects"
+        value={gridSidebarDemoSettings.minimized.value}
+        choices={[
+          { value: 'none', label: 'None' },
+          { value: 'one', label: 'One' },
+          { value: 'two', label: 'Two' },
         ]}
       />
       <Button type="button" action={'reset-settings'}>
@@ -275,6 +301,13 @@ function wireGridSidebarDemo(root: HTMLElement): () => void {
       if (name === 'page') gridSidebarDemoSettings.page.value = control.value as GridSidebarPage;
       if (name === 'live') gridSidebarDemoSettings.live.value = control.value as DemoLiveSource;
       if (name === 'statistics') applyDemoStatistics(control.value as DemoStatistics);
+      if (name === 'minimized') gridSidebarDemoSettings.minimized.value = control.value as DemoMinimized;
+    }),
+  );
+  // The production Minimized Projects header (HS2-RNW1YT).
+  scope.add(
+    delegate(root, 'click', NAVIGATION_AND_TABS_ACTIONS.toggleGridSidebarMinimizedProjects.selector, () => {
+      gridSidebarDemoSettings.minimizedExpanded.value = !gridSidebarDemoSettings.minimizedExpanded.value;
     }),
   );
   // The production pager wiring: swipes, trackpad scrolls, dots, and arrow keys change the page, which

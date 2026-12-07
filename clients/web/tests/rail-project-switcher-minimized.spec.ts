@@ -270,3 +270,79 @@ test('HS2-2609BW the rail switcher gathers minimized projects under a Minimized 
   await expect(menu.locator(':scope > [role="menuitemcheckbox"]')).toHaveCount(4);
   await expect(group).toHaveCount(0);
 });
+
+// HS2-RNW1YT: the workspace grid's left sidebar keeps the open projects' summaries in tab order and
+// gathers minimized projects after them under a collapsed Minimized Projects header, sharing the
+// switcher's grouping (HS2-2609BW). All projects still counts every open project.
+test('HS2-RNW1YT the grid sidebar groups minimized projects after the open ones', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installProjects(page);
+  await page.goto('/');
+  const strip = page.locator('.project-tab-bar:not(.project-tab-bar--mobile)'),
+    tab = (id: string) => strip.locator(`[data-tab-kind="project"][data-project-id="${id}"]`);
+  await expect(strip.locator('[data-tab-kind="project"]')).toHaveCount(4);
+  await openGlobalDashboard(page, 'terminals');
+  const sidebar = page.locator('#app-left-rail'),
+    panel = sidebar.locator('#grid-sidebar-pages [role="tabpanel"]:not([inert])'),
+    header = panel.locator('[data-grid-sidebar-minimized]'),
+    toggle = header.getByRole('button', { name: /Minimized Projects/ }),
+    order = () =>
+      panel
+        .locator('[data-grid-sidebar-group]')
+        .evaluateAll((groups) => groups.map((group) => group.getAttribute('data-project-id')));
+  await expect(panel.locator('[data-grid-sidebar-group]')).toHaveCount(5);
+  await expect.poll(order).toEqual(['all', 'alpha-project', 'beta-project', 'gamma-project', REMOTE_ID]);
+  await expect(header).toHaveCount(0);
+
+  for (const id of ['beta-project', REMOTE_ID]) {
+    await tab(id).first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Minimize Tab' }).click();
+    await expect(tab(id)).toHaveCount(0);
+  }
+  await openGlobalDashboard(page, 'terminals');
+  // Collapsed by default: the open projects stay in tab order and All projects still leads.
+  await expect.poll(order).toEqual(['all', 'alpha-project', 'gamma-project']);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(header).toContainText('2');
+  await expect(panel.locator('[data-project-id="all"] [data-component="project-summary"]')).toBeVisible();
+
+  const capture = async (name: string) => {
+    await page.screenshot({ path: testInfo.outputPath(`HS2-RNW1YT-grid-sidebar-${name}.png`), animations: 'disabled' });
+  };
+  await capture('wide-collapsed');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(order).toEqual(['all', 'alpha-project', 'gamma-project', 'beta-project', REMOTE_ID]);
+  await capture('wide-expanded');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await capture('wide-expanded-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  // The other pages share the open state and the grouping.
+  await sidebar.getByRole('tab', { name: 'Triage' }).click();
+  await expect.poll(order).toEqual(['all', 'alpha-project', 'gamma-project', 'beta-project', REMOTE_ID]);
+  await sidebar.getByRole('tab', { name: 'Completion' }).click();
+  for (const [label, width] of [
+    ['medium', 1100],
+    ['wide-return', 1440],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await capture(label);
+  }
+  // Keyboard: the header is one button that Enter collapses.
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(order).toEqual(['all', 'alpha-project', 'gamma-project']);
+
+  // Restoring every minimized project removes the header and returns tab order.
+  for (const name of ['Beta', 'Build host · Launch']) {
+    await strip.getByRole('button', { name: 'Minimized Projects' }).click();
+    await page.locator('[data-minimized-projects="true"] [role="menu"]').getByRole('menuitem', { name }).click();
+  }
+  await expect(strip.locator('[data-tab-kind="project"]')).toHaveCount(4);
+  await openGlobalDashboard(page, 'terminals');
+  await expect(header).toHaveCount(0);
+  await expect.poll(order).toEqual(['all', 'alpha-project', 'beta-project', 'gamma-project', REMOTE_ID]);
+});

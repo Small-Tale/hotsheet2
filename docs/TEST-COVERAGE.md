@@ -1376,6 +1376,15 @@ without restoring the tabs, and that restoring both removes the group. It captur
 submenu at wide and medium widths and on return to wide, and checks that the phone Workspace
 Grid omits the rail (Chromium and WebKit, HS2-ZR6F77). The UX demo's
 TerminalTicketRail shows two minimized projects and `ux-demo.spec.ts` opens its submenu.
+HS2-RNW1YT covers the grid sidebar's Minimized Projects group: `project-minimization.test.ts`
+checks `partitionMinimizedProjects` (order, none, stale ids, restore, all minimized);
+`terminal-operations-sidebar.test.ts` checks the collapsed header, count, expanded order and
+`aria-controls` on every page, triage order inside each group, no header without minimized
+projects, and the all-minimized case; `terminal-operations-surface.test.ts` checks the props and
+the shared toggle; `rail-project-switcher-minimized.spec.ts` minimizes two projects in the shipped
+app and asserts sidebar order collapsed and expanded, the Triage page, pointer and keyboard toggling,
+captures at wide, medium and wide again in light and dark, and that restoring both removes the
+header; `ux-demo.spec.ts` drives the demo's Minimized Projects setting and header.
 
 HS2-HYGBAQ covers plain-text ticket linking in `markdown-preview-ticket-links.test.ts`,
 the blocked-reason edit guards in `ticket-field-editor-interactions.test.ts`, and the
