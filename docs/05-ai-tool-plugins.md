@@ -400,6 +400,13 @@ uncommitted changes, the change is that review's output. Hot Sheet records the n
 digest without creating a task. This decision uses the shared ticket source and Git
 history, so another Hot Sheet home on the same checkout agrees. A change committed after
 the completion, an uncommitted edit, or a project outside Git still queues a review.
+Review tasks are keyed per repository, not per checkout path (HS2-AGT3WT): the
+`rulesync-repository-<hash>` tag hashes the root commit reached by first parents from
+`HEAD` and the project's path inside the repository, so clones, worktrees and other
+machines sharing one ticket source reuse the same open or completed review. A shallow
+clone, a repository without commits, or a project outside Git keeps the per-checkout
+`rulesync-project-<hash>` tag. Lookups also accept that path tag, so reviews created
+before this change are reused rather than duplicated. Tags never contain a path.
 If no writable source is linked yet, the digest stays pending and Project guidance
 shows a review notice. Linking or selecting a source retries ticket creation
 immediately (HS2-C9FC2K); the standalone check remains a headless retry path.

@@ -1140,6 +1140,9 @@ status check, and confirm it queues the same review flow. Confirm the task never
 copies project prose into its body. Commit the review's regenerated `AGENTS.md`,
 complete the review, run the status check, and confirm no new task appears
 (HS2-2QG2DR); then commit a `rulesync.lock` change and confirm a new task appears.
+Clone the project to a second path linked to the same ticket source, read its
+guidance, and confirm it reuses the first checkout's review instead of queueing
+another (HS2-AGT3WT).
 Repeat with no linked ticket source: Project guidance should show a pending-review
 notice at wide and phone widths with the Ticket sources action and headless retry
 command. Link a writable default source and confirm the ticket appears immediately

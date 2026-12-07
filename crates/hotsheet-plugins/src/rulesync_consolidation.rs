@@ -14,19 +14,79 @@ use time::OffsetDateTime;
 pub const TITLE: &str = "Consolidate Rulesync project guidance";
 pub const DETAILS: &str = "Review `AGENTS.md` and `.rulesync/rules/project-local.md` after the Rulesync switch or rule update. Compare generated guidance with the local rule, preserve unique project policy, remove redundant or stale text only after review, then regenerate and check the instruction files. Do not copy customer content into the ticket or delete guidance without checking its source.";
 
-pub fn tags(project: &Path) -> Vec<String> {
+const KIND_TAG: &str = "rulesync-consolidation";
+
+fn short_hash(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))[..16].to_owned()
+}
+
+/// The legacy per-checkout identity: a hash of the canonical checkout path. It still keys
+/// the machine-local digest, and lookups accept it so path-keyed reviews created before
+/// HS2-AGT3WT are reused rather than duplicated.
+fn path_tag(project: &Path) -> String {
     let canonical =
         hotsheet_sync::paths::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
-    let hash = Sha256::digest(canonical.to_string_lossy().as_bytes());
-    vec![
-        "rulesync-consolidation".into(),
-        format!("rulesync-project-{}", &format!("{hash:x}")[..16]),
-    ]
+    format!(
+        "rulesync-project-{}",
+        short_hash(canonical.to_string_lossy().as_bytes())
+    )
+}
+
+fn git_line(project: &Path, args: &[&str]) -> Option<String> {
+    let output = hotsheet_ticketing::git::command_in(project)
+        .args(args)
+        .output()
+        .ok()?;
+    output.status.success().then(|| {
+        String::from_utf8_lossy(&output.stdout)
+            .trim_end_matches(['\n', '\r'])
+            .to_owned()
+    })
+}
+
+/// HS2-AGT3WT: one review identity per repository, shared by every clone, worktree and
+/// machine: the root commit reached by following first parents from `HEAD` (later merges
+/// of unrelated history do not move it) plus the project's path inside the repository, so
+/// two projects in one repository stay distinct. Neither part is machine-local. A shallow
+/// clone, an unborn `HEAD` or a project outside Git cannot prove its root and has none.
+fn repository_tag(project: &Path) -> Option<String> {
+    if git_line(project, &["rev-parse", "--is-shallow-repository"])? != "false" {
+        return None;
+    }
+    let roots = git_line(
+        project,
+        &["rev-list", "--max-parents=0", "--first-parent", "HEAD"],
+    )?;
+    let root = roots.lines().next().filter(|root| !root.is_empty())?;
+    let prefix = git_line(project, &["rev-parse", "--show-prefix"])?;
+    Some(format!(
+        "rulesync-repository-{}",
+        short_hash(format!("{root}\0{prefix}").as_bytes())
+    ))
+}
+
+/// The tags a new review task carries: the repository identity when the project has one,
+/// otherwise the checkout path identity.
+pub fn tags(project: &Path) -> Vec<String> {
+    let identity = repository_tag(project).unwrap_or_else(|| path_tag(project));
+    vec![KIND_TAG.into(), identity]
+}
+
+/// Every tag set that identifies an existing review of this project: the current identity
+/// and, when it differs, the legacy path identity (HS2-AGT3WT).
+fn lookup_tags(project: &Path) -> Vec<Vec<String>> {
+    let current = tags(project);
+    let legacy = vec![KIND_TAG.to_owned(), path_tag(project)];
+    if current == legacy {
+        vec![current]
+    } else {
+        vec![current, legacy]
+    }
 }
 
 fn revision_path(project: &Path, home: &Path) -> std::path::PathBuf {
     home.join("rulesync-reviews")
-        .join(format!("{}.sha256", tags(project)[1]))
+        .join(format!("{}.sha256", path_tag(project)))
 }
 
 /// The project files whose content decides whether guidance needs a review.
@@ -190,14 +250,21 @@ pub fn ensure_ticket(
     project: &Path,
 ) -> Result<ReviewOutcome, hotsheet_ticketing::StoreError> {
     store.with_ticket_transaction(|| {
-        let tags = tags(project);
-        let existing = ops::query(
-            store,
-            &TicketQuery {
-                tags: tags.clone(),
-                ..TicketQuery::default()
-            },
-        )?;
+        let mut existing: Vec<Ticket> = Vec::new();
+        let identities = lookup_tags(project);
+        for tags in &identities {
+            for ticket in ops::query(
+                store,
+                &TicketQuery {
+                    tags: tags.clone(),
+                    ..TicketQuery::default()
+                },
+            )? {
+                if !existing.iter().any(|seen| seen.slug == ticket.slug) {
+                    existing.push(ticket);
+                }
+            }
+        }
         if let Some(outcome) = resolve_existing(
             &existing.iter().map(ReviewRow::git).collect::<Vec<_>>(),
             project,
@@ -217,7 +284,7 @@ pub fn ensure_ticket(
                 priority: Priority::Default,
                 status: Status::NotStarted,
                 details: DETAILS.into(),
-                tags,
+                tags: identities[0].clone(),
                 up_next: true,
                 blocked_by: vec![],
                 due_on: None,
@@ -233,11 +300,18 @@ pub fn ensure_provider_ticket(
     provider: &dyn TicketProvider,
     project: &Path,
 ) -> Result<ReviewOutcome, ProviderError> {
-    let tags = tags(project);
-    let existing = provider.query(&TicketQuery {
-        tags: tags.clone(),
-        ..TicketQuery::default()
-    })?;
+    let mut existing: Vec<ApiTicket> = Vec::new();
+    let identities = lookup_tags(project);
+    for tags in &identities {
+        for ticket in provider.query(&TicketQuery {
+            tags: tags.clone(),
+            ..TicketQuery::default()
+        })? {
+            if !existing.iter().any(|seen| seen.slug == ticket.slug) {
+                existing.push(ticket);
+            }
+        }
+    }
     if let Some(outcome) = resolve_existing(
         &existing.iter().map(ReviewRow::provider).collect::<Vec<_>>(),
         project,
@@ -256,7 +330,7 @@ pub fn ensure_provider_ticket(
             priority: Priority::Default,
             status: Status::NotStarted,
             details: DETAILS.into(),
-            tags,
+            tags: identities[0].clone(),
             up_next: true,
             blocked_by: vec![],
             transfer: None,
@@ -514,5 +588,105 @@ mod tests {
             ensure_provider_ticket(&provider, &project).unwrap(),
             ReviewOutcome::Queued(slug) if slug != first
         ));
+    }
+
+    #[test]
+    fn hs2_agt3wt_second_checkout_reuses_the_repository_review() {
+        let root = tempfile::tempdir().unwrap();
+        let (a, b) = (
+            root.path().join("checkout-a"),
+            root.path().join("machine-b"),
+        );
+        let (home_a, home_b) = (root.path().join("home-a"), root.path().join("home-b"));
+        let source = root.path().join("store");
+        std::fs::create_dir_all(&a).unwrap();
+        let store = FsStore::init(&source, &StoreMetadata::new("TEST")).unwrap();
+        git(&a, &["init", "-q"], T0);
+        commit(&a, &[("AGENTS.md", "generated v1\n")], T0);
+
+        // Checkout A queues, regenerates, and completes the review, then shares it.
+        let Some(ReviewOutcome::Queued(first)) = read(&store, &a, &home_a) else {
+            panic!("the first change queues a review");
+        };
+        commit(&a, &[("AGENTS.md", "generated v2\n")], T0 + 100);
+        complete(&source, &first, T0 + 200);
+        assert_eq!(read(&store, &a, &home_a), Some(ReviewOutcome::Covered));
+
+        // Checkout B: another path and home, same store, holding A's regeneration.
+        git(
+            root.path(),
+            &["clone", "-q", a.to_str().unwrap(), b.to_str().unwrap()],
+            T0 + 250,
+        );
+        assert_eq!(tags(&a), tags(&b), "clones share one review identity");
+        assert!(tags(&b).iter().all(|tag| !tag.contains("machine-b")));
+        assert_eq!(read(&store, &b, &home_b), Some(ReviewOutcome::Covered));
+        assert_eq!(read(&store, &b, &home_b), None);
+        assert_eq!(review_count(&store), 1);
+
+        // A later genuine change still queues exactly one review that both checkouts reuse.
+        commit(&a, &[("rulesync.lock", "lock v2\n")], T0 + 300);
+        let Some(ReviewOutcome::Queued(second)) = read(&store, &a, &home_a) else {
+            panic!("a later Rulesync update queues a review");
+        };
+        assert_ne!(second, first);
+        git(&b, &["pull", "-q", "--ff-only"], T0 + 350);
+        assert_eq!(
+            read(&store, &b, &home_b),
+            Some(ReviewOutcome::Queued(second))
+        );
+        assert_eq!(review_count(&store), 2);
+    }
+
+    #[test]
+    fn hs2_agt3wt_path_keyed_review_is_reused_and_projects_stay_distinct() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        let nested = project.join("tools");
+        let source = root.path().join("store");
+        std::fs::create_dir_all(&nested).unwrap();
+        let store = FsStore::init(&source, &StoreMetadata::new("TEST")).unwrap();
+        git(&project, &["init", "-q"], T0);
+        commit(&project, &[("AGENTS.md", "generated v1\n")], T0);
+        assert!(tags(&project)[1].starts_with("rulesync-repository-"));
+        assert_ne!(tags(&nested), tags(&project), "projects in one repository");
+
+        // An open review created before HS2-AGT3WT carries only the path tag.
+        let legacy = ops::create(
+            &store,
+            Ulid::new(),
+            "TEST",
+            Timestamp::from_datetime(OffsetDateTime::now_utc()),
+            NewTicket {
+                group: None,
+                title: TITLE.into(),
+                category: "task".into(),
+                priority: Priority::Default,
+                status: Status::NotStarted,
+                details: DETAILS.into(),
+                tags: vec![KIND_TAG.into(), path_tag(&project)],
+                up_next: true,
+                blocked_by: vec![],
+                due_on: None,
+                milestone: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            ensure_ticket(&store, &project).unwrap(),
+            ReviewOutcome::Queued(legacy.slug.clone())
+        );
+        let provider = GitProvider::new("linked-git", FsStore::open(&source).unwrap());
+        assert_eq!(
+            ensure_provider_ticket(&provider, &project).unwrap(),
+            ReviewOutcome::Queued(legacy.slug)
+        );
+        assert_eq!(review_count(&store), 1);
+
+        // Before the first commit, or outside Git, the path identity remains.
+        let unborn = root.path().join("unborn");
+        std::fs::create_dir_all(&unborn).unwrap();
+        git(&unborn, &["init", "-q"], T0);
+        assert_eq!(tags(&unborn)[1], path_tag(&unborn));
     }
 }
