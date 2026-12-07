@@ -40,8 +40,11 @@ these decisions:
   “Run in new terminal” and “Create task from command” in a context/overflow menu
   (HS2-NT3F3Q).
 - **Ticket conveniences:** carry over leading bracket-tag extraction (HS2-CHZKR5). Do not
-  add age-based Verified→Archive cleanup or automatic hard purge; git history remains the
-  recovery/audit mechanism.
+  add age-based Verified→Archive cleanup; git history remains the recovery/audit
+  mechanism. The original "no automatic hard purge" half of this decision was
+  superseded by HS2-MWDR19 (2026-09-13): Trash is purged automatically after the shared
+  `trash_cleanup_days` setting (default 30, docs/02 §2.6a) by the server's six-hourly
+  sweep (`ops::purge_trash`) or on demand with `hotsheet-cli purge-trash`.
 
 ---
 
@@ -57,7 +60,9 @@ up_next/tags/notes/attachments/timestamps (docs/3); soft-delete + restore; dupli
 
 7 statuses + transition side effects (docs/3); 5 priorities (docs/3); customizable
 categories w/ color/badge/shortcut + presets (docs/3); custom prefix (docs/3);
-auto-cleanup verified→archive / trash→delete (docs/3). **DECIDED (HS2-24,
+auto-cleanup verified→archive / trash→delete (docs/3); HS2 keeps no age-based
+verified→archive cleanup, while automatic trash→delete returned with HS2-MWDR19
+(`trash_cleanup_days`, see the carryover decisions above). **DECIDED (HS2-24,
 2026-08-19): keep HS1's status set unchanged** (no trim, no open/closed collapse,
 no new `closed` status) + add a **separate optional `close_reason`** field
 (`completed`/`not_planned`/`duplicate`+`duplicate_of`/`obsolete`) for tracking why a
