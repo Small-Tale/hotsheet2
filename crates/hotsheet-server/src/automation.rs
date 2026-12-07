@@ -600,6 +600,7 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
+    #[cfg(unix)] // HS2-NEHY0F: used only by the Unix-only terminal tests
     use axum::extract::State;
 
     use hotsheet_model::Priority;
@@ -1115,6 +1116,7 @@ args = ["--synthetic"]
         )
     }
 
+    #[cfg(unix)] // HS2-NEHY0F: used only by the Unix-only terminal tests
     fn terminal_request(harness: &Harness, ticket: &hotsheet_model::Ticket) -> SessionRequest {
         SessionRequest {
             reference: harness.state.checkout_registry.list().unwrap()[0]
@@ -1138,6 +1140,7 @@ args = ["--synthetic"]
 
     /// The arguments the fake tool recorded for terminal `id` (bounded wait: the PTY child
     /// starts asynchronously).
+    #[cfg(unix)] // HS2-NEHY0F: used only by the Unix-only terminal tests
     async fn recorded(harness: &Harness, id: &str) -> Vec<String> {
         let path = harness._dir.path().join("args").join(id);
         let mut text = String::new();
@@ -1156,6 +1159,7 @@ args = ["--synthetic"]
     }
 
     /// The terminal's tab name as every client reads it, from `GET /terminals`.
+    #[cfg(unix)] // HS2-NEHY0F: used only by the Unix-only terminal tests
     async fn terminal_named(harness: &Harness, id: &str) -> Option<String> {
         let axum::Json(list) = crate::list_terminals(State(harness.state.clone())).await;
         list.into_iter()
@@ -1222,8 +1226,10 @@ args = ["--synthetic"]
     }
 
     /// A push adapter standing in for a tool's session, recording each prompt.
+    #[cfg(unix)] // HS2-NEHY0F: used only by the Unix-only terminal tests
     struct RecordingPush(Arc<Mutex<Vec<String>>>);
 
+    #[cfg(unix)] // HS2-NEHY0F: used only by the Unix-only terminal tests
     impl hotsheet_aitools::session_push::SessionPush for RecordingPush {
         fn mechanism(&self) -> &'static str {
             "synthetic"
