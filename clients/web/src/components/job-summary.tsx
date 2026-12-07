@@ -72,9 +72,6 @@ export function JobSummary({ projectId, job, now, details, presentation = 'row',
                 {`+${members.length - 1}`}
               </Badge>
             )}
-            <Text variant="span" size="compact" tone="quiet" wrap="nowrap">
-              {stateLabel}
-            </Text>
             <Button
               size="compact"
               emphasis="plain"
@@ -90,6 +87,13 @@ export function JobSummary({ projectId, job, now, details, presentation = 'row',
               }
             />
           </Row>
+        }
+        // HS2-HN4TZJ: the state text sits on the metadata line below the title, as ticket summaries
+        // carry their status, so a narrow card never squeezes the title to its first letter.
+        metadata={
+          <Text variant="span" size="compact" tone="quiet" data-job-state="true">
+            {stateLabel}
+          </Text>
         }
       />
       {expanded && (

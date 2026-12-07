@@ -126,8 +126,9 @@ Jobs appear at the top of List View and the top of the **Started** column in
 Column View, separate from ticket rows. The ticket details header links to a
 Job it spawned. Workers view has a **System** column for each connected system,
 showing that system's Jobs. A compact summary shows title, status, progress, and
-ETA; expansion shows the step tree and the bounded feed behind a counted Output
-disclosure. The feed is collapsed by default. These surfaces do not make a Job draggable or editable as a ticket.
+ETA; the status, progress and ETA text reads on its own line below the title so a
+narrow card keeps the title readable (HS2-HN4TZJ). Expansion shows the step tree and the bounded feed behind a counted
+Output disclosure. The feed is collapsed by default. These surfaces do not make a Job draggable or editable as a ticket.
 
 The headless CLI can list, inspect, tail, cancel, retry, and dismiss Jobs and
 start owned, watch, and reported work. MCP provides equivalent observation and

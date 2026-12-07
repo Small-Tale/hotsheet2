@@ -362,6 +362,24 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
         return rect.bottom <= parent.bottom && rect.right <= parent.right;
       }),
     ).toBe(true);
+    // HS2-HN4TZJ: with the inspector open at 1440 px the card is narrow; the state text reads on
+    // the metadata line below the title, so the title keeps most of the card's width.
+    await column.locator('[role="option"]').first().click();
+    await expect(page.getByRole('button', { name: 'Hide Ticket Inspector' })).toBeVisible();
+    await settleLayout(1440);
+    const fit = await summary.evaluate((node) => {
+      const title = node.querySelector('[data-job-title]')!.getBoundingClientRect();
+      const state = node.querySelector('[data-job-state]')!.getBoundingClientRect();
+      const row = node.querySelector('[data-component="summary-row"]')!.getBoundingClientRect();
+      return { title: title.width, row: row.width, below: state.top >= title.bottom - 0.5 };
+    });
+    expect(fit.below).toBe(true);
+    expect(fit.title).toBeGreaterThan(fit.row * 0.4);
+    await page.screenshot({ path: testInfo.outputPath('board-inspector-1440.png') });
+    await testInfo.attach('board-inspector-1440.png', {
+      path: testInfo.outputPath('board-inspector-1440.png'),
+      contentType: 'image/png',
+    });
     await column.getByRole('button', { name: 'Select all Started tickets' }).click();
     await expect(column.locator('[role="option"][aria-selected="true"]')).toHaveCount(2);
     await page.screenshot({ path: testInfo.outputPath('board-wide.png') });
