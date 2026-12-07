@@ -498,9 +498,12 @@ fn hs2_m9ayea_repair_moves_stale_refs_of_a_pool_whose_ids_are_current() {
     let report = m.repair(false).unwrap();
     assert!(report.migrated);
     assert_eq!(report.ticket_refs_migrated, 2);
+    // The current id hashes a temporary path, so it may sort either side of the fixed one.
     let mut seen = connections(&m);
     seen.sort();
-    assert_eq!(seen, vec!["0123456789abcdef".to_owned(), current.clone()]);
+    let mut expected = vec!["0123456789abcdef".to_owned(), current.clone()];
+    expected.sort();
+    assert_eq!(seen, expected);
     let ledger_value: serde_json::Value =
         serde_json::from_slice(&fs::read(&ledger).unwrap()).unwrap();
     assert_eq!(
