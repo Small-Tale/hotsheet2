@@ -172,7 +172,11 @@ steps 3 to 6; `main` moves only by fast-forward to an exact SHA whose CI run pas
    --reason "<run>" --hold <suspect assignment>...`. Every member returns to
    handoff. Review-return each held suspect to its worker with the failure and its
    follow-up. Then batch the remaining members again; a held suspect is refused until
-   it is review-returned.
+   it is review-returned. If investigation shows the attribution named the wrong
+   member (for example, the follow-up turns out to name another ticket), release that
+   hold instead: `coordination batch-release-hold --batch <id> --assignment <id>
+   --reason "<why>"`. The release is recorded and idempotent, and the member batches
+   again without a review return.
 9. **Circuit breaker.** Red staged batches count toward `max_red_batches` and
    `max_red_minutes` (set with `strategy-allow --strategy ci-staged`), but `main`
    never turns red. While it is tripped, `batch-open` refuses: integrate serially with

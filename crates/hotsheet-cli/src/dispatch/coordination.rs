@@ -537,6 +537,20 @@ enum CoordinationCmd {
         #[arg(long = "hold")]
         holds: Vec<String>,
     },
+    /// ci-staged: release one held suspect of a re-staged batch after concluding it is
+    /// innocent, so batches take it again without a review return; recorded with its
+    /// reason in the ledger and idempotent (HS2-2N6CZ2).
+    BatchReleaseHold {
+        #[command(flatten)]
+        integrator: Identity,
+        #[arg(long)]
+        batch: String,
+        /// The held assignment id.
+        #[arg(long)]
+        assignment: String,
+        #[arg(long)]
+        reason: String,
+    },
     /// Print the batch ledger: every batch and the circuit breaker.
     BatchStatus,
     /// Show or change the project's provisional readiness policy (HS2-2SJPCH), without
@@ -1029,6 +1043,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         | CoordinationCmd::BatchStaged { .. }
         | CoordinationCmd::BatchPromote { .. }
         | CoordinationCmd::BatchRestage { .. }
+        | CoordinationCmd::BatchReleaseHold { .. }
         | CoordinationCmd::BatchStatus => {
             let report = batch::run(&coordinator, ctx, &args.project, args.command, now)?;
             println!("{}", serde_json::to_string_pretty(&report)?);

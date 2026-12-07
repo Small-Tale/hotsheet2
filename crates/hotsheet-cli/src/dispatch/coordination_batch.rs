@@ -261,6 +261,19 @@ pub(super) fn run(
             &reason,
             holds,
         )?)?,
+        CoordinationCmd::BatchReleaseHold {
+            integrator,
+            batch,
+            assignment,
+            reason,
+        } => serde_json::to_value(coordinator.batch_release_hold(
+            &integrator.id,
+            &integrator.session,
+            now,
+            &batch,
+            &assignment,
+            &reason,
+        )?)?,
         CoordinationCmd::BatchStatus => {
             let ledger = coordinator.batch_ledger()?.unwrap_or_default();
             ledger_report(&coordinator.state()?, &ledger, project, now)?
@@ -365,11 +378,10 @@ fn candidates(
     // HS2-GT57BQ: a suspect held by a re-staged batch waits for its review return.
     let ledger = coordinator.batch_ledger()?.unwrap_or_default();
     let held = |id: &str| {
-        ledger.batches.values().find(|b| {
-            b.staging
-                .as_ref()
-                .is_some_and(|s| s.held.iter().any(|h| h == id))
-        })
+        ledger
+            .batches
+            .values()
+            .find(|b| b.staging.as_ref().is_some_and(|s| s.holds(id)))
     };
     let mut candidates = Vec::new();
     for a in snapshot.state.assignments.values() {
@@ -406,7 +418,7 @@ fn candidates(
         }
         if let Some(batch) = held(&a.id) {
             blocker = Some(format!(
-                "it is held as a suspect of re-staged batch {}; review-return it",
+                "it is held as a suspect of re-staged batch {}; review-return it or release the hold",
                 batch.id
             ));
         }

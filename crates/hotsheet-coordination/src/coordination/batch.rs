@@ -161,6 +161,31 @@ pub struct StagedBatch {
     /// Members held back from re-staging as suspects until review-returned.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<String>,
+    /// Holds the integrator released after finding the suspect innocent (HS2-2N6CZ2).
+    /// `held` keeps the original holds, so a repeated re-stage stays idempotent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub released: Vec<HoldRelease>,
+}
+
+impl StagedBatch {
+    /// Whether `assignment` is still held: held at re-stage and not since released.
+    pub fn holds(&self, assignment: &str) -> bool {
+        self.held.iter().any(|held| held == assignment)
+            && !self
+                .released
+                .iter()
+                .any(|release| release.assignment == assignment)
+    }
+}
+
+/// A recorded release of one held suspect (HS2-2N6CZ2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldRelease {
+    pub assignment: String,
+    pub reason: String,
+    pub integrator: String,
+    pub released_at: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

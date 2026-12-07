@@ -21,8 +21,8 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use super::batch::{
-    BatchConclusion, BatchLedger, BatchManifest, BatchResultReport, BatchState, MAX_REASON_CHARS,
-    StagedBatch,
+    BatchConclusion, BatchLedger, BatchManifest, BatchResultReport, BatchState, HoldRelease,
+    MAX_REASON_CHARS, StagedBatch,
 };
 use super::strategy::{CircuitBreaker, validate_staging_branch};
 use super::*;
@@ -276,7 +276,7 @@ pub(super) fn staging_status(state: &State, ledger: &BatchLedger) -> Option<Stag
         .batches
         .values()
         .filter_map(|b| b.staging.as_ref())
-        .flat_map(|s| s.held.iter())
+        .flat_map(|s| s.held.iter().filter(|id| s.holds(id)))
         .filter(|id| {
             state
                 .assignments
@@ -358,12 +358,9 @@ impl Coordinator {
         }
         for b in ledger.batches.values() {
             let Some(staging) = &b.staging else { continue };
-            if let Some(held) = requested
-                .iter()
-                .find(|r| staging.held.iter().any(|h| h == *r))
-            {
+            if let Some(held) = requested.iter().find(|r| staging.holds(r)) {
                 return Err(CoordinationError::Conflict(format!(
-                    "assignment {held} is held as a suspect of re-staged batch {}; review-return it to its worker instead of staging it again",
+                    "assignment {held} is held as a suspect of re-staged batch {}; review-return it to its worker, or release the hold with batch-release-hold, instead of staging it again",
                     b.id
                 )));
             }
@@ -397,6 +394,7 @@ impl Coordinator {
             invalidated_by: None,
             restage_reason: None,
             held: Vec::new(),
+            released: Vec::new(),
         })
     }
 
@@ -767,6 +765,60 @@ impl Coordinator {
                 Self::move_member(state, integrator, member, Phase::Ci, Phase::Handoff)?;
             }
             Ok(batch)
+        })
+    }
+
+    /// HS2-2N6CZ2: release one held suspect of a re-staged batch after the integrator
+    /// concludes it is innocent, so `batch-plan` and `batch-open` take it again without a
+    /// review return. The release is recorded with its reason in the ledger. Repeating the
+    /// same release is idempotent; a different reason for a released hold is refused.
+    pub fn batch_release_hold(
+        &self,
+        integrator: &str,
+        generation: &str,
+        now: i64,
+        batch_id: &str,
+        assignment: &str,
+        reason: &str,
+    ) -> Result<BatchManifest, CoordinationError> {
+        let reason = reason.trim();
+        if reason.is_empty() || reason.chars().count() > MAX_REASON_CHARS {
+            return Err(CoordinationError::Conflict(format!(
+                "a release reason of 1-{MAX_REASON_CHARS} characters is required"
+            )));
+        }
+        self.change_batches(|state, ledger| {
+            Self::batch_integrator(state, integrator, generation, now)?;
+            let batch = staged_mut(ledger, batch_id)?;
+            let state_name = batch.state;
+            let staging = staging_mut(batch);
+            ensure_coordination!(
+                staging.held.iter().any(|held| held == assignment),
+                CoordinationError::Conflict(format!(
+                    "assignment {assignment} is not held by batch {batch_id} ({state_name})"
+                ))
+            );
+            let released = staging
+                .released
+                .iter()
+                .find(|release| release.assignment == assignment)
+                .map(|release| release.reason.clone());
+            if let Some(released) = released {
+                ensure_coordination!(
+                    released == reason,
+                    CoordinationError::Conflict(format!(
+                        "the hold on {assignment} in batch {batch_id} was already released for another reason"
+                    ))
+                );
+                return Ok(batch.clone());
+            }
+            staging.released.push(HoldRelease {
+                assignment: assignment.to_owned(),
+                reason: reason.to_owned(),
+                integrator: integrator.to_owned(),
+                released_at: now,
+            });
+            Ok(batch.clone())
         })
     }
 }

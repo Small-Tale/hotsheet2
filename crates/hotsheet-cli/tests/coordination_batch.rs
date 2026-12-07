@@ -823,6 +823,40 @@ fn hs2_gt57bq_staged_flow_stacks_promotes_exact_green_sha_and_keeps_main_on_red(
         ),
         "held as a suspect",
     );
+    // HS2-2N6CZ2: the integrator releases the misattributed hold with a recorded reason;
+    // the suspect plans and opens again without a review return.
+    let release = [
+        "--batch",
+        "batch-3",
+        "--assignment",
+        "op-3",
+        "--reason",
+        "the follow-up names another ticket",
+    ];
+    let released = json(&f, &with_id("batch-release-hold", &release));
+    assert_eq!(released["staging"]["held"][0], "op-3");
+    assert_eq!(released["staging"]["released"][0]["assignment"], "op-3");
+    assert_eq!(
+        released["staging"]["released"][0]["reason"],
+        "the follow-up names another ticket"
+    );
+    assert_eq!(json(&f, &with_id("batch-release-hold", &release)), released);
+    assert!(
+        json(&f, &["batch-status"])["staging"]["held"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let plan = json(&f, &["batch-plan"]);
+    assert!(plan["deferred"].as_array().unwrap().is_empty(), "{plan}");
+    let opened = json(
+        &f,
+        &with_id(
+            "batch-open",
+            &["--batch", "batch-4", "--assignment", "op-3"],
+        ),
+    );
+    assert_eq!(opened["tickets"][0]["assignment"], "op-3");
 }
 
 #[test]

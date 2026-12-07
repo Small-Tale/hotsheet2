@@ -385,6 +385,120 @@ fn hs2_gt57bq_red_batch_leaves_main_untouched_follows_the_follow_up_rule_and_res
     assert_eq!(again.base_commit, MAIN);
 }
 
+/// HS2-2N6CZ2: the integrator releases a hold it concludes was misattributed; the release
+/// is recorded with its reason, idempotent, refused for a non-held member or a different
+/// reason, survives a repeated re-stage, and lets the suspect batch again without a
+/// review return. The other hold stays in force.
+#[test]
+fn hs2_2n6cz2_releasing_a_held_suspect_lets_it_batch_again_without_review_return() {
+    let (_root, c) = pool(3, IntegrationStrategy::CiStaged);
+    stage(&c, "batch-1", &["a0", "a1", "a2"], S1, NOW);
+    result(&c, "batch-1", "601", BatchConclusion::Failure, NOW + 10);
+    c.batch_follow_ups(I, G, NOW, "batch-1", vec![failure("run-601:job:test")])
+        .unwrap();
+    // Refused before the batch holds anything.
+    assert!(
+        error(c.batch_release_hold(I, G, NOW, "batch-1", "a0", "innocent"))
+            .contains("not held by batch batch-1 (red)")
+    );
+    c.batch_restage(
+        I,
+        G,
+        NOW + 20,
+        "batch-1",
+        "red run 601",
+        vec!["a0".into(), "a1".into()],
+    )
+    .unwrap();
+    let held = |c: &Coordinator| {
+        c.snapshot(NOW + 40)
+            .unwrap()
+            .batches
+            .unwrap()
+            .staging
+            .unwrap()
+            .held
+    };
+    assert_eq!(held(&c), ["a0", "a1"]);
+
+    // Validation: a reason, a held member, a known staged batch, the integrator.
+    for (batch, assignment, reason, expected) in [
+        ("batch-1", "a0", "  ", "a release reason"),
+        (
+            "batch-1",
+            "a2",
+            "innocent",
+            "assignment a2 is not held by batch batch-1",
+        ),
+        ("batch-9", "a0", "innocent", "batch-9"),
+    ] {
+        let path = c.directory.join(LEDGER_FILE);
+        let before = fs::read(&path).unwrap();
+        let refusal = c
+            .batch_release_hold(I, G, NOW + 30, batch, assignment, reason)
+            .unwrap_err();
+        assert!(refusal.to_string().contains(expected), "{refusal}");
+        assert_eq!(fs::read(path).unwrap(), before, "a refusal writes nothing");
+    }
+    assert!(
+        c.batch_release_hold("someone-else", G, NOW + 30, "batch-1", "a0", "innocent")
+            .is_err()
+    );
+
+    let released = c
+        .batch_release_hold(I, G, NOW + 30, "batch-1", "a0", "follow-up names HS2-OTHER")
+        .unwrap();
+    let record = released.staging.unwrap();
+    assert_eq!(
+        record.held,
+        ["a0", "a1"],
+        "the original holds stay recorded"
+    );
+    assert_eq!(
+        record.released,
+        [super::batch::HoldRelease {
+            assignment: "a0".into(),
+            reason: "follow-up names HS2-OTHER".into(),
+            integrator: I.into(),
+            released_at: NOW + 30,
+        }]
+    );
+    assert!(!record.holds("a0") && record.holds("a1"));
+    assert_eq!(held(&c), ["a1"]);
+
+    // Idempotent for the same reason; a different reason is refused without a write.
+    let path = c.directory.join(LEDGER_FILE);
+    let before = fs::read(&path).unwrap();
+    c.batch_release_hold(I, G, NOW + 31, "batch-1", "a0", "follow-up names HS2-OTHER")
+        .unwrap();
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert!(
+        error(c.batch_release_hold(I, G, NOW + 32, "batch-1", "a0", "changed my mind"))
+            .contains("already released for another reason")
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    // Repeating the original re-stage stays idempotent after the release.
+    c.batch_restage(
+        I,
+        G,
+        NOW + 33,
+        "batch-1",
+        "red run 601",
+        vec!["a0".into(), "a1".into()],
+    )
+    .unwrap();
+    assert_eq!(held(&c), ["a1"]);
+
+    // The released suspect batches again; the still-held one is refused.
+    assert!(
+        error(c.batch_open_staged(I, G, NOW, "batch-2", members(&["a1"]), LIMITS, staging()))
+            .contains("held as a suspect")
+    );
+    let again = open(&c, "batch-2", &["a0", "a2"], NOW + 40);
+    assert!(again.member("a0"));
+    assert_eq!(phase(&c, "a0"), Phase::Integrating);
+}
+
 #[test]
 fn hs2_gt57bq_stacked_batches_green_tip_implies_ancestors_and_red_invalidates_above() {
     let (_root, c) = pool(6, IntegrationStrategy::CiStaged);
