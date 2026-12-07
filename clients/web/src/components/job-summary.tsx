@@ -1,3 +1,4 @@
+import { Badge } from '@kerfjs/ui/badge';
 import { Button } from '@kerfjs/ui/button';
 import { Disclosure } from '@kerfjs/ui/disclosure';
 import { List } from '@kerfjs/ui/list';
@@ -11,6 +12,7 @@ import { ChevronDown, ChevronRight, ExternalLink, Square, X } from 'lucide';
 
 import type { JobView } from '../api';
 import { JOB_ACTIONS, JOB_OUTPUT_ACTION } from '../interaction-attrs/jobs';
+import { jobGroupTitle } from '../job-groups';
 import { jobDetailFields, jobPresentation, jobStepProgress, jobStepRows, jobUrl } from '../job-presentation';
 import type { JobDetailsState } from '../jobs-resource';
 
@@ -20,22 +22,31 @@ export interface JobSummaryProps {
   now: number;
   details?: JobDetailsState;
   presentation?: 'row' | 'card';
+  /** HS2-0NYXW7: every Job this row stands for, newest (this `job`) first, when one CI run covers several. */
+  members?: readonly JobView[];
 }
 
 /** HS2-JR20NM: a Job is a static group, never a selectable or draggable ticket. */
-export function JobSummary({ projectId, job, now, details, presentation = 'row' }: JobSummaryProps) {
+export function JobSummary({ projectId, job, now, details, presentation = 'row', members = [job] }: JobSummaryProps) {
   const view = jobPresentation(job, now);
+  const title = jobGroupTitle({ lead: job, members: [...members] });
+  // A merged row names every commit it covers to assistive technology and in its tooltip.
+  const covered = members.map((member) => member.title).join(', ');
   const expanded = details?.expanded ?? false;
   // Feed entries written so far; `seq` starts at 1, so no feed read is needed to count them.
   const outputLines = Math.max(0, job.feed.next_seq - 1);
-  const attributes = { 'data-job-id': job.id, 'data-job-project': projectId };
+  const attributes = {
+    'data-job-id': job.id,
+    'data-job-project': projectId,
+    ...(members.length > 1 ? { 'data-job-members': members.map((member) => member.id).join(' ') } : {}),
+  };
   const stateLabel = [view.status, view.percent, view.eta].filter(Boolean).join(' · ');
   const spokenState = [view.status, view.percentLabel, view.eta].filter(Boolean).join(' · ');
   return (
     <section data-component="job-summary" data-key={`job:${projectId}:${job.id}`} {...attributes}>
       <SummaryRow
         semanticRole="group"
-        ariaLabel={`${job.title}: ${spokenState}`}
+        ariaLabel={`${covered}: ${spokenState}`}
         presentation={presentation}
         listEdge="only"
         // HS2-JR20NM: leave room for the compact control in WebKit's nested clamp.
@@ -45,16 +56,22 @@ export function JobSummary({ projectId, job, now, details, presentation = 'row' 
           <Row gap="xs" vAlign="middle">
             <ProgressRing
               size="small"
-              label={`${job.title} progress`}
+              label={`${title} progress`}
               value={view.value}
               valueText={spokenState}
               tone={view.tone}
             />
             <List flex gap="none">
-              <Text variant="span" wrap="truncate" title={job.title} data-job-title="true">
+              <Text variant="span" wrap="truncate" title={covered} data-job-title="true">
                 {job.title}
               </Text>
             </List>
+            {members.length > 1 && (
+              // HS2-0NYXW7: outside the truncating title, so the merge stays visible in a narrow card.
+              <Badge tone="neutral" appearance="quiet" size="compact" rootAttributes={{ 'data-job-more': '' }}>
+                {`+${members.length - 1}`}
+              </Badge>
+            )}
             <Text variant="span" size="compact" tone="quiet" wrap="nowrap">
               {stateLabel}
             </Text>
@@ -63,7 +80,7 @@ export function JobSummary({ projectId, job, now, details, presentation = 'row' 
               emphasis="plain"
               expanded={expanded}
               action={JOB_ACTIONS.toggle.value}
-              ariaLabel={`${expanded ? 'Collapse' : 'Expand'} ${job.title}`}
+              ariaLabel={`${expanded ? 'Collapse' : 'Expand'} ${title}`}
               focusRingInset
               icon={
                 <LucideIcon
@@ -76,7 +93,7 @@ export function JobSummary({ projectId, job, now, details, presentation = 'row' 
         }
       />
       {expanded && (
-        <List gap="xs" landmark="group" ariaLabel={`${job.title} Details`}>
+        <List gap="xs" landmark="group" ariaLabel={`${title} Details`}>
           <Row gap="xs" wrap>
             {job.capabilities.cancel && !view.finished && (
               <Button
@@ -84,7 +101,7 @@ export function JobSummary({ projectId, job, now, details, presentation = 'row' 
                 emphasis="plain"
                 disabled={details?.busy || job.cancel_requested_ms != null}
                 action={JOB_ACTIONS.cancel.value}
-                ariaLabel={`Cancel ${job.title}`}
+                ariaLabel={`Cancel ${title}`}
                 icon={<LucideIcon name="square" icon={Square} />}
               />
             )}
@@ -93,7 +110,7 @@ export function JobSummary({ projectId, job, now, details, presentation = 'row' 
                 size="compact"
                 emphasis="plain"
                 action={JOB_ACTIONS.open.value}
-                ariaLabel={`Open ${job.title}`}
+                ariaLabel={`Open ${title}`}
                 icon={<LucideIcon name="external-link" icon={ExternalLink} />}
               />
             )}
@@ -103,7 +120,7 @@ export function JobSummary({ projectId, job, now, details, presentation = 'row' 
                 emphasis="plain"
                 disabled={details?.busy}
                 action={JOB_ACTIONS.dismiss.value}
-                ariaLabel={`Dismiss ${job.title}`}
+                ariaLabel={`Dismiss ${title}`}
                 icon={<LucideIcon name="x" icon={X} />}
               />
             )}
@@ -151,7 +168,7 @@ export function JobSummary({ projectId, job, now, details, presentation = 'row' 
               toggleAction={JOB_OUTPUT_ACTION.value}
               rootAttributes={{ 'data-job-output': job.id }}
             >
-              <List gap="none" landmark="group" ariaLabel={`${job.title} Output`}>
+              <List gap="none" landmark="group" ariaLabel={`${title} Output`}>
                 {details?.loading && !details.feed && (
                   <Text variant="p" size="compact" tone="quiet" role="status">
                     Loading output…

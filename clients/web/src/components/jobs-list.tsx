@@ -4,6 +4,7 @@ import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
 
 import { JOBS_RETRY_ACTION } from '../interaction-attrs/jobs';
+import { groupJobsByRun } from '../job-groups';
 import type { JobsResourceState } from '../jobs-resource';
 import { JobSummary } from './job-summary';
 
@@ -51,12 +52,14 @@ export function JobsList({ projectId, state, now, presentation = 'row' }: JobsLi
           Unreadable Job: {item.reason}
         </Text>
       ))}
-      {state.page?.jobs.map((job) => (
+      {/* HS2-0NYXW7: per-commit CI watches on one run read as one Job, led by the newest. */}
+      {groupJobsByRun(state.page?.jobs ?? []).map(({ lead, members }) => (
         <JobSummary
           projectId={projectId}
-          job={job}
+          job={lead}
+          members={members}
           now={now}
-          details={state.details[job.id]}
+          details={state.details[lead.id]}
           presentation={presentation}
         />
       ))}

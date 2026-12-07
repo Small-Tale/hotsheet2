@@ -53,11 +53,24 @@ export function wireJobs(
         const resource = lookup(project);
         if (!resource) return;
         if (name === 'toggle') resource.toggle(id);
-        else if (name === 'cancel' || name === 'dismiss')
+        else if (name === 'cancel')
+          // HS2-0NYXW7: a merged row's members follow one run; cancelling it is one request.
           void resource.act(id, name).then((error) => {
             if (error) showFailure?.(error);
           });
-        else if (name === 'open') {
+        else if (name === 'dismiss') {
+          // HS2-0NYXW7: a merged row dismisses every Job it stands for.
+          const members = summary.dataset.jobMembers?.split(' ') ?? [id];
+          void (async () => {
+            for (const member of members) {
+              const error = await resource.act(member, name);
+              if (error) {
+                showFailure?.(error);
+                return;
+              }
+            }
+          })();
+        } else if (name === 'open') {
           const job = resource.state.peek().page?.jobs.find((item) => item.id === id);
           const url = job && jobUrl(job);
           if (url) openExternal(url, '_blank', 'noopener,noreferrer');

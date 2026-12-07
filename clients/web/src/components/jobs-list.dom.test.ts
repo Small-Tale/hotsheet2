@@ -98,6 +98,84 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       resource.dispose();
     },
   );
+  it('HS2-0NYXW7 shows two CI watches on one run as one Started Job and dismisses both', async () => {
+    const ci = (id: string, sha: string, run: string) =>
+      demoJob({
+        id,
+        title: `CI on main for ${sha}`,
+        kind: { family: 'watch', name: 'github-actions' },
+        job_key: 'github:synthetic/repo:main:ci.yml',
+        status: 'succeeded',
+        liveness: 'finished',
+        created_ms: 1_800_000_000_000 + Number(id.slice(-1)),
+        latest: { run_id: run, run_attempt: '1' },
+      });
+    let jobs = [
+      ci('01M6FXNGCHPJB35XDTCDS5VSN1', '857dc0c', '4776'),
+      ci('01M6FXNGCHPJB35XDTCDS5VSN2', '8c88cd7', '4776'),
+    ];
+    const transport = {
+      jobs: vi.fn(() =>
+        Promise.resolve({
+          checkout_id: jobs[0]?.checkout_id ?? 'demo-checkout',
+          epoch: 'e',
+          cursor: 1,
+          jobs,
+          unreadable: [],
+        }),
+      ),
+      jobFeed: vi.fn(),
+      cancelJob: vi.fn(),
+      dismissJob: vi.fn((_checkout: string, id: string) => {
+        jobs = jobs.filter((job) => job.id !== id);
+        return Promise.resolve(undefined);
+      }),
+    };
+    const resource = createJobsResource('project', 'demo-checkout', transport);
+    await resource.refresh();
+    const host = document.createElement('main');
+    document.body.append(host);
+    const render = () => {
+      host.innerHTML = String(
+        TicketBoard({
+          columns: [
+            {
+              id: 'started',
+              title: 'Started',
+              tickets: [ticket],
+              jobs: { projectId: 'project', state: resource.state.peek(), now: 0 },
+            },
+          ],
+        }),
+      );
+      return Array.from(host.querySelectorAll<HTMLElement>('[data-component="job-summary"]'));
+    };
+    const [merged, ...rest] = render();
+    expect(rest).toHaveLength(0);
+    expect(merged.querySelector('[data-job-title]')?.textContent).toBe('CI on main for 8c88cd7');
+    expect(merged.querySelector('[data-job-more]')?.textContent.trim()).toBe('+1');
+    expect(merged.querySelector('[data-action="toggle-job"]')?.getAttribute('aria-label')).toBe(
+      'Expand CI on main for 8c88cd7 +1',
+    );
+    expect(merged.querySelector('[data-job-title]')?.getAttribute('title')).toBe(
+      'CI on main for 8c88cd7, CI on main for 857dc0c',
+    );
+    expect(merged.querySelector('[role="group"]')?.getAttribute('aria-label')).toContain(
+      'CI on main for 8c88cd7, CI on main for 857dc0c:',
+    );
+    const stop = wireJobs(host, () => resource);
+    resource.toggle('01M6FXNGCHPJB35XDTCDS5VSN2');
+    render()[0].querySelector<HTMLButtonElement>('[data-action="dismiss-job"]')!.click();
+    await vi.waitFor(() => {
+      expect(transport.dismissJob).toHaveBeenCalledTimes(2);
+    });
+    await vi.waitFor(() => {
+      expect(resource.state.peek().page?.jobs).toEqual([]);
+    });
+    expect(render()).toHaveLength(0);
+    stop();
+    resource.dispose();
+  });
   it('HS2-1ZVWK0 leaves the CI run metadata out of an expanded Started Job and labels other values', () => {
     const watch = demoJob({
       kind: { family: 'watch', name: 'github-actions' },

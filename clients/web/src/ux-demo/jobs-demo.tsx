@@ -64,6 +64,18 @@ function reset() {
       // HS2-JYXWZ1: a Job that never wrote output shows no Output section.
       feed: { first_seq: 1, next_seq: 1 },
     }),
+    // HS2-0NYXW7: two commits covered by one CI run read as one row.
+    ...['857dc0c', '8c88cd7'].map((sha, index) =>
+      demoJob({
+        id: `01M6FXNGCHPJB35XDTCDS5VSP${index}`,
+        title: `CI on main for ${sha}`,
+        kind: { family: 'watch', name: 'github-actions' },
+        job_key: 'github:synthetic/repo:main:ci.yml',
+        created_ms: 1_800_000_000_000 + index,
+        latest: { run_id: '4776', run_attempt: '1' },
+        feed: { first_seq: 1, next_seq: 1 },
+      }),
+    ),
   ];
   const resource = createJobsResource('demo-jobs', 'demo-checkout', {
     jobs: (): Promise<JobsPage> =>

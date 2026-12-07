@@ -156,6 +156,19 @@ retrying"), never raw keys. A CI watch's run identity (`current_step`,
 `run_attempt`, `run_head_sha`, `run_id`, `run_status`) is left out of the details
 because it repeats the status, the active step bar and the run link; `job show`
 and MCP keep it (HS2-1ZVWK0).
+
+**One row per CI run (HS2-0NYXW7).** Per-commit CI watches that follow the same
+run show as one Job in List, Started and Workers: watch Jobs with the same job key
+(provider, repository, branch and workflow), `run_id`, `run_attempt`, status and
+liveness form a group. The newest member leads: its title, then a quiet "+N"
+badge outside the truncating title, with every member's title in the accessible
+name and tooltip; its steps, progress, ETA, run link and details stand for the
+group. Dismiss on a finished group dismisses every member; Cancel goes to the
+lead, since cancelling the shared run is one provider request. Each commit keeps
+its own Job record, so gates, `job show`, MCP and ticket Job indicators stay per
+commit. A member that stops watching, finishes differently, or that a newer run
+covers alone splits out on the next snapshot; Jobs not yet matched to a run, and
+other families, never group. The client groups the list; the server is unchanged.
 Cancel appears only for a declared capability on an active Job, Open only for a
 declared HTTP(S) URL, and Dismiss only after the server reports a terminal state.
 A rejected action uses the shared toast without inventing a successful transition;
