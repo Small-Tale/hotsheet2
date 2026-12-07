@@ -19,7 +19,7 @@ import { projectScopedServerPath } from '../src/project-bridge';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { glanceScenario } from '../src/ux-demo/live-state-fixtures';
 import { appRequests } from './app-requests';
-import { grantClipboardAccess, readClipboardText } from './clipboard-text';
+import { clearClipboardText, grantClipboardAccess, readClipboardText } from './clipboard-text';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openGlobalDashboard } from './global-dashboards';
@@ -10341,23 +10341,19 @@ test('copies and downloads AI chat messages from a scoped context menu (HS2-YR40
   await expect(menu.getByRole('menuitem', { name: 'Copy 2 Messages' })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Download 2 Messages…' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('hs2-yr405b-selection-menu-wide.png') });
+  // The worker's browser shares one clipboard across tests, and both copies below contain text an
+  // earlier copy may hold: empty it first so each poll sees only this copy (HS2-1T80JF).
+  await clearClipboardText(page);
   await menu.getByRole('menuitem', { name: 'Copy 2 Messages' }).click();
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toContain('What time is it in California?');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
-    'The event stream remains authoritative.',
-  );
+  await expect.poll(() => readClipboardText(page)).toContain('What time is it in California?');
+  expect(await readClipboardText(page)).toContain('The event stream remains authoritative.');
 
   await messages.nth(2).click({ button: 'right' });
   await expect(menu.getByRole('menuitem', { name: 'Copy Message', exact: true })).toBeVisible();
+  await clearClipboardText(page);
   await menu.getByRole('menuitem', { name: 'Copy Message', exact: true }).click();
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toContain('What time is it in California?');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).not.toContain(
-    'The event stream remains authoritative.',
-  );
+  await expect.poll(() => readClipboardText(page)).toContain('What time is it in California?');
+  expect(await readClipboardText(page)).not.toContain('The event stream remains authoritative.');
   await expect(conversation.locator('.ai-conversation__selection')).toContainText('2 messages selected');
   await messages.nth(2).click({ button: 'right' });
   await menu.getByRole('menuitem', { name: 'Download Message…' }).click();

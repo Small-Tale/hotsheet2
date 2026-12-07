@@ -10,6 +10,17 @@ export async function grantClipboardAccess(page: Page, origin?: string): Promise
 }
 
 /**
+ * Empty the clipboard before a copy the test then reads back (HS2-1T80JF).
+ *
+ * Every context in one Playwright worker's browser shares one clipboard, so an earlier test's copy
+ * can still be there. A poll for text that the stale copy also contains passes before the app's
+ * asynchronous write lands, and the next read sees the old text.
+ */
+export async function clearClipboardText(page: Page): Promise<void> {
+  await page.evaluate(() => navigator.clipboard.writeText(''));
+}
+
+/**
  * The page's clipboard text with line endings normalized to LF (HS2-YBYCAB).
  *
  * The app writes LF text through `navigator.clipboard.writeText`. Chromium on Windows stores it on the
