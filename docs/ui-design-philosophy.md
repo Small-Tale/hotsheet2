@@ -74,7 +74,8 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   live, planned, handoff, and remote CI states; label disconnected retained work
   Unresolved and unknown source coverage as unknown. Keep the shared ticket
   summary and inspector activation. The shared workspace sort orders tickets inside
-  each worker group (no Status sort, Planned next keeps plan order, HS2-YCYXQ3). See
+  each worker group (no Status sort, Planned next keeps plan order, HS2-YCYXQ3), and the
+  workspace search filters those tickets while every column stays (HS2-N7T4HV). See
   [06-clients.md](06-clients.md) §6.3 for the accepted design and implementation owners.
 
 - The Orchestration view (HS2-J89JC7, signed off on HS2-HSMH2Q) is the production ticket

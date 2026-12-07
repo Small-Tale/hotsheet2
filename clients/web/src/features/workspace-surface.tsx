@@ -155,6 +155,13 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
     searchScope,
     orchestrationView,
   } = dependencies;
+  // HS2-N7T4HV: while a refined Workers search waits for its answer the columns keep the previous
+  // matches rather than flashing every ticket back; the first search shows every ticket until then.
+  let workerSearchMatches: ReadonlySet<string> | undefined;
+  function workerColumnMatches(): ReadonlySet<string> | undefined {
+    if (!workspaceSearchActive()) return (workerSearchMatches = undefined);
+    return (workerSearchMatches = searchMatchKeys.value ?? workerSearchMatches);
+  }
   function workspaceEmptyState(): TicketEmptyStateProps | undefined {
     if (loading.value) return { kind: 'loading' };
     const query = orderedSearchText(searchQuery.value, searchTokens.value, () => true);
@@ -220,6 +227,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
             views: Object.values(workerViews.value),
             details: workerDetails.value,
             ...workerSort(),
+            searchMatches: workerColumnMatches(),
             ticketRow: row,
             selectedQualifiedId: selectedTicketQualifiedId(),
             loading: workerLoading.value,

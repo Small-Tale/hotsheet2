@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { TicketRow } from './api';
 import {
+  filterWorkerGroups,
   integrationStrategyLabel,
   mergeWorkerViews,
   parseWorkerView,
@@ -373,6 +374,41 @@ describe('HS2-YCYXQ3 Workers sort inside worker groups', () => {
     const before = slugs(groups);
     sortWorkerGroups(groups, details, 'title', 'descending');
     expect(slugs(groups)).toEqual(before);
+  });
+});
+
+describe('HS2-N7T4HV Workers search filter', () => {
+  it('keeps matched tickets by qualified id, drops emptied groups, and keeps plan order', () => {
+    const planned = (native_id: string) => ({
+        entry: {
+          operation: native_id,
+          worker: 'A',
+          generation: 'g1',
+          ticket: ref(native_id),
+          slug: `HS2-${native_id}`,
+        },
+        reasons: [],
+      }),
+      groups = workerGroups(
+        worker('A', {
+          tickets: [ticket('a'), ticket('b'), ticket('h', 'handoff', null)],
+          planned: [planned('p2'), planned('p1')],
+        }),
+        100,
+      ),
+      shape = (filtered: ReturnType<typeof filterWorkerGroups>) =>
+        filtered.map((group) => [group.kind, group.tickets.map((item) => item.ref.native_id)]);
+    expect(shape(filterWorkerGroups(groups, new Set(['git:b', 'git:p1', 'git:p2'])))).toEqual([
+      ['working', ['b']],
+      ['planned', ['p2', 'p1']],
+    ]);
+    // Another source's ticket with the same native id does not match.
+    expect(filterWorkerGroups(groups, new Set(['other:a']))).toEqual([]);
+    expect(filterWorkerGroups(groups, new Set())).toEqual([]);
+    // Clearing back to every match restores the groups unchanged.
+    expect(shape(filterWorkerGroups(groups, new Set(['git:a', 'git:b', 'git:h', 'git:p1', 'git:p2'])))).toEqual(
+      shape(groups),
+    );
   });
 });
 

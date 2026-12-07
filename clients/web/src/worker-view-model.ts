@@ -516,6 +516,18 @@ export function workerGroups(worker: WorkerRow, now = Date.now() / 1000, details
 export type WorkerTicketDetails = Record<string, TicketRow | undefined>;
 
 /**
+ * Keep only the tickets an active Workers search matched, by source-qualified id (HS2-N7T4HV), and
+ * drop groups left empty, so each group's count is its matches. A ticket whose details are not
+ * loaded cannot match a field query, so a search hides it.
+ */
+export function filterWorkerGroups(groups: readonly WorkerGroup[], matches: ReadonlySet<string>): WorkerGroup[] {
+  return groups.flatMap((group) => {
+    const tickets = group.tickets.filter((item) => matches.has(qualifiedWorkerTicket(item.ref)));
+    return tickets.length ? [{ ...group, tickets }] : [];
+  });
+}
+
+/**
  * Order the tickets inside each worker group by the Workers sort (HS2-YCYXQ3). Group and column
  * order stay fixed. Planned next keeps its plan order: it is the tentative dispatch order, and a
  * re-sort would misstate what dispatch takes next. Tickets without details keep their relative

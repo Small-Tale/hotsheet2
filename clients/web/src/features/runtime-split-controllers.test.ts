@@ -1092,6 +1092,90 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     expect(ticketPageQuery.value).toEqual({});
     expect(refreshProject).toHaveBeenCalledWith({ showLoading: false });
   });
+  it('HS2-N7T4HV Workers search reads every Started page in all collections, ignoring the selected shared view', async () => {
+    const searchQuery = signal(''),
+      searchTokens = signal<InlineSearchToken[]>([]),
+      searchMatchKeys = signal<Set<string> | undefined>(undefined),
+      sidebarSearchCounts = signal<SidebarSearchCounts | undefined>(undefined),
+      selectedView = signal<TicketView>('custom:mine'),
+      workers = signal(true),
+      calls: URLSearchParams[] = [],
+      row = (slug: string): TicketRow => ({
+        connection_id: 'git',
+        native_id: slug,
+        qualified_id: `git:${slug}`,
+        id: slug,
+        slug,
+        title: `${slug} worker`,
+        status: 'started',
+        up_next: false,
+        feedback_needed: false,
+        tags: [],
+        blocked_by: [],
+        claim_count: 0,
+      });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (url) => {
+        const value = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url,
+          params = new URL(value, 'http://local').searchParams;
+        calls.push(params);
+        return Response.json({
+          items: params.has('cursor') ? [row('HS2-PAGE2')] : [row('HS2-PAGE1')],
+          next_cursor: params.has('cursor') ? null : 'second',
+          counts: { total: 2, queued: 2, backlog: 0, archive: 0, open: 2, up_next: 0, active: 2, started: 2 },
+        });
+      }),
+    );
+    const owner = createWorkspaceSearchController({
+      searchQuery,
+      searchTokens,
+      searchHelpOpen: signal(false),
+      searchMatchKeys,
+      sidebarSearchCounts,
+      selectedView,
+      searchAllTickets: signal(false),
+      error: signal(''),
+      ticketPageQuery: signal<CheckoutTicketQuery>({}),
+      ticketNextCursor: signal<string | undefined>(undefined),
+      tickets: signal<TicketRow[]>([]),
+      ticketRowsByProject: signal({}),
+      project: () => project('a'),
+      // A shared view is selected in the sidebar; Workers does not apply its query.
+      customViewFor: (view) =>
+        view === 'custom:mine' ? { id: 'mine', name: 'Mine', query: 'owner:someone' } : undefined,
+      customViewsFor: () => [],
+      activeWorkspaceSort: () => ({ sort: 'title', sortDirection: 'ascending' }),
+      ticketSearchKey: (ticket) => `${ticket.connection_id}:${ticket.native_id}`,
+      mergeTicketLinkRows: (_existing, incoming) => [...incoming],
+      refreshProject: vi.fn(async () => undefined),
+      resetBoardColumnPages: vi.fn(),
+      resetProgressiveTicketRendering: vi.fn(),
+      scheduleProjectSessionPersistence: vi.fn(),
+      workersSearch: () => workers.value,
+    });
+    // Only the search bar filters Workers, and it offers no All Tickets switch.
+    expect(owner.workspaceSearchActive()).toBe(false);
+    replaceTicketSearch(owner.workspaceSearchModel, 'worker');
+    expect(owner.workspaceSearchActive()).toBe(true);
+    expect(owner.allTicketsSearchAvailable()).toBe(false);
+    await owner.refreshTicketSearch();
+    expect(calls.map((params) => [params.get('collection'), params.get('status'), params.get('cursor')])).toEqual([
+      ['all', 'started', null],
+      ['all', 'started', 'second'],
+    ]);
+    expect(calls.every((params) => params.get('text') === 'worker')).toBe(true);
+    expect(searchMatchKeys.value).toEqual(new Set(['git:HS2-PAGE1', 'git:HS2-PAGE2']));
+    // A Started-only page cannot stand in for the sidebar's per-view counts.
+    expect(sidebarSearchCounts.value).toBeUndefined();
+    // Back in List the same search covers the selected shared view again.
+    workers.value = false;
+    calls.length = 0;
+    expect(owner.allTicketsSearchAvailable()).toBe(true);
+    await owner.refreshTicketSearch();
+    expect(calls[0].get('status')).toBeNull();
+    expect(calls[0].get('collection')).not.toBe('all');
+  });
   it('workspace lifecycle search pushes conjunctions down and walks Boolean result pages', async () => {
     const searchQuery = signal(''),
       searchTokens = signal<InlineSearchToken[]>([]),

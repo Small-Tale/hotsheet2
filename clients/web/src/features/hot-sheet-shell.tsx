@@ -135,6 +135,9 @@ import type { AnnouncerPlacements } from './announcer-controller';
 import type { ApprovalReminder } from './remote-approval-reminders';
 import type { SystemsController } from './systems';
 
+/** The views whose toolbar search filters tickets: List, Columns, and Workers (HS2-N7T4HV). */
+const ticketSearchView = (mode: WorkspaceViewMode) => mode === 'list' || mode === 'board' || mode === 'workers';
+
 /** Tab id prefix of a remembered project that is still opening (HS2-2BEJXD, HS2-XGSSK1). */
 export const PENDING_PROJECT_TAB_PREFIX = 'pending:';
 
@@ -879,7 +882,8 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
         announcer={announcerPanel()}
         mode="project"
         workspaceSearchOpen={
-          (searchOpen.value && (viewMode.value === 'list' || viewMode.value === 'board')) ||
+          // Workers filters its columns with the same search (HS2-N7T4HV).
+          (searchOpen.value && ticketSearchView(viewMode.value)) ||
           (guidanceSearchOpen.value && viewMode.value === 'settings' && settingsCategory() === 'guidance')
         }
         mobile={viewportMobile.value}
@@ -904,7 +908,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
             searchOpen={
               viewMode.value === 'settings' && settingsCategory() === 'guidance'
                 ? guidanceSearchOpen.value
-                : searchOpen.value && (viewMode.value === 'list' || viewMode.value === 'board')
+                : searchOpen.value && ticketSearchView(viewMode.value)
             }
             searchModel={
               viewMode.value === 'settings' && settingsCategory() === 'guidance'

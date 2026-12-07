@@ -611,8 +611,9 @@ export function WorkspaceControls({
     mode === 'workers' ||
     mode === 'orchestration' ||
     mode === 'milestones';
+  // Workers search filters the worker columns' tickets (HS2-N7T4HV).
   const searchDisabled =
-    unavailable || (projectActionsDisabled && !guidanceSearch) || mode === 'workers' || mode === 'orchestration';
+    unavailable || (projectActionsDisabled && !guidanceSearch && mode !== 'workers') || mode === 'orchestration';
   const visibleSearchOpen = searchOpen && !searchDisabled;
   // Workers sorts the tickets inside each worker group (HS2-YCYXQ3); its selection actions stay off.
   const sortDisabled = projectActionsDisabled && !(mode === 'workers' && !unavailable);

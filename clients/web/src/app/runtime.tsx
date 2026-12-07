@@ -4742,6 +4742,18 @@ export async function startHotSheetWebClient() {
     resetBoardColumnPages,
     resetProgressiveTicketRendering,
     scheduleProjectSessionPersistence,
+    workersSearch: () => viewMode.value === 'workers',
+  });
+  // HS2-N7T4HV: entering or leaving Workers changes what an active search covers (Started tickets
+  // in every collection, or the selected view), so the search runs again for the new view.
+  let searchedWorkers = viewMode.peek() === 'workers';
+  effect(() => {
+    const workers = viewMode.value === 'workers';
+    if (workers === searchedWorkers) return;
+    searchedWorkers = workers;
+    queueMicrotask(() => {
+      scheduleTicketSearch(0);
+    });
   });
 
   function mergeTicketLinkRows(existing: readonly WireTicketRow[], incoming: readonly WireTicketRow[]) {

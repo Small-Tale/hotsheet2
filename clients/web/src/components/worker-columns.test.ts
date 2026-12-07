@@ -159,6 +159,39 @@ describe('HS2-E9SR7R Workers composition', () => {
     expect(order('title', 'descending')).toEqual(['c', 'b', 'a']);
   });
 
+  it('HS2-N7T4HV filters worker tickets by search matches and keeps every column', () => {
+    const render = (searchMatches?: ReadonlySet<string>, views = [view]) =>
+      String(
+        WorkerColumns({
+          views,
+          details: Object.fromEntries(rows.map((item) => [item.qualified_id, item])),
+          ticketRow: row,
+          loading: false,
+          sourceErrors: [],
+          sources: [],
+          layout: 'grid',
+          searchMatches,
+        }),
+      );
+    const all = render();
+    expect(all).toContain('data-worker-ticket="one:same"');
+    expect(all).toContain('data-worker-ticket="two:same"');
+    expect(all).not.toContain('No matching tickets');
+    const one = render(new Set(['one:same']));
+    expect(one).toContain('data-worker-ticket="one:same"');
+    expect(one).not.toContain('data-worker-ticket="two:same"');
+    // Worker B stays visible with a quiet no-match state distinct from having no tickets.
+    expect(one).toContain('data-worker-column="B"');
+    expect(one).toContain('data-worker-no-matches');
+    expect(one).toContain('No matching tickets');
+    expect(one).not.toContain('No assigned or planned tickets');
+    expect(one).toMatch(/Offered · 1/);
+    // An idle worker keeps its own empty state during a search.
+    const idle = render(new Set(['one:same']), [{ ...view, workers: [{ ...view.workers[0], tickets: [] }] }]);
+    expect(idle).toContain('No assigned or planned tickets');
+    expect(idle).not.toContain('data-worker-no-matches');
+  });
+
   it('HS2-N8H97X puts provisional work on the shared orchestration line of the worker’s card', () => {
     const markup = (speculation: WorkerView['speculation']) =>
       String(

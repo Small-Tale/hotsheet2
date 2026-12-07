@@ -85,6 +85,11 @@ export interface WorkspaceSearchDependencies {
   resetBoardColumnPages: () => void;
   resetProgressiveTicketRendering: () => void;
   scheduleProjectSessionPersistence: () => void;
+  /**
+   * The Workers view is showing (HS2-N7T4HV): the search bar filters the worker columns' Started
+   * tickets across every source, whatever sidebar view or shared view is selected.
+   */
+  workersSearch?: () => boolean;
 }
 
 /**
@@ -116,6 +121,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     resetBoardColumnPages,
     resetProgressiveTicketRendering,
     scheduleProjectSessionPersistence,
+    workersSearch = () => false,
   } = dependencies;
   /** Whether the search bar itself holds a query. */
   function searchBarActive() {
@@ -123,6 +129,8 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
   }
   /** Whether the visible rows come from a search: a search-bar query or a selected shared view's query. */
   function workspaceSearchActive() {
+    // Workers shows no sidebar view, so only the search bar filters it (HS2-N7T4HV).
+    if (workersSearch()) return searchBarActive();
     return searchBarActive() || customViewFor(selectedView.value) !== undefined;
   }
   /** The scope the search covers: All Tickets while that mode is on, else the selected view (HS2-4J6764). */
@@ -131,7 +139,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
   }
   /** Whether the floating search toolbar offers All Tickets: a bar search outside Trash and Ticket errors. */
   function allTicketsSearchAvailable() {
-    return searchBarActive() && canSearchAllTickets(selectedView.value);
+    return !workersSearch() && searchBarActive() && canSearchAllTickets(selectedView.value);
   }
   /** Switch the active search into All Tickets (`true`) or back to the view it was started from. */
   function setAllTicketsSearch(allTickets: boolean) {
@@ -359,7 +367,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
       return { page: await client.checkoutTicketPage(checkout, pageSize, cursor, local), query: local };
     }
   }
-  function searchRequest(effective: EffectiveTicketSearch, view: TicketScope): CheckoutTicketQuery {
+  function searchRequest(effective: EffectiveTicketSearch, view: TicketScope, workers = false): CheckoutTicketQuery {
     // HS2-VGPV7R: without Boolean operators the terms are one conjunction, so every token,
     // including each store-evaluable `is:` state, narrows the server query. A Boolean
     // expression leaves all candidates for the local evaluator.
@@ -378,6 +386,8 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
       text: branch ? undefined : (storeText ?? (advanced ? '' : effective.text)),
       ...tokenFilters,
       ...(isLoneWaitingSearch(effective) ? { source: 'git', status: scope.status ?? 'started' } : {}),
+      // Worker columns show only Started tickets, so the Workers search reads only those (HS2-N7T4HV).
+      ...(workers && !tokenFilters.status ? { status: 'started' } : {}),
     });
   }
   function activeSidebarSearchCount(state: SidebarSearchCounts) {
@@ -504,10 +514,13 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     resetBoardColumnPages();
     const current = project(),
       view = selectedView.value,
-      scope = searchScope(view),
-      effective = selectedViewSearch(view),
+      // HS2-N7T4HV: the Workers search covers every collection and ignores a selected shared view.
+      workers = workersSearch(),
+      scope = workers ? ALL_TICKETS_SCOPE : searchScope(view),
       barEffective = effectiveSearch(searchQuery.value, searchTokens.value),
-      countSidebar = Boolean(barEffective.text || barEffective.tokens.length),
+      effective = workers ? barEffective : selectedViewSearch(view),
+      // Its Started-only page cannot stand in for the sidebar's per-view counts.
+      countSidebar = !workers && Boolean(barEffective.text || barEffective.tokens.length),
       signature = searchSignature(),
       generation = ++searchGeneration;
     if (searchTimer !== undefined) {
@@ -546,16 +559,24 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     try {
       const client = new Api(current.apiPath);
       if (readsMilestones(effective) || readsMilestones(barEffective)) await loadSearchMilestones(client, current);
-      const { page, query } = await searchPage(client, current.id, 200, undefined, searchRequest(effective, scope)),
+      const { page, query } = await searchPage(
+          client,
+          current.id,
+          200,
+          undefined,
+          searchRequest(effective, scope, workers),
+        ),
         boolean = usesBooleanSearchExpression(effective.text),
         // HS2-27QCGC: a page every source filtered by the expression needs no local walk.
         serverEvaluated = page.expression_applied === true,
-        collectAll = !serverEvaluated && (boolean || needsLocalSearchEvaluation(effective.text)),
+        // A worker ticket past the first page must still match, so Workers reads every Started page.
+        collectAll = workers || (!serverEvaluated && (boolean || needsLocalSearchEvaluation(effective.text))),
         active = () =>
           generation === searchGeneration &&
           project()?.id === current.id &&
           selectedView.value === view &&
-          searchScope() === scope &&
+          workersSearch() === workers &&
+          (workers || searchScope() === scope) &&
           searchSignature() === signature,
         sourceErrors = new Set(page.source_errors ?? []);
       const resolve = serverEvaluated
@@ -574,7 +595,8 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
                 throw new Error(`Structured search unavailable: ${[...sourceErrors].join(' · ')}`);
               return next;
             },
-            (row) => matchedSearchRows([row], effective, resolve).length === 1,
+            // A server-evaluated page is already the match set, as on the single-page path.
+            (row) => serverEvaluated || matchedSearchRows([row], effective, resolve).length === 1,
             active,
           )
         : undefined;

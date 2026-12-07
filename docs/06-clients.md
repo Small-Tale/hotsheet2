@@ -507,6 +507,20 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   A ticket whose details are not loaded keeps its place after the sorted ones. Workers
   remembers its own sort (default Recently Updated, newest first) beside List's and
   Columns', and re-sorting re-renders the loaded columns without a refetch.
+  **Search (HS2-N7T4HV).** The workspace ticket search, with the same field, syntax,
+  and help as List and Columns, is enabled on Workers in the toolbar and the overflow
+  menu. Its query filters the tickets inside each worker group and updates each group's
+  count; a group left empty disappears. Every worker column and card stays visible: a
+  column whose tickets all fail to match shows a quiet **No matching tickets**, distinct
+  from an idle worker's **No assigned or planned tickets**. The search reads Started
+  tickets in every collection (all pages), whatever sidebar view is selected, and a
+  selected shared view's query does not apply in Workers; it matches tickets only, not
+  worker names. A ticket whose details are not loaded cannot match a field query, so a
+  search hides it. While a refined query waits for its answer the columns keep the
+  previous matches; clearing the search restores every ticket. The query is the one
+  workspace search: switching between List, Columns, and Workers keeps it and runs it
+  again for the new view's scope. Workers offers no All Tickets switch, and its
+  Started-only results do not drive the sidebar's per-view search counts.
   HS2-DBECD0 owns the authoritative worker/coverage read model, HS2-XCMAVT owns
   tentative plans, HS2-E9SR7R owns the screen and phone composition, and
   HS2-1Z3T0Z owns lifecycle and rendered verification. The approved synthetic

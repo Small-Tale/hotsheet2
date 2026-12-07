@@ -15,6 +15,7 @@ import { VIEWS_AND_SAVED_VIEWS_TARGETS } from '../interaction-attrs/views-and-sa
 import type { SystemJobColumn } from '../system-jobs';
 import { provisionalLines } from '../worker-provisional';
 import {
+  filterWorkerGroups,
   integrationStrategyLabel,
   mergeWorkerViews,
   qualifiedWorkerTicket,
@@ -52,6 +53,11 @@ export interface WorkerColumnsProps {
   /** Orders the tickets inside each worker group; columns and groups keep their order (HS2-YCYXQ3). */
   sort?: WorkspaceSort;
   sortDirection?: WorkspaceSortDirection;
+  /**
+   * The source-qualified tickets an active search matched (HS2-N7T4HV); undefined shows every
+   * ticket. Every worker column stays, with its own no-match state.
+   */
+  searchMatches?: ReadonlySet<string>;
 }
 
 const sourceCount = (count: number) => `${count} ${count === 1 ? 'source' : 'sources'}`;
@@ -200,6 +206,7 @@ export function WorkerColumns({
   systems = [],
   sort = 'updated',
   sortDirection = 'descending',
+  searchMatches,
 }: WorkerColumnsProps) {
   // HS2-KX87JC: do not render stale availability from a source that failed after its last snapshot.
   const failedSources = new Set(sourceErrors.map((error) => error.connectionId)),
@@ -325,12 +332,13 @@ export function WorkerColumns({
             </List>
           ))}
           {workers.map((worker) => {
-            const groups = sortWorkerGroups(
-              workerGroups(worker, Date.now() / 1000, details),
-              details,
-              sort,
-              sortDirection,
-            );
+            const assigned = sortWorkerGroups(
+                workerGroups(worker, Date.now() / 1000, details),
+                details,
+                sort,
+                sortDirection,
+              ),
+              groups = searchMatches ? filterWorkerGroups(assigned, searchMatches) : assigned;
             return (
               <section
                 class="worker-columns__column"
@@ -348,8 +356,13 @@ export function WorkerColumns({
                   aria-label={`${worker.label} tickets`}
                 >
                   {groups.length === 0 && (
-                    <Text variant="p" tone="quiet" size="compact">
-                      No assigned or planned tickets
+                    <Text
+                      variant="p"
+                      tone="quiet"
+                      size="compact"
+                      rootAttributes={assigned.length ? { 'data-worker-no-matches': '' } : undefined}
+                    >
+                      {assigned.length ? 'No matching tickets' : 'No assigned or planned tickets'}
                     </Text>
                   )}
                   {groups.map((group) => (

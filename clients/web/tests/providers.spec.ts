@@ -809,6 +809,103 @@ test('sorts the tickets inside each Workers group from the toolbar and overflow 
   await expect.poll(order).toEqual(['git-local:WSB', 'git-local:WSC', 'git-local:WSA']);
 });
 
+test('filters the Workers columns with the workspace ticket search at wide and narrow widths (HS2-N7T4HV)', async ({
+  page,
+}) => {
+  await mockProject(page);
+  await page.setViewportSize({ width: 1440, height: 844 });
+  const workerTickets = [
+    { id: 'WSB', title: 'Bravo worker ticket', priority: 'urgent', updated_at: '2026-10-30T01:00:01Z' },
+    { id: 'WSA', title: 'Alpha worker ticket', priority: 'low', updated_at: '2026-10-30T01:00:03Z' },
+    { id: 'WSC', title: 'Charlie worker ticket', priority: 'high', updated_at: '2026-10-30T01:00:02Z' },
+  ];
+  await mockWorkerColumnTickets(page, workerTickets);
+  // The Workers search asks for Started tickets in every collection and matches titles here.
+  const workerSearches: URLSearchParams[] = [];
+  await page.route('**/checkouts/demo-checkout/tickets?*', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('status') !== 'started' || params.get('collection') !== 'all' || !params.get('page_size'))
+      return route.fallback();
+    workerSearches.push(params);
+    const text = (params.get('text') ?? '').toLowerCase(),
+      items = workerTickets
+        .filter((ticket) => ticket.title.toLowerCase().includes(text))
+        .map((ticket) => ({
+          ...row,
+          id: ticket.id,
+          native_id: ticket.id,
+          qualified_id: `git-local:${ticket.id}`,
+          slug: `HS2-${ticket.id}`,
+          title: ticket.title,
+          priority: ticket.priority,
+          status: 'started',
+          updated_at: ticket.updated_at,
+        }));
+    await route.fulfill({
+      json: {
+        items,
+        counts: {
+          total: items.length,
+          queued: items.length,
+          backlog: 0,
+          archive: 0,
+          trash: 0,
+          open: items.length,
+          up_next: 0,
+          active: 0,
+          started: items.length,
+          completed_today: 0,
+        },
+      },
+    });
+  });
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Workers' }).click();
+  const columns = page.locator('.worker-columns'),
+    column = page.locator('[data-worker-column="codex-sort"]'),
+    group = columns.getByRole('region', { name: 'Working on Tickets' }),
+    cards = columns.locator('[data-worker-ticket]'),
+    toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]');
+  await expect(cards).toHaveCount(3);
+  await toolbar.getByRole('button', { name: 'Search tickets' }).click();
+  const search = toolbar.getByRole('searchbox', { name: 'Search tickets' });
+  await expect(search).toBeVisible();
+  await search.pressSequentially('bravo');
+  await expect(cards).toHaveCount(1);
+  await expect(columns.locator('[data-worker-ticket="git-local:WSB"]')).toBeVisible();
+  await expect(group).toContainText('Working on · 1');
+  expect(workerSearches.at(-1)?.get('text')).toBe('bravo');
+  // A query nothing matches keeps the worker column, with its quiet no-match state.
+  await search.fill('zulu');
+  await expect(cards).toHaveCount(0);
+  await expect(column).toBeVisible();
+  await expect(column.locator('[data-worker-no-matches]')).toHaveText('No matching tickets');
+  await search.fill('worker');
+  await expect(cards).toHaveCount(3);
+  // The filter holds through a narrower window and back.
+  await search.fill('charlie');
+  await expect(cards).toHaveCount(1);
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await expect(cards).toHaveCount(1);
+  await expect(columns.locator('[data-worker-ticket="git-local:WSC"]')).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 844 });
+  // Clearing restores every ticket.
+  await search.fill('');
+  await expect(cards).toHaveCount(3);
+  await expect(column.locator('[data-worker-no-matches]')).toHaveCount(0);
+  // Switching to List keeps the query and applies it to the list's own scope instead.
+  await search.fill('alpha');
+  await expect(cards).toHaveCount(1);
+  const searchesBeforeList = workerSearches.length;
+  await page.getByRole('button', { name: 'List View', exact: true }).click();
+  await expect(toolbar.getByRole('searchbox', { name: 'Search tickets' })).toContainText('alpha');
+  await page.getByRole('button', { name: 'Workers' }).click();
+  await expect.poll(() => workerSearches.length).toBeGreaterThan(searchesBeforeList);
+  await expect(cards).toHaveCount(1);
+  await expect(columns.locator('[data-worker-ticket="git-local:WSA"]')).toBeVisible();
+});
+
 test('reads Workers coverage from the authenticated real checkout cursor (HS2-E9SR7R)', async ({ page }) => {
   test.setTimeout(120_000);
   const server = await realTicketServer({

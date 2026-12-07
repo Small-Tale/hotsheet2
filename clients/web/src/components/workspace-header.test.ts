@@ -185,6 +185,25 @@ describe('WorkspaceHeader', () => {
     );
   });
 
+  it('HS2-N7T4HV enables ticket search on Workers in the toolbar and overflow', () => {
+    const markup = String(WorkspaceControls({ mode: 'workers', searchOpen: true })),
+      toolbar = markup.slice(0, markup.indexOf('data-workspace-overflow="true"')),
+      overflow = markup.slice(markup.indexOf('data-workspace-overflow="true"'));
+    expect(toolbar).toContain('data-search-field-id="workspace-search"');
+    expect(toolbar).not.toContain('data-search-field-id="workspace-search" data-disabled="true"');
+    expect(toolbar).toContain('data-expanded="true"');
+    const searchItem = /<button[^>]*data-workspace-overflow-action="open-workspace-search"[^>]*>/.exec(overflow)?.[0];
+    expect(searchItem).toBeDefined();
+    expect(searchItem).not.toMatch(/\sdisabled|aria-disabled="true"/);
+    // Orchestration and an unavailable project still keep it disabled.
+    expect(String(WorkspaceControls({ mode: 'orchestration' }))).toContain(
+      'data-search-field-id="workspace-search" data-disabled="true"',
+    );
+    expect(String(WorkspaceControls({ mode: 'workers', unavailableReason: 'Offline' }))).toContain(
+      'data-search-field-id="workspace-search" data-disabled="true"',
+    );
+  });
+
   it('names the live worker count and last progress on the Workers choice, and nothing at 0 (HS2-6B9S7P)', () => {
     const workersButton = (markup: string) => /<button[^>]*data-segment-value="workers"[^>]*>/.exec(markup)?.[0] ?? '';
     const live = workersButton(
