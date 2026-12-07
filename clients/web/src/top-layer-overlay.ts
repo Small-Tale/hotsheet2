@@ -45,6 +45,13 @@ type OverlayElement = HTMLElement & {
 const liftedAbove = new WeakMap<Element, ReadonlySet<Element>>();
 const presentedKeys = new WeakMap<Element, string>();
 const deferredModalLiftUntil = new WeakMap<ParentNode, number>();
+/**
+ * Web Awesome modals between `wa-show` and `wa-after-show`. Their focus has not settled yet: WebKit's
+ * `showModal()` focuses the dialog's shadow Close button and Web Awesome moves focus to the slotted
+ * `autofocus` field a few frames later, so a lift decided meanwhile would take focus from a form the
+ * user is about to edit. Chromium focuses that field inside `showModal()` (HS2-JT66F9).
+ */
+const openingModals = new WeakSet<EventTarget>();
 
 function isEditingControl(target: EventTarget): boolean {
   const element = target as Partial<HTMLElement>;
@@ -112,7 +119,12 @@ export function openTopLayerOverlays(root: ParentNode): void {
       if (modals.length > 0) {
         // A modal lift moves focus into this dialog. Keep a pending request out of the way while
         // someone is editing another modal's form, then lift it when editing focus leaves.
-        if (isEditingFieldFocused(root) || Date.now() < (deferredModalLiftUntil.get(root) ?? 0)) continue;
+        if (
+          isEditingFieldFocused(root) ||
+          Date.now() < (deferredModalLiftUntil.get(root) ?? 0) ||
+          modals.some((host) => openingModals.has(host))
+        )
+          continue;
         liftAboveModals(overlay, modals);
         continue;
       }
@@ -169,7 +181,9 @@ export function wireTopLayerOverlays(root: HTMLElement): () => void {
       openTopLayerOverlays(root);
     },
     // Web Awesome calls `showModal()` right after dispatching `wa-show`, so a microtask sees it open.
-    reopenSoon = () => {
+    reopenSoon = (event: Event) => {
+      if (event.type === 'wa-show') openingModals.add(event.target!);
+      else if (event.type === 'wa-after-show' || event.type === 'wa-after-hide') openingModals.delete(event.target!);
       queueMicrotask(reopen);
     },
     preventCancel = (event: Event) => {

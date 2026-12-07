@@ -330,9 +330,14 @@ describe('top-layer overlays above modal dialogs (HS2-MAE27T)', () => {
       container = root([popup]),
       dispose = wireTopLayerOverlays(container as unknown as HTMLElement);
     expect(popup.layer).toBe('popover');
-    // `wa-show` fires just before Web Awesome calls showModal(), so the lift waits a microtask.
-    container.modals = [modalHost()];
-    container.dispatch('wa-show');
+    // `wa-show` fires just before Web Awesome calls showModal(); the lift waits until `wa-after-show`,
+    // once the opening modal's focus has settled (HS2-JT66F9).
+    const composer = modalHost();
+    container.modals = [composer];
+    container.dispatch('wa-show', { type: 'wa-show', target: composer });
+    await Promise.resolve();
+    expect(popup.layer).toBe('popover');
+    container.dispatch('wa-after-show', { type: 'wa-after-show', target: composer });
     expect(popup.layer).toBe('popover');
     await Promise.resolve();
     expect(popup.layer).toBe('modal');
@@ -349,11 +354,99 @@ describe('top-layer overlays above modal dialogs (HS2-MAE27T)', () => {
     expect(popup.layer).toBe('modal');
     // The modal finishes hiding: back to a popover.
     container.modals = [];
-    container.dispatch('wa-after-hide');
+    container.dispatch('wa-after-hide', { type: 'wa-after-hide', target: composer });
     await Promise.resolve();
     expect(popup.layer).toBe('popover');
     dispose();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('top-layer overlays above an opening Web Awesome modal (HS2-JT66F9)', () => {
+  const opening = () => {
+    vi.stubGlobal(
+      'MutationObserver',
+      class {
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    const popup = overlay({ dialog: true }),
+      container = root([popup]),
+      dispose = wireTopLayerOverlays(container as unknown as HTMLElement),
+      composer = modalHost();
+    container.modals = [composer];
+    container.dispatch('wa-show', { type: 'wa-show', target: composer });
+    return { popup, container, composer, dispose };
+  };
+  const titleField = {
+    matches: (selector: string) => selector.includes('input'),
+    isContentEditable: false,
+    shadowRoot: null,
+  } as unknown as Element;
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('waits out WebKit focusing the Close button first, then defers to the autofocused title', async () => {
+    vi.useFakeTimers();
+    const { popup, container, composer, dispose } = opening();
+    // WebKit: showModal() focused the shadow Close button, and DOM mutations keep arriving.
+    container.ownerDocument.activeElement = { matches: () => false, shadowRoot: null } as unknown as Element;
+    await Promise.resolve();
+    open(container);
+    expect(popup.calls).toEqual(['showPopover']);
+    // Web Awesome focuses the title, then finishes opening: still deferred while it is edited.
+    container.ownerDocument.activeElement = titleField;
+    container.dispatch('wa-after-show', { type: 'wa-after-show', target: composer });
+    await Promise.resolve();
+    expect(popup.calls).toEqual(['showPopover']);
+    // Editing focus leaves: the popup lifts after the blur delay.
+    container.ownerDocument.activeElement = null;
+    container.dispatch('focusout', { composedPath: () => [titleField] });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(popup.calls).toEqual(['showPopover', 'hidePopover', 'showModal', 'focus']);
+    dispose();
+  });
+
+  it('lifts once a modal without an editing field finishes opening', async () => {
+    const { popup, container, composer, dispose } = opening();
+    await Promise.resolve();
+    expect(popup.layer).toBe('popover');
+    container.dispatch('wa-after-show', { type: 'wa-after-show', target: composer });
+    await Promise.resolve();
+    expect(popup.layer).toBe('modal');
+    dispose();
+  });
+
+  it('never strands the popup when a modal hides before it finished opening, and reopens cleanly', async () => {
+    const { popup, container, composer, dispose } = opening();
+    await Promise.resolve();
+    container.modals = [];
+    container.dispatch('wa-after-hide', { type: 'wa-after-hide', target: composer });
+    await Promise.resolve();
+    expect(popup.layer).toBe('popover');
+    // The same modal opens again without a fresh wa-show: nothing remembers the abandoned opening.
+    container.modals = [composer];
+    open(container);
+    expect(popup.layer).toBe('modal');
+    dispose();
+  });
+
+  it('ignores an opening popup control that is not one of the open modals', async () => {
+    const { popup, container, composer, dispose } = opening();
+    container.dispatch('wa-after-show', { type: 'wa-after-show', target: composer });
+    await Promise.resolve();
+    expect(popup.layer).toBe('modal');
+    // A select inside the modal opens its listbox with its own wa-show: no re-lift and no deferral.
+    const calls = popup.calls.length;
+    container.dispatch('wa-show', { type: 'wa-show', target: { localName: 'wa-select' } });
+    await Promise.resolve();
+    expect(popup.calls).toHaveLength(calls);
+    expect(popup.layer).toBe('modal');
+    dispose();
   });
 });
 

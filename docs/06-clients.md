@@ -4226,7 +4226,11 @@ modal, the watcher defers lifting a newly arrived permission request so the user
 The request remains in Notifications. After editing focus leaves, the watcher waits 500 ms
 before lifting the popup, so a click or move to another text field can finish. If another
 editable field gains focus, the request keeps waiting until that field loses focus too; a newer modal
-also stays above an existing permission popup while its form field is focused (HS2-HZK70N).
+also stays above an existing permission popup while its form field is focused (HS2-HZK70N). A Web
+Awesome modal that is still opening (between `wa-show` and `wa-after-show`) never has the popup
+lifted over it: WebKit focuses the dialog's Close button first and moves focus to the autofocused
+title a few frames later, so the watcher decides only once the modal's focus has settled, the same
+in every engine (HS2-JT66F9).
 Outside any modal the popup never takes focus: it opens as a popover while briefly `inert`, because
 `showPopover()` on a `<dialog>` otherwise focuses its first button (Ignore) and would blur, and so
 autosave, an inline editor such as ticket details (HS2-HZK70N).

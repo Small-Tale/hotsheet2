@@ -20954,7 +20954,8 @@ test('answers identical permission requests for this chat and revokes the rememb
   await expect(row).toContainText('Until this AI session ends');
   await expect(row.getByText('Exact match', { exact: true })).toHaveCount(0);
   await expect(row).not.toContainText('Details hidden');
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  // WebKit has no clipboard-write permission; its menu click is the write gesture (HS2-JT66F9).
+  await grantClipboardAccess(page);
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Copy Exact Action' }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(secretAction);
