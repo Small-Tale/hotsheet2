@@ -963,10 +963,13 @@ pub(crate) fn restore_missing_attachment(
                 .as_deref()
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| staged_file_name(&att.stored_path)),
+            // HS2-5VX28H: never write an empty or unparseable time; fall back to the
+            // ticket's creation time, as for a missing one.
             att.created_at
-                .clone()
+                .as_deref()
                 .map(Timestamp::new)
-                .unwrap_or(ticket.created_at.clone()),
+                .filter(|value| value.instant().is_some())
+                .unwrap_or_else(|| ticket.created_at.clone()),
             AttachmentMetadata::default(),
         )
     };
@@ -1054,17 +1057,19 @@ fn build_ticket(
         .iter()
         .zip(times.note_created_at)
         .map(|(n, note_created_at)| {
-            let id =
-                n.id.as_deref()
-                    .and_then(|s| Ulid::from_string(s).ok())
-                    .unwrap_or_else(Ulid::new);
-            let created_at = note_created_at.unwrap_or_else(|| {
-                Timestamp::from_datetime(
+            let source_id = n.id.as_deref().and_then(|s| Ulid::from_string(s).ok());
+            let id = source_id.unwrap_or_else(Ulid::new);
+            // HS2-5VX28H: a note with no usable time takes it from a source ULID. An HS1
+            // id (`n_…`) carries no time, so the ticket's resolved creation time is used
+            // rather than the import time, which would sort it after every real event.
+            let created_at = note_created_at.unwrap_or_else(|| match source_id {
+                Some(id) => Timestamp::from_datetime(
                     time::OffsetDateTime::from_unix_timestamp_nanos(
                         i128::from(id.timestamp_ms()) * 1_000_000,
                     )
                     .unwrap_or(time::OffsetDateTime::UNIX_EPOCH),
-                )
+                ),
+                None => t.created_at.clone(),
             });
             let ai_feedback = hotsheet_model::AiFeedback::from_legacy_text(&n.text);
             // HS1 read the marker anywhere on an unquoted line; HS2 reads only a line-start
@@ -1793,6 +1798,101 @@ mod tests {
             .expect("a parseable creation time");
         assert!(before <= created && created <= after);
         assert_eq!(ticket.updated_at, ticket.created_at);
+    }
+
+    #[test]
+    fn hs2_5vx28h_an_unusable_attachment_time_falls_back_to_the_ticket_creation() {
+        let (_dir, store) = temp_store();
+        let staging = tempfile::tempdir().unwrap();
+        let mut export = attachment_export();
+        for (attachment, raw) in export.tickets[0]
+            .attachments
+            .iter_mut()
+            .zip(["", "yesterday"])
+        {
+            std::fs::write(
+                staged(&staging, &attachment.original_filename.clone().unwrap()),
+                b"x",
+            )
+            .unwrap();
+            attachment.created_at = Some(raw.to_string());
+        }
+        let id = import_id(&export.project, &export.tickets[0], 0);
+
+        import(&store, &export, staging.path()).unwrap();
+        let ticket = store.read_ticket(&id).unwrap();
+        assert_eq!(ticket.attachments.len(), 2);
+        for attachment in &ticket.attachments {
+            assert_eq!(attachment.created_at, ticket.created_at);
+            assert!(attachment.created_at.instant().is_some());
+        }
+        assert_eq!(ticket.created_at.as_str(), "2026-08-01T00:00:00Z");
+    }
+
+    #[test]
+    fn hs2_5vx28h_a_valid_attachment_time_is_kept() {
+        let (_dir, store) = temp_store();
+        let staging = tempfile::tempdir().unwrap();
+        let export = attachment_export();
+        for attachment in &export.tickets[0].attachments {
+            std::fs::write(
+                staged(&staging, &attachment.original_filename.clone().unwrap()),
+                b"x",
+            )
+            .unwrap();
+        }
+        let id = import_id(&export.project, &export.tickets[0], 0);
+
+        import(&store, &export, staging.path()).unwrap();
+        let ticket = store.read_ticket(&id).unwrap();
+        for attachment in &ticket.attachments {
+            assert_eq!(attachment.created_at.as_str(), "2026-08-01T01:00:00Z");
+        }
+    }
+
+    #[test]
+    fn hs2_5vx28h_an_hs1_note_without_a_usable_time_takes_the_ticket_creation_time() {
+        let (_dir, store) = temp_store();
+        let mut export = export_json();
+        export.tickets.truncate(1);
+        let ulid_note = Ulid::from_parts(1_754_006_400_000, 7); // 2025-08-01T00:00:00Z
+        export.tickets[0].notes = vec![
+            ExportNote {
+                id: Some("n_missing".into()),
+                text: "missing".into(),
+                created_at: None,
+            },
+            ExportNote {
+                id: Some("n_empty".into()),
+                text: "empty".into(),
+                created_at: Some(String::new()),
+            },
+            ExportNote {
+                id: Some(ulid_note.to_string()),
+                text: "ulid".into(),
+                created_at: None,
+            },
+        ];
+        let id = import_id(&export.project, &export.tickets[0], 0);
+        let before = time::OffsetDateTime::now_utc();
+
+        import(&store, &export, Path::new(".")).unwrap();
+        let ticket = store.read_ticket(&id).unwrap();
+        let at = |text: &str| {
+            let note = ticket.notes.iter().find(|note| note.text == text).unwrap();
+            assert_eq!(note.edited_at, note.created_at);
+            note.created_at.clone()
+        };
+        assert_eq!(ticket.created_at.as_str(), "2026-08-01T00:00:00Z");
+        assert_eq!(at("missing"), ticket.created_at);
+        assert_eq!(at("empty"), ticket.created_at);
+        // A real source ULID still carries its own time.
+        let ulid_time = at("ulid");
+        assert_eq!(
+            ulid_time.instant().map(|t| t.unix_timestamp()),
+            Some(1_754_006_400)
+        );
+        assert!(ulid_time.instant().unwrap() < before);
     }
 
     #[test]

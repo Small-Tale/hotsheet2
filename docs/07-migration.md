@@ -195,8 +195,11 @@ For each ticket:
   time recorded on it (`updated_at`, `completed_at`, `verified_at`, `deleted_at`, or
   a note's `created_at`), since creation precedes every other event, or the import
   time when it records none. A missing `updated_at` takes the resolved creation
-  time. Other malformed timestamps are dropped (a note then keeps its id-derived
-  time). Each substitution prints a warning naming the HS1 ticket number and field
+  time. Other malformed timestamps are dropped. A note without a usable
+  `created_at` takes its time from its id when that id is a ULID; an HS1 note id
+  (`n_…`) carries no time, so the note takes the ticket's resolved creation time
+  rather than the import time. An attachment `created_at` that is not RFC 3339
+  likewise falls back to the ticket's creation time (HS2-5VX28H). Each substitution prints a warning naming the HS1 ticket number and field
   and emits it as a `warning` progress event, so the migration job lists it. The
   stable ULID still derives from the raw `created_at`, so retries stay idempotent.
 - Before writing a ticket with attachments, atomically record its expected attachment

@@ -611,6 +611,11 @@ ticket, its close time, the `warning` progress events, and a warning-free idempo
 reimport. `migrator/test/export.test.mjs # exports a null or absent created_at as
 JSON null` pins the exporter side of the contract.
 
+HS2-5VX28H: `import.rs` `hs2_5vx28h_*` tests use synthetic exports to pin that an
+empty or malformed attachment `created_at` takes the ticket's creation time while a
+valid one is kept, and that an HS1 (`n_…`) note id with a missing or empty
+`created_at` takes the ticket's creation time while a ULID note id keeps its own.
+
 HS2-WE1AW4: `migrator/test/export.test.mjs # direct entry detection` pins the
 exporter's direct-entry check against a synthetic Windows drive path, an npm-style
 bin symlink, a path with spaces, and a missing entry, and runs the exporter through
