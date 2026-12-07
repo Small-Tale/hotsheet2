@@ -42,13 +42,16 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             checkout: Some(checkout),
         } => cmd_claim_next_in_checkout(
             &hotsheet_plugins::hotsheet_home().join("checkouts.json"),
-            &checkout,
+            CheckoutClaim {
+                reference: &checkout,
+                assignee: assignee.as_deref(),
+                unassigned,
+            },
             &ctx.cwd,
             &worker_id(worker)?,
             label,
             lease(lease_minutes)?,
             eta.as_deref(),
-            (assignee.as_deref(), unassigned),
         ),
         Cmd::ClaimNext {
             worker,
@@ -396,6 +399,13 @@ fn no_claimable(assignee: &ops::ClaimNextAssignee) {
     }
 }
 
+/// The project `claim-next --checkout` claims in and its human-assignment scope.
+pub(crate) struct CheckoutClaim<'a> {
+    pub(crate) reference: &'a str,
+    pub(crate) assignee: Option<&'a str>,
+    pub(crate) unassigned: bool,
+}
+
 /// HS2-7GG5PY: headless parity for `POST /checkouts/{reference}/claim-next` and the MCP
 /// checkout claim-next. The project's linked local stores form one merged queue
 /// ([`ops::claim_next_across_with_eta`] in [`Checkout::claim_next_sources`] precedence);
@@ -404,14 +414,18 @@ fn no_claimable(assignee: &ops::ClaimNextAssignee) {
 /// [`Checkout::claim_next_sources`]: hotsheet_ticketing::checkouts::Checkout::claim_next_sources
 pub(crate) fn cmd_claim_next_in_checkout(
     registry: &Path,
-    reference: &str,
+    target: CheckoutClaim<'_>,
     cwd: &Path,
     worker: &str,
     label: Option<String>,
     lease_minutes: i64,
     eta: Option<&str>,
-    (assignee, unassigned): (Option<&str>, bool),
 ) -> Result<()> {
+    let CheckoutClaim {
+        reference,
+        assignee,
+        unassigned,
+    } = target;
     let checkout = hotsheet_ticketing::checkouts::CheckoutRegistry::new(registry)
         .resolve(reference)
         .with_context(|| format!("resolving checkout '{reference}'"))?;
