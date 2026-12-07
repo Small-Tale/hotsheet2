@@ -695,34 +695,67 @@ describe('migration ownership adversaries', () => {
     const gate = new Promise<void>((done) => {
       openGate = done;
     });
+    // HS2-PA1X6E: wait on each real signal (a durable terminal rename, a completed lock
+    // release) rather than re-reading checkpoints in a loop. On a saturated CI disk every
+    // re-read costs seconds of the 5 s budget.
+    const releases: Promise<void>[] = [];
     const slowRelease = async (paths: string[]) => {
       const release = await locks.lock(paths);
+      let released = () => {};
+      releases.push(
+        new Promise<void>((done) => {
+          released = done;
+        }),
+      );
       return async () => {
         await gate;
         await release();
+        released();
       };
     };
-    let finish = () => {};
+    // Finishing ends every run so far, so cleanup never waits on a run an assertion skipped.
+    const runs: (() => void)[] = [];
+    const finish = () => {
+      runs.forEach((done) => {
+        done();
+      });
+    };
     const runner = vi.fn(
       async () =>
         new Promise<undefined>((done) => {
-          finish = () => {
+          runs.push(() => {
             done(undefined);
-          };
+          });
         }),
     );
-    const a = new MigrationJobs(directory, runner, undefined, slowRelease);
+    // Saves are serialized, so the status recorded before a save names the rename that follows.
+    let saving: MigrationJob['status'] | undefined,
+      terminalDurable = () => {};
+    const durableTerminal = new Promise<void>((done) => {
+      terminalDurable = done;
+    });
+    const a = new MigrationJobs(
+      directory,
+      runner,
+      undefined,
+      slowRelease,
+      async (job) => {
+        saving = job.status;
+      },
+      undefined,
+      async (temporary, destination) => {
+        await rename(temporary, destination);
+        if (saving !== 'running') terminalDurable();
+      },
+    );
     const b = new MigrationJobs(directory, runner, undefined, slowRelease);
     try {
       const running = await a.start(owner);
       // A running foreign owner still holds the project exclusively.
       await expect(b.start(owner)).rejects.toThrow(/Another project/);
       finish();
-      let durable = await b.snapshot(owner.root);
-      while (durable?.status === 'running') {
-        await a.flush();
-        durable = await b.snapshot(owner.root);
-      }
+      await durableTerminal;
+      const durable = await b.snapshot(owner.root);
       expect(durable?.status).toBe('succeeded');
       // Inside the release window: same inputs rejoin the finished attempt...
       const rejoined = await b.start(owner);
@@ -733,15 +766,17 @@ describe('migration ownership adversaries', () => {
       await expect(b.start(owner, running.attempt)).rejects.toThrow(/Another project/);
       await expect(b.start({ ...owner, store: '/other.hs2' })).rejects.toThrow(/Another project/);
       expect(runner).toHaveBeenCalledTimes(1);
+      expect(releases).toHaveLength(1);
       openGate();
-      while ((await a.snapshot(owner.root))?.status !== 'succeeded') await a.flush();
+      await releases[0];
       const retried = await b.start(owner, running.attempt);
       expect(retried.attempt).not.toBe(running.attempt);
       expect(runner).toHaveBeenCalledTimes(2);
     } finally {
       openGate();
       finish();
-      while ((await b.snapshot(owner.root))?.status === 'running') await b.flush();
+      // Releasing its locks is the last step of every run, after its terminal checkpoint.
+      await Promise.all(releases);
       await a.flush();
       await b.flush();
       await rm(directory, { recursive: true, force: true });
