@@ -418,3 +418,56 @@ test('HS2-R5W6CP shows a network-type icon before each Network I/O interface nam
     await server.stop(page);
   }
 });
+
+test('HS2-Y4ZTZ3 shows the GPU devices card only while the live feed reports two or more GPUs', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const first = demoHardwareFrame(now);
+    const withGpus = (percents: number[]) => {
+      const frame = demoHardwareFrame(now);
+      frame.readings!.gpu = {
+        status: percents.length ? 'ready' : 'unavailable',
+        summary_percent: percents.length === 1 ? percents[0] : null,
+        devices: percents.map((percent, index) => ({ id: `gpu-${index}`, name: `GPU ${index + 1}`, percent })),
+      };
+      return frame;
+    };
+    first.readings!.gpu = withGpus([25]).readings!.gpu;
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { host, publish } = await openHostStatsPage(page, server, { snapshot: hostSnapshot(now), hardware: first });
+    const resources = host.locator('[data-host-resource-summary="page"]');
+    const devices = host.getByRole('region', { name: 'GPU device activity' });
+    const expectGpus = async (percents: number[], label: string) => {
+      const summary = percents.length === 1 ? `${percents[0]}%` : 'Unavailable';
+      await expect(resources.getByRole('region', { name: `GPU: ${summary}` }), label).toBeVisible();
+      if (percents.length > 1) {
+        await expect(devices, label).toBeVisible();
+        for (const [index, percent] of percents.entries()) {
+          const row = devices.locator(`[data-key="gpu-${index}"]`);
+          await expect(row.getByText(`GPU ${index + 1}`, { exact: true }), label).toBeVisible();
+          await expect(row.getByText(`${percent}%`, { exact: true }), label).toBeVisible();
+        }
+      } else await expect(devices, label).toHaveCount(0);
+      await host.screenshot({ path: testInfo.outputPath(`hs2-y4ztz3-${label}.png`) });
+    };
+    // 1 → 2 → 1 → 0 → 2 devices through live frames, as a GPU is attached, removed and lost.
+    await expectGpus([25], '1-gpu');
+    for (const [step, percents] of [[25, 70], [40], [], [10, 90]].entries()) {
+      publish(withGpus(percents));
+      await expectGpus(percents, `${step + 2}-${percents.length}-gpus`);
+    }
+    for (const [step, width] of WIDTHS.entries()) {
+      await showProjectSidebarAt(page, width);
+      await settled(page, host);
+      await expectTextsInside(devices, String(width));
+      await devices.screenshot({ path: testInfo.outputPath(`hs2-y4ztz3-two-gpus-${step}-${width}.png`) });
+    }
+  } finally {
+    await server.stop(page);
+  }
+});

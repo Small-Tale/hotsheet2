@@ -2051,7 +2051,9 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
     await expect(disk).toHaveAttribute('data-reading-status', 'warming_up');
     await expect(disk).toContainText('Storage activity: Warming up');
     await expect(network).toHaveAttribute('data-reading-status', 'warming_up');
-    await expect(gpu).toContainText('Warming up');
+    // With no GPU device yet the Resources GPU gauge stands alone (HS2-Y4ZTZ3).
+    await expect(gpu).toHaveCount(0);
+    await expect(resources.getByRole('region', { name: 'GPU: Unavailable' })).toBeVisible();
     await expect(disk.getByText('900 GB free')).toBeVisible();
     await host.screenshot({ path: testInfo.outputPath('sidebar-hardware-warming-up.png') });
 
@@ -2067,9 +2069,9 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
     await expect(network.getByText('utun1', { exact: true })).toBeVisible();
     await expect(network.getByText('5 kB/s', { exact: true })).toBeVisible();
     await expect(resources.getByRole('region', { name: 'GPU: 0%' })).toBeVisible();
+    // One GPU is the Resources gauge alone; the devices card would only repeat it (HS2-Y4ZTZ3).
+    await expect(gpu).toHaveCount(0);
     const firstGpu = gpu.locator('[data-key="gpu"]');
-    await expect(firstGpu.getByText('GPU 1', { exact: true })).toBeVisible();
-    await expect(firstGpu.getByText('0%', { exact: true })).toBeVisible();
 
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
@@ -2077,7 +2079,7 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
         await showProjectSidebarAt(page, width);
         await expect(disk).toBeVisible();
         await expect(network).toBeVisible();
-        await expect(gpu).toBeVisible();
+        await expect(disk.getByText('42 ops/s', { exact: true })).toBeVisible();
         const [bytes, readOps, writeOps] = await disk.locator('.host-stats-page__readings').evaluate((grid) =>
           ['2 MB/s', '42 ops/s', '0 ops/s'].map((reading) => {
             const cell = [...grid.children].find((item) => item.textContent.trim() === reading)!;

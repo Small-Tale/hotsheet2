@@ -308,7 +308,8 @@ export function HostStatsPage({ readings, summary, callouts = [], hostIsRemote =
       <List gap="xs">
         <ListHeader label="Resources" headingLevel={2} size="m" />
         <HostResourceSummary readings={readings} summary={summary} layout="page" />
-        {gpu && <GpuDevices row={gpu} />}
+        {/* HS2-Y4ZTZ3: one GPU (or none) is already the Resources GPU gauge; list devices only when there are several. */}
+        {gpu && gpu.devices.length > 1 && <GpuDevices row={gpu} />}
       </List>
       <List gap="xs" rootAttributes={{ 'data-host-hardware': 'disk', 'data-reading-status': disk?.status }}>
         <ListHeader label="Storage" headingLevel={2} size="m" />

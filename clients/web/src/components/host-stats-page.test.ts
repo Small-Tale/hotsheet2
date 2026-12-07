@@ -146,6 +146,42 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(plain).not.toContain('data-lucide="wifi"');
   });
 
+  it('HS2-Y4ZTZ3 shows the GPU devices card only for two or more GPUs', () => {
+    const gpuRow = hostGaugeDemoReadings.hardware!.find((row) => row.kind === 'gpu')!;
+    const device = (id: string, percent: number) => ({
+      id,
+      name: id,
+      readings: [{ label: 'Activity', value: `${percent}%`, raw: percent }],
+    });
+    const render = (devices: HostHardwareRow['devices'], status: HostHardwareRow['status'] = 'ready') =>
+      String(
+        HostStatsPage({
+          readings: {
+            ...hostGaugeDemoReadings,
+            hardware: hostGaugeDemoReadings.hardware!.map((row) =>
+              row.kind === 'gpu'
+                ? { ...gpuRow, status, summary: devices.length === 1 ? devices[0].readings : [], devices }
+                : row,
+            ),
+          },
+        }),
+      );
+    for (const [devices, status] of [
+      [[], 'unsupported'],
+      [[], 'unavailable'],
+      [[device('only', 25)], 'ready'],
+    ] as const) {
+      const markup = render([...devices], status);
+      expect(markup).not.toContain('GPU devices');
+      expect(markup).not.toContain('data-host-hardware="gpu"');
+    }
+    expect(render([device('only', 25)])).toContain('aria-label="GPU: 25%"');
+    const two = render([device('first', 25), device('second', 70)]);
+    expect(two).toContain('GPU devices');
+    expect(two).toContain('>first<');
+    expect(two).toContain('>second<');
+  });
+
   it('keeps individual measurements with no GPU host total (HS2-GJZWAB)', () => {
     const hardware: HostHardwareRow[] = [
       { kind: 'disk', name: 'Disk I/O', status: 'unavailable', summary: [], devices: [] },
