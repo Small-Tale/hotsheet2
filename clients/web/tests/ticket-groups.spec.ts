@@ -1531,9 +1531,9 @@ test('HS2-VFYSQK HS2-1CWD0H warns in the project shell while the group registry 
         groupReads.push(request.url());
     });
     // HS2-8XFPC1: each change-stream response that announces this checkout's group registry
-    // asks for one reread. A server-side registry write is announced by the route and again
-    // by the repository watcher once the file event arrives, which can land after the
-    // refusal under load, so the number of reads is counted against announcements.
+    // asks for one reread. A server-side registry write is announced once (HS2-D4QM8V), but
+    // its publication state changes arrive as separate `group_registry_sync` events whose
+    // timing depends on the background committer, so reads are counted against announcements.
     let groupAnnouncements = 0;
     page.on('response', (response) => {
       if (!new URL(response.url()).pathname.endsWith('/ws/poll')) return;

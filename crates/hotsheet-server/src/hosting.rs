@@ -247,12 +247,16 @@ impl AppState {
         // A checkout can acquire Git between opens. Both monitors share the effective
         // settings snapshot until the old folder monitor stops (HS2-ZAF8AV).
         let milestone_settings = current.and_then(|watch| watch.milestone_settings.clone());
+        // HS2-D4QM8V: and the registry listings already observed, so neither a hosted write
+        // nor the new monitor announces a state the other already did.
+        let registries = current.map(|watch| watch.registries.clone());
         match spawn_repository_watcher(
             checkout,
             self.events.clone(),
             self.event_log.clone(),
             has_repository,
             milestone_settings,
+            registries.unwrap_or_default(),
         ) {
             Ok(handle) => {
                 watchers.insert(checkout.id.clone(), handle);

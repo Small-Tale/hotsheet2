@@ -451,9 +451,12 @@ registry count as registry-only commits for the push below.
   pull brings, in `.hotsheet2/groups/` or the `.hotsheet2/groups-remote.json` overlay, are
   announced by the checkout's repository watcher, which compares the registry listing (names,
   sizes, modification times) after filesystem events, or on its Git-status cadence when no
-  native watcher runs, and announces only a change. A checkout without a Git repository has
-  no repository watcher, so only edits through the server reach its other clients. The web
-  client rereads the group list on this event exactly as on `group_registry_sync`.
+  native watcher runs, and announces only a change. The routes and the watcher share one
+  observation of that listing per checkout, so a write through the server is announced once:
+  by its route, or by the watcher when it handled the file event first (HS2-D4QM8V). A
+  checkout without a Git repository has no repository watcher, so only edits through the
+  server reach its other clients. The web client rereads the group list on this event
+  exactly as on `group_registry_sync`.
 - **Web client (HS2-VFYSQK).** The web client keeps `registry_sync` from each group-list
   read (on project load, after each group operation, and on a `group_registry_sync` event
   for the shown project; no timer) and shows

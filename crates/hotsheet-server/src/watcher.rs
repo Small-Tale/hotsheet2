@@ -57,6 +57,8 @@ pub(crate) struct RepositoryWatchHandle {
     stop: std::sync::mpsc::Sender<()>,
     pub(crate) watches_git: bool,
     pub(crate) milestone_settings: Option<Arc<CheckoutMilestoneSettingsWatch>>,
+    /// HS2-D4QM8V: the registry state hosted writes and the monitor both compare against.
+    pub(crate) registries: RegistryObservation,
     catch_up: RepositoryCatchUp,
 }
 
@@ -1222,6 +1224,7 @@ pub(crate) fn group_registry_fingerprint(root: &FsPath) -> Vec<(String, u64, Opt
         std::fs::read_dir(root.join(hotsheet_ticketing::groups::GROUP_REGISTRY_DIR))
             .map(|dir| {
                 dir.filter_map(Result::ok)
+                    .filter(|entry| !is_staging_file(&entry.file_name()))
                     .filter_map(|entry| {
                         let (len, modified) = stat(&entry.path())?;
                         Some((
@@ -1256,18 +1259,101 @@ fn touches_group_registry(root: &FsPath, result: &hotsheet_jobs::watch::Delivery
     })
 }
 
-/// Announce a registry change when its fingerprint moved since `previous`.
+/// Announce a group registry change when its fingerprint moved since the last observation.
 fn announce_group_registry_change(
     root: &FsPath,
-    previous: &mut Vec<(String, u64, Option<SystemTime>)>,
+    registries: &RegistryObservation,
     checkout_id: &str,
     events: &broadcast::Sender<ChangeEvent>,
     event_log: &Arc<Mutex<EventLog>>,
 ) {
-    let next = group_registry_fingerprint(root);
-    if next != *previous {
-        *previous = next;
-        emit_change(event_log, events, group_registry_change_event(checkout_id));
+    registries.announce_if_moved(
+        ObservedRegistry::Groups,
+        root,
+        checkout_id,
+        events,
+        event_log,
+    );
+}
+
+/// A hidden file in a registry directory: the ticketing crate's atomic writes stage each entry
+/// as `.<name>.<pid>.<n>.tmp` beside it. Never a registry entry, so a listing taken mid-write
+/// must not count as its own state (HS2-D4QM8V).
+fn is_staging_file(name: &std::ffi::OsStr) -> bool {
+    name.as_encoded_bytes().first() == Some(&b'.')
+}
+
+/// A registry listing: each file's name, length, and modification time.
+type RegistryFingerprint = Vec<(String, u64, Option<SystemTime>)>;
+
+/// The checkout registries a [`RegistryObservation`] covers.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ObservedRegistry {
+    /// `.hotsheet2/groups/` and the remote-group overlay: `group_registry_changed`.
+    Groups,
+    /// `.hotsheet2/milestones/`: `milestones_changed`.
+    Milestones,
+}
+
+#[derive(Debug, Default)]
+struct RegistryBaselines {
+    groups: Option<RegistryFingerprint>,
+    milestones: Option<RegistryFingerprint>,
+}
+
+/// HS2-D4QM8V: one registry observation per checkout, shared by this server's registry writes
+/// and the checkout's repository monitor, like the settings watch (HS2-WSZ6HY). Each side
+/// reads the listing and compares it with the last observed one under the same lock and
+/// announces only a move, so a hosted write is announced once: by its route, or by the
+/// monitor when it handled the file event first. Edits by other processes and pulls still
+/// move the listing and are announced by the monitor.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RegistryObservation(Arc<Mutex<RegistryBaselines>>);
+
+impl RegistryObservation {
+    /// Take the current listings as observed without announcing them. A monitor starts with
+    /// this; a listing already observed (by a hosted write, or an earlier monitor of the same
+    /// checkout) is kept.
+    fn prime(&self, root: &FsPath) {
+        let mut baselines = self.0.lock_or_recover();
+        if baselines.groups.is_none() {
+            baselines.groups = Some(group_registry_fingerprint(root));
+        }
+        if baselines.milestones.is_none() {
+            baselines.milestones = Some(milestone_registry_fingerprint(root));
+        }
+    }
+
+    /// Announce `registry`'s change event for `checkout_id` when its listing at `root` moved
+    /// since the last observation (or none was taken yet). Returns whether it announced.
+    pub(crate) fn announce_if_moved(
+        &self,
+        registry: ObservedRegistry,
+        root: &FsPath,
+        checkout_id: &str,
+        events: &broadcast::Sender<ChangeEvent>,
+        event_log: &Arc<Mutex<EventLog>>,
+    ) -> bool {
+        let mut baselines = self.0.lock_or_recover();
+        let (seen, next, event) = match registry {
+            ObservedRegistry::Groups => (
+                &mut baselines.groups,
+                group_registry_fingerprint(root),
+                group_registry_change_event(checkout_id),
+            ),
+            ObservedRegistry::Milestones => (
+                &mut baselines.milestones,
+                milestone_registry_fingerprint(root),
+                milestones_change_event(checkout_id),
+            ),
+        };
+        if seen.as_ref() == Some(&next) {
+            return false;
+        }
+        *seen = Some(next);
+        // Still under the lock: whichever observer stored the listing is the one announcing it.
+        emit_change(event_log, events, event);
+        true
     }
 }
 
@@ -1425,6 +1511,7 @@ pub(crate) fn milestone_registry_fingerprint(
         std::fs::read_dir(root.join(hotsheet_ticketing::milestones::MILESTONE_REGISTRY_DIR))
             .map(|dir| {
                 dir.filter_map(Result::ok)
+                    .filter(|entry| !is_staging_file(&entry.file_name()))
                     .filter_map(|entry| {
                         let meta = std::fs::metadata(entry.path()).ok()?;
                         Some((
@@ -1453,20 +1540,22 @@ fn touches_milestone_registry(root: &FsPath, result: &hotsheet_jobs::watch::Deli
         .any(|path| registry.iter().any(|dir| path.starts_with(dir)))
 }
 
-/// Announce `milestones_changed` when the milestone registry's fingerprint moved since
-/// `previous`.
+/// Announce `milestones_changed` when the milestone registry's fingerprint moved since the
+/// last observation.
 fn announce_milestones_change(
     root: &FsPath,
-    previous: &mut Vec<(String, u64, Option<SystemTime>)>,
+    registries: &RegistryObservation,
     checkout_id: &str,
     events: &broadcast::Sender<ChangeEvent>,
     event_log: &Arc<Mutex<EventLog>>,
 ) {
-    let next = milestone_registry_fingerprint(root);
-    if next != *previous {
-        *previous = next;
-        emit_change(event_log, events, milestones_change_event(checkout_id));
-    }
+    registries.announce_if_moved(
+        ObservedRegistry::Milestones,
+        root,
+        checkout_id,
+        events,
+        event_log,
+    );
 }
 
 /// Monitor a checkout for working-tree, index, commit, and upstream changes. Setup always
@@ -1479,6 +1568,7 @@ pub(crate) fn spawn_repository_watcher(
     event_log: Arc<Mutex<EventLog>>,
     has_repository: bool,
     milestone_settings: Option<Arc<CheckoutMilestoneSettingsWatch>>,
+    registries: RegistryObservation,
 ) -> anyhow::Result<RepositoryWatchHandle> {
     // Native events on every platform (HS2-4S9ENS): a second FSEvents stream works in-process
     // (HS2-P3SSGR), so macOS no longer runs `git status` on a timer. The Git-status poller is
@@ -1497,6 +1587,7 @@ pub(crate) fn spawn_repository_watcher(
             events,
             event_log,
             milestone_settings: Some(milestone_settings),
+            registries,
             catch_up: RepositoryCatchUp::default(),
         },
         has_repository,
@@ -1573,6 +1664,8 @@ pub(crate) struct RepositoryMonitorSignals {
     pub(crate) events: broadcast::Sender<ChangeEvent>,
     pub(crate) event_log: Arc<Mutex<EventLog>>,
     pub(crate) milestone_settings: Option<Arc<CheckoutMilestoneSettingsWatch>>,
+    /// HS2-D4QM8V: the registry listings shared with this server's registry writes.
+    pub(crate) registries: RegistryObservation,
     /// HS2-GMYHNT: how the handle asks the monitor to compare once more.
     pub(crate) catch_up: RepositoryCatchUp,
 }
@@ -1590,6 +1683,7 @@ fn spawn_repository_monitor(
 ) -> anyhow::Result<RepositoryWatchHandle> {
     let (stop_tx, stop_rx) = std::sync::mpsc::channel();
     let milestone_settings = signals.milestone_settings.clone();
+    let registries = signals.registries.clone();
     let catch_up = signals.catch_up.clone();
     std::thread::Builder::new()
         .name(format!("hotsheet-repository-{checkout_id}"))
@@ -1598,6 +1692,7 @@ fn spawn_repository_monitor(
         stop: stop_tx,
         watches_git,
         milestone_settings,
+        registries,
         catch_up,
     })
 }
@@ -2073,11 +2168,11 @@ pub(crate) fn run_native_repository_monitor_with(
         events,
         event_log,
         milestone_settings,
+        registries,
         catch_up,
     } = &signals;
     let mut previous = git_repository_fingerprint(&root);
-    let mut registry = group_registry_fingerprint(&root);
-    let mut milestones = milestone_registry_fingerprint(&root);
+    registries.prime(&root);
     let mut filter = RepositoryEventFilter::load(&root);
     // HS2-2HZN2C: events dropped as ignored, by ignored entry, ranking exclusion candidates.
     let mut churn: std::collections::HashMap<std::path::PathBuf, u64> =
@@ -2142,14 +2237,8 @@ pub(crate) fn run_native_repository_monitor_with(
                 if let Some(settings) = milestone_settings {
                     settings.refresh();
                 }
-                announce_group_registry_change(
-                    &root,
-                    &mut registry,
-                    &checkout_id,
-                    events,
-                    event_log,
-                );
-                announce_milestones_change(&root, &mut milestones, &checkout_id, events, event_log);
+                announce_group_registry_change(&root, registries, &checkout_id, events, event_log);
+                announce_milestones_change(&root, registries, &checkout_id, events, event_log);
                 announce_repository_change(&root, &mut previous, &checkout_id, events, event_log);
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
@@ -2271,10 +2360,10 @@ pub(crate) fn run_native_repository_monitor_with(
             settings.refresh();
         }
         if std::mem::take(&mut registry_touched) {
-            announce_group_registry_change(&root, &mut registry, &checkout_id, events, event_log);
+            announce_group_registry_change(&root, registries, &checkout_id, events, event_log);
         }
         if std::mem::take(&mut milestones_touched) {
-            announce_milestones_change(&root, &mut milestones, &checkout_id, events, event_log);
+            announce_milestones_change(&root, registries, &checkout_id, events, event_log);
         }
         announce_repository_change(&root, &mut previous, &checkout_id, events, event_log);
         // Events without a status change are usually new ignored output; a status change may
@@ -2326,14 +2415,14 @@ fn run_git_repository_monitor(
     // Git applies ignore rules before enumerating untracked paths, so target/, node_modules/,
     // and similar ignored trees do not participate in either startup or steady-state work.
     let mut previous = git_repository_fingerprint(&root);
-    let mut registry = group_registry_fingerprint(&root);
-    let mut milestones = milestone_registry_fingerprint(&root);
     let RepositoryMonitorSignals {
         events,
         event_log,
         milestone_settings,
+        registries,
         ..
     } = signals;
+    registries.prime(&root);
     let mut unchanged_rounds = 0_u8;
     loop {
         let interval = if unchanged_rounds < 12 {
@@ -2349,8 +2438,8 @@ fn run_git_repository_monitor(
         if let Some(settings) = &milestone_settings {
             settings.refresh();
         }
-        announce_group_registry_change(&root, &mut registry, &checkout_id, &events, &event_log);
-        announce_milestones_change(&root, &mut milestones, &checkout_id, &events, &event_log);
+        announce_group_registry_change(&root, &registries, &checkout_id, &events, &event_log);
+        announce_milestones_change(&root, &registries, &checkout_id, &events, &event_log);
         let Some(next) = git_repository_fingerprint(&root) else {
             continue;
         };
@@ -3003,6 +3092,7 @@ mod watcher_tests {
                 events,
                 event_log: event_log.clone(),
                 milestone_settings: Some(zone.clone()),
+                registries: Default::default(),
                 catch_up: Default::default(),
             },
             true,
@@ -3380,6 +3470,7 @@ mod watcher_tests {
                 events,
                 event_log: Arc::new(Mutex::new(EventLog::default())),
                 milestone_settings: None,
+                registries: Default::default(),
                 catch_up: Default::default(),
             },
             true,
@@ -3432,6 +3523,17 @@ mod watcher_tests {
         events: tokio::sync::broadcast::Sender<super::ChangeEvent>,
         stream: &hotsheet_jobs::watch::InProcessStream,
     ) -> InProcessRepositoryMonitor {
+        in_process_monitor_observing(root, checkout_id, events, stream, Default::default())
+    }
+
+    /// [`in_process_monitor`] sharing `registries` with the caller (HS2-D4QM8V).
+    fn in_process_monitor_observing(
+        root: &std::path::Path,
+        checkout_id: &str,
+        events: tokio::sync::broadcast::Sender<super::ChangeEvent>,
+        stream: &hotsheet_jobs::watch::InProcessStream,
+        registries: super::RegistryObservation,
+    ) -> InProcessRepositoryMonitor {
         let (stop_tx, stop_rx) = std::sync::mpsc::channel();
         let catch_up = super::RepositoryCatchUp::default();
         let thread_catch_up = catch_up.clone();
@@ -3446,6 +3548,7 @@ mod watcher_tests {
                     events,
                     event_log: Arc::new(Mutex::new(EventLog::default())),
                     milestone_settings: None,
+                    registries,
                     catch_up: thread_catch_up,
                 },
                 stop_rx,
@@ -3605,6 +3708,7 @@ mod watcher_tests {
                     events,
                     event_log: Arc::new(Mutex::new(EventLog::default())),
                     milestone_settings: None,
+                    registries: Default::default(),
                     catch_up: Default::default(),
                 },
                 stop_rx,
@@ -3677,6 +3781,7 @@ mod watcher_tests {
                                 events,
                                 event_log: Arc::new(Mutex::new(EventLog::default())),
                                 milestone_settings: None,
+                                registries: Default::default(),
                                 catch_up: Default::default(),
                             },
                             true,
@@ -3727,6 +3832,228 @@ mod watcher_tests {
         }
     }
 
+    /// The registry announcements (`group_registry_changed`, `milestones_changed`) each client
+    /// received until the monitor reported `sentinel`'s write as `repository_changed`. The
+    /// monitor compares the registries before Git status in every pass, so by then it has
+    /// compared every registry event delivered before the sentinel.
+    async fn registry_announcements_until(
+        clients: &mut [tokio::sync::broadcast::Receiver<super::ChangeEvent>],
+        stream: &hotsheet_jobs::watch::InProcessStream,
+        sentinel: &std::path::Path,
+    ) -> Vec<Vec<String>> {
+        std::fs::write(sentinel, "sentinel").unwrap();
+        stream.changed(sentinel);
+        let mut seen = Vec::new();
+        for client in clients.iter_mut() {
+            let mut kinds = Vec::new();
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                let event = tokio::time::timeout_at(deadline, client.recv())
+                    .await
+                    .expect("the sentinel write was announced")
+                    .unwrap();
+                if event.kind == "repository_changed" {
+                    break;
+                }
+                if event.kind == "group_registry_changed" || event.kind == "milestones_changed" {
+                    kinds.push(event.kind);
+                }
+            }
+            seen.push(kinds);
+        }
+        seen
+    }
+
+    /// HS2-D4QM8V: a registry write through this server is announced once to every client,
+    /// whether its route announces before the monitor handles the file event or after it, for
+    /// the group and the milestone registry alike. An edit by another process is still
+    /// announced by the monitor, and a hidden staging file of an atomic write is not a change.
+    #[tokio::test]
+    async fn hs2_d4qm8v_a_hosted_registry_write_is_announced_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = &hotsheet_sync::paths::canonicalize(dir.path()).unwrap();
+        git(root, &["init", "--quiet"]);
+        // Registry writes leave Git status alone here, so each `repository_changed` is a
+        // sentinel's.
+        std::fs::write(root.join(".gitignore"), ".hotsheet2/\n").unwrap();
+        let groups = root.join(hotsheet_ticketing::groups::GROUP_REGISTRY_DIR);
+        let milestones = root.join(hotsheet_ticketing::milestones::MILESTONE_REGISTRY_DIR);
+        std::fs::create_dir_all(&groups).unwrap();
+        std::fs::create_dir_all(&milestones).unwrap();
+        let group = groups.join("01GROUPAAAAAAAAAAAAAAAAAAA.json");
+        let milestone = milestones.join("7K3M9P2QXA.json");
+        std::fs::write(&group, r#"{"name":"Before"}"#).unwrap();
+        std::fs::write(&milestone, r#"{"title":"A","state":"open"}"#).unwrap();
+        let (events, _) = tokio::sync::broadcast::channel(64);
+        let event_log = Arc::new(Mutex::new(EventLog::default()));
+        let registries = super::RegistryObservation::default();
+        let stream = hotsheet_jobs::watch::InProcessStream::default();
+        let _monitor = in_process_monitor_observing(
+            root,
+            "checkout-d4qm8v",
+            events.clone(),
+            &stream,
+            registries.clone(),
+        );
+        // Two open clients of the checkout.
+        let mut clients = [events.subscribe(), events.subscribe()];
+        let mut sentinels = 0;
+        let mut announced =
+            async |clients: &mut [tokio::sync::broadcast::Receiver<super::ChangeEvent>]| {
+                sentinels += 1;
+                let sentinel = root.join(format!("sentinel-{sentinels}.txt"));
+                registry_announcements_until(clients, &stream, &sentinel).await
+            };
+        assert_eq!(
+            announced(&mut clients).await,
+            [[""; 0]; 2],
+            "the start is silent"
+        );
+
+        let hosted = |which: super::ObservedRegistry| {
+            registries.announce_if_moved(which, root, "checkout-d4qm8v", &events, &event_log)
+        };
+        for (which, path, kind) in [
+            (
+                super::ObservedRegistry::Groups,
+                &group,
+                "group_registry_changed",
+            ),
+            (
+                super::ObservedRegistry::Milestones,
+                &milestone,
+                "milestones_changed",
+            ),
+        ] {
+            // The route announces first; the file event arrives afterwards and stays silent.
+            std::fs::write(path, format!(r#"{{"name":"{kind} route first"}}"#)).unwrap();
+            assert!(hosted(which), "{kind}: the route announced its write");
+            stream.changed(path);
+            assert_eq!(announced(&mut clients).await, [[kind]; 2], "route first");
+
+            // The monitor handles the file event first; the route's announcement stays silent.
+            std::fs::write(path, format!(r#"{{"name":"{kind} watcher first"}}"#)).unwrap();
+            stream.changed(path);
+            assert_eq!(announced(&mut clients).await, [[kind]; 2], "watcher first");
+            assert!(!hosted(which), "{kind}: the write was already announced");
+            assert_eq!(announced(&mut clients).await, [[""; 0]; 2], "watcher first");
+
+            // Another process edits the registry: the monitor announces it once.
+            std::fs::write(path, format!(r#"{{"name":"{kind} external edit"}}"#)).unwrap();
+            stream.changed(path);
+            assert_eq!(announced(&mut clients).await, [[kind]; 2], "external edit");
+
+            // A staging file beside an entry is never a registry state of its own.
+            let staging = path.with_file_name(format!(".{kind}.json.1.0.tmp"));
+            std::fs::write(&staging, "partial").unwrap();
+            stream.changed(&staging);
+            assert_eq!(announced(&mut clients).await, [[""; 0]; 2], "staging file");
+            std::fs::remove_file(&staging).unwrap();
+            stream.changed(&staging);
+            assert_eq!(
+                announced(&mut clients).await,
+                [[""; 0]; 2],
+                "staging removed"
+            );
+        }
+    }
+
+    /// HS2-D4QM8V: the server's own announcement path shares the observation with the checkout's
+    /// repository monitor: `AppState::announce_group_registry_changed` and
+    /// `announce_milestones_changed` (what the group and milestone routes call after a write)
+    /// emit once, and the Git-status monitor that compares the registries every round stays
+    /// silent for that write, while it still announces another process's edit.
+    #[tokio::test]
+    async fn hs2_d4qm8v_server_registry_writes_are_not_announced_again_by_the_monitor() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = hotsheet_sync::paths::canonicalize(dir.path())
+            .unwrap()
+            .join("code");
+        std::fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "--quiet"]);
+        let store = hotsheet_ticketing::FsStore::init_git(
+            dir.path().join("tickets"),
+            &hotsheet_ticketing::StoreMetadata::new("HS"),
+        )
+        .unwrap();
+        let registry = dir.path().join("home/checkouts.json");
+        let checkout = hotsheet_ticketing::checkouts::CheckoutRegistry::new(&registry)
+            .register(&root, None, None, vec![store.root().to_path_buf()])
+            .unwrap();
+        let state = crate::AppState::new(store, "secret".into())
+            .unwrap()
+            .with_machine_home(dir.path().join("home"))
+            .with_checkout_registry(&registry);
+        let groups = root.join(hotsheet_ticketing::groups::GROUP_REGISTRY_DIR);
+        let milestones = root.join(hotsheet_ticketing::milestones::MILESTONE_REGISTRY_DIR);
+        std::fs::create_dir_all(&groups).unwrap();
+        std::fs::create_dir_all(&milestones).unwrap();
+        let handle = spawn_repository_monitor(
+            root.clone(),
+            checkout.id.clone(),
+            RepositoryMonitorSignals {
+                events: state.events.clone(),
+                event_log: state.event_log.clone(),
+                milestone_settings: None,
+                registries: Default::default(),
+                catch_up: Default::default(),
+            },
+            true,
+            run_git_repository_monitor,
+        )
+        .unwrap();
+        state
+            .repository_watchers
+            .lock()
+            .unwrap()
+            .insert(checkout.id.clone(), handle);
+        let mut clients = [state.events.subscribe(), state.events.subscribe()];
+        let count = |clients: &mut [tokio::sync::broadcast::Receiver<super::ChangeEvent>],
+                     kind: &str| {
+            clients
+                .iter_mut()
+                .map(|client| {
+                    std::iter::from_fn(|| client.try_recv().ok())
+                        .filter(|event| event.kind == kind && event.id == checkout.id)
+                        .count()
+                })
+                .collect::<Vec<_>>()
+        };
+        // Longer than two monitor rounds (750 ms each at first).
+        let rounds = || tokio::time::sleep(std::time::Duration::from_millis(2_000));
+        rounds().await;
+        assert_eq!(count(&mut clients, "group_registry_changed"), [0, 0]);
+
+        for (dir, kind) in [
+            (&groups, "group_registry_changed"),
+            (&milestones, "milestones_changed"),
+        ] {
+            let entry = dir.join("01ENTRYAAAAAAAAAAAAAAAAAAA.json");
+            std::fs::write(&entry, r#"{"name":"Hosted"}"#).unwrap();
+            if kind == "group_registry_changed" {
+                state.announce_group_registry_changed(&root);
+            } else {
+                state.announce_milestones_changed(&root);
+            }
+            rounds().await;
+            assert_eq!(count(&mut clients, kind), [1, 1], "{kind}: a hosted write");
+            std::fs::write(&entry, r#"{"name":"Edited elsewhere"}"#).unwrap();
+            rounds().await;
+            assert_eq!(
+                count(&mut clients, kind),
+                [1, 1],
+                "{kind}: an external edit"
+            );
+        }
+        drop(
+            state
+                .repository_watchers
+                .lock()
+                .unwrap()
+                .remove(&checkout.id),
+        );
+    }
+
     /// HS2-9PYNCN: a milestone file created, edited, or removed by another process (or a pull)
     /// announces `milestones_changed` for the checkout, from the native and the Git-status
     /// monitor alike, and not `group_registry_changed`; an idle registry stays silent.
@@ -3762,6 +4089,7 @@ mod watcher_tests {
                                 events,
                                 event_log: Arc::new(Mutex::new(EventLog::default())),
                                 milestone_settings: None,
+                                registries: Default::default(),
                                 catch_up: Default::default(),
                             },
                             true,

@@ -484,7 +484,9 @@ registry.
 the store watcher sees). Rearm reconciliation keeps individual moves alongside the store
 invalidation. The writer and watcher publish each indexed transition once (HS2-X1PCZ6). A
 registry write emits one `milestones_changed` checkout event, and the checkout watcher emits
-it too when a pull changes `.hotsheet2/milestones/`. A client holding a roll-up refetches it
+it when a pull or another process changes `.hotsheet2/milestones/`. The routes and the watcher
+share one observation of the registry listing, so a server write is never announced a second
+time by the watcher (HS2-D4QM8V). A client holding a roll-up refetches it
 once. HS2-FVRRQ4 follows typed local run gate changes, including direct runs, and replays
 `milestone_risk_changed` for the affected local checkouts through their reviewed bindings.
 The event carries only the checkout id and the change cursor. An open Milestones list or

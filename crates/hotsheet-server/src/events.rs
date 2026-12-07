@@ -3,7 +3,7 @@
 
 use crate::multistore::StoreEntry;
 use crate::routes::checkouts::regenerate_checkout_worklist_indexed;
-use crate::watcher::same_path;
+use crate::watcher::{ObservedRegistry, same_path};
 use crate::{AppState, client_drive, multistore, turn_stream};
 use hotsheet_index::{Index, IndexError, hash_bytes};
 use hotsheet_model::{Ticket, Ulid, parse_file, to_file_string};
@@ -479,34 +479,61 @@ impl AppState {
     /// migrated. One replayable `group_registry_changed` event per checkout registered at that
     /// root, so every open client rereads the group list; a rename changes no ticket and fired
     /// nothing before. Edits from other processes and pulls reach clients through the checkout's
-    /// repository watcher. Carries no names or paths.
+    /// repository watcher, which shares the registry observation, so this write's own file
+    /// event is not announced a second time (HS2-D4QM8V). Carries no names or paths.
     pub fn announce_group_registry_changed(&self, checkout_root: &FsPath) {
-        let Ok(checkouts) = self.checkout_registry.list() else {
-            return;
-        };
-        for checkout in checkouts
-            .into_iter()
-            .filter(|checkout| same_path(FsPath::new(&checkout.root), checkout_root))
-        {
-            self.emit(crate::watcher::group_registry_change_event(&checkout.id));
-        }
+        self.announce_registry_write(ObservedRegistry::Groups, checkout_root);
     }
 
     /// Tell clients that the milestone registry of the code checkout at `checkout_root`
     /// changed through this server (HS2-9PYNCN, docs/38 §38.6): a milestone created, edited,
     /// closed, or reopened. One replayable `milestones_changed` event per checkout registered
     /// at that root, so a client holding milestones refetches them once. Edits from other
-    /// processes and pulls reach clients through the checkout's repository watcher. Carries no
-    /// titles or paths.
+    /// processes and pulls reach clients through the checkout's repository watcher, which
+    /// shares the registry observation (HS2-D4QM8V). Carries no titles or paths.
     pub fn announce_milestones_changed(&self, checkout_root: &FsPath) {
-        let Ok(checkouts) = self.checkout_registry.list() else {
-            return;
-        };
-        for checkout in checkouts
+        self.announce_registry_write(ObservedRegistry::Milestones, checkout_root);
+    }
+
+    /// The checkouts registered at `checkout_root` (none when the registry is unreadable).
+    fn checkouts_at(&self, checkout_root: &FsPath) -> Vec<hotsheet_ticketing::checkouts::Checkout> {
+        self.checkout_registry
+            .list()
+            .unwrap_or_default()
             .into_iter()
             .filter(|checkout| same_path(FsPath::new(&checkout.root), checkout_root))
-        {
-            self.emit(crate::watcher::milestones_change_event(&checkout.id));
+            .collect()
+    }
+
+    /// HS2-D4QM8V: announce a registry write once per checkout at `checkout_root`. A checkout
+    /// with a repository monitor compares the listing with the observation it shares with the
+    /// monitor, which stays silent for this write's file event (or already announced it, in
+    /// which case this stays silent). Without a monitor the event goes out directly.
+    fn announce_registry_write(&self, registry: ObservedRegistry, checkout_root: &FsPath) {
+        for checkout in self.checkouts_at(checkout_root) {
+            let observed = self.repository_watchers.with_lock(|watchers| {
+                watchers
+                    .get(&checkout.id)
+                    .map(|watch| watch.registries.clone())
+            });
+            if let Some(observed) = observed {
+                observed.announce_if_moved(
+                    registry,
+                    checkout_root,
+                    &checkout.id,
+                    &self.events,
+                    &self.event_log,
+                );
+            } else {
+                self.emit(match registry {
+                    ObservedRegistry::Groups => {
+                        crate::watcher::group_registry_change_event(&checkout.id)
+                    }
+                    ObservedRegistry::Milestones => {
+                        crate::watcher::milestones_change_event(&checkout.id)
+                    }
+                });
+            }
         }
     }
 
@@ -524,7 +551,10 @@ impl AppState {
         if let Some(watch) = watch {
             watch.refresh();
         } else {
-            self.announce_milestones_changed(FsPath::new(&checkout.root));
+            // A settings change leaves the registry listing alone, so it is announced as is.
+            for checkout in self.checkouts_at(FsPath::new(&checkout.root)) {
+                self.emit(crate::watcher::milestones_change_event(&checkout.id));
+            }
         }
     }
 

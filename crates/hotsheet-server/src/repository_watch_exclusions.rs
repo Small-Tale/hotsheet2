@@ -317,6 +317,7 @@ mod monitor_tests {
                     events,
                     event_log: Arc::new(Mutex::new(EventLog::default())),
                     milestone_settings: None,
+                    registries: Default::default(),
                     catch_up: thread_catch_up,
                 },
                 stop_rx,
