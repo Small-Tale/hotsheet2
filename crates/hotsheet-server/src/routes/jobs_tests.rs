@@ -23,6 +23,8 @@ struct Fixture {
     checkout: String,
     state: AppState,
     router: axum::Router,
+    /// The deterministic file-event service the Job watcher runs on (HS2-BN9MMJ).
+    stream: InProcessStream,
 }
 
 impl Drop for Fixture {
@@ -74,10 +76,16 @@ impl Fixture {
             checkout,
             state,
             router,
+            stream,
         }
     }
     fn store(&self) -> JobStore {
         JobStore::at(&self.home)
+    }
+    /// Report a Job store write for `checkout` the way the platform service would.
+    fn job_written(&self, checkout: &str) {
+        self.stream
+            .changed(&self.home.join("jobs").join(checkout).join("revision"));
     }
     fn route(&self, suffix: &str) -> String {
         format!("/checkouts/{}/jobs{suffix}", self.checkout)
@@ -455,7 +463,6 @@ impl Drop for Serving {
 #[tokio::test]
 async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_without_polling() {
     use futures_util::StreamExt;
-    use hotsheet_jobs::watch::PathWatcher;
     use hotsheet_jobs::{Clock, Liveness, ManualClock, SequenceIds, Status, SystemClock};
     use hotsheet_process_journal::{ExitReason, LaunchMeta, ProcessJournal, Purpose};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -522,6 +529,9 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
 
     let fx = Fixture::new();
     fx.state.job_watch.stop();
+    // HS2-0A766B: the socket and HTTP server are real, but file events come from the
+    // in-process stream, so an fseventsd backlog cannot hold a write's push past the receive
+    // deadline. `job_watch_tests` keeps the real-stream smoke test.
     let clock = Arc::new(ManualClock::at(SystemClock.now_ms()));
     let store = JobStore::with(
         &fx.home,
@@ -540,7 +550,7 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
             &fx.home,
             &fx.state.event_log,
             &fx.state.events,
-            Box::new(PathWatcher::start),
+            fx.stream.start_stream(),
             store.clone(),
         )
         .unwrap();
@@ -584,6 +594,7 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
             },
         )
         .unwrap();
+    fx.job_written(&fx.checkout);
     evidence
         .next(&mut socket, "reported create/acquire", None)
         .await;
@@ -674,6 +685,7 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
             },
         )
         .unwrap();
+    fx.job_written(&fx.checkout);
     evidence
         .next(&mut socket, "owned create/acquire", None)
         .await;
@@ -700,6 +712,11 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
     journal
         .finish(&launch.launch_id, ExitReason::Completed)
         .unwrap();
+    fx.stream.changed(
+        &fx.home
+            .join("processes")
+            .join(format!("{}.json", launch.launch_id)),
+    );
     evidence
         .next(&mut socket, "owned journal finish", None)
         .await;
@@ -735,9 +752,9 @@ async fn hs2_wpfws8_real_socket_native_push_reconnect_idle_and_restart() {
     use futures_util::{SinkExt, StreamExt};
     use std::sync::atomic::{AtomicUsize, Ordering};
     let fx = Fixture::new();
-    // This composed flow uses the platform service, not the deterministic stream.
-    fx.state.job_watch.stop();
-    fx.state.start_job_watcher().unwrap();
+    // HS2-0A766B: real socket, long poll and restart on the fixture's in-process stream, so an
+    // fseventsd backlog cannot leave the replay without its change. The platform service has
+    // its own smoke test in `job_watch_tests`.
     let requests = Arc::new(AtomicUsize::new(0));
     let count = requests.clone();
     let router = fx.router.clone().layer(axum::middleware::from_fn(
@@ -760,6 +777,7 @@ async fn hs2_wpfws8_real_socket_native_push_reconnect_idle_and_restart() {
     .await
     .unwrap();
     fx.create(false);
+    fx.job_written(&fx.checkout);
     let pushed: Value = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let message = socket.next().await.unwrap().unwrap();
@@ -783,6 +801,7 @@ async fn hs2_wpfws8_real_socket_native_push_reconnect_idle_and_restart() {
         .await
         .unwrap();
     fx.create(false);
+    fx.job_written(&fx.checkout);
     let replay = http_get(format!(
         "{base}/ws/poll?since={}&timeout_ms=30000&checkout={}",
         pushed["cursor"], fx.checkout
