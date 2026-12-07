@@ -91,6 +91,21 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(unknown).not.toContain('host-stats-page__capacity');
   });
 
+  it('HS2-1XG2G9 centers the Network I/O down/up totals on their own line under the title', () => {
+    const markup = String(HostStatsPage({ readings: hostGaugeDemoReadings }));
+    const card = markup.slice(markup.indexOf('aria-label="Active network interfaces"'));
+    const title = card.search(/>\s*I\/O\s*</),
+      totals = card.indexOf('data-network-totals'),
+      table = card.indexOf('host-stats-page__network-grid');
+    expect(title).toBeGreaterThan(-1);
+    expect(totals).toBeGreaterThan(title);
+    expect(table).toBeGreaterThan(totals);
+    const row = card.slice(card.lastIndexOf('<', totals), card.indexOf('>', totals));
+    expect(row).toContain('data-h-align="center"');
+    expect(card.slice(totals, table)).toContain('data-lucide="arrow-down"');
+    expect(card.slice(totals, table)).toContain('8 kB/s');
+  });
+
   it('keeps individual measurements with no GPU host total (HS2-GJZWAB)', () => {
     const hardware: HostHardwareRow[] = [
       { kind: 'disk', name: 'Disk I/O', status: 'unavailable', summary: [], devices: [] },

@@ -239,3 +239,55 @@ test('HS2-V16J2X keeps Storage drive cards in bounds with the name on its own li
     await server.stop(page);
   }
 });
+
+test('HS2-1XG2G9 centers the Network I/O down/up totals on their own line', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const hardware = demoHardwareFrame(now);
+    // The reviewer's capture: 106.1 kB/s down and 3.8 MB/s up.
+    hardware.readings!.network.aggregate = { receive_bytes_per_second: 106_100, transmit_bytes_per_second: 3_800_000 };
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { host } = await openHostStatsPage(page, server, { snapshot: hostSnapshot(now), hardware });
+    const card = host.locator('[aria-label="Active network interfaces"]');
+    const totals = card.locator('[data-network-totals]');
+    await expect(totals.getByText('106.1 kB/s', { exact: true })).toBeVisible({ timeout: 30_000 });
+    const check = async (label: string) => {
+      const geometry = await card.evaluate((root) => {
+        const title = [...root.querySelectorAll('[data-component="text"]')].find(
+          (node) => node.textContent.trim() === 'I/O',
+        )!;
+        const line = root.querySelector('[data-network-totals]')!;
+        const parts = [...line.children].map((child) => child.getBoundingClientRect());
+        const frame = root.getBoundingClientRect();
+        return {
+          title: title.getBoundingClientRect(),
+          line: line.getBoundingClientRect(),
+          left: Math.min(...parts.map((part) => part.left)),
+          right: Math.max(...parts.map((part) => part.right)),
+          frame: { left: frame.left, right: frame.right },
+        };
+      });
+      // Its own line, below the title, centered in the card's content width.
+      expect(geometry.line.top, label).toBeGreaterThanOrEqual(geometry.title.bottom);
+      const lineCenter = (geometry.line.left + geometry.line.right) / 2,
+        frameCenter = (geometry.frame.left + geometry.frame.right) / 2;
+      expect(Math.abs((geometry.left + geometry.right) / 2 - lineCenter), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(lineCenter - frameCenter), label).toBeLessThanOrEqual(1);
+      await expectTextsInside(card, label);
+    };
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of WIDTHS.entries()) {
+        await showProjectSidebarAt(page, width);
+        await settled(page, host);
+        await check(`${scheme} ${width}`);
+        await card.screenshot({ path: testInfo.outputPath(`hs2-1xg2g9-${scheme}-${step}-${width}.png`) });
+      }
+    }
+  } finally {
+    await server.stop(page);
+  }
+});

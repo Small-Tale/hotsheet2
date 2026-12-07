@@ -166,28 +166,26 @@ function NetworkCard({ row }: { row: HostHardwareRow }) {
   return (
     <ContentItem frame="framed" ariaLabel="Active network interfaces">
       <List gap="xs">
-        {/* The totals move under the title rather than past the box edge on a narrow rail (HS2-7NM16H). */}
-        <Row gap="xs" hAlign="full" vAlign="middle" wrap>
-          <Row gap="xs" vAlign="middle">
-            <LucideIcon icon={EthernetPort} name="ethernet-port" size="s" />
-            {/* Under the Network heading, the box names only what it measures (HS2-7NM16H). */}
-            <Text variant="span" weight="strong">
-              I/O
+        <Row gap="xs" vAlign="middle">
+          <LucideIcon icon={EthernetPort} name="ethernet-port" size="s" />
+          {/* Under the Network heading, the box names only what it measures (HS2-7NM16H). */}
+          <Text variant="span" weight="strong">
+            I/O
+          </Text>
+        </Row>
+        {/* HS2-1XG2G9: the down/up totals are centered on their own line under the title. */}
+        <Row gap="m" hAlign="center" vAlign="middle" wrap rootAttributes={{ 'data-network-totals': '' }}>
+          <Row gap="2xs" vAlign="middle">
+            <LucideIcon icon={ArrowDown} name="arrow-down" size="s" />
+            <Text variant="span" size="compact" wrap="nowrap">
+              {paired(row.summary, 'RX')?.value ?? '—'}
             </Text>
           </Row>
-          <Row gap="m" vAlign="middle">
-            <Row gap="2xs" vAlign="middle">
-              <LucideIcon icon={ArrowDown} name="arrow-down" size="s" />
-              <Text variant="span" size="compact" wrap="nowrap">
-                {paired(row.summary, 'RX')?.value ?? '—'}
-              </Text>
-            </Row>
-            <Row gap="2xs" vAlign="middle">
-              <LucideIcon icon={ArrowUp} name="arrow-up" size="s" />
-              <Text variant="span" size="compact" wrap="nowrap">
-                {paired(row.summary, 'TX')?.value ?? '—'}
-              </Text>
-            </Row>
+          <Row gap="2xs" vAlign="middle">
+            <LucideIcon icon={ArrowUp} name="arrow-up" size="s" />
+            <Text variant="span" size="compact" wrap="nowrap">
+              {paired(row.summary, 'TX')?.value ?? '—'}
+            </Text>
           </Row>
         </Row>
         {devices.length > 0 ? (
