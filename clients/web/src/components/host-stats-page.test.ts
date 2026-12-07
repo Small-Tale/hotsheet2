@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { HostHardwareRow } from '../host-hardware-readings';
 import { hostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
-import { activeNetworkDevices, hostReportFreshness, HostStatsPage } from './host-stats-page';
+import { activeNetworkDevices, hostReportFreshness, HostStatsPage, NETWORK_KIND_ICONS } from './host-stats-page';
 
 describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
   it('hides only interfaces whose receive and transmit rates are both zero', () => {
@@ -120,6 +120,30 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(tag('utun1')).toContain('data-tone="quiet"');
     expect(tag('5 kB/s')).toContain('data-tone="quiet"');
     expect(tag('Wi-Fi (en0)')).not.toContain('data-tone="quiet"');
+  });
+
+  it('HS2-R5W6CP leads each interface name with a labeled type icon and keeps the excluded reason spoken', () => {
+    const markup = String(HostStatsPage({ readings: hostGaugeDemoReadings }));
+    const row = (id: string) => {
+      const at = markup.indexOf(`data-network-interface="${id}"`);
+      return markup.slice(at, markup.indexOf('</div>', at));
+    };
+    const wifi = row('network-wifi'),
+      vpn = row('network-tunnel');
+    expect(wifi).toContain('data-lucide="wifi"');
+    expect(wifi).toContain('aria-label="Wi-Fi"');
+    expect(wifi.indexOf('data-lucide="wifi"')).toBeLessThan(wifi.indexOf('Wi-Fi (en0)<'));
+    expect(vpn).toContain('data-lucide="shield"');
+    expect(vpn).toContain('aria-label="VPN, not counted in the total"');
+    expect(Object.keys(NETWORK_KIND_ICONS)).toEqual(['ethernet', 'wifi', 'cellular', 'vpn', 'virtual', 'other']);
+    const legacy = hostGaugeDemoReadings.hardware!.map((item) =>
+      item.kind === 'network'
+        ? { ...item, devices: item.devices.map((device) => ({ ...device, kind: undefined })) }
+        : item,
+    );
+    const plain = String(HostStatsPage({ readings: { ...hostGaugeDemoReadings, hardware: legacy } }));
+    expect(plain).toContain('Wi-Fi (en0)');
+    expect(plain).not.toContain('data-lucide="wifi"');
   });
 
   it('keeps individual measurements with no GPU host total (HS2-GJZWAB)', () => {

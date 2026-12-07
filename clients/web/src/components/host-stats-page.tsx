@@ -1,6 +1,7 @@
 import './host-stats-page.css';
 
 import { ContentItem } from '@kerfjs/ui/content-item';
+import { uiColor } from '@kerfjs/ui/css-values';
 import { List } from '@kerfjs/ui/list';
 import { ListHeader } from '@kerfjs/ui/list-header';
 import { ListInsetText } from '@kerfjs/ui/list-inset-text';
@@ -8,9 +9,10 @@ import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { ProgressBar } from '@kerfjs/ui/progress-bar';
 import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
-import { ArrowDown, ArrowUp, EthernetPort, HardDrive } from 'lucide';
+import { ArrowDown, ArrowUp, Box, EthernetPort, HardDrive, type IconNode, Network, Shield, Signal, Wifi } from 'lucide';
 
 import type { HostGaugeReadings } from '../host-gauges';
+import type { HostNetworkKind } from '../host-hardware-feed';
 import { HOST_HARDWARE_STATUS_LABELS, type HostHardwareReading, type HostHardwareRow } from '../host-hardware-readings';
 import { formatGlanceDuration, type HostCallout, type ProjectLiveSummary } from '../project-live-summary';
 import { formatBytes } from '../stats-this-mac';
@@ -152,6 +154,16 @@ function storageCards(disks: HostGaugeReadings['disks'], row: HostHardwareRow | 
   return row?.summary.length ? [<StorageCard name="Storage" rates={row.summary} />] : [];
 }
 
+/** HS2-R5W6CP: the official Lucide glyph and spoken type for each best-guess interface type. */
+export const NETWORK_KIND_ICONS: Record<HostNetworkKind, { icon: IconNode; name: string; label: string }> = {
+  ethernet: { icon: EthernetPort, name: 'ethernet-port', label: 'Ethernet' },
+  wifi: { icon: Wifi, name: 'wifi', label: 'Wi-Fi' },
+  cellular: { icon: Signal, name: 'signal', label: 'Cellular' },
+  vpn: { icon: Shield, name: 'shield', label: 'VPN' },
+  virtual: { icon: Box, name: 'box', label: 'Virtual' },
+  other: { icon: Network, name: 'network', label: 'Other network' },
+};
+
 /** HS2-R2DEM4: what an interface row the network total leaves out says on hover. */
 export const NOT_COUNTED = 'not counted in the total';
 
@@ -208,16 +220,34 @@ function NetworkCard({ row }: { row: HostHardwareRow }) {
               const excluded = device.counted === false;
               const tone = excluded ? 'quiet' : 'default';
               return [
-                <Text
-                  variant="span"
-                  size="compact"
-                  tone={tone}
-                  wrap="truncate"
-                  title={excluded ? `${device.name}: ${NOT_COUNTED}` : device.name}
-                  data-network-counted={String(!excluded)}
-                >
-                  {device.name}
-                </Text>,
+                <Row gap="2xs" vAlign="middle" rootAttributes={{ 'data-network-interface': device.id }}>
+                  {/* HS2-R5W6CP: a best-guess type icon leads the name; its label also says when the
+                      total leaves the row out. Older servers send no type and show the name alone. */}
+                  {device.kind && (
+                    <LucideIcon
+                      icon={NETWORK_KIND_ICONS[device.kind].icon}
+                      name={NETWORK_KIND_ICONS[device.kind].name}
+                      label={
+                        excluded
+                          ? `${NETWORK_KIND_ICONS[device.kind].label}, ${NOT_COUNTED}`
+                          : NETWORK_KIND_ICONS[device.kind].label
+                      }
+                      title={NETWORK_KIND_ICONS[device.kind].label}
+                      size="s"
+                      {...(excluded ? { color: uiColor('text-quiet') } : {})}
+                    />
+                  )}
+                  <Text
+                    variant="span"
+                    size="compact"
+                    tone={tone}
+                    wrap="truncate"
+                    title={excluded ? `${device.name}: ${NOT_COUNTED}` : device.name}
+                    data-network-counted={String(!excluded)}
+                  >
+                    {device.name}
+                  </Text>
+                </Row>,
                 <Text variant="span" size="compact" tone={tone} align="end" wrap="nowrap">
                   {paired(device.readings, 'RX')?.value ?? '—'}
                 </Text>,

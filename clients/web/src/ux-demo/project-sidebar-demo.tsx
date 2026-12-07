@@ -240,11 +240,36 @@ export function HostStatsPageDemo() {
         : row,
     ),
   };
+  // HS2-R5W6CP: one interface of each best-guess type; only the physical ones count toward the total.
+  const kinds = ['wifi', 'ethernet', 'cellular', 'vpn', 'virtual', 'other'] as const;
+  const everyNetworkTypeReadings = {
+    ...hostGaugeDemoReadings,
+    hardware: hostGaugeDemoReadings.hardware?.map((row) =>
+      row.kind === 'network'
+        ? {
+            ...row,
+            devices: kinds.map((kind, index) => ({
+              id: `network-${kind}`,
+              name: ['en0', 'en7', 'pdp_ip0', 'utun8', 'bridge100', 'xyz0'][index],
+              kind,
+              counted: kind === 'wifi' || kind === 'ethernet',
+              readings: [
+                { label: 'RX', value: `${(6 - index) * 2} kB/s`, raw: (6 - index) * 2_000 },
+                { label: 'TX', value: `${6 - index} kB/s`, raw: (6 - index) * 1_000 },
+              ],
+            })),
+          }
+        : row,
+    ),
+  };
   return (
     <>
       <DemoFrame label="Local Host">
         <HostStatsPage readings={hostGaugeDemoReadings} summary={projectSidebarLiveSummary} />
       </DemoFrame>
+      <CatalogExample label="Every Network Interface Type" viewport={{ width: 'sidebar' }}>
+        <HostStatsPage readings={everyNetworkTypeReadings} />
+      </CatalogExample>
       <CatalogExample label="Stale and Unavailable Readings" viewport={{ width: 'sidebar' }}>
         <HostStatsPage readings={remoteHostGaugeDemoReadings} />
       </CatalogExample>

@@ -1,4 +1,4 @@
-import type { HostDiskRates, HostHardwareFeedState, HostNetworkRates } from './host-hardware-feed';
+import type { HostDiskRates, HostHardwareFeedState, HostNetworkKind, HostNetworkRates } from './host-hardware-feed';
 
 type Availability = 'ready' | 'unsupported' | 'unavailable' | 'warming_up';
 export const HOST_HARDWARE_STATUS_LABELS = {
@@ -22,6 +22,8 @@ export interface HostHardwareRow {
     operations?: HostHardwareReading[];
     /** HS2-R2DEM4: false when the row's traffic stays out of the summary total. */
     counted?: boolean;
+    /** HS2-R5W6CP: a network interface's best-guess type, when the server reports one. */
+    kind?: HostNetworkKind;
   }[];
 }
 
@@ -102,11 +104,12 @@ export function hostHardwareRows(feed: HostHardwareFeedState | undefined, nowMs:
       name: names.network,
       status: metrics.network.status,
       summary: networkRates(metrics.network.aggregate),
-      devices: metrics.network.interfaces.map(({ id, name, rates, counted }) => ({
+      devices: metrics.network.interfaces.map(({ id, name, rates, counted, kind }) => ({
         id,
         name,
         readings: networkRates(rates),
         ...(counted === undefined ? {} : { counted }),
+        ...(kind === undefined ? {} : { kind }),
       })),
     },
     {

@@ -221,7 +221,9 @@ final annotation: the host/update metadata shares the Resources header's left ed
   HS2-TB428B). Under the Network heading its box is titled "I/O" (HS2-7NM16H), and its down/up totals are
   centered on their own line under the title, above the interface table (HS2-1XG2G9). Interfaces the
   total leaves out (tunnels and virtual links, see [host health](host-health.md#live-disk-network-and-gpu-activity))
-  read in a quieter tone with "not counted in the total" on hover (HS2-R2DEM4). Missing or stale values remain unavailable rather than becoming zero.
+  read in a quieter tone with "not counted in the total" on hover (HS2-R2DEM4). Each interface name
+  follows a labeled icon for its best-guess type: Wi-Fi, Ethernet, cellular, VPN, virtual, or other
+  (HS2-R5W6CP). Missing or stale values remain unavailable rather than becoming zero.
 - **Needs-you action (HS2-15TCAN).** In compact mode the Needs-you count is its own Kerf action
   `Chip` beside the toggle, not part of it: clicking it, or pressing Enter or Space on it, opens the
   ticket search across All Tickets with `is:waiting-on-you`, the Started tickets waiting on a

@@ -294,6 +294,14 @@ the interface statistics reported by the routing subsystem. They run as the exis
   twice; so with one active Wi-Fi link and a VPN the total equals the Wi-Fi link. Each row's `counted`
   says whether the total includes it, and Host Stats shows the rows it leaves out in a quieter tone
   with "not counted in the total" on hover (HS2-R2DEM4).
+- Each network row also carries a best-guess `kind` (HS2-R5W6CP): `wifi`, `ethernet`, `cellular`,
+  `vpn`, `virtual` or `other`. The system's hardware-port type (`SCNetworkInterfaceGetInterfaceType`,
+  the source of `networksetup -listallhardwareports`) decides first, since Wi-Fi and wired Ethernet
+  share a link type. Then well-known names (`utun`, `ipsec`, `ppp`, `wg` are VPNs; `bridge`, `awdl`,
+  `llw`, `anpi`, `vmenet`, `gif`, `stf` are virtual; `pdp_ip` is cellular), then the link-layer type;
+  a physical controller with no better evidence is Ethernet. The port list is read again only when a
+  new interface name appears. Host Stats shows the matching Lucide icon before each interface name,
+  labeled with the type.
 - GPU activity uses the driver's device percent over its own sampling window (HS2-TZBFQN).
   One measured device supplies the summary. Multiple devices are shown individually, with no
   aggregate or inferred engine rates. Verification on Apple M5 Pro observed the counter

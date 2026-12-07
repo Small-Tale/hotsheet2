@@ -1,5 +1,6 @@
 mod disk;
 mod network;
+mod ports;
 mod registry;
 
 use super::CounterSnapshot;

@@ -38437,6 +38437,7 @@ components:
               - name
               - rates
               - counted
+              - kind
             properties:
               id:
                 type: string
@@ -38450,6 +38451,19 @@ components:
                   tunnels, bridges and other virtual links do not, because their traffic also crosses a physical
                   interface.
                 type: boolean
+              kind:
+                description: >
+                  Best-guess interface type (HS2-R5W6CP): the system's hardware-port type when it lists the interface,
+                  then well-known name prefixes (utun, ipsec, ppp and wg are VPNs; bridge, awdl, llw, anpi and vmenet
+                  are virtual; pdp_ip is cellular), then the link-layer type. A physical controller with no better
+                  evidence is ethernet.
+                enum:
+                  - ethernet
+                  - wifi
+                  - cellular
+                  - vpn
+                  - virtual
+                  - other
             additionalProperties: false
       additionalProperties: false
     HostNetworkIoRates:

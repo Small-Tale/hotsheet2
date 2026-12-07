@@ -81,6 +81,7 @@ fn disk_row(driver: &registry::Object) -> Option<Option<(u64, CounterRow<4>)>> {
         name,
         counters,
         aggregate_member: true,
+        kind: None,
     };
     Some(Some((provider.id()?, row)))
 }

@@ -1,4 +1,7 @@
-use super::{super::CounterRow, CounterSnapshot, registry};
+use super::{
+    super::{CounterRow, kind::classify},
+    CounterSnapshot, ports, registry,
+};
 use core_foundation::string::CFString;
 use std::{
     collections::{HashMap, HashSet},
@@ -21,6 +24,7 @@ struct LinkCounters<'a> {
 
 pub(super) fn snapshot() -> Option<CounterSnapshot<2>> {
     let hardware = hardware_interfaces();
+    let mut port_types = ports::PortTypes::lock();
     let buffer = mib_snapshot()?;
     let records = buffer.chunks_exact(RECORD_SIZE);
     if !records.remainder().is_empty() {
@@ -53,6 +57,12 @@ pub(super) fn snapshot() -> Option<CounterSnapshot<2>> {
             name: name.to_owned(),
             counters: [Some(link.received), Some(link.transmitted)],
             aggregate_member: registry_id.is_some(),
+            kind: Some(classify(
+                name,
+                Some(link.link_type),
+                port_types.get(name).as_deref(),
+                registry_id.is_some(),
+            )),
         });
     }
     let aggregate_complete = hardware

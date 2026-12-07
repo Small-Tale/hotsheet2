@@ -81,4 +81,25 @@ describe('host sidebar hardware', () => {
       }),
     ).toThrow();
   });
+
+  it('HS2-R5W6CP carries each interface type, accepts servers without it and rejects unknown types', () => {
+    const frame = demoHardwareFrame(now);
+    expect(hostHardwareRows({ frame: parseHostHardwareFrame(frame) }, now)[1].devices).toMatchObject([
+      { name: 'Wi-Fi (en0)', kind: 'wifi' },
+      { name: 'utun1', kind: 'vpn' },
+    ]);
+    const [physical] = frame.readings!.network.interfaces;
+    const withInterface = (item: unknown) => ({
+      ...frame,
+      readings: { ...frame.readings!, network: { ...frame.readings!.network, interfaces: [item] } },
+    });
+    for (const kind of ['ethernet', 'wifi', 'cellular', 'vpn', 'virtual', 'other'])
+      expect(() => parseHostHardwareFrame(withInterface({ ...physical, kind }))).not.toThrow();
+    const legacy = { ...physical };
+    delete legacy.kind;
+    expect(
+      hostHardwareRows({ frame: parseHostHardwareFrame(withInterface(legacy)) }, now)[1].devices[0],
+    ).not.toHaveProperty('kind');
+    expect(() => parseHostHardwareFrame(withInterface({ ...physical, kind: 'satellite' }))).toThrow();
+  });
 });

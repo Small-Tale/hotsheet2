@@ -25,6 +25,10 @@ interface CountedReading {
   counted?: boolean;
 }
 
+/** HS2-R5W6CP: the server's best guess at a network interface's type. */
+export type HostNetworkKind = 'ethernet' | 'wifi' | 'cellular' | 'vpn' | 'virtual' | 'other';
+const NETWORK_KINDS = new Set<unknown>(['ethernet', 'wifi', 'cellular', 'vpn', 'virtual', 'other']);
+
 export interface HostHardwareReadings {
   disk: {
     status: Availability;
@@ -34,7 +38,7 @@ export interface HostHardwareReadings {
   network: {
     status: Availability;
     aggregate: HostNetworkRates | null;
-    interfaces: (NamedReading & CountedReading & { rates: HostNetworkRates })[];
+    interfaces: (NamedReading & CountedReading & { rates: HostNetworkRates; kind?: HostNetworkKind })[];
   };
   gpu: {
     status: Exclude<Availability, 'warming_up'>;
@@ -82,7 +86,8 @@ function io(value: unknown, rowsField: string, rateFields: readonly string[]) {
       (item) =>
         named(item) &&
         rates(item.rates, rateFields) &&
-        (item.counted === undefined || typeof item.counted === 'boolean'),
+        (item.counted === undefined || typeof item.counted === 'boolean') &&
+        (item.kind === undefined || NETWORK_KINDS.has(item.kind)),
     )
   );
 }

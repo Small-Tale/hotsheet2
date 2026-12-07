@@ -3,6 +3,9 @@
 use serde::Serialize;
 use std::{array, collections::HashMap, time::Instant};
 
+pub(crate) use kind::InterfaceKind;
+
+mod kind;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(test)]
@@ -63,6 +66,9 @@ pub(crate) struct IoRow<R> {
     /// bridges and other virtual interfaces carry traffic a physical interface already
     /// counts, so they keep their own rates but stay out of the total.
     pub(crate) counted: bool,
+    /// A network interface's best-guess type (HS2-R5W6CP); disk devices have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) kind: Option<InterfaceKind>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -136,6 +142,7 @@ struct CounterRow<const N: usize> {
     name: String,
     counters: Counters<N>,
     aggregate_member: bool,
+    kind: Option<InterfaceKind>,
 }
 
 struct CounterSnapshot<const N: usize> {
@@ -201,6 +208,7 @@ impl<const N: usize> CounterSampler<N> {
                 name: row.name,
                 rates: R::from(rates),
                 counted: row.aggregate_member,
+                kind: row.kind,
             });
         }
         self.previous = Some((now, current));

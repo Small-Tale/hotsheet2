@@ -12,6 +12,7 @@ fn reading<const N: usize>(
         name: name.into(),
         counters,
         aggregate_member,
+        kind: None,
     }
 }
 

@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import type { HostCpuFrame } from '../src/host-cpu-feed';
-import type { HostHardwareFrame } from '../src/host-hardware-feed';
+import type { HostHardwareFrame, HostNetworkKind } from '../src/host-hardware-feed';
 import type { HostHealthSnapshot } from '../src/host-health';
 import { demoHardwareFrame } from '../src/ux-demo/host-gauge-fixtures';
 import { demoHostHealth } from '../src/ux-demo/live-section-fixtures';
@@ -343,6 +343,75 @@ test('HS2-R2DEM4 sets the interfaces the Network I/O total leaves out apart from
         await settled(page, host);
         await expectTextsInside(card, `${scheme} ${width}`);
         await card.screenshot({ path: testInfo.outputPath(`hs2-r2dem4-${scheme}-${step}-${width}.png`) });
+      }
+    }
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-R5W6CP shows a network-type icon before each Network I/O interface name', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const hardware = demoHardwareFrame(now);
+    const link = (id: string, kind: HostNetworkKind, counted: boolean, receive: number) => ({
+      id,
+      name: id,
+      kind,
+      counted,
+      rates: { receive_bytes_per_second: receive, transmit_bytes_per_second: receive / 2 },
+    });
+    hardware.readings!.network = {
+      status: 'ready',
+      aggregate: { receive_bytes_per_second: 300_000, transmit_bytes_per_second: 150_000 },
+      interfaces: [
+        link('en0', 'wifi', true, 106_100),
+        link('en7', 'ethernet', true, 193_900),
+        link('pdp_ip0', 'cellular', false, 2_000),
+        link('utun8', 'vpn', false, 1_200),
+        link('bridge100-synthetic-long-interface-name', 'virtual', false, 900),
+        link('xyz0', 'other', false, 50),
+      ],
+    };
+    const expected = [
+      ['en0', 'wifi', 'Wi-Fi'],
+      ['en7', 'ethernet-port', 'Ethernet'],
+      ['pdp_ip0', 'signal', 'Cellular, not counted in the total'],
+      ['utun8', 'shield', 'VPN, not counted in the total'],
+      ['bridge100-synthetic-long-interface-name', 'box', 'Virtual, not counted in the total'],
+      ['xyz0', 'network', 'Other network, not counted in the total'],
+    ] as const;
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { host } = await openHostStatsPage(page, server, { snapshot: hostSnapshot(now), hardware });
+    const card = host.locator('[aria-label="Active network interfaces"]');
+    await expect(card.locator('[data-network-interface]')).toHaveCount(expected.length, { timeout: 30_000 });
+    for (const [scheme, widths] of [
+      ['light', WIDTHS],
+      ['dark', [1280, 390]],
+    ] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of widths.entries()) {
+        await showProjectSidebarAt(page, width);
+        await settled(page, host);
+        for (const [name, glyph, label] of expected) {
+          const row = card.locator(`[data-network-interface="${name}"]`);
+          const icon = row.getByRole('img', { name: label, exact: true });
+          await expect(icon).toHaveAttribute('data-lucide', glyph);
+          // The icon leads the name on the same line.
+          const [iconBox, nameBox] = await Promise.all([
+            icon.boundingBox(),
+            row.locator('[data-network-counted]').boundingBox(),
+          ]);
+          expect(iconBox!.x + iconBox!.width, `${scheme} ${width} ${name}`).toBeLessThanOrEqual(nameBox!.x + 0.5);
+          expect(Math.abs(iconBox!.y + iconBox!.height / 2 - (nameBox!.y + nameBox!.height / 2))).toBeLessThanOrEqual(
+            1.5,
+          );
+        }
+        await expectTextsInside(card, `${scheme} ${width}`);
+        await card.screenshot({ path: testInfo.outputPath(`hs2-r5w6cp-${scheme}-${step}-${width}.png`) });
       }
     }
   } finally {
