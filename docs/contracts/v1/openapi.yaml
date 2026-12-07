@@ -37484,11 +37484,21 @@ components:
               properties:
                 kind:
                   type: string
+                  description:
+                    Start an AI session that carries out the instructions for each matching new ticket (HS2-V34WMB);
+                    triage is the legacy name, accepted on write and returned as instructions.
                   enum:
+                    - instructions
                     - triage
                 instructions:
                   type: string
                   maxLength: 4000
+                mode:
+                  type: string
+                  enum:
+                    - background
+                    - terminal
+                  default: background
               additionalProperties: false
             - type: object
               required:

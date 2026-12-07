@@ -1,5 +1,6 @@
-//! HS2-NEHY0F: start a saved AI command's session for one existing ticket in a new, visible
-//! AI terminal (`docs/39-automation-rules.md` §39.2).
+//! HS2-NEHY0F: start an AI command's session for one existing ticket in a new, visible AI
+//! terminal (`docs/39-automation-rules.md` §39.2): a saved command, or one an automation rule
+//! builds from its instructions (HS2-V34WMB).
 //!
 //! Nothing here is a second launch path. The terminal opens through the same `POST /terminals`
 //! connect handler the drawer and orchestrator sessions use, under the terminal session's own
@@ -24,19 +25,22 @@ use hotsheet_sync::LockExt;
 use hotsheet_ticketing::ops;
 
 use crate::AppState;
-use crate::routes::command_schedules::{TicketCommand, TicketSessionStart, ticket_command};
+use crate::routes::command_schedules::{
+    CommandSource, TicketCommand, TicketSessionStart, ticket_command,
+};
 use crate::routes::terminals::OpenTerminalReq;
 use crate::routes::{claims, session_messages};
 
 /// The lease a ticket terminal's claim starts with; the session renews it as it works.
 const CLAIM_MINUTES: i64 = 30;
 
-/// One ticket terminal start: the checkout, the saved AI command, the exact ticket and the
+/// One ticket terminal start: the checkout, the AI command, the exact ticket and the
 /// prompt the session receives.
 pub(crate) struct TicketTerminalStart<'a> {
     /// The checkout the ticket belongs to.
     pub(crate) reference: &'a str,
-    pub(crate) command_id: &'a str,
+    /// A saved AI command, or one a rule builds from its instructions (HS2-V34WMB).
+    pub(crate) command: CommandSource<'a>,
     /// The qualified ticket id, `<connection>:<native>`.
     pub(crate) ticket_id: &'a str,
     pub(crate) ticket_slug: &'a str,
@@ -80,13 +84,14 @@ pub(crate) async fn start_ai_terminal_for_ticket(
     state: &AppState,
     start: TicketTerminalStart<'_>,
 ) -> TicketSessionStart {
+    let saved = start.command.is_saved();
     let TicketCommand {
         checkout,
         command,
         definitions,
         candidates,
         ..
-    } = match ticket_command(state, start.reference, start.command_id, start.tool).await {
+    } = match ticket_command(state, start.reference, start.command, start.tool).await {
         Ok(resolved) => resolved,
         Err(reason) => return TicketSessionStart::Failed { reason },
     };
@@ -199,25 +204,28 @@ pub(crate) async fn start_ai_terminal_for_ticket(
                 crate::rename_terminal(State(state.clone()), Path(terminal_id.clone()), Json(body))
                     .await;
         }
-        // The run joins the command's history like a manual run in a terminal.
-        state.commands.replace_project(
-            checkout.id.clone(),
-            checkout.root.clone().into(),
-            definitions,
-        );
-        let _ = state.commands.record_launch_with_failure_for(
-            &checkout.id,
-            start.command_id,
-            crate::commands::CommandLaunch {
-                kind: crate::commands::LaunchKind::Ai,
-                ticket_id: Some(native_id),
-                ticket_slug: Some(start.ticket_slug.to_owned()),
-                tool: Some(provider.tool.clone()),
-                terminal_id: Some(terminal_id.clone()),
-                terminal_label: Some(name),
-            },
-            None,
-        );
+        // A saved command's run joins its history like a manual run in a terminal; a rule's
+        // own instructions have no history to join (HS2-V34WMB).
+        if saved {
+            state.commands.replace_project(
+                checkout.id.clone(),
+                checkout.root.clone().into(),
+                definitions,
+            );
+            let _ = state.commands.record_launch_with_failure_for(
+                &checkout.id,
+                &command.id,
+                crate::commands::CommandLaunch {
+                    kind: crate::commands::LaunchKind::Ai,
+                    ticket_id: Some(native_id),
+                    ticket_slug: Some(start.ticket_slug.to_owned()),
+                    tool: Some(provider.tool.clone()),
+                    terminal_id: Some(terminal_id.clone()),
+                    terminal_label: Some(name),
+                },
+                None,
+            );
+        }
         // Every client lists the new terminal without waiting for its tool to connect.
         announce_terminal(state, &terminal_id);
         if !at_launch {

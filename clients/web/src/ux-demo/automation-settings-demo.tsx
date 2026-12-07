@@ -34,8 +34,9 @@ const RULES: AutomationRule[] = [
     enabled: true,
     when: 'type:bug AND NOT has:group',
     action: {
-      kind: 'triage',
+      kind: 'instructions',
       instructions: 'Set priority from the impact described. Add needs-repro when there are no steps.',
+      mode: 'background',
     },
     ai_tool: 'claude',
   },
@@ -44,7 +45,7 @@ const RULES: AutomationRule[] = [
     name: 'Backlog feature requests',
     enabled: false,
     when: 'type:feature',
-    action: { kind: 'triage', instructions: 'Move to Backlog unless it is a regression.' },
+    action: { kind: 'instructions', instructions: 'Move to Backlog unless it is a regression.', mode: 'terminal' },
   },
 ];
 const COMMANDS = [
@@ -73,14 +74,17 @@ export function automationSettingsWorkspaceFixture(): AutomationSettingsProps {
 }
 
 const DIALOGS = {
-  triage: { label: 'Triage Rule', state: () => dialogState(RULES[1].id, automationDraftFromRule(RULES[1])) },
+  instructions: {
+    label: 'Instructions Rule',
+    state: () => dialogState(RULES[1].id, automationDraftFromRule(RULES[1])),
+  },
   session: { label: 'Session Rule', state: () => dialogState(RULES[0].id, automationDraftFromRule(RULES[0])) },
   new: { label: 'New Rule', state: () => dialogState(undefined, emptyAutomationDraft()) },
   error: {
     label: 'Server Error',
     state: () => ({
       ...dialogState(RULES[1].id, automationDraftFromRule(RULES[1])),
-      error: 'triage rule `triage-bugs-c3d4` instructions exceed 4000 characters',
+      error: 'rule `triage-bugs-c3d4` instructions exceed 4000 characters',
     }),
   },
 } as const;
@@ -106,14 +110,14 @@ const controller = createAutomationRulesSettings({
 
 export const automationSettingsDemo = {
   state: signal<DemoState>('several'),
-  dialog: signal<DemoDialog>('triage'),
+  dialog: signal<DemoDialog>('instructions'),
   builtIn: signal(true),
   event: signal(''),
 };
 
 export function resetAutomationSettingsDemo(root?: ParentNode): void {
   automationSettingsDemo.state.value = 'several';
-  automationSettingsDemo.dialog.value = 'triage';
+  automationSettingsDemo.dialog.value = 'instructions';
   automationSettingsDemo.builtIn.value = true;
   automationSettingsDemo.event.value = '';
   server = [...RULES];
@@ -223,7 +227,7 @@ function wireAutomationSettingsDemo(root: HTMLElement): () => void {
       changeDraft: (form) => {
         if (inFixed()) {
           const open = fixedDialog.value;
-          const kind = form.get('automation-then') === 'session' ? 'session' : 'triage';
+          const kind = form.get('automation-then') === 'session' ? 'session' : 'instructions';
           if (open) fixedDialog.value = { ...open, draft: { ...open.draft, kind } };
         } else controller.changeDraft(form);
       },
@@ -291,7 +295,7 @@ export const demoModule: DemoModule = {
       Settings: AutomationRuleDialogSettings,
       reset: () => {
         fixedDialog.value = undefined;
-        automationSettingsDemo.dialog.value = 'triage';
+        automationSettingsDemo.dialog.value = 'instructions';
       },
     },
   },

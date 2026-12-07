@@ -58,7 +58,7 @@ export function AutomationSettings({
     <section class="automation-settings" data-component="automation-settings" aria-busy={saving ? 'true' : 'false'}>
       <List gap="m">
         <Text tone="quiet" size="compact" flush>
-          Rules run in order on each new ticket. A rule that changes a ticket records what it did as a ticket note.
+          Rules run in order on each new ticket. The first matching rule starts an AI session for it.
         </Text>
         {!!error && (
           <StateBanner
@@ -171,7 +171,7 @@ export function AutomationSettings({
         {rules === undefined && !error && <EmptyState title="Loading Automation Rules…" busy />}
         {rules !== undefined && own.length === 0 && (
           <Text tone="quiet" size="compact" flush>
-            No other rules yet. Use New Rule… to triage new tickets with AI or start an AI session for them.
+            No other rules yet. Use New Rule… to start an AI session for new tickets.
           </Text>
         )}
       </List>

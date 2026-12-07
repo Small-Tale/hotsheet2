@@ -447,8 +447,17 @@ pub(crate) enum TicketSessionStart {
     Failed { reason: &'static str },
 }
 
-/// A saved AI command resolved for one ticket's session: its checkout, the checkout's
-/// settings, and the providers to try in order (HS2-DFC0T3, HS2-NEHY0F).
+/// The AI command a ticket session runs: a saved command by id (HS2-DFC0T3), or one an
+/// automation rule builds from its own instructions (HS2-V34WMB). An inline command is never
+/// added to the project's commands, so its session joins no command's run history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CommandSource<'a> {
+    Saved(&'a str),
+    Inline(Box<CommandDefinition>),
+}
+
+/// A ticket session's AI command resolved: its checkout, the checkout's settings, and the
+/// providers to try in order (HS2-DFC0T3, HS2-NEHY0F).
 pub(crate) struct TicketCommand {
     pub(crate) checkout: hotsheet_ticketing::checkouts::Checkout,
     pub(crate) settings: Settings,
@@ -458,23 +467,34 @@ pub(crate) struct TicketCommand {
     pub(crate) candidates: Vec<CommandProvider>,
 }
 
-/// Resolve the AI command `command_id` of checkout `reference` and its providers: the
-/// project's ordered tools with their backups, or only `tool` when one is named. The error is
-/// a stable delivery reason code.
+impl CommandSource<'_> {
+    /// Whether this is one of the project's saved commands, whose runs join its history.
+    pub(crate) fn is_saved(&self) -> bool {
+        matches!(self, Self::Saved(_))
+    }
+}
+
+/// Resolve `source`'s AI command for checkout `reference` and its providers: the project's
+/// ordered tools with their backups, or only `tool` when one is named. The error is a stable
+/// delivery reason code.
 pub(crate) async fn ticket_command(
     state: &AppState,
     reference: &str,
-    command_id: &str,
+    source: CommandSource<'_>,
     tool: Option<&str>,
 ) -> Result<TicketCommand, &'static str> {
     let (checkout, settings) =
         checkout_settings(state, reference).map_err(|_| "checkout_unavailable")?;
     let definitions = commands::from_settings(&settings).map_err(|_| "command_unavailable")?;
-    let command = definitions
-        .iter()
-        .find(|command| command.id == command_id && command.kind == CommandKind::Ai)
-        .cloned()
-        .ok_or("command_unavailable")?;
+    let command = match source {
+        CommandSource::Saved(command_id) => definitions
+            .iter()
+            .find(|command| command.id == command_id && command.kind == CommandKind::Ai)
+            .cloned()
+            .ok_or("command_unavailable")?,
+        CommandSource::Inline(command) if command.kind == CommandKind::Ai => *command,
+        CommandSource::Inline(_) => return Err("command_unavailable"),
+    };
     let candidates = command_providers(state, &settings, &command)
         .await
         .map_err(|_| "ai_provider_unavailable")?
@@ -490,26 +510,27 @@ pub(crate) async fn ticket_command(
     })
 }
 
-/// Start an AI session with a saved AI command for an existing ticket (HS2-DFC0T3): the
-/// session claims that exact ticket and receives `prompt`, through the same provider order,
-/// claim fence, backup and failure notes as a manual AI command run. `tool` narrows the
+/// Start an AI session with an AI command for an existing ticket (HS2-DFC0T3, HS2-V34WMB):
+/// the session claims that exact ticket and receives `prompt`, through the same provider
+/// order, claim fence, backup and failure notes as a manual AI command run. `tool` narrows the
 /// candidates to one AI tool. Nothing is created: the rule's ticket is the one worked.
 pub(crate) async fn start_ai_session_for_ticket(
     state: &AppState,
     reference: &str,
-    command_id: &str,
+    source: CommandSource<'_>,
     ticket_id: &str,
     ticket_slug: &str,
     tool: Option<&str>,
     prompt: &str,
 ) -> TicketSessionStart {
+    let saved = source.is_saved();
     let TicketCommand {
         checkout,
         settings,
         command,
         definitions,
         candidates,
-    } = match ticket_command(state, reference, command_id, tool).await {
+    } = match ticket_command(state, reference, source, tool).await {
         Ok(resolved) => resolved,
         Err(reason) => return TicketSessionStart::Failed { reason },
     };
@@ -552,29 +573,32 @@ pub(crate) async fn start_ai_session_for_ticket(
             None,
         ),
     };
-    state.commands.replace_project(
-        checkout.id.clone(),
-        checkout.root.clone().into(),
-        definitions,
-    );
-    let run = state.commands.record_launch_with_failure_for(
-        &checkout.id,
-        command_id,
-        crate::commands::CommandLaunch {
-            kind: crate::commands::LaunchKind::Ai,
-            ticket_id: ticket_id
-                .split_once(':')
-                .map(|(_, native)| native.to_owned()),
-            ticket_slug: Some(ticket_slug.to_owned()),
-            tool: match &start {
-                TicketSessionStart::Started { tool } => Some(tool.clone()),
-                TicketSessionStart::Failed { .. } => None,
+    // Only a saved command has a run history to join (HS2-V34WMB).
+    let run = saved.then(|| {
+        state.commands.replace_project(
+            checkout.id.clone(),
+            checkout.root.clone().into(),
+            definitions,
+        );
+        state.commands.record_launch_with_failure_for(
+            &checkout.id,
+            &command.id,
+            crate::commands::CommandLaunch {
+                kind: crate::commands::LaunchKind::Ai,
+                ticket_id: ticket_id
+                    .split_once(':')
+                    .map(|(_, native)| native.to_owned()),
+                ticket_slug: Some(ticket_slug.to_owned()),
+                tool: match &start {
+                    TicketSessionStart::Started { tool } => Some(tool.clone()),
+                    TicketSessionStart::Failed { .. } => None,
+                },
+                terminal_id: None,
+                terminal_label: None,
             },
-            terminal_id: None,
-            terminal_label: None,
-        },
-        failure.map(DeliveryFailure::diagnostic),
-    );
+            failure.map(DeliveryFailure::diagnostic),
+        )
+    });
     if let Some(failure) = failure {
         note_manual_failure(state, reference, ticket_id, failure);
     }
@@ -584,7 +608,7 @@ pub(crate) async fn start_ai_session_for_ticket(
         let ticket_id = ticket_id.to_owned();
         let ticket_slug = ticket_slug.to_owned();
         let prompt = prompt.to_owned();
-        let run_id = run.ok().map(|run| run.id);
+        let run_id = run.and_then(Result::ok).map(|run| run.id);
         tokio::spawn(async move {
             let target = DeliveryTarget {
                 reference: &reference,

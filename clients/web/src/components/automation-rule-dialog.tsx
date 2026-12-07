@@ -28,8 +28,9 @@ export interface AutomationRuleDialogProps {
 
 /**
  * Edit Automation Rule / New Automation Rule (HS2-Q60S9A): Name, When a New Ticket Matches, Then
- * (Triage with AI, or Start an AI Session with a Command), the action's fields, and AI Tool. It
- * writes only on Save Changes (HS2-RE1PS6); a refusal shows here and keeps the fields.
+ * (Start an AI Session with Instructions, or with a Command; HS2-V34WMB), the action's field,
+ * Session, and AI Tool. It writes only on Save Changes (HS2-RE1PS6); a refusal shows here and
+ * keeps the fields.
  */
 export function AutomationRuleDialog({
   state,
@@ -83,11 +84,11 @@ export function AutomationRuleDialog({
             disabled={busy}
             rootAttributes={key('then')}
             choices={[
-              { value: 'triage', label: 'Triage with AI' },
+              { value: 'instructions', label: 'Start an AI Session with Instructions' },
               { value: 'session', label: 'Start an AI Session with a Command' },
             ]}
           />
-          {draft.kind === 'triage' ? (
+          {draft.kind === 'instructions' ? (
             <TextField
               name="automation-instructions"
               label="Instructions"
@@ -95,38 +96,36 @@ export function AutomationRuleDialog({
               rows={4}
               value={draft.instructions}
               maxLength={MAX_AUTOMATION_INSTRUCTIONS}
-              hint="What the AI should do with each matching ticket, such as setting priority, tags, or Up Next."
+              hint="What the AI session should do for each matching ticket."
               disabled={busy}
               rootAttributes={key('instructions')}
             />
           ) : (
-            <>
-              <Select
-                name="automation-command"
-                label="Command"
-                value={draft.commandId}
-                disabled={busy || commandChoices.length === 0}
-                hint={commandChoices.length === 0 ? 'Add a command in Settings › Commands first.' : undefined}
-                rootAttributes={key('command')}
-                choices={[
-                  ...commandChoices,
-                  ...(missingCommand ? [{ value: draft.commandId, label: 'Missing command' }] : []),
-                ]}
-              />
-              <Select
-                name="automation-session"
-                label="Session"
-                value={draft.mode}
-                disabled={busy}
-                rootAttributes={key('session')}
-                choices={[
-                  { value: 'background', label: 'Background' },
-                  // HS2-NEHY0F: the server opens a visible AI terminal for the matched ticket.
-                  { value: 'terminal', label: 'New Terminal' },
-                ]}
-              />
-            </>
+            <Select
+              name="automation-command"
+              label="Command"
+              value={draft.commandId}
+              disabled={busy || commandChoices.length === 0}
+              hint={commandChoices.length === 0 ? 'Add a command in Settings › Commands first.' : undefined}
+              rootAttributes={key('command')}
+              choices={[
+                ...commandChoices,
+                ...(missingCommand ? [{ value: draft.commandId, label: 'Missing command' }] : []),
+              ]}
+            />
           )}
+          <Select
+            name="automation-session"
+            label="Session"
+            value={draft.mode}
+            disabled={busy}
+            rootAttributes={key('session')}
+            choices={[
+              { value: 'background', label: 'Background' },
+              // HS2-NEHY0F: the server opens a visible AI terminal for the matched ticket.
+              { value: 'terminal', label: 'New Terminal' },
+            ]}
+          />
           <Select
             name="automation-ai-tool"
             label="AI Tool"

@@ -1116,7 +1116,7 @@
       "id": "automation-rule-dialog",
       "name": "AutomationRuleDialog",
       "kind": "component",
-      "purpose": "Edit Automation Rule dialog for Project Settings › Automation: name, ticket search, Then (Triage with AI or Start an AI session with a command), the action's fields, AI tool, and Save Changes.",
+      "purpose": "Edit Automation Rule dialog for Project Settings › Automation: name, ticket search, Then (Start an AI session with instructions or with a command), the action's field, Session, AI tool, and Save Changes.",
       "publicExports": [
         {
           "name": "AutomationRuleDialog"

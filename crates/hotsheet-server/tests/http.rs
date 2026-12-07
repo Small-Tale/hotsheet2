@@ -9541,7 +9541,7 @@ async fn source_free_checkout_settings_round_trip_under_the_project_root() {
         {"id": "ux-intake", "name": "UX review intake", "enabled": true, "when": "tag:ux-review",
          "action": {"kind": "session", "command_id": "ux-intake", "mode": "background"}},
         {"id": "triage", "name": "Triage new tickets", "enabled": false, "when": "",
-         "action": {"kind": "triage", "instructions": "Tag by area."}}
+         "action": {"kind": "instructions", "instructions": "Tag by area.", "mode": "terminal"}}
     ]});
     let rules_saved = application
         .clone()
@@ -9563,8 +9563,30 @@ async fn source_free_checkout_settings_round_trip_under_the_project_root() {
         serde_json::from_slice(&std::fs::read(checkout.join(".hotsheet2/settings.json")).unwrap())
             .unwrap();
     assert_eq!(shared_rules["automation_rules"], rules_body["rules"]);
+    // HS2-V34WMB: a rule written under the legacy `triage` kind is stored as an instructions
+    // rule whose session runs in the background.
+    let legacy = application
+        .clone()
+        .oneshot(authed(
+            "PUT",
+            &rules_path,
+            Some(r#"{"rules":[{"id":"old","name":"Old","action":{"kind":"triage","instructions":"Do it."}}]}"#),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(legacy.status(), StatusCode::OK);
+    assert_eq!(
+        body_json(legacy).await["rules"][0]["action"],
+        serde_json::json!({"kind": "instructions", "instructions": "Do it.", "mode": "background"})
+    );
+    let restored = application
+        .clone()
+        .oneshot(authed("PUT", &rules_path, Some(&rules_body.to_string())))
+        .await
+        .unwrap();
+    assert_eq!(restored.status(), StatusCode::OK);
     for refused in [
-        r#"{"rules":[{"id":"a","name":"A","action":{"kind":"triage","instructions":""}}]}"#,
+        r#"{"rules":[{"id":"a","name":"A","action":{"kind":"instructions","instructions":""}}]}"#,
         r#"{"rules":[{"id":"group-new-tickets","name":"A","action":{"kind":"session","command_id":"c"}}]}"#,
         r#"{"rules":"none"}"#,
     ] {

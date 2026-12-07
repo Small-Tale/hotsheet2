@@ -1818,9 +1818,13 @@ export interface TrashSettings {
 export interface TicketCreationSettings {
   auto_group_new_tickets: boolean;
 }
-/** What an automation rule does for a matching new ticket (HS2-RTPZFT, `docs/39-automation-rules.md`). */
+/**
+ * What an automation rule does for a matching new ticket (HS2-RTPZFT, `docs/39-automation-rules.md`): start
+ * an AI session that carries out the rule's own instructions (HS2-V34WMB), or one that runs a saved AI command.
+ */
 export type AutomationRuleAction =
-  { kind: 'triage'; instructions: string } | { kind: 'session'; command_id: string; mode: 'background' | 'terminal' };
+  | { kind: 'instructions'; instructions: string; mode: 'background' | 'terminal' }
+  | { kind: 'session'; command_id: string; mode: 'background' | 'terminal' };
 /** One of a project's ordered automation rules (Project Settings › Automation, HS2-Q60S9A). */
 export interface AutomationRule {
   id: string;

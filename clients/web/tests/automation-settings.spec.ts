@@ -11,7 +11,7 @@ import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 /**
  * HS2-Q60S9A: Project Settings › Automation on a real isolated server. The built-in Group new
- * tickets rule comes first; New Rule… creates triage and session rules through Edit Automation
+ * tickets rule comes first; New Rule… creates instructions and session rules through Edit Automation
  * Rule, which writes only on Save Changes (HS2-RE1PS6); each rule's switch and "…" menu (Edit…,
  * Move Up, Move Down, Delete…) write the whole list; a server refusal shows in the dialog.
  */
@@ -98,7 +98,7 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
     await expect(region.getByRole('button', { name: /Group new tickets Rule Actions/ })).toHaveCount(0);
     await shot('built-in-only-1440');
 
-    // New Rule… → a triage rule. Typing never writes; Save Changes writes once.
+    // New Rule… → an instructions rule. Typing never writes; Save Changes writes once.
     await page.getByRole('button', { name: 'New Rule…' }).click();
     const dialog = page.locator('[data-dialog-component="automation-rule-dialog"]');
     await expect(dialog.getByRole('heading', { name: 'New Automation Rule' })).toBeVisible();
@@ -110,6 +110,9 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
     await dialog.getByRole('textbox', { name: 'Name' }).fill('Triage incoming bugs');
     await dialog.getByRole('textbox', { name: 'When a New Ticket Matches' }).fill('type:bug');
     await dialog.getByRole('textbox', { name: 'Instructions' }).fill('Set priority from the impact described.');
+    // HS2-V34WMB: an instructions rule starts a real AI session, in the background by default.
+    await expect(dialog.getByRole('combobox', { name: 'Then' })).toContainText('Start an AI Session with Instructions');
+    await expect(dialog.getByRole('combobox', { name: 'Session', exact: true })).toContainText('Background');
     await pick(page, dialog, 'AI Tool', 'Project Default');
     await shot('dialog-triage-1440');
     expect(puts).toHaveLength(0);
@@ -122,13 +125,13 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
       name: 'Triage incoming bugs',
       enabled: true,
       when: 'type:bug',
-      action: { kind: 'triage', instructions: 'Set priority from the impact described.' },
+      action: { kind: 'instructions', instructions: 'Set priority from the impact described.', mode: 'background' },
     });
     expect(saved[0].id).toMatch(/^triage-incoming-bugs-[a-z0-9]{4}$/);
     expect(saved[0].ai_tool).toBeUndefined();
     const triageSwitch = region.getByRole('switch', { name: 'Triage incoming bugs' });
     await expect(triageSwitch).toBeChecked();
-    await expect(region).toContainText('When type:bug · Then triage with AI');
+    await expect(region).toContainText('When type:bug · Then start an AI session in the background');
 
     // New Rule… → a session rule; switching Then keeps the typed name.
     await page.getByRole('button', { name: 'New Rule…' }).click();
@@ -179,7 +182,7 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
       'Set priority from the impact described.',
     );
     await dialog.getByRole('textbox', { name: 'Name' }).fill('Triage bugs');
-    const refusal = 'triage rule `x` instructions exceed 4000 characters';
+    const refusal = 'rule `x` instructions exceed 4000 characters';
     await page.route('**/automation-rules', (route) =>
       route.request().method() === 'PUT' ? route.fulfill({ status: 400, json: { error: refusal } }) : route.fallback(),
     );
@@ -262,7 +265,7 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
           name: 'Triage incoming bugs',
           enabled: false,
           when: 'type:bug',
-          action: { kind: 'triage', instructions: 'Set priority from the impact described.' },
+          action: { kind: 'instructions', instructions: 'Set priority from the impact described.', mode: 'background' },
         },
       ],
     });
@@ -339,7 +342,7 @@ test('HS2-PV2F9H Automation follows rule and Group new tickets changes made by a
           name: 'Triage incoming bugs',
           enabled: true,
           when: 'type:bug',
-          action: { kind: 'triage', instructions: 'Set priority from the impact described.' },
+          action: { kind: 'instructions', instructions: 'Set priority from the impact described.', mode: 'background' },
         },
       ],
     });
@@ -377,7 +380,7 @@ test('HS2-PV2F9H Automation follows rule and Group new tickets changes made by a
             id: 'cli-rule-c3d4',
             name: 'Added from the CLI',
             when: '',
-            action: { kind: 'triage', instructions: 'Tag it.' },
+            action: { kind: 'instructions', instructions: 'Tag it.', mode: 'background' },
           },
         ]),
       ],

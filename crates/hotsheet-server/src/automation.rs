@@ -5,68 +5,55 @@
 //! (`docs/35` §35.8): a server write's `created` event, or an external write the watcher reports
 //! for a ticket created within [`auto_group::NEW_TICKET_WINDOW`]. New tickets are coalesced per
 //! store for [`auto_group::COALESCE`], and each ticket is considered at most once per server run,
-//! so the rules' own writes never trigger them again.
+//! so the sessions' own writes never trigger the rules again.
 //!
-//! A `triage` rule runs one private AI turn per burst for the tickets its search matches, on the
-//! rule's AI tool or the project's ordered tools with their backups, within
-//! [`auto_group::TURN_LIMIT`]. The usable changes in the reply are written as the system actor
-//! [`AUTOMATION_ACTOR`], with a note naming the rule and each change. A later rule sees an earlier
-//! rule's changes.
-//!
-//! A `session` rule starts an AI session with its saved AI command for each matching new ticket
-//! (HS2-DFC0T3): the session claims that ticket and receives the command's prompt, through the
-//! same provider order, claim fence and failure notes as a manual AI command run. Only the first
-//! matching session rule starts a session for a ticket. A `terminal` rule opens the session in a
-//! new, visible AI terminal instead of the background (HS2-NEHY0F,
-//! [`crate::routes::ticket_terminals`]). The built-in grouping rule stays in
-//! [`crate::auto_group`].
+//! Every rule starts an AI session for each matching new ticket: the session claims that ticket
+//! and works it through the same provider order, claim fence and failure notes as a manual AI
+//! command run. An `instructions` rule's session receives the rule's own instructions and can do
+//! any work they ask for; Hot Sheet does not limit it to a field list (HS2-V34WMB). A `session`
+//! rule's session receives its saved AI command's prompt (HS2-DFC0T3). Either kind opens the
+//! session in a new, visible AI terminal instead of the background when its mode is `terminal`
+//! (HS2-NEHY0F, [`crate::routes::ticket_terminals`]). Only the first matching rule starts a
+//! session for a ticket; each later matching rule notes that it was skipped. The built-in
+//! grouping rule stays in [`crate::auto_group`].
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Instant;
 
 use hotsheet_model::{Status, Ulid};
-use hotsheet_ticketing::automation::{
-    AutomationRule, RuleAction, SessionMode, TRIAGE_BATCH_LIMIT, TriageChange, TriageTicket,
-    category_keys, parse_triage_reply, rule_matches, triage_note, triage_prompt,
-};
+use hotsheet_ticketing::automation::{AutomationRule, RuleAction, SessionMode, rule_matches};
+use hotsheet_ticketing::commands::{CommandDefinition, CommandKind};
 use hotsheet_ticketing::groups::GroupRegistry;
 use hotsheet_ticketing::{Settings, ops};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::AppState;
-use crate::auto_group::{
-    COALESCE, NEW_TICKET_WINDOW, PrivateTurn, TURN_LIMIT, run_private_turn, try_ordered_tools,
-};
+use crate::auto_group::{COALESCE, NEW_TICKET_WINDOW};
+use crate::routes::command_schedules::CommandSource;
 
-/// The system actor recorded on automation rule changes and notes.
+/// The system actor recorded on automation rule notes.
 pub const AUTOMATION_ACTOR: &str = "hotsheet-automation";
 
-/// One triage turn's request.
-pub struct TriageRequest<'a> {
-    pub project_root: &'a Path,
-    pub store_root: &'a Path,
-    pub settings: &'a Settings,
-    pub rule: &'a AutomationRule,
-    pub prompt: &'a str,
-    pub tickets: &'a [TriageTicket],
-    pub categories: &'a [String],
+/// What a rule's AI session runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionCommand {
+    /// A saved AI command of the project (HS2-DFC0T3).
+    Saved { id: String, title: String },
+    /// The rule's own instructions, as an AI command named for the rule (HS2-V34WMB).
+    Instructions,
 }
 
-/// Runs one private triage turn and returns the assistant's text; injectable for tests.
-pub type Ask = Arc<dyn Fn(&TriageRequest<'_>) -> Result<String, String> + Send + Sync>;
-
-/// One session rule's request to start an AI session for a new ticket (HS2-DFC0T3).
+/// One rule's request to start an AI session for a new ticket (HS2-DFC0T3, HS2-V34WMB).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRequest {
     /// The checkout the ticket belongs to.
     pub reference: String,
     pub rule_id: String,
     pub rule_name: String,
-    pub command_id: String,
-    pub command_title: String,
+    pub command: SessionCommand,
     /// The qualified ticket id, `<connection>:<native>`.
     pub ticket_id: String,
     pub ticket_slug: String,
@@ -77,23 +64,51 @@ pub struct SessionRequest {
     pub terminal: bool,
 }
 
+impl SessionRequest {
+    /// The AI command the delivery path resolves for this session.
+    fn source(&self) -> CommandSource<'_> {
+        match &self.command {
+            SessionCommand::Saved { id, .. } => CommandSource::Saved(id),
+            SessionCommand::Instructions => {
+                CommandSource::Inline(Box::new(rule_command(&self.rule_id, &self.rule_name)))
+            }
+        }
+    }
+
+    /// How a ticket note names what the session runs.
+    fn runs(&self) -> String {
+        match &self.command {
+            SessionCommand::Saved { title, .. } => format!("with the command **{title}**"),
+            SessionCommand::Instructions => "with the rule's instructions".to_owned(),
+        }
+    }
+}
+
+/// The AI command an `instructions` rule's session runs: named for the rule, with the project's
+/// ordered AI tools (or the rule's own tool). The prompt travels with the session request.
+pub(crate) fn rule_command(rule_id: &str, rule_name: &str) -> CommandDefinition {
+    serde_json::from_value(serde_json::json!({
+        "id": format!("automation-rule-{rule_id}"),
+        "title": rule_name,
+        "kind": "ai",
+    }))
+    .expect("an AI command definition parses")
+}
+
 /// Starts one AI session; injectable for tests. It must not block: the default spawns the
 /// delivery on the server's runtime and records its outcome on the ticket.
 pub type Launch = Arc<dyn Fn(SessionRequest) + Send + Sync>;
 
 struct Engine {
-    ask: Ask,
     launch: Launch,
 }
 
 /// Start the subscriber with the project's AI tools. The handle keeps the bus task.
 pub fn spawn_automation(state: AppState) -> tokio::task::JoinHandle<()> {
-    let asking = state.clone();
     let launching = state.clone();
     let runtime = tokio::runtime::Handle::current();
     spawn_automation_with(
         state,
-        Arc::new(move |request: &TriageRequest<'_>| ask_tools(&asking, request)),
         Arc::new(move |request: SessionRequest| {
             let state = launching.clone();
             runtime.spawn(async move { start_session(&state, request).await });
@@ -101,16 +116,12 @@ pub fn spawn_automation(state: AppState) -> tokio::task::JoinHandle<()> {
     )
 }
 
-/// Start the subscriber with a given `ask` and `launch` (tests pass scripted ones).
-pub fn spawn_automation_with(
-    state: AppState,
-    ask: Ask,
-    launch: Launch,
-) -> tokio::task::JoinHandle<()> {
+/// Start the subscriber with a given `launch` (tests pass a recording one).
+pub fn spawn_automation_with(state: AppState, launch: Launch) -> tokio::task::JoinHandle<()> {
     let mut events = state.subscribe();
     let (queued, pending) = mpsc::channel::<(String, String)>();
     let worker = state.clone();
-    let engine = Engine { ask, launch };
+    let engine = Engine { launch };
     std::thread::Builder::new()
         .name("hotsheet-automation".into())
         .spawn(move || work(&worker, &pending, &engine))
@@ -206,7 +217,8 @@ fn checkout_for(state: &AppState, store_root: &Path) -> Option<(String, PathBuf,
         })
 }
 
-/// Run every enabled rule, in order, on one store's batch of new tickets.
+/// Run every enabled rule, in order, on one store's batch of new tickets. The first matching
+/// rule starts a ticket's session; a later matching rule notes that it was skipped.
 fn run_rules(state: &AppState, store_id: &str, ids: &[Ulid], engine: &Engine) {
     let Some(entry) = state.host.get(store_id) else {
         return;
@@ -225,146 +237,110 @@ fn run_rules(state: &AppState, store_id: &str, ids: &[Ulid], engine: &Engine) {
     if !rules.iter().any(|rule| rule.enabled) {
         return;
     }
-    let categories = category_keys(settings.get_effective("categories").ok().flatten().as_ref());
     let group_names = GroupRegistry::for_checkout(&project_root).names().ok();
-    // Only the first matching session rule starts a session for a ticket.
-    let mut sessions: HashSet<Ulid> = HashSet::new();
+    let now = time::OffsetDateTime::now_utc();
+    let tickets: Vec<hotsheet_model::Ticket> = ids
+        .iter()
+        .filter_map(|id| entry.store.read_ticket(id).ok())
+        .filter(|ticket| is_new(ticket, now))
+        .collect();
+    // The rule that started each ticket's session.
+    let mut started: HashMap<Ulid, String> = HashMap::new();
     for rule in rules.iter().filter(|rule| rule.enabled) {
-        // Re-read per rule, so a later rule sees an earlier rule's changes.
-        let now = time::OffsetDateTime::now_utc();
-        let matched: Vec<hotsheet_model::Ticket> = ids
+        for ticket in tickets
             .iter()
-            .filter_map(|id| entry.store.read_ticket(id).ok())
-            .filter(|ticket| is_new(ticket, now))
             .filter(|ticket| rule_matches(rule, ticket, now, group_names.as_ref()))
-            .collect();
-        let instructions = match &rule.action {
-            RuleAction::Triage { instructions } => instructions,
-            RuleAction::Session { command_id, mode } => {
-                for ticket in matched {
-                    if sessions.insert(ticket.id) {
-                        session_rule(
-                            state,
-                            &entry,
-                            engine,
-                            SessionRule {
-                                reference: &reference,
-                                settings: &settings,
-                                rule,
-                                command_id,
-                                mode: *mode,
-                            },
-                            &ticket,
-                        );
-                    }
-                }
+        {
+            if let Some(first) = started.get(&ticket.id) {
+                add_note(
+                    state,
+                    &entry,
+                    &ticket.id,
+                    format!("Automation rule {} skipped this ticket", rule.name.trim()),
+                    format!(
+                        "Automation rule **{}** also matched this ticket, but rule **{first}** \
+already started its AI session, so it started none.",
+                        rule.name.trim()
+                    ),
+                );
                 continue;
             }
-        };
-        let ask = &engine.ask;
-        for chunk in matched.chunks(TRIAGE_BATCH_LIMIT) {
-            let tickets: Vec<TriageTicket> = chunk.iter().map(TriageTicket::from_ticket).collect();
-            let prompt = triage_prompt(rule, instructions, &tickets, &categories);
-            let reply = match ask(&TriageRequest {
-                project_root: &project_root,
-                store_root: &store_root,
-                settings: &settings,
-                rule,
-                prompt: &prompt,
-                tickets: &tickets,
-                categories: &categories,
-            }) {
-                Ok(reply) => reply,
-                Err(error) => {
-                    tracing::info!(%error, rule = %rule.id, tickets = tickets.len(), "automation rule skipped");
-                    break;
-                }
-            };
-            let changes = match parse_triage_reply(&reply, &tickets, &categories) {
-                Ok(changes) => changes,
-                Err(error) => {
-                    tracing::info!(%error, rule = %rule.id, "automation rule reply was unusable");
-                    continue;
-                }
-            };
-            for change in changes {
-                if let Some(ticket) = chunk.iter().find(|ticket| ticket.slug == change.slug) {
-                    apply(state, &entry, rule, &ticket.id, &change);
-                }
-            }
+            started.insert(ticket.id, rule.name.trim().to_owned());
+            session_rule(state, &entry, engine, &reference, &settings, rule, ticket);
         }
     }
 }
 
-struct SessionRule<'a> {
-    reference: &'a str,
-    settings: &'a Settings,
-    rule: &'a AutomationRule,
-    command_id: &'a str,
-    mode: SessionMode,
-}
-
-/// Ask the launcher to start a session rule's AI session for one new ticket, or record on the
-/// ticket why it cannot start.
+/// Ask the launcher to start a rule's AI session for one new ticket, or record on the ticket why
+/// it cannot start.
 fn session_rule(
     state: &AppState,
     entry: &crate::multistore::StoreEntry,
     engine: &Engine,
-    session: SessionRule<'_>,
+    reference: &str,
+    settings: &Settings,
+    rule: &AutomationRule,
     ticket: &hotsheet_model::Ticket,
 ) {
-    let rule = session.rule;
-    let command = hotsheet_ticketing::commands::from_settings(session.settings)
-        .ok()
-        .and_then(|commands| {
-            commands.into_iter().find(|command| {
-                command.id == session.command_id
-                    && command.kind == hotsheet_ticketing::commands::CommandKind::Ai
-            })
-        });
-    let Some(command) = command else {
-        add_note(
-            state,
-            entry,
-            &ticket.id,
-            format!(
-                "Automation rule {} could not start a session",
-                rule.name.trim()
-            ),
-            format!(
-                "Automation rule **{}** could not start an AI session: the project has no AI command `{}`.",
-                rule.name.trim(),
-                session.command_id
-            ),
-        );
-        return;
+    let (command, prompt, mode) = match &rule.action {
+        RuleAction::Instructions { instructions, mode } => {
+            (SessionCommand::Instructions, instructions.clone(), *mode)
+        }
+        RuleAction::Session { command_id, mode } => {
+            let command = hotsheet_ticketing::commands::from_settings(settings)
+                .ok()
+                .and_then(|commands| {
+                    commands.into_iter().find(|command| {
+                        command.id == *command_id && command.kind == CommandKind::Ai
+                    })
+                });
+            let Some(command) = command else {
+                add_note(
+                    state,
+                    entry,
+                    &ticket.id,
+                    format!(
+                        "Automation rule {} could not start a session",
+                        rule.name.trim()
+                    ),
+                    format!(
+                        "Automation rule **{}** could not start an AI session: the project has no AI command `{command_id}`.",
+                        rule.name.trim(),
+                    ),
+                );
+                return;
+            };
+            (
+                SessionCommand::Saved {
+                    id: command.id.clone(),
+                    title: command.title.trim().to_owned(),
+                },
+                command.prompt.unwrap_or_default(),
+                *mode,
+            )
+        }
     };
     let qualified = format!(
         "{}:{}",
         crate::multistore::store_url_id(&entry.store),
         ticket.id
     );
-    let prompt = session_prompt(
-        command.prompt.as_deref().unwrap_or_default(),
-        rule,
-        &ticket.slug,
-        &qualified,
-    );
+    let prompt = session_prompt(&prompt, rule, &ticket.slug, &qualified);
     (engine.launch)(SessionRequest {
-        reference: session.reference.to_owned(),
+        reference: reference.to_owned(),
         rule_id: rule.id.clone(),
         rule_name: rule.name.trim().to_owned(),
-        command_id: command.id.clone(),
-        command_title: command.title.trim().to_owned(),
+        command,
         ticket_id: qualified,
         ticket_slug: ticket.slug.clone(),
         tool: rule.ai_tool.clone(),
         prompt,
-        terminal: session.mode == SessionMode::Terminal,
+        terminal: mode == SessionMode::Terminal,
     });
 }
 
-/// The turn a session rule sends: the command's own prompt, applied to the matched ticket.
+/// The turn a rule's session receives: the rule's instructions or its command's prompt, applied
+/// to the matched ticket.
 pub(crate) fn session_prompt(
     command_prompt: &str,
     rule: &AutomationRule,
@@ -393,7 +369,7 @@ async fn start_session(state: &AppState, request: SessionRequest) {
             state,
             crate::routes::ticket_terminals::TicketTerminalStart {
                 reference: &request.reference,
-                command_id: &request.command_id,
+                command: request.source(),
                 ticket_id: &request.ticket_id,
                 ticket_slug: &request.ticket_slug,
                 tool: request.tool.as_deref(),
@@ -406,7 +382,7 @@ async fn start_session(state: &AppState, request: SessionRequest) {
         crate::routes::command_schedules::start_ai_session_for_ticket(
             state,
             &request.reference,
-            &request.command_id,
+            request.source(),
             &request.ticket_id,
             &request.ticket_slug,
             request.tool.as_deref(),
@@ -425,6 +401,7 @@ async fn start_session(state: &AppState, request: SessionRequest) {
     let (Some(entry), Ok(id)) = (state.host.get(store), native.parse::<Ulid>()) else {
         return;
     };
+    let runs = request.runs();
     let (summary, text) = match start {
         crate::routes::command_schedules::TicketSessionStart::Started { tool } => (
             format!(
@@ -432,8 +409,8 @@ async fn start_session(state: &AppState, request: SessionRequest) {
                 request.rule_name
             ),
             format!(
-                "Automation rule **{}** started an AI session ({tool}) {place} with the command **{}** for this ticket.",
-                request.rule_name, request.command_title
+                "Automation rule **{}** started an AI session ({tool}) {place} {runs} for this ticket.",
+                request.rule_name
             ),
         ),
         crate::routes::command_schedules::TicketSessionStart::Failed { reason } => (
@@ -442,8 +419,8 @@ async fn start_session(state: &AppState, request: SessionRequest) {
                 request.rule_name
             ),
             format!(
-                "Automation rule **{}** could not start an AI session {place} with the command **{}** (`{reason}`).",
-                request.rule_name, request.command_title
+                "Automation rule **{}** could not start an AI session {place} {runs} (`{reason}`).",
+                request.rule_name
             ),
         ),
     };
@@ -485,114 +462,6 @@ fn system_actor() -> hotsheet_model::NoteActor {
     }
 }
 
-/// Write one ticket's triage changes and the note that explains them.
-fn apply(
-    state: &AppState,
-    entry: &crate::multistore::StoreEntry,
-    rule: &AutomationRule,
-    id: &Ulid,
-    change: &TriageChange,
-) {
-    let Ok(current) = entry.store.read_ticket(id) else {
-        return;
-    };
-    if matches!(current.status, Status::Deleted | Status::Moved) {
-        return;
-    }
-    let tags = (!change.add_tags.is_empty()).then(|| {
-        let mut tags = current.tags.clone();
-        for tag in &change.add_tags {
-            if !tags.iter().any(|known| known.eq_ignore_ascii_case(tag)) {
-                tags.push(tag.clone());
-            }
-        }
-        tags
-    });
-    // A person may have moved the ticket on while the AI was thinking; never undo that.
-    let status = change
-        .status
-        .filter(|_| matches!(current.status, Status::Backlog | Status::NotStarted));
-    let patch = ops::TicketPatch {
-        tags,
-        priority: change.priority,
-        up_next: change.up_next,
-        status,
-        category: change.category.clone(),
-        actor: Some(system_actor()),
-        ..ops::TicketPatch::default()
-    };
-    match ops::update(&entry.store, id, crate::now(), patch) {
-        Ok(updated) => state.changed_in(entry, "updated", &updated),
-        Err(error) => {
-            tracing::warn!(%error, rule = %rule.id, "automation rule could not write a change");
-            return;
-        }
-    }
-    let applied = TriageChange {
-        status,
-        ..change.clone()
-    };
-    let note = ops::add_note_with_metadata(
-        &entry.store,
-        id,
-        Ulid::new(),
-        crate::now(),
-        hotsheet_model::NoteKind::default(),
-        ops::NoteMetadataInput {
-            summary: Some(format!(
-                "Automation rule {} triaged this ticket",
-                rule.name.trim()
-            )),
-            actor: Some(system_actor()),
-            ..ops::NoteMetadataInput::default()
-        },
-        triage_note(rule, &applied),
-    );
-    match note {
-        Ok(updated) => state.changed_in(entry, "updated", &updated),
-        Err(error) => {
-            tracing::warn!(%error, rule = %rule.id, "automation rule could not add its note")
-        }
-    }
-}
-
-/// Try the rule's tool, or the project's configured tools in order, within one turn budget.
-fn ask_tools(state: &AppState, request: &TriageRequest<'_>) -> Result<String, String> {
-    let order = match &request.rule.ai_tool {
-        Some(tool) => vec![tool.clone()],
-        None => hotsheet_ticketing::sync_ai::configured_ai_tools(request.settings),
-    };
-    if order.is_empty() {
-        return Err("no default AI tool is configured for this project".into());
-    }
-    let available = hotsheet_plugins::detected_drivable_plugins(&state.plugin_dirs)
-        .iter()
-        .map(|plugin| plugin.id().to_owned())
-        .collect::<Vec<_>>();
-    let deadline = Instant::now() + TURN_LIMIT;
-    try_ordered_tools(&order, &available, |tool| {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err("turn budget exhausted".into());
-        }
-        let reply = run_private_turn(
-            state,
-            &PrivateTurn {
-                project_root: request.project_root,
-                store_root: request.store_root,
-                prompt: request.prompt,
-                label: "hotsheet-automation",
-            },
-            tool,
-            remaining,
-        )?;
-        // A completed but unusable reply leaves room for the next configured tool.
-        parse_triage_reply(&reply, request.tickets, request.categories)
-            .map_err(|error| format!("unusable automation reply: {error}"))?;
-        Ok(reply)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -603,7 +472,6 @@ mod tests {
     #[cfg(unix)] // HS2-NEHY0F: used only by the Unix-only terminal tests
     use axum::extract::State;
 
-    use hotsheet_model::Priority;
     use hotsheet_ticketing::{FsStore, NewTicket, StoreMetadata};
 
     struct Harness {
@@ -611,21 +479,17 @@ mod tests {
         state: AppState,
         entry: crate::multistore::StoreEntry,
         code: PathBuf,
-        prompts: Arc<Mutex<Vec<String>>>,
         launches: Arc<Mutex<Vec<SessionRequest>>>,
     }
 
-    /// A served Git store linked to a registered checkout, with the rules running on a scripted
-    /// `ask` that answers `reply(prompt)` and records every prompt.
-    fn harness(reply: impl Fn(&str) -> String + Send + Sync + 'static) -> Harness {
-        harness_with(reply, |_, state| state)
+    /// A served Git store linked to a registered checkout, with the rules running on a launcher
+    /// that records every session request.
+    fn harness() -> Harness {
+        harness_with(|_, state| state)
     }
 
     /// [`harness`], with `configure` adjusting the server state before the rules start.
-    fn harness_with(
-        reply: impl Fn(&str) -> String + Send + Sync + 'static,
-        configure: impl FnOnce(&Path, AppState) -> AppState,
-    ) -> Harness {
+    fn harness_with(configure: impl FnOnce(&Path, AppState) -> AppState) -> Harness {
         let dir = tempfile::tempdir().unwrap();
         let code = dir.path().join("code");
         std::fs::create_dir_all(&code).unwrap();
@@ -644,16 +508,10 @@ mod tests {
         );
         state.host.register(state.default_entry());
         let entry = state.default_entry();
-        let prompts = Arc::new(Mutex::new(Vec::new()));
-        let seen = prompts.clone();
         let launches = Arc::new(Mutex::new(Vec::new()));
         let launched = launches.clone();
         drop(spawn_automation_with(
             state.clone(),
-            Arc::new(move |request: &TriageRequest<'_>| {
-                seen.lock().unwrap().push(request.prompt.to_owned());
-                Ok(reply(request.prompt))
-            }),
             Arc::new(move |request: SessionRequest| launched.lock().unwrap().push(request)),
         ));
         Harness {
@@ -661,7 +519,6 @@ mod tests {
             state,
             entry,
             code,
-            prompts,
             launches,
         }
     }
@@ -691,17 +548,6 @@ mod tests {
         .unwrap()
     }
 
-    fn slugs(prompt: &str) -> Vec<String> {
-        let context: serde_json::Value =
-            serde_json::from_str(prompt.lines().last().unwrap()).unwrap();
-        context["tickets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|ticket| ticket["slug"].as_str().unwrap().to_owned())
-            .collect()
-    }
-
     async fn wait_for(mut done: impl FnMut() -> bool) -> bool {
         for _ in 0..200 {
             if done() {
@@ -712,31 +558,26 @@ mod tests {
         false
     }
 
-    /// HS2-RTPZFT: matching new tickets are triaged in one coalesced turn per rule; the
-    /// changes and a note naming the rule are written by the automation actor; a ticket the
-    /// search does not match is never offered, and the rule's own writes do not ask again.
+    /// HS2-V34WMB: an instructions rule (including one saved under the legacy `triage` kind)
+    /// starts an AI session for each matching new ticket whose prompt is the rule's own
+    /// instructions, so the session can do any work; there is no field list or JSON reply. A
+    /// later matching rule notes that it was skipped, a disabled rule and an unmatched ticket start
+    /// nothing, and later edits never start another session.
     #[tokio::test(flavor = "multi_thread")]
-    async fn hs2_rtpzft_matching_new_tickets_are_triaged_once_with_a_note() {
-        let harness = harness(|prompt| {
-            let changes: Vec<serde_json::Value> = slugs(prompt)
-                .into_iter()
-                .map(|slug| {
-                    serde_json::json!({"slug": slug, "add_tags": ["triaged"], "priority": "high",
-                                       "up_next": true, "category": "bug",
-                                       "reason": "Synthetic reason."})
-                })
-                .collect();
-            serde_json::json!({ "changes": changes }).to_string()
-        });
+    async fn hs2_v34wmb_instructions_rule_starts_a_session_with_its_instructions() {
+        let harness = harness();
+        set_commands(&harness);
         set_rules(
             &harness,
             serde_json::json!([
                 {"id": "off", "name": "Disabled", "enabled": false,
-                 "action": {"kind": "triage", "instructions": "Never runs."}},
-                {"id": "ux", "name": "UX intake", "when": "tag:ux-review",
-                 "action": {"kind": "session", "command_id": "ux-intake"}},
-                {"id": "triage-ux", "name": "Triage UX", "when": "tag:ux-review",
-                 "action": {"kind": "triage", "instructions": "Tag and prioritize."}}
+                 "action": {"kind": "instructions", "instructions": "Never runs."}},
+                {"id": "intake", "name": "Intake UX review", "when": "tag:ux-review",
+                 "ai_tool": "claude",
+                 "action": {"kind": "triage",
+                            "instructions": "If this is a UX Review intake ticket, do the intake work right away."}},
+                {"id": "ux", "name": "UX intake command", "when": "tag:ux-review",
+                 "action": {"kind": "session", "command_id": "ux-intake"}}
             ]),
         );
         let first = create(&harness, "First UX report", &["ux-review"]);
@@ -745,118 +586,122 @@ mod tests {
         harness.state.changed_in(&harness.entry, "created", &first);
         harness.state.changed_in(&harness.entry, "changed", &second);
         harness.state.changed_in(&harness.entry, "created", &other);
-
-        let store = harness.entry.store.clone();
-        let (a, b) = (first.id, second.id);
         assert!(
             wait_for(|| {
-                [a, b].iter().all(|id| {
-                    store
-                        .read_ticket(id)
-                        .unwrap()
-                        .notes
+                harness.launches.lock().unwrap().len() == 2
+                    && [first.id, second.id]
                         .iter()
-                        .any(|note| note.text.contains("Automation rule **Triage UX**"))
-                })
+                        .all(|id| notes_with(&harness, id, "also matched this ticket") == 1)
             })
             .await,
-            "both matching tickets were triaged"
+            "both matching tickets started one session each"
         );
-        for id in [a, b] {
-            let ticket = store.read_ticket(&id).unwrap();
-            assert_eq!(ticket.tags, ["ux-review", "triaged"]);
-            assert_eq!(ticket.priority, Priority::High);
-            assert!(ticket.up_next);
-            assert_eq!(ticket.category, "bug");
-            let note = ticket
-                .notes
+        let launches = harness.launches.lock().unwrap().clone();
+        for ticket in [&first, &second] {
+            let launch = launches
                 .iter()
-                .find(|note| note.text.contains("Triage UX"))
+                .find(|launch| launch.ticket_slug == ticket.slug)
                 .unwrap();
-            assert!(note.text.contains("Reason: Synthetic reason."));
+            assert_eq!(launch.rule_id, "intake");
+            assert_eq!(launch.rule_name, "Intake UX review");
+            assert_eq!(launch.command, SessionCommand::Instructions);
+            assert_eq!(launch.tool.as_deref(), Some("claude"));
+            assert!(!launch.terminal, "background by default");
+            assert!(launch.prompt.starts_with(
+                "If this is a UX Review intake ticket, do the intake work right away.\n\n"
+            ));
+            assert!(launch.prompt.contains(&ticket.slug));
+            assert!(
+                !launch.prompt.contains("JSON"),
+                "no reply format is imposed"
+            );
+            let skipped = harness
+                .entry
+                .store
+                .read_ticket(&ticket.id)
+                .unwrap()
+                .notes
+                .into_iter()
+                .find(|note| note.text.contains("also matched this ticket"))
+                .unwrap();
+            assert!(skipped.text.contains(
+                "**UX intake command** also matched this ticket, but rule **Intake UX review**"
+            ));
             assert_eq!(
-                note.actor.as_ref().and_then(|actor| actor.id.as_deref()),
+                skipped.actor.as_ref().and_then(|actor| actor.id.as_deref()),
                 Some(AUTOMATION_ACTOR)
             );
         }
-        let prompts = harness.prompts.lock().unwrap().clone();
-        assert_eq!(prompts.len(), 1, "one coalesced turn: {prompts:?}");
-        assert!(prompts[0].contains("Tag and prioritize."));
-        assert!(!prompts[0].contains("Unrelated"));
-        assert!(!prompts[0].contains("Never runs."));
-        let untouched = store.read_ticket(&other.id).unwrap();
-        assert!(untouched.tags.is_empty());
-        assert!(!untouched.up_next);
+        assert!(
+            launches
+                .iter()
+                .all(|launch| launch.ticket_slug != other.slug),
+            "an unmatched ticket starts nothing"
+        );
+        let untouched = harness.entry.store.read_ticket(&other.id).unwrap();
+        assert!(untouched.notes.is_empty());
 
-        // Later edits, including the rule's own, never ask again.
+        // Later edits, including the session's own, never start another session.
         harness.state.changed_in(&harness.entry, "updated", &first);
         harness.state.changed_in(&harness.entry, "changed", &second);
         tokio::time::sleep(COALESCE + Duration::from_millis(500)).await;
-        assert_eq!(harness.prompts.lock().unwrap().len(), 1);
+        assert_eq!(harness.launches.lock().unwrap().len(), 2);
     }
 
-    /// HS2-RTPZFT: rules run in order and a later rule's search sees an earlier rule's tags.
+    /// HS2-V34WMB: an instructions rule saved with `mode: terminal` asks for a new terminal.
     #[tokio::test(flavor = "multi_thread")]
-    async fn hs2_rtpzft_later_rules_see_earlier_changes() {
-        let harness = harness(|prompt| {
-            let tag = if prompt.contains("First rule") {
-                "needs-review"
-            } else {
-                "reviewed"
-            };
-            let changes: Vec<serde_json::Value> = slugs(prompt)
-                .into_iter()
-                .map(|slug| serde_json::json!({"slug": slug, "add_tags": [tag]}))
-                .collect();
-            serde_json::json!({ "changes": changes }).to_string()
-        });
+    async fn hs2_v34wmb_instructions_rule_can_open_a_terminal() {
+        let harness = harness();
         set_rules(
             &harness,
             serde_json::json!([
-                {"id": "first", "name": "First rule",
-                 "action": {"kind": "triage", "instructions": "First rule."}},
-                {"id": "second", "name": "Second rule", "when": "tag:needs-review",
-                 "action": {"kind": "triage", "instructions": "Second rule."}}
+                {"id": "visible", "name": "Visible intake",
+                 "action": {"kind": "instructions", "instructions": "Do it.", "mode": "terminal"}}
             ]),
         );
-        let ticket = create(&harness, "Chained", &[]);
+        let ticket = create(&harness, "Visible", &[]);
         harness.state.changed_in(&harness.entry, "created", &ticket);
-        let store = harness.entry.store.clone();
-        assert!(
-            wait_for(|| store.read_ticket(&ticket.id).unwrap().tags.len() == 2).await,
-            "both rules ran"
-        );
-        assert_eq!(
-            store.read_ticket(&ticket.id).unwrap().tags,
-            ["needs-review", "reviewed"]
-        );
-        assert_eq!(harness.prompts.lock().unwrap().len(), 2);
+        assert!(wait_for(|| harness.launches.lock().unwrap().len() == 1).await);
+        let launch = harness.launches.lock().unwrap()[0].clone();
+        assert!(launch.terminal);
+        assert_eq!(launch.command, SessionCommand::Instructions);
     }
 
-    /// HS2-RTPZFT: no rules, or only session rules, spend no turn; an unusable reply writes
-    /// nothing.
+    /// HS2-RTPZFT: no rules, or only disabled rules, start nothing.
     #[tokio::test(flavor = "multi_thread")]
-    async fn hs2_rtpzft_no_triage_rule_or_unusable_reply_writes_nothing() {
-        let harness = harness(|_| "I would rather not.".into());
+    async fn hs2_rtpzft_no_enabled_rule_starts_nothing() {
+        let harness = harness();
         let none = create(&harness, "No rules", &[]);
         harness.state.changed_in(&harness.entry, "created", &none);
-        tokio::time::sleep(COALESCE + Duration::from_millis(500)).await;
-        assert!(harness.prompts.lock().unwrap().is_empty());
-
         set_rules(
             &harness,
             serde_json::json!([
-                {"id": "triage", "name": "Triage",
-                 "action": {"kind": "triage", "instructions": "Sort it."}}
+                {"id": "off", "name": "Off", "enabled": false,
+                 "action": {"kind": "instructions", "instructions": "Sort it."}}
             ]),
         );
-        let ticket = create(&harness, "Unusable reply", &[]);
+        let ticket = create(&harness, "Disabled rule", &[]);
         harness.state.changed_in(&harness.entry, "created", &ticket);
-        assert!(wait_for(|| !harness.prompts.lock().unwrap().is_empty()).await);
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let after = harness.entry.store.read_ticket(&ticket.id).unwrap();
-        assert!(after.tags.is_empty());
-        assert!(after.notes.is_empty());
+        tokio::time::sleep(COALESCE + Duration::from_millis(500)).await;
+        assert!(harness.launches.lock().unwrap().is_empty());
+        assert!(
+            harness
+                .entry
+                .store
+                .read_ticket(&ticket.id)
+                .unwrap()
+                .notes
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn hs2_v34wmb_rule_command_is_an_ai_command_named_for_the_rule() {
+        let command = rule_command("intake", "Intake UX review");
+        assert_eq!(command.id, "automation-rule-intake");
+        assert_eq!(command.title, "Intake UX review");
+        assert_eq!(command.kind, CommandKind::Ai);
+        assert!(command.prompt.is_none() && command.tool.is_none());
     }
 
     fn set_commands(harness: &Harness) {
@@ -890,7 +735,7 @@ mod tests {
     /// matching session rule launches, and an unmatched ticket never does.
     #[tokio::test(flavor = "multi_thread")]
     async fn hs2_dfc0t3_session_rule_launches_the_command_for_each_match() {
-        let harness = harness(|_| r#"{"changes":[]}"#.into());
+        let harness = harness();
         set_commands(&harness);
         set_rules(
             &harness,
@@ -914,8 +759,13 @@ mod tests {
             .find(|launch| launch.ticket_slug == first.slug)
             .unwrap();
         assert_eq!(ux.rule_id, "ux");
-        assert_eq!(ux.command_id, "ux-intake");
-        assert_eq!(ux.command_title, "Process UX review intake");
+        assert_eq!(
+            ux.command,
+            SessionCommand::Saved {
+                id: "ux-intake".into(),
+                title: "Process UX review intake".into()
+            }
+        );
         assert_eq!(ux.tool.as_deref(), Some("codex"));
         assert_eq!(
             ux.ticket_id,
@@ -938,14 +788,17 @@ mod tests {
             rest.rule_id, "again",
             "the unmatched ticket falls to the next rule"
         );
-        assert!(harness.prompts.lock().unwrap().is_empty(), "no triage turn");
+        assert!(
+            wait_for(|| notes_with(&harness, &first.id, "also matched this ticket") == 1).await,
+            "the second rule notes that it skipped the first ticket"
+        );
     }
 
     /// HS2-DFC0T3: a rule naming a missing or shell command never launches; each leaves one
     /// explaining note. HS2-NEHY0F: a terminal rule launches, asking for a new terminal.
     #[tokio::test(flavor = "multi_thread")]
     async fn hs2_dfc0t3_unstartable_session_rules_note_why() {
-        let harness = harness(|_| r#"{"changes":[]}"#.into());
+        let harness = harness();
         set_commands(&harness);
         set_rules(
             &harness,
@@ -986,7 +839,7 @@ mod tests {
     /// tool is not installed it starts nothing, leaves the ticket unclaimed, and notes why on the ticket.
     #[tokio::test(flavor = "multi_thread")]
     async fn hs2_dfc0t3_real_launch_without_a_tool_notes_the_failure() {
-        let harness = harness(|_| r#"{"changes":[]}"#.into());
+        let harness = harness();
         set_commands(&harness);
         let ticket = create(&harness, "Intake without a tool", &["ux-review"]);
         let reference = harness.state.checkout_registry.list().unwrap()[0]
@@ -998,8 +851,10 @@ mod tests {
                 reference,
                 rule_id: "ux".into(),
                 rule_name: "UX intake".into(),
-                command_id: "ux-intake".into(),
-                command_title: "Process UX review intake".into(),
+                command: SessionCommand::Saved {
+                    id: "ux-intake".into(),
+                    title: "Process UX review intake".into(),
+                },
                 ticket_id: format!(
                     "{}:{}",
                     crate::multistore::store_url_id(&harness.entry.store),
@@ -1024,6 +879,50 @@ mod tests {
         let after = harness.entry.store.read_ticket(&ticket.id).unwrap();
         assert!(after.claimed_by.is_none());
         assert_eq!(after.status, Status::NotStarted);
+    }
+
+    /// HS2-V34WMB: an instructions rule's background session goes through the same AI command
+    /// delivery; without its AI tool it starts nothing, leaves the ticket unclaimed, and notes
+    /// why, naming the rule's instructions.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_v34wmb_real_instructions_launch_without_a_tool_notes_the_failure() {
+        let harness = harness();
+        let ticket = create(&harness, "Intake without a tool", &["ux-review"]);
+        let reference = harness.state.checkout_registry.list().unwrap()[0]
+            .id
+            .clone();
+        start_session(
+            &harness.state,
+            SessionRequest {
+                reference,
+                rule_id: "intake".into(),
+                rule_name: "Intake UX review".into(),
+                command: SessionCommand::Instructions,
+                ticket_id: format!(
+                    "{}:{}",
+                    crate::multistore::store_url_id(&harness.entry.store),
+                    ticket.id
+                ),
+                ticket_slug: ticket.slug.clone(),
+                // A tool no machine has, so the test never drives a real installed AI tool.
+                tool: Some("hs2-v34wmb-missing-tool".into()),
+                prompt: "Do the intake work.".into(),
+                terminal: false,
+            },
+        )
+        .await;
+        assert_eq!(
+            notes_with(
+                &harness,
+                &ticket.id,
+                "could not start an AI session in the background with the rule's instructions (`ai_provider_unavailable`)"
+            ),
+            1
+        );
+        let after = harness.entry.store.read_ticket(&ticket.id).unwrap();
+        assert!(after.claimed_by.is_none());
+        assert_eq!(after.status, Status::NotStarted);
+        assert!(harness.state.commands.list_all().is_empty());
     }
 
     // A `#!/bin/sh` stand-in for an installed AI tool: Unix only (HS2-6EW369).
@@ -1099,21 +998,18 @@ args = ["--synthetic"]
     // A `#!/bin/sh` stand-in for an installed AI tool: Unix only (HS2-6EW369).
     #[cfg(unix)]
     fn terminal_harness(tool: &'static str, prompt_args: bool) -> Harness {
-        harness_with(
-            |_| r#"{"changes":[]}"#.into(),
-            move |dir, state| {
-                let plugins = fake_terminal_tool(dir, tool, prompt_args);
-                state
-                    .with_plugin_dirs(vec![plugins])
-                    .with_ai_tool_discovery(Duration::from_secs(3600), move |_, _, _| {
-                        vec![hotsheet_plugins::AiToolDescriptor {
-                            id: tool.into(),
-                            display_name: tool.into(),
-                            ..Default::default()
-                        }]
-                    })
-            },
-        )
+        harness_with(move |dir, state| {
+            let plugins = fake_terminal_tool(dir, tool, prompt_args);
+            state
+                .with_plugin_dirs(vec![plugins])
+                .with_ai_tool_discovery(Duration::from_secs(3600), move |_, _, _| {
+                    vec![hotsheet_plugins::AiToolDescriptor {
+                        id: tool.into(),
+                        display_name: tool.into(),
+                        ..Default::default()
+                    }]
+                })
+        })
     }
 
     #[cfg(unix)] // HS2-NEHY0F: used only by the Unix-only terminal tests
@@ -1124,8 +1020,10 @@ args = ["--synthetic"]
                 .clone(),
             rule_id: "ux".into(),
             rule_name: "UX intake".into(),
-            command_id: "ux-intake".into(),
-            command_title: "Process UX review intake".into(),
+            command: SessionCommand::Saved {
+                id: "ux-intake".into(),
+                title: "Process UX review intake".into(),
+            },
             ticket_id: format!(
                 "{}:{}",
                 crate::multistore::store_url_id(&harness.entry.store),
@@ -1215,6 +1113,61 @@ args = ["--synthetic"]
             announced |= event.kind == "terminal_ai_connection" && event.id == id;
         }
         assert!(announced, "open drawers are told to list the terminal");
+        crate::kill_terminal(State(harness.state.clone()), axum::extract::Path(id))
+            .await
+            .unwrap();
+        let store = harness.entry.store.clone();
+        assert!(
+            wait_for(|| store.read_ticket(&ticket.id).unwrap().claimed_by.is_none()).await,
+            "closing the terminal releases its claim"
+        );
+    }
+
+    /// HS2-V34WMB: an instructions rule's terminal session runs the rule's own instructions
+    /// with the project's tools: the tab is named for the rule, the tool gets the instructions as
+    /// its first prompt, the ticket is claimed, and no saved command's run history changes.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_v34wmb_an_instructions_rule_opens_a_terminal_with_its_instructions() {
+        let harness = terminal_harness("hs2-v34wmb-launch", true);
+        let ticket = create(&harness, "Intake by instructions", &["ux-review"]);
+        let request = SessionRequest {
+            rule_id: "intake".into(),
+            rule_name: "Intake UX review".into(),
+            command: SessionCommand::Instructions,
+            prompt: "Do the intake work.".into(),
+            ..terminal_request(&harness, &ticket)
+        };
+        start_session(&harness.state, request).await;
+        let after = harness.entry.store.read_ticket(&ticket.id).unwrap();
+        let worker = after
+            .claimed_by
+            .clone()
+            .expect("the terminal session claims the ticket");
+        let id = worker
+            .strip_prefix("hs2-v34wmb-launch-")
+            .expect("claimed by <tool>-<terminal id>")
+            .to_owned();
+        assert_eq!(
+            recorded(&harness, &id).await,
+            ["--synthetic", "--prompt", "Do the intake work."]
+        );
+        assert_eq!(
+            terminal_named(&harness, &id).await.as_deref(),
+            Some(format!("Intake UX review · {}", ticket.slug).as_str())
+        );
+        assert_eq!(
+            notes_with(
+                &harness,
+                &ticket.id,
+                "started an AI session (hs2-v34wmb-launch) in a new terminal with the rule's instructions"
+            ),
+            1
+        );
+        assert!(
+            harness.state.commands.list_all().is_empty(),
+            "a rule's instructions join no command's run history"
+        );
         crate::kill_terminal(State(harness.state.clone()), axum::extract::Path(id))
             .await
             .unwrap();

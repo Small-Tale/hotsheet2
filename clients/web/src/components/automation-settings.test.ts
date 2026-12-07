@@ -18,7 +18,7 @@ const rules: AutomationRule[] = [
     name: 'Triage incoming bugs',
     enabled: false,
     when: '',
-    action: { kind: 'triage', instructions: 'Set priority.' },
+    action: { kind: 'instructions', instructions: 'Set priority.', mode: 'background' },
   },
 ];
 const commands = [{ id: 'cmd-ux', title: 'Process UX review intake' }];
@@ -32,7 +32,7 @@ describe('AutomationSettings (HS2-Q60S9A)', () => {
     expect(markup).toContain('Group new tickets');
     expect(markup).toContain('data-action="toggle-auto-group-new-tickets"');
     expect(markup).toContain('When tag:ux-review · Then start “Process UX review intake” in the background');
-    expect(markup).toContain('When any ticket is created · Then triage with AI');
+    expect(markup).toContain('When any ticket is created · Then start an AI session in the background');
     expect(markup).toContain('Split UX review captures Rule Actions');
     for (const action of [
       'toggle-automation-rule',
@@ -65,7 +65,7 @@ describe('AutomationSettings (HS2-Q60S9A)', () => {
 describe('AutomationRuleDialog (HS2-Q60S9A)', () => {
   const tools = [{ id: 'claude', display_name: 'Claude Code' }];
 
-  it('renders a new triage rule with Instructions and no Delete Rule…', () => {
+  it('renders a new instructions rule with Instructions, Session and no Delete Rule…', () => {
     const markup = String(
       AutomationRuleDialog({
         state: { projectId: 'p', session: 1, draft: emptyAutomationDraft() },
@@ -76,6 +76,10 @@ describe('AutomationRuleDialog (HS2-Q60S9A)', () => {
     expect(markup).toContain('New Automation Rule');
     expect(markup).toContain('When a New Ticket Matches');
     expect(markup).toContain('name="automation-instructions"');
+    expect(markup).toContain('Start an AI Session with Instructions');
+    // HS2-V34WMB: an instructions rule's session can run in the background or a new terminal.
+    expect(markup).toContain('name="automation-session"');
+    expect(markup).not.toContain('Triage with AI');
     expect(markup).not.toContain('name="automation-command"');
     expect(markup).not.toContain('AI May Change');
     expect(markup).toContain('Project Default');

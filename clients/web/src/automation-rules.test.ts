@@ -21,7 +21,7 @@ const triage: AutomationRule = {
   name: 'Triage incoming bugs',
   enabled: true,
   when: 'type:bug',
-  action: { kind: 'triage', instructions: 'Set priority.' },
+  action: { kind: 'instructions', instructions: 'Set priority.', mode: 'background' },
 };
 const session: AutomationRule = {
   id: 'ux-intake-c3d4',
@@ -41,7 +41,11 @@ const form = (entries: Record<string, string>) => {
 
 describe('automation rules (HS2-Q60S9A)', () => {
   it('describes each rule as When … · Then …, naming a session rule command and mode', () => {
-    expect(automationRuleHint(triage, commands)).toBe('When type:bug · Then triage with AI');
+    expect(automationRuleHint(triage, commands)).toBe('When type:bug · Then start an AI session in the background');
+    // HS2-V34WMB: an instructions rule can run its session in a new terminal too.
+    expect(automationRuleHint({ ...triage, action: { ...triage.action, mode: 'terminal' } }, commands)).toBe(
+      'When type:bug · Then start an AI session in a new terminal',
+    );
     expect(automationRuleHint(session, commands)).toBe(
       'When any ticket is created · Then start “Process UX review intake” in the background',
     );
@@ -75,7 +79,7 @@ describe('automation rules (HS2-Q60S9A)', () => {
       name: 'Name',
       enabled: true,
       when: 'tag:x',
-      action: { kind: 'triage', instructions: 'Do it' },
+      action: { kind: 'instructions', instructions: 'Do it', mode: 'background' },
     });
   });
 
@@ -92,11 +96,11 @@ describe('automation rules (HS2-Q60S9A)', () => {
       mode: 'background',
     });
     const back = automationDraftFromForm(
-      form({ 'automation-then': 'triage', 'automation-session': 'terminal', 'automation-command': 'cmd-ux' }),
+      form({ 'automation-then': 'instructions', 'automation-session': 'terminal', 'automation-command': 'cmd-ux' }),
       switched,
     );
     expect(back).toMatchObject({
-      kind: 'triage',
+      kind: 'instructions',
       instructions: 'Set priority.',
       mode: 'terminal',
       commandId: 'cmd-ux',

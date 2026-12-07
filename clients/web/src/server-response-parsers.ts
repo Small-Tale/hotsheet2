@@ -1960,10 +1960,9 @@ export const parseTicketCreationSettings = shape<TicketCreationSettings>('ticket
 /** Project Settings › Automation (HS2-Q60S9A): `{"rules":[…]}` from `/automation-rules`. */
 const isAutomationAction: Check = (value) =>
   isRecord(value) &&
-  ((value.kind === 'triage' && isString(value.instructions)) ||
-    (value.kind === 'session' &&
-      isString(value.command_id) &&
-      (value.mode === 'background' || value.mode === 'terminal')));
+  (value.mode === 'background' || value.mode === 'terminal') &&
+  ((value.kind === 'instructions' && isString(value.instructions)) ||
+    (value.kind === 'session' && isString(value.command_id)));
 const automationRule = shape<AutomationRule>(
   'automation rule',
   { id: isString, name: isString, enabled: isBoolean, when: isString, action: isAutomationAction },

@@ -42,15 +42,15 @@ export function automationCommandChoices(
   return definitions.filter((command) => command.kind === 'ai').map(({ id, title }) => ({ id, title }));
 }
 
-/** A new rule's starting fields: triage, every new ticket, a background session when switched. */
+/** A new rule's starting fields: instructions, every new ticket, a background session. */
 export function emptyAutomationDraft(): AutomationRuleDraft {
-  return { name: '', when: '', kind: 'triage', instructions: '', commandId: '', mode: 'background', aiTool: '' };
+  return { name: '', when: '', kind: 'instructions', instructions: '', commandId: '', mode: 'background', aiTool: '' };
 }
 
 export function automationDraftFromRule(rule: AutomationRule): AutomationRuleDraft {
   const draft = { ...emptyAutomationDraft(), name: rule.name, when: rule.when, aiTool: rule.ai_tool ?? '' };
-  return rule.action.kind === 'triage'
-    ? { ...draft, kind: 'triage', instructions: rule.action.instructions }
+  return rule.action.kind === 'instructions'
+    ? { ...draft, kind: 'instructions', instructions: rule.action.instructions, mode: rule.action.mode }
     : { ...draft, kind: 'session', commandId: rule.action.command_id, mode: rule.action.mode };
 }
 
@@ -65,7 +65,7 @@ export function automationDraftFromForm(form: FormData, previous: AutomationRule
   return {
     name: text('automation-name', previous.name),
     when: text('automation-when', previous.when),
-    kind: kind === 'session' ? 'session' : 'triage',
+    kind: kind === 'session' ? 'session' : 'instructions',
     instructions: text('automation-instructions', previous.instructions),
     commandId: text('automation-command', previous.commandId),
     mode: mode === 'terminal' ? 'terminal' : 'background',
@@ -85,7 +85,7 @@ export function automationDraftProblem(draft: AutomationRuleDraft): string | und
   if (characters(name) > MAX_AUTOMATION_RULE_NAME)
     return `Use a name of at most ${String(MAX_AUTOMATION_RULE_NAME)} characters.`;
   if (/[\r\n]/.test(draft.when)) return 'Use a one-line search.';
-  if (draft.kind === 'triage') {
+  if (draft.kind === 'instructions') {
     if (!draft.instructions.trim()) return 'Write the instructions for the AI.';
     if (characters(draft.instructions) > MAX_AUTOMATION_INSTRUCTIONS)
       return `Use instructions of at most ${String(MAX_AUTOMATION_INSTRUCTIONS)} characters.`;
@@ -102,8 +102,8 @@ export function automationRuleFromDraft(draft: AutomationRuleDraft, id: string, 
     enabled,
     when: draft.when.trim(),
     action:
-      draft.kind === 'triage'
-        ? { kind: 'triage', instructions: draft.instructions.trim() }
+      draft.kind === 'instructions'
+        ? { kind: 'instructions', instructions: draft.instructions.trim(), mode: draft.mode }
         : { kind: 'session', command_id: draft.commandId, mode: draft.mode },
     ...(tool ? { ai_tool: tool } : {}),
   };
@@ -133,11 +133,12 @@ export function automationRuleId(name: string, taken: readonly string[], random:
 
 /** The row hint: "When <search> · Then <action>", naming the command a session rule starts. */
 export function automationRuleHint(rule: AutomationRule, commands: readonly AutomationCommandChoice[]): string {
-  const when = rule.when.trim() ? `When ${rule.when.trim()}` : 'When any ticket is created';
-  if (rule.action.kind === 'triage') return `${when} · Then triage with AI`;
-  const { command_id: commandId, mode } = rule.action,
+  const when = rule.when.trim() ? `When ${rule.when.trim()}` : 'When any ticket is created',
+    place = rule.action.mode === 'terminal' ? 'in a new terminal' : 'in the background';
+  if (rule.action.kind === 'instructions') return `${when} · Then start an AI session ${place}`;
+  const commandId = rule.action.command_id,
     command = commands.find((entry) => entry.id === commandId)?.title ?? 'a missing command';
-  return `${when} · Then start “${command}” ${mode === 'terminal' ? 'in a new terminal' : 'in the background'}`;
+  return `${when} · Then start “${command}” ${place}`;
 }
 
 /** Move one rule up (`-1`) or down (`1`); out-of-range moves return the list unchanged. */

@@ -1949,10 +1949,11 @@ spec does not: the real desktop app and type-ahead in a long list.
 
 ## Settings › Automation with a live AI tool (HS2-Q60S9A)
 
-Automated tests cover the rule list, dialog and writes; this checks a rule against a real AI turn.
+Automated tests cover the rule list, dialog and writes; this checks a rule against a real AI session.
 
-1. In Project Settings › Automation, add a triage rule with When `type:bug` and instructions that
-   set a tag. Create a bug and confirm the tag arrives with a note from `hotsheet-automation`.
+1. In Project Settings › Automation, add a rule (Then: Start an AI Session with Instructions) with
+   When `type:bug` and instructions that set a tag. Create a bug and confirm an AI session claims
+   it, the tag arrives, and a note from `hotsheet-automation` says the rule started the session.
 2. Switch the rule off, create another bug, and confirm nothing changes.
 3. At wide, medium and narrow widths, then wide again, in light and dark: open Edit…, switch Then
    between both actions, and confirm the typed name stays and nothing is saved until Save Changes.
@@ -1980,16 +1981,18 @@ Automated tests drive the grouping turn with a scripted reply; this checks a rea
    once and the server log names the backup without ticket content. Restore the
    first tool afterward.
 
-## Automation rules triage new tickets with a live AI tool (HS2-RTPZFT)
+## Automation instructions rules start a live AI session (HS2-V34WMB)
 
-Automated tests drive triage turns with a scripted reply; this checks a real default AI tool.
+Automated tests replace the launcher or use a synthetic tool; this checks a real default AI tool.
 
 1. In a project with a drivable default AI tool, set one rule:
-   `hotsheet-cli settings set automation_rules '[{"id":"triage","name":"Triage new bugs","when":"type:bug","action":{"kind":"triage","instructions":"Add one area tag and set a priority."}}]'`.
+   `hotsheet-cli settings set automation_rules '[{"id":"intake","name":"Split new bugs","when":"type:bug","action":{"kind":"instructions","instructions":"Split this ticket into two smaller synthetic tickets, link them as follow-ups, then complete it."}}]'`.
 2. Create a synthetic bug and a synthetic task with `hotsheet-cli new`.
-3. Within about 30 seconds the bug gains a tag and a priority, with a note from
-   `hotsheet-automation` that names **Triage new bugs** and gives a reason. The task is unchanged.
-4. Create five bugs in quick succession. One turn triages them all (one usage entry).
+3. Within about 30 seconds an AI session claims the bug, with a note from `hotsheet-automation`
+   that the rule **Split new bugs** started it "with the rule's instructions". The session
+   creates the two follow-ups and completes the bug: work beyond priority, tags and Up Next. The
+   task is untouched.
+4. Repeat with `"mode":"terminal"`: a visible AI terminal named "Split new bugs · <slug>" opens.
 5. Try to save a rule with empty instructions, or with the id `group-new-tickets`. The command is
    refused and the stored rules are unchanged.
 6. Remove the rules with `hotsheet-cli settings unset automation_rules`.

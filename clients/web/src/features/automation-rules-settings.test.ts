@@ -8,7 +8,7 @@ const rule = (id: string, extra: Partial<AutomationRule> = {}): AutomationRule =
   name: id,
   enabled: true,
   when: '',
-  action: { kind: 'triage', instructions: 'Triage.' },
+  action: { kind: 'instructions', instructions: 'Triage.', mode: 'background' },
   ...extra,
 });
 const form = (entries: Record<string, string>) => {
@@ -142,12 +142,12 @@ describe('Automation rules settings controller (HS2-Q60S9A)', () => {
     const { controller, failNext } = setup();
     await controller.refresh();
     controller.edit('a');
-    failNext.push('triage rule `a` instructions exceed 4000 characters');
+    failNext.push('rule `a` instructions exceed 4000 characters');
     await controller.submit(form({ 'automation-name': 'Renamed', 'automation-instructions': 'More.' }));
     expect(controller.dialog.value).toMatchObject({
       ruleId: 'a',
       busy: false,
-      error: 'triage rule `a` instructions exceed 4000 characters',
+      error: 'rule `a` instructions exceed 4000 characters',
       draft: { name: 'Renamed', instructions: 'More.' },
     });
     expect(controller.view('p').rules?.[0].name).toBe('a');

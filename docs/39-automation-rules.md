@@ -1,25 +1,29 @@
 # 39. Automation rules
 
 Automation rules let a project process new tickets automatically. Built-in grouping is
-one rule ([35](35-ticket-groups.md) §35.8). A project can add more rules that triage new tickets
-with an AI or start an AI session for them. The design is HS2-S54KA4 (Design v1 and the
-maintainer's decisions of 2026-12-07); the engine and headless API are HS2-RTPZFT.
+one rule ([35](35-ticket-groups.md) §35.8). A project can add more rules that start an AI
+session for each matching new ticket, with the rule's own instructions or a saved AI command.
+The design is HS2-S54KA4 (Design v1 and the maintainer's decisions of 2026-12-07); the engine
+and headless API are HS2-RTPZFT. HS2-V34WMB replaced the original JSON-only triage turn with a
+full AI session: a rule may ask for any work, and Hot Sheet does not limit it to a field list.
 
 ## 39.1 Rules (HS2-RTPZFT)
 
 A project's rules are the shared, committed project setting `automation_rules`: an ordered list
 of at most 20 rules. Each rule has:
 
-| Field     | Meaning                                                                                                                                    |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`      | Unique in the project: 1–64 lowercase letters, digits or `-`. `group-new-tickets` is reserved.                                             |
-| `name`    | One line, at most 80 characters. Shown in Settings › Automation and in the notes the rule writes.                                          |
-| `enabled` | On by default.                                                                                                                             |
-| `when`    | A ticket search in the saved-view query language, such as `tag:ux-review` or `type:bug AND NOT has:group`. Empty matches every new ticket. |
-| `action`  | `{"kind":"triage","instructions":…}` or `{"kind":"session","command_id":…,"mode":"background"\|"terminal"}`.                               |
-| `ai_tool` | Optional. Without it, the project's ordered AI tools and their backups are used.                                                           |
+| Field     | Meaning                                                                                                                                              |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`      | Unique in the project: 1–64 lowercase letters, digits or `-`. `group-new-tickets` is reserved.                                                       |
+| `name`    | One line, at most 80 characters. Shown in Settings › Automation and in the notes the rule writes.                                                    |
+| `enabled` | On by default.                                                                                                                                       |
+| `when`    | A ticket search in the saved-view query language, such as `tag:ux-review` or `type:bug AND NOT has:group`. Empty matches every new ticket.           |
+| `action`  | `{"kind":"instructions","instructions":…,"mode":…}` or `{"kind":"session","command_id":…,"mode":…}`; `mode` is `background` (default) or `terminal`. |
+| `ai_tool` | Optional. Without it, the project's ordered AI tools and their backups are used.                                                                     |
 
-A rule list that breaks any of these limits is refused whole, and nothing is written.
+Instructions are at most 4,000 characters. `triage`, the kind's name before HS2-V34WMB, is still
+accepted and is stored and returned as `instructions` with a background session. A rule list that
+breaks any of these limits is refused whole, and nothing is written.
 Rules are shared-scope only; a machine-local or global value is refused.
 
 The built-in **Group new tickets** rule is not stored in `automation_rules`. It is the
@@ -33,44 +37,35 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   watcher reports for a ticket created in the last 10 minutes. Trashed and moved tickets are
   never offered. A ticket is considered at most once per server run, so a rule's own writes
   never trigger rules again.
-- **One turn per rule per burst.** New tickets are coalesced per store for 3 seconds. Each
-  enabled triage rule then runs, in list order, on the tickets its search matches (at most 20 per
-  turn). Each rule reads the tickets again first, so a later rule's search sees an earlier
-  rule's changes.
-- **Triage.** The private turn receives the rule's instructions and each ticket's slug, title,
-  category, priority, status, Up Next state, tags and the first 1,200 characters of its details.
-  The AI may change any triage field. The maintainer chose not to have a per-rule allowed-changes
-  list (HS2-S54KA4 feedback). The reply is JSON only:
-  `{"changes":[{"slug":…,"add_tags":[…],"priority":…,"up_next":…,"status":…,"category":…,"reason":…}]}`.
-  - Tags are only added, never removed. A tag must be one word of at most 60 characters, and at
-    most 8 are added per ticket.
-  - `priority` is one of `highest`, `high`, `default`, `low`, `lowest`.
-  - `status` moves a ticket between Not Started and Backlog only, and only while the ticket is
-    still in one of them.
-  - `category` must be one of the project's categories.
-  - Unknown tickets, repeated entries and unusable fields are dropped individually.
-- **Writes.** The remaining changes are written as one ordinary update by the system actor
-  `hotsheet-automation`. A note from the same actor names the rule, each change, and the AI's
-  reason.
-- **Failures.** If no AI tool is available, the turn fails, or it runs past three minutes, the
-  rule writes nothing and the server logs the skipped tickets. A reply that is not the expected
-  JSON is passed to the next configured backup tool.
+- **One burst at a time.** New tickets are coalesced per store for 3 seconds. Each enabled rule
+  then runs, in list order, on the new tickets its search matches.
+- **Every rule starts an AI session (HS2-V34WMB).** For each matching ticket the rule starts an
+  AI session that claims the ticket and works it. An `instructions` rule's session receives the
+  rule's instructions, then a line naming the rule and the ticket. The session has the AI
+  tool's full abilities, including Hot Sheet's tools, so it can do whatever the instructions ask:
+  edit fields, split the ticket into new tickets, add notes, or change code. There is no reply
+  format or allowed-changes list. A `session` rule's session receives a saved AI command's
+  prompt instead (below).
+- **One session per ticket.** Only the first matching rule, in list order, starts a ticket's
+  session. Each later rule that also matches adds a note from `hotsheet-automation` saying that
+  it was skipped and which rule started the session.
+- **Cost.** Each matching ticket gets its own session, so a broad search on a busy project starts
+  many sessions. Narrow the search to the tickets the work is for.
 
-### Session rules (HS2-DFC0T3)
+### Starting the session (HS2-DFC0T3, HS2-V34WMB)
 
-- **Start.** For each new ticket a `session` rule's search matches, the server starts an AI
-  session with the rule's saved AI command, through the same path as running an AI command on a
-  ticket: the project's ordered tools with their backups (only the rule's AI tool when one is
-  set), and the same claim fence. The session claims that exact ticket and receives the command's
-  prompt followed by a line naming the rule and the ticket (`$hotsheet` and that line when the
-  command has no prompt). Nothing is created; the matched ticket is the one worked.
-- **One session per ticket.** Only the first matching session rule, in list order, starts a
-  session for a ticket. Triage rules before it still apply first.
+- **Start.** For each new ticket a rule's search matches, the server starts an AI session through
+  the same path as running an AI command on a ticket. A `session` rule uses its saved AI command.
+  An `instructions` rule uses an AI command named for the rule; that command is not added to the
+  project's commands, so its session joins no command's run history. Both use the project's ordered tools with their backups (only the rule's AI tool when one is
+  set), and the same claim fence. The session claims that exact ticket and receives the rule's
+  instructions or the command's prompt, followed by a line naming the rule and the ticket
+  (`$hotsheet` and that line when the command has no prompt). Nothing is created; the matched ticket is the one worked.
 - **Notes.** A note from `hotsheet-automation` records that the rule started a session, naming
-  the command and AI tool, or that it could not, with the delivery's reason code (no AI tool, the
+  the AI tool and the command (or "with the rule's instructions"), or that it could not, with the delivery's reason code (no AI tool, the
   ticket already claimed, and so on). Delivery failures after the session started are noted and
   the claim is released, as for a manual AI command run.
-- **Only AI commands.** A rule naming a missing command or a program or shell command starts
+- **Only AI commands.** A `session` rule naming a missing command or a program or shell command starts
   nothing and notes why. The dialog's Command list offers only AI commands.
 - **New Terminal (HS2-NEHY0F).** A rule saved with `mode: terminal` opens the session in a new,
   visible AI terminal in the ticket's checkout instead of the background, through the same
@@ -86,7 +81,8 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   events that deliver an orchestrator session's role prompt, and only once. A pending prompt is
   kept in memory: if the server restarts before the tool is ready, the prompt is not sent, and the
   terminal's claim is released when the terminal exits. The tab is named "<command title> ·
-  <ticket slug>", the run joins the command's run history with its terminal, and open clients
+  <ticket slug>" (the rule's name for an `instructions` rule), a saved command's run joins its run
+  history with its terminal, and open clients
   list the terminal at once (`terminal_ai_connection`). The ticket note says the session started
   "in a new terminal".
 
@@ -114,11 +110,12 @@ The web client's project settings category **Automation** comes right after Mile
 - **New Rule…** sits in the settings heading's action slot ("Rule…" when compact), as New
   Milestone… does, and opens **New Automation Rule**.
 - **Edit Automation Rule** (a modal, or a bottom sheet below the app's mobile breakpoint): Name,
-  **When a New Ticket Matches** (ticket search; empty means every new ticket), **Then** (_Triage
-  with AI_ or _Start an AI Session with a Command_), then either **Instructions** or
-  **Command** (the project's saved AI commands) and **Session** (_Background_, the default, or
-  _New Terminal_), and **AI Tool** (_Project Default_ or an installed tool). There is no per-rule
-  allowed-changes list (HS2-S54KA4 feedback). The footer has **Delete Rule…** (existing rules
+  **When a New Ticket Matches** (ticket search; empty means every new ticket), **Then** (_Start
+  an AI Session with Instructions_, the default, or _Start an AI Session with a Command_;
+  HS2-V34WMB), then either **Instructions** or **Command** (the project's saved AI commands),
+  **Session** (_Background_, the default, or _New Terminal_) for both, and **AI Tool** (_Project
+  Default_ or an installed tool). There is no allowed-changes list (HS2-S54KA4 feedback,
+  HS2-V34WMB). The footer has **Delete Rule…** (existing rules
   only), **Cancel** and **Save Changes**. The dialog writes only on Save Changes, never while
   typing (HS2-RE1PS6). The client checks the server's limits first, and shows a server refusal in
   the dialog with the fields kept.
