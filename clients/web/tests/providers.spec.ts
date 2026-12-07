@@ -19118,8 +19118,11 @@ test('an empty optional schedule date never reads as a set date (HS2-Z44YBT) @ci
       const set = await inkPixels(page, starts, scheme),
         empty = await inkPixels(page, endsOn, scheme);
       testInfo.annotations.push({ type: 'ink', description: `${scheme}: set ${set}, empty ${empty}` });
-      // WebKit still paints the two "/" separators at full strength; the digits must not be (KF-KEA3BR).
-      expect(empty, `${scheme}: an empty Ends On carries no date in full-strength ink`).toBeLessThan(set * 0.25);
+      // Since Kerf 5.0.0-beta.151 (KF-RNK7J1) the two "/" separators are muted too, so an empty date
+      // carries no full-strength ink at all; 2% of a set date's allows antialiasing noise only (HS2-NWPCSQ).
+      expect(empty, `${scheme}: an empty Ends On carries no full-strength ink`).toBeLessThanOrEqual(
+        Math.floor(set * 0.02),
+      );
     }
     // Once set, Ends On reads like Starts.
     await endsOn.fill('2099-06-30');
