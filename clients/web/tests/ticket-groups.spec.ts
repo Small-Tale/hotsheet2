@@ -1530,6 +1530,27 @@ test('HS2-VFYSQK HS2-1CWD0H warns in the project shell while the group registry 
       if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/groups'))
         groupReads.push(request.url());
     });
+    // HS2-8XFPC1: each change-stream response that announces this checkout's group registry
+    // asks for one reread. A server-side registry write is announced by the route and again
+    // by the repository watcher once the file event arrives, which can land after the
+    // refusal under load, so the number of reads is counted against announcements.
+    let groupAnnouncements = 0;
+    page.on('response', (response) => {
+      if (!new URL(response.url()).pathname.endsWith('/ws/poll')) return;
+      void response
+        .json()
+        .then((body: { events?: { kind?: string; id?: string }[] }) => {
+          if (
+            body.events?.some(
+              (event) =>
+                (event.kind === 'group_registry_sync' || event.kind === 'group_registry_changed') &&
+                event.id === server.checkoutId,
+            )
+          )
+            groupAnnouncements++;
+        })
+        .catch(() => undefined);
+    });
     rmSync(hook);
     await server.request(`/checkouts/${server.checkoutId}/groups`, 'POST', { name: 'Recovered' });
     await expect(banner).toHaveCount(0, { timeout: 30_000 });
@@ -1539,11 +1560,13 @@ test('HS2-VFYSQK HS2-1CWD0H warns in the project shell while the group registry 
     await server.request(`/checkouts/${server.checkoutId}/groups`, 'POST', { name: 'Refused again' });
     await expect(banner).toBeVisible({ timeout: 30_000 });
     await expect(banner).toContainText('synthetic hook refused the commit');
-    // One reread per announced state change, not a polling loop.
-    const reads = groupReads.length;
-    expect(reads, 'a reread per state change').toBeGreaterThanOrEqual(2);
+    // One reread per announcement, not a polling loop: once the stream is quiet, every read
+    // answers exactly one announcing response.
+    expect(groupReads.length, 'a reread per state change').toBeGreaterThanOrEqual(2);
     await settle(page);
-    expect(groupReads.length, 'no further reads while the state holds').toBe(reads);
+    await expect
+      .poll(() => groupReads.length - groupAnnouncements, { message: 'no reads beyond announced changes' })
+      .toBe(0);
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await server.stop();
