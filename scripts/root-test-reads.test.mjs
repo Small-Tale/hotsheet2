@@ -206,3 +206,21 @@ test('HS2-WC74CR record mode writes each test file reads for the generator inste
     'lib/imported.mjs',
   ]);
 });
+
+test('HS2-KR98YW the tooling preload keeps a session development strategy out of root tests', () => {
+  const probe = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      preload,
+      '-e',
+      "const { spawnSync } = require('node:child_process'); const child = spawnSync(process.execPath, ['-p', 'process.env.HOTSHEET_DEVELOPMENT_STRATEGY ?? \"unset\"'], { encoding: 'utf8' }); console.log(`${process.env.HOTSHEET_DEVELOPMENT_STRATEGY ?? 'unset'} ${child.stdout.trim()}`);",
+    ],
+    {
+      encoding: 'utf8',
+      env: { ...withoutGitRepositoryEnv(process.env), HOTSHEET_DEVELOPMENT_STRATEGY: 'risk-guided' },
+    },
+  );
+  assert.equal(probe.status, 0, probe.stderr);
+  assert.equal(probe.stdout.trim(), 'unset unset', 'neither the test process nor its children see it');
+});
