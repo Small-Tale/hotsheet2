@@ -185,24 +185,33 @@ export function reportWindowServer(recording, progress = [], minRelease = defaul
   };
 }
 
+/**
+ * Parse the offline CLI's arguments, throwing the message the CLI prints with exit status 2.
+ * Exported so tests check every rejected value in process (HS2-1ZR1VY).
+ */
+export function parseReportArguments(args) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      help: { type: 'boolean' },
+      recording: { type: 'string' },
+      progress: { type: 'string', multiple: true, default: [] },
+      'min-release': { type: 'string', default: String(defaultMinRelease) },
+    },
+  });
+  if (!values.help && !values.recording?.trim()) throw new Error('--recording must name a JSON Lines file.');
+  const minRelease = Number(values['min-release']);
+  if (!/^\d+$/.test(values['min-release']) || !Number.isSafeInteger(minRelease) || minRelease < 1) {
+    throw new Error('--min-release must be a positive integer.');
+  }
+  return { values, minRelease };
+}
+
 async function main(args) {
   let values;
   let minRelease;
   try {
-    ({ values } = parseArgs({
-      args,
-      options: {
-        help: { type: 'boolean' },
-        recording: { type: 'string' },
-        progress: { type: 'string', multiple: true, default: [] },
-        'min-release': { type: 'string', default: String(defaultMinRelease) },
-      },
-    }));
-    if (!values.help && !values.recording?.trim()) throw new Error('--recording must name a JSON Lines file.');
-    minRelease = Number(values['min-release']);
-    if (!/^\d+$/.test(values['min-release']) || !Number.isSafeInteger(minRelease) || minRelease < 1) {
-      throw new Error('--min-release must be a positive integer.');
-    }
+    ({ values, minRelease } = parseReportArguments(args));
   } catch (error) {
     console.error(error.message);
     return 2;

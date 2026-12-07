@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, it } from 'vitest';
 
-import { reportWindowServer } from './report-windowserver.mjs';
+import { parseReportArguments, reportWindowServer } from './report-windowserver.mjs';
 
 const time = (seconds) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
 const lines = (...rows) => rows.map((row) => JSON.stringify(row)).join('\n') + '\n';
@@ -279,44 +279,51 @@ it('HS2-V5AJV9 runs the offline CLI with optional progress files and a clean rec
   }
 });
 
+// HS2-1ZR1VY: release selection and argument validation run in process; the CLI is spawned only to
+// prove its wiring (one selection, one rejection), so the case does not scale with machine load.
 it('HS2-N8XBY7 lets the offline CLI select smaller releases and preserves other incidents', () => {
+  const recording = lines(
+    sample(0, 8_000),
+    sample(5, 7_501),
+    sample(10, 7_001),
+    sample(15, 7_801, { alert: true }),
+    sample(20, 7_751, { pid: 101 }),
+    sample(25, 4_751, { pid: 101 }),
+  );
+  const events = (minRelease) => reportWindowServer(recording, [], minRelease).events;
+  const defaults = reportWindowServer(recording).events;
+  expect(defaults.map(({ iosurfaceDelta }) => iosurfaceDelta)).toEqual([800, -50, -3_000]);
+  expect(parseReportArguments(['--recording', 'synthetic.jsonl']).minRelease).toBe(2_500);
+  expect(parseReportArguments(['--recording', 'synthetic.jsonl', '--min-release', '501']).minRelease).toBe(501);
+  expect(events(501)).toEqual(defaults);
+  const selected = events(500);
+  const [release, ...remaining] = selected;
+  expect(release).toMatchObject({
+    before: { timestamp: time(5) },
+    after: { timestamp: time(10) },
+    iosurfaceDelta: -500,
+    iosurfaceReleased: true,
+    alert: false,
+    windowServerPidChanged: false,
+  });
+  expect(remaining).toEqual(defaults);
+  for (const value of ['0', '-1', '2.5', '1e3', '9007199254740993'])
+    expect(() => parseReportArguments(['--recording', 'synthetic.jsonl', `--min-release=${value}`])).toThrow(
+      '--min-release must be a positive integer.',
+    );
+
   const directory = mkdtempSync(join(tmpdir(), 'hotsheet-offline-release-threshold-'));
   try {
     const fixture = join(directory, 'synthetic.jsonl');
-    writeFileSync(
-      fixture,
-      lines(
-        sample(0, 8_000),
-        sample(5, 7_501),
-        sample(10, 7_001),
-        sample(15, 7_801, { alert: true }),
-        sample(20, 7_751, { pid: 101 }),
-        sample(25, 4_751, { pid: 101 }),
-      ),
-    );
+    writeFileSync(fixture, recording);
     const cli = fileURLToPath(new URL('./report-windowserver.mjs', import.meta.url));
     const args = [cli, '--recording', fixture];
-    const events = (...options) =>
-      JSON.parse(execFileSync(process.execPath, [...args, ...options], { encoding: 'utf8' })).events;
-    const defaults = events();
-    expect(defaults.map(({ iosurfaceDelta }) => iosurfaceDelta)).toEqual([800, -50, -3_000]);
-    expect(events('--min-release', '501')).toEqual(defaults);
-    const [release, ...remaining] = events('--min-release', '500');
-    expect(release).toMatchObject({
-      before: { timestamp: time(5) },
-      after: { timestamp: time(10) },
-      iosurfaceDelta: -500,
-      iosurfaceReleased: true,
-      alert: false,
-      windowServerPidChanged: false,
-    });
-    expect(remaining).toEqual(defaults);
-    for (const value of ['0', '-1', '2.5', '1e3', '9007199254740993']) {
-      const result = spawnSync(process.execPath, [...args, `--min-release=${value}`], { encoding: 'utf8' });
-      expect(result.status).toBe(2);
-      expect(result.stderr).toContain('--min-release must be a positive integer.');
-      expect(result.stdout).toBe('');
-    }
+    const report = JSON.parse(execFileSync(process.execPath, [...args, '--min-release', '500'], { encoding: 'utf8' }));
+    expect(report.events).toEqual(selected);
+    const rejected = spawnSync(process.execPath, [...args, '--min-release=0'], { encoding: 'utf8' });
+    expect(rejected.status).toBe(2);
+    expect(rejected.stderr).toContain('--min-release must be a positive integer.');
+    expect(rejected.stdout).toBe('');
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
