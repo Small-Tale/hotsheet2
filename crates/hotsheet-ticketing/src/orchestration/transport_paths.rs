@@ -62,6 +62,8 @@ pub fn is_path(path: &str) -> bool {
             // HS2-KB2Y51: one push pass (orchestrating) and the hosted observations.
             | ["checkouts", _, "orchestration", "target-lines", "push"]
             | ["checkouts", _, "target-line-observations"]
+            // HS2-K8AJBK: the hosted gate verdicts another machine pushes.
+            | ["checkouts", _, "target-gate-verdicts"]
             | ["checkouts", _, "target-claims"]
             | ["checkouts", _, "target-events"]
             // HS2-2CR7H3: one milestone of a hosted checkout with its members.

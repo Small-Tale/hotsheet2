@@ -10,8 +10,9 @@ use std::{
 use crate::checkouts::CheckoutRegistry;
 
 use super::{
-    BindingRegistry, GateFilter, GateRegistry, GateState, LineObservations, ManifestStore,
-    OrchestrationError, ProjectSites, RunRegistry, TargetDestination, TargetRef,
+    BindingRegistry, GateFilter, GateRegistry, GateState, GateVerdict, MAX_OBSERVED_VERDICTS,
+    ManifestStore, ObservedVerdict, OrchestrationError, ProjectSites, RunRegistry,
+    TargetDestination, TargetRef, VerdictObservations,
 };
 
 #[derive(Clone)]
@@ -209,6 +210,17 @@ impl AdmissionReplay {
             .is_some_and(|verdict| verdict.failed)
     }
 }
+/// Whose targets a verdict read covers: a checkout hosted here, which also reads the
+/// verdicts other machines pushed for it, or a remote destination this machine pushes
+/// its own verdicts to (HS2-K8AJBK).
+enum VerdictsFor<'a> {
+    Local(&'a str),
+    Remote {
+        registration_id: &'a str,
+        checkout_id: &'a str,
+    },
+}
+
 fn milestone_verdicts(
     home: &Path,
     checkouts: &CheckoutRegistry,
@@ -216,11 +228,74 @@ fn milestone_verdicts(
     now_ms: u64,
     admissions: Option<JournalAdmissions<'_>>,
 ) -> (Verdicts, Option<HashMap<String, AdmissionReplay>>) {
+    verdicts_for(
+        home,
+        checkouts,
+        VerdictsFor::Local(checkout_id),
+        now_ms,
+        admissions,
+    )
+}
+
+/// HS2-K8AJBK: this machine's standing verdict for each ticket of the checkout that
+/// `registration_id` serves as `checkout_id`, by the same run and gate rule as local
+/// milestone risk. Only the verdict and its run time leave this machine.
+pub fn destination_verdicts(
+    home: &Path,
+    checkouts: &CheckoutRegistry,
+    registration_id: &str,
+    checkout_id: &str,
+) -> Vec<ObservedVerdict> {
+    let mut verdicts: Vec<_> = verdicts_for(
+        home,
+        checkouts,
+        VerdictsFor::Remote {
+            registration_id,
+            checkout_id,
+        },
+        0,
+        None,
+    )
+    .0
+    .into_iter()
+    .filter_map(|(ticket, verdict)| {
+        let (connection_id, native_id) = ticket.split_once(':')?;
+        Some(ObservedVerdict {
+            connection_id: connection_id.to_owned(),
+            native_id: native_id.to_owned(),
+            verdict: if verdict.failed {
+                GateVerdict::Red
+            } else {
+                GateVerdict::Clear
+            },
+            ordered_at_ms: verdict.created_at_ms,
+        })
+    })
+    .collect();
+    verdicts.sort();
+    verdicts.truncate(MAX_OBSERVED_VERDICTS);
+    verdicts
+}
+
+fn verdicts_for(
+    home: &Path,
+    checkouts: &CheckoutRegistry,
+    scope: VerdictsFor<'_>,
+    now_ms: u64,
+    admissions: Option<JournalAdmissions<'_>>,
+) -> (Verdicts, Option<HashMap<String, AdmissionReplay>>) {
     let bindings = BindingRegistry::new(home);
     let runs = RunRegistry::new(home);
     let gates = GateRegistry::new(home);
     let mut targets_by_owner: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for target in bindings.bound_here(checkout_id).unwrap_or_default() {
+    let bound = match scope {
+        VerdictsFor::Local(checkout_id) => bindings.bound_here(checkout_id),
+        VerdictsFor::Remote {
+            registration_id,
+            checkout_id,
+        } => bindings.bound_remote(registration_id, checkout_id),
+    };
+    for target in bound.unwrap_or_default() {
         targets_by_owner
             .entry(target.owner_checkout_id)
             .or_default()
@@ -289,21 +364,23 @@ fn milestone_verdicts(
             );
         }
     }
-    for observation in LineObservations::new(home).live(checkout_id, now_ms) {
-        for line in observation.lines {
-            let Some(run) = line.item.run else { continue };
-            let target = line.item.target;
-            record(
-                format!("{}:{}", target.connection_id, target.native_id),
-                Verdict {
-                    created_at_ms: run.created_at_ms,
-                    failed: [run.ci_gate, run.deployment_gate, run.review_gate]
-                        .contains(&Some(GateState::Failed)),
-                    run_id: run.run_id,
-                },
-                None,
-                false,
-            );
+    // HS2-K8AJBK: other machines' verdicts for a checkout hosted here. Display lines
+    // carry no run, so they never qualify a verdict; the typed projection does. The
+    // requester orders same-millisecond verdicts deterministically.
+    if let VerdictsFor::Local(checkout_id) = scope {
+        for entry in VerdictObservations::new(home).live(checkout_id, now_ms) {
+            for observed in entry.verdicts {
+                record(
+                    format!("{}:{}", observed.connection_id, observed.native_id),
+                    Verdict {
+                        created_at_ms: observed.ordered_at_ms,
+                        failed: observed.verdict == GateVerdict::Red,
+                        run_id: format!("remote:{}", entry.requester),
+                    },
+                    None,
+                    false,
+                );
+            }
         }
     }
     (latest, replay)

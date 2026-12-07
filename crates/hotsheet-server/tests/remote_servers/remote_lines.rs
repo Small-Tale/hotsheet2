@@ -425,3 +425,205 @@ async fn hs2_kb2y51_the_owner_pushes_lines_that_the_targets_viewers_read() {
     controller.begin_stopping();
     let _ = (&b.root, &b.peer);
 }
+
+/// HS2-K8AJBK: a red gate on the controller's run reaches the real mTLS peer as a
+/// typed verdict, where the peer's own milestone roll-up shows the member at risk; a
+/// newer passing verdict clears it. The peer keeps it as a machine-local observation
+/// keyed by the authenticated requester, and an unauthenticated caller cannot post one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hs2_k8ajbk_a_controllers_red_gate_reaches_the_peers_milestone_risk() {
+    use hotsheet_ticketing::orchestration::{
+        CiScope, Coverage, DispatchMode, GateEvidence, GateKind, GateReading, GateRegistry,
+        GateState, NewGate, NewRun, RunRegistry, RunTarget, RunTicket,
+    };
+    let b = bound().await;
+    let peer = app(state(&b.peer_source, &b.peer_home));
+    let peer_base = format!("/checkouts/{}", b.peer_checkout.id);
+    let (status, created) = api(
+        peer.clone(),
+        "POST",
+        &format!("{peer_base}/milestones"),
+        json!({"title":"Synthetic release"}),
+        true,
+    )
+    .await;
+    assert!(status.is_success(), "{created}");
+    let milestone = created["milestone"]["id"].as_str().unwrap().to_owned();
+    let connection = b.peer_checkout.sources[0].connection_id.clone();
+    let qualified = format!("{connection}:{}", b.work.id);
+    let (status, patched) = api(
+        peer.clone(),
+        "PATCH",
+        &format!("{peer_base}/tickets/{qualified}"),
+        json!({"milestone": milestone}),
+        true,
+    )
+    .await;
+    assert!(status.is_success(), "{patched}");
+    let summary = format!("{peer_base}/milestones/{milestone}");
+    let red_on_peer = |summary: &Value| {
+        summary["rollup"]["risk"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|signal| signal["code"] == "red_gate")
+    };
+
+    // The controller's run on the remote target, with a CI gate that fails.
+    struct Wall;
+    impl hotsheet_ticketing::Clock for Wall {
+        fn now_ms(&self) -> u64 {
+            u64::try_from(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_millis(),
+            )
+            .unwrap()
+        }
+    }
+    struct Counter(u128);
+    impl hotsheet_ticketing::Rng for Counter {
+        fn next_u128(&mut self) -> u128 {
+            self.0 += 1;
+            self.0
+        }
+    }
+    let mut rng = Counter(7);
+    let mut tx = hotsheet_ticketing::orchestration::Transaction {
+        clock: &Wall,
+        rng: &mut rng,
+    };
+    let goal = FsStore::open(&b.source).unwrap().list_tickets().unwrap()[0].clone();
+    let owner_connection = b.owner.sources[0].connection_id.clone();
+    let (run, _) = RunRegistry::new(&b.home)
+        .begin(
+            &b.owner.id,
+            NewRun {
+                operation_id: "verdict-e2e".into(),
+                ticket: RunTicket {
+                    connection_id: owner_connection,
+                    native_id: goal.id.to_string(),
+                },
+                target: RunTarget {
+                    target_id: TARGET.into(),
+                    connection_id: connection.clone(),
+                    native_id: b.work.id.to_string(),
+                },
+                mode: DispatchMode::Direct,
+                worker_id: Some("worker-1".into()),
+            },
+            Some("worker-1".into()),
+            &mut tx,
+        )
+        .unwrap();
+    let gates = GateRegistry::new(&b.home);
+    let commit = "c".repeat(40);
+    let linked = gates
+        .link(
+            &b.owner.id,
+            NewGate {
+                run_id: run.run_id.clone(),
+                target_id: TARGET.into(),
+                kind: GateKind::Ci,
+                provider: "synthetic-ci".into(),
+                commit: commit.clone(),
+                ci: Some(CiScope {
+                    repository: "example/widgets".into(),
+                    workflow: "CI".into(),
+                    branch: "main".into(),
+                    artifact: None,
+                }),
+                deployment: None,
+                state: GateState::Unknown,
+                reason: Some("not_watched".into()),
+                linked_by: Some("worker-1".into()),
+            },
+            &mut tx,
+        )
+        .unwrap();
+    let verdict = |state, attempt| GateReading {
+        state,
+        reason: None,
+        evidence: Some(GateEvidence {
+            provider: "synthetic-ci".into(),
+            reference: "77".into(),
+            order: 77,
+            attempt,
+            commit: commit.clone(),
+            coverage: Coverage::Exact,
+            artifact: None,
+            exit_code: None,
+            duration_ms: None,
+            at_ms: 1,
+        }),
+        watch_ref: None,
+    };
+    gates
+        .apply(
+            &b.owner.id,
+            &linked.gate.gate_id,
+            verdict(GateState::Failed, 1),
+            &mut tx,
+        )
+        .unwrap();
+    let (_, before) = api(peer.clone(), "GET", &summary, Value::Null, true).await;
+    assert!(!red_on_peer(&before), "{before}");
+
+    let plain = ["-C", b.source.to_str().unwrap(), "orchestration"];
+    let push = || {
+        cli_named(
+            &b.home,
+            &plain,
+            &["target-lines-push", "--project", &b.owner.id],
+        )
+    };
+    let pushed = push();
+    assert_eq!(pushed["verdicts"][0]["outcome"], "pushed", "{pushed}");
+    assert_eq!(pushed["verdicts"][0]["lines"], 1);
+    let (_, red) = api(peer.clone(), "GET", &summary, Value::Null, true).await;
+    assert!(red_on_peer(&red), "{red}");
+    // Kept as a machine-local observation; the peer's ticket store is unchanged.
+    assert!(
+        b.peer_home
+            .join("orchestration-verdict-observations")
+            .join(format!("{}.json", b.peer_checkout.id))
+            .is_file()
+    );
+    assert_eq!(
+        FsStore::open(&b.peer_source)
+            .unwrap()
+            .list_tickets()
+            .unwrap()
+            .len(),
+        1
+    );
+    let observations = format!("{peer_base}/target-gate-verdicts");
+    assert_eq!(
+        api(
+            peer.clone(),
+            "PUT",
+            &observations,
+            json!({"sequence":1,"ttl_ms":60000,"verdicts":[]}),
+            false
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // A later attempt passes: the next pass clears the risk on the peer.
+    gates
+        .apply(
+            &b.owner.id,
+            &linked.gate.gate_id,
+            verdict(GateState::Passed, 2),
+            &mut tx,
+        )
+        .unwrap();
+    let cleared = push();
+    assert_eq!(cleared["verdicts"][0]["outcome"], "pushed", "{cleared}");
+    let (_, clear) = api(peer.clone(), "GET", &summary, Value::Null, true).await;
+    assert!(!red_on_peer(&clear), "{clear}");
+    let _ = (&b.root, &b.peer);
+}

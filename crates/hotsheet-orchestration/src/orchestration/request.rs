@@ -1131,6 +1131,10 @@ impl OrchestrationRuntime {
             ("PUT", ["checkouts", checkout, "target-line-observations"]) => {
                 value(self.target_line_observations_put(checkout, decode(body)?, tx)?)
             }
+            // HS2-K8AJBK: the hosted half; another machine's standing gate verdicts.
+            ("PUT", ["checkouts", checkout, "target-gate-verdicts"]) => {
+                value(self.target_gate_verdicts_put(checkout, decode(body)?, tx)?)
+            }
             // HS2-3D8D6V: a remote checkout's lines, from this machine's records alone.
             (
                 "GET",

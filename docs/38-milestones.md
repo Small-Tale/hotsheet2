@@ -260,8 +260,11 @@ long and still ends at local midnight.
 every list and show, and by the close response's `open_members`. HS2-G07KZX makes the thresholds shared project
 settings. HS2-DXZRHA reads typed gate records through reviewed orchestration bindings.
 It uses the latest local run for each source-qualified member. Any standing CI, deployment,
-or review failure on that run adds `red_gate`. Remote verdict delivery is tracked in
-HS2-K8AJBK. Tickets closed as `works_as_designed` count as dropped.
+or review failure on that run adds `red_gate`. A run on another machine whose target is a
+checkout served here reaches the roll-up as a typed verdict that machine pushes (HS2-K8AJBK,
+docs/26 "Pushing gate verdicts to a remote target"); it is ordered with local runs by when
+its run started, expires unless renewed, and wakes the checkout's milestone readers.
+Tickets closed as `works_as_designed` count as dropped.
 
 One pure function computes the roll-up, `milestone_rollup(milestone, tickets, now,
 time_zone, thresholds)` in `hotsheet-ticketing`, so CLI, MCP, HTTP and the orchestrator

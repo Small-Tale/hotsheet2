@@ -2774,6 +2774,12 @@ pub fn app(state: AppState) -> Router {
             "/checkouts/{owner}/target-line-observations",
             axum::routing::put(routes::orchestration::write),
         )
+        // HS2-K8AJBK: the standing gate verdicts another machine pushes for a checkout
+        // served here, keyed by the authenticated requester (ordinary project data).
+        .route(
+            "/checkouts/{owner}/target-gate-verdicts",
+            axum::routing::put(routes::orchestration::write),
+        )
         // HS2-AHG7HW: observed AI tool capacity (machine-local).
         .route(
             "/checkouts/{owner}/orchestration/tool-capacity",

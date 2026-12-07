@@ -1035,6 +1035,22 @@ pub(crate) fn orchestration_error(error: OrchestrationError) -> ApiError {
         None => api,
     }
 }
+/// HS2-K8AJBK: the checkout a gate-verdict push names.
+fn gate_verdicts_checkout(method: &Method, path: &str) -> Option<String> {
+    if method != Method::PUT {
+        return None;
+    }
+    match path
+        .trim_matches('/')
+        .split('/')
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["checkouts", checkout, "target-gate-verdicts"] => Some((*checkout).to_owned()),
+        _ => None,
+    }
+}
+
 async fn execute(
     state: AppState,
     method: Method,
@@ -1061,7 +1077,15 @@ async fn execute(
     }
     let (state_for_triggers, method_for_triggers, path_for_triggers) =
         (state.clone(), method.clone(), path.clone());
+    let verdicts_for = gate_verdicts_checkout(&method, &path);
     let result = execute_blocking(state, method, path, body, requester).await;
+    // HS2-K8AJBK: a material change to another machine's gate verdicts rereads that
+    // checkout's milestone risk; an identical renewal stays quiet.
+    if let (Ok(Json(outcome)), Some(checkout)) = (&result, verdicts_for)
+        && outcome.get("material").and_then(Value::as_bool) == Some(true)
+    {
+        state_for_triggers.emit_milestone_risk_changed(&checkout);
+    }
     if let (Err(_), Some((state, owner))) = (&result, &changed) {
         super::orchestration_settings_watch::change_failed(state, owner);
     }

@@ -53,6 +53,7 @@ mod timeline;
 mod tool_capacity;
 pub mod transport_paths;
 mod validation;
+mod verdict_observations;
 mod workflow;
 
 pub use actions::{
@@ -117,7 +118,9 @@ pub use line_observations::{
 };
 pub use manifest::ManifestStore;
 pub(crate) use milestone_risk::milestone_red_gates;
-pub use milestone_risk::{milestone_admission_checkouts, milestone_gate_checkouts};
+pub use milestone_risk::{
+    destination_verdicts, milestone_admission_checkouts, milestone_gate_checkouts,
+};
 pub use permissions::{
     Answered, Asked, DecisionAnswered, DecisionAsked, MAX_DECISIONS, MAX_PERMISSION_REQUESTS,
     MAX_PERMISSION_RULES, PERMISSION_ALLOWED_MS, PERMISSION_PENDING_MS, PermissionAction,
@@ -281,6 +284,10 @@ pub use validation::{
     ValidationEvidence, ValidationProfile, ValidationProfileStore, ValidationRegistry,
     ValidationResult, ValidationState, ValidationStep, effective, evaluate, may_retry,
     next_lapse_ms,
+};
+pub use verdict_observations::{
+    GateVerdict, MAX_OBSERVED_VERDICTS, ObservedVerdict, ObservedVerdicts,
+    VERDICT_OBSERVATION_DIRECTORY, VerdictEntry, VerdictFile, VerdictObservations, VerdictOutcome,
 };
 pub use workflow::{ObservedTarget, Orchestration, TargetObserver};
 

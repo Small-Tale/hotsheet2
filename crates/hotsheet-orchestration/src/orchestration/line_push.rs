@@ -14,12 +14,14 @@ use std::collections::BTreeMap;
 
 use hotsheet_ticketing::orchestration::{
     BindingRegistry, DEFAULT_OBSERVATION_TTL_MS, MAX_OBSERVATION_TTL_MS, ObservedLines,
-    TargetDestination, display_line,
+    ObservedVerdict, ObservedVerdicts, TargetDestination, VerdictOutcome, destination_verdicts,
+    display_line,
 };
 use hotsheet_ticketing::remote_servers::ReviewedRemoteIdentity;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::hosted_audit::LOCAL_REQUESTER;
 use super::request::{Clock, Rng};
 use super::target_lines::LinesOf;
 use super::tickets::peer_refusal;
@@ -36,6 +38,23 @@ pub const LINE_PUSH_FIRST_BACKOFF_MS: u64 = 2_000;
 pub const LINE_PUSH_MAX_BACKOFF_MS: u64 = 5 * 60_000;
 /// At most this many remote destinations are pushed to in one pass.
 pub const MAX_LINE_PUSH_DESTINATIONS: usize = 64;
+/// HS2-K8AJBK: the hosted route for the typed gate-verdict projection.
+pub const GATE_VERDICT_LEAF: &str = "/target-gate-verdicts";
+/// HS2-K8AJBK: how long a peer that lacks [`GATE_VERDICT_LEAF`] is left alone before
+/// it is asked again (it may have been upgraded).
+pub const VERDICT_REPROBE_MS: u64 = 60 * 60_000;
+
+/// HS2-K8AJBK: what one destination was last told about gate verdicts.
+#[derive(Debug, Clone, Default)]
+struct VerdictsPushed {
+    /// The verdicts the target last acknowledged; `None` before the first success.
+    sent: Option<Vec<ObservedVerdict>>,
+    pushed_at_ms: u64,
+    failures: u32,
+    retry_at_ms: u64,
+    /// The peer answered that it has no verdict route; ask again after this.
+    unsupported_until_ms: Option<u64>,
+}
 
 #[derive(Debug, Clone)]
 struct Pushed {
@@ -55,6 +74,8 @@ struct Pushed {
 pub struct LinePushState {
     destinations: BTreeMap<(String, String), Pushed>,
     sequence: u64,
+    /// HS2-K8AJBK: per destination, independent of its lines.
+    verdicts: BTreeMap<(String, String), VerdictsPushed>,
 }
 
 /// What a pass did for one destination.
@@ -77,6 +98,10 @@ pub struct LinePushReport {
     /// When the next pass has something to do even if nothing changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_due_ms: Option<u64>,
+    /// HS2-K8AJBK: the gate-verdict push to each destination; `lines` counts verdicts.
+    /// `unsupported` names a peer without the verdict route.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub verdicts: Vec<LinePushOutcome>,
 }
 
 fn backoff(failures: u32) -> u64 {
@@ -129,6 +154,173 @@ impl OrchestrationRuntime {
         ))
     }
 
+    fn send_verdicts(
+        &self,
+        registration_id: &str,
+        identity: &ReviewedRemoteIdentity,
+        checkout_id: &str,
+        body: &ObservedVerdicts,
+    ) -> Result<(), String> {
+        let bytes = serde_json::to_vec(body).map_err(|_| "corrupt".to_owned())?;
+        let reply = self
+            .remotes
+            .call_checkout(
+                registration_id,
+                identity,
+                checkout_id,
+                self.secrets.as_ref(),
+                self.transport.as_ref(),
+                "PUT",
+                GATE_VERDICT_LEAF,
+                Some(&bytes),
+            )
+            .map_err(|failure| {
+                serde_json::to_value(failure)
+                    .ok()
+                    .and_then(|value| value.as_str().map(str::to_owned))
+                    .unwrap_or_else(|| "observation_failed".into())
+            })?;
+        if (200..300).contains(&reply.status) {
+            return Ok(());
+        }
+        let parsed: Value = serde_json::from_slice(&reply.body).unwrap_or(Value::Null);
+        Err(refusal_code(
+            reply.status,
+            parsed.get("code").and_then(Value::as_str),
+        ))
+    }
+
+    /// HS2-K8AJBK: push each destination's standing gate verdicts beside its lines.
+    /// A changed set is sent at once, an unchanged non-empty one renews at half its
+    /// lifetime, and an unbound destination is withdrawn. A peer without the route
+    /// is left alone for [`VERDICT_REPROBE_MS`]; its lines are unaffected.
+    fn push_gate_verdicts(
+        &self,
+        state: &mut LinePushState,
+        current: &BTreeMap<(String, String), ReviewedRemoteIdentity>,
+        scoped: bool,
+        now: u64,
+        due: &mut dyn FnMut(u64),
+    ) -> Vec<LinePushOutcome> {
+        let mut outcomes = Vec::new();
+        let mut targets: Vec<((String, String), Option<ReviewedRemoteIdentity>)> = current
+            .iter()
+            .map(|(key, identity)| (key.clone(), Some(identity.clone())))
+            .collect();
+        if !scoped {
+            // Withdraw from destinations no longer bound, through the identity their
+            // lines were last pushed with.
+            for key in state.verdicts.keys() {
+                if !current.contains_key(key) {
+                    targets.push((key.clone(), None));
+                }
+            }
+        }
+        for (key, identity) in targets {
+            let bound = identity.is_some();
+            let Some(identity) = identity.or_else(|| {
+                state
+                    .destinations
+                    .get(&key)
+                    .map(|pushed| pushed.identity.clone())
+            }) else {
+                state.verdicts.remove(&key);
+                continue;
+            };
+            let verdicts = if bound {
+                destination_verdicts(&self.home, &self.checkouts, &key.0, &key.1)
+            } else {
+                Vec::new()
+            };
+            let entry = state.verdicts.entry(key.clone()).or_default();
+            let count = u32::try_from(verdicts.len()).unwrap_or(u32::MAX);
+            let outcome = |outcome: &str, code: Option<String>| LinePushOutcome {
+                registration_id: key.0.clone(),
+                checkout_id: key.1.clone(),
+                lines: count,
+                outcome: outcome.into(),
+                code,
+            };
+            if let Some(until) = entry.unsupported_until_ms {
+                if now < until {
+                    if !bound {
+                        state.verdicts.remove(&key);
+                    }
+                    outcomes.push(outcome("unsupported", None));
+                    continue;
+                }
+                entry.unsupported_until_ms = None;
+            }
+            let changed = match &entry.sent {
+                Some(sent) => *sent != verdicts,
+                // Nothing to say to a destination never told anything.
+                None => !verdicts.is_empty(),
+            };
+            let renew = !verdicts.is_empty()
+                && now >= entry.pushed_at_ms.saturating_add(LINE_PUSH_TTL_MS / 2);
+            if !changed && !renew && entry.failures == 0 {
+                if verdicts.is_empty() {
+                    if !bound {
+                        state.verdicts.remove(&key);
+                    }
+                } else {
+                    due(entry.pushed_at_ms.saturating_add(LINE_PUSH_TTL_MS / 2));
+                }
+                outcomes.push(outcome("unchanged", None));
+                continue;
+            }
+            if entry.failures > 0 && now < entry.retry_at_ms {
+                due(entry.retry_at_ms);
+                outcomes.push(outcome("waiting", None));
+                continue;
+            }
+            let gap = entry.pushed_at_ms.saturating_add(LINE_PUSH_MIN_GAP_MS);
+            if entry.pushed_at_ms > 0 && now < gap {
+                due(gap);
+                outcomes.push(outcome("waiting", None));
+                continue;
+            }
+            state.sequence = state.sequence.saturating_add(1).max(now);
+            let body = ObservedVerdicts {
+                sequence: state.sequence,
+                ttl_ms: Some(LINE_PUSH_TTL_MS),
+                verdicts: verdicts.clone(),
+            };
+            let entry = state.verdicts.entry(key.clone()).or_default();
+            match self.send_verdicts(&key.0, &identity, &key.1, &body) {
+                Ok(()) => {
+                    entry.failures = 0;
+                    entry.pushed_at_ms = now;
+                    if !bound {
+                        state.verdicts.remove(&key);
+                        outcomes.push(outcome("withdrawn", None));
+                        continue;
+                    }
+                    if verdicts.is_empty() {
+                        entry.sent = Some(verdicts);
+                    } else {
+                        due(now.saturating_add(LINE_PUSH_TTL_MS / 2));
+                        entry.sent = Some(verdicts);
+                    }
+                    outcomes.push(outcome("pushed", None));
+                }
+                Err(code) if code == "peer_unsupported" => {
+                    entry.failures = 0;
+                    entry.sent = None;
+                    entry.unsupported_until_ms = Some(now.saturating_add(VERDICT_REPROBE_MS));
+                    outcomes.push(outcome("unsupported", Some(code)));
+                }
+                Err(code) => {
+                    entry.failures = entry.failures.saturating_add(1);
+                    entry.retry_at_ms = now.saturating_add(backoff(entry.failures));
+                    due(entry.retry_at_ms);
+                    outcomes.push(outcome("failed", Some(code)));
+                }
+            }
+        }
+        outcomes
+    }
+
     /// HS2-KB2Y51: one push pass. With `owner`, only the destinations that owner's
     /// bindings name (each still carries every owner's lines for it, since a push
     /// replaces this machine's whole entry).
@@ -166,6 +358,7 @@ impl OrchestrationRuntime {
         let mut report = LinePushReport {
             destinations: Vec::new(),
             next_due_ms: None,
+            verdicts: Vec::new(),
         };
         let mut due = |at: u64| {
             report.next_due_ms = Some(report.next_due_ms.map_or(at, |next| next.min(at)));
@@ -247,6 +440,14 @@ impl OrchestrationRuntime {
                 }
             }
         }
+        // HS2-KB2Y51 lines are done; HS2-K8AJBK verdicts use the same destinations.
+        let mut verdict_due = None::<u64>;
+        let verdicts = self.push_gate_verdicts(state, &current, owner.is_some(), now, &mut |at| {
+            verdict_due = Some(verdict_due.map_or(at, |next: u64| next.min(at)));
+        });
+        if let Some(at) = verdict_due {
+            due(at);
+        }
         // Destinations no longer bound (in this pass's scope) are withdrawn once;
         // one the target cannot be told about expires there on its own.
         let gone: Vec<(String, String)> = state
@@ -301,6 +502,7 @@ impl OrchestrationRuntime {
             }
         }
         report.destinations = outcomes;
+        report.verdicts = verdicts;
         Ok(report)
     }
 
@@ -345,6 +547,32 @@ impl OrchestrationRuntime {
             .collect();
         hotsheet_ticketing::orchestration::LineObservations::new(&self.home).put(
             &checkout.id,
+            post,
+            &sources,
+            tx.clock.now_ms(),
+        )
+    }
+}
+
+impl OrchestrationRuntime {
+    /// HS2-K8AJBK: the hosted half of the gate-verdict projection. The entry is keyed
+    /// by the authenticated requester, never by the body, and verdicts for tickets
+    /// outside the checkout's own sources are dropped.
+    pub fn target_gate_verdicts_put(
+        &self,
+        checkout_id: &str,
+        post: ObservedVerdicts,
+        tx: &mut Transaction<'_>,
+    ) -> Result<VerdictOutcome, OrchestrationError> {
+        let checkout = self.owner(checkout_id)?;
+        let sources: Vec<String> = checkout
+            .sources
+            .iter()
+            .map(|source| source.connection_id.clone())
+            .collect();
+        hotsheet_ticketing::orchestration::VerdictObservations::new(&self.home).put(
+            &checkout.id,
+            self.requester.as_deref().unwrap_or(LOCAL_REQUESTER),
             post,
             &sources,
             tx.clock.now_ms(),

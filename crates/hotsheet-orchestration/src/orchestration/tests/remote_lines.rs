@@ -241,7 +241,9 @@ fn hs2_kb2y51_a_push_pass_sends_only_changes_renewals_and_retries() {
     // Absent -> pushed: the line shows on the target, as a display fact.
     let report = pass(&r, &mut state, 20_000);
     assert_eq!(outcomes(&report), [("pushed", 1)]);
-    assert_eq!(report.next_due_ms, Some(20_000 + LINE_PUSH_TTL_MS / 2));
+    // HS2-K8AJBK: the admitted run's clear verdict, pushed in the first pass, renews
+    // before these lines do.
+    assert_eq!(report.next_due_ms, Some(10_000 + LINE_PUSH_TTL_MS / 2));
     let shown = hosted_lines(&r);
     assert!(shown.orchestrated);
     let line = shown
@@ -396,4 +398,176 @@ fn hs2_kb2y51_quick_changes_coalesce_and_the_hosted_put_is_bounded() {
             .unwrap()["outcome"],
         "withdrawn"
     );
+}
+
+fn verdict_outcomes(report: &LinePushReport) -> Vec<(&str, u32)> {
+    report
+        .verdicts
+        .iter()
+        .map(|outcome| (outcome.outcome.as_str(), outcome.lines))
+        .collect()
+}
+
+fn hosted_verdicts(r: &Remote) -> Vec<hotsheet_ticketing::orchestration::ObservedVerdict> {
+    hotsheet_ticketing::orchestration::VerdictObservations::new(&r.peer.hosted.home)
+        .live(&r.peer.hosted.target.id, NOW_MS_FOR_VERDICTS)
+        .into_iter()
+        .flat_map(|entry| entry.verdicts)
+        .collect()
+}
+
+/// Read as of the epoch, so every stored entry is live; expiry is covered by the
+/// store's own tests.
+const NOW_MS_FOR_VERDICTS: u64 = 0;
+
+/// HS2-K8AJBK: a pass pushes the run's standing gate verdict beside its lines, sends a
+/// newer clear, stays quiet when nothing changed, leaves a peer without the route alone
+/// until it is probed again, and withdraws an unbound destination. No run, session,
+/// permission or decision identifier is sent.
+#[test]
+fn hs2_k8ajbk_a_push_pass_sends_gate_verdicts_negotiates_and_withdraws() {
+    use hotsheet_ticketing::orchestration::{
+        CiScope, Coverage, GateEvidence, GateKind, GateReading, GateRegistry, GateState,
+        GateVerdict, NewGate,
+    };
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let r = remote(&mut tx);
+    let mut state = LinePushState::default();
+    // The fixture's run is admitted without a gate: it qualifies as clear.
+    let admitted = pass(&r, &mut state, 10_000);
+    assert_eq!(verdict_outcomes(&admitted), [("pushed", 1)]);
+    assert_eq!(hosted_verdicts(&r)[0].verdict, GateVerdict::Clear);
+
+    let gates = GateRegistry::new(&r.runtime.home);
+    let linked = gates
+        .link(
+            &r.owner,
+            NewGate {
+                run_id: r.run.clone(),
+                target_id: id(1),
+                kind: GateKind::Ci,
+                provider: "synthetic-ci".into(),
+                commit: "a".repeat(40),
+                ci: Some(CiScope {
+                    repository: "example/widgets".into(),
+                    workflow: "CI".into(),
+                    branch: "main".into(),
+                    artifact: None,
+                }),
+                deployment: None,
+                state: GateState::Unknown,
+                reason: Some("not_watched".into()),
+                linked_by: Some("worker-1".into()),
+            },
+            &mut tx,
+        )
+        .unwrap();
+    // Each verdict is a later CI attempt on the gate's own commit.
+    let attempts = std::cell::Cell::new(0u32);
+    let reading = |state, reason: Option<&str>| {
+        attempts.set(attempts.get() + 1);
+        GateReading {
+            state,
+            reason: reason.map(str::to_owned),
+            evidence: Some(GateEvidence {
+                provider: "synthetic-ci".into(),
+                reference: "41".into(),
+                order: 41,
+                attempt: attempts.get(),
+                commit: "a".repeat(40),
+                coverage: Coverage::Exact,
+                artifact: None,
+                exit_code: None,
+                duration_ms: None,
+                at_ms: 1,
+            }),
+            watch_ref: None,
+        }
+    };
+    gates
+        .apply(
+            &r.owner,
+            &linked.gate.gate_id,
+            reading(GateState::Failed, Some("changes_requested")),
+            &mut tx,
+        )
+        .unwrap();
+    let red = pass(&r, &mut state, 20_000);
+    assert_eq!(verdict_outcomes(&red), [("pushed", 1)]);
+    assert_eq!(r.calls("/target-gate-verdicts").len(), 2);
+    let stored = hosted_verdicts(&r);
+    assert_eq!(
+        stored.len(),
+        1,
+        "the verdict names a source of the hosted checkout"
+    );
+    assert_eq!(stored[0].verdict, GateVerdict::Red);
+    let run = r.runtime.run_list(&r.owner, false).unwrap().remove(0);
+    assert_eq!(stored[0].native_id, run.target.native_id);
+    let body = serde_json::to_string(&stored).unwrap();
+    assert!(!body.contains(&r.run), "no run id leaves the owner machine");
+
+    // Nothing changed: no send before the renewal is due.
+    assert_eq!(
+        verdict_outcomes(&pass(&r, &mut state, 23_000)),
+        [("unchanged", 1)]
+    );
+    assert_eq!(r.calls("/target-gate-verdicts").len(), 2);
+
+    // A peer without the route: its lines are unaffected, and verdicts wait an hour
+    // before it is asked again (it may have been upgraded).
+    r.answer_with(Some(404));
+    gates
+        .apply(
+            &r.owner,
+            &linked.gate.gate_id,
+            reading(GateState::Passed, None),
+            &mut tx,
+        )
+        .unwrap();
+    let unsupported = pass(&r, &mut state, 26_000);
+    assert_eq!(
+        unsupported.verdicts[0].code.as_deref(),
+        Some("peer_unsupported")
+    );
+    let asked = r.calls("/target-gate-verdicts").len();
+    assert_eq!(
+        verdict_outcomes(&pass(&r, &mut state, 86_000)),
+        [("unsupported", 1)]
+    );
+    assert_eq!(r.calls("/target-gate-verdicts").len(), asked);
+    // Once it answers again, the newer clear replaces the red there.
+    r.answer_with(None);
+    let t = 26_000 + crate::orchestration::VERDICT_REPROBE_MS;
+    assert_eq!(verdict_outcomes(&pass(&r, &mut state, t)), [("pushed", 1)]);
+    assert_eq!(hosted_verdicts(&r)[0].verdict, GateVerdict::Clear);
+    // Renewal at half the lifetime.
+    assert_eq!(
+        verdict_outcomes(&pass(&r, &mut state, t + LINE_PUSH_TTL_MS / 2)),
+        [("pushed", 1)]
+    );
+
+    // Unbinding withdraws the verdicts from the target.
+    let target = TargetRef {
+        owner_checkout_id: r.owner.clone(),
+        target_id: id(1),
+    };
+    let view = BindingRegistry::new(&r.runtime.home).get(&target).unwrap();
+    OrchestrationRuntime::unbind_at(
+        &r.runtime.home,
+        UnbindTarget {
+            target,
+            expected_binding_revision: view.revision,
+            previous_destination: view.destination,
+        },
+        &mut tx,
+    )
+    .unwrap();
+    let gone = pass(&r, &mut state, t + LINE_PUSH_TTL_MS);
+    assert_eq!(verdict_outcomes(&gone), [("withdrawn", 0)]);
+    assert!(hosted_verdicts(&r).is_empty());
 }

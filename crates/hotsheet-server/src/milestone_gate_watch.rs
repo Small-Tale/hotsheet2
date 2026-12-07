@@ -1,6 +1,6 @@
 //! HS2-FVRRQ4 and HS2-TKQXYQ: replay local gate and admission invalidations.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -8,7 +8,8 @@ use std::time::{Duration, SystemTime};
 use hotsheet_jobs::ChangeWaiter;
 use hotsheet_ticketing::checkouts::CheckoutRegistry;
 use hotsheet_ticketing::orchestration::{
-    RunEventJournal, RunEventKind, milestone_admission_checkouts, milestone_gate_checkouts,
+    RunEventJournal, RunEventKind, VerdictObservations, milestone_admission_checkouts,
+    milestone_gate_checkouts,
 };
 
 use crate::{AppState, ChangeEvent};
@@ -32,6 +33,43 @@ struct JournalCursor {
 #[derive(Default)]
 struct GateFollower {
     cursors: HashMap<String, JournalCursor>,
+}
+
+/// HS2-K8AJBK: when another machine's gate verdicts for a checkout lapse, that
+/// checkout's milestone risk changes without any request. The follower keeps each
+/// checkout's earliest live expiry and wakes for it: a deadline, never a poll. The
+/// stored files are reread only when their directory changed or a deadline passed.
+#[derive(Default)]
+struct VerdictExpiries {
+    deadlines: BTreeMap<String, u64>,
+    stamp: Option<SystemTime>,
+}
+
+impl VerdictExpiries {
+    /// The checkouts whose verdicts lapsed by `now_ms`, after refreshing the deadlines.
+    fn lapsed(&mut self, verdicts: &VerdictObservations, now_ms: u64) -> BTreeSet<String> {
+        let lapsed: BTreeSet<String> = self
+            .deadlines
+            .iter()
+            .filter(|(_, at)| **at <= now_ms)
+            .map(|(checkout, _)| checkout.clone())
+            .collect();
+        let stamp = fs::metadata(verdicts.directory())
+            .and_then(|metadata| metadata.modified())
+            .ok();
+        if !lapsed.is_empty() || stamp != self.stamp || self.stamp.is_none() {
+            self.stamp = stamp;
+            self.deadlines = verdicts.deadlines(now_ms).into_iter().collect();
+        }
+        lapsed
+    }
+
+    /// How long until the next deadline, if one is sooner than `limit`.
+    fn wait(&self, now_ms: u64, limit: Duration) -> Duration {
+        self.deadlines.values().min().map_or(limit, |at| {
+            Duration::from_millis(at.saturating_sub(now_ms)).min(limit)
+        })
+    }
 }
 
 impl GateFollower {
@@ -113,6 +151,14 @@ impl GateFollower {
 }
 
 impl AppState {
+    /// HS2-FVRRQ4, HS2-K8AJBK: tell clients to reread a checkout's milestone risk.
+    pub(crate) fn emit_milestone_risk_changed(&self, checkout_id: &str) {
+        self.emit(ChangeEvent {
+            kind: CHANGE_KIND.to_owned(),
+            ..crate::watcher::milestones_change_event(checkout_id)
+        });
+    }
+
     /// Keep milestone risk current when a CLI process writes a gate or admits work. Idle
     /// checks use directory metadata. Shutdown cancels the thread's file wait.
     pub fn spawn_milestone_gate_follower(&self) {
@@ -132,11 +178,15 @@ impl AppState {
                     .as_ref()
                     .map(|waiter| tasks.on_stop(waiter.cancel_handle()));
                 let mut follower = GateFollower::default();
+                let verdicts = VerdictObservations::new(home);
+                let mut expiries = VerdictExpiries::default();
                 let mut pending = BTreeSet::new();
                 while !state.is_stopping() {
                     let (affected, more) =
                         follower.changed_checkouts(home, directory, &state.checkout_registry);
                     pending.extend(affected);
+                    let now_ms = jiff::Timestamp::now().as_millisecond().max(0) as u64;
+                    pending.extend(expiries.lapsed(&verdicts, now_ms));
                     if !pending.is_empty()
                         && let Ok(checkouts) = state.checkout_registry.list()
                     {
@@ -154,10 +204,12 @@ impl AppState {
                     if more {
                         continue;
                     }
+                    let now_ms = jiff::Timestamp::now().as_millisecond().max(0) as u64;
+                    let wait = expiries.wait(now_ms, RECHECK);
                     if let Some(waiter) = &waiter {
-                        let _ = waiter.wait(RECHECK);
+                        let _ = waiter.wait(wait);
                     } else {
-                        tasks.wait_stop(RECHECK);
+                        tasks.wait_stop(wait);
                     }
                 }
             });

@@ -5235,6 +5235,46 @@ paths:
           minLength: 1
           maxLength: 160
           pattern: ^[A-Za-z0-9._-]+$
+  /checkouts/{owner}/target-gate-verdicts:
+    description:
+      Typed, expiring gate verdicts another machine pushes for a checkout served here (HS2-K8AJBK). Kept machine-local,
+      keyed by the authenticated requester, and folded into this checkout's milestone risk. Requires a caller that may
+      write project data. Each push replaces that requester's verdicts; empty verdicts withdraw them.
+    put:
+      operationId: putTargetGateVerdicts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrchestrationObservedVerdicts'
+      responses:
+        '200':
+          description: Stored, withdrawn, or stale (an older or repeated sequence; nothing changed).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrchestrationVerdictOutcome'
+        default:
+          description:
+            Stable content-free error code; authentication/device-role/locality denial may return a fixed text
+            diagnostic.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+            text/plain:
+              schema:
+                type: string
+    parameters:
+      - name: owner
+        in: path
+        required: true
+        description: The checkout served here.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 160
   /checkouts/{owner}/target-line-observations:
     description:
       Hosted, display-only orchestration lines another machine pushes for a checkout served here (HS2-KB2Y51). Kept
@@ -31162,6 +31202,76 @@ components:
         expires_at_ms:
           type: integer
           minimum: 0
+    OrchestrationObservedVerdicts:
+      description:
+        HS2-K8AJBK. One machine's gate verdicts for a checkout. At most 512 verdicts; ttl_ms is clamped as for lines; at
+        most 30 pushes per requester per minute and 8 requesters per checkout.
+      type: object
+      additionalProperties: false
+      required:
+        - sequence
+        - verdicts
+      properties:
+        sequence:
+          description: Increases with every push from that machine; an older or repeated one is ignored.
+          type: integer
+          minimum: 0
+        ttl_ms:
+          type: integer
+          minimum: 0
+        verdicts:
+          type: array
+          maxItems: 512
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - connection_id
+              - native_id
+              - verdict
+              - ordered_at_ms
+            properties:
+              connection_id:
+                type: string
+              native_id:
+                type: string
+              verdict:
+                type: string
+                enum:
+                  - red
+                  - clear
+              ordered_at_ms:
+                description: When the owner's run was created; a later verdict for the same ticket wins.
+                type: integer
+                minimum: 0
+    OrchestrationVerdictOutcome:
+      description: HS2-K8AJBK. What one verdict push did.
+      type: object
+      required:
+        - outcome
+        - accepted
+        - dropped
+        - material
+      properties:
+        outcome:
+          type: string
+          enum:
+            - stored
+            - withdrawn
+            - stale
+        accepted:
+          type: integer
+          minimum: 0
+        dropped:
+          description: Verdicts whose ticket is not in one of the checkout's own sources.
+          type: integer
+          minimum: 0
+        material:
+          description: Whether the stored verdicts changed; a change wakes milestone readers.
+          type: boolean
+        expires_at_ms:
+          type: integer
+          minimum: 0
     OrchestrationLinePushReport:
       description: HS2-KB2Y51. One push pass.
       type: object
@@ -31195,6 +31305,13 @@ components:
                   - failed
               code:
                 type: string
+        verdicts:
+          description:
+            HS2-KB2Y51 shape, per destination, for gate verdicts (HS2-K8AJBK); lines counts verdicts. Adds outcome
+            unsupported while a peer without the route waits for its hourly re-probe. Omitted when empty.
+          type: array
+          items:
+            type: object
         next_due_ms:
           type: integer
           minimum: 0

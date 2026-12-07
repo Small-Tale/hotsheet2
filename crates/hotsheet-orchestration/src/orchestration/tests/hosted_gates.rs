@@ -34,7 +34,7 @@ impl Remote {
             .cloned()
             .collect()
     }
-    fn answer_with(&self, status: Option<u16>) {
+    pub(super) fn answer_with(&self, status: Option<u16>) {
         *self
             .peer
             .status_override

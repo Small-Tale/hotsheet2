@@ -7113,6 +7113,39 @@ least 2 seconds apart, so a burst of changes coalesces. A restarted server re-as
 every destination once. With no remote target bound it sends nothing.
 `OrchestrationRuntime::push_target_lines(state, owner, tx)` is the pass.
 
+### Pushing gate verdicts to a remote target (HS2-K8AJBK)
+
+Display lines carry no run, so a milestone on a remote target's own server could not see
+that the owner's run on its member went red. Beside the lines, the same pass pushes a
+typed verdict per target ticket: the latest qualifying run's standing gate result, as the
+owner's own milestone roll-up reads it (`destination_verdicts`).
+
+**Payload.** `PUT /checkouts/{checkout}/target-gate-verdicts`: `sequence`, `ttl_ms`
+(clamped as for lines) and `verdicts`, at most 512 of `{connection_id, native_id,
+verdict: red|clear, ordered_at_ms}`, where `ordered_at_ms` is when the run was created.
+Unknown fields are refused. No run, gate, session, permission or decision id is sent. The
+receiver keys the entry on the authenticated requester (the paired device, or this
+machine for a local caller), not on a claimed id, drops verdicts whose connection is not
+one of the checkout's sources, and answers `{outcome, accepted, dropped, material,
+expires_at_ms}`. Each push replaces that requester's verdicts; an empty push withdraws
+them. The same sequence fence, 8-requester and 30-per-minute bounds apply as for lines.
+
+**Reading.** The target's milestone roll-up folds live observed verdicts in with its own
+runs' verdicts by `ordered_at_ms` (the requester breaks a tie), so a newer clear replaces
+an older red. A push that changes the stored set (`material`) publishes
+`milestone_risk_changed` for the checkout; the milestone follower also wakes at the
+earliest expiry, so a verdict nobody renews leaves the roll-up when it lapses.
+
+**Negotiation.** A peer without the route answers 404 or 405: the pass reports
+`unsupported` with `peer_unsupported`, keeps pushing lines, and probes again an hour later
+(`VERDICT_REPROBE_MS`). Otherwise outcomes are `pushed`, `unchanged`, `waiting`,
+`withdrawn` and `failed`, with the same backoff and half-lifetime renewal as lines, in the
+report's `verdicts` array. Unbinding withdraws them on the next pass.
+
+**Storage.** One private file per checkout under
+`HOTSHEET_HOME/orchestration-verdict-observations/` (`VerdictObservations`), pruned on
+read like line observations.
+
 The client already reads the target project's own `target-lines`, so a viewer of the
 target sees the pushed lines.
 
@@ -7146,12 +7179,13 @@ hotsheet-cli ... orchestration target-lines --registration-id <remote> --project
 hotsheet-cli ... orchestration target-lines-push --project <orchestration project>
 ```
 
-| Route                                                           | Methods and purpose                                                                                  |
-| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `/checkouts/{checkout}/orchestration/target-lines`              | GET the lines; `after` and `wait_ms` wait for a change; machine-local                                |
-| `/remotes/{id}/checkouts/{checkout}/orchestration/target-lines` | GET a remote checkout's lines from this machine's bindings (HS2-3D8D6V); machine-local               |
-| `/checkouts/{owner}/orchestration/target-lines/push`            | POST one push pass to the project's remote targets (HS2-KB2Y51); machine-local                       |
-| `/checkouts/{checkout}/target-line-observations`                | PUT another machine's display-only lines for a checkout served here (HS2-KB2Y51); read-write callers |
+| Route                                                           | Methods and purpose                                                                                   |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `/checkouts/{checkout}/orchestration/target-lines`              | GET the lines; `after` and `wait_ms` wait for a change; machine-local                                 |
+| `/remotes/{id}/checkouts/{checkout}/orchestration/target-lines` | GET a remote checkout's lines from this machine's bindings (HS2-3D8D6V); machine-local                |
+| `/checkouts/{owner}/orchestration/target-lines/push`            | POST one push pass to the project's remote targets (HS2-KB2Y51); machine-local                        |
+| `/checkouts/{checkout}/target-line-observations`                | PUT another machine's display-only lines for a checkout served here (HS2-KB2Y51); read-write callers  |
+| `/checkouts/{checkout}/target-gate-verdicts`                    | PUT another machine's typed gate verdicts for a checkout served here (HS2-K8AJBK); read-write callers |
 
 MCP `hotsheet_targets` adds `target_lines` (with `version` and `wait_ms`), called with
 the target project as `checkout`; with `registration_id`, `checkout` names a checkout on

@@ -94,9 +94,9 @@ pub use hotsheet_ticketing::orchestration::transport_paths::{
 };
 pub use joining::REPLACEMENTS_EXHAUSTED;
 pub use line_push::{
-    LINE_OBSERVATION_LEAF, LINE_PUSH_FIRST_BACKOFF_MS, LINE_PUSH_MAX_BACKOFF_MS,
+    GATE_VERDICT_LEAF, LINE_OBSERVATION_LEAF, LINE_PUSH_FIRST_BACKOFF_MS, LINE_PUSH_MAX_BACKOFF_MS,
     LINE_PUSH_MIN_GAP_MS, LINE_PUSH_TTL_MS, LinePushOutcome, LinePushReport, LinePushState,
-    MAX_LINE_PUSH_DESTINATIONS,
+    MAX_LINE_PUSH_DESTINATIONS, VERDICT_REPROBE_MS,
 };
 pub use permissions::{
     AnswerPermission, NoPrompt, PERMISSION_SIGNAL_DIRECTORY, PermissionList, PermissionPrompt,
