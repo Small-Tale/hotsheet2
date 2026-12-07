@@ -317,6 +317,46 @@ impl std::fmt::Display for OwnershipContended {
 
 impl std::error::Error for OwnershipContended {}
 
+/// A broker startup failure labeled with the call that failed, so a detached broker's
+/// stderr names the step instead of a bare OS error (HS2-PY4GH2). The kind is kept.
+#[derive(Debug)]
+pub(crate) struct StartupStep {
+    operation: &'static str,
+    source: io::Error,
+}
+
+impl std::fmt::Display for StartupStep {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} failed: {}", self.operation, self.source)
+    }
+}
+
+impl std::error::Error for StartupStep {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+/// Label `result`'s error with `operation`. Typed contention and already labeled errors
+/// pass through unchanged, so exit-86 detection still sees `OwnershipContended`.
+pub(crate) fn step<T>(operation: &'static str, result: io::Result<T>) -> io::Result<T> {
+    result.map_err(|error| {
+        if error
+            .get_ref()
+            .is_some_and(|inner| inner.is::<OwnershipContended>() || inner.is::<StartupStep>())
+        {
+            return error;
+        }
+        io::Error::new(
+            error.kind(),
+            StartupStep {
+                operation,
+                source: error,
+            },
+        )
+    })
+}
+
 /// Validate the platform address length and prepare its private parent before spawning.
 pub fn prepare_parent(socket: &Path) -> io::Result<()> {
     std::os::unix::net::SocketAddr::from_pathname(socket).map_err(|error| {
@@ -338,8 +378,12 @@ pub fn prepare_parent(socket: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn bind(socket: &Path) -> io::Result<(UnixListener, SocketOwnership)> {
-    prepare_parent(socket)?;
-    let Some(lock) = lock_current(socket, libc::LOCK_EX | libc::LOCK_NB)? else {
+    step("prepare broker socket directory", prepare_parent(socket))?;
+    let Some(lock) = step(
+        "acquire broker ownership lock",
+        lock_current(socket, libc::LOCK_EX | libc::LOCK_NB),
+    )?
+    else {
         let error = io::Error::from_raw_os_error(libc::EWOULDBLOCK);
         return Err(io::Error::new(error.kind(), OwnershipContended(error)));
     };
@@ -364,17 +408,20 @@ pub(crate) fn bind(socket: &Path) -> io::Result<(UnixListener, SocketOwnership)>
                         io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
                     ) =>
                 {
-                    fs::remove_file(socket)?
+                    step("remove stale broker socket", fs::remove_file(socket))?
                 }
-                Err(error) => return Err(error),
+                Err(error) => return step("probe existing broker socket", Err(error)),
             }
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
+        Err(error) => return step("inspect existing broker socket", Err(error)),
     }
-    let listener = UnixListener::bind(socket)?;
+    let listener = step("bind broker listener", UnixListener::bind(socket))?;
     let cleanup = SocketCleanup::new(socket);
-    fs::set_permissions(socket, fs::Permissions::from_mode(0o600))?;
+    step(
+        "restrict broker socket permissions",
+        fs::set_permissions(socket, fs::Permissions::from_mode(0o600)),
+    )?;
     Ok((
         listener,
         SocketOwnership {
@@ -682,6 +729,64 @@ mod tests {
         });
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
         assert_eq!(attempts, 1);
+    }
+
+    /// CI run 46993554294 exited a broker with a bare `Os { code: 11 }`: at that SHA a
+    /// held ownership lock surfaced as raw EAGAIN (fixed by HS2-2ETGGC). Every remaining
+    /// startup failure now names its call, and contention stays typed (HS2-PY4GH2).
+    #[tokio::test]
+    async fn hs2_py4gh2_broker_startup_errors_name_the_failing_call() {
+        // An injected transient EAGAIN keeps its kind and gains the operation name.
+        let error = step::<()>(
+            "bind broker listener",
+            Err(io::Error::from_raw_os_error(libc::EAGAIN)),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        let text = error.to_string();
+        assert!(text.starts_with("bind broker listener failed: "), "{text}");
+        assert!(text.contains("os error"), "{text}");
+        // Labels are applied once, by the innermost step.
+        let relabeled = step::<()>("outer", Err(error)).unwrap_err();
+        assert!(
+            relabeled
+                .to_string()
+                .starts_with("bind broker listener failed: ")
+        );
+
+        // A shared parent directory names directory preparation.
+        let root = fixture();
+        let shared = root.path().join("shared");
+        fs::create_dir(&shared).unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o755)).unwrap();
+        let error = bind(&shared.join("broker.sock")).err().unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(
+            error
+                .to_string()
+                .starts_with("prepare broker socket directory failed: "),
+            "{error}"
+        );
+
+        // A held ownership lock stays typed contention, never a labeled raw EAGAIN.
+        let socket = root.path().join("held.sock");
+        let (listener, owner) = bind(&socket).unwrap();
+        let error = bind(&socket).err().unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert!(
+            error
+                .get_ref()
+                .is_some_and(|inner| inner.is::<OwnershipContended>()),
+            "{error:?}"
+        );
+        let relabeled = step::<()>("outer", Err(error)).unwrap_err();
+        assert!(
+            relabeled
+                .get_ref()
+                .is_some_and(|inner| inner.is::<OwnershipContended>())
+        );
+        drop(listener);
+        drop(owner);
     }
 
     #[tokio::test]

@@ -5067,6 +5067,7 @@ private-directory removal, and preservation of the unexpected exception.
 - Unit/real process: `crates/hotsheet-server/src/terminal_broker_startup_tests.rs # hs2_c8j6ws_*` covers an already-exited synthetic child and absent socket, an exited contender with a healthy Pong winner, and an accepting non-Pong peer with a still-running owned child, including all 40 attempts.
 - End to end: `crates/hotsheet-server/tests/broker_startup.rs # long_home_starts_real_server_and_detached_broker_and_preserves_terminals_on_restart` retains its actual self-hosted broker, private short namespace, same-inode restart, PTY output persistence and owned cleanup assertions.
 - Manual: inspect the status/probe metadata if the historical failure recurs; no live user-host probe is required.
+- HS2-PY4GH2: `crates/hotsheet-terminals/src/broker_socket.rs # hs2_py4gh2_broker_startup_errors_name_the_failing_call` checks that an injected raw EAGAIN keeps its WouldBlock kind and names its call, that a shared parent directory names directory preparation, that labels are not doubled, and that a held ownership lock stays typed `OwnershipContended`. The raw `Os { code: 11 }` broker exit in CI run 46993554294 was this contention at a SHA before HS2-2ETGGC typed it as exit 86.
 
 ### Detached broker startup follows the spawned process (HS2-KCM23W)
 

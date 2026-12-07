@@ -1310,7 +1310,13 @@ install --server <bundled hotsheet-server>` before it starts the local bridge. T
     kind/numeric OS error (HS2-C8J6WS). Direct launches capture the broker's startup
     stderr in a private temporary file and include at most 4 KiB in the local startup
     error if the child exits (HS2-8GVYHQ). The broker disconnects that file once it
-    binds, and the server removes it after an ordinary attempt. An abrupt server kill
+    binds, and the server removes it after an ordinary attempt. Each fallible broker
+    startup call (socket directory, ownership lock, stale-socket inspect/probe/remove,
+    listener bind, socket permissions, test owner PID, stderr detach) labels its
+    error with the operation name and keeps the error kind. The dedicated binary
+    prints `Error: <operation> failed: <message> (os error N)` instead of a bare OS
+    error (HS2-PY4GH2). Lock contention stays the typed exit described below.
+    An abrupt server kill
     can leave a private 0600 capture file in the per-user broker socket directory;
     inspect and remove it locally during crash recovery. Commands,
     environments, and this diagnostic are not sent to telemetry. A healthy Pong still

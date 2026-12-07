@@ -410,8 +410,9 @@ pub async fn run_broker_process(
                 crate::broker_socket::STALE_NAMESPACE_AGE,
             );
         });
-    let owner_pid = test_server_owner_pid()?;
-    disconnect_startup_stderr()?;
+    let owner_pid =
+        crate::broker_socket::step("read the test server owner pid", test_server_owner_pid())?;
+    crate::broker_socket::step("detach startup stderr", disconnect_startup_stderr())?;
     let serve = serve_broker_with_idle(
         listener,
         project,

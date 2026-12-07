@@ -12,7 +12,7 @@
 use hotsheet_terminals::broker::run_broker_entrypoint;
 
 #[tokio::main]
-async fn main() -> std::io::Result<()> {
+async fn main() {
     let mut args = std::env::args().skip(1);
     let socket = args.next().unwrap_or_else(|| {
         eprintln!("usage: hotsheet-terminal-broker <socket-path> <project-id>");
@@ -21,5 +21,9 @@ async fn main() -> std::io::Result<()> {
     let project = args.next().unwrap_or_default();
 
     eprintln!("hotsheet-terminal-broker: serving project '{project}' on {socket}");
-    run_broker_entrypoint(socket, project).await
+    // Display, not Debug: a labeled startup error names the failing call (HS2-PY4GH2).
+    if let Err(error) = run_broker_entrypoint(socket, project).await {
+        eprintln!("Error: {error}");
+        std::process::exit(1);
+    }
 }
