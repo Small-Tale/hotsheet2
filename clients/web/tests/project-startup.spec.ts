@@ -939,8 +939,10 @@ test('restores inactive AI chats without activating their project and loads aggr
     '/work/beta',
   );
   await expect(draft(page, 'alpha')).resolves.toBe('alpha preserved draft');
+  // Project statistics is off by default, so the summary is an inert labeled group, not an opener
+  // (HS2-CB0QBX).
   await expect(
-    page.locator('.grid-sidebar-group[data-project-id="alpha"]').getByRole('button', { name: /1 in progress/ }),
+    page.locator('.grid-sidebar-group[data-project-id="alpha"]').getByRole('group', { name: /1 in progress/ }),
   ).toBeVisible();
 });
 
