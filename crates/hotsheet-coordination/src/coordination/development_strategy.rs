@@ -475,6 +475,53 @@ impl DevelopmentPolicy {
         Ok(())
     }
 
+    /// HS2-WK6MY7: the one repository-capability eligibility rule every policy writer applies.
+    /// A write that adds or changes a custom definition, or selects a custom project default
+    /// other than the stored one, needs the actual CI workflow and origin
+    /// ([`Self::validate_project_capabilities`]), whether or not the custom is the default.
+    /// A write that only removes customs, returns to a built-in, or keeps pre-existing saved
+    /// definitions unchanged stays possible, so a rollback or repair works after the checkout
+    /// loses its CI workflow or origin.
+    pub fn validate_capabilities_since(&self, previous: &Self, project: &Path) -> PolicyResult<()> {
+        let changes_custom = self
+            .custom
+            .iter()
+            .any(|(name, definition)| previous.custom.get(name) != Some(definition));
+        let activates_custom =
+            self.default_custom.is_some() && self.default_custom != previous.default_custom;
+        if changes_custom || activates_custom {
+            self.validate_project_capabilities(project)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Replace the whole committed policy (REST and generic shared settings writers), applying
+    /// [`Self::validate_capabilities_since`] against the policy stored under the same lock.
+    pub fn replace(&self, settings: &Settings, project: &Path) -> PolicyResult<DevelopmentReport> {
+        Self::write_shared(settings, |map| {
+            let previous = Self::from_shared_map(map)?;
+            self.validate_capabilities_since(&previous, project)?;
+            Ok(self.clone())
+        })
+    }
+
+    /// [`Self::update`] for a named writer, applying [`Self::validate_capabilities_since`]
+    /// against the policy stored under the same lock.
+    pub fn update_checked(
+        settings: &Settings,
+        project: &Path,
+        edit: impl FnOnce(&mut Self) -> PolicyResult<()>,
+    ) -> PolicyResult<DevelopmentReport> {
+        Self::write_shared(settings, |map| {
+            let previous = Self::from_shared_map(map)?;
+            let mut policy = previous.clone();
+            edit(&mut policy)?;
+            policy.validate_capabilities_since(&previous, project)?;
+            Ok(policy)
+        })
+    }
+
     /// An unset project retains its existing integration policy and risk-tier gate. A value is
     /// shared with all linked clients; machine-local settings never select policy.
     pub fn read(settings: &Settings) -> PolicyResult<Self> {

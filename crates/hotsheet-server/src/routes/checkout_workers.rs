@@ -289,13 +289,10 @@ pub(crate) async fn put_development_strategy(
     Json(policy): Json<DevelopmentPolicy>,
 ) -> Result<Json<DevelopmentReport>, ApiError> {
     let (checkout, settings) = crate::routes::project_tools::checkout_settings(&state, &reference)?;
-    if policy.default_custom.is_some() {
-        policy
-            .validate_project_capabilities(std::path::Path::new(&checkout.root))
-            .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
-    }
+    // HS2-WK6MY7: the same capability rule as the named CLI writers, checked against the
+    // stored policy under the settings lock.
     policy
-        .write(&settings)
+        .replace(&settings, std::path::Path::new(&checkout.root))
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
     let (policy, integration) = DevelopmentPolicy::read_pair(&settings)
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;

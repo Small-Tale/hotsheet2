@@ -146,6 +146,14 @@ fn hs2_k155dm_generic_shared_cli_writes_use_the_authoritative_policy_validation(
         "risk-guided"
     );
     assert_eq!(json(&f, &["strategies"])["policy"]["default"], "serial");
+    // HS2-WK6MY7: an inactive custom beside a built-in default needs the checkout's real
+    // CI workflow, as the named `development-custom-set` writer requires.
+    let before = std::fs::read(&shared).unwrap();
+    let inactive = r#"{"version":2,"default":"risk-guided","custom":{"strict-review":{"integration":"serial","local_gate":"full-local","minimum_tier":"T2","test_plan_timing":"before-work","ci_gate":"CI","red_ci_recovery":"attribute-and-retry"}}}"#;
+    let refused = raw("development_strategy", inactive);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("ci.yml CI workflow"));
+    assert_eq!(std::fs::read(&shared).unwrap(), before);
 }
 
 #[test]

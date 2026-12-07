@@ -768,3 +768,122 @@ fn hs2_zgs7jp_ci_first_validation_budget_and_precedence() {
     };
     assert!(reserved.validate().is_err());
 }
+
+/// HS2-WK6MY7: every policy writer applies one capability rule. A new or changed custom
+/// definition needs the checkout's real CI workflow and origin even while a built-in is the
+/// project default; removing customs, a built-in rollback and re-saving pre-existing
+/// definitions stay possible without them.
+#[test]
+fn hs2_wk6my7_inactive_custom_definitions_need_the_checkouts_capabilities() {
+    let project = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let settings = Settings::for_project_with_global_home(root, home.path());
+    let strict = custom(
+        IntegrationStrategy::Serial,
+        LocalGate::FullLocal,
+        RiskTier::T2,
+    );
+    let inactive = DevelopmentPolicy {
+        version: 2,
+        default: DevelopmentPreset::TicketAssured,
+        custom: [("strict".to_owned(), strict.clone())].into(),
+        configured: true,
+        ..DevelopmentPolicy::default()
+    };
+    let refusal =
+        |result: Result<DevelopmentReport, StrategyPolicyError>| result.unwrap_err().to_string();
+    // Whole-policy replacement (REST and generic shared settings) and the named writer agree.
+    assert!(refusal(inactive.replace(&settings, root)).contains("ci.yml CI workflow"));
+    assert!(
+        refusal(DevelopmentPolicy::update_checked(
+            &settings,
+            root,
+            |policy| {
+                policy.version = 2;
+                policy.custom.insert("strict".to_owned(), strict.clone());
+                Ok(())
+            }
+        ))
+        .contains("ci.yml CI workflow")
+    );
+    assert!(settings.map(Scope::Shared).unwrap().is_empty());
+    std::fs::create_dir_all(root.join(".github/workflows")).unwrap();
+    std::fs::write(
+        root.join(".github/workflows/ci.yml"),
+        "name: CI\non: push\n",
+    )
+    .unwrap();
+    assert!(refusal(inactive.replace(&settings, root)).contains("origin remote"));
+    let git = |args: &[&str]| {
+        assert!(
+            hotsheet_ticketing::git::launch("git")
+                .current_dir(root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    git(&["init", "-q"]);
+    git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://example.invalid/synthetic.git",
+    ]);
+    assert_eq!(
+        inactive.replace(&settings, root).unwrap().effective.preset,
+        "ticket-assured"
+    );
+
+    // The checkout loses its CI workflow: pre-existing saved settings stay repairable.
+    std::fs::remove_file(root.join(".github/workflows/ci.yml")).unwrap();
+    let mut repaired = inactive.clone();
+    repaired.green_main_goal_minutes = 90;
+    assert_eq!(
+        repaired
+            .replace(&settings, root)
+            .unwrap()
+            .policy
+            .green_main_goal_minutes,
+        90,
+        "re-saving an unchanged pre-existing custom is a repair"
+    );
+    let mut changed = repaired.clone();
+    changed.custom.get_mut("strict").unwrap().browser = true;
+    assert!(refusal(changed.replace(&settings, root)).contains("ci.yml CI workflow"));
+    let mut activated = repaired.clone();
+    activated.default_custom = Some("strict".to_owned());
+    assert!(refusal(activated.replace(&settings, root)).contains("ci.yml CI workflow"));
+    assert!(
+        refusal(DevelopmentPolicy::update_checked(
+            &settings,
+            root,
+            |policy| {
+                policy.default_custom = Some("strict".to_owned());
+                Ok(())
+            }
+        ))
+        .contains("ci.yml CI workflow")
+    );
+    let built_in = DevelopmentPolicy::update_checked(&settings, root, |policy| {
+        policy.default = DevelopmentPreset::TicketAssured;
+        policy.default_custom = None;
+        policy.green_main_goal_minutes = 120;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(built_in.effective.preset, "ticket-assured");
+    assert_eq!(built_in.policy.green_main_goal_minutes, 120);
+    let mut removed = repaired;
+    removed.custom.clear();
+    assert!(
+        removed
+            .replace(&settings, root)
+            .unwrap()
+            .policy
+            .custom
+            .is_empty()
+    );
+}

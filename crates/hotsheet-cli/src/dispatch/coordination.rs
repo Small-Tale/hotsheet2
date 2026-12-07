@@ -1733,20 +1733,20 @@ fn strategy_policy(project: &std::path::Path, command: &CoordinationCmd) -> Resu
             } => {
                 let custom: CustomDevelopmentStrategy =
                     serde_json::from_slice(&std::fs::read(file)?)?;
-                DevelopmentPolicy::update(&settings, |policy| {
+                DevelopmentPolicy::update_checked(&settings, project, |policy| {
                     policy.version = 2;
                     policy.custom.insert(name.clone(), custom);
                     if *select_default {
                         policy.default_custom = Some(name.clone());
                     }
-                    policy.validate_project_capabilities(project)
+                    Ok(())
                 })?
             }
             CoordinationCmd::DevelopmentCustomSelect { name } => {
-                DevelopmentPolicy::update(&settings, |policy| {
+                DevelopmentPolicy::update_checked(&settings, project, |policy| {
                     policy.version = 2;
                     policy.default_custom = Some(name.clone());
-                    policy.validate_project_capabilities(project)
+                    Ok(())
                 })?
             }
             CoordinationCmd::DevelopmentStrategyResolve { session, ticket } => {

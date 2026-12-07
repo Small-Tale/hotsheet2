@@ -1803,10 +1803,8 @@ pub(crate) fn cmd_settings(store: &Path, cwd: &Path, cmd: SettingsCmd) -> Result
                 }
                 (Scope::Shared, DEVELOPMENT_POLICY_SETTING) => {
                     let policy: DevelopmentPolicy = serde_json::from_value(parsed)?;
-                    if policy.default_custom.is_some() {
-                        policy.validate_project_capabilities(settings.project_root())?;
-                    }
-                    policy.write(&settings)?;
+                    // HS2-WK6MY7: the same capability rule as the named writers.
+                    policy.replace(&settings, settings.project_root())?;
                 }
                 _ => {
                     // A coded refusal (HS2-SZF152) names its stable code for scripts.

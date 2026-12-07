@@ -285,6 +285,30 @@ async fn hs2_bf79yx_authenticated_rest_and_headless_policy_share_one_setting() {
         json(restored).await["effective"]["preset"],
         "ticket-assured"
     );
+    // HS2-WK6MY7: a new custom needs the real CI workflow even while a built-in is the
+    // default; re-saving the pre-existing definition stays a valid repair.
+    let mut inactive = rollback.clone();
+    inactive["custom"]["second-review"] = inactive["custom"]["strict-review"].clone();
+    let refused = server
+        .clone()
+        .oneshot(request("PUT", &route, Some(&inactive.to_string())))
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let reread = hotsheet_coordination::DevelopmentPolicy::read(&settings).unwrap();
+    assert!(!reread.custom.contains_key("second-review"));
+    let mut repair = rollback.clone();
+    repair["green_main_goal_minutes"] = serde_json::json!(90);
+    let repaired = server
+        .clone()
+        .oneshot(request("PUT", &route, Some(&repair.to_string())))
+        .await
+        .unwrap();
+    assert_eq!(repaired.status(), StatusCode::OK);
+    assert_eq!(
+        json(repaired).await["policy"]["green_main_goal_minutes"],
+        90
+    );
     let unauthenticated = server
         .oneshot(Request::builder().uri(&route).body(Body::empty()).unwrap())
         .await

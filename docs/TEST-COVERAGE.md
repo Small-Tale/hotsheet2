@@ -2333,6 +2333,12 @@ migration, built-in rollback, bounded AI test suggestions, and CLI/server contra
 parity in `crates/hotsheet-cli/tests/development_strategy.rs`,
 `crates/hotsheet-server/tests/development_strategy.rs`,
 `scripts/gate-ticket-profile.test.mjs`, and `clients/web/tests/contracts.spec.ts`.
+HS2-WK6MY7 pins one capability rule across those writers: an inactive custom
+beside a built-in default is refused without the real CI workflow or origin by
+the named, REST and generic shared CLI writers, while unchanged pre-existing
+definitions, removal and built-in rollback stay writable
+(`development_strategy_tests.rs # hs2_wk6my7`, the server REST test and
+`crates/hotsheet-cli/tests/coordination_strategy.rs # hs2_k155dm`).
 HS2-ZGS7JP covers the CI First preset: Rust validation, budget bounds and
 project/session/ticket precedence (`development_strategy_tests.rs`, both
 `tests/development_strategy.rs`), the JS gate mapping and custom-name/gate refusal
