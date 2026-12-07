@@ -423,3 +423,58 @@ fn hs2_arjnjv_headless_custom_policy_round_trip_precedence_and_rollback() {
     assert_eq!(explicit_ticket["source"], "ticket");
     assert_eq!(explicit_ticket["preset"], "strict-review");
 }
+
+#[test]
+fn hs2_0h90r3_a_conflicting_integrator_strategy_names_the_development_flag() {
+    let project = tempfile::tempdir().unwrap();
+    let project = project.path();
+    assert!(
+        hotsheet_ticketing::git::command_in(project)
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    for args in [
+        &[
+            "strategy-allow",
+            "--strategy",
+            "ci-staged",
+            "--reason",
+            "synthetic staging",
+        ][..],
+        &["development-strategy-set", "--preset", "ci-first"][..],
+    ] {
+        let out = run(project, args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let refused = run(
+        project,
+        &[
+            "register",
+            "--id",
+            "synthetic-integrator",
+            "--session",
+            "synthetic-session",
+            "--role",
+            "integrator",
+            "--strategy",
+            "ci-staged",
+            "--all-participants-upgraded",
+        ],
+    );
+    assert!(!refused.status.success());
+    let message = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        message.contains(
+            "explicit integration strategy ci-staged conflicts with development strategy \
+             ci-first, which integrates with serial; pass --development-strategy steady-main \
+             or --development-strategy risk-guided instead of --strategy, or omit --strategy"
+        ),
+        "{message}"
+    );
+}

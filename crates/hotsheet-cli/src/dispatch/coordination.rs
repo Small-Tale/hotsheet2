@@ -156,8 +156,8 @@ impl Registration {
             if let Some(strategy) = self.strategy {
                 anyhow::ensure!(
                     strategy == resolved.integration,
-                    "explicit integration strategy {strategy} conflicts with development preset {}",
-                    resolved.preset
+                    "{}",
+                    strategy_conflict(strategy, &resolved.preset, &development)
                 );
             }
             Some(resolved.integration)
@@ -171,6 +171,58 @@ impl Registration {
         )
         .map_err(Into::into)
     }
+}
+
+/// HS2-0H90R3: an explicit `--strategy` that the resolved development strategy does not
+/// integrate with names that strategy and the `--development-strategy` values that do.
+fn strategy_conflict(
+    strategy: IntegrationStrategy,
+    preset: &str,
+    development: &DevelopmentPolicy,
+) -> String {
+    let mut fitting: Vec<String> = DevelopmentPreset::ALL
+        .iter()
+        .filter(|candidate| candidate.integration() == strategy)
+        .map(|candidate| candidate.name().to_owned())
+        .collect();
+    fitting.extend(
+        development
+            .custom
+            .iter()
+            .filter(|(_, custom)| custom.integration == strategy)
+            .map(|(name, _)| name.clone()),
+    );
+    let mut message = format!(
+        "explicit integration strategy {strategy} conflicts with development strategy {preset}, \
+         which integrates with {}",
+        development_integration(preset, development)
+            .map_or_else(|| "another strategy".to_owned(), |s| s.to_string())
+    );
+    if fitting.is_empty() {
+        message.push_str("; no development strategy integrates with it, so omit --strategy");
+    } else {
+        message.push_str(&format!(
+            "; pass --development-strategy {} instead of --strategy, or omit --strategy",
+            fitting.join(" or --development-strategy ")
+        ));
+    }
+    message
+}
+
+fn development_integration(
+    preset: &str,
+    development: &DevelopmentPolicy,
+) -> Option<IntegrationStrategy> {
+    DevelopmentPreset::ALL
+        .iter()
+        .find(|candidate| candidate.name() == preset)
+        .map(|candidate| candidate.integration())
+        .or_else(|| {
+            development
+                .custom
+                .get(preset)
+                .map(|custom| custom.integration)
+        })
 }
 
 #[derive(Debug, Subcommand)]
