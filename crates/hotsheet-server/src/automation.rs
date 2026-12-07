@@ -1025,6 +1025,8 @@ mod tests {
         assert_eq!(after.status, Status::NotStarted);
     }
 
+    // A `#!/bin/sh` stand-in for an installed AI tool: Unix only (HS2-6EW369).
+    #[cfg(unix)]
     /// HS2-NEHY0F: a synthetic AI tool plugin under the test's own plugin directory. Its launch
     /// program records its arguments under `<dir>/args/<terminal id>` and stays running. With
     /// `prompt_args` it takes its first prompt on the command line; without, it is messaged
@@ -1093,6 +1095,8 @@ args = ["--synthetic"]
         plugins
     }
 
+    // A `#!/bin/sh` stand-in for an installed AI tool: Unix only (HS2-6EW369).
+    #[cfg(unix)]
     fn terminal_harness(tool: &'static str, prompt_args: bool) -> Harness {
         harness_with(
             |_| r#"{"changes":[]}"#.into(),
@@ -1167,6 +1171,8 @@ args = ["--synthetic"]
     /// its first prompt at launch: the ticket is claimed by that terminal's session, the prompt
     /// is on the tool's command line, the tab is named for the command and the ticket, the note
     /// says so, and closing the terminal releases the claim.
+    // A `#!/bin/sh` stand-in for an installed AI tool: Unix only (HS2-6EW369).
+    #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn hs2_nehy0f_a_terminal_rule_opens_a_named_ai_terminal_with_the_prompt() {
         let harness = terminal_harness("hs2-nehy0f-launch", true);
@@ -1246,6 +1252,8 @@ args = ["--synthetic"]
     /// HS2-NEHY0F: a tool that is messaged rather than prompted at launch gets nothing on its
     /// command line; its prompt waits until the tool can take messages and is pushed once, on
     /// the readiness event that retries orchestrator role prompts.
+    // A `#!/bin/sh` stand-in for an installed AI tool: Unix only (HS2-6EW369).
+    #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn hs2_nehy0f_a_messaged_tool_gets_its_prompt_once_when_ready() {
         let harness = terminal_harness("hs2-nehy0f-push", false);
@@ -1280,6 +1288,8 @@ args = ["--synthetic"]
     }
 
     /// HS2-NEHY0F: a ticket another worker holds opens no terminal and notes why.
+    // A `#!/bin/sh` stand-in for an installed AI tool: Unix only (HS2-6EW369).
+    #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn hs2_nehy0f_a_claimed_ticket_opens_no_terminal() {
         let harness = terminal_harness("hs2-nehy0f-claimed", true);
