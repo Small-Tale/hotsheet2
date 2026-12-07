@@ -251,7 +251,9 @@ delta reconcile, and confirms that other I/O errors still propagate.
 missing, repeats the open, lists its healthy ticket, and verifies restoration.
 The stable missing-file case already passed on the pre-incident pinned server;
 HS2-AGGWG2 traces the original literal host error and failed remembered tab.
-No customer content was copied into fixtures.
+No customer content was copied into fixtures. HS2-7M74VQ starts that trace's
+compiled host on port 0 and reads its announced origin; an `eslint-policy`
+case rejects any script test that hands the host a pre-probed port.
 
 HS2-4B0KSD: `hotsheet-server/src/remote_auth.rs` tests the session lifetime with explicit time:
 use past 30 days up to the 90-day cap across restarts, idle expiry that use cannot revive,

@@ -637,6 +637,18 @@ describe('web ESLint policy', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('HS2-7M74VQ lets the kernel pick each test-spawned production host port', () => {
+    // A port probed free and released before a slow build can be taken by a concurrent test, so a
+    // test passes `--port 0` and reads the origin the host announces (HS2-VZDF1S pattern).
+    const scripts = join(import.meta.dirname, '..', 'scripts');
+    const offenders = readdirSync(scripts)
+      .filter((entry) => /\.test\.mjs$/.test(entry))
+      .filter((entry) =>
+        /local-host\.js'\),\s*'--port',\s*(?!\s|'0')/.test(readFileSync(join(scripts, entry), 'utf8')),
+      );
+    expect(offenders).toEqual([]);
+  });
+
   it('HS2-1K6122 gives an action outcome through the toast, never an inline status line', () => {
     // The maintainer's rule (docs/ui-design-philosophy.md): a pressed action's success or failure is
     // announced through the app's toast. A component keeps a live region only for loading, a read

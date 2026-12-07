@@ -1,6 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,22 +25,18 @@ const environment = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !name.startsWith('VITEST') && name !== 'NODE_ENV' && name !== 'TEST'),
 );
 
-async function port() {
-  const socket = createServer();
-  await new Promise((resolveListen, reject) => socket.once('error', reject).listen(0, '127.0.0.1', resolveListen));
-  const address = socket.address();
-  await new Promise((resolveClose) => socket.close(resolveClose));
-  if (!address || typeof address === 'string') throw new Error('Could not allocate an isolated host port.');
-  return address.port;
-}
+// HS2-7M74VQ: the host binds port 0 and announces the port the kernel chose. A port reserved here
+// and released before the (minutes-long) client builds could be taken by a concurrent test first.
+const ready = /^Hot Sheet production client on (http:\/\/127\.0\.0\.1:[1-9]\d*)\/\r?\n/mu;
 
-async function waitForHost(child, origin, output) {
+async function waitForHost(child, output) {
   const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(`Compiled host exited: ${output()}`);
-    if (output().includes(`Hot Sheet production client on ${origin}/`)) {
-      const response = await fetch(origin);
-      if (response.ok) return;
+    const match = ready.exec(output());
+    if (match) {
+      const response = await fetch(match[1]);
+      if (response.ok) return match[1];
     }
     await new Promise((resolveWait) => setTimeout(resolveWait, 100));
   }
@@ -81,7 +76,6 @@ it('traces compiled-host remembered reopen with a missing synthetic ticket (HS2-
   const build = await mkdtemp(resolve(webRoot, 'target/hs2-aggwg2-build-'));
   const project = resolve(home, 'project');
   const store = resolve(home, 'project.hs2');
-  const origin = `http://127.0.0.1:${await port()}`;
   let host;
   let browser;
   let moved;
@@ -106,7 +100,7 @@ it('traces compiled-host remembered reopen with a missing synthetic ticket (HS2-
       },
     );
     const revision = JSON.parse((await run(server, ['--revision-status'])).stdout).build_revision;
-    host = spawn(process.execPath, [resolve(build, 'dist-host/local-host.js'), '--port', new URL(origin).port], {
+    host = spawn(process.execPath, [resolve(build, 'dist-host/local-host.js'), '--port', '0'], {
       cwd: webRoot,
       env: {
         ...environment,
@@ -126,7 +120,7 @@ it('traces compiled-host remembered reopen with a missing synthetic ticket (HS2-
     host.stderr.on('data', (chunk) => {
       hostOutput += chunk;
     });
-    await waitForHost(host, origin, () => hostOutput);
+    const origin = await waitForHost(host, () => hostOutput);
 
     const registered = await fetch(`${origin}/__hotsheet/projects/open`, {
       method: 'POST',
