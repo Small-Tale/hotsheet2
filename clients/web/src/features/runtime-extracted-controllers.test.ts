@@ -159,6 +159,7 @@ describe('runtime-extracted feature owners (HS2-K7SYHQ)', () => {
         { projectId: 'a', sessions: [{ id: 't1', title: 'shell', defaultTitle: 'shell' }] } as never,
       ]),
       showToast = vi.fn(),
+      supersedeTerminalSnapshots = vi.fn(),
       owner = createTerminalNamesController({
         projects: signal([project('a')]),
         terminalNames,
@@ -166,6 +167,7 @@ describe('runtime-extracted feature owners (HS2-K7SYHQ)', () => {
         showToast,
         terminalGroupLoaded: () => true,
         refreshTerminalDashboard: vi.fn(async () => undefined),
+        supersedeTerminalSnapshots,
       });
     let accept!: () => void;
     fetchMock.mockReturnValueOnce(
@@ -180,12 +182,19 @@ describe('runtime-extracted feature owners (HS2-K7SYHQ)', () => {
     // The server's echo of this rename arrives while the write is in flight: the local copy wins.
     owner.applyTerminalRenamed(project('a'), 't1', 'build');
     expect(Object.values(terminalNames.value)).toEqual(['build']);
+    expect(supersedeTerminalSnapshots).not.toHaveBeenCalled();
     accept();
     await vi.runAllTimersAsync();
     expect(terminalNames.value).toEqual({});
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // A snapshot requested before the write settled must not bring the old name back (HS2-FCNE7D).
+    expect(supersedeTerminalSnapshots).toHaveBeenCalledExactlyOnceWith('a');
+    fetchMock.mockResolvedValueOnce(Response.json({ id: 't1' }));
+    owner.resetTerminalName('a', 't1');
+    await vi.runAllTimersAsync();
+    expect(supersedeTerminalSnapshots).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     owner.saveTerminalName('a', 't1', '   ');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(showToast).not.toHaveBeenCalled();
   });
 });

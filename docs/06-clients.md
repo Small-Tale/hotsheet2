@@ -4816,7 +4816,10 @@ startup prunes saved names whose ids are not in the live terminal list (HS2-8A0F
 unreachable broker skips the prune rather than wiping every name, and `GET /terminals` never
 prunes. The browser keeps a rename locally only
 while its write is in flight (or after a failed write, retried by the next terminal refresh),
-and uploads renames saved locally before names moved to the server once, then drops them. The
+and uploads renames saved locally before names moved to the server once, then drops them. A
+terminal list read requested before a rename or reset settled cannot bring the old name back: the
+settled write re-reads that project's terminals, and the newer read supersedes the older one
+(HS2-FCNE7D). The
 Rename dialog always opens on the current name of the terminal being renamed, never on a
 previous rename's or an abandoned edit's text: each open is a new field session (HS2-MEW525). While a
 rename applies, the dialog names the terminal's derived default in the field hint and offers

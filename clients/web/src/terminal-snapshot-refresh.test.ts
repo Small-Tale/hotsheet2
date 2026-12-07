@@ -40,6 +40,29 @@ it('rejects stale same-project snapshots, accepts authoritative empty state and 
   expect(refresh.merge(updated, [{ projectId: 'a', version: latest, group: group('a', 'new') }], [])).toEqual([]);
 });
 
+it('HS2-FCNE7D tracks in-flight snapshots per project until each request settles', () => {
+  const refresh = new TerminalSnapshotRefresh();
+  expect(refresh.inFlight('a')).toBe(false);
+  const first = refresh.begin('a'),
+    second = refresh.begin('a'),
+    other = refresh.begin('b');
+  expect(refresh.inFlight('a')).toBe(true);
+  refresh.settle('a', second);
+  expect(refresh.inFlight('a')).toBe(true);
+  refresh.settle('a', first);
+  expect(refresh.inFlight('a')).toBe(false);
+  expect(refresh.inFlight('b')).toBe(true);
+  // Settling twice, or a version never begun, changes nothing.
+  refresh.settle('b', other);
+  refresh.settle('b', other);
+  refresh.settle('c', 1);
+  expect(refresh.inFlight('b')).toBe(false);
+  expect(refresh.inFlight('c')).toBe(false);
+  // Empty, then refilled.
+  refresh.begin('a');
+  expect(refresh.inFlight('a')).toBe(true);
+});
+
 it('publishes only changed terminal snapshots across empty, refill, and connection transitions', () => {
   const empty = { ...group('a', 'session'), sessions: [] },
     session = group('a', 'session');

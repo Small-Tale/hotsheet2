@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import { expect, type Locator, type Page, type Route, test, type TestInfo } from '@playwright/test';
+import { expect, type Locator, type Page, type Request, type Route, test, type TestInfo } from '@playwright/test';
 import WebSocket from 'ws';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
@@ -11883,6 +11883,64 @@ test('keeps drawer creation and hide actions reachable with twelve terminal tabs
     await expect(menuOpener(drawer.locator('[data-terminal-drawer-create]'))).toHaveAttribute('aria-expanded', 'true');
     await page.keyboard.press('Escape');
   }
+});
+
+test('keeps a rename when a terminal snapshot requested before it lands after the write (HS2-FCNE7D)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockProject(page);
+  const snapshots = '**/__hotsheet/project-api/demo-checkout/terminals';
+  // The first snapshot answers at once; its body is what the server held before the rename.
+  let before: unknown;
+  page.on('response', async (response) => {
+    if (response.request().method() === 'GET' && response.url().endsWith('/demo-checkout/terminals'))
+      before ??= await response.json();
+  });
+  // The second snapshot (the drawer's own read) was requested before the rename but answers after
+  // its write settled, as a slow server read would.
+  let reads = 0,
+    release!: () => void,
+    stale: Request | undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(snapshots, async (route) => {
+    if (route.request().method() !== 'GET' || ++reads !== 2) return route.fallback();
+    stale = route.request();
+    await held;
+    await route.fulfill({ json: before });
+  });
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  const drawer = page.locator('[data-component="terminal-drawer"]');
+  await expect(drawer.getByRole('tab', { name: /Tests/ })).toBeVisible();
+  await expect.poll(() => reads).toBe(2);
+  await drawer.getByRole('tab', { name: /Tests/ }).click({ button: 'right' });
+  await page.locator('[data-context-menu="app-tab"]').getByText('Rename…').click();
+  const dialog = page.locator('[data-terminal-rename-dialog]');
+  await dialog.getByRole('textbox', { name: /Terminal Name/ }).fill('Quality shell');
+  await dialog.getByRole('button', { name: 'Rename' }).click();
+  await expect(drawer.getByRole('tab', { name: /Quality shell/ })).toBeVisible();
+  // The server has the name, so the browser-local copy that covered the write is gone.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('hotsheet.terminals.names'))).toBe('{}');
+  const landed = page.waitForEvent('requestfinished', (request) => request === stale);
+  release();
+  await landed;
+  // The client applies a response within the next frames; wait two before checking the tab.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
+  );
+  await expect(drawer.getByRole('tab', { name: /Quality shell/ })).toBeVisible();
+  await expect(drawer.getByRole('tab', { name: /Tests/ })).toHaveCount(0);
 });
 
 test('renames a terminal from its tab menu, saves it on the server, and keeps it after reload (HS2-89FPV1)', async ({

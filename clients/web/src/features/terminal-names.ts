@@ -20,6 +20,8 @@ export interface TerminalNamesDependencies {
   showToast: (message: string) => void;
   terminalGroupLoaded: (projectId: string) => boolean;
   refreshTerminalDashboard: () => Promise<unknown>;
+  /** Re-read a project whose terminal snapshot in flight predates a settled name write (HS2-FCNE7D). */
+  supersedeTerminalSnapshots: (projectId: string) => void;
 }
 
 /**
@@ -28,8 +30,15 @@ export interface TerminalNamesDependencies {
  * extracted from the application runtime (HS2-K7SYHQ).
  */
 export function createTerminalNamesController(dependencies: TerminalNamesDependencies) {
-  const { projects, terminalNames, terminalGroups, showToast, terminalGroupLoaded, refreshTerminalDashboard } =
-    dependencies;
+  const {
+    projects,
+    terminalNames,
+    terminalGroups,
+    showToast,
+    terminalGroupLoaded,
+    refreshTerminalDashboard,
+    supersedeTerminalSnapshots,
+  } = dependencies;
   /** Project-scoped keys of renames whose server write is still in flight (HS2-89FPV1). */
   // Serializes each terminal's name writes so the last rename or reset always lands last (HS2-0E7Q6E).
   const pendingTerminalRenames = createTerminalNameWriteQueue();
@@ -60,6 +69,7 @@ export function createTerminalNamesController(dependencies: TerminalNamesDepende
         () => {
           if (terminalNames.value[key] === name)
             persistLocalTerminalNames(withoutTerminalName(terminalNames.value, key));
+          supersedeTerminalSnapshots(projectId);
         },
         (reason: unknown) => {
           showToast(
@@ -82,10 +92,17 @@ export function createTerminalNamesController(dependencies: TerminalNamesDepende
       persistLocalTerminalNames(withoutTerminalName(terminalNames.value, key));
     terminalGroups.value = restoreDefaultTerminalTitle(terminalGroups.value, projectId, terminalId);
     void pendingTerminalRenames.enqueue(key, () =>
-      new Api(target.apiPath).renameTerminal(terminalId, null).catch((reason: unknown) => {
-        showToast(`The terminal name could not be reset: ${reason instanceof Error ? reason.message : String(reason)}`);
-        if (terminalGroupLoaded(projectId)) void refreshTerminalDashboard();
-      }),
+      new Api(target.apiPath).renameTerminal(terminalId, null).then(
+        () => {
+          supersedeTerminalSnapshots(projectId);
+        },
+        (reason: unknown) => {
+          showToast(
+            `The terminal name could not be reset: ${reason instanceof Error ? reason.message : String(reason)}`,
+          );
+          if (terminalGroupLoaded(projectId)) void refreshTerminalDashboard();
+        },
+      ),
     );
   }
   /** Upload settled browser-local names the server lacks and drop ones it supersedes. */

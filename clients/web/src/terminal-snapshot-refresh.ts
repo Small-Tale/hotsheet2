@@ -23,11 +23,30 @@ function sameSnapshotValue(previous: unknown, next: unknown): boolean {
 /** Per-project request generations let independent resyncs settle without discarding each other. */
 export class TerminalSnapshotRefresh {
   private versions = new Map<string, number>();
+  private pending = new Map<string, Set<number>>();
 
   begin(projectId: string): number {
     const version = (this.versions.get(projectId) ?? 0) + 1;
     this.versions.set(projectId, version);
+    const pending = this.pending.get(projectId) ?? new Set<number>();
+    pending.add(version);
+    this.pending.set(projectId, pending);
     return version;
+  }
+
+  /** The request for `version` came back (applied, failed or superseded). */
+  settle(projectId: string, version: number): void {
+    const pending = this.pending.get(projectId);
+    pending?.delete(version);
+    if (pending?.size === 0) this.pending.delete(projectId);
+  }
+
+  /**
+   * Whether a snapshot requested earlier is still in flight. A local change that its response
+   * predates (a settled terminal rename) must not be overwritten by it (HS2-FCNE7D).
+   */
+  inFlight(projectId: string): boolean {
+    return this.pending.has(projectId);
   }
 
   merge(

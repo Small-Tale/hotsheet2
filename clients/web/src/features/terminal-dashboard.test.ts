@@ -108,6 +108,44 @@ describe('terminal dashboard owner (HS2-ZJ67VE)', () => {
     state.controller.dispose();
   });
 
+  it('HS2-FCNE7D re-reads a project whose in-flight snapshot predates a settled rename, and never applies the older one', async () => {
+    const state = owner();
+    fetchMock.mockResolvedValueOnce(terminals(['t1']));
+    await state.controller.refreshTerminalDashboard();
+    // Nothing in flight: a settled rename needs no read.
+    state.controller.supersedeTerminalSnapshots('a');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    let answerStale!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        answerStale = resolve;
+      }),
+    );
+    const stale = state.controller.refreshTerminalDashboard(true);
+    // The rename settles while that read is in flight: the server now has the name.
+    state.terminalGroups.value = state.terminalGroups.value.map((group) => ({
+      ...group,
+      sessions: group.sessions.map((session) => ({ ...session, title: 'Quality shell', named: true })),
+    }));
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify([{ id: 't1', name: 'Quality shell', alive: true, busy: false, cwd: '/work/a' }])),
+    );
+    state.controller.supersedeTerminalSnapshots('a');
+    // An unknown project is ignored.
+    state.controller.supersedeTerminalSnapshots('missing');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await vi.waitFor(() => {
+      expect(state.terminalGroups.value[0].sessions[0].title).toBe('Quality shell');
+    });
+    answerStale(terminals(['t1']));
+    await stale;
+    expect(state.terminalGroups.value[0].sessions[0].title).toBe('Quality shell');
+    // Both reads settled: a later rename reads nothing.
+    state.controller.supersedeTerminalSnapshots('a');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    state.controller.dispose();
+  });
+
   it('loads owned terminals with local names, keeps the last snapshot on failure, and persists tab order', async () => {
     const state = owner();
     fetchMock.mockResolvedValueOnce(terminals(['t1', 't2']));

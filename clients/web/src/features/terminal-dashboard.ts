@@ -218,6 +218,9 @@ export function createTerminalDashboardController(dependencies: TerminalDashboar
         }
       }),
     );
+    fetchProjects.forEach((project, index) => {
+      terminalSnapshotRefresh.settle(project.id, versions[index]);
+    });
     if (!quiet && generation !== terminalDashboardGeneration) return;
     // A failed fetch is not a resumed session. Keep the last snapshot for still-open projects.
     const merged = terminalSnapshotRefresh.merge(
@@ -262,6 +265,15 @@ export function createTerminalDashboardController(dependencies: TerminalDashboar
       error.value = reason instanceof Error ? reason.message : String(reason);
     }
   }
+  /**
+   * A terminal's saved name just changed on the server. A snapshot requested before that would
+   * bring the old name back once the browser-local copy is gone, and nothing would correct it, so
+   * read the project again: the newer request supersedes the in-flight one (HS2-FCNE7D).
+   */
+  function supersedeTerminalSnapshots(projectId: string) {
+    const current = projects.peek().find((project) => project.id === projectId);
+    if (current && terminalSnapshotRefresh.inFlight(projectId)) void refreshTerminalDashboard(true, current);
+  }
   function dispose() {
     clearTimeout(aiConnectionTimer);
     aiConnectionTimer = undefined;
@@ -281,6 +293,7 @@ export function createTerminalDashboardController(dependencies: TerminalDashboar
     persistDrawerTabOrder,
     applyAiConnectionStates,
     refreshTerminalDashboard,
+    supersedeTerminalSnapshots,
     clearTerminalHalt,
     setFeedbackPrimary,
     dispose,

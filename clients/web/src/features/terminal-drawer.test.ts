@@ -66,6 +66,7 @@ function owner(tabIds: () => string[] = () => ['t1', 't2', 'ai-chat:c']) {
     },
     calls = {
       refreshTerminalDashboard: vi.fn(async () => undefined),
+      supersedeTerminalSnapshots: vi.fn(),
       persistDrawerTabOrder: vi.fn(),
       persistTerminalVisibility: vi.fn(),
       saveTerminalName: vi.fn(),

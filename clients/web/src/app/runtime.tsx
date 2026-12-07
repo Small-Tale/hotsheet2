@@ -985,6 +985,9 @@ export async function startHotSheetWebClient() {
       },
       terminalGroupLoaded: (projectId) => terminalGroupLoaded(projectId),
       refreshTerminalDashboard: () => refreshTerminalDashboard(),
+      supersedeTerminalSnapshots: (projectId) => {
+        supersedeTerminalSnapshots(projectId);
+      },
     });
   let terminalPreviewClickTimer: number | undefined;
   const { syncTerminalViewportMounts, parkProjectViewports, enforceWarmTerminalLimit } =
@@ -3385,6 +3388,7 @@ export async function startHotSheetWebClient() {
     currentDrawerTabIds,
     persistDrawerTabOrder,
     refreshTerminalDashboard,
+    supersedeTerminalSnapshots,
     clearTerminalHalt,
     setFeedbackPrimary,
   } = terminalDashboardController;
