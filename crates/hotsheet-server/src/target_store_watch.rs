@@ -807,10 +807,17 @@ mod tests {
         let outside = Ulid::new().to_string();
         std::fs::write(git.join(format!("{outside}.md")), "synthetic").unwrap();
         let id = Ulid::new().to_string();
-        std::fs::write(shard.join(format!("{id}.md")), "---\n---\n").unwrap();
+        // HS2-YR66YZ: a saturated `fseventsd` can drop one event outright, so rewrite the
+        // ticket each half second until it is recorded (the HS2-G64AHV pattern). A watch that
+        // never records ticket files still fails at the bound.
         let deadline = Instant::now() + hotsheet_jobs::watch::REAL_STREAM_TEST_BOUND;
+        let mut rewritten = Instant::now() - Duration::from_secs(1);
         while !recorded(&id) {
             assert!(Instant::now() < deadline, "the write was never recorded");
+            if rewritten.elapsed() >= Duration::from_millis(500) {
+                std::fs::write(shard.join(format!("{id}.md")), "---\n---\n").unwrap();
+                rewritten = Instant::now();
+            }
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(!recorded(&outside));
