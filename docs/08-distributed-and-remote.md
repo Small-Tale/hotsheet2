@@ -517,6 +517,18 @@ gives each tab only the terminals launched in its checkout (the most specific op
 checkout on that server), so tabs on one server and equal checkout ids on two
 servers stay separate. See [06](06-clients.md) §6.2.
 
+**Read-only access in the drawer (HS2-NHB2XF).** `GET /remotes/{id}/session` passes the
+peer's `/remote-auth/me` device record through, including this computer's public `role`.
+The desktop reads it once when a server's first tab opens, as it does for the approval
+lifetime. With a read-only role, the remote tab's drawer disables Terminal, AI shell and
+AI Chat with the reason as their tooltip. In place of terminal viewports it shows a
+Read-Only Access notice, so an existing terminal keeps its tab but is never attached
+only to be refused. An expired, revoked or no longer accepted approval shows a No Access
+notice with the failure's sentence. A drawer item that fails to start on a remote tab
+re-reads that server's session once, so a later downgrade or revocation is picked up from
+that event, without polling. The server stays the authority: an unknown role (an older
+peer, a certificate binding or an unreachable host) leaves the actions enabled.
+
 **Remote AI prompts (HS2-HSFVHC).** A question or permission prompt raised by an AI
 session in a remote tab's terminal is answered through that tab's project API on the
 hosting server, so the waiting hook there receives it exactly as it would from a local

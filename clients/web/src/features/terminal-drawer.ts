@@ -51,6 +51,8 @@ export interface TerminalDrawerDependencies {
   appTabContextMenu: Signal<AppTabMenuState | undefined>;
   error: Signal<string>;
   showToast: (message: string) => void;
+  /** A drawer item could not start in this project; a remote project re-reads its access (HS2-NHB2XF). */
+  creationFailed?: (projectId: string) => void;
   project: () => Project | undefined;
   conversationConnectionId: Signal<string | undefined>;
   driveConnectionsByProject: Signal<Record<string, ToolConnection[]>>;
@@ -233,6 +235,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
       failure: message.includes(projectName) ? message : `${projectName}: ${message}`,
     });
     if (toast && !visibleHere) showToast(`${pending.tab.name} could not start: ${message}`);
+    dependencies.creationFailed?.(projectId);
   }
   function closeFailedDrawerTab(id: string) {
     const current = project();

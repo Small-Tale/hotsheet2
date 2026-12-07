@@ -2593,6 +2593,8 @@ it('projects terminal/chat replacement, project switches and empty/refill withou
     repositorySizeByProject: signal({}),
     compactionByProject: signal({}),
     canGiveFeedback: () => false,
+    // HS2-NHB2XF: only project b has restricted access.
+    drawerAccessNotice: (projectId) => (projectId === 'b' ? { title: 'Read-Only Access', detail: 'Why.' } : undefined),
     ai: state.ai,
     permissions,
     terminals: {
@@ -2642,12 +2644,17 @@ it('projects terminal/chat replacement, project switches and empty/refill withou
     busy: false,
   });
   expect(presentation.projectTerminalDrawerProps()?.chatTabs).toHaveLength(1);
+  expect(presentation.projectTerminalDrawerProps()?.accessNotice).toBeUndefined();
   expect(presentation.aiConversationSurface()).not.toBeNull();
   state.conversationStates.value = { 'chat-a': { messages: [], progress: 'Replacement' } };
   state.driveConnectionsByProject.value = { a: [{ ...state.driveConnectionsByProject.value.a[0], busy: true }] };
   expect(presentation.workspaceTerminalGroups()[0].chats?.[0]).toMatchObject({ summary: 'Replacement', busy: true });
   state.active.value = project('b');
-  expect(presentation.projectTerminalDrawerProps()).toMatchObject({ projectId: 'b', chatTabs: [] });
+  expect(presentation.projectTerminalDrawerProps()).toMatchObject({
+    projectId: 'b',
+    chatTabs: [],
+    accessNotice: { title: 'Read-Only Access', detail: 'Why.' },
+  });
   expect(presentation.aiConversationSurface()).toBeNull();
   groups.value = [];
   expect(presentation.workspaceTerminalGroups()).toEqual([]);

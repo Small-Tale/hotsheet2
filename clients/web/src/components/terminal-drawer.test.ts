@@ -307,6 +307,45 @@ describe('TerminalDrawer', () => {
     expect(chat).not.toContain('data-lucide="chevron-right"');
     expect(chat.match(/class="kui-popup-menu__item"/g)).toHaveLength(4);
   });
+  it('HS2-NHB2XF disables starting items and shows why terminals cannot open on a read-only remote tab', () => {
+    const notice = {
+      title: 'Read-Only Access',
+      detail: 'Build host gave this computer read-only access, so terminals there can’t be started or opened.',
+    };
+    const drawer = (selectedId: string, accessNotice?: typeof notice) =>
+      String(
+        TerminalDrawer({
+          projectId: 'project',
+          projectName: 'Project',
+          sessions,
+          width: 900,
+          height: 320,
+          fitAcross: 2,
+          fitHigh: 2,
+          selectedId,
+          accessNotice,
+        }),
+      );
+    const item = (markup: string, id: string) =>
+      markup.match(new RegExp(`<[^>]*data-item-id="${id}"[^>]*>`))?.[0] ?? `missing ${id}`;
+    const disabled = /aria-disabled="true"|\sdisabled[\s>=]/;
+    for (const selected of ['grid', 'one']) {
+      const markup = drawer(selected, notice);
+      for (const id of ['default-shell', 'ai-shell', 'ai-chat']) expect(item(markup, id), id).toMatch(disabled);
+      expect(markup).toContain(`title="${notice.detail}"`);
+      expect(markup).toContain('data-drawer-access-notice');
+      expect(markup).toContain('Read-Only Access');
+      // No terminal viewport mounts, so nothing attaches only to be refused.
+      expect(markup).not.toContain('data-component="terminal-viewport"');
+      // The existing terminals keep their tabs.
+      expect(markup).toContain('Terminal 1');
+    }
+    // Without a notice the same items start terminals and the viewport mounts.
+    const open = drawer('one');
+    for (const id of ['default-shell', 'ai-shell', 'ai-chat']) expect(item(open, id), id).not.toMatch(disabled);
+    expect(open).not.toContain('data-drawer-access-notice');
+    expect(open).toContain('data-component="terminal-viewport"');
+  });
   it('shows the selected chat toolbar controls in the tab toolbar, not a title bar (HS2-DMH8MX, HS2-59F7WK)', () => {
     const conversation: AIConversationProps = {
         open: true,

@@ -498,6 +498,8 @@ members (plain and admin-only sessions get 404 without forwarding);
 a remote change-mux subscription for a plain session, and resolves it for a local session. Manual:
 open a paired server's project from Safari on a remote-mode host.
 
+HS2-NHB2XF: `clients/web/src/remote-session-access.test.ts` reads the session role and ended approvals and derives the drawer notice; `clients/web/src/components/terminal-drawer.test.ts # HS2-NHB2XF disables starting items and shows why terminals cannot open on a read-only remote tab`; `clients/web/src/features/terminal-drawer.test.ts # keeps a failed placeholder with recovery` reports the failure for an access re-read; `clients/web/src/features/controllers.test.ts` passes the notice per project; `clients/web/tests/remote-drawer-create.spec.ts # explains read-only and revoked remote access in the drawer (HS2-NHB2XF)` covers a read-write and a read-only server side by side, no attach on the read-only tab, and revocation after a refused creation.
+
 HS2-ZTRF4Q: `crates/hotsheet-server/tests/live_state.rs # hs2_ztrf4q_live_tokens_sums_the_recorded_window`; HS2-9V4CGN: `crates/hotsheet-server/tests/live_state.rs # hs2_9v4cgn_live_tokens_sums_recorded_cost_and_unpriced_tokens`, `clients/web/src/away-digest.test.ts # HS2-9V4CGN carries the window cost when every token was priced, and none otherwise`, `clients/web/tests/standby.spec.ts # leaving standby shows what happened while you were away (Tokens · $6.20)`
 sums recorded usage over a window (bounds, retention, 404, 401); `clients/web/src/away-digest.test.ts`
 and `clients/web/src/features/standby.test.ts` prefer the exit-time window read, never show fewer than

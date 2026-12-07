@@ -75,6 +75,7 @@ function owner(tabIds: () => string[] = () => ['t1', 't2', 'ai-chat:c']) {
       disconnectTerminalDrawerSize: vi.fn(),
       exitMobileTerminalFocus: vi.fn(),
       showToast: vi.fn(),
+      creationFailed: vi.fn(),
     };
   const drawer = createTerminalDrawerController({
     ...bindings,
@@ -483,6 +484,8 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
     expect(bindings.terminalDrawerSelected.value).toBe(failed.id);
     expect(bindings.terminalDashboardMessage.value).not.toBe('');
     expect(calls.showToast).not.toHaveBeenCalled();
+    // HS2-NHB2XF: the failure lets a remote project re-read its access, once per failure.
+    expect(calls.creationFailed.mock.calls).toEqual([['a']]);
     drawer.closeFailedDrawerTab(failed.id);
     expect(bindings.terminalDrawerPendingByProject.value.a).toEqual([]);
     expect(bindings.terminalDrawerSelected.value).toBe('t1');

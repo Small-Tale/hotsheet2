@@ -37,6 +37,8 @@ export interface DesktopRemoteSession {
     idle_expires_at: number;
     reminder_day: number | null;
     renewal_requested_at: number | null;
+    /** This computer's role on the remote server: public metadata from its `/remote-auth/me` (HS2-NHB2XF). */
+    role?: 'read_only' | 'read_write';
   };
   failure?: string;
 }

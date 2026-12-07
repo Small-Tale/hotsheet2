@@ -7,7 +7,7 @@ import { EmptyState } from '@kerfjs/ui/empty-state';
 import { FloatingToolbar } from '@kerfjs/ui/floating-toolbar';
 import { LoadingSpinner } from '@kerfjs/ui/loading-spinner';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
-import { PopupMenu, type PopupMenuEntry } from '@kerfjs/ui/popup-menu';
+import { PopupMenu, type PopupMenuItem } from '@kerfjs/ui/popup-menu';
 import { Row } from '@kerfjs/ui/row';
 import { SearchField } from '@kerfjs/ui/search-field';
 import { type SearchFieldModel } from '@kerfjs/ui/search-field-model';
@@ -25,6 +25,7 @@ import {
   Eraser,
   FolderOpen,
   LayoutGrid,
+  Lock,
   MessageSquare,
   Minimize2,
   PanelBottomClose,
@@ -50,6 +51,7 @@ import { hostActionsAvailableHere, hostOnlyDisabledReason } from '../host-only-a
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
 import type { MobileTerminalViewport } from '../mobile-terminal-focus';
+import type { DrawerAccessNotice } from '../remote-session-access';
 import {
   aiConnectionIcon,
   aiConnectionLabel,
@@ -137,6 +139,12 @@ export interface TerminalDrawerProps {
   /** False on a remote client: host-only controls render disabled with an explanation (HS2-TYS5SS). */
   hostActionsAvailable?: boolean;
   /**
+   * Why this remote project's terminals can neither start nor attach (read-only or ended access,
+   * HS2-NHB2XF): the New items that start one are disabled with its detail, and the content area shows
+   * it instead of terminal viewports that the server would refuse.
+   */
+  accessNotice?: DrawerAccessNotice;
+  /**
    * The rail's collapsible terminal search (HS2-TWZSZF): a borderless search icon beside Hide until it
    * is activated, then a field that searches the selected terminal. Omitted where search is unavailable.
    */
@@ -170,9 +178,9 @@ const DRAWER_CONTEXT_MENU_ACTIONS: readonly TerminalContextMenuAction[] = ['open
 export function aiShellMenuItem(
   providers: readonly TerminalDrawerAiProvider[],
   defaultProvider?: string,
-): PopupMenuEntry {
+): PopupMenuItem {
   const icon = <LucideIcon icon={Bot} name="bot" />,
-    shell = (label: string, provider?: string): PopupMenuEntry => ({
+    shell = (label: string, provider?: string): PopupMenuItem => ({
       label,
       action: 'create-terminal-drawer-item',
       icon,
@@ -238,8 +246,12 @@ export function TerminalDrawer({
   mobile = false,
   touchClipboard = false,
   hostActionsAvailable = hostActionsAvailableHere(),
+  accessNotice,
   search,
 }: TerminalDrawerProps) {
+  /** Disable a New item that starts a process on the remote server while access forbids it. */
+  const startable = (entry: PopupMenuItem): PopupMenuItem =>
+    accessNotice ? { ...entry, disabled: true, disabledReason: accessNotice.detail } : entry;
   const liveIds = new Set([...sessions.map((session) => session.id), ...chatTabs.map((chat) => chat.id)]),
     view = drawerSelectionView(selectedId, liveIds, pendingTabs),
     selected = view.kind === 'live' ? view.id : view.kind === 'pending' ? view.tab.id : 'grid',
@@ -535,23 +547,23 @@ export function TerminalDrawer({
                     placement="top-start"
                     rootAttributes={{ 'data-terminal-drawer-create': 'true' }}
                     items={[
-                      {
+                      startable({
                         label: 'Terminal',
                         action: 'create-terminal-drawer-item',
                         icon: <LucideIcon icon={SquareTerminal} name="square-terminal" />,
                         attributes: { 'data-item-id': 'default-shell' },
-                      },
-                      aiShellMenuItem(aiProviders, defaultAiProvider),
+                      }),
+                      startable(aiShellMenuItem(aiProviders, defaultAiProvider)),
                       // New chats belong to the AI chat feature area; chats already open keep their tabs
                       // (HS2-3GJZGG).
                       ...(featureOn('ai-chat')
                         ? [
-                            {
+                            startable({
                               label: 'AI Chat',
                               action: 'create-terminal-drawer-item',
                               icon: <LucideIcon icon={MessageSquare} name="message-square" />,
                               attributes: { 'data-item-id': 'ai-chat', 'data-feature': 'ai-chat' },
-                            },
+                            }),
                             {
                               label: 'Saved Conversation…',
                               action: 'open-saved-conversation',
@@ -719,6 +731,14 @@ export function TerminalDrawer({
       <div class="terminal-drawer__content">
         {selectedChat ? (
           selectedChat.content
+        ) : accessNotice && !selectedPending ? (
+          // Terminals and the grid's terminal tiles would attach and be refused; say why instead.
+          <EmptyState
+            title={accessNotice.title}
+            detail={accessNotice.detail}
+            icon={<LucideIcon icon={Lock} name="lock" />}
+            rootAttributes={{ 'data-drawer-access-notice': '' }}
+          />
         ) : selectedSession ? (
           <TerminalSession session={selectedSession} mobile={mobile} focus={focusMode} />
         ) : selectedPending?.failure ? (

@@ -35,6 +35,7 @@ import { TerminalRenameDialog, type TerminalRenameTarget } from '../components/t
 import { viewportSafePointerPosition } from '../context-menu-position';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
 import { nextMobileTerminalColumns } from '../mobile-terminal-columns';
+import { drawerAccessNotice } from '../remote-session-access';
 import type { TerminalBulkInputState } from '../terminal-bulk-input';
 import { terminalCopyMessage, terminalCopySelection } from '../terminal-clipboard';
 import {
@@ -379,6 +380,32 @@ export function TerminalDrawerDemo() {
           aiProviders={TERMINAL_DRAWER_DEMO_PROVIDERS}
           defaultAiProvider="claude"
           hostActionsAvailable={false}
+        />
+      </CatalogExample>
+      {/* A read-only remote project: starting items are disabled and terminals can't open (HS2-NHB2XF). */}
+      <CatalogExample label="Read-Only Remote Project" viewport={{ ...drawerFrame, height: 'medium' }}>
+        <TerminalDrawer
+          projectId="demo-read-only"
+          projectName="Demo project"
+          sessions={[
+            {
+              id: 'archive-shell',
+              projectId: 'demo-read-only',
+              projectName: 'Demo project',
+              title: 'Archive shell',
+              scrollback: '',
+              alive: true,
+              busy: false,
+            },
+          ]}
+          width={900}
+          height={240}
+          fitAcross={2}
+          fitHigh={2}
+          selectedId="archive-shell"
+          aiProviders={TERMINAL_DRAWER_DEMO_PROVIDERS}
+          defaultAiProvider="claude"
+          accessNotice={drawerAccessNotice({ kind: 'read_only' }, 'Archive host')}
         />
       </CatalogExample>
       {/* Tab status: a halted AI session (HS2-HJ4D1H), and whether an AI session reaches Hot Sheet (HS2-EV1XK3). */}

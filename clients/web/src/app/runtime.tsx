@@ -360,6 +360,7 @@ import {
   remoteTabPlaceholders,
   wireRemoteReconnectWakeups,
 } from '../remote-projects/reconnect';
+import { drawerAccessNotice, type RemoteSessionAccess, remoteSessionAccess } from '../remote-session-access';
 import { remoteFailureKind, remoteFailureText } from '../remote-session-lifetime';
 import { remoteTabToReveal } from '../remote-tab-reveal';
 import { createRenderMetrics } from '../render-metrics';
@@ -2155,6 +2156,34 @@ export async function startHotSheetWebClient() {
   });
   /** Remote servers whose session lifetime this page already read; one read per open, never a poll. */
   const approvalsRead = new Set<string>();
+  /** Each remote server's access from the same session read: read-only or ended access disables the
+   * drawer's terminals (HS2-NHB2XF). */
+  const remoteAccess = signal<ReadonlyMap<string, RemoteSessionAccess>>(new Map());
+  function recordRemoteAccess(bindingId: string, answer: { device?: unknown; failure?: string | null }) {
+    const access = remoteSessionAccess(answer),
+      next = new Map(remoteAccess.peek());
+    // An unreachable host keeps the last known access; anything else replaces it.
+    if (!access && !answer.device && remoteFailureKind(answer.failure) === 'unreachable') return;
+    if (access) next.set(bindingId, access);
+    else next.delete(bindingId);
+    remoteAccess.value = next;
+  }
+  /** A drawer item failed to start on a remote tab: its access may have changed since the tab opened. */
+  function recheckRemoteAccess(projectId: string) {
+    const bindingId = parseRemoteProjectId(projectId)?.bindingId;
+    if (!bindingId) return;
+    void desktopRemoteSession(bindingId)
+      .then((answer) => {
+        recordRemoteAccess(bindingId, answer);
+      })
+      .catch(() => undefined);
+  }
+  function remoteDrawerAccessNotice(projectId: string) {
+    const bindingId = parseRemoteProjectId(projectId)?.bindingId;
+    if (!bindingId) return undefined;
+    const item = projects.value.find((candidate) => candidate.id === projectId);
+    return drawerAccessNotice(remoteAccess.value.get(bindingId), item?.remoteHost ?? 'The remote server');
+  }
   effect(() => {
     for (const item of projects.value) {
       const bindingId = parseRemoteProjectId(item.id)?.bindingId;
@@ -2164,6 +2193,7 @@ export async function startHotSheetWebClient() {
         desktopRemoteServers.peek().find((server) => server.id === bindingId)?.label ?? item.remoteHost ?? item.name;
       void desktopRemoteSession(bindingId)
         .then((answer) => {
+          recordRemoteAccess(bindingId, answer);
           const lifetime = sessionLifetimeOf(answer.device);
           if (lifetime) approvalReminders.set(bindingId, label, lifetime);
           else if (remoteFailureKind(answer.failure) === 'unreachable') approvalsRead.delete(bindingId);
@@ -3431,6 +3461,7 @@ export async function startHotSheetWebClient() {
     queueMicrotask(terminalDrawerSizeObserver.sync);
   }
   const terminalDrawer = createTerminalDrawerController({
+    creationFailed: recheckRemoteAccess,
     projects,
     selectedProjectId,
     terminalGroups,
@@ -7202,6 +7233,7 @@ export async function startHotSheetWebClient() {
       compactionByProject,
       statsGlance,
       canGiveFeedback: () => Boolean(selectedTicket.value && noteCapabilities()?.ai_feedback),
+      drawerAccessNotice: remoteDrawerAccessNotice,
       terminals: {
         terminalGroups,
         terminalGridFullscreen,

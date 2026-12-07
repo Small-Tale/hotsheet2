@@ -25,6 +25,7 @@ import type { PendingDrawerTab } from '../drawer-tab-order';
 import type { Project } from '../interactions/types';
 import type { MobileTerminalFocusState } from '../mobile-terminal-focus';
 import { type DrawerAIChat } from '../project-drive';
+import type { DrawerAccessNotice } from '../remote-session-access';
 import { type ServerClocks, serverClocks } from '../server-clock';
 import { terminalDrawerSearch, type TerminalSearchResults } from '../terminal-search';
 import { TERMINAL_DASHBOARD_VISIBILITY_SCOPE, type TerminalVisibilityType } from '../terminal-visibility';
@@ -46,6 +47,8 @@ export interface TerminalPresentationDependencies {
   /** Live glance surfaces of the Stats page (HS2-ERTNJ7). */
   statsGlance?: Pick<StatsGlanceController, 'rightNow' | 'thisMac' | 'overnight'>;
   canGiveFeedback: () => boolean;
+  /** Why a remote project's terminals can neither start nor attach, from its session's access (HS2-NHB2XF). */
+  drawerAccessNotice?: (projectId: string) => DrawerAccessNotice | undefined;
   terminals: {
     terminalGroups: Signal<TerminalDashboardGroup[]>;
     terminalGridFullscreen: Signal<boolean>;
@@ -364,6 +367,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
       contextMenu: terminalContextMenu.value,
       aiProviders: aiToolOptions().map((tool) => ({ id: tool.id, name: tool.label })),
       defaultAiProvider: effectiveDriveSelection(current.id).tool,
+      accessNotice: dependencies.drawerAccessNotice?.(current.id),
       mobile: viewportMobile.value,
       touchClipboard: touchClipboard(),
       search: terminalDrawerSearch(
