@@ -56,7 +56,6 @@ describe('workspace preferences', () => {
       inspectorVisible: false,
       commandGroupExpanded: false,
       commandGroupsCollapsed: {},
-      liveSectionExpanded: false,
     });
     const invalid = JSON.stringify({
       viewMode: 'grid',
@@ -84,7 +83,6 @@ describe('workspace preferences', () => {
         inspectorVisible: true,
         commandGroupExpanded: false,
         commandGroupsCollapsed: { project: ['Quality', 'Git'] },
-        liveSectionExpanded: true,
       },
     );
     expect(loadWorkspacePreferences({ getItem: (key) => values.get(key) ?? null })).toEqual({
@@ -100,7 +98,6 @@ describe('workspace preferences', () => {
       inspectorVisible: true,
       commandGroupExpanded: false,
       commandGroupsCollapsed: { project: ['Quality', 'Git'] },
-      liveSectionExpanded: true,
     });
   });
 
@@ -132,14 +129,22 @@ describe('workspace preferences', () => {
     expect(load({ sorts: { workers: { sort: 'status', sortDirection: 'ascending' } } }).workers.sort).toBe('updated');
   });
 
-  it('keeps the Live section compact unless a boolean detail choice was saved (HS2-F788GW)', () => {
-    const load = (record: Record<string, unknown>) =>
-      loadWorkspacePreferences({ getItem: () => JSON.stringify(record) }).liveSectionExpanded;
-    expect(DEFAULT_WORKSPACE_PREFERENCES.liveSectionExpanded).toBe(false);
-    expect(load({})).toBe(false);
-    expect(load({ liveSectionExpanded: 'yes' })).toBe(false);
-    expect(load({ liveSectionExpanded: true })).toBe(true);
-    expect(load({ liveSectionExpanded: false })).toBe(false);
+  it('HS2-D1QK9S drops the retired Live section detail choice from records saved before it', () => {
+    const values = new Map<string, string>([
+      [
+        'hotsheet.layout.workspace-preferences.v1',
+        JSON.stringify({ sidebarVisible: false, liveSectionExpanded: true }),
+      ],
+    ]);
+    const storage = { getItem: (key: string) => values.get(key) ?? null };
+    const loaded = loadWorkspacePreferences(storage);
+    expect(loaded).toEqual({ ...DEFAULT_WORKSPACE_PREFERENCES, sidebarVisible: false });
+    expect(loaded).not.toHaveProperty('liveSectionExpanded');
+    // The next save rewrites the record without the retired key.
+    saveWorkspacePreferences({ setItem: (key, value) => values.set(key, value) }, loaded);
+    expect(JSON.parse(values.get('hotsheet.layout.workspace-preferences.v1')!)).not.toHaveProperty(
+      'liveSectionExpanded',
+    );
   });
 
   it('remembers the last ticket view independently of a persisted Notifications or Settings view (HS2-42T028)', () => {

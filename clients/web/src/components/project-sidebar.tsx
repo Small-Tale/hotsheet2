@@ -190,14 +190,7 @@ export function projectSidebarPanel(props: ProjectSidebarProps): SidebarPanelPar
       )}
       {props.live && featureOn('live-activity') && (
         // A passive Live line (maintainer decision); the host's callouts live on Host Stats (HS2-NJE8DW).
-        <ProjectLiveSection
-          {...props.live}
-          host={undefined}
-          callouts={[]}
-          showGauges={false}
-          expanded={false}
-          interactive={false}
-        />
+        <ProjectLiveSection {...props.live} host={undefined} callouts={[]} showGauges={false} />
       )}
       {featureOn('repository-status') && (
         <RepositorySummary

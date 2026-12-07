@@ -4339,15 +4339,15 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 
 ### Live CI chip opens its run (HS2-P46CQ5)
 
-- Behavior: a compact Live CI chip whose run has a page is its own action that opens the run through `openExternal` without toggling the Live section; it keeps its Clear CI Status target and hover title, and a run without a page stays inside the toggle.
-- Unit: `clients/web/src/components/project-live-section.test.ts # makes a CI chip whose run has a page its own action beside the toggle (HS2-P46CQ5)`; `clients/web/src/interaction-wiring.test.ts` registration inventory.
+- Behavior: a compact Live CI chip whose run has a page is its own action that opens the run through `openExternal`; it keeps its Clear CI Status target and hover title, and a run without a page stays a passive badge.
+- Unit: `clients/web/src/components/project-live-section.test.ts # makes a CI chip whose run has a page its own action in the compact flow (HS2-P46CQ5)`; `clients/web/src/interaction-wiring.test.ts` registration inventory.
 - End to end: `clients/web/tests/project-live-section.spec.ts # a Live CI chip opens its run page without toggling Live (HS2-P46CQ5)` on a real server and monitor: click and Enter each open the reported run URL, the mode is unchanged, and the rest of the row still toggles; the HS2-D3JJ49/HS2-7PSBHQ specs cover the context menu on the action chips.
 
-### Live disclosure survives hidden gauges (HS2-6NWFWH)
+### Live disclosure retired (HS2-D1QK9S, supersedes HS2-6NWFWH)
 
-- Behavior: the Project page keeps the existing disclosure actionable when hidden gauges and independent CI chips leave it empty. The chip actions stay separate.
-- Unit: `clients/web/src/components/project-live-section.test.ts # keeps the compact disclosure visible without ticket gauges or badges (HS2-6NWFWH)`.
-- End to end: `clients/web/tests/project-live-section.spec.ts # HS2-D3JJ49 shows each running CI run as its own chip and row @ci-webkit` asserts the visible disclosure through wide, medium, narrow and returned-wide states before opening the existing detail rows.
+- Behavior: `ProjectLiveSection` renders no compact/detail toggle in either mode; the `toggle-live-section` action, its handler and the persisted `liveSectionExpanded` preference are removed, and an older stored record with that key loads and re-saves without it. The compact CI chip's display clock depends only on page and sidebar visibility.
+- Unit: `clients/web/src/components/project-live-section.test.ts # HS2-D1QK9S has no header bar and no compact/detail disclosure in either mode`; `clients/web/src/workspace-preferences.test.ts # HS2-D1QK9S drops the retired Live section detail choice from records saved before it`; `clients/web/src/project-live-summary.test.ts # runs only while the page shows and a run with a start is running`; `clients/web/src/interaction-wiring.test.ts` registration inventory.
+- End to end: `clients/web/tests/project-live-section.spec.ts # HS2-D3JJ49 shows each running CI run as its own chip @ci-webkit` asserts no Show live details button on the real Project page.
 
 ### Detailed host CPU in the Project sidebar (HS2-4X4GH8)
 

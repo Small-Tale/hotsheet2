@@ -16,7 +16,6 @@ export const COMMANDS_AND_AI_ACTIONS = {
   toggleCommandGroup: action('toggle-command-group'),
   toggleCommandSection: action('toggle-command-section'),
   /** The project sidebar Live section's compact/detail switch (HS2-F788GW). */
-  toggleLiveSection: action('toggle-live-section'),
   /** The Live section context menu's Clear CI Status for a run shown as unknown (HS2-7PSBHQ). */
   clearLiveCi: action('clear-live-ci'),
   /** A compact Live CI chip whose run has a page: open it in the browser (HS2-P46CQ5). */

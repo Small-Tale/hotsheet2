@@ -7,7 +7,6 @@ import { createScope } from 'kerfjs/scope';
 import { LiveCiContextMenu, type LiveCiMenuState } from '../components/live-ci-context-menu';
 import { wireLiveCiMenu } from '../components/live-ci-menu-interactions';
 import { ProjectLiveSection } from '../components/project-live-section';
-import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { hostCallouts, projectLiveSummary } from '../project-live-summary';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
@@ -141,7 +140,7 @@ export function ProjectLiveSectionDemo() {
     <CatalogExampleStack>
       <CatalogExample
         label="Interactive"
-        note="The Live disclosure switches between the compact line and the detail rows. Hover a gauge or chip for its explanation, which is also its accessible name. Right-click a CI chip or row for Clear CI Status, which forgets that run; right-click elsewhere on the section, or press the context-menu key on it, to list each shown run (HS2-7PSBHQ, HS2-D3JJ49)."
+        note="Settings switch between the compact line and the detail rows; the section itself is passive (HS2-D1QK9S). Hover a gauge or chip for its explanation, which is also its accessible name. Right-click a CI chip or row for Clear CI Status, which forgets that run; right-click elsewhere on the section, or press the context-menu key on it, to list each shown run (HS2-7PSBHQ, HS2-D3JJ49)."
       >
         <div class="demo-sidebar-width">
           {section(
@@ -213,23 +212,6 @@ function wireProjectLiveSectionDemo(root: HTMLElement): () => void {
       }
       if (name === 'mode') projectLiveSectionSettings.mode.value = control.value;
       if (name === 'gauges') projectLiveSectionSettings.gauges.value = control.value;
-    }),
-  );
-  demoListeners.add(
-    delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.toggleLiveSection.selector, (_event, target) => {
-      // Only the interactive example switches modes; the CI chip states stay compact.
-      if (!target.closest('.demo-sidebar-width') || target.closest('[data-demo-ci]')) return;
-      const next = projectLiveSectionSettings.mode.value === 'expanded' ? 'compact' : 'expanded';
-      projectLiveSectionSettings.mode.value = next;
-      syncSettingsControls(root, 'project-live-section', {
-        values: {
-          scenario: projectLiveSectionSettings.scenario.value,
-          host: projectLiveSectionSettings.host.value,
-          ci: projectLiveSectionSettings.ci.value,
-          mode: next,
-          gauges: projectLiveSectionSettings.gauges.value,
-        },
-      });
     }),
   );
   // HS2-7PSBHQ, HS2-D3JJ49: the same menu wiring as the app; clearing here removes that run of the

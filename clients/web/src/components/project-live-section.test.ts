@@ -37,15 +37,13 @@ describe('ProjectLiveSection (HS2-F788GW)', () => {
     expect(markup).not.toContain('data-live-row');
   });
 
-  it('renders the compact Needs-you chip as its own action beside the toggle (HS2-15TCAN)', () => {
+  it('renders the compact Needs-you chip as its own action in the passive flow (HS2-15TCAN)', () => {
     const markup = String(ProjectLiveSection({ summary: attention }));
-    const chipAt = markup.indexOf('data-live-chip="waiting"'),
-      buttonEnd = markup.indexOf('</button>');
-    expect(chipAt).toBeGreaterThan(buttonEnd);
     expect(markup).toMatch(/<button[^>]*data-action="show-needs-you-tickets"[^>]*>/);
-    // The other chips stay inside the toggle, so a click there still switches the mode.
-    expect(markup.indexOf('data-live-chip="overrun"')).toBeLessThan(buttonEnd);
-    // Expanded keeps the Needs you detail row inside the toggle, with no separate action.
+    // The other chips are passive badges beside it, in the same compact row.
+    expect(markup).toContain('data-live-chip="overrun"');
+    expect(count(markup, /<button/)).toBe(1);
+    // Expanded keeps the Needs you detail row, with no separate action.
     const expanded = String(ProjectLiveSection({ summary: attention, expanded: true }));
     expect(expanded).not.toContain('show-needs-you-tickets');
     // Without anyone waiting there is no action chip.
@@ -53,39 +51,23 @@ describe('ProjectLiveSection (HS2-F788GW)', () => {
     expect(quietMarkup).not.toContain('show-needs-you-tickets');
   });
 
-  it('has no header bar: the content itself is the toggle, named for the mode it switches to (HS2-9J6PPR)', () => {
-    const compact = String(ProjectLiveSection({ summary: quiet }));
-    expect(compact).not.toContain('data-component="list-header"');
-    expect(compact).not.toContain('chevrons-up-down');
-    // One native button wraps the gauges and chips and carries the delegated toggle.
-    expect(count(compact, /<button/)).toBe(1);
-    expect(compact).toMatch(
-      /<button type="button" class="project-live-section__toggle" data-action="toggle-live-section" aria-expanded="false" aria-label="Show live details\. Active · 2 workers live, last progress 2m ago">/,
-    );
-    const gaugesAt = compact.indexOf('data-component="glance-gauge"');
-    expect(gaugesAt).toBeGreaterThan(compact.indexOf('<button'));
-    expect(gaugesAt).toBeLessThan(compact.indexOf('</button>'));
+  it('HS2-D1QK9S has no header bar and no compact/detail disclosure in either mode', () => {
+    for (const showGauges of [true, false]) {
+      const compact = String(ProjectLiveSection({ summary: quiet, showGauges }));
+      expect(compact).not.toContain('data-component="list-header"');
+      expect(compact).not.toContain('chevrons-up-down');
+      expect(compact).not.toContain('<button');
+      expect(compact).not.toContain('toggle-live-section');
+      expect(compact).not.toContain('project-live-section__toggle');
+      expect(compact).not.toContain('aria-expanded');
+      expect(compact).not.toContain('Show live details');
+    }
     const expanded = String(ProjectLiveSection({ summary: attention, expanded: true }));
-    expect(expanded).toContain('aria-expanded="true"');
-    expect(expanded).toContain('aria-label="Show compact live summary. Active · 2 workers live, last progress 2m ago"');
+    expect(expanded).not.toContain('<button');
+    expect(expanded).not.toContain('aria-expanded');
+    expect(expanded).not.toContain('Show compact live summary');
     expect(expanded).not.toContain('chevrons-down-up');
-    expect(expanded.indexOf('data-live-row="overrun"')).toBeLessThan(expanded.indexOf('</button>'));
-    // Host callouts are not toggles: they sit outside the button.
-    const callouts = hostCallouts(demoHostHealth('disk-critical'));
-    const withCallout = String(ProjectLiveSection({ summary: quiet, callouts }));
-    expect(withCallout.indexOf('data-host-callout')).toBeGreaterThan(withCallout.indexOf('</button>'));
-    // Before any store reports there is nothing to toggle.
     expect(String(ProjectLiveSection({}))).not.toContain('<button');
-  });
-
-  it('keeps the compact disclosure visible without ticket gauges or badges (HS2-6NWFWH)', () => {
-    const compact = String(ProjectLiveSection({ summary: quiet, showGauges: false }));
-    expect(compact).toMatch(/data-action="toggle-live-section"[^>]*>.*>Show live details<.*<\/button>/);
-    expect(String(ProjectLiveSection({ summary: quiet }))).not.toContain('>Show live details<');
-    expect(String(ProjectLiveSection({ summary: attention, showGauges: false }))).not.toContain('>Show live details<');
-    expect(String(ProjectLiveSection({ summary: quiet, showGauges: false, interactive: false }))).not.toContain(
-      '>Show live details<',
-    );
   });
 
   it('centers the gauges horizontally in expanded mode only, through the Row prop (HS2-80SWPT)', () => {
@@ -134,7 +116,7 @@ describe('ProjectLiveSection (HS2-F788GW)', () => {
     ];
     for (const expanded of [false, true]) {
       const markup = String(ProjectLiveSection({ summary: quiet, callouts, expanded }));
-      // The section's outer List spaces the toggle from the callouts on the 8px grid (Kerf m = 16px).
+      // The section's outer List spaces the live content from the callouts on the 8px grid (Kerf m = 16px).
       expect(markup).toMatch(/<section[^>]*>\s*<div class="kui-list"[^>]*--_kui-list-gap:var\(--kui-space-m\)/);
       expect(markup).toMatch(/data-host-callouts=""[^>]*--_kui-list-gap:var\(--kui-space-xs\)/);
     }
@@ -253,12 +235,11 @@ describe('ProjectLiveSection main CI (HS2-57BYEA)', () => {
     }
   });
 
-  it('makes a CI chip whose run has a page its own action beside the toggle (HS2-P46CQ5)', () => {
+  it('makes a CI chip whose run has a page its own action in the compact flow (HS2-P46CQ5)', () => {
     const url = 'https://github.com/example/repo/actions/runs/42';
     const linked = projectLiveSummary([{ ...demoLiveState('quiet'), ci: { ...ci, run_url: url } }], DEMO_LIVE_NOW_MS);
     const markup = String(ProjectLiveSection({ summary: linked }));
-    const chipAt = markup.indexOf('data-live-chip="ci"');
-    expect(chipAt).toBeGreaterThan(markup.indexOf('</button>'));
+    expect(markup).toContain('data-live-chip="ci"');
     expect(markup).toMatch(/<button[^>]*data-action="open-live-ci-run"[^>]*>/);
     expect(markup).toContain(`data-run-url="${url}"`);
     expect(markup).toContain('aria-label="CI failed: open the main CI run"');
@@ -266,7 +247,7 @@ describe('ProjectLiveSection main CI (HS2-57BYEA)', () => {
     expect(markup).toContain('title="main CI failed · 9f8e7d6" data-live-chip-hint="ci"');
     // It keeps its Clear CI Status target for the section's context menu (HS2-7PSBHQ).
     expect(markup).toContain('data-ci-clear-label="main CI"');
-    // A run without a page stays inside the toggle; expanded mode has no separate action.
+    // A run without a page stays a passive badge; expanded mode has no separate action.
     expect(String(ProjectLiveSection({ summary: failing }))).not.toContain('open-live-ci-run');
     expect(String(ProjectLiveSection({ summary: linked, expanded: true }))).not.toContain('open-live-ci-run');
   });
@@ -308,14 +289,12 @@ describe('ProjectLiveSection main CI (HS2-57BYEA)', () => {
 
 describe('ProjectLiveSection passive line (HS2-NJE8DW)', () => {
   it('hides a passive line with nothing to show so it takes no gap', () => {
-    const markup = String(
-      ProjectLiveSection({ summary: undefined, interactive: false, showGauges: false, expanded: false }),
-    );
+    const markup = String(ProjectLiveSection({ summary: undefined, showGauges: false, expanded: false }));
     expect(markup).toMatch(/<section[^>]*\bhidden\b/);
   });
 
   it('shows a passive line that has chips, and hides one whose summary has none', () => {
-    const passive = { interactive: false, showGauges: false, expanded: false } as const;
+    const passive = { showGauges: false, expanded: false } as const;
     expect(String(ProjectLiveSection({ summary: attention, ...passive }))).not.toMatch(/<section[^>]*\bhidden\b/);
     expect(String(ProjectLiveSection({ summary: quiet, ...passive }))).toMatch(/<section[^>]*\bhidden\b/);
   });

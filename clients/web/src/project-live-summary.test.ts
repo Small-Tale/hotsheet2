@@ -339,12 +339,11 @@ describe('Live CI chip display clock (HS2-505PHC)', () => {
       reported_at_ms: NOW - 60_000,
     },
   };
-  const shown = { visible: true, expanded: false };
+  const shown = { visible: true };
 
-  it('runs only while the page shows, the section is compact, and a run with a start is running', () => {
+  it('runs only while the page shows and a run with a start is running', () => {
     expect(liveCiClockRunning([running], shown, NOW)).toBe(true);
-    expect(liveCiClockRunning([running], { visible: false, expanded: false }, NOW)).toBe(false);
-    expect(liveCiClockRunning([running], { visible: true, expanded: true }, NOW)).toBe(false);
+    expect(liveCiClockRunning([running], { visible: false }, NOW)).toBe(false);
     expect(liveCiClockRunning([{ ...running, ci: { ...running.ci, started_at_ms: null } }], shown, NOW)).toBe(false);
     for (const status of ['queued', 'failure', 'success', 'cancelled', 'unavailable'] as const)
       expect(liveCiClockRunning([{ ...running, ci: { ...running.ci, status } }], shown, NOW)).toBe(false);
@@ -426,7 +425,7 @@ describe('CI runs that cannot be verified (HS2-D3JJ49)', () => {
     ci_runs: runs,
   });
   const olderServer = (ci: NonNullable<LiveStoreState['ci']>): LiveStoreState => ({ ...demoLiveState('quiet'), ci });
-  const shown = { visible: true, expanded: false };
+  const shown = { visible: true };
   const ciChips = (states: LiveStoreState[], nowMs = NOW) =>
     liveChips(projectLiveSummary(states, nowMs)!).filter((chip) => chip.kind === 'ci');
 

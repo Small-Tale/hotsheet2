@@ -100,8 +100,6 @@ export interface SidebarSurfaceDependencies {
   liveStates?: Pick<LiveStateStore, 'forProject'>;
   /** The render-only clock that ages the Live section; its timer never issues requests. */
   liveClock?: Readable<number>;
-  /** Whether the Live section shows its detail rows (persisted per viewer). */
-  liveSectionExpanded?: Readable<boolean>;
   /**
    * The health of the machine a project runs on, for the Live section's threshold callouts
    * (HS2-DTAVQA): a remote project's own server, never this machine's (HS2-K4DY5G).
@@ -165,7 +163,6 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
     aiToolLabel,
     liveStates,
     liveClock,
-    liveSectionExpanded,
     hostHealth,
   } = dependencies;
   const projectSidebarPages = signal<Partial<Record<string, ProjectSidebarPage>>>({});
@@ -198,7 +195,6 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
       callouts,
       host,
       hostIsRemote: isRemoteProjectId(current.id),
-      expanded: liveSectionExpanded?.value ?? false,
     };
   }
   function sidebarSurfaceProps(statsSelected = false): SidebarSurfaceProps {

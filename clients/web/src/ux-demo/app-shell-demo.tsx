@@ -41,7 +41,6 @@ import {
   UnavailableTerminalDrawer,
 } from '../components/workspace-composition-surfaces';
 import { WorkspaceControls, WorkspaceIdentity } from '../components/workspace-header';
-import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
 import { phoneReaderViewKey } from '../phone-navigation';
 import { hostCallouts, projectLiveSummary } from '../project-live-summary';
@@ -136,8 +135,6 @@ export const resizeDemoWidth = signal(260);
 export const resizeDemoHeight = signal(180);
 export const resizeDemoCollapsed = signal(false);
 export const shellEvent = signal('Explore the application shell.');
-/** The sidebar Live section's mode in the shell (HS2-F788GW); the app persists it per viewer. */
-export const shellLiveExpanded = signal(false);
 /** AppShell's public presentation props (HS2-DR549A), adjustable in the demo settings (HS2-8ZJMCE). */
 export const appShellSettings = {
   presentation: signal<'framed' | 'viewport'>('framed'),
@@ -194,7 +191,6 @@ export function resetAppShellDemo(root?: ParentNode): void {
   appShellSettings.projectUnavailable.value = false;
   appShellSettings.unavailableCause.value = 'folder-missing';
   appShellSettings.unavailableDetailsOpen.value = false;
-  shellLiveExpanded.value = false;
   if (root)
     syncSettingsControls(root, 'app-shell', {
       values: {
@@ -640,7 +636,6 @@ function shellSidebarPanel() {
       summary: projectLiveSummary([demoLiveState('attention')], DEMO_LIVE_NOW_MS),
       // A normal host: the shell keeps one StateBanner (connection); the Live section demo shows callouts.
       callouts: hostCallouts(demoHostHealth('normal')),
-      expanded: shellLiveExpanded.value,
     },
   });
 }
@@ -948,13 +943,6 @@ function wireAppShellDemo(root: HTMLElement): () => void {
       onCommit: ({ id, size }) => {
         setRegionSize(id, size);
       },
-    }),
-  );
-  demoListeners.add(
-    delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.toggleLiveSection.selector, (_event, target) => {
-      // The Live section's own specimens sit in sidebar-width frames and toggle their own setting.
-      if (target.closest('.demo-sidebar-width')) return;
-      shellLiveExpanded.value = !shellLiveExpanded.value;
     }),
   );
   demoListeners.add(

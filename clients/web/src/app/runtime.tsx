@@ -1263,8 +1263,6 @@ export async function startHotSheetWebClient() {
     inspectorTab = signal<InspectorTab>('info'),
     readerTab = signal<InspectorTab>('info'),
     sidebarVisible = signal(storedWorkspacePreferences.sidebarVisible),
-    // The project sidebar Live section's detail mode, persisted per viewer (HS2-F788GW).
-    liveSectionExpanded = signal(storedWorkspacePreferences.liveSectionExpanded),
     inspectorVisible = signal(storedWorkspacePreferences.inspectorVisible);
   const composerAttachments = signal<PendingEvidence[]>([]),
     composerUnrestoredAttachments = signal<StoredPendingAttachment[]>([]),
@@ -3778,7 +3776,6 @@ export async function startHotSheetWebClient() {
       inspectorVisible: inspectorVisible.value,
       commandGroupExpanded: commandGroupExpanded.value,
       commandGroupsCollapsed: commandGroupsCollapsed.value,
-      liveSectionExpanded: liveSectionExpanded.value,
     });
   }
   function draftScope(kind: 'composer' | 'not-working', projectId = selectedProjectId.value) {
@@ -5688,16 +5685,13 @@ export async function startHotSheetWebClient() {
     );
   };
   // The compact CI chip's `CI · 1:05` face moves each second (HS2-505PHC): a second render-only clock,
-  // running only while the page and sidebar show, the section is compact, and the selected project's
+  // running only while the page and sidebar show (the section is always compact, HS2-D1QK9S) and the selected project's
   // newest `main` run is running with a known start. It writes the same clock and never issues a request.
   // A run reported running so long ago that it is stale stops the clock (HS2-CC7TCB).
   const ciChipClockRunning = () =>
     liveCiClockRunning(
       sidebarLiveStates.forProject(selectedProjectId.value),
-      {
-        visible: pageVisible.value && sidebarVisible.value,
-        expanded: liveSectionExpanded.value,
-      },
+      { visible: pageVisible.value && sidebarVisible.value },
       liveClock.value,
     );
   const ciChipClockTimer = createTurnClock(
@@ -6712,7 +6706,6 @@ export async function startHotSheetWebClient() {
     aiToolLabel,
     liveStates: sidebarLiveStates,
     liveClock,
-    liveSectionExpanded,
     hostHealth: sidebarHostHealth.forProject,
     hostGauges: sidebarHostGauges,
   });
@@ -8937,7 +8930,6 @@ export async function startHotSheetWebClient() {
     closeSavedViewDelete,
     savedViewDeleteBusy,
     commandGroupExpanded,
-    liveSectionExpanded,
     persistWorkspacePreferences,
     commandGroupsCollapsed,
     guidanceOverview,

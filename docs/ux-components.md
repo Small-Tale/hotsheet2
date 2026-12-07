@@ -381,11 +381,9 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   updated/h) and Kerf `Badge` chips with a glyph and a raw number: a problem state, Needs you, the
   worst ETA overrun, each only when it has something to say (queue runway removed, HS2-5A83MR). Every explanation
   is in the chip's title and accessible name. Expanded shows two medium full gauges, centred (HS2-80SWPT), and the `m1`
-  detail rows (work state and last-progress age, Needs you, past ETA). There is no
-  header bar (HS2-9J6PPR): the content is one app-owned native button carrying the
-  `toggle-live-section` action, named for the mode it switches to, and the choice persists in the
-  workspace preferences. When the Project page has no compact gauges or other content in this button,
-  it shows **Show live details** so the disclosure stays available (HS2-6NWFWH).
+  detail rows (work state and last-progress age, Needs you, past ETA) as a static variant. There is no
+  header bar (HS2-9J6PPR) and no compact/detail disclosure: the Project page renders the passive compact
+  line (HS2-NJE8DW), and the toggle, its handler and its persisted preference are retired (HS2-D1QK9S).
   Host conditions past a threshold (HS2-DTAVQA) are full-width Kerf `StateBanner` callouts in both
   modes, 16px below the gauges and badges (HS2-0EQMZZ). Numbers derive in `project-live-summary.ts`; ages re-render from a local render-only clock.
 

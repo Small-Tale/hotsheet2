@@ -6974,7 +6974,7 @@
       "id": "project-live-section",
       "name": "ProjectLiveSection",
       "kind": "component",
-      "purpose": "Project sidebar Live section with a native toggle for compact gauges and expanded detail rows, an independent Needs-you search chip (HS2-15TCAN), and full-width host callouts.",
+      "purpose": "Project sidebar Live section: a passive compact line or static expanded detail rows (no disclosure, HS2-D1QK9S), an independent Needs-you search chip (HS2-15TCAN), and full-width host callouts.",
       "publicExports": [
         {
           "name": "ProjectLiveSection"

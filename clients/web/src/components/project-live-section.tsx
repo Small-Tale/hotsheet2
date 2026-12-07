@@ -28,7 +28,6 @@ import { LIVE_STATE_ICONS } from '../live-state-icons';
 import {
   formatGlanceDuration,
   type HostCallout,
-  lastProgressDescription,
   type LiveChip,
   liveChips,
   liveStateDescription,
@@ -48,8 +47,6 @@ export interface ProjectLiveSectionProps {
   hostIsRemote?: boolean;
   /** The expanded detail rows (`m1`) instead of the compact line (`r3`, the default). */
   expanded?: boolean;
-  /** Enable the Live disclosure in this composition. */
-  interactive?: boolean;
   /** The approved Project page supplies its host-resource visualization separately. */
   showGauges?: boolean;
 }
@@ -121,8 +118,9 @@ function detailRow(
 /**
  * The project sidebar's Live section (HS2-F788GW, docs/34-glance-surfaces.md §34.6). Compact (the
  * default) flows the gauges, activity chips and CI runs side by side, wrapping only when needed
- * (HS2-T1N4H8). Expanded shows the `m1` detail rows. Explanations live in titles and accessible names
- * (§34.4), except that the CI chip names itself and its elapsed time (`CI · 1:05`, HS2-505PHC); host
+ * (HS2-T1N4H8). Expanded shows the `m1` detail rows. Both are passive: the Project sidebar shows the
+ * compact line, and the compact/detail disclosure is retired (HS2-NJE8DW, HS2-D1QK9S). Explanations
+ * live in titles and accessible names (§34.4), except that the CI chip names itself and its elapsed time (`CI · 1:05`, HS2-505PHC); host
  * conditions past a threshold keep a full-width callout in both modes (§34.1).
  */
 export function ProjectLiveSection({
@@ -131,17 +129,11 @@ export function ProjectLiveSection({
   host,
   hostIsRemote = false,
   expanded = false,
-  interactive = true,
   showGauges = true,
 }: ProjectLiveSectionProps) {
-  // A passive line with nothing to show takes no slot, so its parent list keeps one gap (HS2-NJE8DW).
+  // A line with nothing to show takes no slot, so its parent list keeps one gap (HS2-NJE8DW).
   const empty =
-    !interactive &&
-    !expanded &&
-    !showGauges &&
-    !host &&
-    callouts.length === 0 &&
-    (!summary || liveChips(summary).length === 0);
+    !expanded && !showGauges && !host && callouts.length === 0 && (!summary || liveChips(summary).length === 0);
   return (
     <section
       class="project-live-section"
@@ -152,12 +144,7 @@ export function ProjectLiveSection({
     >
       {/* 16px between the gauges and badges and the host callouts (HS2-0EQMZZ); callouts stay 8px apart. */}
       <List gap="m">
-        {summary &&
-          (expanded
-            ? interactive
-              ? liveToggle(summary, true, expandedContent(summary))
-              : expandedContent(summary)
-            : compactContent(summary, interactive, showGauges))}
+        {summary && (expanded ? expandedContent(summary) : compactContent(summary, showGauges))}
         {callouts.length > 0 && <HostCallouts callouts={callouts} />}
         {host && (
           <List textInsets="rl">
@@ -226,22 +213,6 @@ function linkedCiChip(chip: LiveChip, ci: ProjectLiveSummary['ci'], naming: CiRu
   );
 }
 
-/** The one compact/detail disclosure. Independent actions are always outside this button. */
-function liveToggle(summary: ProjectLiveSummary, expanded: boolean, content: SafeHtml) {
-  const action = expanded ? 'Show compact live summary' : 'Show live details';
-  return (
-    <button
-      type="button"
-      class="project-live-section__toggle"
-      {...COMMANDS_AND_AI_ACTIONS.toggleLiveSection.attrs}
-      aria-expanded={String(expanded)}
-      aria-label={`${action}. ${liveStateDescription(summary)}, ${lastProgressDescription(summary)}`}
-    >
-      {content}
-    </button>
-  );
-}
-
 function compactBadge(chip: LiveChip, summary: ProjectLiveSummary, naming: CiRunNaming) {
   const icon = chipIcon(chip, summary),
     glyph = <LucideIcon icon={icon.icon} name={icon.name} />,
@@ -274,10 +245,9 @@ function ciRunKey(ci: ProjectLiveSummary['ci']) {
 /**
  * HS2-T1N4H8: the compact pills are one wrapping flow. The gauges, passive badges and passive CI
  * runs, the Needs-you action chip, and each linked CI run sit side by side and wrap only when the
- * sidebar is too narrow (replacing HS2-JR5ADM's line per run). Action chips stay outside the
- * disclosure button, beside it in the same flow (HS2-6NWFWH).
+ * sidebar is too narrow (replacing HS2-JR5ADM's line per run).
  */
-function compactContent(summary: ProjectLiveSummary, interactive: boolean, showGauges: boolean) {
+function compactContent(summary: ProjectLiveSummary, showGauges: boolean) {
   const chips = liveChips(summary),
     waiting = chips.find((chip) => chip.kind === 'waiting'),
     badges = chips.filter((chip) => chip.kind !== 'waiting' && chip.kind !== 'ci'),
@@ -285,36 +255,16 @@ function compactContent(summary: ProjectLiveSummary, interactive: boolean, showG
     naming = ciRunNaming(runs.map(({ ci }) => ci)),
     passiveRuns = runs.filter(({ ci }) => ci.runUrl === undefined),
     linkedRuns = runs.filter(({ ci }) => ci.runUrl !== undefined);
-  // HS2-6NWFWH: independently clickable chips cannot provide the disclosure's hit area.
-  const needsDisclosureLabel = interactive && !showGauges && badges.length === 0 && passiveRuns.length === 0;
-  const passive = (
-    <>
-      {showGauges && gauges(summary, false)}
-      {badges.map((chip) => compactBadge(chip, summary, naming))}
-      {passiveRuns.map(({ chip }) => compactBadge(chip, summary, naming))}
-      {needsDisclosureLabel && (
-        <Text variant="span" size="compact">
-          Show live details
-        </Text>
-      )}
-    </>
-  );
-  // A passive line with nothing in it renders no row, whose insets would add an empty slot (HS2-CYA9RD).
-  const empty = !showGauges && badges.length === 0 && passiveRuns.length === 0 && !needsDisclosureLabel;
-  if (!interactive && empty && !waiting && linkedRuns.length === 0) return undefined;
+  // A line with nothing in it renders no row, whose insets would add an empty slot (HS2-CYA9RD).
+  const empty = !showGauges && badges.length === 0 && passiveRuns.length === 0;
+  if (empty && !waiting && linkedRuns.length === 0) return undefined;
   // Chips are bordered controls: their border lines up with the resource box above, so the one flow
   // row takes control insets, not text insets (HS2-CYA9RD).
   return (
     <Row gap="xs" vAlign="middle" wrap controlInsets="rl" rootAttributes={{ 'data-live-compact-row': '' }}>
-      {interactive
-        ? liveToggle(
-            summary,
-            false,
-            <Row gap="xs" vAlign="middle" wrap {...(needsDisclosureLabel ? { controlInsets: 'tb' as const } : {})}>
-              {passive}
-            </Row>,
-          )
-        : passive}
+      {showGauges && gauges(summary, false)}
+      {badges.map((chip) => compactBadge(chip, summary, naming))}
+      {passiveRuns.map(({ chip }) => compactBadge(chip, summary, naming))}
       {waiting && waitingChip(waiting, summary)}
       {linkedRuns.map(({ chip, ci }) => linkedCiChip(chip, ci, naming))}
     </Row>

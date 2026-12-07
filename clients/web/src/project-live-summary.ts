@@ -240,16 +240,16 @@ export function liveChips(summary: ProjectLiveSummary): LiveChip[] {
 }
 
 /**
- * Whether the Live section needs its one-second display clock (HS2-505PHC): only while the page shows,
- * the section is compact, and a shown CI chip's run is running with a known start, so its `CI · 1:05`
+ * Whether the Live section needs its one-second display clock (HS2-505PHC): only while the page and
+ * sidebar show the (always compact, HS2-D1QK9S) section and a shown CI chip's run is running with a known start, so its `CI · 1:05`
  * face moves (HS2-D3JJ49: any of several). It only re-renders; it never issues a request.
  */
 export function liveCiClockRunning(
   states: readonly LiveStoreState[],
-  view: { visible: boolean; expanded: boolean },
+  view: { visible: boolean },
   nowMs: number,
 ): boolean {
-  return view.visible && !view.expanded && ciChipRuns(shownRightNowCis(states, nowMs)).some(ciChipTicks);
+  return view.visible && ciChipRuns(shownRightNowCis(states, nowMs)).some(ciChipTicks);
 }
 
 /** One host condition past its threshold: always a full-width callout, even in compact mode (§34.1). */

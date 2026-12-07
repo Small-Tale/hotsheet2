@@ -237,24 +237,25 @@ final annotation: the host/update metadata shares the Resources header's left ed
   follows a labeled icon for its best-guess type: Wi-Fi, Ethernet, cellular, VPN, virtual, or other
   (HS2-R5W6CP). Missing or stale values remain unavailable rather than becoming zero.
 - **Needs-you action (HS2-15TCAN).** In compact mode the Needs-you count is its own Kerf action
-  `Chip` beside the toggle, not part of it: clicking it, or pressing Enter or Space on it, opens the
+  `Chip` in the compact line: clicking it, or pressing Enter or Space on it, opens the
   ticket search across All Tickets with `is:waiting-on-you`, the Started tickets waiting on a
   feedback answer in the project's hosted Git stores. Explicit review requests without open feedback
-  and tickets from other providers do not count. The Live mode stays unchanged. Its accessible name is
-  "Show tickets waiting on you (N)". Where the Live section is interactive (its UX demo specimen), the rest
-  of the compact line still toggles and the expanded Needs you row stays part of the toggle; the Project
-  page's line is passive (HS2-NJE8DW).
+  and tickets from other providers do not count. Its accessible name is "Show tickets waiting on you (N)".
+  The expanded variant's Needs you row is not an action.
 - **CI run action (HS2-P46CQ5).** In compact mode a CI chip whose run reports a page (`run_url`, for
-  GitHub the Actions run) is also its own action `Chip` beside the toggle: clicking it, or Enter or
+  GitHub the Actions run) is also its own action `Chip`: clicking it, or Enter or
   Space, opens that page through the app's one window-opening path (`openExternal`, the system browser
-  in the desktop app, a new tab on the web) and leaves the Live mode unchanged. Its accessible name is
+  in the desktop app, a new tab on the web). Its accessible name is
   the chip text followed by "open the <run> run" (for example "CI · 1:05: open the main CI run"). It
-  keeps its Clear CI Status target for the section's context menu. A run without a page keeps its
-  chip inside the toggle. In an interactive Live section whose compact gauges are hidden and whose
-  disclosure has no other content, a visible **Show live details** label keeps the toggle usable
-  (HS2-6NWFWH); the Project page's passive line has no toggle (HS2-NJE8DW). Kerf `Chip` takes no
+  keeps its Clear CI Status target for the section's context menu. A run without a page keeps a
+  passive badge. Kerf `Chip` takes no
   `title` yet (KF-AYF812), so each action chip's hover
   title rides on an app wrapper that adds no box (`display: contents`).
+- **Disclosure retired (HS2-D1QK9S).** `ProjectLiveSection` has no compact/detail toggle. The
+  `toggle-live-section` action, its handler, the persisted `liveSectionExpanded` workspace preference
+  (ignored when an older record still has it) and the HS2-6NWFWH **Show live details** fallback label
+  are removed. The expanded `m1` rows remain a static variant shown by the UX demo's Mode setting. The
+  compact CI chip's display clock depends only on page and sidebar visibility.
 - **Shipped (HS2-F788GW).** `ProjectLiveSection` renders the compact line and the expanded rows from the
   live state of the project's linked stores and the host health snapshot, both pushed and resynced on the
   change stream. Ages and decaying rates re-render from a local 30-second render clock that runs only while
@@ -297,15 +298,15 @@ final annotation: the host/update metadata shares the Resources header's left ed
 - **Clear CI Status (HS2-7PSBHQ, HS2-D3JJ49, shipped).** Right-clicking a CI chip or row opens a Kerf
   `PopupMenu` context menu, as for the other sidebar entries, with **Clear CI Status** (Lucide `eraser`)
   for that run. Right-clicking elsewhere on the Live section, or pressing the context-menu key on its
-  focused toggle, lists one item per shown run, each naming it (`Clear main Platforms Status`; a single run
+  focused action chip, lists one item per shown run, each naming it (`Clear main Platforms Status`; a single run
   reads `Clear CI Status`). The app handles the context-menu key and Shift+F10 itself (HS2-VWB4KK). On a
   focused CI chip they offer that chip's run, and in every engine the menu opens below the focused control.
   WebKit sends no event for the key, and Chromium reports one at the control's middle. A CI run without a
   page has no focusable control on the passive Live line yet (HS2-CZ0NY7). An item asks the project's server to forget that stored run
   (`DELETE /checkouts/{reference}/ci-status` with the run's `reported_at_ms`, `branch` and `workflow`, so
   a newer report is never cleared unseen); the pushed live state then removes its chip and row and leaves
-  the others. Outside presses and Escape close the menu. The Live section is one toggle button, so there is
-  no nested overflow button; with no CI run shown the browser's own menu stays.
+  the others. Outside presses and Escape close the menu. The Live section has no overflow button; with no
+  CI run shown the browser's own menu stays.
 - **Remote project tabs (HS2-4R99XY).** A cross-server tab shows the same gauges and chips, from the remote
   server's own live state. The browser's `remote:<binding>:<checkout>` id never equals the remote server's
   checkout id, and the remote server may host a store whose id the local server also uses, so each remote
