@@ -22617,7 +22617,10 @@ test('offers secret spans without changing the exact default and lets each be re
   page,
 }) => {
   await mockProject(page);
-  const action = 'API_TOKEN=abc123 npm test --token=def456';
+  // HS2-GPAHY2: a long unbroken span must wrap inside its Kerf Mark rather than widen the card.
+  const longSecret = 'k'.repeat(96);
+  const tail = ` --key=${longSecret}`;
+  const action = `API_TOKEN=abc123 npm test --token=def456${tail}`;
   let pending: Array<Record<string, unknown>> = [
     pendingPermission({
       id: 93,
@@ -22630,6 +22633,7 @@ test('offers secret spans without changing the exact default and lets each be re
       suggestions: [
         { start: 10, end: 16, label: 'Secret assignment', placeholder: 'token' },
         { start: 34, end: 40, label: 'Secret assignment', placeholder: 'token' },
+        { start: 47, end: 47 + longSecret.length, label: 'Secret assignment', placeholder: 'token' },
       ],
     }),
   ];
@@ -22651,30 +22655,59 @@ test('offers secret spans without changing the exact default and lets each be re
   await expect(hints.first()).toHaveAttribute('aria-pressed', 'false');
   await hints.first().click();
   await expect(popup.getByLabel('Reviewed permission pattern')).toHaveValue(
-    'API_TOKEN={{token}} npm test --token=def456',
+    `API_TOKEN={{token}} npm test --token=def456${tail}`,
   );
   // HS2-JP6SE3: assistive technology hears the pressed state, not an empty attribute.
   await expect(hints.first()).toHaveAttribute('aria-pressed', 'true');
-  await expect(hints.last()).toHaveAttribute('aria-pressed', 'false');
+  await expect(hints.nth(1)).toHaveAttribute('aria-pressed', 'false');
   await hints.first().click();
   await expect(hints.first()).toHaveAttribute('aria-pressed', 'false');
   await expect(popup.getByLabel('Permission rule type')).toHaveValue('exact');
   await hints.first().click();
-  await hints.last().click();
+  await hints.nth(1).click();
   await expect(popup.getByLabel('Reviewed permission pattern')).toHaveValue(
-    'API_TOKEN={{token}} npm test --token={{token}}',
+    `API_TOKEN={{token}} npm test --token={{token}}${tail}`,
   );
-  await popup.screenshot({ path: 'target/visual-captures/hs2-5zrsjw-suggestions-wide.png' });
+  // HS2-GPAHY2: each span is a Kerf Mark (quiet: no current result).
+  const marks = popup.locator('.permission-request-card__suggestions mark');
+  await expect(marks).toHaveCount(3);
+  await expect(marks.last()).toHaveClass('kui-text__mark');
+  await expect(marks.last()).not.toHaveAttribute('aria-current');
+  const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const fitsCard = async () => {
+    const [mark, list] = await Promise.all([
+      marks.last().boundingBox(),
+      popup.locator('.permission-request-card__suggestions ul').boundingBox(),
+    ]);
+    expect(mark && list && mark.x + mark.width <= list.x + list.width + 0.5).toBe(true);
+    expect(await popup.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  };
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    // Wide, medium and narrow, then back to wide (wide→narrow→wide).
+    for (const [label, width, height] of [
+      ['wide', 1280, 800],
+      ['medium', 900, 800],
+      ['phone', 390, 844],
+      ['wide-again', 1280, 800],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(popup).toBeVisible();
+      await page.evaluate(frame);
+      await fitsCard();
+      await popup.screenshot({ path: `target/visual-captures/hs2-gpahy2-secret-spans-${scheme}-${label}.png` });
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(popup).toBeVisible();
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await popup.screenshot({ path: 'target/visual-captures/hs2-5zrsjw-suggestions-phone.png' });
+  await page.evaluate(frame);
   await popup.getByRole('button', { name: 'Confirm Allow This AI Session' }).click();
   await expect(popup).toHaveCount(0);
   expect(answers[0].pattern).toEqual({
     version: 1,
     kind: 'template',
-    expression: 'API_TOKEN={{token}} npm test --token={{token}}',
+    expression: `API_TOKEN={{token}} npm test --token={{token}}${tail}`,
   });
 });
 

@@ -3,6 +3,7 @@ import './permission-request-card.css';
 import { Button } from '@kerfjs/ui/button';
 import { foregroundColorVar, uiColor } from '@kerfjs/ui/css-values';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
+import { Mark } from '@kerfjs/ui/text';
 import { Check, CircleAlert, Clock3, ExternalLink, Pause, ShieldCheck, X } from 'lucide';
 
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
@@ -297,8 +298,8 @@ export function PermissionRequestCard({
               <ul>
                 {item.suggestions.map((suggestion, index) => (
                   <li>
-                    <span>
-                      {suggestion.label}: <mark>{item.action.slice(suggestion.start, suggestion.end)}</mark>
+                    <span class="permission-request-card__suggestion">
+                      {suggestion.label}: <Mark>{item.action.slice(suggestion.start, suggestion.end)}</Mark>
                     </span>
                     <button
                       type="button"

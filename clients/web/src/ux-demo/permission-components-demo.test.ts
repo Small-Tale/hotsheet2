@@ -188,7 +188,7 @@ describe('permission demo pattern editor (HS2-9TA5HH)', () => {
     resolvePermissionRequestDemo('allow', 'always', false);
     let markup = String(PermissionRequestDemo());
     expect(markup).toContain('Possible secret spans');
-    expect(markup).toContain('demo0token0001</mark>');
+    expect(markup).toContain('<mark class="kui-text__mark">demo0token0001</mark>');
     const key = 'hotsheet2:42';
     togglePermissionDemoSuggestion('request', key, 0);
     markup = String(PermissionRequestDemo());

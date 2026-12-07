@@ -199,6 +199,21 @@ describe('Kerf application UI profile', () => {
     expect(usages).toEqual([]);
   });
 
+  it('HS2-GPAHY2 highlights matched spans with Kerf Mark, never a raw or app-styled mark element', () => {
+    const raw = sourceFiles(new URL('./', import.meta.url))
+      .filter((url) => /<mark\b/.test(readFileSync(url, 'utf8')))
+      .map((url) => url.pathname.split('/src/')[1]);
+    expect(raw).toEqual([]);
+    const styled = readdirSync(new URL('./components/', import.meta.url))
+      .filter((name) => name.endsWith('.css'))
+      .filter((name) =>
+        /(?:^|[\s,>+~(])mark\b/m.test(
+          readFileSync(new URL(`./components/${name}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''),
+        ),
+      );
+    expect(styled).toEqual([]);
+  });
+
   it('HS2-W77711 passes StateBanner action controls directly, never wrapped in a Row (KF-8TF7Y8)', () => {
     // The banner's action zone lays several controls out itself; a Row there duplicates that layout.
     // HS2-S2T4VJ: inspect only StateBanner action trees; another component in the same file may

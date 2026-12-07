@@ -878,7 +878,11 @@ describe('chat-scoped permission answers (HS2-JNHAYB)', () => {
     expect(reviewedPermissionPattern(item.key)).toBeUndefined();
     const initial = String(PermissionRequestCard({ item }));
     expect(initial).toContain('Possible secret spans');
-    expect(initial).toContain('abc123</mark>');
+    // HS2-GPAHY2: Kerf Mark paints the span inside an app label that wraps long tokens.
+    expect(initial).toContain(
+      '<span class="permission-request-card__suggestion">Secret assignment: <mark class="kui-text__mark">abc123</mark>',
+    );
+    expect(initial).not.toContain('aria-current');
     // HS2-JP6SE3: the toggle states its pressed value explicitly rather than as an empty attribute.
     expect(initial).toContain('aria-pressed="false">Use');
     toggleRememberedPermissionSuggestion(item, 0);

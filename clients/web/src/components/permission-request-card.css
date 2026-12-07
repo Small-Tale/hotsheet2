@@ -83,9 +83,9 @@
   gap: remify(8px);
   min-width: 0;
 }
-.permission-request-card__suggestions mark {
-  padding: 0 remify(2px);
-  background: var(--wa-color-warning-fill-quiet);
+/* Kerf Mark paints the span (HS2-GPAHY2); its app-owned label wraps a long secret inside the row. */
+.permission-request-card__suggestion {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .permission-request-card__suggestions button {
