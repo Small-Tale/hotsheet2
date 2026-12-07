@@ -4191,6 +4191,7 @@ mod watcher_tests {
 /// miss is final only while every queued event and repair has been applied.
 #[cfg(test)]
 mod freshness_tests {
+    use super::in_process_native::InProcessStream;
     use super::{
         LIVE_RESYNC, QueuedSender, REARM_RESYNC, WatcherBackend, resync_event, watch_loop,
     };
@@ -5018,12 +5019,32 @@ mod freshness_tests {
         }
     }
 
+    /// How long a test on the in-process stream waits for an outcome (HS2-VNR1AF, as
+    /// `stream_proof_tests`): no `fseventsd` timing is involved, only the bridge's poll, the
+    /// batch bound and the first probe waits, many times over on a loaded runner.
+    const IN_PROCESS_BOUND: Duration = Duration::from_secs(30);
+
+    /// Wait for `done`: within [`IN_PROCESS_BOUND`] on the in-process stream, else within the
+    /// real-stream bound ([`wait_for_native_rearm`]).
+    fn wait_on(stream: Option<&InProcessStream>, what: &str, mut done: impl FnMut() -> bool) {
+        if stream.is_none() {
+            return wait_for_native_rearm(what, done);
+        }
+        let deadline = Instant::now() + IN_PROCESS_BOUND;
+        while !done() {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Start the production store watcher, or the parent registration HS2-AZFCB6 replaced
-    /// (`parent_monitor`), and wait until it is live.
+    /// (`parent_monitor`), and wait until it is live. HS2-VNR1AF: on `stream` when given,
+    /// instead of the platform stream; the root watch stays the platform's.
     fn live_store_watcher(
         state: &crate::AppState,
         root: &std::path::Path,
         parent_monitor: bool,
+        stream: Option<&InProcessStream>,
     ) -> (super::WatchHandle, crate::multistore::StoreEntry) {
         let target = super::default_watch_target(state);
         let entry = target.entry.clone();
@@ -5033,11 +5054,12 @@ mod freshness_tests {
             Arc::new(TicketsWatchScope::for_store(root)),
             super::StartupHooks {
                 parent_monitor,
+                stream: stream.and_then(InProcessStream::hooks),
                 ..Default::default()
             },
         )
         .unwrap();
-        wait_for_native_rearm("native watcher to become live", || {
+        wait_on(stream, "native watcher to become live", || {
             entry.freshness.in_sync() && !handle.native_bridge_held()
         });
         (handle, entry)
@@ -5078,17 +5100,33 @@ mod freshness_tests {
     /// notify drops events outside its non-recursive paths in its own callback, before
     /// these are counted: the records the parent registration routed to the process are
     /// measured in `hotsheet-jobs` (`hs2_azfcb6_measure_records_routed_*`).
-    fn sibling_churn_deliveries(parent_monitor: bool, files: usize) -> (u64, Duration, bool) {
+    /// HS2-VNR1AF: on `stream` when given, which is handed every write as the platform's
+    /// recursive stream would see it and routes it only to registered directories.
+    fn sibling_churn_deliveries(
+        parent_monitor: bool,
+        files: usize,
+        stream: Option<&InProcessStream>,
+    ) -> (u64, Duration, bool) {
         let layout = sibling_layout();
         let state = crate::AppState::new(layout.store.clone(), "secret".into()).unwrap();
-        let (handle, entry) = live_store_watcher(&state, &layout.root, parent_monitor);
+        let (handle, entry) = live_store_watcher(&state, &layout.root, parent_monitor, stream);
         let (before, root_watch) = handle.native_deliveries();
         let cpu = process_cpu();
         for index in 0..files {
-            std::fs::write(layout.sibling.join(format!("out-{index}.o")), b"x").unwrap();
+            let path = layout.sibling.join(format!("out-{index}.o"));
+            std::fs::write(&path, b"x").unwrap();
+            if let Some(stream) = stream {
+                stream.report(
+                    notify::Event::new(notify::EventKind::Create(notify::event::CreateKind::File))
+                        .add_path(path),
+                );
+            }
         }
         let marker = create(&layout.store, "written after the sibling churn");
-        wait_for_native_rearm("the ticket after the churn to be indexed", || {
+        if let Some(stream) = stream {
+            stream.wrote(&layout.store, &marker);
+        }
+        wait_on(stream, "the ticket after the churn to be indexed", || {
             indexed(&entry, &marker)
         });
         let (after, _) = handle.native_deliveries();
@@ -5100,15 +5138,31 @@ mod freshness_tests {
     /// and a ticket written after them is still indexed. HS2-CRXWR9: Linux and Windows use a
     /// root watch too, which wakes on the parent's entries but reports nothing for them
     /// (Windows keeps the parent registration until HS2-PR9X5H).
+    /// HS2-VNR1AF: what decides this is which directories the watcher registers, so it runs
+    /// on the in-process stream, which routes the churn as a recursive platform stream would;
+    /// under an `fseventsd` backlog the real stream held the marker past the test runner's
+    /// limit. The parent registration it replaced receives the churn on the same stream, so
+    /// the bound discriminates. `hs2_r6fz54_*` and `hs2_vn96j5_*` keep the real stream.
     #[test]
     fn hs2_azfcb6_sibling_churn_never_reaches_the_store_watcher() {
-        let (delivered, _, root_watch) = sibling_churn_deliveries(false, 3000);
+        // Windows registers the parent (HS2-PR9X5H), whose sibling events only notify's own
+        // non-recursive filter drops, so it stays on the platform stream.
+        let stream = hotsheet_jobs::watch::RootWatch::supported().then(InProcessStream::default);
+        let (delivered, _, root_watch) = sibling_churn_deliveries(false, 3000, stream.as_ref());
         assert_eq!(root_watch, hotsheet_jobs::watch::RootWatch::supported());
         // The ticket write itself: its file, the staged write and the shard directory.
         assert!(
             delivered < 40,
             "{delivered} deliveries for one ticket write"
         );
+        if root_watch {
+            let stream = InProcessStream::default();
+            let (delivered, _, _) = sibling_churn_deliveries(true, 3000, Some(&stream));
+            assert!(
+                delivered >= 3000,
+                "the parent registration received {delivered} deliveries"
+            );
+        }
     }
 
     /// HS2-AZFCB6 measurement: deliveries after notify's filter and the server process CPU
@@ -5125,7 +5179,8 @@ mod freshness_tests {
             .unwrap_or(10_000);
         for round in 0..2 {
             for parent_monitor in [true, false] {
-                let (delivered, cpu, root_watch) = sibling_churn_deliveries(parent_monitor, files);
+                let (delivered, cpu, root_watch) =
+                    sibling_churn_deliveries(parent_monitor, files, None);
                 eprintln!(
                     "HS2-AZFCB6 round={round} files={files} parent_watch={parent_monitor} \
                      root_watch={root_watch} deliveries={delivered} process_cpu_ms={}",
@@ -5245,6 +5300,10 @@ mod freshness_tests {
     /// back, its parent renamed away and back, and the parent removed and recreated with a
     /// new store. Writes made while the store was away are reconciled once it returns,
     /// and writes after each transition are indexed.
+    /// HS2-VNR1AF: where a root watch reports the root's moves (macOS, Linux), the store's
+    /// own stream is the in-process one and each write is reported on it, so an `fseventsd`
+    /// backlog cannot hold a write past the wait; the root watch and the files stay real.
+    /// `hs2_r6fz54_*`, `hs2_crxwr9_*` and `hs2_vn96j5_*` keep the real stream.
     #[test]
     fn hs2_azfcb6_the_store_watcher_follows_its_root_without_the_parent() {
         let layout = sibling_layout();
@@ -5256,7 +5315,15 @@ mod freshness_tests {
             ..
         } = &layout;
         let state = crate::AppState::new(store.clone(), "secret".into()).unwrap();
-        let (handle, entry) = live_store_watcher(&state, root, false);
+        // Windows still registers the parent (HS2-PR9X5H) and stays on the platform stream.
+        let stream = hotsheet_jobs::watch::RootWatch::supported().then(InProcessStream::default);
+        let stream = stream.as_ref();
+        let wrote = |store: &FsStore, ticket: &hotsheet_model::Ticket| {
+            if let Some(stream) = stream {
+                stream.wrote(store, ticket);
+            }
+        };
+        let (handle, entry) = live_store_watcher(&state, root, false, stream);
         assert_eq!(
             handle.native_deliveries().1,
             hotsheet_jobs::watch::RootWatch::supported()
@@ -5265,16 +5332,17 @@ mod freshness_tests {
         // Moved away, written to while away, moved back.
         let away = parent.join("store-away");
         std::fs::rename(root, &away).unwrap();
-        wait_for_native_rearm("the moved store to be out of sync", || {
+        wait_on(stream, "the moved store to be out of sync", || {
             !entry.freshness.in_sync()
         });
         let while_away = create(&FsStore::open(&away).unwrap(), "written while away");
         std::fs::rename(&away, root).unwrap();
-        wait_for_native_rearm("the returned store to reconcile", || {
+        wait_on(stream, "the returned store to reconcile", || {
             entry.freshness.in_sync() && indexed(&entry, &while_away)
         });
         let after_return = create(store, "written after the return");
-        wait_for_native_rearm("a write after the return", || {
+        wrote(store, &after_return);
+        wait_on(stream, "a write after the return", || {
             indexed(&entry, &after_return)
         });
 
@@ -5289,11 +5357,16 @@ mod freshness_tests {
         // macOS reconciles on the return itself; Linux inotify follows the moved directory
         // and reconciles with the next admitted event (the store-scope guard, HS2-MY8BWM).
         let after_parent = create(store, "written after the parent returned");
-        wait_for_native_rearm("the store to reconcile after its parent returned", || {
-            entry.freshness.in_sync()
-                && indexed(&entry, &while_parent_away)
-                && indexed(&entry, &after_parent)
-        });
+        wrote(store, &after_parent);
+        wait_on(
+            stream,
+            "the store to reconcile after its parent returned",
+            || {
+                entry.freshness.in_sync()
+                    && indexed(&entry, &while_parent_away)
+                    && indexed(&entry, &after_parent)
+            },
+        );
 
         // The parent removed, then recreated with a new store at the same path. A watch on
         // the parent's inode or handle would end with it; the root watch falls back to the
@@ -5304,12 +5377,25 @@ mod freshness_tests {
         }
         let old = after_parent;
         std::fs::remove_dir_all(parent).unwrap();
-        wait_for_native_rearm("the removed store to be out of sync", || {
+        wait_on(stream, "the removed store to be out of sync", || {
             !entry.freshness.in_sync()
         });
         let replacement = FsStore::init(root, &StoreMetadata::new("HS")).unwrap();
+        // The recreated directories, as the platform reports them to the root's shallow
+        // registration: the root watch can report the root before `tickets/` exists.
+        if let Some(stream) = stream {
+            for dir in [root.to_path_buf(), root.join("tickets")] {
+                stream.report(
+                    notify::Event::new(notify::EventKind::Create(
+                        notify::event::CreateKind::Folder,
+                    ))
+                    .add_path(dir),
+                );
+            }
+        }
         let first = create(&replacement, "in the recreated store");
-        wait_for_native_rearm("the recreated store to replace the index", || {
+        wrote(&replacement, &first);
+        wait_on(stream, "the recreated store to replace the index", || {
             entry.freshness.in_sync()
                 && indexed(&entry, &first)
                 && entry
@@ -5321,7 +5407,10 @@ mod freshness_tests {
                     .is_empty()
         });
         let later = create(&replacement, "after the recreation");
-        wait_for_native_rearm("a write after the recreation", || indexed(&entry, &later));
+        wrote(&replacement, &later);
+        wait_on(stream, "a write after the recreation", || {
+            indexed(&entry, &later)
+        });
         drop(handle);
     }
 
@@ -5342,7 +5431,7 @@ mod freshness_tests {
         let root = parent.join("store");
         let store = FsStore::init(&root, &StoreMetadata::new("HS")).unwrap();
         let state = crate::AppState::new(store.clone(), "secret".into()).unwrap();
-        let (handle, entry) = live_store_watcher(&state, &root, false);
+        let (handle, entry) = live_store_watcher(&state, &root, false, None);
         let old = create(&store, "before the grandparent went");
         wait_for_native_rearm("the first write", || indexed(&entry, &old));
         let gone = |entry: &crate::multistore::StoreEntry, ticket: &hotsheet_model::Ticket| {
@@ -5511,8 +5600,151 @@ mod freshness_tests {
 }
 
 #[cfg(test)]
+mod in_process_native {
+    //! HS2-P702Y8: the store watcher's in-process native stream, shared by the stream-proof
+    //! tests and (HS2-VNR1AF) the store-watcher behaviour tests, so neither depends on
+    //! `fseventsd` timing.
+    use hotsheet_ticketing::FsStore;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+
+    pub(super) fn probe_event(path: PathBuf) -> notify::Event {
+        notify::Event::new(notify::EventKind::Create(notify::event::CreateKind::File))
+            .add_path(path)
+    }
+
+    /// An in-process native stream (HS2-P702Y8). It reports, in order, the events a test
+    /// hands it and every probe the supervisor writes, for paths under a registered
+    /// directory. While held it queues them, as a backlogged `fseventsd` does, and
+    /// releasing it delivers the queue in order.
+    #[derive(Clone, Default)]
+    pub(super) struct InProcessStream(Arc<Mutex<InProcessStreamState>>);
+
+    #[derive(Default)]
+    struct InProcessStreamState {
+        handler: Option<super::NativeHandler>,
+        watched: Vec<PathBuf>,
+        /// Recursive registrations: the store's watched directory, first and again.
+        registrations: usize,
+        held: bool,
+        queued: std::collections::VecDeque<notify::Event>,
+        /// HS2-R72NB4: makes the next stop block, as a backlogged `fseventsd` does: the
+        /// stopping watcher reports that it entered, then waits to be released.
+        stop_gate: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
+    }
+
+    struct InProcessWatcher(InProcessStream);
+
+    impl Drop for InProcessWatcher {
+        fn drop(&mut self) {
+            let gate = self.0.0.lock().unwrap().stop_gate.take();
+            if let Some((entered, release)) = gate {
+                let _ = entered.send(());
+                let _ = release.recv();
+            }
+        }
+    }
+
+    impl notify::Watcher for InProcessWatcher {
+        fn new<F: notify::EventHandler>(_: F, _: notify::Config) -> notify::Result<Self> {
+            unreachable!("constructed by InProcessStream::hooks")
+        }
+        fn watch(&mut self, path: &Path, mode: notify::RecursiveMode) -> notify::Result<()> {
+            let mut state = self.0.0.lock().unwrap();
+            state.watched.push(path.to_path_buf());
+            if mode == notify::RecursiveMode::Recursive {
+                state.registrations += 1;
+            }
+            Ok(())
+        }
+        fn unwatch(&mut self, path: &Path) -> notify::Result<()> {
+            self.0
+                .0
+                .lock()
+                .unwrap()
+                .watched
+                .retain(|watched| watched != path);
+            Ok(())
+        }
+        fn kind() -> notify::WatcherKind {
+            notify::WatcherKind::NullWatcher
+        }
+    }
+
+    impl InProcessStream {
+        /// The startup hook that replaces the platform stream with this one.
+        pub(super) fn hooks(&self) -> Option<(super::NativeStreamFactory, super::ProbeObserver)> {
+            let stream = self.clone();
+            let factory: super::NativeStreamFactory = Box::new(move |handler| {
+                stream.0.lock().unwrap().handler = Some(handler);
+                Ok(Box::new(InProcessWatcher(stream)) as super::NativeWatcher)
+            });
+            let stream = self.clone();
+            let observer: super::ProbeObserver = Arc::new(move |path: &Path| {
+                stream.report(probe_event(path.to_path_buf()));
+            });
+            Some((factory, observer))
+        }
+
+        /// Reports `event` now, or queues it while held. Unwatched paths are not reported.
+        pub(super) fn report(&self, event: notify::Event) {
+            let mut state = self.0.lock().unwrap();
+            if !event
+                .paths
+                .iter()
+                .any(|path| state.watched.iter().any(|dir| path.starts_with(dir)))
+            {
+                return;
+            }
+            if state.held {
+                state.queued.push_back(event);
+            } else if let Some(handler) = state.handler.as_mut() {
+                handler(Ok(event));
+            }
+        }
+
+        pub(super) fn wrote(&self, store: &FsStore, ticket: &hotsheet_model::Ticket) {
+            self.report(
+                notify::Event::new(notify::EventKind::Create(notify::event::CreateKind::File))
+                    .add_path(store.ticket_path(&ticket.id)),
+            );
+        }
+
+        pub(super) fn hold(&self) {
+            self.0.lock().unwrap().held = true;
+        }
+
+        pub(super) fn release(&self) {
+            let mut state = self.0.lock().unwrap();
+            state.held = false;
+            while let Some(event) = state.queued.pop_front() {
+                if let Some(handler) = state.handler.as_mut() {
+                    handler(Ok(event));
+                }
+            }
+        }
+
+        pub(super) fn registrations(&self) -> usize {
+            self.0.lock().unwrap().registrations
+        }
+
+        /// Make the next stop block until the returned sender sends or drops; the
+        /// receiver reports when that stop began (HS2-R72NB4).
+        pub(super) fn block_next_stop(
+            &self,
+        ) -> (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>) {
+            let (entered_tx, entered) = std::sync::mpsc::channel();
+            let (release, release_rx) = std::sync::mpsc::channel();
+            self.0.lock().unwrap().stop_gate = Some((entered_tx, release_rx));
+            (release, entered)
+        }
+    }
+}
+
+#[cfg(test)]
 mod stream_proof_tests {
     //! HS2-190GDZ: a native registration is trusted only after it reports a probe.
+    use super::in_process_native::{InProcessStream, probe_event};
     use super::{
         NativeWatcherState, ProofOutcome, STREAM_PROBE_PREFIX, StreamProof, WatcherBackend,
         WatcherSlot, prove_native_stream,
@@ -5524,11 +5756,6 @@ mod stream_proof_tests {
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
-
-    fn probe_event(path: PathBuf) -> notify::Event {
-        notify::Event::new(notify::EventKind::Create(notify::event::CreateKind::File))
-            .add_path(path)
-    }
 
     fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -5827,131 +6054,6 @@ mod stream_proof_tests {
         while !done() {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-
-    /// An in-process native stream (HS2-P702Y8). It reports, in order, the events a test
-    /// hands it and every probe the supervisor writes, for paths under a registered
-    /// directory. While held it queues them, as a backlogged `fseventsd` does, and
-    /// releasing it delivers the queue in order.
-    #[derive(Clone, Default)]
-    struct InProcessStream(Arc<Mutex<InProcessStreamState>>);
-
-    #[derive(Default)]
-    struct InProcessStreamState {
-        handler: Option<super::NativeHandler>,
-        watched: Vec<PathBuf>,
-        /// Recursive registrations: the store's watched directory, first and again.
-        registrations: usize,
-        held: bool,
-        queued: std::collections::VecDeque<notify::Event>,
-        /// HS2-R72NB4: makes the next stop block, as a backlogged `fseventsd` does: the
-        /// stopping watcher reports that it entered, then waits to be released.
-        stop_gate: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
-    }
-
-    struct InProcessWatcher(InProcessStream);
-
-    impl Drop for InProcessWatcher {
-        fn drop(&mut self) {
-            let gate = self.0.0.lock().unwrap().stop_gate.take();
-            if let Some((entered, release)) = gate {
-                let _ = entered.send(());
-                let _ = release.recv();
-            }
-        }
-    }
-
-    impl notify::Watcher for InProcessWatcher {
-        fn new<F: notify::EventHandler>(_: F, _: notify::Config) -> notify::Result<Self> {
-            unreachable!("constructed by InProcessStream::hooks")
-        }
-        fn watch(&mut self, path: &Path, mode: notify::RecursiveMode) -> notify::Result<()> {
-            let mut state = self.0.0.lock().unwrap();
-            state.watched.push(path.to_path_buf());
-            if mode == notify::RecursiveMode::Recursive {
-                state.registrations += 1;
-            }
-            Ok(())
-        }
-        fn unwatch(&mut self, path: &Path) -> notify::Result<()> {
-            self.0
-                .0
-                .lock()
-                .unwrap()
-                .watched
-                .retain(|watched| watched != path);
-            Ok(())
-        }
-        fn kind() -> notify::WatcherKind {
-            notify::WatcherKind::NullWatcher
-        }
-    }
-
-    impl InProcessStream {
-        /// The startup hook that replaces the platform stream with this one.
-        fn hooks(&self) -> Option<(super::NativeStreamFactory, super::ProbeObserver)> {
-            let stream = self.clone();
-            let factory: super::NativeStreamFactory = Box::new(move |handler| {
-                stream.0.lock().unwrap().handler = Some(handler);
-                Ok(Box::new(InProcessWatcher(stream)) as super::NativeWatcher)
-            });
-            let stream = self.clone();
-            let observer: super::ProbeObserver = Arc::new(move |path: &Path| {
-                stream.report(probe_event(path.to_path_buf()));
-            });
-            Some((factory, observer))
-        }
-
-        /// Reports `event` now, or queues it while held. Unwatched paths are not reported.
-        fn report(&self, event: notify::Event) {
-            let mut state = self.0.lock().unwrap();
-            if !event
-                .paths
-                .iter()
-                .any(|path| state.watched.iter().any(|dir| path.starts_with(dir)))
-            {
-                return;
-            }
-            if state.held {
-                state.queued.push_back(event);
-            } else if let Some(handler) = state.handler.as_mut() {
-                handler(Ok(event));
-            }
-        }
-
-        fn wrote(&self, store: &FsStore, ticket: &hotsheet_model::Ticket) {
-            self.report(
-                notify::Event::new(notify::EventKind::Create(notify::event::CreateKind::File))
-                    .add_path(store.ticket_path(&ticket.id)),
-            );
-        }
-
-        fn hold(&self) {
-            self.0.lock().unwrap().held = true;
-        }
-
-        fn release(&self) {
-            let mut state = self.0.lock().unwrap();
-            state.held = false;
-            while let Some(event) = state.queued.pop_front() {
-                if let Some(handler) = state.handler.as_mut() {
-                    handler(Ok(event));
-                }
-            }
-        }
-
-        fn registrations(&self) -> usize {
-            self.0.lock().unwrap().registrations
-        }
-
-        /// Make the next stop block until the returned sender sends or drops; the
-        /// receiver reports when that stop began (HS2-R72NB4).
-        fn block_next_stop(&self) -> (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>) {
-            let (entered_tx, entered) = std::sync::mpsc::channel();
-            let (release, release_rx) = std::sync::mpsc::channel();
-            self.0.lock().unwrap().stop_gate = Some((entered_tx, release_rx));
-            (release, entered)
         }
     }
 

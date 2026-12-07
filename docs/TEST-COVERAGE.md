@@ -7270,12 +7270,16 @@ Linux runtime evidence comes from the `glassbox-linux-verify` Docker image (real
 - `hs2_azfcb6_sibling_churn_never_reaches_the_store_watcher`: 3,000 writes in a sibling project
   deliver fewer than 40 native events (the following ticket write's own), and that ticket is
   indexed; the root watch is in use wherever `RootWatch::supported()` (macOS and Linux; Windows
-  keeps the parent registration until HS2-PR9X5H).
+  keeps the parent registration until HS2-PR9X5H). HS2-VNR1AF: where the root watch is supported it
+  runs on the in-process native stream (each write reported to it, routed only to registered
+  directories); the replaced parent registration on the same stream receives all 3,000, so the
+  bound discriminates. Windows keeps the platform stream.
 - `hs2_azfcb6_the_store_watcher_follows_its_root_without_the_parent`: a store moved away, written
   to and moved back reconciles the write; a parent renamed away (with a write) and back reconciles
   it; a removed parent recreated with a new store replaces the index (macOS, and Linux since
   HS2-CRXWR9; Windows skips that step until HS2-PR9X5H); later writes are indexed after each
-  transition.
+  transition. HS2-VNR1AF: where the root watch is supported, the store's stream is the in-process
+  one (the moves and the root watch stay real); Windows keeps the platform stream.
 - `hs2_crxwr9_the_store_watcher_follows_a_recreated_grandparent_and_rapid_parents`: the
   grandparent removed with the store and the chain recreated with a new store replaces the index;
   then the parent removed and recreated with another store three times without waiting ends on the
