@@ -718,7 +718,8 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     tests/providers.spec.ts  #   Real-browser project onboarding/ticket flows + opt-in UI and binary-PTY load traces (`profile:ui`, `profile:ui:worker`, `profile:pty`)
     tests/change-poll-mux.spec.ts # Eight projects with failing WebSockets share one change long-poll (main thread and worker), event fan-out to one project, close drops it; older bridges with missing or rejected mux keep bounded per-project polls (HS2-6W1NNF, HS2-TVASVW)
     tests/change-stream-worker.spec.ts # Two projects followed through the opt-in shared change-stream worker while switching/searching/updating; bounded idle long polls; close cancels one project; setting off keeps the main-thread stream (HS2-SH9179)
-    tests/change-stream-shared-worker.spec.ts # Two browser tabs through the real SharedWorker: one browser WebSocket, separate tab events and lifecycle (HS2-NP7R42)
+    tests/change-stream-shared-worker.spec.ts # Two browser tabs through the real SharedWorker: one browser WebSocket, separate tab events and lifecycle (HS2-NP7R42), and the client-build relay to a tab opened after the announcement (HS2-H14QD4)
+    tests/change-stream-project-fixture.ts # Two mocked projects with routed reads, sockets and genuine long polls, shared by the dedicated and SharedWorker change-stream specs
     tests/real-pty-profile.spec.ts  #   Opt-in isolated local-server/OS-PTY transport profile (`profile:pty:real`)
     tests/firefox-pty-profile.spec.ts  #   Opt-in Firefox WebGL/DOM PTY throughput and park/resume profile (`profile:pty:firefox`)
     tests/terminal-replay-profile.spec.ts  #   Opt-in cold-attach replay profile: replay bytes, compression sizes, throttled phone time to paint, retained heap (`profile:terminal-replay`, HS2-K93QHA)

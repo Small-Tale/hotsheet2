@@ -2,9 +2,20 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 
 import { expect, type Page, test } from '@playwright/test';
-import WebSocket, { WebSocketServer } from 'ws';
+import WebSocket, { type RawData, WebSocketServer } from 'ws';
 
+import { appRequests } from './app-requests';
+import { installProjects, openBothProjects, projects } from './change-stream-project-fixture';
+import { projectTab } from './open-mocked-project';
 import { ticketChangeEvent } from './server-event-fixtures';
+
+/** The text of one upstream WebSocket frame. */
+const frameText = (raw: RawData) =>
+  Array.isArray(raw)
+    ? Buffer.concat(raw).toString('utf8')
+    : Buffer.isBuffer(raw)
+      ? raw.toString('utf8')
+      : Buffer.from(raw).toString('utf8');
 
 test('two tabs share one bridge socket but keep independent project streams (HS2-NP7R42)', async ({
   page,
@@ -23,12 +34,7 @@ test('two tabs share one bridge socket but keep independent project streams (HS2
     connected.add(socket);
     socket.on('close', () => connected.delete(socket));
     socket.on('message', (raw) => {
-      const text = Array.isArray(raw)
-        ? Buffer.concat(raw).toString('utf8')
-        : Buffer.isBuffer(raw)
-          ? raw.toString('utf8')
-          : Buffer.from(raw).toString('utf8');
-      const command = JSON.parse(text) as (typeof commands)[number];
+      const command = JSON.parse(frameText(raw)) as (typeof commands)[number];
       commands.push(command);
       if (command.type === 'subscribe')
         socket.send(
@@ -275,6 +281,171 @@ test('two tabs share one long poll for the same project with client-scoped answe
     server.closeAllConnections();
     await new Promise<void>((resolve) => {
       server.close(() => {
+        resolve();
+      });
+    });
+  }
+});
+
+/**
+ * HS2-H14QD4: the shipped app in two tabs streams through one SharedWorker, whose bridge socket
+ * relays the host's client build to both tabs' newer-version notice, including a tab that connects
+ * after the announcement. Playwright cannot route a SharedWorker's requests, so the projects
+ * advertise a change bridge on this test's own host: a genuine long-poll mux and its WebSocket.
+ */
+test('a SharedWorker bridge socket relays the host client build to every tab, including a later one (HS2-H14QD4)', async ({
+  page,
+  context,
+}) => {
+  const upgrades: string[] = [];
+  const subscribes: Array<{ client: string; project: string }> = [];
+  const connected = new Set<WebSocket>();
+  let servedBuild = '';
+  const host = createServer((request, response) => {
+    response.setHeader('Access-Control-Allow-Origin', '*');
+    response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (request.method === 'OPTIONS') {
+      response.writeHead(204).end();
+      return;
+    }
+    void (async () => {
+      let body = '';
+      for await (const chunk of request) body += String(chunk);
+      const { polls } = JSON.parse(body) as {
+        polls: Array<{ project: string; client: string; since?: number; timeout_ms: number }>;
+      };
+      // A genuine long poll: an idle replay stays pending until its bounded timeout.
+      if (polls.every((poll) => poll.since !== undefined && poll.timeout_ms > 0))
+        await new Promise((resolve) => setTimeout(resolve, Math.min(2_000, ...polls.map((poll) => poll.timeout_ms))));
+      if (response.destroyed) return;
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          version: 2,
+          results: polls.map((poll) => ({
+            project: poll.project,
+            client: poll.client,
+            status: 200,
+            body: { cursor: 1, overflow: false, events: [] },
+          })),
+        }),
+      );
+    })();
+  });
+  const bridge = new WebSocketServer({ server: host, path: '/__hotsheet/change-mux/ws' });
+  bridge.on('connection', (socket, request) => {
+    upgrades.push(request.url ?? '');
+    connected.add(socket);
+    socket.on('close', () => connected.delete(socket));
+    let announced = false;
+    socket.on('message', (raw) => {
+      const command = JSON.parse(frameText(raw)) as {
+        type: string;
+        client: string;
+        project: string;
+        subscription: number;
+      };
+      if (command.type !== 'subscribe') return;
+      subscribes.push({ client: command.client, project: command.project });
+      // Only the socket's first answer names the build, so a later tab can learn it only from the
+      // SharedWorker hub that already heard it (HS2-WHW3M1).
+      socket.send(
+        JSON.stringify({
+          version: 2,
+          type: 'subscribed',
+          client: command.client,
+          project: command.project,
+          subscription: command.subscription,
+          ...(announced ? {} : { client_build: servedBuild }),
+        }),
+      );
+      announced = true;
+    });
+  });
+  host.listen(0, '127.0.0.1');
+  await once(host, 'listening');
+  const address = host.address();
+  if (!address || typeof address === 'string') throw new Error('Missing bridge address.');
+  const changeMuxPath = `http://127.0.0.1:${address.port}/__hotsheet/change-mux/poll`;
+  const dedicatedWorkers: string[] = [];
+  const mainThreadBridgeSockets: string[] = [];
+  /** One shipped app tab with the change-stream worker on and cross-tab sharing at its default. */
+  const openTab = async (tab: Page) => {
+    await tab.setViewportSize({ width: 1280, height: 900 });
+    await tab.addInitScript(() => {
+      localStorage.setItem('hotsheet.change-stream-worker', 'true');
+      localStorage.removeItem('hotsheet.change-stream-shared-worker');
+      // See `enableWorker` in change-stream-worker.spec.ts (HS2-5598QK).
+      localStorage.setItem('hotsheet.change-stream-worker-ready-timeout-ms', '30000');
+    });
+    tab.on('worker', (worker) => {
+      if (worker.url().includes('change-stream')) dedicatedWorkers.push(worker.url());
+    });
+    // A main-thread fallback's bridge socket would pass through this route; a SharedWorker's does not.
+    await tab.routeWebSocket(/\/__hotsheet\/change-mux\/ws(?:\?.*)?$/u, (socket) => {
+      mainThreadBridgeSockets.push(socket.url());
+      socket.connectToServer();
+    });
+    await installProjects(tab);
+    // Registered after the fixture, so it runs first: the projects advertise this test's bridge.
+    await tab.route(appRequests, async (route) => {
+      const request = route.request(),
+        path = new URL(request.url()).pathname;
+      if (!/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path)) return route.fallback();
+      const root = (request.postDataJSON() as { root: string }).root;
+      return route.fulfill({
+        status: 201,
+        json: { ...(root === projects.beta.root ? projects.beta : projects.alpha), changeMuxPath },
+      });
+    });
+    if (tab === page) {
+      await openBothProjects(tab);
+      return;
+    }
+    // A later tab restores the workspace the first tab opened.
+    await tab.goto('/');
+    await expect(projectTab(tab, 'Beta')).toBeVisible();
+    await expect(projectTab(tab, 'Alpha')).toBeVisible();
+  };
+  const notice = (tab: Page) => tab.locator('[data-component="client-update-notice-banner"]');
+  const second = await context.newPage();
+  try {
+    await page.goto('/');
+    const loaded = await page.locator('meta[name="hotsheet-client-build"]').getAttribute('content');
+    expect(loaded).toBeTruthy();
+    servedBuild = `${loaded}-newer`;
+    await openTab(page);
+    await expect(notice(page)).toBeVisible();
+    await expect(notice(page)).toContainText('A newer version of Hot Sheet is available');
+    await expect.poll(() => subscribes.length).toBe(2);
+    // The second tab opens only after the bridge announced its build and joins the same SharedWorker.
+    await openTab(second);
+    await expect.poll(() => subscribes.length).toBe(4);
+    await expect(notice(second)).toBeVisible();
+    await expect(notice(second)).toContainText('A newer version of Hot Sheet is available');
+    await expect(notice(page)).toBeVisible();
+    await second.screenshot({
+      path: 'target/visual-captures/hs2-h14qd4-shared-worker-client-update-notice-second-tab-1280.png',
+      animations: 'disabled',
+    });
+    // Both tabs' four project streams share one bridge socket owned by the SharedWorker: no
+    // dedicated worker, no main-thread bridge socket, and two distinct tab clients.
+    expect(upgrades).toHaveLength(1);
+    expect(new Set(subscribes.map((item) => item.client)).size).toBe(2);
+    expect(dedicatedWorkers).toEqual([]);
+    expect(mainThreadBridgeSockets).toEqual([]);
+  } finally {
+    await second.close();
+    for (const socket of connected) socket.terminate();
+    host.closeAllConnections();
+    await new Promise<void>((resolve) => {
+      bridge.close(() => {
+        resolve();
+      });
+    });
+    await new Promise<void>((resolve) => {
+      host.close(() => {
         resolve();
       });
     });
