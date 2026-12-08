@@ -27,7 +27,6 @@ import { activateKeepingFocus, focusTabKey, pressLineStart } from './engine-inpu
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openGlobalDashboard } from './global-dashboards';
 import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-project';
-import { permissionSidecarTest } from './permission-sidecar-timing';
 import {
   assertPhoneReaderCoversWorkspaceStars,
   backOnPhone,
@@ -27663,88 +27662,61 @@ for (const viewport of [
   { width: 390, height: 844 },
   { width: 1280, height: 800 },
 ]) {
-  test.describe(() => {
-    if (viewport.width === 390) {
-      // HS2-MPHBMC: preserve the original failing attempt in the shard blob even if a retry passes.
-      // HS2-WP7PYX removes this after the timeout has been diagnosed.
-      permissionSidecarTest.use({ collectSidecarTiming: true });
-    }
-    permissionSidecarTest(
-      `keeps a permission sidecar separate from the conversation at ${viewport.width}px (HS2-VBG6W5)`,
-      async ({ page, markSidecarTiming }) => {
-        await mockProject(page);
-        await page.route('**/permissions', async (route) => {
-          markSidecarTiming('permission-requested');
-          await route.fulfill({
-            json: [
-              pendingPermission({
-                id: 42,
-                connection: 'codex-session',
-                tool: 'Bash',
-                action: 'npm run test',
-                always_allow_supported: true,
-              }),
-            ],
-          });
-          markSidecarTiming('permission-fulfilled');
-        });
-        await page.route('**/ws/poll*', async (route) => {
-          if (new URL(route.request().url()).searchParams.get('since') === null) {
-            markSidecarTiming('poll-bootstrap-requested');
-            await route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
-            markSidecarTiming('poll-bootstrap-fulfilled');
-          }
-        });
-        markSidecarTiming('fixture-ready');
-        await page.setViewportSize({ width: 1280, height: 800 });
-        markSidecarTiming('navigation-started');
-        await page.goto('/');
-        markSidecarTiming('navigation-finished');
-        await openMockedProject(page);
-        markSidecarTiming('project-ready');
-        markSidecarTiming('ticket-open-requested');
-        await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
-        markSidecarTiming('ticket-open-finished');
-        markSidecarTiming('conversation-open-requested');
-        await page.getByRole('button', { name: 'Open Codex Conversation' }).click();
-        markSidecarTiming('conversation-open-finished');
-        const conversation = page.locator('[data-dialog-component="ai-conversation"]'),
-          popup = conversation.locator('.ai-conversation__sidecar [data-component="permission-request-popup"]');
-        await expect(popup).toBeVisible();
-        markSidecarTiming('sidecar-visible');
-        await page.setViewportSize(viewport);
-        markSidecarTiming('resize-finished');
-        await expect(popup).toHaveAttribute('data-layer', 'flow');
-        markSidecarTiming('flow-layer-confirmed');
-        markSidecarTiming('foreground-check-started');
-        await expect(conversation.locator('.ai-conversation__foreground')).toHaveCount(0);
-        markSidecarTiming('foreground-absent');
-        await expect(conversation.locator('[data-component="permission-request-card"]')).toHaveCount(1);
-        await expect
-          .poll(async () => {
-            const [conversationBox, popupBox] = await Promise.all([conversation.boundingBox(), popup.boundingBox()]);
-            if (!conversationBox || !popupBox) return false;
-            return viewport.width >= 1280
-              ? popupBox.x + popupBox.width <= conversationBox.x
-              : popupBox.y + popupBox.height <= conversationBox.y;
-          })
-          .toBe(true);
-        await expect(popup.getByRole('button', { name: 'Allow Once' })).toBeInViewport({ ratio: 1 });
-        if (viewport.width === 390) {
-          expect(
-            await popup
-              .locator('.notification-card__details')
-              .evaluate(
-                (node) =>
-                  node.getBoundingClientRect().right <=
-                  (node.closest('[data-component="permission-request-card"]')?.getBoundingClientRect().right ?? 0) - 8,
-              ),
-          ).toBe(true);
-        }
-        markSidecarTiming('layout-checked');
-        await page.screenshot({ path: `target/visual-captures/hs2-vbg6w5-sidecar-${viewport.width}.png` });
-      },
+  test(`keeps a permission sidecar separate from the conversation at ${viewport.width}px (HS2-VBG6W5)`, async ({
+    page,
+  }) => {
+    await mockProject(page);
+    await page.route('**/permissions', (route) =>
+      route.fulfill({
+        json: [
+          pendingPermission({
+            id: 42,
+            connection: 'codex-session',
+            tool: 'Bash',
+            action: 'npm run test',
+            always_allow_supported: true,
+          }),
+        ],
+      }),
     );
+    await page.route('**/ws/poll*', (route) => {
+      if (new URL(route.request().url()).searchParams.get('since') === null)
+        return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
+    await page.getByRole('button', { name: 'Open Codex Conversation' }).click();
+    const conversation = page.locator('[data-dialog-component="ai-conversation"]'),
+      popup = conversation.locator('.ai-conversation__sidecar [data-component="permission-request-popup"]');
+    await expect(popup).toBeVisible();
+    await page.setViewportSize(viewport);
+    await expect(popup).toHaveAttribute('data-layer', 'flow');
+    await expect(conversation.locator('.ai-conversation__foreground')).toHaveCount(0);
+    await expect(conversation.locator('[data-component="permission-request-card"]')).toHaveCount(1);
+    await expect
+      .poll(async () => {
+        const [conversationBox, popupBox] = await Promise.all([conversation.boundingBox(), popup.boundingBox()]);
+        if (!conversationBox || !popupBox) return false;
+        return viewport.width >= 1280
+          ? popupBox.x + popupBox.width <= conversationBox.x
+          : popupBox.y + popupBox.height <= conversationBox.y;
+      })
+      .toBe(true);
+    await expect(popup.getByRole('button', { name: 'Allow Once' })).toBeInViewport({ ratio: 1 });
+    if (viewport.width === 390) {
+      expect(
+        await popup
+          .locator('.notification-card__details')
+          .evaluate(
+            (node) =>
+              node.getBoundingClientRect().right <=
+              (node.closest('[data-component="permission-request-card"]')?.getBoundingClientRect().right ?? 0) - 8,
+          ),
+      ).toBe(true);
+    }
+    await page.screenshot({ path: `target/visual-captures/hs2-vbg6w5-sidecar-${viewport.width}.png` });
   });
 }
 
