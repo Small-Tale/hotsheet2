@@ -9406,12 +9406,27 @@ test('top-layer permission popup paints its rounded shadow outside its short-vie
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(card).toBeVisible();
+  // The stage stands in for the main column: on a phone the popup opens 8px below the 60px project
+  // strip at the column's top (HS2-5FNTY7), so bring the stage's top into view first.
+  const stage = page.locator('[data-permission-request-demo] [data-catalog-example-viewport]');
+  await stage.evaluate((node) => {
+    node.scrollIntoView({ block: 'start' });
+  });
+  await expect
+    .poll(async () => {
+      const [stageBox, box] = await Promise.all([stage.boundingBox(), popup.boundingBox()]);
+      return stageBox && box ? Math.round(box.y - stageBox.y) : undefined;
+    })
+    .toBe(68);
   const phoneBox = await popup.boundingBox();
   expect(Math.round(phoneBox!.x)).toBe(8);
   expect(Math.round(390 - phoneBox!.x - phoneBox!.width)).toBe(8);
   await page.screenshot({ path: 'target/visual-captures/hs2-q3r273-permission-shadow-phone.png', fullPage: true });
 
   await page.setViewportSize({ width: 390, height: 420 });
+  await stage.evaluate((node) => {
+    node.scrollIntoView({ block: 'start' });
+  });
   await expect(popup).toHaveCSS('overflow-y', 'auto');
   expect(await popup.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
   await card.getByRole('button', { name: 'Allow Once' }).scrollIntoViewIfNeeded();

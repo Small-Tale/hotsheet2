@@ -7,6 +7,9 @@
   /* Adjacent selected rows overlap their shared 1px border so the selection reads as one block
      (HS2-M6B8AD); this is border geometry, not spacing. */
   --hs-selected-row-overlap: -1px;
+  /* The project strip's fixed height (HS2-VABS08); the phone permission popup opens below it
+     (HS2-5FNTY7). */
+  --hs-project-strip-height: remify(60px);
   --hs-ticket-state-needs-review: #cb30e0;
   --hs-ticket-state-up-next: var(--wa-color-warning-fill-loud);
   /* Text/icon color for content on the always-yellow up-next fill; stays dark in every theme (HS2-TF43Y0). */

@@ -4341,7 +4341,11 @@ watcher opens, so it paints in the browser top layer above the Workbench's main-
 or maximized terminal drawer, and the rails; its decision controls stay hit-testable over the
 drawer. It keeps its placement at the top-right of the main column through CSS anchor positioning
 (`anchor-name: --app-shell-main`), falling back to the viewport corner where anchors are
-unavailable, and uses the full-width phone placement below 672px (HS2-ZESCM2). While Settings →
+unavailable, and uses the full-width phone placement below 672px (HS2-ZESCM2). The phone placement opens
+8px below the project strip at the main column's top, also when a narrow toolbar wraps onto more rows,
+so the Project select and the strip's other actions stay tappable while a request waits; it spans the
+viewport with 8px insets, lies over an expanded terminal drawer, and scrolls within the viewport when
+short (HS2-5FNTY7). While Settings →
 Permissions shows, the shell does not float the popup over the form; the category lays the same
 popup out in flow above its Automatic Decision and After Visible For controls, 24px apart, so a
 pointer reaches those controls while a request waits and the countdown keeps running because the

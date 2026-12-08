@@ -22,8 +22,8 @@
   --kui-tab-bar-strip-background: transparent;
   --kui-tab-bar-strip-gap: var(--kui-space-2xs);
   display: grid;
-  height: remify(60px);
-  min-height: remify(60px);
+  height: var(--hs-project-strip-height);
+  min-height: var(--hs-project-strip-height);
   padding-inline: var(--kui-space-2xs);
   border-bottom: 1px solid var(--wa-color-surface-border);
   background: var(--wa-color-surface-lowered);

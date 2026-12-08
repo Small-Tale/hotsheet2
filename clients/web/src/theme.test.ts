@@ -112,6 +112,8 @@ describe('shared client theme', () => {
       '--hs-annotation-halo',
       '--hs-reader-text-scale',
       '--hs-selected-row-overlap',
+      // The strip's height, which the phone permission popup opens below (HS2-5FNTY7).
+      '--hs-project-strip-height',
       '--hs-touch-field-min-font-size',
       '--hs-standby-background',
       '--hs-standby-text',

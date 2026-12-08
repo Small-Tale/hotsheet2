@@ -79,3 +79,34 @@
     left: remify(8px);
   }
 }
+/* On a phone the shell's popup opens 8px below the project strip instead of over it, so the Project
+   select and the strip's actions stay tappable while a request waits (HS2-5FNTY7). Its containing block
+   runs from the main column's top, under a toolbar that wraps on the narrowest phones, to the viewport's
+   bottom, so it still lies over an expanded terminal drawer. It ends at least 8px above the bottom safe
+   area and scrolls past that. Without anchor positioning it assumes the 60px phone toolbar. */
+@media (max-width: remify(672px)) {
+  .permission-request-popup[data-layer='top'] {
+    top: calc(env(safe-area-inset-top) + remify(60px) + var(--hs-project-strip-height) + remify(8px));
+    max-height: calc(
+      100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - remify(76px) - var(--hs-project-strip-height)
+    );
+  }
+  @supports (position-area: span-bottom span-all) {
+    .permission-request-popup[data-layer='top'] {
+      position-area: span-bottom span-all;
+      /* The area would center a content-sized box; fill its width and keep its top. */
+      justify-self: stretch;
+      align-self: start;
+      top: calc(var(--hs-project-strip-height) + remify(8px));
+      /* The area spans the main column and what lies below it, so a column that reaches past the viewport
+         (the UX demo's stage) still leaves the one-row bound in charge. */
+      max-height: min(
+        calc(100% - env(safe-area-inset-bottom) - var(--hs-project-strip-height) - remify(16px)),
+        calc(
+          100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - remify(76px) -
+            var(--hs-project-strip-height)
+        )
+      );
+    }
+  }
+}
