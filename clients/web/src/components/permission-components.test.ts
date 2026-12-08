@@ -1028,3 +1028,20 @@ describe('chat-scoped permission answers (HS2-JNHAYB)', () => {
     expect(markup).toContain('Action unavailable — revoke and review again');
   });
 });
+
+describe('the permission popup Minimize (HS2-Y1MACR)', () => {
+  it('offers Minimize only on a pending popup request', () => {
+    const popup = String(PermissionRequestCard({ item: pending, presentation: 'popup' }));
+    expect(popup).toContain('aria-label="Minimize Permission Request"');
+    expect(popup).toContain('data-action="minimize-permission"');
+    expect(popup).toContain(`data-request-key="${pending.key}"`);
+    expect(popup.indexOf('data-prompt-minimize')).toBeLessThan(popup.indexOf('</header>'));
+    for (const markup of [
+      PermissionRequestCard({ item: pending }),
+      PermissionRequestCard({ item: history, presentation: 'popup' }),
+      PermissionRequestCard({ item: pending, presentation: 'popup', reviewAlreadyAllowed: true }),
+      PermissionRequestCard({ item: pending, presentation: 'popup', state: 'resolving' }),
+    ])
+      expect(String(markup)).not.toContain('data-prompt-minimize');
+  });
+});

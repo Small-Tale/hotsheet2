@@ -84,7 +84,7 @@ export interface SearchAndComposerInteractionsDependencies {
   /** An accepted close request is running the composer's exit motion (HS2-CR912H). */
   readonly composerClosing: Signal<boolean>;
   readonly resetTicketComposer: (clearStored?: boolean) => void;
-  /** Minimize the open composer into the Minimized Tickets control (HS2-3JR0ZH). */
+  /** Minimize the open composer into the Minimized control (HS2-3JR0ZH). */
   readonly minimizeTicketComposer: () => void;
   readonly composerTitle: Signal<string>;
   readonly scheduleProjectSessionPersistence: () => void;

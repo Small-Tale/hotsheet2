@@ -10,6 +10,7 @@ import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notificati
 import type { PermissionHistoryItem, PermissionItem, PermissionPattern } from '../permission-notifications';
 import { TOP_LAYER_DISMISS_ATTRIBUTE } from '../top-layer-overlay';
 import { NotificationCard } from './notification-card';
+import { PromptMinimizeButton } from './prompt-minimize-button';
 
 export type PermissionRequestCardState = 'pending' | 'resolving' | 'failed' | 'disconnected';
 
@@ -525,6 +526,16 @@ export function PermissionRequestCard({
 
   return (
     <NotificationCard
+      headerActions={
+        // Only a pending popup minimizes; a held review after an automatic answer has no request left
+        // to put aside (HS2-Y1MACR).
+        presentation === 'popup' && !history && !reviewAlreadyAllowed && state !== 'resolving' ? (
+          <PromptMinimizeButton
+            label="Minimize Permission Request"
+            attributes={{ ...NOTIFICATIONS_AND_LINKS_ACTIONS.minimizePermission.attrs, 'data-request-key': item.key }}
+          />
+        ) : undefined
+      }
       rootAttributes={{
         'data-component': 'permission-request-card',
         'data-presentation': presentation,

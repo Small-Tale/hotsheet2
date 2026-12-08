@@ -2860,7 +2860,7 @@ checkout name>`, where the host is the machine name the peer last reported on th
   Close, and the minimize chord minimizes it as it does a reader. Minimizing only hides the
   composer: its title, details, category, Up Next or Backlog destination, priority, and staged attachments
   stay in the composer draft and the project session, so nothing is discarded and nothing is
-  created. It joins the same Minimized Tickets control as one item per project tab, labeled
+  created. It joins the same Minimized control as one item per project tab, labeled
   _New ticket: <title>_ (or _New ticket: Untitled_) with the launcher's Lucide `plus` icon and an
   _Unsaved ticket_ draft `Badge` when it holds a title, details, or staged files. Restoring it, or
   opening the composer any other way (New ticket…, a dropped file, a follow-up), reopens it with
@@ -2870,11 +2870,43 @@ checkout name>`, where the host is the machine name the peer last reported on th
   title; the draft returns from the project session after a reload. Closing the project tab drops
   it. The model is `minimized-composer.ts` and the workflow `features/minimized-composer.ts`.
 
+  **Minimized AI prompts (HS2-Y1MACR).** The AI question popup (`HaltedSessionPopup` for a waiting
+  question) and the permission popup (`PermissionRequestCard` in its popup presentation) carry the
+  reader's Minimize control (Lucide `minus` in a borderless `ToolbarControlGroup`) at the end of the
+  `NotificationCard` header, after the project pill and time. Since prompts joined it, the control
+  is named **Minimized** everywhere (its group label, menu heading, and "_N_ Minimized" trigger),
+  as the maintainer chose.
+  - Minimizing never answers, dismisses, or pauses notifications. The prompt leaves the screen and
+    joins the Minimized control as _Question · <session>_ (Lucide `message-circle-question`) or
+    _Permission · <agent role>: <request>_ (Lucide `shield-question`, the first line of the request,
+    shortened), with a _Needs answer_ warning `Badge`. Focus moves to the control.
+  - A new prompt still shows while another is minimized (the maintainer's choice). A permission
+    request minimizes with its identical group, which stays in Notifications as pending and runs no
+    automatic countdown while minimized.
+  - Prompts belong to the whole app, as their popups do, so every project tab lists them. Restore
+    (or Restore All) shows the prompt again at once. A question that was showing waits behind a
+    restored one and shows after it, rather than being lost.
+  - Restoring is a request, like a project tab's attention icon (HS2-BM4Y6J): a restored question
+    shows even while notifications are paused, but still one prompt at a time, so it waits behind a
+    permission popup that is showing. A question revealed from the attention icon leaves the
+    Minimized control, and minimizing a revealed question hides it as usual.
+  - Close All and closing a project tab leave prompts listed, since they can only be answered;
+    Close All omits itself when only prompts are listed, and their badge is not a draft that makes
+    it ask. A prompt answered anywhere leaves the control.
+  - Minimized questions persist in this browser (`hotsheet.minimized-questions`), since a question
+    that has been seen never pops up again on its own. A saved entry outlives a reload that reconciles before the
+    terminals' questions load again: like a seen key, an absent one is kept in a bounded tail
+    (`HISTORICAL_SEEN_LIMIT`), and the control lists only live questions. A minimized permission request is not stored:
+    after a reload it pops up again as a still-pending request.
+  - The kind is `features/minimized-prompts.ts` (kind id `ai-prompt`). It reads minimize state from
+    `HaltedSessionInbox.minimize/restore` and `PermissionInbox.minimize/restoreMinimized`, and marks
+    its items `keepOnCloseAll`.
+
   **Minimized dialog kinds (HS2-3JR0ZH).** Readers and the composer each implement
   `MinimizedDialogKind` (`minimized-dialogs.ts`): a kind id; its items for one project tab (id,
   label, short label, Lucide icon, draft indicator, and minimize time); `restore(ids)`;
   `discard(ids)`, which closes them after the caller confirmed; and `dispose(projectIds)` for
-  closed tabs. Each kind owns its records and persistence (`loadMinimizedRecords` /
+  closed tabs. An item marked `keepOnCloseAll` (AI prompts) is left out of Close All. Each kind owns its records and persistence (`loadMinimizedRecords` /
   `saveMinimizedRecords` with its own versioned key). `features/minimized-dialogs.ts` merges the
   kinds' items per tab oldest first, routes Restore by item id, restores all kinds so the newest
   item ends on top, and asks one Close All question across kinds. To nominate another dialog:

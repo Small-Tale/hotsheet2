@@ -277,3 +277,51 @@ test('sets an orchestrator rule sentence in body type (HS2-7NGC69)', async ({ co
     await app.stop();
   }
 });
+
+// HS2-Y1MACR: Minimize puts the permission request aside, unanswered: the popup closes, the request
+// stays pending in the Minimized control (and Notifications), Close All leaves it, and Restore shows it.
+test('minimizes a permission request into the Minimized control and restores it (HS2-Y1MACR)', async ({
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const app = await desktopApp(context, baseURL!);
+  try {
+    const page = await app.launch();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openMockedProject(page);
+    await expect(page.getByRole('button', { name: 'New ticket…' })).toBeVisible();
+    await orchestratorRequest(app.server, 'op-minimize-1');
+    const popup = page.locator('[data-component="permission-request-popup"]');
+    await expect(popup).toContainText('Orchestrator: Create or change tickets in API');
+    await popup.getByRole('button', { name: 'Minimize Permission Request' }).click();
+    await expect(popup).toHaveCount(0);
+    const restore = page.locator('[data-minimized-tickets-control="single"]');
+    await expect(restore).toHaveAttribute('aria-label', /^Restore Permission · .+ \(Needs answer\)$/u);
+    await page.screenshot({ path: 'target/visual-captures/hs2-y1macr-permission-minimized-1440.png' });
+    // With a minimized new ticket beside it, Close All closes only the ticket.
+    await page.getByRole('button', { name: 'New ticket…' }).click();
+    await page.getByRole('button', { name: 'Minimize New Ticket' }).click();
+    const menu = page.getByRole('button', { name: '2 Minimized' });
+    await expect(menu).toBeVisible();
+    await menu.click();
+    await expect(page.getByRole('menuitem', { name: /Permission · / })).toContainText('Needs answer');
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: 'target/visual-captures/hs2-y1macr-minimized-menu-1440.png' });
+    await page.getByRole('menuitem', { name: 'Close All' }).click();
+    await expect(restore).toHaveAttribute('aria-label', /^Restore Permission · /u);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await restore.click();
+    await expect(popup).toContainText('Orchestrator: Create or change tickets in API');
+    await expect(restore).toHaveCount(0);
+    await page.screenshot({ path: 'target/visual-captures/hs2-y1macr-permission-restored-390.png' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Restored after the reload-free round trip, it is still the live request: Deny answers it.
+    await popup.getByRole('button', { name: 'Deny' }).click();
+    await expect(popup).toHaveCount(0);
+    await expect(restore).toHaveCount(0);
+  } finally {
+    await app.stop();
+  }
+});

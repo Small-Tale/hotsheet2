@@ -80,6 +80,8 @@ export interface PermissionItem extends WirePermissionRequest {
   role: string;
   receivedAt: number;
   ignored: boolean;
+  /** HS2-Y1MACR: when the request was minimized into the Minimized control; absent otherwise. */
+  minimizedAt?: number;
 }
 export interface PermissionHistoryItem extends PermissionItem {
   decision: PermissionHistoryDecision;
@@ -352,7 +354,35 @@ export class PermissionInbox {
   }
   present(key: string) {
     const item = this.pendingItems.get(key);
-    if (item) this.pendingItems.set(key, { ...item, ignored: false });
+    if (item) this.pendingItems.set(key, { ...item, ignored: false, minimizedAt: undefined });
+  }
+  /**
+   * HS2-Y1MACR: put a request and its identical group aside, unanswered, into the Minimized control.
+   * The popup skips them, so a later request shows as usual; Notifications still lists them.
+   */
+  minimize(key: string, now = Date.now()) {
+    const group = this.identical(key);
+    for (const item of group) this.pendingItems.set(item.key, { ...item, ignored: true, minimizedAt: now });
+    return group.length > 0;
+  }
+  /** Show a minimized request's group again. */
+  restoreMinimized(key: string) {
+    const group = this.identical(key).filter((item) => item.minimizedAt !== undefined);
+    for (const item of group) this.present(item.key);
+    return group.length > 0;
+  }
+  /** One minimized request per identical group, oldest minimized first. */
+  minimized() {
+    const listed = new Set<string>();
+    return this.pending()
+      .filter((item) => item.minimizedAt !== undefined)
+      .filter((item) => {
+        const group = JSON.stringify([item.projectId, item.connection, item.tool, item.action]);
+        if (listed.has(group)) return false;
+        listed.add(group);
+        return true;
+      })
+      .sort((a, b) => (a.minimizedAt ?? 0) - (b.minimizedAt ?? 0));
   }
   resolve(key: string, decision: PermissionDecision, scope: PermissionScope, automatic = false, now = Date.now()) {
     const item = this.pendingItems.get(key);

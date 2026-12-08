@@ -56,7 +56,7 @@ export interface MinimizedComposerDependencies {
 }
 
 /**
- * Minimizing the new-ticket composer into the Minimized Tickets control (HS2-3JR0ZH). Minimizing
+ * Minimizing the new-ticket composer into the Minimized control (HS2-3JR0ZH). Minimizing
  * only hides the composer: its draft signals, project session, and staged files stay as they were,
  * so restoring is opening the composer again. Opening the composer any other way (New ticket…, a
  * file drop, a follow-up) also takes it off the list.

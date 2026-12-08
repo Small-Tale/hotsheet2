@@ -99,3 +99,21 @@ it('paints the prompt shadow on the scrolling dialog, never on the card it clips
     /\.halted-session-popup \{[^}]*overflow-y:auto;[^}]*border-radius:remify\(16px\);[^}]*background:var\(--wa-color-surface-default\);[^}]*box-shadow:var\(--wa-shadow-l\);/,
   );
 });
+
+it('offers Minimize in the header of a question, never of a halt notice (HS2-Y1MACR)', () => {
+  const base = {
+      key: 'k',
+      projectId: 'p',
+      projectName: 'Project',
+      sessionId: 't',
+      sessionName: 'Claude',
+      message: 'Which?',
+    },
+    question = String(HaltedSessionPopup({ episode: { ...base, kind: 'question' } })),
+    halt = String(HaltedSessionPopup({ episode: { ...base, kind: 'terminal' } }));
+  expect(question).toContain('aria-label="Minimize Question"');
+  expect(question).toContain('data-action="minimize-halted-session"');
+  expect(question).toContain('data-halt-key="k"');
+  expect(question.indexOf('data-prompt-minimize')).toBeLessThan(question.indexOf('</header>'));
+  expect(halt).not.toContain('data-prompt-minimize');
+});

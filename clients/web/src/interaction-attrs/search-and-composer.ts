@@ -8,7 +8,7 @@ import { action } from 'kerfjs/actions';
  */
 export const SEARCH_AND_COMPOSER_ACTIONS = {
   expandTicketComposer: action('expand-ticket-composer'),
-  /** Minimize the open composer into the Minimized Tickets control, keeping its draft (HS2-3JR0ZH). */
+  /** Minimize the open composer into the Minimized control, keeping its draft (HS2-3JR0ZH). */
   minimizeTicketComposer: action('minimize-ticket-composer'),
   /** The destination toggle: Up Next or Backlog, whichever it shows (HS2-SMH0K5). */
   toggleNewTicketDestination: action('toggle-new-ticket-destination'),

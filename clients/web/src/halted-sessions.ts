@@ -115,9 +115,16 @@ export class HaltedSessionInbox {
   private revealedKey: string | undefined;
   private unresolvedProjects = new Set<string>();
   private restoring = false;
+  /** HS2-Y1MACR: minimized questions, by key, with when each was minimized. */
+  private minimizedAt = new Map<string, number>();
+  /** Restored questions waiting to show again, next first. */
+  private restored: string[] = [];
+  /** The restored question showing now; it shows even while notifications are paused. */
+  private restoredKey: string | undefined;
 
-  constructor(seen: readonly string[] = []) {
+  constructor(seen: readonly string[] = [], minimized: readonly (readonly [string, number])[] = []) {
     this.seen = new Set(seen);
+    this.minimizedAt = new Map(minimized);
   }
 
   reconcile(
@@ -130,16 +137,32 @@ export class HaltedSessionInbox {
     this.episodes = [...new Map(episodes.map((episode) => [episode.key, episode])).values()];
     if (!this.episodes.some((episode) => episode.key === this.currentKey)) this.currentKey = undefined;
     if (this.revealedKey !== this.currentKey) this.revealedKey = undefined;
+    if (this.restoredKey !== this.currentKey) this.restoredKey = undefined;
+    // An answered or gone question leaves the Minimized control, which lists only live episodes. Its
+    // saved entry is kept like a seen key, in a bounded tail, because a reload reconciles before
+    // every terminal's question has loaded again.
+    if (!restoring) {
+      const active = new Set(this.episodes.map((episode) => episode.key)),
+        absent = [...this.minimizedAt.entries()]
+          .filter(([key]) => !this.retained(key, active))
+          .sort((a, b) => a[1] - b[1]);
+      for (const [key] of absent.slice(0, Math.max(0, absent.length - HISTORICAL_SEEN_LIMIT)))
+        this.minimizedAt.delete(key);
+      this.restored = this.restored.filter((key) => active.has(key));
+    }
     this.prune();
   }
 
   /**
    * Present the project's first halted or questioning terminal episode again, even after it was seen,
    * because the user clicked that project's attention icon (HS2-BM4Y6J). Returns whether one exists.
+   * A minimized question shown this way leaves the Minimized control (HS2-Y1MACR).
    */
   reveal(projectId: string): boolean {
     const episode = this.episodes.find((item) => item.projectId === projectId && item.kind !== 'chat');
     if (!episode) return false;
+    this.minimizedAt.delete(episode.key);
+    this.restored = this.restored.filter((key) => key !== episode.key);
     this.currentKey = episode.key;
     this.revealedKey = episode.key;
     return true;
@@ -150,16 +173,37 @@ export class HaltedSessionInbox {
       const revealed = this.episodes.find((episode) => episode.key === this.revealedKey);
       if (revealed) return revealed;
     }
+    const showingRestored = this.restoredKey !== undefined && this.restoredKey === this.currentKey;
     if (paused) {
-      this.currentKey = undefined;
+      // Only what the user restored shows while paused (HS2-Y1MACR); a new question waits.
+      if (!permissionVisible) {
+        const restored = showingRestored ? this.find(this.currentKey!) : this.takeRestored();
+        if (restored) return restored;
+      }
+      if (!showingRestored) this.currentKey = undefined;
       return;
     }
     if (permissionVisible) return;
     const current = this.episodes.find((episode) => episode.key === this.currentKey);
     if (current) return current;
-    const next = this.episodes.find((episode) => !this.seen.has(episode.key));
+    const restored = this.takeRestored();
+    if (restored) return restored;
+    const next = this.episodes.find((episode) => !this.seen.has(episode.key) && !this.minimizedAt.has(episode.key));
     this.currentKey = next?.key;
     return next;
+  }
+
+  /** The next restored question still waiting, now current. */
+  private takeRestored(): HaltedSessionEpisode | undefined {
+    while (this.restored.length > 0) {
+      const restored = this.find(this.restored.shift()!);
+      if (restored) {
+        this.currentKey = restored.key;
+        this.restoredKey = restored.key;
+        return restored;
+      }
+    }
+    return undefined;
   }
 
   presented(key: string): boolean {
@@ -173,6 +217,53 @@ export class HaltedSessionInbox {
   dismiss(key: string): void {
     if (this.currentKey === key) this.currentKey = undefined;
     if (this.revealedKey === key) this.revealedKey = undefined;
+    if (this.restoredKey === key) this.restoredKey = undefined;
+  }
+
+  /**
+   * HS2-Y1MACR: put a waiting question aside, unanswered, into the Minimized control. It counts as
+   * seen, so it does not show again until restored; a later question shows as usual.
+   */
+  minimize(key: string, now = Date.now()): boolean {
+    const episode = this.find(key);
+    if (episode?.kind !== 'question' || this.minimizedAt.has(key)) return false;
+    if (this.currentKey === key) this.currentKey = undefined;
+    if (this.revealedKey === key) this.revealedKey = undefined;
+    if (this.restoredKey === key) this.restoredKey = undefined;
+    this.restored = this.restored.filter((value) => value !== key);
+    this.minimizedAt.set(key, now);
+    this.seen.add(key);
+    return true;
+  }
+
+  /**
+   * Show minimized questions again, the first now, even while notifications are paused, because the
+   * user asked for them; still one prompt at a time, so they wait behind a permission popup. A
+   * question already showing waits until after them rather than being lost, since it has been seen.
+   */
+  restore(keys: readonly string[]): boolean {
+    const restoring = keys.filter((key) => this.minimizedAt.delete(key) && this.find(key));
+    if (restoring.length === 0) return false;
+    const displaced = this.currentKey === undefined ? [] : [this.currentKey];
+    this.currentKey = undefined;
+    this.revealedKey = undefined;
+    this.restored = [...restoring, ...displaced, ...this.restored.filter((key) => !restoring.includes(key))];
+    return true;
+  }
+
+  /** Every minimized key with its time, for storage; includes saved ones restoration has not settled. */
+  minimizedEntries(): [string, number][] {
+    return [...this.minimizedAt.entries()];
+  }
+
+  /** The minimized questions still waiting, oldest minimized first. */
+  minimized(): { episode: HaltedSessionEpisode; minimizedAt: number }[] {
+    return this.episodes
+      .flatMap((episode) => {
+        const at = this.minimizedAt.get(episode.key);
+        return at === undefined ? [] : [{ episode, minimizedAt: at }];
+      })
+      .sort((a, b) => a.minimizedAt - b.minimizedAt);
   }
 
   find(key: string): HaltedSessionEpisode | undefined {
@@ -200,17 +291,19 @@ export class HaltedSessionInbox {
     // that is not registered yet. Prune once restoration establishes which projects still exist.
     if (this.restoring) return;
     const active = new Set(this.episodes.map((episode) => episode.key)),
-      retained = (key: string) => {
-        if (active.has(key)) return true;
-        try {
-          const identity: unknown = JSON.parse(key);
-          return Array.isArray(identity) && typeof identity[1] === 'string' && this.unresolvedProjects.has(identity[1]);
-        } catch {
-          return false;
-        }
-      },
-      historical = new Set([...this.seen].filter((key) => !retained(key)).slice(-HISTORICAL_SEEN_LIMIT));
-    this.seen = new Set([...this.seen].filter((key) => retained(key) || historical.has(key)));
+      historical = new Set([...this.seen].filter((key) => !this.retained(key, active)).slice(-HISTORICAL_SEEN_LIMIT));
+    this.seen = new Set([...this.seen].filter((key) => this.retained(key, active) || historical.has(key)));
+  }
+
+  /** Whether a saved key is live, or belongs to a project whose sessions have not resolved yet. */
+  private retained(key: string, active: ReadonlySet<string>): boolean {
+    if (active.has(key)) return true;
+    try {
+      const identity: unknown = JSON.parse(key);
+      return Array.isArray(identity) && typeof identity[1] === 'string' && this.unresolvedProjects.has(identity[1]);
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -219,6 +312,46 @@ export function loadHaltedSessionSeen(storage: SeenStorage | undefined): string[
     return parseHaltedSessionSeen(storage?.getItem(HALTED_SESSION_SEEN_KEY) ?? null);
   } catch {
     return [];
+  }
+}
+
+/** HS2-Y1MACR: this browser's minimized questions, so a reload keeps them in the Minimized control. */
+export const HALTED_SESSION_MINIMIZED_KEY = 'hotsheet.minimized-questions';
+
+export function parseHaltedSessionMinimized(value: string | null): [string, number][] {
+  try {
+    const parsed: unknown = JSON.parse(value ?? '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (entry): entry is [string, number] =>
+          Array.isArray(entry) && typeof entry[0] === 'string' && Number.isFinite(entry[1]),
+      )
+      .slice(-HISTORICAL_SEEN_LIMIT)
+      .map(([key, at]) => [key, at]);
+  } catch {
+    return [];
+  }
+}
+
+export function loadHaltedSessionMinimized(storage: Pick<Storage, 'getItem'> | undefined): [string, number][] {
+  try {
+    return parseHaltedSessionMinimized(storage?.getItem(HALTED_SESSION_MINIMIZED_KEY) ?? null);
+  } catch {
+    return [];
+  }
+}
+
+export function persistHaltedSessionMinimized(
+  inbox: HaltedSessionInbox,
+  storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined,
+): void {
+  const entries = inbox.minimizedEntries();
+  try {
+    if (entries.length === 0) storage?.removeItem(HALTED_SESSION_MINIMIZED_KEY);
+    else storage?.setItem(HALTED_SESSION_MINIMIZED_KEY, JSON.stringify(entries));
+  } catch {
+    // The live window keeps its minimized questions even when this device cannot persist them.
   }
 }
 

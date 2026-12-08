@@ -54,9 +54,9 @@ describe('MinimizedTicketsControl (HS2-Q8WF64)', () => {
   it('lists several minimized tickets in a menu with a corner count, draft badges, Restore All, and Close All…', () => {
     const markup = String(MinimizedTicketsControl({ tickets }));
     expect(markup).toContain('data-minimized-tickets-control="menu"');
-    expect(markup).toContain('3 Minimized Tickets');
+    expect(markup).toContain('3 Minimized');
     expect(markup).toContain('data-placement="corner" aria-hidden="true">3</span>');
-    expect(markup).toContain('Minimized Tickets');
+    expect(markup).toContain('Minimized');
     for (const ticket of tickets) {
       expect(markup).toContain(`data-minimized-item-id="${ticket.id}"`);
       expect(markup).toContain(ticket.label);
@@ -83,7 +83,7 @@ describe('MinimizedTicketsControl (HS2-Q8WF64)', () => {
 
   it('lists a minimized composer beside minimized readers with its plus icon and draft (HS2-3JR0ZH)', () => {
     const markup = String(MinimizedTicketsControl({ tickets: [tickets[0], composer] }));
-    expect(markup).toContain('2 Minimized Tickets');
+    expect(markup).toContain('2 Minimized');
     expect(markup).toContain('New ticket: Draft a release note');
     expect(markup).toContain('data-minimized-kind="new-ticket"');
     expect(markup).toContain('data-minimized-kind="ticket-reader"');
@@ -120,13 +120,13 @@ describe('AppShell minimized tickets placement (HS2-Q8WF64)', () => {
     expect(corner).toBeGreaterThan(-1);
     expect(markup.indexOf('data-minimized-tickets-control')).toBeGreaterThan(corner);
     expect(markup.indexOf('data-minimized-tickets-control')).toBeLessThan(markup.indexOf('Show Terminal Drawer'));
-    expect(markup).not.toContain('role="toolbar" aria-label="Minimized Tickets"');
+    expect(markup).not.toContain('role="toolbar" aria-label="Minimized"');
   });
 
   it('floats alone at the work area corner while the drawer is open or absent, and hides while it animates', () => {
     for (const markup of [shell({ terminalDrawerVisible: true }), shell({ terminalDrawer: undefined })]) {
       expect(markup).toContain(
-        'data-position="bottom-end" data-placement="floating" role="toolbar" aria-label="Minimized Tickets"',
+        'data-position="bottom-end" data-placement="floating" role="toolbar" aria-label="Minimized"',
       );
       expect(markup.match(/data-minimized-tickets-control/g)).toHaveLength(1);
       expect(markup.indexOf('data-minimized-tickets-control')).toBeLessThan(markup.indexOf('</main>'));
@@ -136,10 +136,34 @@ describe('AppShell minimized tickets placement (HS2-Q8WF64)', () => {
     );
   });
 
+  it('lists AI prompts as needing an answer, outside Close All (HS2-Y1MACR)', () => {
+    const prompt: MinimizedTicketSummary = {
+      id: 'question:k',
+      kind: 'ai-prompt',
+      label: 'Question · Claude',
+      shortLabel: 'question from Claude',
+      icon: { icon: Plus, name: 'plus' },
+      draft: 'Needs answer',
+      keepOnCloseAll: true,
+    };
+    const mixed = String(MinimizedTicketsControl({ tickets: [tickets[2], prompt] }));
+    expect(mixed).toContain('2 Minimized');
+    expect(mixed).toContain('Needs answer');
+    // The prompt's badge is not a draft: Close All asks nothing.
+    expect(mixed).toContain('>Close All<');
+    expect(mixed).not.toContain('Close All…');
+    const prompts = String(MinimizedTicketsControl({ tickets: [prompt, { ...prompt, id: 'permission:p:1' }] }));
+    expect(prompts).toContain('Restore All');
+    expect(prompts).not.toContain('Close All');
+    expect(String(MinimizedTicketsControl({ tickets: [prompt] }))).toContain(
+      'aria-label="Restore Question · Claude (Needs answer)"',
+    );
+  });
+
   it('adds nothing when no ticket is minimized', () => {
     const markup = String(
       AppShell({ tabs: [], header: 'head' as never, workspace: 'work' as never, terminalDrawerVisible: true }),
     );
-    expect(markup).not.toContain('Minimized Tickets');
+    expect(markup).not.toContain('Minimized');
   });
 });

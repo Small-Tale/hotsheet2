@@ -279,7 +279,7 @@ export function AppShell({
   const minimizedTicketsAlone =
     minimizedTickets && !(restoreCornerShown && !terminalDrawerVisible) && !terminalDrawerTransitioning ? (
       <div class="app-shell__restore-control-theme">
-        <FloatingToolbar label="Minimized Tickets" position="bottom-end">
+        <FloatingToolbar label="Minimized" position="bottom-end">
           {minimizedTickets}
         </FloatingToolbar>
       </div>

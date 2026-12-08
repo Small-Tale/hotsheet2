@@ -4,12 +4,16 @@ import type { ConversationState } from './ai-conversation';
 import type { ToolConnection } from './api';
 import type { TerminalDashboardGroup } from './components/terminal-dashboard';
 import {
+  HALTED_SESSION_MINIMIZED_KEY,
   HALTED_SESSION_SEEN_KEY,
   type HaltedSessionEpisode,
   HaltedSessionInbox,
   HISTORICAL_SEEN_LIMIT,
+  loadHaltedSessionMinimized,
   loadHaltedSessionSeen,
+  parseHaltedSessionMinimized,
   parseHaltedSessionSeen,
+  persistHaltedSessionMinimized,
   persistHaltedSessionSeen,
   projectAttentionLabel,
   projectHaltedSessions,
@@ -279,5 +283,174 @@ describe('project attention icon (HS2-BM4Y6J)', () => {
     inbox.dismiss('other-2');
     expect(inbox.reveal('p')).toBe(true);
     expect(inbox.visible(false, false)?.key).toBe('a');
+  });
+});
+
+const question = (key: string): HaltedSessionEpisode => ({ ...episode(key), kind: 'question', message: 'Which?' });
+
+describe('minimized questions (HS2-Y1MACR)', () => {
+  it('minimizes the showing question, shows a later one, and lists the minimized one', () => {
+    const inbox = new HaltedSessionInbox();
+    inbox.reconcile([question('q1')]);
+    expect(inbox.visible(false, false)?.key).toBe('q1');
+    inbox.presented('q1');
+    expect(inbox.minimize('q1', 10)).toBe(true);
+    expect(inbox.minimize('q1', 11)).toBe(false);
+    expect(inbox.visible(false, false)).toBeUndefined();
+    expect(inbox.minimized()).toEqual([{ episode: question('q1'), minimizedAt: 10 }]);
+    // A new question shows while the minimized one stays listed.
+    inbox.reconcile([question('q1'), question('q2')]);
+    expect(inbox.visible(false, false)?.key).toBe('q2');
+    expect(inbox.minimized().map(({ episode }) => episode.key)).toEqual(['q1']);
+    expect(inbox.waiting()).toBe(1);
+  });
+
+  it('minimizes only waiting questions, never halt notices or unknown keys', () => {
+    const inbox = new HaltedSessionInbox();
+    inbox.reconcile([episode('halt'), question('q1')]);
+    expect(inbox.minimize('halt')).toBe(false);
+    expect(inbox.minimize('missing')).toBe(false);
+    expect(inbox.minimized()).toEqual([]);
+  });
+
+  it('restores a question first, then the displaced one, then the rest', () => {
+    const inbox = new HaltedSessionInbox();
+    inbox.reconcile([question('q1'), question('q2'), question('q3')]);
+    inbox.visible(false, false);
+    inbox.presented('q1');
+    inbox.minimize('q1', 1);
+    expect(inbox.visible(false, false)?.key).toBe('q2');
+    inbox.presented('q2');
+    expect(inbox.restore(['q1'])).toBe(true);
+    expect(inbox.restore(['q1'])).toBe(false);
+    expect(inbox.minimized()).toEqual([]);
+    expect(inbox.visible(false, false)?.key).toBe('q1');
+    inbox.dismiss('q1');
+    // The question showing before the restore was seen; it shows again rather than being lost.
+    expect(inbox.visible(false, false)?.key).toBe('q2');
+    inbox.dismiss('q2');
+    expect(inbox.visible(false, false)?.key).toBe('q3');
+  });
+
+  it('shows a restored question while paused, but keeps it behind a permission popup', () => {
+    const inbox = new HaltedSessionInbox();
+    inbox.reconcile([question('q1')]);
+    inbox.visible(false, false);
+    inbox.presented('q1');
+    inbox.minimize('q1');
+    inbox.restore(['q1']);
+    expect(inbox.visible(false, true)).toBeUndefined();
+    expect(inbox.visible(true, true)).toBeUndefined();
+    expect(inbox.visible(true, false)?.key).toBe('q1');
+    expect(inbox.visible(true, false)?.key).toBe('q1');
+    // Dismissed, it stays answered elsewhere; a new question does not show while paused.
+    inbox.dismiss('q1');
+    inbox.reconcile([question('q1'), question('q2')]);
+    expect(inbox.visible(true, false)).toBeUndefined();
+    expect(inbox.visible(false, false)?.key).toBe('q2');
+  });
+
+  it('drops answered questions from the list and the restore queue', () => {
+    const inbox = new HaltedSessionInbox([], [['q1', 5]]);
+    inbox.reconcile([], [], true);
+    expect(inbox.minimizedEntries()).toEqual([['q1', 5]]);
+    inbox.reconcile([question('q1'), question('q2')]);
+    expect(inbox.minimized()).toEqual([{ episode: question('q1'), minimizedAt: 5 }]);
+    inbox.minimize('q2', 6);
+    inbox.restore(['q2']);
+    inbox.reconcile([question('q1')]);
+    expect(inbox.visible(false, false)).toBeUndefined();
+    inbox.reconcile([]);
+    expect(inbox.minimized()).toEqual([]);
+  });
+
+  it('keeps a minimized question across a reload whose sessions load after restoration settles', () => {
+    // The first settled reconcile can arrive before the terminal's question is read again.
+    const inbox = new HaltedSessionInbox(['q1'], [['q1', 5]]);
+    inbox.reconcile([], [], true);
+    inbox.reconcile([]);
+    inbox.reconcile([question('q1')]);
+    expect(inbox.minimized()).toEqual([{ episode: question('q1'), minimizedAt: 5 }]);
+    expect(inbox.visible(false, false)).toBeUndefined();
+  });
+
+  it('bounds the saved minimized entries of questions no longer live, oldest dropped first', () => {
+    const inbox = new HaltedSessionInbox(
+      [],
+      Array.from({ length: HISTORICAL_SEEN_LIMIT + 2 }, (_, index) => [`old-${index}`, index] as const),
+    );
+    inbox.reconcile([]);
+    const kept = inbox.minimizedEntries();
+    expect(kept).toHaveLength(HISTORICAL_SEEN_LIMIT);
+    expect(kept.map(([key]) => key)).not.toContain('old-0');
+    expect(kept.map(([key]) => key)).not.toContain('old-1');
+    expect(kept.map(([key]) => key)).toContain(`old-${HISTORICAL_SEEN_LIMIT + 1}`);
+  });
+
+  it('persists minimized questions and ignores malformed storage', () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    };
+    const inbox = new HaltedSessionInbox();
+    inbox.reconcile([question('q1')]);
+    inbox.minimize('q1', 7);
+    persistHaltedSessionMinimized(inbox, storage);
+    expect(values.get(HALTED_SESSION_MINIMIZED_KEY)).toBe('[["q1",7]]');
+    expect(loadHaltedSessionMinimized(storage)).toEqual([['q1', 7]]);
+    inbox.restore(['q1']);
+    persistHaltedSessionMinimized(inbox, storage);
+    expect(values.has(HALTED_SESSION_MINIMIZED_KEY)).toBe(false);
+    expect(parseHaltedSessionMinimized('not json')).toEqual([]);
+    expect(parseHaltedSessionMinimized('{"q1":1}')).toEqual([]);
+    expect(parseHaltedSessionMinimized('[["q1","x"],[2,3],["q2",4]]')).toEqual([['q2', 4]]);
+    expect(
+      loadHaltedSessionMinimized({
+        getItem: () => {
+          throw new Error('denied');
+        },
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe('revealing and minimizing together (HS2-Y1MACR, HS2-BM4Y6J)', () => {
+  it('a revealed question minimizes, and revealing a minimized one takes it out of the control', () => {
+    const inbox = new HaltedSessionInbox();
+    inbox.reconcile([question('q1')]);
+    inbox.visible(false, false);
+    inbox.presented('q1');
+    inbox.dismiss('q1');
+    expect(inbox.reveal('p')).toBe(true);
+    expect(inbox.visible(true, false)?.key).toBe('q1');
+    // Minimizing the revealed question hides it, even while paused.
+    expect(inbox.minimize('q1', 5)).toBe(true);
+    expect(inbox.visible(true, false)).toBeUndefined();
+    expect(inbox.visible(false, false)).toBeUndefined();
+    expect(inbox.minimizedEntries()).toEqual([['q1', 5]]);
+    // The attention icon shows it again and it is no longer listed as minimized.
+    expect(inbox.reveal('p')).toBe(true);
+    expect(inbox.visible(false, false)?.key).toBe('q1');
+    expect(inbox.minimized()).toEqual([]);
+  });
+
+  it('restoring shows at once, even paused, and a revealed question waits behind it', () => {
+    const inbox = new HaltedSessionInbox();
+    inbox.reconcile([question('q1'), { ...question('q2'), projectId: 'q' }]);
+    inbox.visible(false, false);
+    inbox.presented('q1');
+    inbox.minimize('q1', 1);
+    inbox.visible(false, false);
+    inbox.presented('q2');
+    inbox.dismiss('q2');
+    expect(inbox.reveal('q')).toBe(true);
+    expect(inbox.visible(false, false)?.key).toBe('q2');
+    expect(inbox.restore(['q1'])).toBe(true);
+    expect(inbox.visible(true, false)?.key).toBe('q1');
+    expect(inbox.visible(false, false)?.key).toBe('q1');
+    inbox.dismiss('q1');
+    expect(inbox.visible(false, false)?.key).toBe('q2');
   });
 });

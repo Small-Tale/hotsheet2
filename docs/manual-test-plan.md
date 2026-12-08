@@ -69,6 +69,9 @@ the control's name, its draft indicator, and the list's Restore All and Close Al
 For HS2-3JR0ZH, start a synthetic new ticket with a title, details, and a staged file, press
 the composer's Minimize, then quit and relaunch; restore _New ticket: <title>_ from the same
 control and confirm every field and the staged file return before creating it.
+For HS2-Y1MACR, minimize a synthetic AI question and a permission request from their popup
+headers. With VoiceOver, confirm Minimize is announced and focus lands on the Minimized control,
+which reads each prompt with _Needs answer_. Restore each and answer it.
 
 For the macOS Tauri host (HS2-5R706Q), build the `.app` with
 `npm run desktop:build` from `clients/web` using a Developer ID identity.

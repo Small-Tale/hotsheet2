@@ -7,7 +7,7 @@ import { createScope } from 'kerfjs/scope';
 import { Layers2, X } from 'lucide';
 
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
-import type { MinimizedDialogItem } from '../minimized-dialogs';
+import { closableItems, type MinimizedDialogItem } from '../minimized-dialogs';
 
 /**
  * One minimized dialog as the floating control lists it: a ticket reader (HS2-Q8WF64) or another
@@ -20,12 +20,13 @@ export interface MinimizedTicketsControlProps {
   tickets: readonly MinimizedTicketSummary[];
 }
 
-/** The control's Lucide icon everywhere it stands for minimized tickets, chosen by the maintainer (HS2-Q8WF64). */
+/** The control's Lucide icon everywhere it stands for minimized items, chosen by the maintainer (HS2-Q8WF64). */
 const MINIMIZED_ICON = <LucideIcon icon={Layers2} name="layers-2" />;
 
 /**
- * The minimized dialogs of the current project tab (ticket readers, HS2-Q8WF64, and the new-ticket
- * composer, HS2-3JR0ZH), as one button in the workspace's floating control cluster beside the
+ * The Minimized control (named "Minimized" since AI prompts joined it, HS2-Y1MACR): the current
+ * project tab's minimized dialogs (ticket readers, HS2-Q8WF64; the new-ticket composer, HS2-3JR0ZH)
+ * and every minimized AI question or permission request, as one button in the workspace's floating control cluster beside the
  * Terminal Drawer button. One minimized item restores on click. Several show a corner count and
  * open a menu that lists each item with its draft indicator, then Restore All and Close All….
  * Renders nothing while nothing is minimized.
@@ -35,7 +36,7 @@ export function MinimizedTicketsControl({ tickets }: MinimizedTicketsControlProp
   if (!only) return null;
   if (tickets.length === 1)
     return (
-      <ToolbarControlGroup single label="Minimized Tickets">
+      <ToolbarControlGroup single label="Minimized">
         <button
           type="button"
           {...INSPECTOR_AND_EDITOR_ACTIONS.restoreMinimizedTicket.attrs}
@@ -49,8 +50,9 @@ export function MinimizedTicketsControl({ tickets }: MinimizedTicketsControlProp
         </button>
       </ToolbarControlGroup>
     );
+  const closable = closableItems(tickets);
   const items: PopupMenuEntry[] = [
-    { kind: 'heading', label: 'Minimized Tickets' },
+    { kind: 'heading', label: 'Minimized' },
     ...tickets.map((ticket): PopupMenuEntry => ({
       label: ticket.label,
       action: INSPECTOR_AND_EDITOR_ACTIONS.restoreMinimizedTicket.value,
@@ -68,16 +70,21 @@ export function MinimizedTicketsControl({ tickets }: MinimizedTicketsControlProp
       action: INSPECTOR_AND_EDITOR_ACTIONS.restoreAllMinimizedTickets.value,
       icon: MINIMIZED_ICON,
     },
-    {
-      label: tickets.some((ticket) => ticket.draft) ? 'Close All…' : 'Close All',
-      action: INSPECTOR_AND_EDITOR_ACTIONS.closeAllMinimizedTickets.value,
-      icon: <LucideIcon icon={X} name="x" />,
-    },
+    // AI prompts stay until answered, so Close All covers only the rest (HS2-Y1MACR).
+    ...(closable.length > 0
+      ? [
+          {
+            label: closable.some((ticket) => ticket.draft) ? 'Close All…' : 'Close All',
+            action: INSPECTOR_AND_EDITOR_ACTIONS.closeAllMinimizedTickets.value,
+            icon: <LucideIcon icon={X} name="x" />,
+          },
+        ]
+      : []),
   ];
   return (
-    <ToolbarControlGroup single nestedDropdown label="Minimized Tickets">
+    <ToolbarControlGroup single nestedDropdown label="Minimized">
       <PopupMenu
-        label={`${tickets.length} Minimized Tickets`}
+        label={`${tickets.length} Minimized`}
         icon={
           <>
             {MINIMIZED_ICON}

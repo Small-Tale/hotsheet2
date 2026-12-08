@@ -6,13 +6,16 @@ import {
   HALTED_SESSION_SEEN_KEY,
   type HaltedSessionEpisode,
   HaltedSessionInbox,
+  loadHaltedSessionMinimized,
   loadHaltedSessionSeen,
+  persistHaltedSessionMinimized,
   persistHaltedSessionSeen,
   synchronizeHaltedSessionSeen,
 } from '../halted-sessions';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import { terminalQuestionAnswers } from '../terminal-question-answer';
 import { TOP_LAYER_PRESENTED_EVENT } from '../top-layer-overlay';
+import { focusMinimizedControl, nextFrames } from './minimized-dialogs';
 
 /** The attention icon inside a project tab (HS2-BM4Y6J). */
 export const PROJECT_ATTENTION_SELECTOR = '[data-tab-kind="project"] [data-project-attention]';
@@ -32,7 +35,7 @@ export function createHaltedSessionsController(dependencies: {
   } catch {
     /* In-memory dedupe still works. */
   }
-  const inbox = new HaltedSessionInbox(loadHaltedSessionSeen(storage)),
+  const inbox = new HaltedSessionInbox(loadHaltedSessionSeen(storage), loadHaltedSessionMinimized(storage)),
     revision = signal(0),
     lifetime = createScope();
   const update = () => {
@@ -47,7 +50,9 @@ export function createHaltedSessionsController(dependencies: {
         next = JSON.stringify([episodes, unresolvedProjects, restoring]);
       if (next === projection) return;
       projection = next;
+      const minimizedBefore = JSON.stringify(inbox.minimizedEntries());
       inbox.reconcile(episodes, unresolvedProjects, restoring);
+      if (JSON.stringify(inbox.minimizedEntries()) !== minimizedBefore) persistHaltedSessionMinimized(inbox, storage);
       update();
     }),
   );
@@ -92,7 +97,10 @@ export function createHaltedSessionsController(dependencies: {
   lifetime.add(
     delegate(document.body, 'click', PROJECT_ATTENTION_SELECTOR, (_event, target) => {
       const projectId = target.closest<HTMLElement>('[data-tab-kind="project"]')?.dataset.projectId;
-      if (projectId && inbox.reveal(projectId)) update();
+      const minimizedBefore = inbox.minimizedEntries().length;
+      if (!projectId || !inbox.reveal(projectId)) return;
+      if (inbox.minimizedEntries().length !== minimizedBefore) persistHaltedSessionMinimized(inbox, storage);
+      update();
     }),
   );
   lifetime.add(
@@ -171,6 +179,21 @@ export function createHaltedSessionsController(dependencies: {
       },
     ),
   );
+  lifetime.add(
+    delegate(
+      document.body,
+      'click',
+      NOTIFICATIONS_AND_LINKS_ACTIONS.minimizeHaltedSession.selector,
+      (_event, target) => {
+        const key = (target as HTMLElement).dataset.haltKey;
+        if (!key || !inbox.minimize(key)) return;
+        persistHaltedSessionSeen(inbox, storage);
+        persistHaltedSessionMinimized(inbox, storage);
+        update();
+        nextFrames(focusMinimizedControl);
+      },
+    ),
+  );
   function popup() {
     void revision.value;
     const episode = inbox.visible(dependencies.paused(), dependencies.permissionVisible());
@@ -179,6 +202,18 @@ export function createHaltedSessionsController(dependencies: {
   return {
     popup,
     waiting: () => inbox.waiting(),
+    /** HS2-Y1MACR: minimized questions for the Minimized control, and restoring them. */
+    minimized: () => {
+      void revision.value;
+      return inbox.minimized();
+    },
+    restore: (keys: readonly string[]) => {
+      const restored = inbox.restore(keys);
+      if (!restored) return false;
+      persistHaltedSessionMinimized(inbox, storage);
+      update();
+      return restored;
+    },
     dispose: () => {
       lifetime.dispose();
     },

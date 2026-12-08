@@ -137,6 +137,32 @@ describe('the minimized dialogs controller (HS2-3JR0ZH)', () => {
     expect(h.log).toEqual(['discard ticket-reader b:r3']);
   });
 
+  it('leaves minimized AI prompts listed through Close All, asking only about the rest (HS2-Y1MACR)', async () => {
+    const log: string[] = [];
+    const prompts = fakeKind('ai-prompt', log, [
+        { id: 'a:question', minimizedAt: 0, draft: 'Needs answer', keepOnCloseAll: true },
+      ]),
+      readers = fakeKind('ticket-reader', log, [{ id: 'a:r1', minimizedAt: 1 }]),
+      questions: ConfirmationOptions[] = [];
+    const controller = createMinimizedDialogs({
+      kinds: [readers, prompts],
+      selectedProjectId: signal('a'),
+      confirm: (question) => {
+        questions.push(question);
+        return Promise.resolve(true);
+      },
+    });
+    // The prompt's "Needs answer" badge is not a draft Close All would lose.
+    expect(await controller.closeAll()).toBe(true);
+    expect(questions).toEqual([]);
+    expect(log).toEqual(['discard ticket-reader a:r1']);
+    expect(controller.items().map((item) => item.id)).toEqual(['a:question']);
+    // Only prompts left: Close All has nothing to close.
+    expect(await controller.closeAll()).toBe(false);
+    expect(await controller.restoreAll()).toBe(true);
+    expect(log.at(-1)).toBe('restore ai-prompt a:question');
+  });
+
   it('leaves an item minimized while the question was open', async () => {
     const h = harness();
     h.whileConfirming(() => {

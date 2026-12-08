@@ -434,7 +434,7 @@ export function createMinimizedReaders(dependencies: MinimizedReadersDependencie
     }));
   }
 
-  /** A project tab's minimized readers as the Minimized Tickets control lists them, oldest first. */
+  /** A project tab's minimized readers as the Minimized control lists them, oldest first. */
   function items(tabProjectId: string): MinimizedDialogItem[] {
     return minimizedReadersForTab(minimizedReaders.value, tabProjectId).map((entry) => {
       const presentation = defaultCategoryPresentation(entry.category);

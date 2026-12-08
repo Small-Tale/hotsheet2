@@ -2,6 +2,7 @@ import type { Signal } from 'kerfjs';
 
 import type { Confirm } from '../confirmation';
 import {
+  closableItems,
   closeAllConfirmation,
   type MinimizedDialogItem,
   type MinimizedDialogKind,
@@ -10,7 +11,7 @@ import {
 } from '../minimized-dialogs';
 import { MINIMIZED_TICKETS_CONTROL_SELECTOR } from '../reader-minimize-motion';
 
-/** Focus follows a minimized dialog into the Minimized Tickets control, unless something else took it. */
+/** Focus follows a minimized dialog into the Minimized control, unless something else took it. */
 export function focusMinimizedControl() {
   if (typeof document === 'undefined') return;
   const active = document.activeElement;
@@ -41,7 +42,7 @@ export interface MinimizedDialogsDependencies {
 }
 
 /**
- * The Minimized Tickets control's commands across every minimized dialog kind (HS2-3JR0ZH): it
+ * The Minimized control's commands across every minimized dialog kind (HS2-3JR0ZH): it
  * lists the current tab's items oldest first, restores one or all, and closes all after asking when
  * a draft would be lost. Each kind keeps minimizing itself; this only routes by item id and kind.
  */
@@ -75,7 +76,7 @@ export function createMinimizedDialogs({
 
   /** Close every item of the tab, asking first only when a draft would be lost. */
   async function closeAll(): Promise<boolean> {
-    const listed = items();
+    const listed = closableItems(items());
     if (listed.length === 0) return false;
     const question = closeAllConfirmation(listed);
     if (question && !(await confirm(question))) return false;

@@ -18,6 +18,7 @@ import {
   TOP_LAYER_PRESENTATION_KEY_ATTRIBUTE,
 } from '../top-layer-overlay';
 import { NotificationCard } from './notification-card';
+import { PromptMinimizeButton } from './prompt-minimize-button';
 
 /** A native top-layer shell around the same compact card pattern as permission popups. */
 export function HaltedSessionPopup({ episode }: { episode: HaltedSessionEpisode }) {
@@ -39,6 +40,17 @@ export function HaltedSessionPopup({ episode }: { episode: HaltedSessionEpisode 
       {/* The dialog scrolls, so it paints the shadow outside its scrollport and the card keeps only its
           loud border; a card shadow would be clipped into square corners (HS2-D6T8EH, as HS2-Q3R273). */}
       <NotificationCard
+        headerActions={
+          question ? (
+            <PromptMinimizeButton
+              label="Minimize Question"
+              attributes={{
+                ...NOTIFICATIONS_AND_LINKS_ACTIONS.minimizeHaltedSession.attrs,
+                'data-halt-key': episode.key,
+              }}
+            />
+          ) : undefined
+        }
         elevation="popup-contained"
         identity={episode.sessionName}
         projectName={episode.projectName}

@@ -201,6 +201,7 @@ import { createMilestoneSettings, milestoneSettingsKey } from '../features/miles
 import { createMilestoneWorkspace } from '../features/milestone-workspace';
 import { createMinimizedComposer } from '../features/minimized-composer';
 import { createMinimizedDialogs } from '../features/minimized-dialogs';
+import { createMinimizedPromptsKind } from '../features/minimized-prompts';
 import { createMinimizedReaders } from '../features/minimized-readers';
 import { createNotificationSettings } from '../features/notification-settings';
 import {
@@ -6396,9 +6397,28 @@ export async function startHotSheetWebClient() {
     composerHidden: () => quickTicketComposerHidden(document),
     storage: () => (typeof localStorage === 'undefined' ? undefined : localStorage),
   });
-  // Every minimized dialog kind behind the one Minimized Tickets control (HS2-3JR0ZH).
+  // Every minimized dialog kind behind the one Minimized control (HS2-3JR0ZH, HS2-Y1MACR).
   const minimizedDialogs = createMinimizedDialogs({
-    kinds: [minimizedReaderControls.kind, minimizedComposerControls.kind],
+    kinds: [
+      minimizedReaderControls.kind,
+      minimizedComposerControls.kind,
+      createMinimizedPromptsKind({
+        questions: haltedSessionsController.minimized,
+        restoreQuestions: haltedSessionsController.restore,
+        permissions: () => {
+          void permissionRevision.value;
+          return permissionInbox.minimized();
+        },
+        restorePermissions: (keys) => {
+          let restored = false;
+          for (const key of keys) restored = permissionInbox.restoreMinimized(key) || restored;
+          if (!restored) return false;
+          updatePermissionTimer();
+          permissionRevision.value += 1;
+          return true;
+        },
+      }),
+    ],
     selectedProjectId,
     confirm: (options) => confirmation.request(options),
     openMinimizedMenu: () => {
@@ -6406,7 +6426,7 @@ export async function startHotSheetWebClient() {
       if (menu) openPopupMenu(menu);
     },
   });
-  /** The Minimized Tickets control's commands and the minimize shortcut across every kind. */
+  /** The Minimized control's commands and the minimize shortcut across every kind. */
   const minimizedControls = {
     minimize: minimizedReaderControls.minimize,
     restore: minimizedDialogs.restore,

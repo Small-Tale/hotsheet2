@@ -377,11 +377,11 @@ test('HS2-Q8WF64 lists several minimized tickets with draft indicators, restores
   await third.getByRole('button', { name: 'Minimize Ticket Reader' }).click();
   await expect(page.locator('dialog[data-reader-dialog][open]')).toHaveCount(0);
 
-  const trigger = page.getByRole('button', { name: '3 Minimized Tickets' });
+  const trigger = page.getByRole('button', { name: '3 Minimized' });
   await expect(trigger).toBeVisible();
   await expect(trigger.locator('[data-placement="corner"]')).toHaveText('3');
   await trigger.click();
-  const menu = page.getByRole('menu', { name: '3 Minimized Tickets' });
+  const menu = page.getByRole('menu', { name: '3 Minimized' });
   await expect(menu).toBeVisible();
   const demo = menu.getByRole('menuitem', { name: /HS2-DEMO01 Keep reader drafts/ });
   await expect(demo).toContainText('Unsent note');
@@ -395,10 +395,10 @@ test('HS2-Q8WF64 lists several minimized tickets with draft indicators, restores
   await expect(restored).toBeVisible();
   await expect(restored.getByRole('textbox', { name: 'New note' })).toHaveValue('Unsent synthetic note');
   await restored.getByRole('button', { name: 'Minimize Ticket Reader' }).click();
-  await expect(page.getByRole('button', { name: '3 Minimized Tickets' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '3 Minimized' })).toBeVisible();
 
   // Restore All stacks every reader, the newest on top.
-  await page.getByRole('button', { name: '3 Minimized Tickets' }).click();
+  await page.getByRole('button', { name: '3 Minimized' }).click();
   await page.getByRole('menuitem', { name: 'Restore All' }).click();
   await expect(page.locator('dialog[data-reader-dialog][open]')).toHaveCount(3);
   await expect(page.locator('dialog[data-reader-dialog][data-reader-active="true"]')).toContainText('HS2-DEMO01');
@@ -408,17 +408,17 @@ test('HS2-Q8WF64 lists several minimized tickets with draft indicators, restores
       .locator('dialog[data-reader-dialog][data-reader-active="true"]')
       .getByRole('button', { name: 'Minimize Ticket Reader' })
       .click();
-  await expect(page.getByRole('button', { name: '3 Minimized Tickets' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '3 Minimized' })).toBeVisible();
 
   // Close All asks because drafts would be lost; Cancel keeps everything.
-  await page.getByRole('button', { name: '3 Minimized Tickets' }).click();
+  await page.getByRole('button', { name: '3 Minimized' }).click();
   await page.getByRole('menuitem', { name: 'Close All…' }).click();
   const confirmation = page.getByRole('alertdialog', { name: 'Close 3 minimized tickets?' });
   await expect(confirmation).toBeVisible();
   await expect(confirmation).toContainText('2 of them have unsent text that will be discarded.');
   await confirmation.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.getByRole('button', { name: '3 Minimized Tickets' })).toBeVisible();
-  await page.getByRole('button', { name: '3 Minimized Tickets' }).click();
+  await expect(page.getByRole('button', { name: '3 Minimized' })).toBeVisible();
+  await page.getByRole('button', { name: '3 Minimized' }).click();
   await page.getByRole('menuitem', { name: 'Close All…' }).click();
   await page
     .getByRole('alertdialog', { name: 'Close 3 minimized tickets?' })
@@ -437,7 +437,7 @@ test('HS2-Q8WF64 closes all at once when no draft would be lost', async ({ page 
     const dialog = await openReader(page, slug);
     await dialog.getByRole('button', { name: 'Minimize Ticket Reader' }).click();
   }
-  await page.getByRole('button', { name: '2 Minimized Tickets' }).click();
+  await page.getByRole('button', { name: '2 Minimized' }).click();
   await page.getByRole('menuitem', { name: 'Close All', exact: true }).click();
   await expect(minimizedControl(page)).toHaveCount(0);
   await expect(page.getByRole('alertdialog', { name: /minimized tickets\?/ })).toHaveCount(0);
@@ -547,7 +547,7 @@ test('HS2-3JR0ZH minimizes the new-ticket composer beside readers, keeps it acro
   await views.getByRole('button', { name: /^Queue/ }).click();
   const reader = await openReader(page, 'HS2-DEMO01');
   await reader.getByRole('button', { name: 'Minimize Ticket Reader' }).click();
-  await expect(page.getByRole('button', { name: '2 Minimized Tickets' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '2 Minimized' })).toBeVisible();
 
   // Another project tab lists neither; coming back lists both.
   await page.getByRole('button', { name: 'Add Project' }).click();
@@ -555,7 +555,7 @@ test('HS2-3JR0ZH minimizes the new-ticket composer beside readers, keeps it acro
   await expect(projectTab(page, 'Beta Work')).toHaveAttribute('aria-selected', 'true');
   await expect(minimizedControl(page)).toHaveCount(0);
   await projectTab(page, 'Alpha Work').click();
-  await page.getByRole('button', { name: '2 Minimized Tickets' }).click();
+  await page.getByRole('button', { name: '2 Minimized' }).click();
   const items = page.locator('[data-minimized-item-id]');
   await expect(items).toHaveCount(2);
   await expect(page.getByRole('menuitem', { name: /New ticket: Synthetic minimized draft/ })).toHaveAttribute(
@@ -627,7 +627,7 @@ test('HS2-3JR0ZH Close All asks before discarding a minimized composer draft', a
   await composer.getByRole('button', { name: 'Minimize New Ticket' }).click();
   const reader = await openReader(page, 'HS2-NEXT01');
   await reader.getByRole('button', { name: 'Minimize Ticket Reader' }).click();
-  await page.getByRole('button', { name: '2 Minimized Tickets' }).click();
+  await page.getByRole('button', { name: '2 Minimized' }).click();
   await page.getByRole('menuitem', { name: 'Close All…' }).click();
   const confirmation = page.getByRole('alertdialog', { name: 'Close 2 minimized tickets?' });
   await expect(confirmation).toContainText('One of them has unsent text that will be discarded.');

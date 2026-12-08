@@ -11,6 +11,10 @@ export const NOTIFICATIONS_AND_LINKS_ACTIONS = {
   openClientNotification: action('open-client-notification'),
   acknowledgeClientNotification: action('acknowledge-client-notification'),
   ignorePermission: action('ignore-permission'),
+  /** HS2-Y1MACR: put the permission popup's request aside into the Minimized control. */
+  minimizePermission: action('minimize-permission'),
+  /** HS2-Y1MACR: put the AI question popup aside into the Minimized control. */
+  minimizeHaltedSession: action('minimize-halted-session'),
   cancelPermissionAutomation: action('cancel-permission-automation'),
   pauseNotifications: action('pause-notifications'),
   resumeNotifications: action('resume-notifications'),

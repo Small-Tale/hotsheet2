@@ -17,7 +17,7 @@ export interface MinimizedDialogIcon {
   name: string;
 }
 
-/** One minimized dialog as the Minimized Tickets control lists it. */
+/** One minimized dialog as the Minimized control lists it. */
 export interface MinimizedDialogItem {
   /** Unique across every kind; Restore names the item by it. */
   id: string;
@@ -32,6 +32,8 @@ export interface MinimizedDialogItem {
   draft?: string;
   /** When it was minimized; the control lists items oldest first. */
   minimizedAt: number;
+  /** Close All leaves it listed: an AI prompt can only be answered, never closed here (HS2-Y1MACR). */
+  keepOnCloseAll?: boolean;
 }
 
 /**
@@ -76,6 +78,11 @@ export function restoreAllPlan(items: readonly MinimizedDialogItem[]): { kind: s
     groups.set(item.kind, group);
   }
   return [...groups.values()].sort((a, b) => a.newest - b.newest).map(({ kind, ids }) => ({ kind, ids }));
+}
+
+/** The items Close All closes: every item except those that keep (HS2-Y1MACR). */
+export function closableItems<T extends Pick<MinimizedDialogItem, 'keepOnCloseAll'>>(items: readonly T[]): T[] {
+  return items.filter((item) => !item.keepOnCloseAll);
 }
 
 /** The question Close All asks first, or `undefined` when closing these items loses no draft. */

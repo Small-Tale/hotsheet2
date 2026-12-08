@@ -269,7 +269,7 @@ export function QuickTicketComposer({
         'data-controlled-open': String(expanded),
       }}
       headerActions={
-        // Minimize keeps the draft and lists it in the Minimized Tickets control, with the reader's
+        // Minimize keeps the draft and lists it in the Minimized control, with the reader's
         // Minimize icon beside the dialog's Close (HS2-3JR0ZH).
         expanded || closing ? (
           <Button

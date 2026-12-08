@@ -295,3 +295,29 @@ describe('chat-scoped answers and identical-request groups (HS2-JNHAYB)', () => 
     expect(permissionRuleKey(rules[0])).not.toBe(permissionRuleKey(rules[1]));
   });
 });
+
+describe('minimized permission requests (HS2-Y1MACR)', () => {
+  it('minimizes an identical group, shows the next request, and restores the group', () => {
+    const inbox = new PermissionInbox();
+    inbox.reconcile(project, [request, { ...request, id: 2 }, { ...request, id: 3, action: 'npm run lint' }], [], 1);
+    expect(inbox.visible()?.key).toBe('p:1');
+    expect(inbox.minimize('p:1', 20)).toBe(true);
+    expect(inbox.minimize('p:missing')).toBe(false);
+    expect(inbox.visible()?.key).toBe('p:3');
+    expect(inbox.minimized().map((item) => [item.key, item.minimizedAt])).toEqual([['p:1', 20]]);
+    // Still pending, so Notifications keeps listing the group.
+    expect(inbox.pending()).toHaveLength(3);
+    expect(inbox.restoreMinimized('p:2')).toBe(true);
+    expect(inbox.restoreMinimized('p:2')).toBe(false);
+    expect(inbox.minimized()).toEqual([]);
+    expect(inbox.visible()?.key).toBe('p:1');
+  });
+
+  it('leaves the list when the request is answered elsewhere', () => {
+    const inbox = new PermissionInbox();
+    inbox.reconcile(project, [request], [], 1);
+    inbox.minimize('p:1');
+    inbox.reconcile(project, [], [], 2);
+    expect(inbox.minimized()).toEqual([]);
+  });
+});

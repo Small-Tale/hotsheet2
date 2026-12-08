@@ -44,6 +44,8 @@ export interface NotificationCardProps {
   quietActions?: SafeHtml;
   /** Decisions or the primary action at the footer's end. */
   endActions?: SafeHtml;
+  /** Window controls at the header's end, such as a popup's Minimize (HS2-Y1MACR). */
+  headerActions?: SafeHtml;
   elevation?: NotificationCardElevation;
   footerLayout?: NotificationCardFooterLayout;
   rootAttributes?: Record<string, string | undefined>;
@@ -67,6 +69,7 @@ export function NotificationCard({
   children,
   quietActions,
   endActions,
+  headerActions,
   elevation = 'list',
   footerLayout = 'wrap',
   rootAttributes = {},
@@ -99,6 +102,7 @@ export function NotificationCard({
           </Badge>
         </span>
         {time && <time class="notification-card__time">{time}</time>}
+        {headerActions}
       </header>
       <div class="notification-card__summary">
         <span class="notification-card__summary-icon">

@@ -6985,6 +6985,76 @@
       }
     },
     {
+      "id": "prompt-minimize-button",
+      "name": "PromptMinimizeButton",
+      "kind": "component",
+      "purpose": "The reader's Minimize control at an AI question or permission popup's header end; puts the prompt, unanswered, into the Minimized control (HS2-Y1MACR).",
+      "source": "src/components/prompt-minimize-button.tsx",
+      "publicExports": [
+        {
+          "name": "PromptMinimizeButton"
+        }
+      ],
+      "sourceLinks": ["src/components/prompt-minimize-button.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "none",
+            "padding": "none",
+            "notes": [
+              "A borderless Kerf ToolbarControlGroup owns the control geometry; the NotificationCard header places it at its end (HS2-Y1MACR)."
+            ]
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/prompt-minimize-button.tsx",
+        "composition": "src/components/prompt-minimize-button.tsx"
+      },
+      "selection": {
+        "useWhen": [
+          "An AI question or permission popup offers putting the prompt aside, unanswered, into the Minimized control."
+        ],
+        "avoidWhen": [
+          "The surface is not a prompt popup; ticket readers and composers use their own minimize controls."
+        ],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "halted-session-popup",
       "name": "HaltedSessionPopup",
       "kind": "component",

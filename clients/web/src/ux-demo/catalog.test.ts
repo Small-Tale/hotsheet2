@@ -506,6 +506,8 @@ describe('UX demo catalog', () => {
     const EXEMPT: Record<string, string> = {
       'job-details-body':
         'Job details (steps, fields, Output) rendered within the cataloged Job Inspector and a ticket linked Job row (HS2-XNTFMT).',
+      'prompt-minimize-button':
+        'Minimize control in the header of the cataloged HaltedSessionPopup and PermissionRequest popups (HS2-Y1MACR).',
       'active-claim':
         'Live-claim spinner, ETA, and header notice rendered within TicketRow and TicketInspector (both demo every claim state).',
       'phase-estimate':

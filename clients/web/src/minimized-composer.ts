@@ -4,7 +4,7 @@ import { MINIMIZED_DRAFT_LABELS } from './minimized-readers';
 
 /**
  * The minimized new-ticket composer (HS2-3JR0ZH). A project tab has at most one composer, so it has
- * at most one minimized record. The record is only a marker with the summary the Minimized Tickets
+ * at most one minimized record. The record is only a marker with the summary the Minimized
  * control lists: the draft itself (title, details, category, Up Next, priority, Backlog, and staged
  * attachments) stays in the composer signals and the project's session (`workspace-session.ts`),
  * which already keep it across project switches and reloads.

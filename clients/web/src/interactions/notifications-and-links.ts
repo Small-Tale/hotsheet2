@@ -19,6 +19,7 @@ import {
 import { type PermissionRuleFilters } from '../components/permission-rules-settings';
 import { wireRegisteredProjectsSettings } from '../components/registered-projects-settings-interactions';
 import { wireRemoteDevicesSettings } from '../components/remote-devices-settings-interactions';
+import { focusMinimizedControl, nextFrames } from '../features/minimized-dialogs';
 import type { NotificationSettings } from '../features/notification-settings';
 import type { RegisteredProjects } from '../features/registered-projects';
 import type { RemoteDevices } from '../features/remote-devices';
@@ -344,6 +345,17 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
       permissionInbox.ignore(key);
       updatePermissionTimer();
       permissionRevision.value += 1;
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.minimizePermission.selector, (_event, target) => {
+      const key = data(target).requestKey;
+      if (!key) return;
+      permissionTimer.hide();
+      if (!permissionInbox.minimize(key)) return;
+      updatePermissionTimer();
+      permissionRevision.value += 1;
+      nextFrames(focusMinimizedControl);
     }),
   );
   lifetime.add(
