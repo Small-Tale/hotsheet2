@@ -1,7 +1,8 @@
 //! HS2-K6KG1T: over HTTP and through the MCP shim's HTTP backend against a real server
-//! socket, a claim starts a Backlog ticket, a phase update keeps the claim, a phase outside
-//! Started is refused with 400 and writes nothing, and an update that ends a claim names it
-//! in `warnings`. Automatic claim-next skips Backlog (HS2-K6Q8TW). Synthetic tickets only.
+//! socket, a claim starts a Backlog ticket unless it keeps the status (HS2-QZVKDV), a phase
+//! update keeps the claim, a phase on closed work is refused with 400 and writes nothing, and
+//! an update that ends a claim names it in `warnings`. Automatic claim-next skips Backlog
+//! (HS2-K6Q8TW). Synthetic tickets only.
 
 use hotsheet_mcp::{Backend, HttpBackend, handle_message};
 use hotsheet_server::{AppState, app};
@@ -56,6 +57,111 @@ fn create_backlog(base: &str, title: &str) -> String {
     created["slug"].as_str().unwrap().to_owned()
 }
 
+fn create_closed(base: &str, title: &str) -> String {
+    let (status, created) = request("POST", &format!("{base}/tickets"), json!({"title": title}));
+    assert_eq!(status, 201, "{created}");
+    let slug = created["slug"].as_str().unwrap().to_owned();
+    let (status, closed) = request(
+        "PATCH",
+        &format!("{base}/tickets/{slug}"),
+        json!({"status": "completed"}),
+    );
+    assert_eq!(status, 200, "{closed}");
+    slug
+}
+
+/// HS2-QZVKDV: over a real server socket, `start: false` leases a Not Started ticket without
+/// starting it (HTTP and MCP through the HTTP backend), Backlog refuses it with 409, claim-next
+/// refuses it with 400, and a phase write under the claim starts the ticket.
+#[tokio::test]
+async fn hs2_qzvkdv_http_and_mcp_claims_can_keep_the_status() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = FsStore::init_git(directory.path(), &StoreMetadata::new("HS")).unwrap();
+    let state = AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_default_codex_home(directory.path().join("no-codex-home"));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app(state)).await.unwrap() });
+
+    tokio::task::spawn_blocking(move || {
+        let (status, created) = request(
+            "POST",
+            &format!("{base}/tickets"),
+            json!({"title": "prepare only"}),
+        );
+        assert_eq!(status, 201, "{created}");
+        let slug = created["slug"].as_str().unwrap().to_owned();
+        let (status, claimed) = request(
+            "POST",
+            &format!("{base}/tickets/{slug}/claim"),
+            json!({"worker": "rule", "start": false}),
+        );
+        assert_eq!(status, 200, "{claimed}");
+        assert_eq!(claimed["status"], "not_started");
+        assert!(claimed["started_phase"].is_null(), "{claimed}");
+        assert_eq!(claimed["claimed_by"], "rule");
+        let (status, edited) = request(
+            "PATCH",
+            &format!("{base}/tickets/{slug}"),
+            json!({"priority": "high"}),
+        );
+        assert_eq!(status, 200, "{edited}");
+        assert_eq!(edited["claimed_by"], "rule");
+        let (status, released) = request(
+            "POST",
+            &format!("{base}/tickets/{slug}/release"),
+            json!({"worker": "rule"}),
+        );
+        assert_eq!(status, 200, "{released}");
+        assert_eq!(released["status"], "not_started");
+
+        // claim-next refuses the opt-out rather than ignoring it.
+        let (status, refused) = request(
+            "POST",
+            &format!("{base}/claim-next"),
+            json!({"worker": "auto", "start": false}),
+        );
+        assert_eq!(status, 400, "{refused}");
+        let (_, unchanged) = request("GET", &format!("{base}/tickets/{slug}"), json!({}));
+        assert!(unchanged["claimed_by"].is_null(), "{unchanged}");
+
+        // Backlog refuses it and stays unclaimed.
+        let parked = create_backlog(&base, "parked");
+        let (status, refused) = request(
+            "POST",
+            &format!("{base}/tickets/{parked}/claim"),
+            json!({"worker": "rule", "start": false}),
+        );
+        assert_eq!(status, 409, "{refused}");
+        assert!(
+            refused["error"].as_str().unwrap().contains("Backlog"),
+            "{refused}"
+        );
+
+        // MCP through the HTTP backend: keep, then a phase write starts it under the claim.
+        let backend = HttpBackend::new(&base, SECRET);
+        let (failed, kept) = tool(
+            &backend,
+            "hotsheet_claim",
+            json!({"id": slug, "worker": "mcp-rule", "start": false}),
+        );
+        assert!(!failed, "{kept}");
+        assert_eq!(kept["status"], "not_started");
+        let (failed, working) = tool(
+            &backend,
+            "hotsheet_update",
+            json!({"id": slug, "started_phase": "working"}),
+        );
+        assert!(!failed, "{working}");
+        assert_eq!(working["status"], "started");
+        assert_eq!(working["started_phase"], "working");
+        assert_eq!(working["claimed_by"], "mcp-rule");
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn hs2_k6kg1t_http_and_mcp_claims_start_backlog_and_keep_the_claim() {
     let directory = tempfile::tempdir().unwrap();
@@ -90,16 +196,19 @@ async fn hs2_k6kg1t_http_and_mcp_claims_start_backlog_and_keep_the_claim() {
         assert_eq!(still["status"], "backlog");
         assert!(still["claimed_by"].is_null());
 
-        // HTTP: refused phase, claim, phase, shelve.
-        let slug = create_backlog(&base, "http backlog");
+        // HTTP: a phase on closed work is refused (HS2-QZVKDV: on open work it starts it).
+        let closed = create_closed(&base, "http finished");
         let (status, refused) = request(
             "PATCH",
-            &format!("{base}/tickets/{slug}"),
+            &format!("{base}/tickets/{closed}"),
             json!({"started_phase": "working"}),
         );
         assert_eq!(status, 400, "{refused}");
-        let (_, unchanged) = request("GET", &format!("{base}/tickets/{slug}"), json!({}));
-        assert_eq!(unchanged["status"], "backlog");
+        let (_, unchanged) = request("GET", &format!("{base}/tickets/{closed}"), json!({}));
+        assert_eq!(unchanged["status"], "completed");
+
+        // HTTP: claim, phase, shelve.
+        let slug = create_backlog(&base, "http backlog");
 
         let (status, claimed) = request(
             "POST",
@@ -141,7 +250,7 @@ async fn hs2_k6kg1t_http_and_mcp_claims_start_backlog_and_keep_the_claim() {
         let (failed, refused) = tool(
             &backend,
             "hotsheet_update",
-            json!({"id": mcp_slug, "started_phase": "working"}),
+            json!({"id": closed, "started_phase": "working"}),
         );
         assert!(failed, "{refused}");
         let (failed, claimed) = tool(
@@ -191,6 +300,19 @@ async fn hs2_0r7xcr_provider_connection_patch_refuses_a_phase_and_names_a_releas
         },
     )
     .unwrap();
+    // HS2-QZVKDV: a phase alone starts open work, so closed work carries the refusal.
+    let finished = hotsheet_ticketing::ops::create(
+        &store,
+        hotsheet_model::Ulid::new(),
+        "AA",
+        now.clone(),
+        hotsheet_ticketing::NewTicket {
+            title: "finished".into(),
+            status: hotsheet_model::Status::Completed,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let state = AppState::new(store, SECRET.into())
         .unwrap()
         .with_default_codex_home(directory.path().join("no-codex-home"))
@@ -200,15 +322,17 @@ async fn hs2_0r7xcr_provider_connection_patch_refuses_a_phase_and_names_a_releas
     tokio::spawn(async move { axum::serve(listener, app(state)).await.unwrap() });
 
     tokio::task::spawn_blocking(move || {
-        let uri = format!("{base}/providers/{connection}/tickets/{}", parked.id);
-        let (status, refused) = request("PATCH", &uri, json!({"started_phase": "working"}));
+        let finished_uri = format!("{base}/providers/{connection}/tickets/{}", finished.id);
+        let (status, refused) =
+            request("PATCH", &finished_uri, json!({"started_phase": "working"}));
         assert_eq!(status, 400, "{refused}");
         assert!(
             refused["error"].as_str().unwrap().contains("not Started"),
             "{refused}"
         );
-        let (_, unchanged) = request("GET", &uri, json!({}));
-        assert_eq!(unchanged["status"], "backlog");
+        let (_, unchanged) = request("GET", &finished_uri, json!({}));
+        assert_eq!(unchanged["status"], "completed");
+        let uri = format!("{base}/providers/{connection}/tickets/{}", parked.id);
 
         let (status, claimed) = request(
             "POST",

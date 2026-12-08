@@ -351,7 +351,9 @@ pub(crate) fn session_prompt(
     let target = format!(
         "Automation rule \"{}\" matched the new ticket {slug} (qualified id {qualified_id}). Apply \
 this to that exact ticket: read its full details and notes before acting. The ticket is already \
-claimed by this AI session.",
+claimed by this AI session. Hot Sheet claimed it without starting it: if it is Not Started, start \
+it (set its status to started, or record a started phase) before beginning the ticket's actual \
+work; a change that only prepares the ticket leaves its status as it is.",
         rule.name.trim().replace('"', "'")
     );
     if command_prompt.is_empty() {
@@ -1091,7 +1093,8 @@ args = ["--synthetic"]
             .strip_prefix("hs2-nehy0f-launch-")
             .expect("claimed by <tool>-<terminal id>")
             .to_owned();
-        assert_eq!(after.status, Status::Started);
+        // HS2-QZVKDV: a rule session claims without starting the ticket.
+        assert_eq!(after.status, Status::NotStarted);
         assert_eq!(
             recorded(&harness, &id).await,
             ["--synthetic", "--prompt", "Split it into tickets."]
@@ -1306,6 +1309,40 @@ args = ["--synthetic"]
         assert!(
             session_prompt("", &rule, "HS-1", "c:01X").starts_with("$hotsheet Automation rule")
         );
+    }
+
+    /// HS2-QZVKDV: a rule's session is told it was claimed without starting, and how a
+    /// delivery claims: rules keep a Not Started ticket's status, everything else starts it,
+    /// and Backlog still starts (its claim would otherwise end at the next edit).
+    #[test]
+    fn hs2_qzvkdv_rule_sessions_claim_without_starting() {
+        use crate::routes::command_schedules::rule_claim_start;
+        use hotsheet_ticketing::ops::ClaimStart;
+        let rule: AutomationRule = serde_json::from_value(serde_json::json!(
+            {"id": "m", "name": "Determine milestone",
+             "action": {"kind": "session", "command_id": "milestone"}}
+        ))
+        .unwrap();
+        let prompt = session_prompt("Pick a milestone.", &rule, "HS-1", "c:01X");
+        assert!(
+            prompt.contains("Hot Sheet claimed it without starting it"),
+            "{prompt}"
+        );
+        assert!(prompt.contains("leaves its status as it is"), "{prompt}");
+        for (keep, status, expected) in [
+            (true, Status::NotStarted, ClaimStart::Keep),
+            (true, Status::Started, ClaimStart::Keep),
+            (true, Status::Backlog, ClaimStart::Start),
+            (false, Status::NotStarted, ClaimStart::Start),
+            (false, Status::Backlog, ClaimStart::Start),
+            (false, Status::Started, ClaimStart::Start),
+        ] {
+            assert_eq!(
+                rule_claim_start(keep, status),
+                expected,
+                "{keep} {status:?}"
+            );
+        }
     }
 
     #[test]

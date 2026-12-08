@@ -73,6 +73,7 @@ pub(crate) async fn claim_next_ticket(
         unassigned,
     }): Json<ClaimNextReq>,
 ) -> Result<Json<Option<ClaimAnswer<ApiTicket>>>, ApiError> {
+    req.require_start()?;
     let entry = state.default_entry();
     let scope =
         ops::ClaimNextAssignee::from_request(assignee.as_deref(), unassigned, entry.store.root())?;
@@ -117,6 +118,7 @@ pub(crate) async fn claim_checkout_next_ticket(
         unassigned,
     }): Json<ClaimNextReq>,
 ) -> Result<Json<Option<ClaimAnswer<ResolvedTicket>>>, ApiError> {
+    req.require_start()?;
     let checkout = state
         .checkout_registry
         .resolve(&reference)
@@ -170,7 +172,8 @@ pub(crate) async fn claim_checkout_next_ticket(
 }
 
 /// `POST /tickets/{id}/claim` — claim one exact open ticket by slug or ULID; a blocked
-/// ticket is claimable and keeps its reason (HS2-BAK4BC).
+/// ticket is claimable and keeps its reason (HS2-BAK4BC). `start: false` leases it without
+/// starting it (HS2-QZVKDV).
 pub(crate) async fn claim_ticket(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -188,7 +191,7 @@ pub(crate) async fn claim_ticket(
         .as_deref()
         .map(|raw| ops::parse_claim_eta(&now, raw))
         .transpose()?;
-    let claimed = ops::claim_with_eta(
+    let claimed = ops::claim_with_options(
         &entry.store,
         &ticket.id,
         &now,
@@ -196,6 +199,7 @@ pub(crate) async fn claim_ticket(
         &worker,
         req.label,
         eta,
+        ops::ClaimStart::from_flag(req.start),
     )?;
     state.changed_in(&entry, "claimed", &claimed);
     Ok(Json(answer(
@@ -311,7 +315,7 @@ pub(crate) async fn claim_checkout_ticket(
         .as_deref()
         .map(|raw| ops::parse_claim_eta(&now, raw))
         .transpose()?;
-    let claimed = ops::claim_with_eta(
+    let claimed = ops::claim_with_options(
         &entry.store,
         &ticket.id,
         &now,
@@ -319,6 +323,7 @@ pub(crate) async fn claim_checkout_ticket(
         &worker,
         req.label,
         eta,
+        ops::ClaimStart::from_flag(req.start),
     )?;
     state.changed_in(&entry, "claimed", &claimed);
     let Json(resolved) = resolved_claim_ticket(&entry, &claimed)?;

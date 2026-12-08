@@ -643,13 +643,19 @@ active state.
 It records the current kind of work, while a live claim records who is working now.
 A claim starts the work it leases: an exact claim on a Not Started or Backlog ticket, or
 claim-next on a Not Started one, moves it to Started at `analyzing` in the claim's own
-write (HS2-K6KG1T). Automatic claim-next never selects Backlog (HS2-K6Q8TW);
+write (HS2-K6KG1T). An exact claim may opt out (HS2-QZVKDV: CLI `claim --no-start`, HTTP
+and MCP `start: false`): it leases a Not Started ticket and leaves its status, phase and
+activity notes unchanged, and the claim lasts through ordinary edits and release as any
+other. The opt-out refuses a Backlog ticket, which is inactive, so its claim would end at
+the next edit; claim-next refuses it outright. Automatic claim-next never selects Backlog (HS2-K6Q8TW);
 existing Started tickets retain their phase across release, renewal, and exact reclaim.
 Leaving Started clears it. Legacy Started tickets may have no phase.
-A phase belongs only to Started: an edit that sets a phase on a ticket whose resulting
-status is not Started is refused (HTTP and MCP 400) and writes nothing, instead of
-dropping the phase while reporting success. Setting `status: started` in the same edit
-starts the ticket at that phase; clearing the phase stays a no-op.
+A phase belongs only to Started. Recording a phase alone on a Not Started or Backlog
+ticket starts it at that phase and keeps its claim (HS2-QZVKDV), so a session that reports
+progress cannot leave its ticket Not Started. A phase on closed work, or beside a status
+other than Started in the same edit, is refused (HTTP and MCP 400) and writes nothing,
+instead of dropping the phase while reporting success. Setting `status: started` in the
+same edit starts the ticket at that phase; clearing the phase stays a no-op.
 An edit that ends a claim because the ticket left the active statuses says so: CLI
 `edit` prints a `Released <worker>'s claim on <slug>` warning, and the HTTP (store,
 checkout, and provider-connection routes) and MCP update results carry it in `warnings`;

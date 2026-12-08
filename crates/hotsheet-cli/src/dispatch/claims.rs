@@ -75,17 +75,25 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             worker,
             label,
             lease_minutes,
-            // `--start` is accepted for compatibility; a claim always starts the ticket.
+            // `--start` is accepted for compatibility; it is the default.
             start: _,
+            no_start,
             eta,
         } => cmd_claim(
             path,
             &ctx.cwd,
             &id,
-            &worker_id(worker)?,
-            label,
-            lease(lease_minutes)?,
-            eta.as_deref(),
+            ClaimRequest {
+                worker: &worker_id(worker)?,
+                label,
+                lease_minutes: lease(lease_minutes)?,
+                eta: eta.as_deref(),
+                start: if no_start {
+                    ops::ClaimStart::Keep
+                } else {
+                    ops::ClaimStart::Start
+                },
+            },
         ),
         Cmd::Release {
             id,
@@ -471,28 +479,50 @@ pub(crate) fn cmd_claim_next_in_checkout(
     Ok(())
 }
 
+/// One exact claim's options (HS2-QZVKDV adds `start`).
+pub(crate) struct ClaimRequest<'a> {
+    pub(crate) worker: &'a str,
+    pub(crate) label: Option<String>,
+    pub(crate) lease_minutes: i64,
+    pub(crate) eta: Option<&'a str>,
+    pub(crate) start: ops::ClaimStart,
+}
+
 pub(crate) fn cmd_claim(
     path: &PathBuf,
     cwd: &Path,
     id: &str,
-    worker: &str,
-    label: Option<String>,
-    lease_minutes: i64,
-    eta: Option<&str>,
+    request: ClaimRequest<'_>,
 ) -> Result<()> {
+    let ClaimRequest {
+        worker,
+        label,
+        lease_minutes,
+        eta,
+        start,
+    } = request;
     let store = FsStore::open(path)?;
     let ticket = resolve(&store, id)?;
     let now_dt = OffsetDateTime::now_utc();
     let now = Timestamp::from_datetime(now_dt);
     let lease = lease_until(now_dt, lease_minutes);
     let eta = eta.map(|raw| ops::parse_claim_eta(&now, raw)).transpose()?;
-    let claimed = ops::claim_with_eta(&store, &ticket.id, &now, lease, worker, label, eta)?;
+    let claimed =
+        ops::claim_with_options(&store, &ticket.id, &now, lease, worker, label, eta, start)?;
     println!(
         "Claimed {} for {worker} (lease {lease_minutes}m{})",
         claimed.slug,
         eta_suffix(&claimed)
     );
-    println!("{}", phase_hint(&claimed));
+    if claimed.status == hotsheet_model::Status::Started {
+        println!("{}", phase_hint(&claimed));
+    } else {
+        // HS2-QZVKDV: a claim that kept the status.
+        println!(
+            "Not started: {} keeps its status. Start it with `edit {} --status started` (or a `--started-phase` edit) before working it; a change that only prepares it leaves the status alone.",
+            claimed.slug, claimed.slug
+        );
+    }
     // HS2-BAK4BC: claims take blocked tickets; say so instead of claiming silently.
     if let Some(notice) = ops::blocked_claim_notice(&claimed) {
         println!("{notice}");

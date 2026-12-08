@@ -32614,6 +32614,11 @@ components:
           maximum: 1440
         eta:
           type: string
+        start:
+          description:
+            HS2-QZVKDV. false leases the ticket without starting it; a Not Started ticket keeps its status and phase.
+            Omitted or true starts it. A Backlog ticket refuses false (409).
+          type: boolean
       additionalProperties: false
     ClaimNextTicket:
       type: object

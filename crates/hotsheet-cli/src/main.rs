@@ -1054,9 +1054,14 @@ enum Cmd {
         /// Lease length in minutes, 1 to 1440 (default 30, HS2-1D5NM4).
         #[arg(long)]
         lease_minutes: Option<i64>,
-        /// Compatibility flag; exact claims now always start Not Started tickets.
-        #[arg(long)]
+        /// Compatibility flag; an exact claim starts a Not Started ticket unless --no-start.
+        #[arg(long, conflicts_with = "no_start")]
         start: bool,
+        /// Lease the ticket without starting it: a Not Started ticket keeps its status and
+        /// phase until `edit --status started` or a `--started-phase` edit starts it
+        /// (HS2-QZVKDV). Refused for a Backlog ticket.
+        #[arg(long)]
+        no_start: bool,
         /// Estimated completion time for a non-trivial ticket: a duration from now (`45m`,
         /// `2h`, `1h30m`) or an RFC 3339 timestamp (HS2-DQQ0AX).
         #[arg(long)]

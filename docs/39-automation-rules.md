@@ -61,6 +61,13 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   set), and the same claim fence. The session claims that exact ticket and receives the rule's
   instructions or the command's prompt, followed by a line naming the rule and the ticket
   (`$hotsheet` and that line when the command has no prompt). Nothing is created; the matched ticket is the one worked.
+- **Claimed, not started (HS2-QZVKDV).** Hot Sheet takes a rule session's claim without
+  starting the ticket, in the background and in a new terminal, so a prepare-only rule (such
+  as one that only picks a milestone) releases it still Not Started. Its line says so: start
+  the ticket (set its status, or record a started phase) before beginning the ticket's actual
+  work, and leave the status alone for a change that only prepares it. A Backlog match is
+  still claimed and started, because a claim that left Backlog work inactive would end at its
+  next edit. Manual AI command runs, schedules and `claim-next` still start the ticket.
 - **Notes.** A note from `hotsheet-automation` records that the rule started a session, naming
   the AI tool and the command (or "with the rule's instructions"), or that it could not, with the delivery's reason code (no AI tool, the
   ticket already claimed, and so on). Delivery failures after the session started are noted and

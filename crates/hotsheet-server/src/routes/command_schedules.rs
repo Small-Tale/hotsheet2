@@ -349,6 +349,7 @@ pub(crate) async fn run_ai(
                 ticket_slug: &ticket.slug,
                 occurrence_date: None,
                 prompt: None,
+                keep_status: false,
                 now_ms: Timestamp::now().as_millisecond(),
             },
         )
@@ -408,6 +409,7 @@ pub(crate) async fn run_ai(
                 ticket_slug: &ticket_slug,
                 occurrence_date: None,
                 prompt: None,
+                keep_status: false,
                 now_ms: Timestamp::now().as_millisecond(),
             };
             let result = wait_for_delivery(&state, &target, accepted, |tool| {
@@ -545,6 +547,7 @@ pub(crate) async fn start_ai_session_for_ticket(
         occurrence_date: None,
         now_ms: Timestamp::now().as_millisecond(),
         prompt: Some(prompt),
+        keep_status: true,
     };
     let attempt = try_command_providers(state, &target, candidates.into_iter(), false).await;
     let (start, failure, pending) = match attempt {
@@ -621,6 +624,7 @@ pub(crate) async fn start_ai_session_for_ticket(
                 occurrence_date: None,
                 now_ms: Timestamp::now().as_millisecond(),
                 prompt: Some(&prompt),
+                keep_status: true,
             };
             let result = wait_for_delivery(&state, &target, accepted, |tool| {
                 if let Some(id) = &run_id {
@@ -1232,6 +1236,23 @@ struct DeliveryTarget<'a> {
     /// The turn's text when it is not the standard "work this ticket" prompt: an automation
     /// rule's command prompt for the new ticket it matched (HS2-DFC0T3).
     prompt: Option<&'a str>,
+    /// HS2-QZVKDV: an automation rule's session claims without starting a Not Started
+    /// ticket; its prompt tells it to start the ticket before working it.
+    keep_status: bool,
+}
+
+/// HS2-QZVKDV: how a delivery claims its ticket. A rule session keeps a Not Started
+/// ticket's status; Backlog still starts, because a claim that left it inactive would end at
+/// its next edit (HS2-K6KG1T).
+pub(crate) fn rule_claim_start(
+    keep_status: bool,
+    status: hotsheet_model::Status,
+) -> ops::ClaimStart {
+    if keep_status && status != hotsheet_model::Status::Backlog {
+        ops::ClaimStart::Keep
+    } else {
+        ops::ClaimStart::Start
+    }
 }
 
 async fn deliver_one(state: &AppState, target: DeliveryTarget<'_>) -> DeliveryAttempt {
@@ -1281,7 +1302,7 @@ async fn try_command_providers(
         );
         let worker = hotsheet_aitools::session_worker_id(&provider.tool, &connection_id);
         let now = crate::now();
-        let claim = match ops::claim_with_eta(
+        let claim = match ops::claim_with_options(
             &entry.store,
             &ticket.id,
             &now,
@@ -1296,6 +1317,7 @@ async fn try_command_providers(
                 .into(),
             ),
             None,
+            rule_claim_start(target.keep_status, ticket.status),
         ) {
             Ok(ticket) => {
                 state.changed_in(&entry, "claimed", &ticket);
@@ -1847,6 +1869,7 @@ async fn deliver_pending_at(
                     ticket_slug,
                     occurrence_date: Some(&occurrence_date),
                     prompt: None,
+                    keep_status: false,
                     now_ms,
                 },
             )
@@ -1916,6 +1939,7 @@ async fn deliver_pending_at(
                         ticket_slug: &ticket_slug,
                         occurrence_date: Some(&occurrence_date),
                         prompt: None,
+                        keep_status: false,
                         now_ms,
                     };
                     let result = wait_for_delivery(&state, &target, accepted, |_| {

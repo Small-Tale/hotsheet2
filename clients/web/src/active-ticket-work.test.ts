@@ -32,6 +32,13 @@ describe('active ticket work', () => {
         now,
       ),
     ).toBe(false);
+    // HS2-QZVKDV: an automation rule's claim leaves the ticket Not Started; it still shows as worked on.
+    expect(
+      isTicketActivelyWorkedOn(
+        { status: 'not_started', claimed_by: 'rule', claim_lease_expires_at: '2026-09-02T12:30:00Z' },
+        now,
+      ),
+    ).toBe(true);
   });
 
   it('schedules the nearest live expiry while ignoring released and stale claims', () => {

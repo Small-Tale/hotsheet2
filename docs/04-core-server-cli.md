@@ -1773,9 +1773,11 @@ skips Backlog tickets: Backlog is parked work, not ready work, even with a legac
 flag, and moving a ticket back to Not Started makes it selectable again (HS2-K6Q8TW).
 Orchestration project plans name their tickets explicitly and are not automatic queue
 selection. Every claim surface (CLI, MCP, HTTP) starts a Not Started or Backlog ticket in
-the claim's write, and a
-started-phase edit on a ticket that is not Started is refused rather than ignored
-([02](02-ticket-storage.md) "Started phases", HS2-K6KG1T).
+the claim's write unless an exact claim opts out with CLI `--no-start` or HTTP/MCP
+`start: false`, which leases a Not Started ticket without starting it and is refused for
+Backlog and for claim-next (HS2-QZVKDV). A started-phase edit starts a Not Started or
+Backlog ticket at that phase, and on closed work is refused rather than ignored
+([02](02-ticket-storage.md) "Started phases", HS2-K6KG1T, HS2-QZVKDV).
 Create requests may also carry an initial `status` of `not_started`, `started`, or
 `backlog`; omitting it remains backward-compatible and defaults to `not_started`.
 Backlog creation clears `up_next`, and terminal/archive statuses must be reached through

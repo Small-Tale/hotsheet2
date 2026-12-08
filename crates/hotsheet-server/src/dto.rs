@@ -564,6 +564,23 @@ pub(crate) struct ClaimReq {
     pub(crate) lease_minutes: Option<i64>,
     /// Estimated completion time: a duration such as `45m` or an RFC 3339 timestamp (HS2-DQQ0AX).
     pub(crate) eta: Option<String>,
+    /// Exact claims only: `false` leases the ticket without starting it (HS2-QZVKDV). Absent
+    /// or `true` starts a Not Started ticket, as before. Claim-next refuses `false`.
+    pub(crate) start: Option<bool>,
+}
+
+impl ClaimReq {
+    /// HS2-QZVKDV: claim-next always starts what it selects, so it refuses the opt-out
+    /// instead of ignoring it.
+    pub(crate) fn require_start(&self) -> Result<(), crate::api_error::ApiError> {
+        if self.start == Some(false) {
+            return Err(crate::api_error::ApiError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                "start: false is only for an exact claim; claim-next always starts the ticket it selects",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// `POST /claim-next` bodies: a [`ClaimReq`] plus the human-assignment scope

@@ -1,6 +1,7 @@
 //! HS2-K6KG1T transition tests: a claim starts the work it leases from Not Started or
-//! Backlog, a phase edit never applies to a ticket outside Started, and an edit that ends a
-//! claim says so instead of dropping it silently.
+//! Backlog unless it asks to keep the status (HS2-QZVKDV), a phase edit starts open
+//! unstarted work and never applies to closed work, and an edit that ends a claim says so
+//! instead of dropping it silently.
 
 use super::*;
 use crate::store::StoreMetadata;
@@ -149,68 +150,222 @@ fn hs2_k6kg1t_phase_edits_on_a_claimed_backlog_ticket_keep_the_claim() {
     assert_eq!(history, [ClaimEventKind::Claim], "no release was recorded");
 }
 
+/// HS2-QZVKDV (replacing HS2-K6KG1T's refusal for open work): a phase alone starts a Not
+/// Started or Backlog ticket at that phase and keeps its claim; closed work and a phase
+/// beside another status are still refused and write nothing.
 #[test]
-fn hs2_k6kg1t_a_phase_outside_started_is_refused_and_writes_nothing() {
+fn hs2_qzvkdv_a_phase_starts_open_unstarted_work_and_is_refused_on_closed_work() {
     let (_d, store) = store();
-    for (n, from) in [(1, Status::NotStarted), (2, Status::Backlog)] {
+    for (n, from, label) in [
+        (1, Status::NotStarted, "Not Started"),
+        (2, Status::Backlog, "Backlog"),
+    ] {
         let t = add(&store, n, from);
-        let error = set(
-            &store,
-            &t.id,
-            "2026-11-26T00:01:00Z",
-            phase(StartedPhase::Working),
-        )
-        .unwrap_err();
-        assert!(matches!(
-            error,
-            StoreError::StartedPhaseRequiresStarted { .. }
-        ));
-        assert!(error.to_string().contains("not Started"), "{error}");
-        assert_eq!(store.read_ticket(&t.id).unwrap(), t);
         // Clearing a phase that does not exist stays a harmless no-op.
         let cleared = set(
             &store,
             &t.id,
-            "2026-11-26T00:02:00Z",
+            "2026-11-26T00:01:00Z",
             TicketPatch {
                 started_phase: Some(None),
                 ..Default::default()
             },
         )
         .unwrap();
-        assert_eq!(cleared, t);
-        // Status and phase in one edit start the ticket at that phase.
+        assert_eq!(cleared, t, "{label}");
         let started = set(
             &store,
             &t.id,
+            "2026-11-26T00:02:00Z",
+            phase(StartedPhase::Working),
+        )
+        .unwrap();
+        assert_eq!(started.status, Status::Started, "{label}");
+        assert_eq!(
+            started.started_phase,
+            Some(StartedPhase::Working),
+            "{label}"
+        );
+        let texts: Vec<_> = started.notes.iter().map(|n| n.text.as_str()).collect();
+        assert!(
+            texts.iter().any(|t| t.starts_with("Status changed from")),
+            "{label}: {texts:?}"
+        );
+        // Status and phase in one edit still start the ticket at that phase.
+        let again = add(&store, n + 10, from);
+        let both = set(
+            &store,
+            &again.id,
             "2026-11-26T00:03:00Z",
             TicketPatch {
                 status: Some(Status::Started),
-                started_phase: Some(Some(StartedPhase::Working)),
+                started_phase: Some(Some(StartedPhase::Planning)),
                 ..Default::default()
             },
         )
         .unwrap();
-        assert_eq!(started.status, Status::Started);
-        assert_eq!(started.started_phase, Some(StartedPhase::Working));
+        assert_eq!(both.started_phase, Some(StartedPhase::Planning), "{label}");
     }
-    // A phase alongside a status that leaves Started is refused as a whole.
-    let t = add(&store, 3, Status::Started);
-    let before = store.read_ticket(&t.id).unwrap();
-    assert!(matches!(
-        set(
+    for (n, closed) in [
+        (3, Status::Completed),
+        (4, Status::Verified),
+        (5, Status::Archive),
+        (6, Status::Deleted),
+    ] {
+        let t = add(&store, n, closed);
+        let error = set(
             &store,
             &t.id,
             "2026-11-26T00:04:00Z",
-            TicketPatch {
-                status: Some(Status::Backlog),
-                started_phase: Some(Some(StartedPhase::Working)),
-                ..Default::default()
-            },
-        ),
-        Err(StoreError::StartedPhaseRequiresStarted { .. })
-    ));
+            phase(StartedPhase::Working),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(error, StoreError::StartedPhaseRequiresStarted { .. }),
+            "{closed:?}"
+        );
+        assert!(error.to_string().contains("not Started"), "{error}");
+        assert_eq!(store.read_ticket(&t.id).unwrap(), t, "{closed:?}");
+    }
+    // A phase alongside a status that leaves Started is refused as a whole.
+    let t = add(&store, 7, Status::Started);
+    let before = store.read_ticket(&t.id).unwrap();
+    for other in [Status::Backlog, Status::NotStarted] {
+        assert!(matches!(
+            set(
+                &store,
+                &t.id,
+                "2026-11-26T00:05:00Z",
+                TicketPatch {
+                    status: Some(other),
+                    started_phase: Some(Some(StartedPhase::Working)),
+                    ..Default::default()
+                },
+            ),
+            Err(StoreError::StartedPhaseRequiresStarted { .. })
+        ));
+    }
     assert_eq!(store.read_ticket(&t.id).unwrap(), before);
+}
+
+fn keep_at(store: &FsStore, id: &Ulid, at: &str, worker: &str) -> Result<Ticket, OpError> {
+    let now = ts(at);
+    claim_with_options(
+        store,
+        id,
+        &now,
+        now.plus_minutes(30),
+        worker,
+        Some("Automation rule".into()),
+        None,
+        ClaimStart::Keep,
+    )
+}
+
+/// HS2-QZVKDV: a claim that keeps the status leases a Not Started ticket without touching
+/// its status, phase or notes; edits keep the claim; a phase write or an explicit status
+/// starts it under the same claim; release leaves whatever status the session set.
+#[test]
+fn hs2_qzvkdv_a_keep_claim_leases_without_starting() {
+    let (_d, store) = store();
+    let t = add(&store, 1, Status::NotStarted);
+    let claimed = keep_at(&store, &t.id, "2026-11-26T00:01:00Z", "rule-1").unwrap();
+    assert_eq!(claimed.status, Status::NotStarted);
+    assert_eq!(claimed.started_phase, None);
+    assert_eq!(claimed.notes, t.notes, "no status or phase activity");
+    assert_eq!(claimed.claimed_by.as_deref(), Some("rule-1"));
+    assert_eq!(claimed.worker_label.as_deref(), Some("Automation rule"));
+    assert_eq!(claimed.claim_count, 1);
+    // A retry by the holder stays idempotent and still does not start it.
+    let retry = keep_at(&store, &t.id, "2026-11-26T00:02:00Z", "rule-1").unwrap();
+    assert_eq!((retry.status, retry.claim_count), (Status::NotStarted, 1));
+    // Another worker cannot take the live claim.
+    assert!(matches!(
+        keep_at(&store, &t.id, "2026-11-26T00:03:00Z", "other"),
+        Err(OpError::WrongWorker { .. })
+    ));
+    // An ordinary edit (a milestone, a note) keeps the claim on a Not Started ticket.
+    let edited = set(
+        &store,
+        &t.id,
+        "2026-11-26T00:04:00Z",
+        TicketPatch {
+            priority: Some(Priority::High),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(edited.claimed_by.as_deref(), Some("rule-1"));
+    assert_eq!(edited.status, Status::NotStarted);
+    // Prepare-only: release leaves it Not Started.
+    let released = release(&store, &t.id, ts("2026-11-26T00:05:00Z"), "rule-1", false).unwrap();
+    assert_eq!(released.status, Status::NotStarted);
+    assert!(released.claimed_by.is_none());
+
+    // Working the ticket: a phase write starts it and keeps the claim.
+    let worked = add(&store, 2, Status::NotStarted);
+    keep_at(&store, &worked.id, "2026-11-26T00:06:00Z", "rule-2").unwrap();
+    let phased = set(
+        &store,
+        &worked.id,
+        "2026-11-26T00:07:00Z",
+        phase(StartedPhase::Working),
+    )
+    .unwrap();
+    assert_eq!(phased.status, Status::Started);
+    assert_eq!(phased.started_phase, Some(StartedPhase::Working));
+    assert_eq!(phased.claimed_by.as_deref(), Some("rule-2"));
+    // An explicit status start keeps the claim the same way.
+    let explicit = add(&store, 3, Status::NotStarted);
+    keep_at(&store, &explicit.id, "2026-11-26T00:08:00Z", "rule-3").unwrap();
+    let started = set(
+        &store,
+        &explicit.id,
+        "2026-11-26T00:09:00Z",
+        status(Status::Started),
+    )
+    .unwrap();
+    assert_eq!(started.started_phase, Some(StartedPhase::Analyzing));
+    assert_eq!(started.claimed_by.as_deref(), Some("rule-3"));
+    // An ordinary claim by the holder after a keep claim starts it.
+    let then_start = add(&store, 4, Status::NotStarted);
+    keep_at(&store, &then_start.id, "2026-11-26T00:10:00Z", "w").unwrap();
+    let upgraded = claim_at(&store, &then_start.id, "2026-11-26T00:11:00Z", "w").unwrap();
+    assert_eq!(upgraded.status, Status::Started);
+    assert_eq!(upgraded.claim_count, 1);
+}
+
+/// HS2-QZVKDV: a keep claim refuses Backlog (its claim would end at the next edit), writes
+/// nothing, and leaves an already Started ticket's status and phase alone.
+#[test]
+fn hs2_qzvkdv_a_keep_claim_refuses_backlog_and_keeps_started() {
+    let (_d, store) = store();
+    let backlog = add(&store, 1, Status::Backlog);
+    let error = keep_at(&store, &backlog.id, "2026-11-26T00:01:00Z", "w").unwrap_err();
+    assert!(matches!(error, OpError::ClaimUnavailable { .. }));
+    assert!(error.to_string().contains("Backlog"), "{error}");
+    assert_eq!(store.read_ticket(&backlog.id).unwrap(), backlog);
+    let started = add(&store, 2, Status::Started);
+    let phased = set(
+        &store,
+        &started.id,
+        "2026-11-26T00:02:00Z",
+        phase(StartedPhase::Planning),
+    )
+    .unwrap();
+    let kept = keep_at(&store, &started.id, "2026-11-26T00:03:00Z", "w").unwrap();
+    assert_eq!(kept.status, Status::Started);
+    assert_eq!(kept.started_phase, Some(StartedPhase::Planning));
+    assert_eq!(kept.notes, phased.notes);
+    // Closed work is unclaimable either way.
+    let done = add(&store, 3, Status::Completed);
+    assert!(matches!(
+        keep_at(&store, &done.id, "2026-11-26T00:04:00Z", "w"),
+        Err(OpError::ClaimUnavailable { .. })
+    ));
+    assert_eq!(ClaimStart::from_flag(Some(false)), ClaimStart::Keep);
+    assert_eq!(ClaimStart::from_flag(Some(true)), ClaimStart::Start);
+    assert_eq!(ClaimStart::from_flag(None), ClaimStart::Start);
 }
 
 #[test]
@@ -266,17 +421,6 @@ fn hs2_k6kg1t_a_legacy_claim_on_backlog_is_taken_over_or_kept_explicitly() {
         Err(OpError::WrongWorker { .. })
     ));
     assert_eq!(store.read_ticket(&live.id).unwrap(), held);
-    // Its phase edit is refused without touching the claim.
-    assert!(
-        set(
-            &store,
-            &live.id,
-            "2026-11-26T00:11:00Z",
-            phase(StartedPhase::Working)
-        )
-        .is_err()
-    );
-    assert_eq!(store.read_ticket(&live.id).unwrap(), held);
     // Starting it keeps the holder's claim.
     let started = set(
         &store,
@@ -287,6 +431,20 @@ fn hs2_k6kg1t_a_legacy_claim_on_backlog_is_taken_over_or_kept_explicitly() {
     .unwrap();
     assert_eq!(started.claimed_by.as_deref(), Some("w1"));
     assert_eq!(ops_notice(&held, &started), None);
+    // So does a phase edit, which starts it at that phase (HS2-QZVKDV).
+    let phased_backlog = add(&store, 4, Status::Backlog);
+    let phased_held = legacy_claim(&store, &phased_backlog.id, "w1", "2026-11-26T01:00:00Z");
+    let phased = set(
+        &store,
+        &phased_backlog.id,
+        "2026-11-26T00:11:00Z",
+        phase(StartedPhase::Working),
+    )
+    .unwrap();
+    assert_eq!(phased.status, Status::Started);
+    assert_eq!(phased.started_phase, Some(StartedPhase::Working));
+    assert_eq!(phased.claimed_by.as_deref(), Some("w1"));
+    assert_eq!(ops_notice(&phased_held, &phased), None);
     // The holder's own claim retry also starts a still-Backlog legacy ticket.
     let retried = add(&store, 3, Status::Backlog);
     legacy_claim(&store, &retried.id, "w1", "2026-11-26T01:00:00Z");

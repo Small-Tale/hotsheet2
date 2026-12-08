@@ -1,6 +1,7 @@
 //! HS2-K6KG1T: the reported CLI sequence on a real binary and an isolated store. A claim
-//! starts a Not Started or Backlog ticket, a phase edit keeps the claim, a phase edit outside
-//! Started is refused, and an edit that ends a claim says so.
+//! starts a Not Started or Backlog ticket unless `--no-start` (HS2-QZVKDV), a phase edit keeps
+//! the claim and starts open unstarted work, a phase edit on closed work is refused, and an
+//! edit that ends a claim says so.
 
 use assert_cmd::Command;
 use predicates::prelude::*;
@@ -128,29 +129,73 @@ fn hs2_cm8tp8_closed_backlog_requires_reopening_before_exact_claim() {
     assert_eq!(field(&reopened, "duplicate_of"), None);
 }
 
+/// HS2-QZVKDV: a phase edit alone starts open unstarted work at that phase; closed work
+/// refuses it and writes nothing.
 #[test]
-fn hs2_k6kg1t_phase_edit_outside_started_is_refused_without_writing() {
+fn hs2_qzvkdv_phase_edit_starts_open_work_and_is_refused_on_closed_work() {
     let f = Fixture::new();
     for status in ["backlog", "not_started"] {
         let slug = f.new_ticket(&format!("unclaimed {status}"), Some(status));
-        let before = f.show(&slug);
         f.run(&["edit", &slug, "--started-phase", "working"])
-            .failure()
-            .stderr(predicate::str::contains("not Started"))
-            .stdout(predicate::str::contains("Updated").not());
-        assert_eq!(f.show(&slug), before);
-        // Status and phase together start it at that phase.
-        f.run(&[
-            "edit",
-            &slug,
-            "--status",
-            "started",
-            "--started-phase",
-            "working",
-        ])
-        .success();
-        assert_eq!(field(&f.show(&slug), "started_phase"), Some("working"));
+            .success()
+            .stdout(predicate::str::contains(format!("Updated {slug}")));
+        let shown = f.show(&slug);
+        assert_eq!(field(&shown, "status"), Some("started"), "{shown}");
+        assert_eq!(field(&shown, "started_phase"), Some("working"));
     }
+    let done = f.new_ticket("finished work", Some("completed"));
+    let before = f.show(&done);
+    f.run(&["edit", &done, "--started-phase", "working"])
+        .failure()
+        .stderr(predicate::str::contains("not Started"))
+        .stdout(predicate::str::contains("Updated").not());
+    assert_eq!(f.show(&done), before);
+}
+
+/// HS2-QZVKDV: `claim --no-start` leases a Not Started ticket without starting it; the
+/// claim survives ordinary edits; release leaves it Not Started; a phase edit starts it.
+#[test]
+fn hs2_qzvkdv_claim_no_start_leases_without_starting() {
+    let f = Fixture::new();
+    let slug = f.new_ticket("prepare only", None);
+    f.run(&["claim", &slug, "--worker", "rule", "--no-start"])
+        .success()
+        .stdout(predicate::str::contains(format!("Claimed {slug} for rule")))
+        .stdout(predicate::str::contains("Not started"))
+        .stdout(predicate::str::contains("Phase:").not());
+    let shown = f.show(&slug);
+    assert_eq!(field(&shown, "status"), Some("not_started"), "{shown}");
+    assert_eq!(field(&shown, "started_phase"), None);
+    assert!(!shown.contains("Status changed"), "{shown}");
+    assert!(f.claimed().contains(&slug));
+    f.run(&["edit", &slug, "--priority", "high"])
+        .success()
+        .stderr(predicate::str::contains("Released").not());
+    assert!(f.claimed().contains(&slug), "an edit keeps the claim");
+    f.run(&["release", &slug, "--worker", "rule"]).success();
+    assert_eq!(field(&f.show(&slug), "status"), Some("not_started"));
+    assert!(!f.claimed().contains(&slug));
+
+    // Working it: a phase edit under the same claim starts it and keeps the claim.
+    let worked = f.new_ticket("work it", None);
+    f.run(&["claim", &worked, "--worker", "rule", "--no-start"])
+        .success();
+    f.run(&["edit", &worked, "--started-phase", "working"])
+        .success();
+    let shown = f.show(&worked);
+    assert_eq!(field(&shown, "status"), Some("started"));
+    assert_eq!(field(&shown, "started_phase"), Some("working"));
+    assert!(f.claimed().contains(&worked));
+
+    // Backlog refuses the opt-out and is unchanged; --start and --no-start conflict.
+    let backlog = f.new_ticket("someday", Some("backlog"));
+    let backlog_before = f.show(&backlog);
+    f.run(&["claim", &backlog, "--worker", "rule", "--no-start"])
+        .failure()
+        .stderr(predicate::str::contains("Backlog"));
+    assert_eq!(f.show(&backlog), backlog_before);
+    f.run(&["claim", &slug, "--worker", "rule", "--start", "--no-start"])
+        .failure();
 }
 
 #[test]

@@ -1087,7 +1087,13 @@ pub fn update_if<E: From<StoreError>>(
                 (!normalized.is_empty()).then(|| normalized.to_string())
             });
         }
-        if let Some(status) = patch.status {
+        // HS2-QZVKDV: recording progress on open work that has not started starts it, so a
+        // session that reports a phase cannot leave its ticket Not Started. A phase never
+        // reopens closed work: that, or a phase beside another status, is still refused.
+        let implicit_start = patch.status.is_none()
+            && matches!(patch.started_phase, Some(Some(_)))
+            && matches!(t.status, Status::NotStarted | Status::Backlog);
+        if let Some(status) = patch.status.or(implicit_start.then_some(Status::Started)) {
             apply_status(
                 &mut t,
                 status,
@@ -3612,7 +3618,67 @@ pub fn claim_with_eta(
     label: Option<String>,
     eta: Option<Timestamp>,
 ) -> Result<Ticket, OpError> {
+    claim_with_options(
+        store,
+        id,
+        now,
+        lease_expires,
+        worker,
+        label,
+        eta,
+        ClaimStart::Start,
+    )
+}
+
+/// Whether an exact claim starts the ticket it leases (HS2-QZVKDV).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ClaimStart {
+    /// A Not Started or Backlog ticket moves to Started at `analyzing` (the default).
+    #[default]
+    Start,
+    /// Lease the ticket and leave its status, phase and activity notes as they are. Only for
+    /// Not Started and Started tickets: Backlog is inactive, so its claim would end at the
+    /// next edit (HS2-K6KG1T), and it is refused.
+    Keep,
+}
+
+impl ClaimStart {
+    /// The wire flag: `start: false` keeps the status; absent or `true` starts.
+    #[must_use]
+    pub fn from_flag(start: Option<bool>) -> Self {
+        if start == Some(false) {
+            Self::Keep
+        } else {
+            Self::Start
+        }
+    }
+}
+
+/// HS2-QZVKDV: why a claim that keeps the status refuses a Backlog ticket.
+pub const CLAIM_KEEP_BACKLOG_REASON: &str = "it is Backlog, which is inactive, so a claim that does not start it would end at its next edit; claim it without --no-start (start: true), or move it to Not Started first";
+
+/// [`claim_with_eta`] with an explicit [`ClaimStart`] (HS2-QZVKDV).
+#[allow(clippy::too_many_arguments)] // reason: claim_with_eta's arguments plus the start choice (HS2-QZVKDV)
+pub fn claim_with_options(
+    store: &FsStore,
+    id: &Ulid,
+    now: &Timestamp,
+    lease_expires: Timestamp,
+    worker: &str,
+    label: Option<String>,
+    eta: Option<Timestamp>,
+    start: ClaimStart,
+) -> Result<Ticket, OpError> {
     store.with_ticket_transaction(|| {
+        if start == ClaimStart::Keep {
+            let current = store.read_ticket(id)?;
+            if current.status == Status::Backlog {
+                return Err(OpError::ClaimUnavailable {
+                    slug: current.slug,
+                    reason: CLAIM_KEEP_BACKLOG_REASON,
+                });
+            }
+        }
         let (mut t, fresh) = prepare_claim(store, id, now, lease_expires, worker, label, eta)?;
         // HS2-WJF0D8: a store bound to a claim backend takes the claim there first.
         if let Some(gate) = claim_gate::ticket_gate(store)? {
@@ -3623,7 +3689,9 @@ pub fn claim_with_eta(
             };
             check_claim_outcome(store, &gate, &t, worker, now, outcome)?;
         }
-        start_claimed_ticket(&mut t, now);
+        if start == ClaimStart::Start {
+            start_claimed_ticket(&mut t, now);
+        }
         store.write_ticket_committing(&t)?;
         Ok(t)
     })
@@ -6030,20 +6098,8 @@ mod tests {
             )
             .unwrap()
         };
-        // HS2-K6KG1T: a phase patch outside Started is refused and writes nothing.
-        assert!(matches!(
-            update(
-                &store,
-                &id,
-                ts("2026-08-19T00:01:00Z"),
-                TicketPatch {
-                    started_phase: Some(Some(StartedPhase::Planning)),
-                    ..Default::default()
-                },
-            ),
-            Err(StoreError::StartedPhaseRequiresStarted { .. })
-        ));
-        assert!(store.read_ticket(&id).unwrap().notes.is_empty());
+        // A phase alone on unstarted work now starts it (HS2-QZVKDV); that path and the
+        // closed-work refusal are pinned in `claim_status_tests`.
         let started = update(
             &store,
             &id,

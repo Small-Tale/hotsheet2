@@ -542,7 +542,8 @@ fn base_tools_list() -> Value {
                 "worker": str_prop("worker id recorded on the claim; required unless this MCP server has HOTSHEET_WORKER_ID"),
                 "label": str_prop("human-readable worker label"),
                 "lease_minutes": { "type": "integer", "minimum": 1, "maximum": 1440, "description": "lease length in minutes, 1 to 1440 (default 30)" },
-                "eta": str_prop("estimated completion time for a non-trivial ticket: a duration from now (45m, 2h, 1h30m) or an RFC 3339 timestamp")
+                "eta": str_prop("estimated completion time for a non-trivial ticket: a duration from now (45m, 2h, 1h30m) or an RFC 3339 timestamp"),
+                "start": { "type": "boolean", "description": "false leases the ticket without starting it: a Not Started ticket keeps its status and phase until you set the status or record a started phase. Default true. Refused on a Backlog ticket." }
             }, "required": ["id"] }
         },
         {
@@ -4477,6 +4478,12 @@ mod core_backend {
                 }
                 // Coordination: claim next or one exact ticket / release / renew.
                 "POST" if path == "/claim-next" => {
+                    if body.get("start").and_then(Value::as_bool) == Some(false) {
+                        return Err(BackendError {
+                            status: Some(400),
+                            message: "start: false is only for an exact claim; claim-next always starts the ticket it selects".into(),
+                        });
+                    }
                     let scope = claim_next_scope(body, self.store.root())?;
                     let now = (self.now)();
                     let lease = now.plus_minutes(lease_minutes(body)?);
@@ -4498,9 +4505,20 @@ mod core_backend {
                     let worker = claim_worker(body)?;
                     let label = str_field(body, "label");
                     let eta = claim_eta(body, &now)?;
-                    let claimed =
-                        ops::claim_with_eta(&self.store, &t.id, &now, lease, &worker, label, eta)
-                            .map_err(op_err)?;
+                    // HS2-QZVKDV: `start: false` leases without starting, as over HTTP.
+                    let start =
+                        ops::ClaimStart::from_flag(body.get("start").and_then(Value::as_bool));
+                    let claimed = ops::claim_with_options(
+                        &self.store,
+                        &t.id,
+                        &now,
+                        lease,
+                        &worker,
+                        label,
+                        eta,
+                        start,
+                    )
+                    .map_err(op_err)?;
                     Ok(self.with_provisional(self.api(&claimed)?, &claimed))
                 }
                 "POST"
@@ -9628,6 +9646,52 @@ mod tests {
         );
     }
 
+    /// HS2-QZVKDV: serverless MCP `hotsheet_claim` with `start: false` leases without
+    /// starting; Backlog and claim-next refuse the opt-out.
+    #[test]
+    fn hs2_qzvkdv_corebackend_claim_can_keep_the_status() {
+        let (_d, backend) = core();
+        let created = call(&backend, "hotsheet_create", json!({ "title": "prepare" }));
+        let slug = created["slug"].as_str().unwrap().to_string();
+        let kept = call(
+            &backend,
+            "hotsheet_claim",
+            json!({ "id": slug, "worker": "rule", "start": false }),
+        );
+        assert_eq!(kept["status"], "not_started", "{kept}");
+        assert_eq!(kept["claimed_by"], "rule");
+        let parked = call(
+            &backend,
+            "hotsheet_create",
+            json!({ "title": "parked", "status": "backlog" }),
+        );
+        let refused = call(
+            &backend,
+            "hotsheet_claim",
+            json!({ "id": parked["slug"], "worker": "rule", "start": false }),
+        );
+        assert!(
+            refused["error"].as_str().unwrap().contains("Backlog"),
+            "{refused}"
+        );
+        let next = call(
+            &backend,
+            "hotsheet_claim_next",
+            json!({ "worker": "auto", "start": false }),
+        );
+        assert!(
+            next["error"].as_str().unwrap().contains("exact claim"),
+            "{next}"
+        );
+        let started = call(
+            &backend,
+            "hotsheet_update",
+            json!({ "id": slug, "started_phase": "planning" }),
+        );
+        assert_eq!(started["status"], "started", "{started}");
+        assert_eq!(started["claimed_by"], "rule");
+    }
+
     /// HS2-K6Q8TW: serverless MCP claim-next skips a parked Backlog ticket; an exact claim
     /// takes and starts it.
     #[test]
@@ -9650,7 +9714,7 @@ mod tests {
     }
 
     /// HS2-K6KG1T: over serverless MCP, a claim starts a Backlog ticket, a phase update keeps
-    /// the claim, a phase outside Started is refused, and an update that ends a claim says so.
+    /// the claim, a phase on closed work is refused, and an update that ends a claim says so.
     #[test]
     fn hs2_k6kg1t_corebackend_claim_starts_backlog_and_names_a_released_claim() {
         let (_d, backend) = core();
@@ -9660,10 +9724,21 @@ mod tests {
             json!({ "title": "shelved work", "status": "backlog" }),
         );
         let slug = created["slug"].as_str().unwrap().to_string();
+        // HS2-QZVKDV: a phase alone starts open work, so closed work carries the refusal.
+        let finished = call(
+            &backend,
+            "hotsheet_create",
+            json!({ "title": "finished work" }),
+        );
+        call(
+            &backend,
+            "hotsheet_update",
+            json!({ "id": finished["slug"], "status": "completed" }),
+        );
         let refused = call(
             &backend,
             "hotsheet_update",
-            json!({ "id": slug, "started_phase": "working" }),
+            json!({ "id": finished["slug"], "started_phase": "working" }),
         );
         assert!(
             refused["error"].as_str().unwrap().contains("not Started"),

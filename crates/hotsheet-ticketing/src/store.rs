@@ -272,7 +272,9 @@ pub enum StoreError {
         "{MANAGED_LIFECYCLE_UNSUPPORTED}: this lifecycle operation is unavailable for managed ticket {slug}"
     )]
     ManagedLifecycleUnsupported { slug: String },
-    /// HS2-K6KG1T: a started phase was requested for a ticket that is not Started.
+    /// HS2-K6KG1T: a started phase was requested for a ticket that is not Started. Since
+    /// HS2-QZVKDV a phase alone starts Not Started and Backlog work, so this is a closed
+    /// ticket, or a phase beside a status other than Started.
     #[error(
         "{slug} is {status}, not Started, so it has no started phase. Set the status to started in the same edit, or claim it, which starts it."
     )]

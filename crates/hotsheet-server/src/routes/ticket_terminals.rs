@@ -135,7 +135,7 @@ pub(crate) async fn start_ai_terminal_for_ticket(
         let terminal_id = Ulid::new().to_string();
         let worker = hotsheet_aitools::session_worker_id(&provider.tool, &terminal_id);
         let now = crate::now();
-        match ops::claim_with_eta(
+        match ops::claim_with_options(
             &entry.store,
             &ticket.id,
             &now,
@@ -143,6 +143,8 @@ pub(crate) async fn start_ai_terminal_for_ticket(
             &worker,
             Some(start.claim_note.to_owned()),
             None,
+            // HS2-QZVKDV: only automation rules start these sessions.
+            crate::routes::command_schedules::rule_claim_start(true, ticket.status),
         ) {
             Ok(claimed) => state.changed_in(&entry, "claimed", &claimed),
             Err(ops::OpError::WrongWorker { .. } | ops::OpError::ClaimUnavailable { .. }) => {

@@ -56,7 +56,10 @@ policy changes at a safe ticket/integration boundary, never during active work.
    with the atomic CLI form
    `hotsheet-cli claim <id> --worker <worker> [--label <label>] [--lease-minutes N]`,
    which acquires the claim and changes Not Started to Started in one durable write.
-   Do not issue separate claim and status commands. For a ticket that is not trivially
+   Do not issue separate claim and status commands. When Hot Sheet claimed the ticket
+   for your session without starting it (an automation rule's session), start it with
+   `edit <id> --status started` or a `--started-phase` edit before working it; a change
+   that only prepares the ticket leaves its status alone (HS2-QZVKDV). For a ticket that is not trivially
    simple, add `--eta <duration>` (for example `--eta 45m`; MCP `eta`) with an honest
    estimate of when you will finish. Renew
    before the lease expires and before lengthy work with `hotsheet_renew` or

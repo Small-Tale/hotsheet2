@@ -1701,6 +1701,14 @@ ticket over HTTP on a real server socket, then runs MCP `hotsheet_claim`,
 serverless backend, checking `blocked_notice`.
 
 HS2-K6KG1T covers claims starting Backlog work and phase edits keeping the claim.
+HS2-QZVKDV covers claims that keep the status: `ops/claim_status_tests.rs` walks keep claims
+over Not Started, Started, Backlog and closed tickets, then edits, phase writes, explicit
+starts, release and reclaim, plus phase writes starting open work and refusing closed work.
+`crates/hotsheet-cli/tests/claim_status.rs` runs `claim --no-start` on the real binary.
+`crates/hotsheet-server/tests/claim_backlog.rs` covers HTTP `start: false` (with the 409 for
+Backlog and the 400 for claim-next) and MCP through a real socket, and the serverless MCP
+test does the same in-process. `automation.rs` pins the rule claim matrix and prompt
+sentence, and the terminal rule launch leaves its ticket Not Started.
 `hotsheet-ticketing` `src/ops/claim_status_tests.rs` walks claim from Not Started and
 Backlog (Started at `analyzing` in one write), from Started (phase kept), and refusal from
 Completed, Verified, Archive and Deleted; repeated phase edits with no release recorded; a
