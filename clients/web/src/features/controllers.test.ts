@@ -1980,6 +1980,14 @@ describe('conversation feature transitions (HS2-DHYGXJ)', () => {
     const state = chatOwners();
     const plain = await state.ai.aiLaunchConfiguration('ai-shell', false);
     expect(plain?.tool).toBe('codex');
+    // HS2-1D2JED: no provider picked may start a backup; a provider row or a Drive choice may not.
+    expect(plain?.fallback).toBe(true);
+    expect((await state.ai.aiLaunchConfiguration('ai-chat', false, 'codex'))?.fallback).toBeUndefined();
+    state.ai.driveOverridesByProject.value = { [state.active.value!.id]: { tool: 'codex' } };
+    expect((await state.ai.aiLaunchConfiguration('ai-chat', false))?.fallback).toBeUndefined();
+    state.ai.driveOverridesByProject.value = { [state.active.value!.id]: {} };
+    expect((await state.ai.aiLaunchConfiguration('ai-chat', false))?.fallback).toBe(true);
+    state.ai.driveOverridesByProject.value = {};
     const cancelled = state.ai.aiLaunchConfiguration('ai-chat', true);
     state.ai.aiLaunchDialog.cancel();
     expect(await cancelled).toBeUndefined();

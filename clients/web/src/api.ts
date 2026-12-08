@@ -1555,6 +1555,22 @@ export interface AiToolDefaults {
   permission_mode?: string;
   providers?: Record<string, AiProviderDefaults>;
 }
+/** HS2-1D2JED: a provider a default launch passed over, and why. */
+export interface SkippedLaunchProvider {
+  tool: string;
+  reason: 'limited' | 'failed';
+  /** When a limited provider's limit resets, in Unix milliseconds. */
+  until_ms?: number;
+  message?: string;
+}
+/** HS2-1D2JED: how a default launch (`tool: "default"`) chose its provider. */
+export interface LaunchOutcome {
+  skipped: SkippedLaunchProvider[];
+  /** Every provider looked limited, so the default started anyway. */
+  all_limited: boolean;
+}
+/** A launch selection; `fallback` lets the server start a backup when the person picked no provider. */
+export type AiLaunchSelection = AiToolDefaults & { fallback?: boolean };
 export interface ToolConnection {
   id: string;
   tool: string;
@@ -1577,6 +1593,8 @@ export interface ToolConnection {
   last_event_at_ms?: number;
   /** The longest-running open tool call of the running turn, while busy. */
   in_flight_tool?: InFlightTool;
+  /** Only on a default launch's reply (HS2-1D2JED). */
+  launch?: LaunchOutcome;
 }
 export interface MessageConnectionReceipt {
   delivered: boolean;

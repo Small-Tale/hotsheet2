@@ -4,7 +4,7 @@ use hotsheet_ticketing::{Settings, commands::CommandDefinition};
 use crate::routes::permissions;
 use crate::{ApiError, AppState};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CommandProvider {
     pub tool: String,
     pub model: Option<String>,
@@ -39,6 +39,23 @@ pub(super) fn ordered_command_providers(
         .map(str::trim)
         .filter(|tool| !tool.is_empty())
         .unwrap_or(&saved.tool);
+    ordered_providers(
+        preferred,
+        (command.model.clone(), command.effort.clone()),
+        saved,
+        installed,
+    )
+}
+
+/// The saved provider order starting at `preferred`, each installed provider with its own saved
+/// settings (else its manifest defaults). `overrides` (model, effort) apply to `preferred` only.
+/// Shared by command delivery (HS2-3WZT3W) and default launches (HS2-1D2JED).
+pub(super) fn ordered_providers(
+    preferred: &str,
+    overrides: (Option<String>, Option<String>),
+    saved: &AiToolDefaults,
+    installed: &[AiToolDescriptor],
+) -> Vec<CommandProvider> {
     let mut candidates: Vec<CommandProvider> = Vec::new();
     for id in std::iter::once(preferred).chain(saved.ordered_tools().skip(1)) {
         let Some(descriptor) = installed
@@ -70,7 +87,7 @@ pub(super) fn ordered_command_providers(
             });
         let is_preferred = id.eq_ignore_ascii_case(preferred);
         let (model_override, effort_override) = if is_preferred {
-            (command.model.clone(), command.effort.clone())
+            overrides.clone()
         } else {
             (None, None)
         };

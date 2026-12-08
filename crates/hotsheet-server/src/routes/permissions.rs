@@ -2,6 +2,7 @@
 
 use crate::api_error::ApiError;
 use crate::routes::checkout_tickets::checkout_source_for_create;
+use crate::routes::launch_provider_order;
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::terminals::{
     TerminalAiConnectionReq, TerminalHookSource, connect_terminal_ai,
@@ -769,7 +770,7 @@ pub(crate) async fn list_connections(State(state): State<AppState>) -> Json<Vec<
     Json(infos)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub(crate) struct CreateDriveConnectionReq {
     tool: String,
     #[serde(default)]
@@ -1136,12 +1137,106 @@ pub(crate) async fn put_ai_settings(
     ))
 }
 
+/// A created chat connection; a default launch (HS2-1D2JED) also says how its provider was chosen.
+#[derive(Serialize)]
+pub(crate) struct CreatedDriveConnection {
+    #[serde(flatten)]
+    info: client_drive::ClientConnectionInfo,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    launch: Option<launch_provider_order::LaunchOutcome>,
+}
+
 pub(crate) async fn create_drive_connection(
     State(state): State<AppState>,
     Json(request): Json<CreateDriveConnectionReq>,
-) -> Result<(StatusCode, Json<client_drive::ClientConnectionInfo>), ApiError> {
+) -> Result<(StatusCode, Json<CreatedDriveConnection>), ApiError> {
+    if request.tool.trim() == launch_provider_order::DEFAULT_LAUNCH_TOOL {
+        let (info, launch) = create_default_drive_connection(state, request).await?;
+        return Ok((
+            StatusCode::CREATED,
+            Json(CreatedDriveConnection {
+                info,
+                launch: Some(launch),
+            }),
+        ));
+    }
     let (info, _) = create_drive_connection_inner(state, request).await?;
-    Ok((StatusCode::CREATED, Json(info)))
+    Ok((
+        StatusCode::CREATED,
+        Json(CreatedDriveConnection { info, launch: None }),
+    ))
+}
+
+/// HS2-1D2JED: start a new chat on the first available provider in the saved order, each with
+/// its own saved settings, moving on when one cannot be prepared. A named tool never gets here.
+async fn create_default_drive_connection(
+    state: AppState,
+    request: CreateDriveConnectionReq,
+) -> Result<
+    (
+        client_drive::ClientConnectionInfo,
+        launch_provider_order::LaunchOutcome,
+    ),
+    ApiError,
+> {
+    if request.session_id.is_some() || request.connection_id.is_some() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "resuming a session needs its own tool, not the default",
+        ));
+    }
+    let settings = match request.checkout.as_deref() {
+        Some(reference) => checkout_settings(&state, reference)?.1,
+        None => Settings::with_global_home(state.store.root(), state.machine_home()),
+    };
+    let installed = discovered_ai_tools_off_runtime(&state, false).await;
+    let saved = configured_ai_defaults(&state, &settings)?
+        .or_else(|| hotsheet_plugins::default_ai_settings(&installed))
+        .ok_or_else(|| {
+            ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "no AI tool is installed")
+                .with_code(DRIVE_CANDIDATE_UNAVAILABLE)
+        })?;
+    let entries =
+        hotsheet_ticketing::orchestration::ToolCapacityRegistry::new(state.machine_home())
+            .entries()
+            .unwrap_or_default();
+    let launch_provider_order::LaunchOrder {
+        candidates,
+        mut outcome,
+    } = launch_provider_order::ordered_launch_providers(
+        &saved,
+        &installed,
+        &entries,
+        client_drive::now_ms(),
+    );
+    let mut last_error = None;
+    for candidate in candidates {
+        let attempt = CreateDriveConnectionReq {
+            tool: candidate.tool.clone(),
+            model: candidate.model,
+            effort: candidate.effort,
+            permission_mode: candidate.permission_mode,
+            ..request.clone()
+        };
+        match create_drive_connection_inner(state.clone(), attempt).await {
+            Ok((info, _)) => return Ok((info, outcome)),
+            Err(error) => {
+                outcome
+                    .skipped
+                    .push(launch_provider_order::SkippedProvider {
+                        tool: candidate.tool,
+                        reason: "failed",
+                        until_ms: None,
+                        message: Some(error.message.clone()),
+                    });
+                last_error = Some(error);
+            }
+        }
+    }
+    Err(last_error.unwrap_or_else(|| {
+        ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "no AI tool is installed")
+            .with_code(DRIVE_CANDIDATE_UNAVAILABLE)
+    }))
 }
 
 async fn create_drive_connection_inner(

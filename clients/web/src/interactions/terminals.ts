@@ -3,7 +3,7 @@ import { type SearchFieldModel } from '@kerfjs/ui/search-field-model';
 import { delegate, delegateCapture, effect, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { type AiToolDefaults, Api } from '../api';
+import { type AiLaunchSelection, type AiToolDefaults, Api } from '../api';
 import { browserRandomId } from '../browser-id';
 import { type ProjectCloseDialogState } from '../components/project-close-dialog';
 import { type ProjectRestoreFailure, projectRestoreTabId } from '../components/project-restore-error';
@@ -153,9 +153,9 @@ export interface TerminalInteractionsDependencies {
     kind: 'ai-shell' | 'ai-chat',
     customize: boolean,
     provider?: string,
-  ) => Promise<AiToolDefaults | undefined>;
+  ) => Promise<AiLaunchSelection | undefined>;
   readonly createDrawerAIChat: (
-    selection: AiToolDefaults,
+    selection: AiLaunchSelection,
     options?: { connectionId?: string; drive?: boolean },
   ) => Promise<
     | DrawerAIChat

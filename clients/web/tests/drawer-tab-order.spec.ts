@@ -122,7 +122,8 @@ async function installFixture(page: import('@playwright/test').Page) {
         status: 201,
         json: {
           id: body.connection_id,
-          tool: body.tool,
+          // A default launch starts the saved default (HS2-1D2JED).
+          tool: body.tool === 'default' ? 'codex' : body.tool,
           project: project.stores[0],
           role: 'main',
           busy: false,

@@ -645,6 +645,63 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
     dispose();
   });
 
+  it('HS2-1D2JED asks the server to choose when no provider was picked and names the tab from the started one', async () => {
+    const { drawer, bindings, calls } = owner();
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'fb',
+            tool: 'codex',
+            project: '/work/a',
+            role: 'main',
+            busy: false,
+            model: 'codex-saved',
+            effort: 'high',
+            launch: { skipped: [{ tool: 'claude', reason: 'limited' }], all_limited: false },
+          }),
+          { status: 201 },
+        ),
+      ),
+    );
+    const tab = await drawer.createDrawerAIChat(
+      { tool: 'claude', model: 'm', effort: 'e', permission_mode: 'ask', fallback: true },
+      { connectionId: 'fb' },
+    );
+    const body = JSON.parse((fetchMock.mock.calls.at(-1)![1] as RequestInit).body as string) as Record<string, unknown>;
+    // The default's own model and permission mode never go along: each provider uses its own.
+    expect(body).toEqual({ tool: 'default', checkout: 'a', connection_id: 'fb' });
+    expect(tab).toMatchObject({ tool: 'codex', name: 'codex chat', model: 'codex-saved', effort: 'high' });
+    expect(bindings.terminalDrawerChatsByProject.value.a.at(-1)).toMatchObject({ tool: 'codex' });
+    expect(calls.showToast).toHaveBeenLastCalledWith('Started on codex. claude is at its usage limit.');
+
+    // A named provider is sent as is, and a default that started itself says nothing.
+    calls.showToast.mockClear();
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'own',
+            tool: 'claude',
+            project: '/work/a',
+            role: 'main',
+            busy: false,
+            launch: { skipped: [], all_limited: false },
+          }),
+          { status: 201 },
+        ),
+      ),
+    );
+    await drawer.createDrawerAIChat({ tool: 'claude', fallback: true }, { connectionId: 'own' });
+    expect(calls.showToast).not.toHaveBeenCalled();
+    await drawer.createDrawerAIChat({ tool: 'claude', model: 'm' }, { connectionId: 'named' });
+    const named = JSON.parse((fetchMock.mock.calls.at(-1)![1] as RequestInit).body as string) as Record<
+      string,
+      unknown
+    >;
+    expect(named).toMatchObject({ tool: 'claude', model: 'm' });
+  });
+
   it('times out a hung AI chat create and clears its drive-pending state (HS2-S2T4VJ)', async () => {
     const { drawer, bindings } = owner();
     fetchMock.mockImplementation(() => new Promise<Response>(() => undefined));

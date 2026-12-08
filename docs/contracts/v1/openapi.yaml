@@ -40092,6 +40092,10 @@ components:
       properties:
         tool:
           type: string
+          description: >-
+            The provider to start. `default` (HS2-1D2JED) asks the server to start the first available provider in the
+            saved order, each with its own saved settings; the reply's `launch` says which were skipped. A named
+            provider never falls back.
         model:
           anyOf:
             - type: string
@@ -40130,6 +40134,11 @@ components:
         - role
         - busy
       properties:
+        launch:
+          description: >-
+            Only on a `default` launch (HS2-1D2JED): the providers passed over, and whether every provider looked
+            limited so the default started anyway.
+          $ref: '#/components/schemas/DriveLaunchOutcome'
         id:
           type: string
         tool:
@@ -40176,6 +40185,36 @@ components:
             count:
               type: integer
           additionalProperties: false
+      additionalProperties: false
+    DriveLaunchOutcome:
+      type: object
+      required:
+        - skipped
+        - all_limited
+      properties:
+        skipped:
+          type: array
+          items:
+            type: object
+            required:
+              - tool
+              - reason
+            properties:
+              tool:
+                type: string
+              reason:
+                type: string
+                enum:
+                  - limited
+                  - failed
+              until_ms:
+                type: integer
+                format: int64
+              message:
+                type: string
+            additionalProperties: false
+        all_limited:
+          type: boolean
       additionalProperties: false
     ClientSession:
       type: object

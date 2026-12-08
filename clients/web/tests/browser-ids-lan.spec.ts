@@ -106,7 +106,8 @@ for (const width of [390, 1280]) {
           const body = request.postDataJSON(),
             connection: ToolConnection = {
               id: body.connection_id,
-              tool: body.tool,
+              // A default launch starts the saved default (HS2-1D2JED).
+              tool: body.tool === 'default' ? 'codex' : body.tool,
               project: server.root,
               role: 'main',
               busy: false,

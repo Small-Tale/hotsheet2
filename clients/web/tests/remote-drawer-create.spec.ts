@@ -142,7 +142,8 @@ test('creates Terminal, AI shell, and AI Chat on the selected remote checkout (H
           chats.push({ project: item.remoteId, body });
           const created = {
             id: String(body.connection_id),
-            tool: String(body.tool),
+            // A default launch starts the saved default (HS2-1D2JED).
+            tool: body.tool === 'default' ? 'claude' : String(body.tool),
             project: item.root,
             role: 'main',
             busy: false,
@@ -225,7 +226,8 @@ test('creates Terminal, AI shell, and AI Chat on the selected remote checkout (H
     expect(launches.map((entry) => entry.body.cwd)).toEqual([server.root, server.root]);
     expect(launches.map((entry) => entry.project)).toEqual([checkouts[0].remoteId, checkouts[0].remoteId]);
     expect(chats).toMatchObject([
-      { project: checkouts[0].remoteId, body: { checkout: server.checkoutId, tool: 'claude' } },
+      // No provider was picked, so the remote host starts its own saved default (HS2-1D2JED).
+      { project: checkouts[0].remoteId, body: { checkout: server.checkoutId, tool: 'default' } },
     ]);
     expect(turns).toEqual([{ project: checkouts[0].remoteId, content: 'Synthetic remote chat turn' }]);
     expect(sockets.length).toBeGreaterThanOrEqual(2);

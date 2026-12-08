@@ -4932,6 +4932,12 @@ The rail and terminal inset
 use Kerf's canonical 8 px within-group rhythm, and the tab-strip focus gutter and icon-label clusters
 use 4 px (HS2-4Y6SM9). Option/Alt on either AI choice opens one in-app launch dialog
 for a plugin-discovered provider, exact model identifier, and compatible effort (HS2-WMZ6Z5).
+A plain AI chat click with no Drive provider choice lets the server pick (HS2-1D2JED): it starts
+the project default, or the first backup in the saved order when the default is installed-but-limited,
+names the tab from the provider that actually started ("Claude chat"), and shows one toast when a
+backup started ("Started on Claude. Codex is at its usage limit until 3:40 PM.") or every provider
+looked limited. An Option-click choice or a Drive provider choice is always sent as picked. See
+[05-ai-tool-plugins.md](05-ai-tool-plugins.md) for the server walk.
 Cancel, Escape, or closing aborts the whole launch without issuing a command; the former staged
 prompts could accidentally launch with defaults after canceling a later prompt, and that
 partial-cancel behavior is intentionally retired. Blank model and Provider Default effort use the

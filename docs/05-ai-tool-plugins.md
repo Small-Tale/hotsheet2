@@ -4339,7 +4339,7 @@ first installed backup is selected on read when one exists.
 **Ordered automatic-tool preference (HS2-RWA8V6).** The stored
 `ai.defaults.tool` is an ordered array: the first id is the default for
 interactive Drive, shells, and chat; subsequent ids are backups for automatic
-ticket grouping and sync repair. Existing settings with a single string
+ticket grouping, sync repair, and new default AI chats (below). Existing settings with a single string
 remain readable. Every settings update, including a provider model or permission
 change, writes the array. Project Settings → AI tools and repeatable
 `hotsheet-cli ai-settings set --tool <id> [--tool <backup-id>…]` edit the order;
@@ -4350,6 +4350,23 @@ grouping tries the order within one bounded turn window and logs which
 candidate succeeded or that all failed, without copying ticket content.
 The Add to Group › Automatic menu action follows the same order in the client
 (HS2-G86TV3, [35-ticket-groups.md](35-ticket-groups.md)).
+**Default AI chats start on a backup (HS2-1D2JED).** A new drawer AI chat the person did not
+point at a provider (no Option-click choice, no Drive provider choice) is created with
+`POST /drive/connections` `tool: "default"`. The server walks the saved order, each provider
+with its own saved model, effort, and permission mode, and skips a provider that is not installed
+or whose machine capacity record is Limited, until its reset passes or a later turn recovers it;
+Degraded and Unknown providers are tried, since a launch a person started is how recovery is
+confirmed. A provider whose connection cannot be prepared is passed over for the next. When every
+provider is Limited the default starts anyway, since the reading may be stale. The reply is the
+connection with a `launch` outcome (`skipped`: tool, reason `limited` or `failed`, reset time;
+`all_limited`). A named provider never falls back, and resuming a session needs its own tool.
+The client names the chat tab from the provider that started and shows one toast naming the
+backup and why the default was skipped ("Started on Codex. Claude Code is at its usage limit
+until 3:40 PM."), or "Every AI tool looks limited. Started Claude Code anyway; it may stop at
+its limit." Default AI shells (HS2-3NE8RA), Drive and first-turn limits (HS2-E0QB55), the
+Continue action on blocked chats and limit halts (HS2-NAR3Y0), and the CLI (HS2-XYX602) follow
+in their own slices.
+
 Sync-repair launches follow the same order (HS2-ZX9CKC): the server and the
 headless CLI start the first configured, installed and allowed tool not already
 tried for the current stall. A launch that fails moves on to the next candidate

@@ -46,6 +46,7 @@ import type {
   JobsPage,
   JobStep,
   JobView,
+  LaunchOutcome,
   LiveHistoryList,
   LiveStateList,
   LiveStoreState,
@@ -133,6 +134,7 @@ import type {
 import { isCommandDeliveryFailure } from './command-schedules';
 import type { CompatibilityRange, ServerCompatibility } from './compatibility';
 import { isRecord } from './json-value';
+import { parseLaunchOutcome } from './launch-fallback';
 import type { PermissionAutomation, PermissionRule, PermissionSecretSuggestion } from './permission-notifications';
 
 /**
@@ -1637,6 +1639,7 @@ export const parseToolConnection = shape<ToolConnection>(
     turn_started_at_ms: isNumber,
     last_event_at_ms: isNumber,
     in_flight_tool: isObject,
+    launch: (value: unknown): value is LaunchOutcome => parseLaunchOutcome(value) !== undefined,
   },
 );
 

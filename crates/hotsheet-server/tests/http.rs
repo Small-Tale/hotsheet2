@@ -36810,3 +36810,99 @@ async fn hs2_ap1zcs_checkout_counts_report_each_source_share_by_instance_id() {
     assert_eq!(sources[0]["started"], 1);
     assert_eq!(sources[0]["completion_trend"], counts["completion_trend"]);
 }
+
+/// HS2-1D2JED: a new chat that names no provider starts on the first available one in the saved
+/// order, skipping a limited default until its limit resets; a named tool never falls back; and
+/// when every provider is limited the default starts anyway.
+#[tokio::test]
+async fn hs2_1d2jed_default_chat_starts_on_the_first_available_provider() {
+    let (dir, state) = state();
+    let machine_home = state.machine_home().to_path_buf();
+    hotsheet_ticketing::Settings::with_global_home(dir.path(), &machine_home)
+        .set(
+            "ai.defaults",
+            serde_json::json!({"tool": ["claude", "codex"]}),
+            hotsheet_ticketing::Scope::Global,
+        )
+        .unwrap();
+    let router = app(state
+        .with_ai_tool_discovery(std::time::Duration::from_secs(3600), |_, _, _| {
+            ["claude", "codex"]
+                .into_iter()
+                .map(|id| hotsheet_plugins::AiToolDescriptor {
+                    id: id.into(),
+                    ..Default::default()
+                })
+                .collect()
+        })
+        .with_client_drive_backend(Arc::new(FakeClientDriveBackend::default())));
+    let create = |body: serde_json::Value| {
+        let router = router.clone();
+        async move {
+            let response = router
+                .oneshot(authed(
+                    "POST",
+                    "/drive/connections",
+                    Some(&body.to_string()),
+                ))
+                .await
+                .unwrap();
+            (response.status(), body_json(response).await)
+        }
+    };
+
+    // Nothing limited: the default provider starts, and nothing was skipped.
+    let (status, first) = create(serde_json::json!({"tool": "default"})).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(first["tool"], "claude");
+    assert_eq!(
+        first["launch"],
+        serde_json::json!({"skipped": [], "all_limited": false})
+    );
+
+    // The default is limited: the backup starts, and the reply names the skipped default.
+    let registry = hotsheet_ticketing::orchestration::ToolCapacityRegistry::new(&machine_home);
+    let now_ms = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap();
+    let limit = |tool: &str| hotsheet_ticketing::orchestration::LimitSignal {
+        tool: tool.into(),
+        account: None,
+        kind: hotsheet_ticketing::orchestration::SignalKind::UsageLimit,
+        at_ms: now_ms,
+        resets_at_ms: Some(now_ms + 3_600_000),
+        cost_cents: None,
+        session: Some(format!("{tool}-limit")),
+    };
+    registry.record(&limit("claude"), now_ms).unwrap();
+    let (status, backup) = create(serde_json::json!({"tool": "default"})).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(backup["tool"], "codex");
+    assert_eq!(backup["launch"]["skipped"][0]["tool"], "claude");
+    assert_eq!(backup["launch"]["skipped"][0]["reason"], "limited");
+    assert_eq!(
+        backup["launch"]["skipped"][0]["until_ms"],
+        serde_json::json!(now_ms + 3_600_000)
+    );
+
+    // A named provider is the person's pick: it never falls back, and says nothing about launch.
+    let (status, named) = create(serde_json::json!({"tool": "claude"})).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(named["tool"], "claude");
+    assert!(named.get("launch").is_none());
+
+    // Every provider limited: the default starts anyway, since the reading may be stale.
+    registry.record(&limit("codex"), now_ms).unwrap();
+    let (status, anyway) = create(serde_json::json!({"tool": "default"})).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(anyway["tool"], "claude");
+    assert_eq!(anyway["launch"]["all_limited"], true);
+
+    // Resuming a session needs its own tool.
+    let (status, _) = create(serde_json::json!({"tool": "default", "session_id": "s"})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

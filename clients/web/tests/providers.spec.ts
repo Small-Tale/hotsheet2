@@ -2586,6 +2586,11 @@ async function selectDemoTicket(page: import('@playwright/test').Page) {
  * HS2-RH6AJ3: the newest mockProject's driven-chat context reading and event push, for a test that
  * drives a reading through the change stream. The reading starts absent, so other tests see none.
  */
+/**
+ * HS2-1D2JED: how the mock server answers a default chat launch (`tool: "default"`). Unset, the
+ * saved default starts with nothing skipped, as on the real server.
+ */
+let mockDefaultLaunch: { tool: string; launch: Record<string, unknown> } | undefined;
 let mockDriveContext:
   | {
       reading: Record<string, unknown> | null;
@@ -2750,6 +2755,7 @@ async function mockProject(
     driveEvents.push({ cursor: driveCursor, store: driveStore, ...event });
     for (const wake of [...drivePollWaiters]) wake();
   };
+  mockDefaultLaunch = undefined;
   mockDriveContext = {
     reading: null,
     reads: 0,
@@ -3256,7 +3262,29 @@ async function mockProject(
       });
     }
     if (path.endsWith('/drive/connections') && request.method() === 'POST') {
-      const body = request.postDataJSON(),
+      const posted = request.postDataJSON(),
+        // A default launch starts the saved default, or the scripted backup (HS2-1D2JED).
+        launched = posted.tool === 'default',
+        saved = aiSettings as {
+          tool: string;
+          model?: string;
+          effort?: string;
+          permission_mode?: string;
+          providers?: Record<string, { permission_mode?: string }>;
+        },
+        startedTool = mockDefaultLaunch?.tool ?? saved.tool,
+        // Each provider launches with its own saved settings, permission mode included.
+        savedMode =
+          saved.providers?.[startedTool]?.permission_mode ??
+          (startedTool === saved.tool ? saved.permission_mode : undefined),
+        body = launched
+          ? {
+              ...posted,
+              tool: startedTool,
+              ...(mockDefaultLaunch ? {} : { model: saved.model, effort: saved.effort }),
+              ...(savedMode ? { permission_mode: savedMode } : {}),
+            }
+          : posted,
         created: MockToolConnection = {
           id: body.connection_id ?? 'generated',
           tool: body.tool,
@@ -3271,7 +3299,12 @@ async function mockProject(
         };
       toolConnections = [...toolConnections.filter((item) => item.id !== created.id), created];
       driveEvent(created);
-      return route.fulfill({ status: 201, json: created });
+      return route.fulfill({
+        status: 201,
+        json: launched
+          ? { ...created, launch: mockDefaultLaunch?.launch ?? { skipped: [], all_limited: false } }
+          : created,
+      });
     }
     const driveTurn = path.match(/\/drive\/connections\/([^/]+)\/turns$/);
     if (driveTurn && request.method() === 'POST') {
@@ -8737,7 +8770,8 @@ test('picks per-project and per-chat AI permission modes and shows the active mo
   const drawer = page.locator('[data-component="terminal-drawer"]');
   await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
   await drawer.locator('[data-terminal-drawer-create]').getByText('AI Chat').click();
-  await expect.poll(() => connectionPosts.at(-1)).toMatchObject({ tool: 'codex', permission_mode: 'never' });
+  // No provider was picked, so the server starts the default with its own saved mode (HS2-1D2JED).
+  await expect.poll(() => connectionPosts.at(-1)).toEqual(expect.objectContaining({ tool: 'default' }));
   const tab = drawer.getByRole('tab', { name: 'Codex chat' });
   await expect(tab.getByRole('img', { name: 'Permissions: Never ask' })).toBeVisible();
 
@@ -11629,6 +11663,60 @@ test('reuses the read-only conversation and restores borrowed terminal geometry 
   await expect(answer).toHaveText('I found the relevant client boundary. The event stream remains authoritative.');
   await page.screenshot({ path: 'target/visual-captures/hs2-6c0wzn-7se31f-close-chat-narrow.png', fullPage: true });
   await dialog.getByRole('button', { name: 'Cancel' }).click();
+});
+
+test('HS2-1D2JED starts a default AI chat on the backup, names its tab from it, and says why once', async ({
+  page,
+}) => {
+  const posts: Array<Record<string, unknown>> = [];
+  await mockProject(page);
+  const until = new Date();
+  until.setHours(15, 40, 0, 0);
+  // The saved default (Codex) is at its usage limit; the server starts the next provider.
+  mockDefaultLaunch = {
+    tool: 'claude',
+    launch: { skipped: [{ tool: 'codex', reason: 'limited', until_ms: until.getTime() }], all_limited: false },
+  };
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/drive/connections'))
+      posts.push(request.postDataJSON() as Record<string, unknown>);
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  const drawer = page.locator('[data-component="terminal-drawer"]');
+  await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+  await drawer.locator('[data-terminal-drawer-create]').getByText('AI Chat', { exact: true }).click();
+  // No provider was picked, so the server chooses; the default's own settings never go along.
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ tool: 'default' });
+  expect(posts[0]).not.toHaveProperty('model');
+  const tab = drawer.getByRole('tab', { name: 'Claude chat' });
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  const toast = page.locator('.app-toast');
+  await expect(toast).toContainText(/^Started on Claude\. Codex is at its usage limit until 3:40\sPM\.$/u);
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.screenshot({ path: `target/visual-captures/hs2-1d2jed-backup-toast-${scheme}-1440.png` });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(toast).toBeInViewport();
+  await page.screenshot({ path: 'target/visual-captures/hs2-1d2jed-backup-toast-light-390.png' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // An Option-click choice is the person's pick: it is sent as is, never as the default.
+  await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+  await drawer
+    .locator('[data-terminal-drawer-create]')
+    .getByText('AI Chat', { exact: true })
+    .click({ modifiers: ['Alt'] });
+  const launch = page.getByRole('dialog', { name: 'New AI Chat' });
+  await launch.getByRole('textbox', { name: 'AI Provider' }).fill('codex');
+  await launch.getByRole('button', { name: 'Create Chat' }).click();
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1]).toMatchObject({ tool: 'codex' });
 });
 
 test('HS2-RH6AJ3 shows the driven chat context reading from its change event in the model menu', async ({ page }) => {

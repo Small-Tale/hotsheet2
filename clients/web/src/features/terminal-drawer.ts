@@ -1,6 +1,13 @@
 import { batch, effect, type Signal } from 'kerfjs';
 
-import { type AiToolDefaults, Api, ApiHttpError, type CommandDefinition, type ToolConnection } from '../api';
+import {
+  type AiLaunchSelection,
+  type AiToolDefaults,
+  Api,
+  ApiHttpError,
+  type CommandDefinition,
+  type ToolConnection,
+} from '../api';
 import { browserRandomId } from '../browser-id';
 import type { AppTabMenuState } from '../components/project-tab-context-menu';
 import type { TerminalDashboardGroup, TerminalDashboardSession } from '../components/terminal-dashboard';
@@ -14,6 +21,7 @@ import {
   selectedDrawerInput,
 } from '../drawer-tab-order';
 import type { Project } from '../interactions/types';
+import { DEFAULT_LAUNCH_TOOL, launchFallbackToast } from '../launch-fallback';
 import { automaticInputFocusAllowed } from '../mobile-layout';
 import {
   answeredHandBacks,
@@ -497,7 +505,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
     return createdId;
   }
   async function createDrawerAIChat(
-    selection: AiToolDefaults,
+    selection: AiLaunchSelection,
     options: { connectionId?: string; drive?: boolean } = {},
   ) {
     const current = project();
@@ -518,14 +526,18 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
     try {
       const created = await withCreateDeadline(name, current, (signal) =>
         new Api(current.apiPath).createToolConnection(
-          {
-            tool: selection.tool,
-            checkout: current.id,
-            connection_id: connectionId,
-            model: selection.model,
-            effort: selection.effort,
-            ...(selection.permission_mode ? { permission_mode: selection.permission_mode } : {}),
-          },
+          // HS2-1D2JED: with no provider picked the server starts the first available one, each
+          // provider with its own saved settings.
+          selection.fallback
+            ? { tool: DEFAULT_LAUNCH_TOOL, checkout: current.id, connection_id: connectionId }
+            : {
+                tool: selection.tool,
+                checkout: current.id,
+                connection_id: connectionId,
+                model: selection.model,
+                effort: selection.effort,
+                ...(selection.permission_mode ? { permission_mode: selection.permission_mode } : {}),
+              },
           signal,
         ),
       );
@@ -541,16 +553,20 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
           .filter((item) => item.id !== created.id)
           .concat(created),
       };
-      const tab = {
-        id: `ai-chat:${created.id}`,
-        connectionId: created.id,
-        tool: selection.tool,
-        name,
-        model: selection.model,
-        effort: selection.effort,
-        permissionMode: created.permission_mode ?? selection.permission_mode,
-        drive: options.drive,
-      };
+      // A default launch is named from the provider that started (HS2-1D2JED CHOICE 6).
+      const started = selection.fallback ? created.tool : selection.tool,
+        tab = {
+          id: `ai-chat:${created.id}`,
+          connectionId: created.id,
+          tool: started,
+          name: started === selection.tool ? name : `${aiToolLabel(started)} chat`,
+          model: selection.fallback ? created.model : selection.model,
+          effort: selection.fallback ? created.effort : selection.effort,
+          permissionMode: created.permission_mode ?? selection.permission_mode,
+          drive: options.drive,
+        };
+      const fallbackToast = selection.fallback ? launchFallbackToast(started, created.launch, aiToolLabel) : undefined;
+      if (fallbackToast) showToast(fallbackToast);
       // The chat tab joins the drawer, takes the selection, and retires its placeholder in one
       // update, so no render sees the selection unknown (HS2-AQ40G7).
       batch(() => {

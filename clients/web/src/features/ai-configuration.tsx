@@ -8,11 +8,13 @@ import { createAiLaunchDialog } from '../ai-launch-dialog';
 import {
   compatiblePermissionMode,
   providerSelection,
+  usesDefaultDrive,
   withBackupOrder,
   withProviderSelection,
   withToolOrder,
 } from '../ai-provider-defaults';
 import {
+  type AiLaunchSelection,
   type AiPermissionMode,
   type AiToolDefaults,
   type AiToolDescriptor,
@@ -480,13 +482,22 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
   /**
    * The AI selection for a new drawer AI shell or chat: the named provider with its own saved model
    * and effort (HS2-3HT4PA), else the project default (with this session's Drive choice); Option-click
-   * customizes it.
+   * customizes it. Only when the person picked no provider (no provider row, no Option-click, no
+   * Drive provider choice) may the server start a backup instead (HS2-1D2JED CHOICE 1).
    */
   const aiLaunchDialog = createAiLaunchDialog({ tools: () => aiTools.value, normalize: normalizedAiSelection });
-  async function aiLaunchConfiguration(kind: 'ai-shell' | 'ai-chat', customize: boolean, provider?: string) {
+  async function aiLaunchConfiguration(
+    kind: 'ai-shell' | 'ai-chat',
+    customize: boolean,
+    provider?: string,
+  ): Promise<AiLaunchSelection | undefined> {
     const current = project(),
       base = provider ? normalizedAiSelection({ tool: provider }) : effectiveDriveSelection(current?.id);
-    if (!current || !customize) return base;
+    if (!current) return base;
+    if (!customize)
+      return !provider && usesDefaultDrive(driveOverridesByProject.value[current.id])
+        ? { ...base, fallback: true }
+        : base;
     const selection = await aiLaunchDialog.request(current.id, kind, base);
     // A modal cannot authorize a command for a project selected after the dialog opened.
     if (!selection || project()?.id !== current.id) return;
