@@ -3,7 +3,8 @@
   --kui-layout-rounded-radius: remify(10.4px);
   width: 100%;
   min-width: 0;
-  container-type: inline-size;
+  /* Not a size container: no query targets it, and a container per row made every list width change
+     restyle each row in WebKit (HS2-85Y420; Kerf's own per-row container is KF-5GWRVH). */
   /* Keep the star above its row surface and below a pushing phone reader (HS2-68QAKM). */
   isolation: isolate;
 }

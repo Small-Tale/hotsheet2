@@ -800,3 +800,13 @@ describe('TicketRow', () => {
     expect(ticketRowConfidence({ status: 'started', latestConfidence: 95 })).toBeUndefined();
   });
 });
+
+describe('ticket row layout cost (HS2-85Y420)', () => {
+  it('keeps the ticket row from being a size container', () => {
+    // A container per row restyled every row on each list width change in WebKit, making rail drags
+    // choppy; Kerf's own per-row SummaryRow container is KF-5GWRVH.
+    const css = readFileSync(resolve(import.meta.dirname, 'ticket-row.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // A `container`/`container-type` declaration, not a selector such as `.ticket-list-row-container:has(`.
+    expect(css).not.toMatch(/(?<![\w-])container(?:-type)?\s*:/);
+  });
+});
