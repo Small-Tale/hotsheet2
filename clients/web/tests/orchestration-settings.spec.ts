@@ -1139,12 +1139,19 @@ test('HS2-40CTDS a refused add toasts and keeps its record; a success is only a 
     await page.emulateMedia({ colorScheme: 'light' });
     // The next change clears the record; its success is the toast, and nothing is inlined under + Add Project.
     // Where + Add Project sits within the settings, not the window: a connection banner above the settings
-    // (a remote project reconnecting) may come and go meanwhile and move them all.
+    // (a remote project reconnecting) may come and go meanwhile and move them all. Both boxes are read
+    // in one layout (HS2-Q7MJJH): two separate reads straddled such a move on CI and saw the button
+    // 71px higher within the settings than it ever sits.
     const placed = async () => {
-      const [button, within] = await Promise.all([add.boundingBox(), settings.boundingBox()]);
-      return button && within ? { x: button.x - within.x, y: button.y - within.y, width: button.width } : undefined;
+      await waitForSettledMotion(page);
+      const button = await add.elementHandle();
+      return settings.evaluate((within, target) => {
+        const [box, frame] = [target.getBoundingClientRect(), within.getBoundingClientRect()];
+        return { x: box.x - frame.x, y: box.y - frame.y, width: box.width };
+      }, button);
     };
     const box = await placed();
+    expect(box.width).toBeGreaterThan(0);
     await add.click();
     await page.getByRole('menu').getByRole('menuitemcheckbox', { name: 'Docs' }).click();
     await expect(page.locator('.app-toast').filter({ hasText: 'Docs added.' })).toBeVisible();
