@@ -16,6 +16,7 @@ use hotsheet_model::{
     },
 };
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::note_doctor_checkout::{CheckoutNoteDoctorSweep, sweep_checkout_notes};
 use hotsheet_ticketing::{ApiTicket, Settings, auto_context, ops};
 use serde::Deserialize;
 use std::sync::Arc;
@@ -381,10 +382,51 @@ pub(crate) fn note_doctor_sweep(
 ) -> Result<NoteDoctorSweep, ApiError> {
     parse_finding_filter(finding)
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
-    let ids = entry.index.lock_or_recover().open_ticket_ids()?;
-    let tickets = hotsheet_index::read_listed_tickets(&entry.store, &ids)?;
-    sweep_notes(&tickets, finding)
+    sweep_notes(&open_tickets(entry)?, finding)
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))
+}
+
+/// The open tickets of one hosted store: the index lists them (its lock is held only for
+/// that query), then only those files are read.
+fn open_tickets(entry: &StoreEntry) -> Result<Vec<Ticket>, ApiError> {
+    let ids = entry.index.lock_or_recover().open_ticket_ids()?;
+    Ok(hotsheet_index::read_listed_tickets(&entry.store, &ids)?)
+}
+
+/// The read-only checkout-wide sweep (HS2-ZD72B0): every linked Markdown/Git store is swept
+/// through its index, each finding labelled with its source; every other provider is
+/// listed as unsupported and an unreadable Git store as unavailable.
+pub(crate) fn checkout_note_doctor_sweep(
+    state: &AppState,
+    reference: &str,
+    finding: Option<&str>,
+) -> Result<CheckoutNoteDoctorSweep, ApiError> {
+    parse_finding_filter(finding)
+        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
+    let checkout = state
+        .checkout_registry
+        .resolve(reference)
+        .map_err(crate::routes::checkouts::checkout_lookup_error)?;
+    sweep_checkout_notes(&checkout.id, &checkout.sources, finding, |source| {
+        let entry = state
+            .hosted_source(source)
+            .ok_or_else(|| "linked Git store is unavailable".to_owned())?;
+        open_tickets(&entry)
+            .map_err(|error| format!("linked Git store could not be read: {}", error.message))
+    })
+    .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))
+}
+
+pub(crate) async fn get_checkout_note_doctor_sweep(
+    State(state): State<AppState>,
+    Path(reference): Path<String>,
+    Query(query): Query<NoteDoctorSweepQuery>,
+) -> Result<Json<CheckoutNoteDoctorSweep>, ApiError> {
+    tokio::task::spawn_blocking(move || {
+        checkout_note_doctor_sweep(&state, &reference, query.finding.as_deref()).map(Json)
+    })
+    .await
+    .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
 }
 
 pub(crate) async fn get_note_doctor_sweep(

@@ -52,6 +52,7 @@ pub mod milestone_git;
 pub mod milestone_project;
 pub mod milestone_rollup;
 pub mod milestones;
+pub mod note_doctor_checkout;
 pub mod ops;
 pub mod orchestration;
 pub mod overlay;

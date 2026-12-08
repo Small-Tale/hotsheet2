@@ -10489,6 +10489,230 @@ fn hs2_aysfz1_cli_note_doctor_all_sweeps_open_tickets_read_only() {
     hs(p).args(["note", "doctor"]).assert().failure();
 }
 
+/// HS2-ZD72B0: `note doctor --all --checkout <ref>` sweeps every Git store linked to the
+/// checkout through the shipped CLI, labels each ticket with its connection and qualified
+/// id, lists the GitHub source as unsupported, filters by
+/// `--finding`, ignores the -C store, and never writes.
+#[test]
+fn hs2_zd72b0_cli_note_doctor_all_sweeps_checkout_linked_stores() {
+    use hotsheet_ticketing::checkouts::{CheckoutRegistry, TicketSource};
+    use hotsheet_ticketing::{ProviderConfigRegistry, ProviderConnection};
+
+    let fixture = tempfile::tempdir().unwrap();
+    let home = fixture.path().join("home");
+    let project = fixture.path().join("project");
+    let unrelated = fixture.path().join("unrelated.hs2");
+    std::fs::create_dir_all(&project).unwrap();
+    let stores: Vec<_> = [("first.hs2", "AA"), ("second.hs2", "BB")]
+        .into_iter()
+        .map(|(name, prefix)| {
+            let path = fixture.path().join(name);
+            hotsheet_ticketing::FsStore::init_git(
+                &path,
+                &hotsheet_ticketing::StoreMetadata::new(prefix),
+            )
+            .unwrap();
+            path
+        })
+        .collect();
+    hotsheet_ticketing::FsStore::init_git(
+        &unrelated,
+        &hotsheet_ticketing::StoreMetadata::new("UN"),
+    )
+    .unwrap();
+    let ai_note = |store: &Path, slug: &str, text: &str, kind: Option<&str>| {
+        let mut args = vec!["edit", slug, "--note", text];
+        if let Some(kind) = kind {
+            args.extend(["--note-kind", kind]);
+        }
+        args.extend(["--actor-role", "ai", "--actor-id", "synthetic-worker"]);
+        hs(store).args(&args).assert().success();
+    };
+    let question = "CHOICE: Which layout?\n- Wide\n- Narrow";
+    let unflagged = new_ticket(&stores[0], "Synthetic first-store question");
+    ai_note(&stores[0], &unflagged, question, None);
+    new_ticket(&stores[0], "Synthetic first-store clean");
+    let cites = new_ticket(&stores[1], "Synthetic second-store cited note id");
+    ai_note(
+        &stores[1],
+        &cites,
+        "FEEDBACK NEEDED: answer the choices from note 01M94BB8BA8WXZAC5235DYZTAV.",
+        Some("feedback_needed"),
+    );
+    // The -C store is not part of the checkout and is never swept.
+    let outside = new_ticket(&unrelated, "Synthetic unrelated question");
+    ai_note(&unrelated, &outside, question, None);
+
+    let config = ProviderConfigRegistry::for_machine(&home);
+    let github = ProviderConnection {
+        id: "synthetic-github".into(),
+        provider: "github".into(),
+        locator: "synthetic/repo".into(),
+        name: None,
+        default: false,
+        settings: serde_json::Value::Null,
+        disabled: false,
+    };
+    config.save(std::slice::from_ref(&github)).unwrap();
+    let sources = vec![
+        TicketSource::git(&stores[0]),
+        TicketSource::git(&stores[1]),
+        TicketSource {
+            connection_id: github.id.clone(),
+            provider: github.provider.clone(),
+            locator: github.locator.clone(),
+        },
+    ];
+    let ids: Vec<String> = sources
+        .iter()
+        .map(|source| source.connection_id.clone())
+        .collect();
+    CheckoutRegistry::new(home.join("checkouts.json"))
+        .register_registered_sources(&config, &project, Some("pair"), None, sources, None)
+        .unwrap();
+
+    let snapshot = || -> Vec<String> {
+        stores
+            .iter()
+            .flat_map(|path| {
+                hotsheet_ticketing::FsStore::open(path)
+                    .unwrap()
+                    .list_tickets()
+                    .unwrap()
+                    .iter()
+                    .map(hotsheet_model::to_file_string)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    let doctor = |extra: &[&str]| {
+        let mut args = vec!["note", "doctor", "--all", "--checkout"];
+        args.extend(extra);
+        hs(&unrelated)
+            .env("HOTSHEET_HOME", &home)
+            .current_dir(&project)
+            .args(&args)
+            .output()
+            .unwrap()
+    };
+    let sweep = |extra: &[&str]| -> serde_json::Value {
+        let output = doctor(extra);
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+
+    let before = snapshot();
+    let all = sweep(&[".", "--json"]);
+    assert_eq!(before, snapshot(), "the sweep never writes");
+    assert_eq!(all["tickets_scanned"], 3, "{all}");
+    let labelled: Vec<(String, String, String)> = all["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|ticket| {
+            (
+                ticket["slug"].as_str().unwrap().to_owned(),
+                ticket["connection_id"].as_str().unwrap().to_owned(),
+                ticket["findings"][0]["id"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    // HS2-ZD72B0: the registry orders sources by connection id, a hash of each temp path.
+    let mut expected = vec![
+        (
+            unflagged.clone(),
+            ids[0].clone(),
+            "unflagged_feedback_prompt".to_owned(),
+        ),
+        (
+            cites.clone(),
+            ids[1].clone(),
+            "feedback_request_cites_note_id".to_owned(),
+        ),
+    ];
+    expected.sort_by(|a, b| a.1.cmp(&b.1));
+    assert_eq!(labelled, expected);
+    let first = all["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|ticket| ticket["connection_id"] == ids[0].as_str())
+        .unwrap();
+    let first_id = first["ticket_id"].as_str().unwrap();
+    assert_eq!(
+        first["qualified_id"],
+        format!("{}:{first_id}", ids[0]).as_str()
+    );
+    let statuses: std::collections::BTreeMap<_, _> = all["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["connection_id"].as_str().unwrap().to_owned(),
+                row["status"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        statuses,
+        std::collections::BTreeMap::from([
+            (ids[0].clone(), "swept".to_owned()),
+            (ids[1].clone(), "swept".to_owned()),
+            (ids[2].clone(), "unsupported".to_owned()),
+        ])
+    );
+
+    let filtered = sweep(&[
+        "pair",
+        "--finding",
+        "feedback_request_cites_note_id",
+        "--json",
+    ]);
+    assert_eq!(
+        filtered["tickets"].as_array().unwrap().len(),
+        1,
+        "{filtered}"
+    );
+    assert_eq!(filtered["tickets"][0]["slug"], cites.as_str());
+
+    // The text form labels each ticket with its source and names every linked source.
+    let text = doctor(&["pair"]);
+    assert!(text.status.success(), "{text:?}");
+    let stdout = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        stdout.contains(&format!(
+            "{unflagged} Synthetic first-store question [{}]",
+            ids[0]
+        )),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("Source synthetic-github (github): unsupported:"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(&format!("Source {} (git): 2 open tickets scanned.", ids[0])),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("2 of 3 open tickets have note findings."),
+        "{stdout}"
+    );
+    assert!(!stdout.contains(&outside), "{stdout}");
+
+    // An unknown finding or checkout fails; --checkout needs --all.
+    assert!(!doctor(&["pair", "--finding", "unflagged"]).status.success());
+    let missing = doctor(&["no-such-project"]);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("no-such-project"));
+    hs(&unrelated)
+        .env("HOTSHEET_HOME", &home)
+        .args(["note", "doctor", &outside, "--checkout", "pair"])
+        .assert()
+        .failure();
+}
+
 /// HS2-RG6Z9H: the reported shape. A note appended through the shipped CLI without
 /// `--note-kind` that discusses the marker mid-line stays Regular in the stored file and
 /// opens no request; a line-start marker still does. Neither warns.

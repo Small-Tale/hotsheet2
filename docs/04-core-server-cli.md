@@ -1601,10 +1601,23 @@ each. The result lists only tickets with findings (`ticket_id`, `slug`, `title`,
 `unflagged_feedback_prompt` to find tickets that wait on the maintainer without showing
 Feedback Needed. An unknown finding id is an error, and `--all` cannot be combined with
 a ticket id or `--note`. MCP `hotsheet_note_doctor` takes `all: true` and optional
-`finding` (without `id`, `note` or `checkout`), and the server answers authenticated
+`finding` (without `id` or `note`), and the server answers authenticated
 `GET /note-doctor?finding=<id>` for the primary store (400 for an unknown id). Repairs
-stay per finding through the existing note edit commands. A checkout-wide sweep across
-linked stores is not offered yet (HS2-ZD72B0).
+stay per finding through the existing note edit commands.
+
+`hotsheet note doctor --all --checkout <reference> [--finding <id>] [--json]` (HS2-ZD72B0)
+sweeps every ticket source linked to one checkout (id, alias or root path such as `.`;
+`-C` is ignored) in registry source order. Each linked Markdown/Git store is swept as
+above, through its index, and every listed ticket also carries its `connection_id` and
+`qualified_id` (`connection_id:ULID`, the id checkout routes accept). The result adds
+`checkout_id` and one `sources` row per linked source (`connection_id`, `provider`,
+`status`, `tickets_scanned`, optional `reason`): `swept`; `unsupported` for GitHub,
+GitLab, Jira and installed providers, whose notes the doctor cannot read; or
+`unavailable` for a Git store that could not be read. No linked source is skipped
+silently, and `tickets_scanned` sums the swept stores. MCP `hotsheet_note_doctor` takes
+`all: true` with `checkout`, and the server answers authenticated
+`GET /checkouts/{reference}/note-doctor?finding=<id>` (400 for an unknown finding id, 404
+for an unknown checkout). The sweep is read-only and runs once per request; nothing polls.
 
 `--note-confidence <0-100>` (HS2-DWTJ43) records the author's completion confidence on the
 **appended** note, where it requires `--note`/`--note-file`. Anything but a plain integer

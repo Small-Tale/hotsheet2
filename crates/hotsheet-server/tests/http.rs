@@ -218,6 +218,235 @@ async fn hs2_aysfz1_note_doctor_sweep_http_lists_open_tickets_with_findings() {
     assert_eq!(files(), before, "the sweep never writes");
 }
 
+/// HS2-ZD72B0: `GET /checkouts/{reference}/note-doctor` sweeps every Git store linked to the
+/// checkout, labels each ticket with its connection and qualified id, lists the GitHub source
+/// as unsupported, honors `finding`, refuses an unknown
+/// finding with 400 and an unknown checkout with 404, and never writes a ticket file.
+#[tokio::test]
+async fn hs2_zd72b0_checkout_note_doctor_sweeps_every_linked_store() {
+    use hotsheet_ticketing::checkouts::{CheckoutRegistry, TicketSource};
+    use hotsheet_ticketing::{ProviderConfigRegistry, ProviderConnection};
+
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let open_store = |name: &str, prefix: &str| {
+        FsStore::init_git(dir.path().join(name), &StoreMetadata::new(prefix)).unwrap()
+    };
+    let first = open_store("first.hs2", "AA");
+    let second = open_store("second.hs2", "BB");
+    let write = |store: &FsStore, title: &str, status: hotsheet_model::Status, text: &str| {
+        let mut ticket = hotsheet_ticketing::ops::create(
+            store,
+            hotsheet_model::Ulid::new(),
+            &store.metadata().unwrap().ticket_prefix,
+            hotsheet_model::Timestamp::new("2026-01-01T00:00:00Z"),
+            hotsheet_ticketing::NewTicket {
+                title: title.into(),
+                category: "issue".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        ticket.status = status;
+        ticket.notes.push(hotsheet_model::Note {
+            id: hotsheet_model::Ulid::new(),
+            kind: hotsheet_model::NoteKind::Regular,
+            kind_explicit: false,
+            created_at: hotsheet_model::Timestamp::new("2026-01-01T00:01:00Z"),
+            edited_at: hotsheet_model::Timestamp::new("2026-01-01T00:01:00Z"),
+            summary: None,
+            confidence: None,
+            feedback_for: None,
+            feedback_request: false,
+            response_to: None,
+            ai_feedback: None,
+            human_edited: false,
+            actor: Some(hotsheet_model::NoteActor {
+                role: hotsheet_model::AttachmentActorRole::Ai,
+                id: Some("synthetic-worker".into()),
+                on_behalf_of: None,
+            }),
+            text: text.into(),
+        });
+        store.write_ticket(&ticket).unwrap();
+        ticket
+    };
+    let question = "CHOICE: Which layout?\n- Wide\n- Narrow";
+    let asks = write(
+        &first,
+        "Synthetic first-store question",
+        hotsheet_model::Status::Started,
+        question,
+    );
+    write(
+        &first,
+        "Synthetic first-store clean",
+        hotsheet_model::Status::Backlog,
+        "Plain progress.",
+    );
+    let literal = write(
+        &second,
+        "Synthetic second-store literal newline",
+        hotsheet_model::Status::NotStarted,
+        r"one\ntwo",
+    );
+    write(
+        &second,
+        "Synthetic second-store closed question",
+        hotsheet_model::Status::Completed,
+        question,
+    );
+
+    let config = ProviderConfigRegistry::for_machine(&home);
+    let github = ProviderConnection {
+        id: "synthetic-github".into(),
+        provider: "github".into(),
+        locator: "synthetic/repo".into(),
+        name: None,
+        default: false,
+        settings: serde_json::Value::Null,
+        disabled: false,
+    };
+    config.save(std::slice::from_ref(&github)).unwrap();
+    let sources = vec![
+        TicketSource::git(first.root()),
+        TicketSource {
+            connection_id: github.id.clone(),
+            provider: github.provider.clone(),
+            locator: github.locator.clone(),
+        },
+        TicketSource::git(second.root()),
+    ];
+    let ids: Vec<String> = sources
+        .iter()
+        .map(|source| source.connection_id.clone())
+        .collect();
+    CheckoutRegistry::new(home.join("checkouts.json"))
+        .register_registered_sources(&config, &project, Some("pair"), None, sources, None)
+        .unwrap();
+
+    let files = || -> Vec<Vec<u8>> {
+        let mut bytes: Vec<_> = [&first, &second]
+            .iter()
+            .flat_map(|store| {
+                store
+                    .list_tickets()
+                    .unwrap()
+                    .iter()
+                    .map(|ticket| std::fs::read(store.ticket_path(&ticket.id)).unwrap())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        bytes.sort();
+        bytes
+    };
+    let before = files();
+    let state = AppState::new(first.clone(), SECRET.into())
+        .unwrap()
+        .with_machine_home(home.clone())
+        .with_default_codex_home(dir.path().join("no-codex-home"));
+    let get = |uri: String| {
+        let state = state.clone();
+        async move {
+            let response = app(state).oneshot(authed("GET", &uri, None)).await.unwrap();
+            let status = response.status();
+            (status, body_json(response).await)
+        }
+    };
+
+    let (status, all) = get("/checkouts/pair/note-doctor".into()).await;
+    assert_eq!(status, StatusCode::OK, "{all}");
+    assert_eq!(all["tickets_scanned"], 3, "{all}");
+    let labelled: Vec<(String, String, String)> = all["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|ticket| {
+            (
+                ticket["connection_id"].as_str().unwrap().to_owned(),
+                ticket["qualified_id"].as_str().unwrap().to_owned(),
+                ticket["findings"][0]["id"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    // HS2-ZD72B0: the registry orders sources by connection id, a hash of each temp path.
+    let mut expected = vec![
+        (
+            ids[0].clone(),
+            format!("{}:{}", ids[0], asks.id),
+            "unflagged_feedback_prompt".to_owned(),
+        ),
+        (
+            ids[2].clone(),
+            format!("{}:{}", ids[2], literal.id),
+            "literal_backslash_n".to_owned(),
+        ),
+    ];
+    expected.sort();
+    assert_eq!(labelled, expected);
+    let rows: std::collections::BTreeMap<String, (String, u64)> = all["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["connection_id"].as_str().unwrap().to_owned(),
+                (
+                    row["status"].as_str().unwrap().to_owned(),
+                    row["tickets_scanned"].as_u64().unwrap(),
+                ),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        std::collections::BTreeMap::from([
+            (ids[0].clone(), ("swept".to_owned(), 2)),
+            (ids[1].clone(), ("unsupported".to_owned(), 0)),
+            (ids[2].clone(), ("swept".to_owned(), 1)),
+        ])
+    );
+    let github_row = all["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["connection_id"] == ids[1].as_str())
+        .unwrap();
+    assert!(
+        github_row["reason"].as_str().unwrap().contains("github"),
+        "{all}"
+    );
+    // A swept ticket's qualified id resolves through the checkout ticket route.
+    let (status, single) = get(format!(
+        "/checkouts/pair/tickets/{}/note-doctor",
+        expected[1].1.replace(':', "%3A")
+    ))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{single}");
+    let swept = all["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|ticket| ticket["qualified_id"] == expected[1].1.as_str())
+        .unwrap();
+    assert_eq!(single["findings"], swept["findings"]);
+
+    let (status, filtered) =
+        get("/checkouts/pair/note-doctor?finding=literal_backslash_n".into()).await;
+    assert_eq!(status, StatusCode::OK, "{filtered}");
+    assert_eq!(filtered["finding"], "literal_backslash_n");
+    assert_eq!(filtered["tickets"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["tickets"][0]["slug"], literal.slug.as_str());
+
+    let (status, error) = get("/checkouts/pair/note-doctor?finding=unflagged".into()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    let (status, error) = get("/checkouts/no-such-project/note-doctor".into()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+    assert_eq!(files(), before, "the sweep never writes");
+}
+
 trait TestPermissionRules {
     fn with_test_permission_rules(self, path: impl Into<std::path::PathBuf>) -> Self;
 }

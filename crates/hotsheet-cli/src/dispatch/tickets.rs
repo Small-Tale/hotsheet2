@@ -39,6 +39,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
                     note,
                     all,
                     finding,
+                    checkout,
                     json,
                 },
         } => match (id, all) {
@@ -50,7 +51,15 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             }
             (None, true) => {
                 anyhow::ensure!(note.is_none(), "--note cannot be combined with --all");
-                cmd_note_doctor_sweep(path, finding.as_deref(), json)
+                match checkout {
+                    Some(checkout) => cmd_note_doctor_checkout_sweep(
+                        &hotsheet_plugins::hotsheet_home().join("checkouts.json"),
+                        &checkout,
+                        finding.as_deref(),
+                        json,
+                    ),
+                    None => cmd_note_doctor_sweep(path, finding.as_deref(), json),
+                }
             }
         },
         Cmd::Batch { ids, update } => cmd_batch(actor, path, &ids, update),
@@ -775,6 +784,77 @@ fn cmd_note_doctor_sweep(path: &Path, finding: Option<&str>, json: bool) -> Resu
                 "  {} {}: {} {}",
                 finding.note_id, finding.id, finding.description, finding.proposed_operation
             );
+        }
+    }
+    println!(
+        "{} of {} open tickets have note findings.",
+        sweep.tickets.len(),
+        sweep.tickets_scanned
+    );
+    Ok(())
+}
+
+/// The checkout-wide sweep (HS2-ZD72B0): every Markdown/Git store linked to the checkout
+/// is swept through its index; other providers and unreadable stores are listed, not skipped.
+fn cmd_note_doctor_checkout_sweep(
+    registry: &Path,
+    reference: &str,
+    finding: Option<&str>,
+    json: bool,
+) -> Result<()> {
+    hotsheet_model::note_doctor::parse_finding_filter(finding)?;
+    let checkout = hotsheet_ticketing::checkouts::CheckoutRegistry::new(registry)
+        .resolve(reference)
+        .with_context(|| format!("resolving checkout '{reference}'"))?;
+    let sweep = hotsheet_ticketing::note_doctor_checkout::sweep_checkout_notes(
+        &checkout.id,
+        &checkout.sources,
+        finding,
+        |source| {
+            let read = || -> Result<Vec<hotsheet_model::Ticket>> {
+                let store = FsStore::open(Path::new(&source.locator))?;
+                let index =
+                    hotsheet_index::Index::open_reconciled(&default_index_path(&store)?, &store)?;
+                Ok(hotsheet_index::read_listed_tickets(
+                    &store,
+                    &index.open_ticket_ids()?,
+                )?)
+            };
+            read().map_err(|error| format!("linked Git store could not be read: {error:#}"))
+        },
+    )?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&sweep)?);
+        return Ok(());
+    }
+    for ticket in &sweep.tickets {
+        println!(
+            "{} {} [{}]",
+            ticket.ticket.slug, ticket.ticket.title, ticket.connection_id
+        );
+        for finding in &ticket.ticket.findings {
+            println!(
+                "  {} {}: {} {}",
+                finding.note_id, finding.id, finding.description, finding.proposed_operation
+            );
+        }
+    }
+    for source in &sweep.sources {
+        match &source.reason {
+            None => println!(
+                "Source {} ({}): {} open tickets scanned.",
+                source.connection_id, source.provider, source.tickets_scanned
+            ),
+            Some(reason) => println!(
+                "Source {} ({}): {}: {reason}.",
+                source.connection_id,
+                source.provider,
+                match source.status {
+                    hotsheet_ticketing::note_doctor_checkout::SourceSweepStatus::Unavailable =>
+                        "unavailable",
+                    _ => "unsupported",
+                }
+            ),
         }
     }
     println!(

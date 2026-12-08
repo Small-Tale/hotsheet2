@@ -4912,6 +4912,13 @@ discard flow remains covered by its existing real-router test.
 - End to end: `crates/hotsheet-cli/tests/cli.rs # hs2_aysfz1_cli_note_doctor_all_sweeps_open_tickets_read_only` writes AI notes through the shipped CLI, sweeps, repairs one note kind and sweeps again; `crates/hotsheet-server/tests/http.rs # hs2_aysfz1_note_doctor_sweep_http_lists_open_tickets_with_findings`.
 - Manual: none new.
 
+### Checkout-wide note-doctor sweep (HS2-ZD72B0)
+
+- Behavior: `note doctor --all --checkout <reference>`, MCP `hotsheet_note_doctor` with `all: true` and `checkout`, and `GET /checkouts/{reference}/note-doctor?finding=` sweep every Markdown/Git store linked to the checkout, label each listed ticket with `connection_id` and `qualified_id`, and list every linked source as `swept`, `unsupported` (other providers) or `unavailable`. An unknown finding id is refused before any source is read, an unknown checkout fails, the `-C` store is not swept, and the sweep never writes.
+- Unit: `crates/hotsheet-ticketing/src/note_doctor_checkout.rs # hs2_zd72b0_checkout_sweep_labels_sources_and_reports_unsupported_ones, hs2_zd72b0_provider_only_checkout_lists_every_source_as_unsupported`; `crates/hotsheet-mcp/src/lib.rs # hs2_zd72b0_mcp_note_doctor_all_sweeps_checkout_linked_stores`.
+- End to end: `crates/hotsheet-cli/tests/cli.rs # hs2_zd72b0_cli_note_doctor_all_sweeps_checkout_linked_stores` links two temporary stores and a GitHub source to a checkout and sweeps through the shipped CLI; `crates/hotsheet-server/tests/http.rs # hs2_zd72b0_checkout_note_doctor_sweeps_every_linked_store`.
+- Manual: none new.
+
 ### In-app prompt replacements (HS2-WMZ6Z5)
 
 - Behavior: inline attachment filenames save on blur/Enter, cancel with Escape, retain local recovery and failed drafts; command-group creation has explicit submission and validation; AI customization has whole-dialog cancellation and provider defaults for blank model and Provider Default effort, with declared effort choices and unsupported-model disable. Group-error recovery is fenced by operation generation, project identity, and message revision.

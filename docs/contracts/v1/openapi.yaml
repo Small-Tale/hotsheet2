@@ -21642,6 +21642,53 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/note-doctor:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: get_checkout_note_doctor_sweep
+      parameters:
+        - name: finding
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - suppressed_feedback_marker
+              - unflagged_feedback_prompt
+              - feedback_request_cites_note_id
+              - missing_feedback_request
+              - unparsed_choice
+              - orphaned_response
+              - missing_summary
+              - literal_backslash_n
+              - duplicate_details_pointer
+              - possible_unlinked_decision
+      responses:
+        '200':
+          description:
+            Read-only note findings for every open ticket of each Markdown/Git store linked to the checkout, labelled by
+            source, with one row per linked source; other providers are listed as unsupported (HS2-ZD72B0).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutNoteDoctorSweep'
+        '400':
+          description: Unknown finding id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Unknown checkout.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:
@@ -21923,6 +21970,90 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/NoteDoctorSweepTicket'
+      additionalProperties: false
+    CheckoutNoteDoctorSweep:
+      type: object
+      required:
+        - checkout_id
+        - finding
+        - tickets_scanned
+        - tickets
+        - sources
+      properties:
+        checkout_id:
+          type: string
+        finding:
+          type:
+            - string
+            - 'null'
+        tickets_scanned:
+          type: integer
+          minimum: 0
+        tickets:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckoutNoteDoctorTicket'
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/NoteDoctorSourceSweep'
+      additionalProperties: false
+    CheckoutNoteDoctorTicket:
+      type: object
+      required:
+        - connection_id
+        - qualified_id
+        - ticket_id
+        - slug
+        - title
+        - status
+        - findings
+      properties:
+        connection_id:
+          type: string
+        qualified_id:
+          type: string
+        ticket_id:
+          type: string
+          pattern: ^[0-7][0-9A-HJKMNP-TV-Z]{25}$
+        slug:
+          type: string
+        title:
+          type: string
+        status:
+          type: string
+          enum:
+            - not_started
+            - started
+            - backlog
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/NoteDoctorFinding'
+      additionalProperties: false
+    NoteDoctorSourceSweep:
+      type: object
+      required:
+        - connection_id
+        - provider
+        - status
+        - tickets_scanned
+      properties:
+        connection_id:
+          type: string
+        provider:
+          type: string
+        status:
+          type: string
+          enum:
+            - swept
+            - unsupported
+            - unavailable
+        tickets_scanned:
+          type: integer
+          minimum: 0
+        reason:
+          type: string
       additionalProperties: false
     NoteDoctorSweepTicket:
       type: object

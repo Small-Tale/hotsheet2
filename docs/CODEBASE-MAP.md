@@ -881,6 +881,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/analytics.rs       #   current ticket-flow, throughput, and cycle-time aggregates (HS2-38RJMK)
       src/checkout_order.rs  #   shared multi-source checkout merge order, ranks, global limit (HS2-M0YTB6), and the value-keyset `MergeKey`/`AfterKey` (HS2-74H84S)
       src/checkout_page.rs   #   shared batched k-way checkout page merge, cursor codec (v2 for ID and v3 for timestamp sorts, HS2-6G4M4D), filter fingerprint, counts envelope (server + serverless MCP, HS2-JVF20F)
+      src/note_doctor_checkout.rs # checkout-wide note-doctor sweep: each linked Markdown/Git store swept, findings labelled by connection and qualified id, other providers listed as unsupported (CLI + server + serverless MCP, HS2-ZD72B0)
       src/orchestration/transport_paths.rs # Shared orchestration routing, machine-local path and cached cleanup classifiers (HS2-G131DP). CLI runtime, MCP and server TLS keep their own adapters.
       src/claim_backends.rs  #   claim backend configurations and namespace/data-source bindings in machine (<HOTSHEET_HOME>/resource-claims/configurations.json) and project (.hotsheet2/resource-claims.json) scopes; git_store_sources (store:<instanceId>) (HS2-JJWESD, docs/36 §36.13)
       src/gitref_cas.rs      #   Git-ref compare-and-swap markers (refs/hotsheet/claims/<ulid>, refs/hotsheet/resource-claims/<ns>/<res>): acquire/renew/release with force-with-lease, fencing (HS2-WJF0D8, docs/36 §36.14)

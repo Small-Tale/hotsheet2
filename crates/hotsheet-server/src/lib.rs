@@ -231,8 +231,8 @@ use routes::ticket_writes::{
     delete_ticket_note, list_store_tickets, update_ticket,
 };
 use routes::tickets::{
-    compatibility, get_note_doctor_sweep, get_ticket, get_ticket_note_doctor, health,
-    lifecycle_quiescence, lifecycle_restart, list_tickets,
+    compatibility, get_checkout_note_doctor_sweep, get_note_doctor_sweep, get_ticket,
+    get_ticket_note_doctor, health, lifecycle_quiescence, lifecycle_restart, list_tickets,
 };
 use routes::transfer::{copy_ticket_route, move_ticket_route};
 pub(crate) use watcher::RepositoryWatchHandle;
@@ -2361,6 +2361,10 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/checkouts/{reference}/tickets/{id}/note-doctor",
             get(get_checkout_ticket_note_doctor),
+        )
+        .route(
+            "/checkouts/{reference}/note-doctor",
+            get(get_checkout_note_doctor_sweep),
         )
         .route(
             "/checkouts/{reference}/tickets/{id}/notes/{note_id}/notify",

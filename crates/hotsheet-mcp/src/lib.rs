@@ -265,8 +265,8 @@ fn base_tools_list() -> Value {
         },
         {
             "name": "hotsheet_note_doctor",
-            "description": "Read-only deterministic note findings for one ticket or note, or with all=true a sweep of every open ticket in the store that lists only tickets with findings (HS2-AYSFZ1). Returns the same report as the CLI and server route.",
-            "inputSchema": { "type": "object", "properties": { "id": str_prop("ticket slug or ULID (omit with all=true)"), "note": str_prop("optional note ULID"), "all": { "type": "boolean", "description": "sweep every open ticket in the primary store instead of one ticket" }, "finding": str_prop("with all=true, keep only this finding id (e.g. unflagged_feedback_prompt)"), "checkout": str_prop("optional checkout id/alias/path (single-ticket form only)") } }
+            "description": "Read-only deterministic note findings for one ticket or note, or with all=true a sweep of every open ticket that lists only tickets with findings (HS2-AYSFZ1). With all=true and checkout, sweeps every Markdown/Git store linked to that checkout, labels each ticket with its connection_id and qualified_id, and lists every linked source with status swept, unsupported (other providers) or unavailable (HS2-ZD72B0). Returns the same report as the CLI and server route.",
+            "inputSchema": { "type": "object", "properties": { "id": str_prop("ticket slug or ULID (omit with all=true)"), "note": str_prop("optional note ULID"), "all": { "type": "boolean", "description": "sweep every open ticket (the primary store, or with checkout every linked store) instead of one ticket" }, "finding": str_prop("with all=true, keep only this finding id (e.g. unflagged_feedback_prompt)"), "checkout": str_prop("optional checkout id/alias/path; with all=true sweeps every store linked to it") } }
         },
         {
             "name": "hotsheet_annotate_attachment",
@@ -1007,8 +1007,9 @@ fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Valu
             )
             .map_err(be_msg),
         "hotsheet_note_doctor" if args.get("all").and_then(Value::as_bool) == Some(true) => {
-            // HS2-AYSFZ1: the store-wide sweep reads the primary store only.
-            for single in ["id", "note", "checkout"] {
+            // HS2-AYSFZ1: the store-wide sweep reads the primary store; with `checkout` it
+            // sweeps every store linked to that checkout (HS2-ZD72B0).
+            for single in ["id", "note"] {
                 if args.get(single).is_some_and(|value| !value.is_null()) {
                     return Err(format!(
                         "hotsheet_note_doctor: '{single}' cannot be combined with all=true"
@@ -1020,7 +1021,20 @@ fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Valu
                 .and_then(Value::as_str)
                 .map(|finding| vec![("finding".into(), finding.into())])
                 .unwrap_or_default();
-            backend.get("/note-doctor", &query).map_err(be_msg)
+            let route = args
+                .get("checkout")
+                .and_then(Value::as_str)
+                .filter(|checkout| !checkout.is_empty())
+                .map_or_else(
+                    || "/note-doctor".to_owned(),
+                    |checkout| {
+                        format!(
+                            "/checkouts/{}/note-doctor",
+                            encode_checkout_reference(checkout)
+                        )
+                    },
+                );
+            backend.get(&route, &query).map_err(be_msg)
         }
         "hotsheet_note_doctor" => {
             let query = args
@@ -2628,6 +2642,44 @@ mod core_backend {
             Ok((checkout, stores))
         }
 
+        /// HS2-ZD72B0: the checkout-wide note-doctor sweep, as the server's
+        /// `/checkouts/{reference}/note-doctor` answers it: each linked Git store's open
+        /// tickets are read by file scan; other providers are listed as unsupported.
+        fn checkout_note_doctor(
+            &self,
+            reference: &str,
+            query: &[(String, String)],
+        ) -> Result<Value, BackendError> {
+            let finding = query
+                .iter()
+                .find(|(key, _)| key == "finding")
+                .map(|(_, value)| value.as_str());
+            let reference = decode_checkout_reference(reference)?;
+            let checkout = self
+                .checkout_registry
+                .resolve(&reference)
+                .map_err(checkout_err)?;
+            hotsheet_ticketing::note_doctor_checkout::sweep_checkout_notes(
+                &checkout.id,
+                &checkout.sources,
+                finding,
+                |source| {
+                    let store = open_source(Path::new(&source.locator))
+                        .map_err(|_| "linked Git store is unavailable".to_owned())?;
+                    ops::query(
+                        &store,
+                        &TicketQuery {
+                            open_only: true,
+                            ..Default::default()
+                        },
+                    )
+                    .map_err(|error| format!("linked Git store could not be read: {error}"))
+                },
+            )
+            .map(|sweep| to_value(&sweep))
+            .map_err(|error| bad_request(error.to_string()))
+        }
+
         /// HS2-7J2ZSE: provisional readiness over the shared library, as the server's
         /// `/checkouts/{reference}/speculation/...` routes answer it.
         fn speculation(
@@ -3327,6 +3379,14 @@ mod core_backend {
                 return Ok(to_value(&hotsheet_ticketing::sync_health::checkout_report(
                     &checkout,
                 )));
+            }
+            // HS2-ZD72B0: the checkout-wide note-doctor sweep over every linked source.
+            if let Some(reference) = path
+                .strip_prefix("/checkouts/")
+                .and_then(|rest| rest.strip_suffix("/note-doctor"))
+                .filter(|reference| !reference.contains('/'))
+            {
+                return self.checkout_note_doctor(reference, query);
             }
             if let Some(reference) = path.strip_prefix("/checkouts/") {
                 if let Some((checkout, suffix)) = reference.split_once("/tickets") {
@@ -8268,8 +8328,153 @@ mod tests {
         for refused in [
             json!({"all": true, "finding": "unflagged"}),
             json!({"all": true, "id": unflagged}),
-            json!({"all": true, "checkout": "synthetic"}),
+            json!({"all": true, "note": "01M94BB8BA8WXZAC5235DYZTAV"}),
             json!({}),
+        ] {
+            let result = call(&backend, "hotsheet_note_doctor", refused.clone());
+            assert!(result.get("error").is_some(), "{refused} -> {result}");
+        }
+    }
+
+    /// HS2-ZD72B0: `hotsheet_note_doctor` with `all: true` and `checkout` sweeps every Git
+    /// store linked to the checkout through the serverless backend, labels each ticket with
+    /// its connection and qualified id, lists the Jira source as unsupported, and filters by
+    /// `finding`; `id` and `note` still cannot be combined with `all`.
+    #[test]
+    fn hs2_zd72b0_mcp_note_doctor_all_sweeps_checkout_linked_stores() {
+        use hotsheet_ticketing::checkouts::{CheckoutRegistry, TicketSource};
+        use hotsheet_ticketing::{ProviderConfigRegistry, ProviderConnection};
+
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let project = root.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut stores = Vec::new();
+        let mut slugs = Vec::new();
+        for (prefix, text) in [("AA", r"one\ntwo"), ("BB", "Plain progress.")] {
+            let store = FsStore::init_git(
+                root.path().join(format!("{prefix}.hs2")),
+                &StoreMetadata::new(prefix),
+            )
+            .unwrap();
+            let mut ticket = ops::create(
+                &store,
+                hotsheet_model::Ulid::new(),
+                prefix,
+                hotsheet_model::Timestamp::new("2026-09-11T00:00:00Z"),
+                hotsheet_ticketing::NewTicket {
+                    title: format!("Synthetic {prefix} ticket"),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            ticket.notes.push(hotsheet_model::Note {
+                id: hotsheet_model::Ulid::new(),
+                kind: hotsheet_model::NoteKind::Regular,
+                kind_explicit: false,
+                created_at: hotsheet_model::Timestamp::new("2026-09-11T00:01:00Z"),
+                edited_at: hotsheet_model::Timestamp::new("2026-09-11T00:01:00Z"),
+                summary: None,
+                confidence: None,
+                feedback_for: None,
+                feedback_request: false,
+                response_to: None,
+                ai_feedback: None,
+                human_edited: false,
+                actor: None,
+                text: text.into(),
+            });
+            store.write_ticket(&ticket).unwrap();
+            slugs.push((ticket.id, ticket.slug.clone()));
+            stores.push(store);
+        }
+        let config = ProviderConfigRegistry::for_machine(&home);
+        let jira = ProviderConnection {
+            id: "synthetic-jira".into(),
+            provider: "jira".into(),
+            locator: "https://jira.example.invalid/SYN".into(),
+            name: None,
+            default: false,
+            settings: Value::Null,
+            disabled: false,
+        };
+        config.save(std::slice::from_ref(&jira)).unwrap();
+        let sources = vec![
+            TicketSource::git(stores[0].root()),
+            TicketSource {
+                connection_id: jira.id.clone(),
+                provider: jira.provider.clone(),
+                locator: jira.locator.clone(),
+            },
+            TicketSource::git(stores[1].root()),
+        ];
+        let first = sources[0].connection_id.clone();
+        let registry = CheckoutRegistry::new(home.join("checkouts.json"));
+        let checkout = registry
+            .register_registered_sources(&config, &project, Some("pair"), None, sources, None)
+            .unwrap();
+        let backend = CoreBackend::new(stores[0].clone()).with_checkout_registry(registry);
+
+        let sweep = call(
+            &backend,
+            "hotsheet_note_doctor",
+            json!({"all": true, "checkout": "pair"}),
+        );
+        assert_eq!(sweep["checkout_id"], checkout.id.as_str(), "{sweep}");
+        assert_eq!(sweep["tickets_scanned"], 2, "{sweep}");
+        let tickets = sweep["tickets"].as_array().unwrap();
+        assert_eq!(tickets.len(), 1, "{sweep}");
+        assert_eq!(tickets[0]["slug"], slugs[0].1.as_str());
+        assert_eq!(tickets[0]["connection_id"], first.as_str());
+        assert_eq!(
+            tickets[0]["qualified_id"],
+            format!("{first}:{}", slugs[0].0).as_str()
+        );
+        assert_eq!(tickets[0]["findings"][0]["id"], "literal_backslash_n");
+        let statuses: Vec<_> = sweep["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                (
+                    row["connection_id"].as_str().unwrap().to_owned(),
+                    row["status"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        // One row per linked source, in the registry's source order.
+        let expected: Vec<_> = checkout
+            .sources
+            .iter()
+            .map(|source| {
+                let status = if source.provider == "git" {
+                    "swept"
+                } else {
+                    "unsupported"
+                };
+                (source.connection_id.clone(), status.to_owned())
+            })
+            .collect();
+        assert_eq!(statuses, expected);
+        let jira_row = sweep["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["connection_id"] == "synthetic-jira")
+            .unwrap();
+        assert!(jira_row["reason"].as_str().unwrap().contains("jira"));
+
+        let filtered = call(
+            &backend,
+            "hotsheet_note_doctor",
+            json!({"all": true, "checkout": "pair", "finding": "unparsed_choice"}),
+        );
+        assert_eq!(filtered["finding"], "unparsed_choice", "{filtered}");
+        assert!(filtered["tickets"].as_array().unwrap().is_empty());
+        for refused in [
+            json!({"all": true, "checkout": "pair", "finding": "unflagged"}),
+            json!({"all": true, "checkout": "pair", "id": slugs[0].1}),
+            json!({"all": true, "checkout": "no-such-project"}),
         ] {
             let result = call(&backend, "hotsheet_note_doctor", refused.clone());
             assert!(result.get("error").is_some(), "{refused} -> {result}");

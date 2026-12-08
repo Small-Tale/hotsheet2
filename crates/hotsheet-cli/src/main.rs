@@ -1143,6 +1143,11 @@ enum NoteCmd {
         /// With --all, keep only this finding id (for example unflagged_feedback_prompt).
         #[arg(long)]
         finding: Option<String>,
+        /// With --all, sweep every ticket source linked to this checkout (id, alias, or
+        /// root path such as `.`) instead of the -C store; other providers are listed as
+        /// unsupported (HS2-ZD72B0).
+        #[arg(long, requires = "all")]
+        checkout: Option<String>,
         #[arg(long)]
         json: bool,
     },
