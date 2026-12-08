@@ -1,8 +1,6 @@
 import './host-resource-summary.css';
 
 import { ContentItem } from '@kerfjs/ui/content-item';
-import { px } from '@kerfjs/ui/css-values';
-import { Gauge } from '@kerfjs/ui/gauge';
 import { Grid } from '@kerfjs/ui/grid';
 import { List } from '@kerfjs/ui/list';
 import { Text } from '@kerfjs/ui/text';
@@ -12,6 +10,7 @@ import type { ProjectLiveSummary } from '../project-live-summary';
 import { formatBytes } from '../stats-this-mac';
 import { CpuCoreMeter } from './cpu-core-meter';
 import { GlanceSparkline, glanceSparklinePoints } from './glance-sparkline';
+import { HostResourceDial } from './host-resource-dial';
 
 function livePercent(reading: HostGaugeReading | undefined): number | undefined {
   return reading?.status === 'live' ? reading.percent : undefined;
@@ -51,39 +50,6 @@ function MetricValue({ text }: { text: string }) {
         text
       )}
     </Text>
-  );
-}
-
-function Dial({
-  label,
-  percent,
-  device,
-  caption = label,
-}: {
-  label: string;
-  percent: number | undefined;
-  device?: string;
-  /** The visible label when it says more than the metric's name, "CPU (10 core)" (HS2-D2TY03). */
-  caption?: string;
-}) {
-  return (
-    <section class="host-resource-summary__metric" aria-label={`${label}: ${value(percent)}`} title={device}>
-      <Text variant="span" size="compact" tone="quiet" align="center" wrap="nowrap">
-        {caption}
-      </Text>
-      {percent === undefined ? (
-        <span class="host-resource-summary__placeholder" aria-hidden="true" />
-      ) : (
-        <Gauge
-          variant="bare"
-          size={px(44)}
-          label={device ? `${device} ${label} utilization` : `${label} utilization`}
-          value={percent}
-          max={100}
-        />
-      )}
-      <MetricValue text={value(percent)} />
-    </section>
   );
 }
 
@@ -171,12 +137,13 @@ export function HostResourceSummary({
   const compact = layout === 'compact';
   const metrics = (
     <Grid columns={compact ? 4 : 2} gap={compact ? '2xs' : 'm'}>
-      <Dial
+      <HostResourceDial
         label="CPU"
         percent={livePercent(readings.cpu)}
+        scale={layout}
         {...(compact || readings.cpuCoreCount === undefined ? {} : { caption: `CPU (${readings.cpuCoreCount} core)` })}
       />
-      <Dial label="GPU" percent={gpuPercent(readings)} device={singleGpuName(readings)} />
+      <HostResourceDial label="GPU" percent={gpuPercent(readings)} device={singleGpuName(readings)} scale={layout} />
       <Memory
         percent={livePercent(readings.memory)}
         {...(compact || readings.memoryTotalBytes === undefined ? {} : { totalBytes: readings.memoryTotalBytes })}

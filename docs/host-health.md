@@ -348,6 +348,13 @@ The rules below apply to every platform.
   One measured device supplies the summary. Multiple devices are shown individually, with no
   aggregate or inferred engine rates. Verification on Apple M5 Pro observed the counter
   rise under synthetic Metal compute and fall back after dispatch ended.
+- Each GPU device carries `vram` (HS2-5KN88Q): `dedicated` with `used_bytes` and `total_bytes`,
+  `shared` when the GPU uses system memory, or `unsupported`. The byte counts are null unless
+  dedicated. The macOS reader takes dedicated VRAM from the driver's `PerformanceStatistics`
+  `vramUsedBytes` and `vramFreeBytes` (total = used + free). A device without them that reports
+  `In use system memory` is `shared`; Apple silicon reports this, as observed on the M5 Pro. Any
+  other device is `unsupported`, so VRAM is never guessed. The discrete-driver keys have not been
+  verified on hardware yet (HS2-BM48JV), and Linux has no GPU reader (HS2-B7AT4E).
 - First readings, reset or replaced counters and incomplete measurements can leave an individual
   rate or aggregate empty. A completed interval with no recorded activity is zero.
 

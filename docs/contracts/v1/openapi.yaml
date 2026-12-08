@@ -38714,6 +38714,33 @@ components:
                   - 'null'
                 minimum: 0
                 maximum: 100
+              vram:
+                description: >
+                  The device's memory (HS2-5KN88Q). dedicated carries used and total VRAM bytes; shared means the GPU
+                  uses system memory (Apple silicon, integrated graphics); unsupported means the driver reports neither.
+                  The byte counts are null unless dedicated. Absent from servers older than the field.
+                type: object
+                required:
+                  - state
+                  - used_bytes
+                  - total_bytes
+                properties:
+                  state:
+                    enum:
+                      - dedicated
+                      - shared
+                      - unsupported
+                  used_bytes:
+                    type:
+                      - integer
+                      - 'null'
+                    minimum: 0
+                  total_bytes:
+                    type:
+                      - integer
+                      - 'null'
+                    minimum: 0
+                additionalProperties: false
             additionalProperties: false
       additionalProperties: false
     HostHealthSnapshot:

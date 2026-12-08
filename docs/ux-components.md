@@ -322,7 +322,9 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   meter for the This Mac CPU card, one LED column per logical core lit from the bottom in fifths, the
   top segment in the warning tone. Values are in its title and accessible name. It narrows to its
   container on machines with many cores. Kerf's `Gauge` shows one value, so this is an app-owned
-  visualization.
+  visualization. With core kinds from the live feed it draws efficiency columns at half width and
+  standard columns at three quarters, with a wider gap between clusters, and names each core's kind in
+  its title (HS2-MS8V19).
 
 - `StatsRightNow` — **demo built** (`components/stats-right-now.tsx`, HS2-ERTNJ7,
   docs/34-glance-surfaces.md §34.8): the Stats page's **Right now** section above Ticket flow and
@@ -402,11 +404,20 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   showing zero. The AI rate shows a suffix-scaled value over its unit (HS2-GM2JXQ). The catalog
   includes both layouts, a busy AI rate, and stale or unavailable readings.
 
+- `HostResourceDial` — **shipped** (HS2-5KN88Q, `components/host-resource-dial.tsx`). One usage
+  dial: a caption, a Kerf `Gauge` and the percent. `HostResourceSummary` draws CPU and GPU with it,
+  and the Host Stats GPU devices card draws one per device. Its `scale` sets the placeholder size and
+  whether an unavailable reading reads "Unavailable" or "N/A". A long caption can truncate with the
+  full name as its title.
+
 - `HostStatsPage` — **shipped** (HS2-NJE8DW, `components/host-stats-page.tsx`). The project
   sidebar's second `PagedView` page: Resources, a capacity card per present disk (HS2-TB428B), and
   active network interfaces in an "I/O" box with a fixed Interface/Down/Up grid (HS2-36NG1C,
   HS2-CS9NXD, HS2-7NM16H), in one
-  scroll surface. The catalog includes a local host and stale or unavailable readings.
+  scroll surface. The catalog includes a local host and stale or unavailable readings. Two or more
+  GPUs show as a two-column grid of `HostResourceDial` cells with a compact VRAM `ProgressBar` when
+  any device has dedicated VRAM (HS2-5KN88Q). The catalog includes identical GPUs with VRAM,
+  integrated and discrete GPUs, and four GPUs with shared memory.
 
 - `GridSidebarGauges` — **demo built** (`components/grid-sidebar-gauges.tsx`, HS2-E1AQE8; mock
   `r4-grid-sidebar-page2`): the workspace grid sidebar's gauge-page body. Two medium bare

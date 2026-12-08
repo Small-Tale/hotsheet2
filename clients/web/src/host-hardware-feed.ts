@@ -43,7 +43,7 @@ export interface HostHardwareReadings {
   gpu: {
     status: Exclude<Availability, 'warming_up'>;
     summary_percent: number | null;
-    devices: (NamedReading & { percent: number | null })[];
+    devices: (NamedReading & { percent: number | null; vram?: HostGpuVram })[];
   };
 }
 
@@ -58,6 +58,31 @@ export interface HostHardwareFrame {
 const STATUSES = new Set(['unsupported', 'starting', 'live', 'unavailable']);
 const AVAILABILITY = new Set(['unsupported', 'unavailable', 'warming_up', 'ready']);
 const GPU_AVAILABILITY = new Set(['unsupported', 'unavailable', 'ready']);
+
+/**
+ * HS2-5KN88Q: a GPU's memory. `dedicated` carries used and total bytes; `shared` means the GPU uses system
+ * memory; `unsupported` means the driver reports neither. Absent from servers older than the field.
+ */
+export type HostGpuVram =
+  | { state: 'dedicated'; used_bytes: number; total_bytes: number }
+  | { state: 'shared' | 'unsupported'; used_bytes: null; total_bytes: null };
+
+function gpuVram(value: unknown) {
+  if (value === undefined) return true;
+  if (!record(value)) return false;
+  if (value.state === 'dedicated')
+    return (
+      number(value.used_bytes) &&
+      number(value.total_bytes) &&
+      value.total_bytes > 0 &&
+      value.used_bytes <= value.total_bytes
+    );
+  return (
+    (value.state === 'shared' || value.state === 'unsupported') &&
+    value.used_bytes === null &&
+    value.total_bytes === null
+  );
+}
 const DISK_RATES = [
   'read_bytes_per_second',
   'write_bytes_per_second',
@@ -102,7 +127,7 @@ function hardware(value: unknown) {
     GPU_AVAILABILITY.has(gpu.status) &&
     nullablePercent(gpu.summary_percent) &&
     Array.isArray(gpu.devices) &&
-    gpu.devices.every((item) => named(item) && nullablePercent(item.percent))
+    gpu.devices.every((item) => named(item) && nullablePercent(item.percent) && gpuVram(item.vram))
   );
 }
 

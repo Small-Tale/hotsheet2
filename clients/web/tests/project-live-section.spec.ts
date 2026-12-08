@@ -2381,7 +2381,8 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
     await expect(network).toContainText('Unsupported');
     await expect(network.getByText('No active interfaces')).toHaveCount(0);
     await expect(resources.getByRole('region', { name: 'GPU: Unavailable' })).toBeVisible();
-    await expect(gpu).toContainText('No host total');
+    // HS2-5KN88Q: each device has its own dial in the cells grid; no "No host total" line.
+    await expect(gpu.getByRole('region', { name: 'GPU 1: 0%' })).toBeVisible();
     await expect(firstGpu.getByText('0%', { exact: true })).toBeVisible();
     const secondGpu = gpu.locator('[data-key="gpu-two"]');
     await expect(secondGpu.getByText('GPU 2', { exact: true })).toBeVisible();

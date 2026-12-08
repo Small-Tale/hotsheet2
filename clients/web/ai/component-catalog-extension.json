@@ -1293,6 +1293,27 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "host-resource-dial",
+      "name": "HostResourceDial",
+      "kind": "component",
+      "purpose": "One usage dial (caption, Kerf Gauge, percent) shared by the Resources box CPU and GPU metrics and each device cell of the Host Stats GPU devices card (HS2-5KN88Q).",
+      "useWhen": [
+        "A host resource surface shows one busy percent as a speedometer-style dial."
+      ],
+      "avoidWhen": [
+        "The value is memory against a total; use the Resources RAM level or Kerf ProgressBar."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/host-resource-dial.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "none",
+        "padding": "none"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "host-resource-summary",
       "name": "HostResourceSummary",
       "kind": "component",

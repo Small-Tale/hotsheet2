@@ -3942,6 +3942,74 @@
       }
     },
     {
+      "key": "hotsheet-web:host-resource-dial",
+      "package": "hotsheet-web",
+      "id": "host-resource-dial",
+      "name": "HostResourceDial",
+      "kind": "component",
+      "purpose": "One usage dial (caption, Kerf Gauge, percent) shared by the Resources box CPU and GPU metrics and each device cell of the Host Stats GPU devices card (HS2-5KN88Q).",
+      "publicExports": [
+        {
+          "name": "HostResourceDial"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/host-resource-dial.tsx",
+        "src/components/host-resource-summary.tsx",
+        "src/components/host-stats-page.tsx"
+      ],
+      "source": "src/components/host-resource-dial.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "feedback"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "none",
+          "padding": "none"
+        }
+      },
+      "accessibility": {
+        "obligations": [
+          "Name the dial with its metric and current value; an unavailable reading is named as unavailable, never as zero."
+        ]
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/host-resource-dial.tsx",
+        "composition": "src/components/host-resource-dial.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:host-resource-summary",
       "package": "hotsheet-web",
       "id": "host-resource-summary",

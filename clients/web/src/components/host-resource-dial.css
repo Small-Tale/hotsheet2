@@ -1,0 +1,21 @@
+/* HS2-5KN88Q: one usage dial, shared by the Resources box and the Host Stats GPU devices card. */
+.host-resource-dial {
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: var(--kui-space-2xs);
+}
+
+/* An unavailable reading draws a baseline where the gauge would be, never an empty gauge. */
+.host-resource-dial__placeholder {
+  inline-size: remify(44px);
+  block-size: remify(22px);
+  margin-block: remify(2px);
+  border-block-end: 2px solid var(--kui-color-neutral-border-normal);
+}
+
+.host-resource-dial[data-scale='page'] .host-resource-dial__placeholder {
+  inline-size: remify(64px);
+  block-size: remify(30px);
+}

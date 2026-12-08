@@ -71,6 +71,7 @@ describe('UX demo catalog', () => {
       'project-sidebar',
       'project-summary',
       'host-resource-summary',
+      'host-resource-dial',
       'host-stats-page',
       'ai-allowance-summary',
       'host-callouts',

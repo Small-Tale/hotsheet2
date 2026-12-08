@@ -202,11 +202,18 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     ];
     const markup = String(HostStatsPage({ readings: { ...hostGaugeDemoReadings, hardware } }));
     expect(markup).toContain('GPU: Unavailable');
-    expect(markup).toContain('No host total');
-    expect(markup).toContain('GPU 1');
+    // HS2-5KN88Q: each device keeps its own dial; the card no longer says "No host total".
+    expect(markup).not.toContain('No host total');
+    expect(markup).toContain('aria-label="GPU 1: 0%"');
     expect(markup).toContain('>0%<');
-    expect(markup).toContain('GPU 2');
+    expect(markup).toContain('aria-label="GPU 2: 64%"');
     expect(markup).toContain('>64%<');
+    expect(markup).toContain('data-gpu-vram="false"');
+    // A failed reader still says so under the title.
+    const failed = hardware.map((row) => (row.kind === 'gpu' ? { ...row, status: 'unavailable' as const } : row));
+    expect(String(HostStatsPage({ readings: { ...hostGaugeDemoReadings, hardware: failed } }))).toContain(
+      '>Unavailable<',
+    );
     expect(markup).toContain('900 GB free');
     expect(markup).toContain('Storage activity: Unavailable');
     expect(markup).toContain('>Unsupported<');

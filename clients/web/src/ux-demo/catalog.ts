@@ -75,9 +75,12 @@ export const demoCatalog: DemoCategory[] = [
         'host-callouts',
       ]),
       cataloged('project-summary'),
-      cataloged('host-resource-summary', ['content-item', 'text']),
+      cataloged('host-resource-summary', ['content-item', 'text', 'host-resource-dial']),
+      cataloged('host-resource-dial', ['gauge', 'text']),
       cataloged('host-stats-page', [
         'host-resource-summary',
+        'host-resource-dial',
+        'progress-bar',
         'host-callouts',
         'ai-allowance-summary',
         'content-item',

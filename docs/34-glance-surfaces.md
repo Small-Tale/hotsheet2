@@ -229,7 +229,14 @@ final annotation: the host/update metadata shares the Resources header's left ed
   one GPU, or none, the card's GPU gauge already says everything the list would (HS2-Y4ZTZ3). GPUs are
   named by model, falling back to "GPU n" only when the host reports none; a lone GPU's model is the
   gauge's hover title and part of its meter's accessible name, and a long model name in the devices
-  list truncates with the full name as its title (HS2-AYR4RY). The page then shows one storage card per
+  card truncates with the full name as its title (HS2-AYR4RY). Two or more GPUs show as a two-column
+  grid of cells, the maintainer's choice "Cells: dial over a horizontal VRAM bar, two per row" (HS2-5KN88Q).
+  Each cell is the Resources usage dial. When any device has dedicated VRAM, every cell adds a VRAM
+  line: a compact bar with "19 GB / 24 GB" for dedicated memory, "VRAM: Shared" for a GPU using system
+  memory, or "VRAM: N/A" when the driver reports none, never an empty bar. Without any dedicated VRAM
+  the grid shows dials only. Identical models are named once under the title ("2 × NVIDIA GeForce RTX
+  4090") and the cells read "GPU 1"…"GPU n", with the model as their hover title. A failed reader's
+  state shows under the title. The page then shows one storage card per
   included, present disk: the drive name on its own line, a compact usage bar with the free space beside
   it, vertically centered on the bar, and Read/Write rows of throughput and operations whose columns
   follow the card's own width, independent of the drive name; on a card too narrow for both, each

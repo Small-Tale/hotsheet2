@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseHostHardwareFrame } from './host-hardware-feed';
+import { type HostHardwareReadings, parseHostHardwareFrame } from './host-hardware-feed';
 import { hostHardwareRows } from './host-hardware-readings';
 import { demoHardwareFrame } from './ux-demo/host-gauge-fixtures';
 
@@ -55,6 +55,35 @@ describe('host sidebar hardware', () => {
     expect(parseHostHardwareFrame(frame)).toEqual(frame);
     frame.readings!.network.aggregate!.receive_bytes_per_second = Number.NaN;
     expect(() => parseHostHardwareFrame(frame)).toThrow();
+  });
+
+  it('HS2-5KN88Q carries each GPU memory reading, accepts servers without it and rejects drift', () => {
+    const GIB = 1024 ** 3;
+    const frame = demoHardwareFrame(now);
+    const [first] = frame.readings!.gpu.devices;
+    const withVram = (vram: unknown) => {
+      const copy = demoHardwareFrame(now);
+      copy.readings!.gpu.devices = [{ ...first, vram } as HostHardwareReadings['gpu']['devices'][number]];
+      return copy;
+    };
+    const dedicated = { state: 'dedicated', used_bytes: 3 * GIB, total_bytes: 8 * GIB };
+    const shared = { state: 'shared', used_bytes: null, total_bytes: null };
+    const unsupported = { state: 'unsupported', used_bytes: null, total_bytes: null };
+    for (const vram of [dedicated, shared, unsupported])
+      expect(hostHardwareRows({ frame: parseHostHardwareFrame(withVram(vram)) }, now)[2].devices[0]).toMatchObject({
+        vram,
+      });
+    expect(hostHardwareRows({ frame: parseHostHardwareFrame(frame) }, now)[2].devices[0]).not.toHaveProperty('vram');
+    for (const drifted of [
+      { ...dedicated, used_bytes: 9 * GIB },
+      { ...dedicated, total_bytes: 0 },
+      { ...dedicated, used_bytes: null },
+      { ...shared, used_bytes: 1 },
+      { state: 'external', used_bytes: null, total_bytes: null },
+      'shared',
+      null,
+    ])
+      expect(() => parseHostHardwareFrame(withVram(drifted)), JSON.stringify(drifted)).toThrow();
   });
 
   it('HS2-R2DEM4 carries whether each interface counts toward the total and accepts servers without it', () => {

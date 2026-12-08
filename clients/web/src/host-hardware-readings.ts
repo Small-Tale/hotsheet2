@@ -1,4 +1,10 @@
-import type { HostDiskRates, HostHardwareFeedState, HostNetworkKind, HostNetworkRates } from './host-hardware-feed';
+import type {
+  HostDiskRates,
+  HostGpuVram,
+  HostHardwareFeedState,
+  HostNetworkKind,
+  HostNetworkRates,
+} from './host-hardware-feed';
 
 type Availability = 'ready' | 'unsupported' | 'unavailable' | 'warming_up';
 export const HOST_HARDWARE_STATUS_LABELS = {
@@ -24,6 +30,8 @@ export interface HostHardwareRow {
     counted?: boolean;
     /** HS2-R5W6CP: a network interface's best-guess type, when the server reports one. */
     kind?: HostNetworkKind;
+    /** HS2-5KN88Q: a GPU's dedicated VRAM, or that it shares system memory, when the server reports it. */
+    vram?: HostGpuVram;
   }[];
 }
 
@@ -117,7 +125,12 @@ export function hostHardwareRows(feed: HostHardwareFeedState | undefined, nowMs:
       name: names.gpu,
       status: metrics.gpu.status,
       summary: gpuReading(metrics.gpu.summary_percent),
-      devices: metrics.gpu.devices.map(({ id, name, percent }) => ({ id, name, readings: gpuReading(percent) })),
+      devices: metrics.gpu.devices.map(({ id, name, percent, vram }) => ({
+        id,
+        name,
+        readings: gpuReading(percent),
+        ...(vram === undefined ? {} : { vram }),
+      })),
     },
   ];
 }

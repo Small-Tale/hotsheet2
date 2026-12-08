@@ -1,6 +1,8 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
 
 import { HostStatsPage } from '../components/host-stats-page';
+import type { HostGpuVram } from '../host-hardware-feed';
+import type { HostHardwareRow } from '../host-hardware-readings';
 import { allowanceProviders } from '../provider-allowances';
 import type { DemoModule } from './demo-module';
 import { hostGaugeDemoReadings, remoteHostGaugeDemoReadings } from './host-gauge-fixtures';
@@ -12,6 +14,35 @@ export const demoAllowances = (scenario: 'normal' | 'edge') => {
   const now = Date.now();
   return { providers: allowanceProviders((scenario === 'normal' ? normalAllowances : edgeAllowances)(now), now) };
 };
+
+const GIB = 1024 ** 3;
+const dedicated = (used: number, total: number): HostGpuVram => ({
+  state: 'dedicated',
+  used_bytes: used * GIB,
+  total_bytes: total * GIB,
+});
+const SHARED: HostGpuVram = { state: 'shared', used_bytes: null, total_bytes: null };
+
+/** HS2-5KN88Q: the demo readings with these synthetic GPU devices. */
+function withGpus(devices: { name: string; percent: number; vram?: HostGpuVram }[]) {
+  return {
+    ...hostGaugeDemoReadings,
+    hardware: hostGaugeDemoReadings.hardware?.map((row): HostHardwareRow =>
+      row.kind === 'gpu'
+        ? {
+            ...row,
+            summary: [],
+            devices: devices.map(({ name, percent, vram }, index) => ({
+              id: `gpu-${index}`,
+              name,
+              readings: [{ label: 'Activity', value: `${percent}%`, raw: percent }],
+              ...(vram ? { vram } : {}),
+            })),
+          }
+        : row,
+    ),
+  };
+}
 
 /** The Host Stats sidebar page: resources, per-disk storage, and active network interfaces (HS2-NJE8DW). */
 export function HostStatsPageDemo() {
@@ -69,6 +100,41 @@ export function HostStatsPageDemo() {
       </CatalogExample>
       <CatalogExample label="Multiple GPUs Without a Host Total" viewport={{ width: 'sidebar' }}>
         <HostStatsPage readings={multiGpuReadings} />
+      </CatalogExample>
+      <CatalogExample
+        label="Identical GPUs With Dedicated VRAM"
+        note="The model is named once under the title and the cells are numbered; each cell's bar shows that GPU's VRAM in use (HS2-5KN88Q)."
+        viewport={{ width: 'sidebar' }}
+      >
+        <HostStatsPage
+          readings={withGpus([
+            { name: 'NVIDIA GeForce RTX 4090', percent: 87, vram: dedicated(19, 24) },
+            { name: 'NVIDIA GeForce RTX 4090', percent: 31, vram: dedicated(6.2, 24) },
+          ])}
+        />
+      </CatalogExample>
+      <CatalogExample
+        label="Integrated and Discrete GPUs"
+        note="A GPU that shares system memory says so in words instead of drawing an empty bar."
+        viewport={{ width: 'sidebar' }}
+      >
+        <HostStatsPage
+          readings={withGpus([
+            { name: 'Intel UHD Graphics 630', percent: 12, vram: SHARED },
+            { name: 'AMD Radeon Pro 5500M', percent: 58, vram: dedicated(2.9, 8) },
+          ])}
+        />
+      </CatalogExample>
+      <CatalogExample
+        label="Four GPUs With Shared Memory"
+        note="Without dedicated VRAM on any device the grid shows the usage dials only."
+        viewport={{ width: 'sidebar' }}
+      >
+        <HostStatsPage
+          readings={withGpus(
+            [12, 71, 40, 3].map((percent) => ({ name: 'Synthetic Pro W6800X', percent, vram: SHARED })),
+          )}
+        />
       </CatalogExample>
       <CatalogExample label="Remote Host With Callouts" viewport={{ width: 'sidebar' }}>
         <HostStatsPage

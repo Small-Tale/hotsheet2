@@ -533,7 +533,9 @@ function metricLabel(resources: Locator, metric: string) {
 /** Each Resources label stays on one line inside the box. */
 async function expectSingleLineLabels(resources: Locator, label: string) {
   const heights = await resources
-    .locator('section.host-resource-summary__metric > [data-component="text"]:first-child')
+    .locator(
+      ':is(section.host-resource-summary__metric, section.host-resource-dial) > [data-component="text"]:first-child',
+    )
     .evaluateAll((labels) => labels.map((node) => node.getBoundingClientRect().height));
   expect(Math.max(...heights) - Math.min(...heights), label).toBeLessThanOrEqual(0.5);
   await expectTextsInside(resources, label);
@@ -690,6 +692,127 @@ test('HS2-MS8V19 draws per-core bars by core type: narrower efficiency columns a
         expect(meterBox.x + meterBox.width, `${scheme} ${width}`).toBeLessThanOrEqual(box.x + box.width + 0.5);
         await resources.screenshot({ path: testInfo.outputPath(`hs2-ms8v19-${scheme}-${step}-${width}.png`) });
       }
+    }
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-5KN88Q shows several GPUs as cells: a dial over a VRAM bar, two per row', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    type Device = NonNullable<HostHardwareFrame['readings']>['gpu']['devices'][number];
+    const withDevices = (devices: Device[]) => {
+      const frame = demoHardwareFrame(now);
+      frame.readings!.gpu = { status: 'ready', summary_percent: null, devices };
+      return frame;
+    };
+    const dedicated = (used: number, total: number) =>
+      ({ state: 'dedicated', used_bytes: used * GIB, total_bytes: total * GIB }) as const;
+    const shared = { state: 'shared', used_bytes: null, total_bytes: null } as const;
+    const twins = withDevices([
+      { id: 'gpu-0', name: 'NVIDIA GeForce RTX 4090', percent: 87, vram: dedicated(19, 24) },
+      { id: 'gpu-1', name: 'NVIDIA GeForce RTX 4090', percent: 31, vram: dedicated(6, 24) },
+    ]);
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { host, publish } = await openHostStatsPage(page, server, { snapshot: hostSnapshot(now), hardware: twins });
+    const devices = host.getByRole('region', { name: 'GPU device activity' });
+    const cell = (index: number) => devices.locator(`[data-key="gpu-${index}"]`);
+
+    // Identical models: named once under the title, the cells numbered, each with its own VRAM bar.
+    await expect(devices.getByText('2 × NVIDIA GeForce RTX 4090', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(devices).toHaveAttribute('data-gpu-vram', 'true');
+    await expect(cell(0).getByRole('region', { name: 'GPU 1: 87%' })).toHaveAttribute(
+      'title',
+      'NVIDIA GeForce RTX 4090',
+    );
+    await expect(cell(0).getByRole('meter', { name: 'NVIDIA GeForce RTX 4090 GPU 1 utilization' })).toBeVisible();
+    await expect(cell(0).getByRole('progressbar', { name: 'GPU 1 VRAM used' })).toHaveAttribute(
+      'aria-valuetext',
+      '19 GB of 24 GB VRAM used',
+    );
+    await expect(cell(1).getByText('6 GB / 24 GB', { exact: true })).toBeVisible();
+    /** Cells sit two to a row: the first two share a top edge and a third starts below them. */
+    const expectTwoPerRow = async (count: number, label: string) => {
+      const boxes = await devices.locator('[data-key^="gpu-"]').evaluateAll((cells) =>
+        cells.map((node) => {
+          const box = node.getBoundingClientRect();
+          return { top: Math.round(box.top), left: Math.round(box.left), right: box.right };
+        }),
+      );
+      expect(boxes, label).toHaveLength(count);
+      expect(boxes[1].top, label).toBe(boxes[0].top);
+      expect(boxes[1].left, label).toBeGreaterThan(boxes[0].right);
+      if (count > 2) expect(boxes[2].top, label).toBeGreaterThan(boxes[0].top);
+    };
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of WIDTHS.entries()) {
+        await showProjectSidebarAt(page, width);
+        await settled(page, host);
+        await expectTwoPerRow(2, `${scheme} ${width}`);
+        await expectTextsInside(devices, `${scheme} ${width}`);
+        await devices.screenshot({ path: testInfo.outputPath(`hs2-5kn88q-twins-${scheme}-${step}-${width}.png`) });
+      }
+    }
+
+    // Integrated + discrete: the shared GPU says so in words, with no empty bar.
+    await page.emulateMedia({ colorScheme: 'light' });
+    publish(
+      withDevices([
+        { id: 'gpu-0', name: 'Intel UHD Graphics 630', percent: 12, vram: shared },
+        { id: 'gpu-1', name: 'AMD Radeon Pro 5500M', percent: 58, vram: dedicated(3, 8) },
+        {
+          id: 'gpu-2',
+          name: 'GPU 3',
+          percent: null,
+          vram: { state: 'unsupported', used_bytes: null, total_bytes: null },
+        },
+      ]),
+    );
+    await expect(cell(0).getByText('VRAM: Shared', { exact: true })).toHaveAttribute(
+      'title',
+      'Shares system memory; no dedicated VRAM',
+    );
+    await expect(cell(0).getByRole('progressbar')).toHaveCount(0);
+    await expect(cell(1).getByRole('progressbar', { name: 'AMD Radeon Pro 5500M VRAM used' })).toBeVisible();
+    await expect(cell(2).getByText('VRAM: N/A', { exact: true })).toBeVisible();
+    await expect(cell(2).getByRole('region', { name: 'GPU 3: Unavailable' })).toBeVisible();
+    await expect(devices.getByText(/ × /u)).toHaveCount(0);
+    for (const [step, width] of WIDTHS.entries()) {
+      await showProjectSidebarAt(page, width);
+      await settled(page, host);
+      await expectTwoPerRow(3, `mixed ${width}`);
+      await expectTextsInside(devices, `mixed ${width}`);
+      await devices.screenshot({ path: testInfo.outputPath(`hs2-5kn88q-mixed-light-${step}-${width}.png`) });
+    }
+
+    // No dedicated VRAM anywhere: a plain grid of dials.
+    publish(
+      withDevices(
+        [24, 71, 40, 3].map((percent, index) => ({
+          id: `gpu-${index}`,
+          name: 'Synthetic Pro W6800X',
+          percent,
+          vram: shared,
+        })),
+      ),
+    );
+    await expect(devices.getByText('4 × Synthetic Pro W6800X', { exact: true })).toBeVisible();
+    await expect(devices).toHaveAttribute('data-gpu-vram', 'false');
+    await expect(devices.getByText(/^VRAM/u)).toHaveCount(0);
+    await expect(devices.getByRole('progressbar')).toHaveCount(0);
+    await expect(cell(3).getByRole('region', { name: 'GPU 4: 3%' })).toBeVisible();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    for (const [step, width] of WIDTHS.entries()) {
+      await showProjectSidebarAt(page, width);
+      await settled(page, host);
+      await expectTwoPerRow(4, `dials ${width}`);
+      await expectTextsInside(devices, `dials ${width}`);
+      await devices.screenshot({ path: testInfo.outputPath(`hs2-5kn88q-dials-dark-${step}-${width}.png`) });
     }
   } finally {
     await server.stop(page);

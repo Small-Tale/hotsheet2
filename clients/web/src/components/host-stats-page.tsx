@@ -2,6 +2,7 @@ import './host-stats-page.css';
 
 import { ContentItem } from '@kerfjs/ui/content-item';
 import { uiColor } from '@kerfjs/ui/css-values';
+import { Grid } from '@kerfjs/ui/grid';
 import { List } from '@kerfjs/ui/list';
 import { ListHeader } from '@kerfjs/ui/list-header';
 import { ListInsetText } from '@kerfjs/ui/list-inset-text';
@@ -11,6 +12,7 @@ import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
 import { ArrowDown, ArrowUp, Box, EthernetPort, HardDrive, type IconNode, Network, Shield, Signal, Wifi } from 'lucide';
 
+import { gpuDeviceGrid } from '../gpu-device-cells';
 import type { HostGaugeReadings } from '../host-gauges';
 import type { HostNetworkKind } from '../host-hardware-feed';
 import { HOST_HARDWARE_STATUS_LABELS, type HostHardwareReading, type HostHardwareRow } from '../host-hardware-readings';
@@ -18,6 +20,7 @@ import { formatGlanceDuration, type HostCallout, type ProjectLiveSummary } from 
 import { formatBytes } from '../stats-this-mac';
 import { AiAllowanceSummary, type AiAllowanceSummaryProps } from './ai-allowance-summary';
 import { HostCallouts } from './host-callouts';
+import { HostResourceDial } from './host-resource-dial';
 import { HostResourceSummary } from './host-resource-summary';
 
 function paired(readings: readonly HostHardwareReading[] | undefined, label: string): HostHardwareReading | undefined {
@@ -51,32 +54,74 @@ function readingGrid(rates: readonly HostHardwareReading[] = [], operations: rea
   );
 }
 
+/**
+ * HS2-5KN88Q: two or more GPUs as a two-column grid of cells, the maintainer's choice "Cells: dial over a
+ * horizontal VRAM bar, two per row". Each cell is the Resources usage dial, with a compact VRAM bar and
+ * `used / total` under it when some device has dedicated VRAM. Identical models are named once under the title.
+ */
 function GpuDevices({ row }: { row: HostHardwareRow }) {
+  const grid = gpuDeviceGrid(row);
+  const withVram = grid.cells.some((cell) => cell.vram);
   return (
     <ContentItem
       frame="framed"
       ariaLabel="GPU device activity"
-      rootAttributes={{ 'data-host-hardware': 'gpu', 'data-reading-status': row.status }}
+      rootAttributes={{
+        'data-host-hardware': 'gpu',
+        'data-reading-status': row.status,
+        'data-gpu-vram': String(withVram),
+      }}
     >
-      <List gap="xs">
-        <Text variant="span" weight="strong">
-          GPU devices
-        </Text>
-        {row.summary.length === 0 && (
-          <Text variant="span" size="compact" tone="quiet">
-            {HOST_HARDWARE_STATUS_LABELS[row.status]}
+      <List gap="m">
+        <List gap="2xs">
+          <Text variant="span" weight="strong">
+            GPU devices
           </Text>
-        )}
-        {row.devices.map(({ id, name, readings }) => (
-          <Row gap="xs" hAlign="full" vAlign="baseline" rootAttributes={{ 'data-key': id }}>
-            <Text variant="span" size="compact" wrap="truncate" title={name}>
-              {name}
+          {grid.caption !== undefined && (
+            <Text variant="span" size="compact" tone="quiet" wrap="truncate" title={grid.caption}>
+              {grid.caption}
             </Text>
-            <Text variant="span" size="compact" wrap="nowrap">
-              {paired(readings, 'Activity')?.value ?? HOST_HARDWARE_STATUS_LABELS.unavailable}
+          )}
+          {/* Each device's own dial carries its reading; only a failed reader needs a word here (HS2-GJZWAB). */}
+          {row.status !== 'ready' && (
+            <Text variant="span" size="compact" tone="quiet">
+              {HOST_HARDWARE_STATUS_LABELS[row.status]}
             </Text>
-          </Row>
-        ))}
+          )}
+        </List>
+        <Grid columns={2} gap="m">
+          {grid.cells.map((cell) => (
+            <List gap="2xs" rootAttributes={{ 'data-key': cell.id }}>
+              <HostResourceDial
+                label={cell.label}
+                percent={cell.percent}
+                {...(cell.label === cell.name ? { title: cell.name } : { device: cell.name })}
+                wrap="truncate"
+                scale="page"
+              />
+              {cell.vram?.kind === 'dedicated' ? (
+                <>
+                  <ProgressBar
+                    ariaLabel={`${cell.label} VRAM used`}
+                    value={cell.vram.used}
+                    max={cell.vram.total}
+                    valueText={cell.vram.valueText}
+                    size="compact"
+                  />
+                  <Text variant="span" size="compact" tone="quiet" align="center" wrap="nowrap">
+                    {cell.vram.text}
+                  </Text>
+                </>
+              ) : (
+                cell.vram && (
+                  <Text variant="span" size="compact" tone="quiet" align="center" wrap="nowrap" title={cell.vram.title}>
+                    {cell.vram.text}
+                  </Text>
+                )
+              )}
+            </List>
+          ))}
+        </Grid>
       </List>
     </ContentItem>
   );
