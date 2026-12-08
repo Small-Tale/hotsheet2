@@ -169,6 +169,34 @@ describe('TerminalDrawer', () => {
     expect(pending('one')).toContain('data-pending-tab-id="pending:1"');
   });
 
+  it('HS2-FGE5TH shows a closing terminal tab busy, with close disabled, until it leaves', () => {
+    const markup = (closingIds: readonly string[]) =>
+      String(
+        TerminalDrawer({
+          projectId: 'project',
+          projectName: 'Project',
+          sessions,
+          closingIds,
+          width: 900,
+          height: 320,
+          fitAcross: 2,
+          fitHigh: 2,
+          selectedId: 'two',
+        }),
+      );
+    const item = (html: string, id: string) =>
+      html.match(new RegExp(`<div [^>]*data-terminal-id="${id}"[^>]*>[\\s\\S]*?</div>\\s*</div>`))![0];
+    const closing = markup(['one']);
+    expect(item(closing, 'one')).toContain('data-closing="true"');
+    expect(item(closing, 'one')).toContain('aria-busy="true"');
+    expect(item(closing, 'one')).toContain('kui-loading-spinner');
+    expect(item(closing, 'two')).not.toContain('data-closing');
+    expect(item(closing, 'two')).not.toContain('aria-busy="true"');
+    // Settled (or refused): the tab is ordinary again.
+    expect(item(markup([]), 'one')).not.toContain('data-closing');
+    expect(item(markup([]), 'one')).not.toContain('aria-busy="true"');
+  });
+
   it('HS2-S2T4VJ shows a failed drawer tab with the cause and Retry and Close actions', () => {
     const markup = String(
       TerminalDrawer({

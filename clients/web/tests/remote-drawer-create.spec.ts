@@ -618,3 +618,139 @@ test('follows remote role changes live and locks rename and close while read-onl
     await server.stop(page).catch(() => undefined);
   }
 });
+
+test('HS2-FGE5TH shows a closing remote terminal tab busy until the host answers', async ({ page }) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const binding = '01M7S5JGSGWFWB3A2WHJ0P2NTD',
+      remoteId = `remote:${binding}:${server.checkoutId}`,
+      apiPath = `/__hotsheet/project-api/${encodeURIComponent(remoteId)}`;
+    let sessions = [
+      { id: 'slow-shell', cwd: remoteId, alive: true, busy: false },
+      { id: 'other-shell', cwd: remoteId, alive: true, busy: false },
+    ];
+    const deletes: string[] = [];
+    let answer: (status: number) => void = () => undefined;
+    await page.addInitScript((root) => {
+      localStorage.setItem('hotsheet.open-projects', JSON.stringify([root]));
+    }, remoteId);
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+      route.fulfill({
+        status: 201,
+        json: {
+          id: remoteId,
+          root: remoteId,
+          name: 'Slow host · Launch',
+          remoteHost: 'Slow host',
+          stores: [],
+          apiPath,
+        },
+      }),
+    );
+    await page.route('**/__hotsheet/remotes', (route) => route.fulfill({ json: [] }));
+    await page.route(/\/__hotsheet\/remotes\/[^/]+\/session$/, (route) => {
+      const now = Math.floor(Date.now() / 1000);
+      return route.fulfill({
+        json: {
+          binding_id: binding,
+          device: {
+            role: 'read_write',
+            renewed_at: now,
+            expires_at: now + 90 * 86_400,
+            idle_expires_at: now + 30 * 86_400,
+            reminder_day: null,
+            renewal_requested_at: null,
+          },
+        },
+      });
+    });
+    await page.routeWebSocket(/\/__hotsheet\/project-api\/remote[^/]+\/terminals\/[^/]+\/attach/, (socket) => {
+      socket.send(Buffer.from('Remote output\r\n'));
+    });
+    await page.routeWebSocket(/\/__hotsheet\/project-api\/remote[^/]+\/ws\/sync/, () => undefined);
+    await page.context().route(`**${apiPath}/**`, async (route) => {
+      const request = route.request();
+      const incoming = new URL(request.url());
+      const path = incoming.pathname
+        .slice(apiPath.length)
+        .replace(`/checkouts/${encodeURIComponent(remoteId)}`, `/checkouts/${server.checkoutId}`);
+      if (path === '/terminals' && request.method() === 'GET') return route.fulfill({ json: sessions });
+      // The slow host: each close waits until the test answers it.
+      if (/^\/terminals\/[^/]+$/.test(path) && request.method() === 'DELETE') {
+        deletes.push(path);
+        const status = await new Promise<number>((resolve) => {
+          answer = resolve;
+        });
+        if (status === 204) sessions = sessions.filter((item) => `/terminals/${item.id}` !== path);
+        return status === 204 ? route.fulfill({ status }) : route.fulfill({ status, json: { error: 'host busy' } });
+      }
+      if (path === '/connections' || path === '/drive/sessions') return route.fulfill({ json: [] });
+      if (path === '/ws/poll') return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
+      try {
+        const response = await proxyFetch(route, {
+          url: `${server.url}${path}${incoming.search}`,
+          headers: { ...request.headers(), 'X-Hotsheet-Secret': server.secret },
+          timeout: 60_000,
+        });
+        await route.fulfill({ response });
+      } catch {
+        await route.abort().catch(() => undefined);
+      }
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+    const drawer = page.locator('[data-component="terminal-drawer"]'),
+      slow = drawer.locator('[data-tab-kind="terminal"][data-terminal-id="slow-shell"]'),
+      close = slow.getByRole('button', { name: /^Close / });
+    await expect(slow).toHaveCount(1);
+    await slow.getByRole('tab').click();
+
+    // Asked once: the tab stays, busy, without its close while the host works (Kerf `pending`).
+    const expectClosing = async () => {
+      await expect(slow).toHaveAttribute('data-closing', 'true');
+      await expect(slow).toHaveAttribute('aria-busy', 'true');
+      await expect(close).toHaveCount(0);
+    };
+    const before = Math.round((await slow.boundingBox())!.width);
+    await close.click();
+    await expectClosing();
+    await expect.poll(() => deletes.length).toBe(1);
+    // The busy tab keeps its place and width in the strip.
+    expect(Math.abs(Math.round((await slow.boundingBox())!.width) - before)).toBeLessThanOrEqual(1);
+    for (const [width, height] of [
+      [1440, 900],
+      [1024, 768],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expectClosing();
+      await page.screenshot({
+        path: `target/visual-captures/hs2-fge5th-closing-${width}x${height}.png`,
+        animations: 'disabled',
+      });
+    }
+    // Asking again does not send a second close.
+    await slow.getByRole('tab').focus();
+    await page.keyboard.press('Delete');
+    await expectClosing();
+    expect(deletes).toHaveLength(1);
+
+    // Refused: the tab is ordinary again and can be closed again.
+    answer(503);
+    await expect(slow).not.toHaveAttribute('data-closing', 'true');
+    await expect(close).toBeEnabled();
+    await close.click();
+    await expectClosing();
+    await expect.poll(() => deletes.length).toBe(2);
+
+    // Confirmed: the tab leaves the drawer.
+    answer(204);
+    await expect(slow).toHaveCount(0);
+    await expect(drawer.locator('[data-tab-kind="terminal"][data-terminal-id="other-shell"]')).toHaveCount(1);
+  } finally {
+    await server.stop(page).catch(() => undefined);
+  }
+});

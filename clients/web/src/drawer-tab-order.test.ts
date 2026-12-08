@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  closingDrawerTabIds,
   drawerInputFocusRequestStillOwned,
   drawerSelectionView,
   drawerTabCloseIds,
@@ -134,5 +135,16 @@ describe('pending drawer tabs (HS2-AQ40G7)', () => {
     expect(drawerSelectionView('pending:1', live, [])).toEqual({ kind: 'grid' });
     expect(isPendingDrawerTabId('pending:1')).toBe(true);
     expect(isPendingDrawerTabId('t1')).toBe(false);
+  });
+});
+
+describe('closing drawer tabs (HS2-FGE5TH)', () => {
+  it('adds each id once in request order and removes settled ids', () => {
+    expect(closingDrawerTabIds([], ['a', 'b', 'a'], true)).toEqual(['a', 'b']);
+    expect(closingDrawerTabIds(['a'], ['b', 'a'], true)).toEqual(['a', 'b']);
+    expect(closingDrawerTabIds(['a', 'b'], ['a'], false)).toEqual(['b']);
+    expect(closingDrawerTabIds(['a'], ['c'], false)).toEqual(['a']);
+    // Empty, then refilled.
+    expect(closingDrawerTabIds(closingDrawerTabIds(['a'], ['a'], false), ['a'], true)).toEqual(['a']);
   });
 });

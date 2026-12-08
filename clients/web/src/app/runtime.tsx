@@ -981,6 +981,8 @@ export async function startHotSheetWebClient() {
   });
   const terminalDrawerChatsByProject = signal<Record<string, DrawerAIChat[]>>({}),
     terminalDrawerPendingByProject = signal<Record<string, PendingDrawerTab[]>>({}),
+    // Terminal tabs whose close is still in flight, shown busy until the server confirms (HS2-FGE5TH).
+    terminalDrawerClosingByProject = signal<Record<string, readonly string[]>>({}),
     terminalDrawerOrderByProject = signal<Record<string, string[]>>({});
   const magnifiedTerminalKey = signal<string | undefined>(undefined),
     terminalVisibility = signal(parseTerminalVisibilityState(localStorage.getItem(TERMINAL_VISIBILITY_STORAGE_KEY))),
@@ -3568,6 +3570,7 @@ export async function startHotSheetWebClient() {
     terminalDrawerSelected,
     terminalDrawerChatsByProject,
     terminalDrawerPendingByProject,
+    terminalDrawerClosingByProject,
     terminalDashboardLoading,
     terminalDashboardMessage,
     terminalVisibility,
@@ -6605,6 +6608,7 @@ export async function startHotSheetWebClient() {
       customViewsByProject,
       terminalDrawerChatsByProject,
       terminalDrawerPendingByProject,
+      terminalDrawerClosingByProject,
       commandSettingsDraftsByProject,
       commandSettingsMessagesByProject,
       commandSettingsSelectedByProject,
@@ -7538,6 +7542,7 @@ export async function startHotSheetWebClient() {
         terminalDrawerFitHigh,
         terminalDrawerSelected,
         terminalDrawerPendingByProject,
+        terminalDrawerClosingByProject,
         terminalDrawerMaximized,
         mobileTerminalFocus,
         mobileMagnifiedTerminal,

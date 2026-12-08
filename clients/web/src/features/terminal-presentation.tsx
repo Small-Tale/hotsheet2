@@ -75,6 +75,8 @@ export interface TerminalPresentationDependencies {
     terminalDrawerSelected: Signal<string>;
     /** Requested drawer items still being created, rendered as pending tabs (HS2-AQ40G7). */
     terminalDrawerPendingByProject: Signal<Record<string, PendingDrawerTab[]>>;
+    /** Terminal tabs whose close is in flight, rendered busy (HS2-FGE5TH). */
+    terminalDrawerClosingByProject: Signal<Record<string, readonly string[]>>;
     terminalDrawerMaximized: Signal<boolean>;
     mobileTerminalFocus: Signal<MobileTerminalFocusState>;
     /** Phone-only magnified-terminal chrome inputs; undefined on wider viewports (HS2-WMN626). */
@@ -148,6 +150,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
     terminalDrawerFitHigh,
     terminalDrawerSelected,
     terminalDrawerPendingByProject,
+    terminalDrawerClosingByProject,
     terminalDrawerMaximized,
     mobileTerminalFocus,
     mobileMagnifiedTerminal,
@@ -355,6 +358,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
       chatTabs,
       tabOrder: drawerTabOrder(current.id),
       pendingTabs: terminalDrawerPendingByProject.value[current.id] ?? [],
+      closingIds: terminalDrawerClosingByProject.value[current.id] ?? [],
       width: terminalDrawerBounds.value.width,
       height: terminalDrawerBounds.value.height,
       fitAcross: terminalDrawerFitAcross.value,

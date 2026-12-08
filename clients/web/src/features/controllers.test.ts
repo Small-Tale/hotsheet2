@@ -2615,6 +2615,7 @@ it('projects terminal/chat replacement, project switches and empty/refill withou
       terminalGroups: groups,
       terminalGridFullscreen: signal(false),
       terminalDrawerPendingByProject: signal({}),
+      terminalDrawerClosingByProject: signal({}),
       drawerTabOrder: () => ['ai-chat:chat-a'],
       terminalDashboardSize: dimensions,
       terminalFitAcross: signal(2),

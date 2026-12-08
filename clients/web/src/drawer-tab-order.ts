@@ -150,3 +150,12 @@ export function drawerSelectionView(
   const tab = pending.find((item) => item.id === selectedId || item.resolvedId === selectedId);
   return tab ? { kind: 'pending', tab } : { kind: 'grid' };
 }
+
+/**
+ * The project's terminal tabs whose close is in flight after `ids` start (`closing`) or settle
+ * (HS2-FGE5TH): each id once, in first-request order.
+ */
+export function closingDrawerTabIds(current: readonly string[], ids: readonly string[], closing: boolean): string[] {
+  if (!closing) return current.filter((id) => !ids.includes(id));
+  return [...current, ...ids.filter((id, index) => !current.includes(id) && ids.indexOf(id) === index)];
+}

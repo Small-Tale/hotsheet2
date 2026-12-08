@@ -5,6 +5,7 @@ import { browserRandomId } from '../browser-id';
 import type { AppTabMenuState } from '../components/project-tab-context-menu';
 import type { TerminalDashboardGroup, TerminalDashboardSession } from '../components/terminal-dashboard';
 import {
+  closingDrawerTabIds,
   drawerInputFocusRequestStillOwned,
   drawerTabFocusRequestStillOwned,
   drawerTabSelectionAfterClose,
@@ -46,6 +47,8 @@ export interface TerminalDrawerDependencies {
   terminalDrawerChatsByProject: Signal<Record<string, DrawerAIChat[]>>;
   /** Requested drawer items still being created, shown as pending tabs (HS2-AQ40G7). */
   terminalDrawerPendingByProject: Signal<Record<string, PendingDrawerTab[]>>;
+  /** Terminal tabs whose close is in flight, shown busy until the server confirms (HS2-FGE5TH). */
+  terminalDrawerClosingByProject: Signal<Record<string, readonly string[]>>;
   terminalDashboardLoading: Signal<boolean>;
   terminalDashboardMessage: Signal<string>;
   terminalVisibility: Signal<TerminalVisibilityState>;
@@ -99,6 +102,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
     terminalDrawerSelected,
     terminalDrawerChatsByProject,
     terminalDrawerPendingByProject,
+    terminalDrawerClosingByProject,
     terminalDashboardLoading,
     terminalDashboardMessage,
     showToast,
@@ -635,6 +639,12 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
     }
     await client.deleteTerminal(id);
   }
+  function markClosing(projectId: string, ids: readonly string[], closing: boolean) {
+    terminalDrawerClosingByProject.value = {
+      ...terminalDrawerClosingByProject.value,
+      [projectId]: closingDrawerTabIds(terminalDrawerClosingByProject.value[projectId] ?? [], ids, closing),
+    };
+  }
   async function closeDrawerTabIds(ids: readonly string[]) {
     const current = project(),
       group = current && terminalGroups.value.find((item) => item.projectId === current.id);
@@ -644,7 +654,11 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
       terminalIds = new Set(group.sessions.map((item) => item.id)),
       chatIds = new Set((terminalDrawerChatsByProject.value[current.id] ?? []).map((item) => item.id)),
       locked = Boolean(dependencies.terminalsLocked?.(current.id)),
-      closing = order.filter((id) => requested.has(id) && ((terminalIds.has(id) && !locked) || chatIds.has(id))),
+      // A tab already closing is not closed again (HS2-FGE5TH).
+      inFlight = new Set(terminalDrawerClosingByProject.value[current.id] ?? []),
+      closing = order.filter(
+        (id) => requested.has(id) && !inFlight.has(id) && ((terminalIds.has(id) && !locked) || chatIds.has(id)),
+      ),
       closingTerminals = closing.filter((id) => terminalIds.has(id));
     if (closing.length === 0) return;
     appTabContextMenu.value = undefined;
@@ -663,6 +677,9 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
     }
     if (closingTerminals.length) {
       terminalDashboardLoading.value = true;
+      // A remote close can take seconds: the closing tabs show busy at once, and close no further, until
+      // the server confirms or refuses (HS2-FGE5TH).
+      markClosing(current.id, closingTerminals, true);
       try {
         await Promise.all(
           closingTerminals.map((id) =>
@@ -675,6 +692,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
         );
         await refreshTerminalDashboard();
       } catch (reason) {
+        markClosing(current.id, closingTerminals, false);
         terminalDashboardMessage.value = reason instanceof Error ? reason.message : String(reason);
         terminalDashboardLoading.value = false;
         // The tab stays open, so return to it unless the person has moved on meanwhile.
@@ -682,6 +700,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
           selectDrawerItem(previousSelected, false);
         return;
       }
+      markClosing(current.id, closingTerminals, false);
       // Removing the closed tab re-renders the strip; keep keyboard focus on the selected neighbor.
       if (selectionChanges && terminalDrawerSelected.value === nextSelected) focusDrawerTab(current.id, nextSelected);
     }

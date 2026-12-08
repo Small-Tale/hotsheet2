@@ -103,6 +103,11 @@ export interface TerminalDrawerProps {
    * fills the drawer with a busy placeholder instead of the Project grid until its instance arrives.
    */
   pendingTabs?: readonly PendingDrawerTab[];
+  /**
+   * Terminal tabs whose close is in flight (HS2-FGE5TH): each stays in place, busy (Kerf `pending`) with
+   * close disabled, until the server confirms and it leaves the drawer.
+   */
+  closingIds?: readonly string[];
   width: number;
   height: number;
   fitAcross: number;
@@ -225,6 +230,7 @@ export function TerminalDrawer({
   chatTabs = [],
   tabOrder = [],
   pendingTabs = [],
+  closingIds = [],
   width,
   height,
   fitAcross,
@@ -287,7 +293,8 @@ export function TerminalDrawer({
       ...orderedIds.map((id) => {
         const session = sessionsById.get(id);
         if (session) {
-          const name = session.title ?? session.id;
+          const name = session.title ?? session.id,
+            closing = closingIds.includes(session.id);
           return (
             <TabBarItem
               id={session.id}
@@ -297,6 +304,7 @@ export function TerminalDrawer({
               // always shows, so the drawer tab no longer middle-truncates (HS2-8KZF59, HS2-4BY5TT).
               nameOverflow="visible"
               selected={selected === session.id}
+              pending={closing}
               draggable
               className="terminal-tab"
               size="compact"
@@ -309,12 +317,16 @@ export function TerminalDrawer({
               rootAttributes={{
                 'data-tab-kind': 'terminal',
                 'data-terminal-id': session.id,
+                'data-closing': closing ? 'true' : undefined,
                 'data-ai-connection': session.halt ? undefined : session.aiConnection,
                 'data-ai-primary': session.halt || session.feedback_primary !== true ? undefined : 'true',
               }}
               leading={<LucideIcon icon={SquareTerminal} name="square-terminal" />}
               trailing={
-                session.halt ? (
+                closing ? (
+                  // Closing outranks every other state: the tab is leaving (HS2-FGE5TH).
+                  <LoadingSpinner size="s" />
+                ) : session.halt ? (
                   // A halted AI session (HS2-HJ4D1H) outranks busy: it is waiting for the user.
                   <LucideIcon
                     className="terminal-drawer__halt"

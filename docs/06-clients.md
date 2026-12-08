@@ -5243,6 +5243,12 @@ shown for a dedicated full-size terminal.
 The drawer rail keeps the New drawer item (+) action beside the last tab and the Hide terminal
 drawer action at the rail's trailing edge (the TabBar's `end` slot; its wrapper fills the rail,
 HS2-RGF5NE).
+Closing a terminal tab shows at once (HS2-FGE5TH). A remote host can take seconds to end a
+terminal, so each closing tab stays in place as a busy tab (Kerf `TabBarItem` `pending`, with a
+trailing `LoadingSpinner`): it keeps its width, has no close button, and asking to close it again
+sends nothing. The selection moves to its neighbor immediately. When the server confirms, the tab
+leaves the drawer. If the server refuses, the tab returns to normal and shows the error.
+
 Adding or removing a drawer item never passes through the Project grid (HS2-AQ40G7), because
 the grid mounts every terminal as a tile, reparenting live instances and claiming each tile's PTY
 size. A new terminal, AI shell, or AI chat appears at once as a selected pending tab (Kerf

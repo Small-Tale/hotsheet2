@@ -57,6 +57,7 @@ function owner(
       terminalDrawerSelected: signal('grid'),
       terminalDrawerChatsByProject: signal<Record<string, DrawerAIChat[]>>({}),
       terminalDrawerPendingByProject: signal<Record<string, PendingDrawerTab[]>>({}),
+      terminalDrawerClosingByProject: signal<Record<string, readonly string[]>>({}),
       terminalDashboardLoading: signal(false),
       terminalDashboardMessage: signal(''),
       terminalVisibility: signal({ activeGroupId: 'all', groups: [] } as never),
@@ -768,6 +769,36 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
     expect(bindings.terminalDrawerSelected.value).toBe('grid');
     expect(views).toEqual(['t1', 't2', 'grid']);
     dispose();
+  });
+
+  it('HS2-FGE5TH marks a closing terminal busy, sends one delete, and clears on confirm or refusal', async () => {
+    const { drawer, bindings, calls } = owner(() => ['t1', 't2']);
+    bindings.terminalGroups.value = sessions('t1', 't2');
+    bindings.terminalDrawerSelected.value = 't1';
+    const refused = gate<Response>();
+    fetchMock.mockImplementation(() => refused.promise);
+    const first = drawer.closeDrawerTabIds(['t1']);
+    expect(bindings.terminalDrawerClosingByProject.value.a).toEqual(['t1']);
+    // Asked again while in flight: nothing more is sent.
+    await drawer.closeDrawerTabIds(['t1']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    refused.release(new Response(JSON.stringify({ error: 'host busy' }), { status: 503 }));
+    await first;
+    expect(bindings.terminalDrawerClosingByProject.value.a).toEqual([]);
+    expect(bindings.terminalDashboardMessage.value).not.toBe('');
+
+    // Again, and confirmed: busy until the refreshed snapshot drops it.
+    const confirmed = gate<Response>();
+    fetchMock.mockImplementation(() => confirmed.promise);
+    calls.refreshTerminalDashboard.mockImplementation(async () => {
+      bindings.terminalGroups.value = sessions('t2');
+    });
+    const second = drawer.closeDrawerTabIds(['t1']);
+    expect(bindings.terminalDrawerClosingByProject.value.a).toEqual(['t1']);
+    confirmed.release(new Response(null, { status: 204 }));
+    await second;
+    expect(bindings.terminalDrawerClosingByProject.value.a).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('HS2-X8E1M2 leaves a locked remote project terminals running and still closes its chats', async () => {
