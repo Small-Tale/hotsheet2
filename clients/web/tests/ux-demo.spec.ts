@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { grantClipboardAccess, readClipboardText } from './clipboard-text';
+import { focusTabKey } from './engine-input';
 import { waitForSettledMotion } from './settled-motion';
 import { editLongTitleThroughWrappingEditor } from './title-editor-geometry';
 
@@ -5815,9 +5816,10 @@ test('keeps QuickTicketComposer modal focus and dismissal in Kerf DialogSurface 
   const title = dialog.getByRole('textbox', { name: 'Ticket Title' });
   const close = dialog.getByRole('button', { name: 'Close' });
   await title.focus();
-  await page.keyboard.press('Shift+Tab');
+  // macOS WebKit's plain Tab stops only at text fields; Option+Tab reaches the Close button (HS2-JF409Z).
+  await page.keyboard.press(focusTabKey(browserName, { back: true }));
   await expect(close).toBeFocused();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(focusTabKey(browserName));
   await expect(title).toBeFocused();
 
   const category = dialog.locator('kui-select[name="new-ticket-category"]');

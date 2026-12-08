@@ -113,6 +113,22 @@ test.describe('touch phone audit (HS2-JDXSND)', () => {
     const small: string[] = [],
       pageErrors: string[] = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
+    // WebKit (Safari and WKWebView) throws a SecurityError past 100 history.replaceState()/pushState()
+    // calls per document in 10 seconds, and this walk selects more demos than that at machine speed.
+    // Count each document's history writes and start a fresh document before it nears the limit
+    // (HS2-JF409Z); Chromium counts the same writes.
+    await page.addInitScript(() => {
+      const counted = window as unknown as { __historyWrites: number };
+      counted.__historyWrites = 0;
+      for (const method of ['pushState', 'replaceState'] as const) {
+        const original = Object.getOwnPropertyDescriptor(History.prototype, method)!.value as History['pushState'];
+        History.prototype[method] = function (this: History, ...args: Parameters<History['pushState']>) {
+          counted.__historyWrites += 1;
+          original.apply(this, args);
+        };
+      }
+    });
+    const historyWrites = () => page.evaluate(() => (window as unknown as { __historyWrites: number }).__historyWrites);
     await page.goto('/ux-demo');
     // The Vite dev server serves the catalog module, so the walk always covers every listed demo.
     const demos = await page.evaluate(async (module) => {
@@ -124,6 +140,8 @@ test.describe('touch phone audit (HS2-JDXSND)', () => {
     // document load per entry re-fetched the whole unbundled source graph about 110 times from the
     // shared dev server, and on a busy CI shard one such boot never mounted the catalog.
     for (const { id, name } of demos) {
+      // Leave headroom for a demo that writes history itself while it mounts.
+      if ((await historyWrites()) >= 80) await page.goto('/ux-demo');
       await page.evaluate(
         async ([module, demo]) => {
           const state = (await import(module)) as { selectDemo: (id: string) => void };
