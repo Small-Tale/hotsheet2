@@ -1389,6 +1389,12 @@ fast for an idle client. Two rules follow:
   replacements, the chat message menu (HS2-FZ4RQN), and the cross-column ticket drags whose
   crossing move WebKit accepts only on `dragenter` (HS2-SSD28G, HS2-KXDYT0). On 2026-12-07
   that was 14 tests in 5 files, not a WebKit run of the suite.
+- **Live-server vitest suites (HS2-2ZE24K).** The four Vitest files gated by
+  `HOTSHEET_LIVE_SERVER=1` (`remote-auth-server-integration`, `remote-auth-lifecycle-integration`,
+  `checkouts-server-integration` and `migration-server-integration`) skip in the `check` job. The
+  bounded `live-server-suites` job runs them, off the `check` job's critical path, against the
+  debug binaries and the built web client, with Chromium and WebKit installed. It is
+  non-gating (`continue-on-error`) until a main run shows it green on Linux.
 - The `check` job also validates the feature double-coverage matrix. Its validator accepts
   formatter-padded Markdown cells, ignores table separators, and checks every feature row
   and evidence reference, including rejecting rows outside the matrix markers. Repository guidance

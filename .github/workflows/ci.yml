@@ -650,3 +650,99 @@ jobs:
           path: clients/web/playwright-report
           retention-days: 14
           if-no-files-found: ignore
+
+  # HS2-2ZE24K: the vitest suites that drive the real local servers run only with
+  # HOTSHEET_LIVE_SERVER=1, so the check job skips them and they drifted unnoticed (HS2-NTCH1J).
+  # This bounded job runs them off the check job's critical path. It starts non-gating
+  # (`continue-on-error`) until a main run shows it green on Linux; HS2-2ZE24K then removes it.
+  live-server-suites:
+    name: Live-server vitest suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure a git identity (tests create + commit git stores)
+        run: |
+          git config --global user.name "Hot Sheet CI"
+          git config --global user.email "ci@smalltale.invalid"
+
+      - name: Install the pinned toolchain
+        run: rustup show
+
+      # Shares the browser jobs' cache: the same CLI and server build.
+      - name: Cache cargo + target
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-browser-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-browser-
+
+      - name: Prefer the Ubuntu archive for Playwright dependencies
+        run: bash .github/scripts/prefer-ubuntu-archive.sh
+
+      - name: Install the AVIF decoder
+        run: |
+          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- update
+          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- install -y libdav1d-dev meson ninja-build cmake nasm
+
+      # hotsheet-cli's bins include hotsheet-migrate, which the migration suite runs.
+      - name: Build the CLI, server and migrate binaries the suites spawn
+        run: cargo build -p hotsheet-cli -p hotsheet-server --bins --features hotsheet-aitools/test-permission-vault
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            clients/web/package-lock.json
+            migrator/package-lock.json
+
+      - name: Install web client dependencies
+        working-directory: clients/web
+        run: npm ci
+
+      # The migration suite imports @electric-sql/pglite from migrator/node_modules.
+      - name: Install migrator dependencies
+        working-directory: migrator
+        run: npm ci
+
+      - name: Read the installed Playwright version
+        id: playwright
+        working-directory: clients/web
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Playwright browsers
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}-chromium-webkit
+
+      # The remote-auth suite's HS2-W2BV3V case drives WebKit; the lifecycle suite drives Chromium.
+      - name: Install Playwright Chromium, WebKit, and Linux dependencies
+        working-directory: clients/web
+        timeout-minutes: 13
+        run: timeout --kill-after=15s 12m npx playwright install --with-deps chromium webkit
+
+      # startLocalHost serves clients/web/dist.
+      - name: Build the web client
+        working-directory: clients/web
+        run: npm run build
+
+      - name: Run the live-server suites
+        working-directory: clients/web
+        timeout-minutes: 20
+        env:
+          HOTSHEET_LIVE_SERVER: '1'
+          HOTSHEET_VITEST_BUILD: skip
+        run: >-
+          npx vitest run --project binaries
+          src/remote-auth-server-integration.test.ts
+          src/remote-auth-lifecycle-integration.test.ts
+          src/checkouts-server-integration.test.ts
+          src/migration-server-integration.test.ts

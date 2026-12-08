@@ -276,7 +276,7 @@ the bridge's 401 codes and 503 for a silent host, the placeholder's expired, rev
 error states, and that an expired credential is never retried; `tests/project-startup.spec.ts`
 covers the Renew, Pair Again and reminder flows in the real app.
 HS2-HFEZ96: the live `src/remote-auth-lifecycle-integration.test.ts` (`HOTSHEET_LIVE_SERVER=1`,
-local only, like its sibling) drives a remote-mode host (`HOTSHEET_BROWSER_AUTH_MODE=remote`) in
+local and in CI's `live-server-suites` job (HS2-2ZE24K), like its sibling) drives a remote-mode host (`HOTSHEET_BROWSER_AUTH_MODE=remote`) in
 Chromium with a synthetic paired session. It ages the approval in the host's machine catalog to
 day 46 for the reminder banner (Renew, then host renewal clears it live). It ages it to day 91 so
 the open page drops into the expired screen, then Renew → Renewal requested → Not renewed yet →
@@ -536,7 +536,7 @@ paths and credentials, and pairs over HTTPS without a CA or a pre-session identi
 remote-mode peer request with its own session while stripping a smuggled secret, stays out of
 local mode and application paths, and relays a real WebSocket. Rust
 `remote_servers::tests::hs2_h4rebs_*` (ticketing and CLI) cover unpinned HTTPS trust, the
-registry invariant, and public versus pinned roots. The live `remote-auth-server-integration.test.ts` case (`HOTSHEET_LIVE_SERVER=1`, local only) pairs,
+registry invariant, and public versus pinned roots. The live `remote-auth-server-integration.test.ts` case (`HOTSHEET_LIVE_SERVER=1`, local and in CI's `live-server-suites` job, HS2-2ZE24K) pairs,
 approves and redeems through the real gateway, then reads the authenticated identity and checkouts;
 it stops before CLI registration, which uses the OS keychain. Manual: pair with a second
 machine behind Tailscale Serve.
