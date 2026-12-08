@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { wireJobs } from '../interactions/jobs';
-import { createJobsResource } from '../jobs-resource';
+import { type JobSelectionBindings, wireJobs } from '../interactions/jobs';
+import { findSelectedJob } from '../job-selection';
+import { createJobsResource, type JobsResource } from '../jobs-resource';
 import * as external from '../open-external';
 import { demoJob } from '../ux-demo/jobs-fixtures';
+import { jobInspectorPanel } from './job-inspector';
+import { JobsList } from './jobs-list';
 import { TicketBoard } from './ticket-board';
 import { collectionSelectAll } from './ticket-collection-interactions';
 import { TicketList } from './ticket-list';
@@ -14,6 +17,40 @@ afterEach(() => {
   document.body.replaceChildren();
   vi.restoreAllMocks();
 });
+const statesOf = (resources: Readonly<Record<string, JobsResource>>) =>
+  Object.fromEntries(Object.entries(resources).map(([id, resource]) => [id, resource.state.peek()]));
+/** HS2-XNTFMT: the runtime's Job selection, reduced to the projects' resources. */
+function selectionFor(resources: Readonly<Record<string, JobsResource>>): JobSelectionBindings {
+  return {
+    select: (projectId, id) => {
+      for (const [other, resource] of Object.entries(resources)) if (other !== projectId) resource.select(undefined);
+      resources[projectId].select(id);
+    },
+    selected: () => {
+      const found = findSelectedJob(statesOf(resources));
+      return (
+        found && {
+          projectId: found.projectId,
+          id: found.group.lead.id,
+          members: found.group.members.map((member) => member.id),
+        }
+      );
+    },
+  };
+}
+/** Render the selected Job's inspector (toolbar and content) beside the collection, as the shell does. */
+function renderInspector(host: HTMLElement, resources: Readonly<Record<string, JobsResource>>, now = 0) {
+  const found = findSelectedJob(statesOf(resources));
+  const parts = jobInspectorPanel(found?.group, { projectId: found?.projectId ?? '', now, details: found?.details });
+  let panel = host.querySelector<HTMLElement>('[data-test-job-inspector]');
+  if (!panel) {
+    panel = document.createElement('aside');
+    panel.dataset.testJobInspector = '';
+    host.append(panel);
+  }
+  panel.innerHTML = String(parts.toolbar.leading ?? '') + String(parts.content);
+  return panel;
+}
 const ticket: TicketRowProps = {
   slug: 'HS2-SYNTHETIC',
   title: 'Synthetic ticket',
@@ -25,7 +62,7 @@ const ticket: TicketRowProps = {
 
 describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
   it.each(['list', 'board'])(
-    'keeps Job actions out of %s selection and supports programmatic state then interaction',
+    'HS2-XNTFMT selects a %s Job as an option outside ticket selection and shows it in the inspector',
     async (kind) => {
       const job = demoJob();
       const transport = {
@@ -40,35 +77,46 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
         dismissJob: vi.fn().mockResolvedValue(undefined),
       };
       const resource = createJobsResource('project', job.checkout_id, transport);
+      const resources = { project: resource };
       await resource.refresh();
       const host = document.createElement('main');
       document.body.append(host);
+      const collection = document.createElement('section');
+      host.append(collection);
       const render = () => {
         const jobs = { projectId: 'project', state: resource.state.peek(), now: job.created_ms };
-        host.innerHTML = String(
+        collection.innerHTML = String(
           kind === 'list'
             ? TicketList({ tickets: [ticket], jobs })
             : TicketBoard({ columns: [{ id: 'started', title: 'Started', tickets: [ticket], jobs }] }),
         );
+        return renderInspector(host, resources, job.created_ms);
       };
-      render();
-      const stop = wireJobs(host, () => resource);
+      let inspector = render();
+      const stop = wireJobs(host, () => resource, undefined, selectionFor(resources));
       const open = vi.spyOn(external, 'openExternal').mockReturnValue(null);
-      const summary = () => host.querySelector<HTMLElement>('[data-component="job-summary"]')!;
+      const option = () => collection.querySelector<HTMLElement>('[data-action="select-job"]')!;
       const click = (action: string) => {
-        summary().querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.click();
+        inspector.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.click();
       };
-      expect(summary().closest('[role="listbox"]')).toBeNull();
-      expect(summary().querySelector('[role="option"], [draggable="true"]')).toBeNull();
-      const selection = host.querySelector<HTMLElement>('[data-ticket-selection-root]')!;
+      // A single-select Jobs listbox, apart from the tickets' multi-select one; no chevron, no drag.
+      expect(option().getAttribute('role')).toBe('option');
+      expect(option().getAttribute('aria-selected')).toBe('false');
+      expect(option().closest('[role="listbox"]')?.getAttribute('aria-label')).toBe('Jobs');
+      expect(option().closest('[role="listbox"]')?.hasAttribute('aria-multiselectable')).toBe(false);
+      expect(collection.querySelector('[data-component="job-summary"] [draggable="true"]')).toBeNull();
+      expect(collection.querySelector('[data-component="job-summary"] button')).toBeNull();
+      const selection = collection.querySelector<HTMLElement>('[data-ticket-selection-root]')!;
       expect(collectionSelectAll(selection).slugs).toEqual([ticket.slug]);
-      click('toggle-job');
-      await resource.refresh();
-      render();
-      expect(summary().querySelector('[aria-expanded="true"]')).not.toBeNull();
-      // HS2-JYXWZ1: expanding shows a collapsed, counted Output; opening it reads the feed.
+      expect(inspector.textContent).toContain('Select a Job to See Its Details');
+      option().click();
+      expect(resource.state.peek().selected).toBe(job.id);
+      inspector = render();
+      expect(option().getAttribute('aria-selected')).toBe('true');
+      expect(inspector.querySelector('h2')?.textContent).toBe(job.title);
+      // HS2-JYXWZ1: selecting shows a collapsed, counted Output; opening it reads the feed.
       expect(transport.jobFeed).not.toHaveBeenCalled();
-      const output = summary().querySelector<HTMLDetailsElement>('[data-job-output]')!;
+      const output = inspector.querySelector<HTMLDetailsElement>('[data-job-output]')!;
       expect(output.open).toBe(false);
       expect(output.querySelector('summary')?.textContent).toContain('1 line');
       output.open = true;
@@ -76,28 +124,85 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       await vi.waitFor(() => {
         expect(resource.state.peek().details[job.id]?.feed).toBeDefined();
       });
-      render();
+      inspector = render();
       expect(transport.jobFeed).toHaveBeenCalledOnce();
-      expect(summary().querySelector<HTMLDetailsElement>('[data-job-output]')!.open).toBe(true);
-      expect(summary().textContent).toContain('<script>synthetic output</script>');
-      expect(summary().querySelector('script')).toBeNull();
+      expect(inspector.querySelector<HTMLDetailsElement>('[data-job-output]')!.open).toBe(true);
+      expect(inspector.textContent).toContain('<script>synthetic output</script>');
+      expect(inspector.querySelector('script')).toBeNull();
       click('open-job-url');
       expect(open).toHaveBeenCalledWith(job.url, '_blank', 'noopener,noreferrer');
       click('cancel-job');
       expect(transport.cancelJob).toHaveBeenCalledOnce();
-      resource.toggle(job.id);
-      render();
-      expect(summary().querySelector('[aria-expanded="false"]')).not.toBeNull();
-      click('toggle-job');
-      render();
-      expect(summary().querySelector('[aria-expanded="true"]')).not.toBeNull();
+      // Programmatic state, then interaction: deselect, then Enter, Space and a modified click select it.
+      resource.select(undefined);
+      inspector = render();
+      expect(option().getAttribute('aria-selected')).toBe('false');
+      expect(inspector.querySelector('[data-job-inspector]')).toBeNull();
+      option().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      expect(resource.state.peek().selected).toBe(job.id);
+      resource.select(undefined);
+      const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+      option().dispatchEvent(space);
+      expect(space.defaultPrevented).toBe(true);
+      expect(resource.state.peek().selected).toBe(job.id);
+      resource.select(undefined);
+      option().dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+      expect(resource.state.peek().selected).toBeUndefined();
+      option().dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true, shiftKey: true }));
+      expect(resource.state.peek().selected).toBe(job.id);
       stop();
       stop();
-      click('toggle-job');
-      expect(resource.state.peek().details[job.id]?.expanded).toBe(true);
+      resource.select(undefined);
+      option().click();
+      expect(resource.state.peek().selected).toBeUndefined();
       resource.dispose();
     },
   );
+  it('HS2-XNTFMT keeps a ticket linked Job a static row that expands in place and acts on itself', async () => {
+    const job = demoJob({ status: 'succeeded', liveness: 'finished' });
+    const transport = {
+      jobs: vi
+        .fn()
+        .mockResolvedValue({ checkout_id: job.checkout_id, epoch: 'epoch', cursor: 1, jobs: [job], unreadable: [] }),
+      jobFeed: vi.fn().mockResolvedValue({ cursor: 1, entries: [{ seq: 1, at_ms: 1, stream: 'out', text: 'line' }] }),
+      cancelJob: vi.fn(),
+      dismissJob: vi.fn().mockResolvedValue(undefined),
+    };
+    const resource = createJobsResource('project', job.checkout_id, transport);
+    await resource.refresh();
+    const host = document.createElement('main');
+    document.body.append(host);
+    const render = () => {
+      host.innerHTML = String(
+        JobsList({ projectId: 'project', state: resource.state.peek(), now: 0, selectable: false }),
+      );
+      return host.querySelector<HTMLElement>('[data-component="job-summary"]')!;
+    };
+    let summary = render();
+    const stop = wireJobs(host, () => resource, undefined, selectionFor({ project: resource }));
+    expect(host.querySelector('[role="listbox"], [role="option"]')).toBeNull();
+    expect(summary.querySelector('[role="group"]')).not.toBeNull();
+    summary.querySelector<HTMLButtonElement>('[data-action="toggle-job"]')!.click();
+    expect(resource.state.peek().details[job.id]?.expanded).toBe(true);
+    // Expanding a linked Job never selects it: the ticket stays the inspector's subject.
+    expect(resource.state.peek().selected).toBeUndefined();
+    summary = render();
+    expect(summary.querySelector('[aria-expanded="true"]')).not.toBeNull();
+    const output = summary.querySelector<HTMLDetailsElement>('[data-job-output]')!;
+    output.open = true;
+    output.dispatchEvent(new Event('toggle'));
+    await vi.waitFor(() => {
+      expect(transport.jobFeed).toHaveBeenCalledOnce();
+    });
+    summary.querySelector<HTMLButtonElement>('[data-action="dismiss-job"]')!.click();
+    await vi.waitFor(() => {
+      expect(transport.dismissJob).toHaveBeenCalledWith(job.checkout_id, job.id);
+    });
+    resource.toggle(job.id);
+    expect(render().querySelector('[aria-expanded="false"]')).not.toBeNull();
+    stop();
+    resource.dispose();
+  });
   it('HS2-0NYXW7 shows two CI watches on one run as one Started Job and dismisses both', async () => {
     const ci = (id: string, sha: string, run: string) =>
       demoJob({
@@ -154,18 +259,22 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
     expect(rest).toHaveLength(0);
     expect(merged.querySelector('[data-job-title]')?.textContent).toBe('CI on main for 8c88cd7');
     expect(merged.querySelector('[data-job-more]')?.textContent.trim()).toBe('+1');
-    expect(merged.querySelector('[data-action="toggle-job"]')?.getAttribute('aria-label')).toBe(
-      'Expand CI on main for 8c88cd7 +1',
-    );
     expect(merged.querySelector('[data-job-title]')?.getAttribute('title')).toBe(
       'CI on main for 8c88cd7, CI on main for 857dc0c',
     );
-    expect(merged.querySelector('[role="group"]')?.getAttribute('aria-label')).toContain(
+    expect(merged.querySelector('[role="option"]')?.getAttribute('aria-label')).toContain(
       'CI on main for 8c88cd7, CI on main for 857dc0c:',
     );
-    const stop = wireJobs(host, () => resource);
-    resource.toggle('01M6FXNGCHPJB35XDTCDS5VSN2');
-    render()[0].querySelector<HTMLButtonElement>('[data-action="dismiss-job"]')!.click();
+    const resources = { project: resource };
+    const stop = wireJobs(host, () => resource, undefined, selectionFor(resources));
+    merged.querySelector<HTMLElement>('[data-action="select-job"]')!.click();
+    // Selecting an older member still marks the merged row and shows the run's lead (HS2-0NYXW7).
+    resource.select('01M6FXNGCHPJB35XDTCDS5VSN1');
+    expect(render()[0].querySelector('[aria-selected="true"]')).not.toBeNull();
+    const inspector = renderInspector(host, resources);
+    expect(inspector.querySelector('h2')?.textContent).toBe('CI on main for 8c88cd7');
+    expect(inspector.textContent).toContain('Also covers CI on main for 857dc0c');
+    inspector.querySelector<HTMLButtonElement>('[data-action="dismiss-job"]')!.click();
     await vi.waitFor(() => {
       expect(transport.dismissJob).toHaveBeenCalledTimes(2);
     });
@@ -173,10 +282,13 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       expect(resource.state.peek().page?.jobs).toEqual([]);
     });
     expect(render()).toHaveLength(0);
+    // HS2-XNTFMT: the dismissed Job leaves the selection, as a ticket that leaves the view does.
+    expect(resource.state.peek().selected).toBeUndefined();
+    expect(renderInspector(host, resources).textContent).toContain('Select a Job to See Its Details');
     stop();
     resource.dispose();
   });
-  it('HS2-1ZVWK0 leaves the CI run metadata out of an expanded Started Job and labels other values', () => {
+  it('HS2-1ZVWK0 leaves the CI run metadata out of a selected Job inspector and labels other values', () => {
     const watch = demoJob({
       kind: { family: 'watch', name: 'github-actions' },
       latest: {
@@ -192,27 +304,14 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       kind: { family: 'owned', name: 'vitest' },
       latest: { passed: '12', failed: '1' },
     });
-    document.body.innerHTML = String(
-      TicketBoard({
-        columns: [
-          {
-            id: 'started',
-            title: 'Started',
-            tickets: [ticket],
-            jobs: {
-              projectId: 'project',
-              now: 0,
-              state: {
-                loading: false,
-                details: { [watch.id]: { expanded: true }, [runner.id]: { expanded: true } },
-                page: { checkout_id: watch.checkout_id, epoch: 'e', cursor: 1, jobs: [watch, runner], unreadable: [] },
-              },
-            },
-          },
-        ],
-      }),
-    );
-    const [ci, tests] = Array.from(document.querySelectorAll<HTMLElement>('[data-component="job-summary"]'));
+    const inspect = (job: typeof watch) => {
+      const host = document.createElement('main');
+      host.innerHTML = String(
+        jobInspectorPanel({ lead: job, members: [job] }, { projectId: 'project', now: 0 }).content,
+      );
+      return host;
+    };
+    const [ci, tests] = [inspect(watch), inspect(runner)];
     for (const raw of ['current_step', 'run_attempt', 'run_head_sha', 'run_id', 'run_status', 'f6c37db', '4776'])
       expect(ci.textContent).not.toContain(raw);
     expect(ci.querySelector('[data-key^="latest:"]')).toBeNull();
@@ -225,20 +324,9 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
     const render = (next_seq: number) => {
       const job = demoJob({ kind: { family: 'watch', name: 'github-actions' }, feed: { first_seq: 1, next_seq } });
       document.body.innerHTML = String(
-        TicketList({
-          tickets: [ticket],
-          jobs: {
-            projectId: 'project',
-            now: 0,
-            state: {
-              loading: false,
-              details: { [job.id]: { expanded: true } },
-              page: { checkout_id: job.checkout_id, epoch: 'epoch', cursor: 1, jobs: [job], unreadable: [] },
-            },
-          },
-        }),
+        jobInspectorPanel({ lead: job, members: [job] }, { projectId: 'project', now: 0, details: {} }).content,
       );
-      return document.querySelector<HTMLElement>('[data-component="job-summary"]')!;
+      return document.querySelector<HTMLElement>('[data-job-inspector]')!;
     };
     let summary = render(1);
     expect(summary.querySelector('[data-job-output]')).toBeNull();
@@ -271,7 +359,7 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
     };
     let summary = render(1_800_000_040_000);
     expect(summary.textContent).toContain('Waiting · ~40% · ~1m');
-    expect(summary.querySelector('[aria-label]')?.getAttribute('aria-label')).toContain('estimated 40%');
+    expect(summary.querySelector('[role="option"]')?.getAttribute('aria-label')).toContain('estimated 40%');
     expect(summary.textContent).not.toContain('estimated');
     // The next render-clock tick moves the estimate with the countdown.
     summary = render(1_800_000_070_000);
@@ -332,14 +420,16 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       dismissJob: () => Promise.resolve(undefined),
     });
     await resource.refresh();
-    resource.toggle(job.id);
+    resource.select(job.id);
+    const resources = { project: resource };
     const host = document.createElement('main');
     document.body.append(host);
     host.innerHTML = String(
       TicketList({ tickets: [], jobs: { projectId: 'project', state: resource.state.peek(), now: 0 } }),
     );
+    renderInspector(host, resources);
     const showFailure = vi.fn();
-    const stop = wireJobs(host, () => resource, showFailure);
+    const stop = wireJobs(host, () => resource, showFailure, selectionFor(resources));
     host.querySelector<HTMLButtonElement>('[data-action="cancel-job"]')!.click();
     await vi.waitFor(() => {
       expect(showFailure).toHaveBeenCalledWith('Synthetic permission refusal');
@@ -402,7 +492,7 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
 });
 
 describe('HS2-3Y8HQF System Jobs through the Workers parent', () => {
-  it('routes identical Job ids to their host and keeps actions outside ticket selection', async () => {
+  it('routes identical Job ids to their host and keeps Job selection outside ticket selection', async () => {
     const job = demoJob();
     const create = () => {
       const cancelJob = vi.fn().mockResolvedValue(job);
@@ -417,7 +507,8 @@ describe('HS2-3Y8HQF System Jobs through the Workers parent', () => {
     const local = create(),
       remote = create();
     await Promise.all([local.resource.refresh(), remote.resource.refresh()]);
-    remote.resource.toggle(job.id);
+    local.resource.select(job.id);
+    const resources = { 'local-project': local.resource, 'remote-project': remote.resource };
     const host = document.createElement('main');
     document.body.append(host);
     host.innerHTML = String(
@@ -443,10 +534,19 @@ describe('HS2-3Y8HQF System Jobs through the Workers parent', () => {
         ],
       }),
     );
-    const stop = wireJobs(host, (id) => (id === 'local-project' ? local.resource : remote.resource));
+    const stop = wireJobs(
+      host,
+      (id) => (id === 'local-project' ? local.resource : remote.resource),
+      undefined,
+      selectionFor(resources),
+    );
     const summary = host.querySelector('[data-system-column="remote"] [data-job-id]')!;
-    expect(summary.closest('[role="listbox"]')).toBeNull();
-    summary.querySelector<HTMLButtonElement>('[data-action="cancel-job"]')!.click();
+    expect(summary.closest('[role="listbox"]')?.getAttribute('aria-label')).toBe('Jobs');
+    // Selecting the remote host's Job clears the local one; the inspector then acts on the remote.
+    summary.querySelector<HTMLElement>('[data-action="select-job"]')!.click();
+    expect(local.resource.state.peek().selected).toBeUndefined();
+    expect(remote.resource.state.peek().selected).toBe(job.id);
+    renderInspector(host, resources).querySelector<HTMLButtonElement>('[data-action="cancel-job"]')!.click();
     await Promise.resolve();
     expect(remote.cancelJob).toHaveBeenCalledWith(job.checkout_id, job.id);
     expect(local.cancelJob).not.toHaveBeenCalled();

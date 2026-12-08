@@ -5,6 +5,7 @@ import { expect, test, type WebSocketRoute } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { JobView } from '../src/api';
+import { isMobileViewport } from '../src/mobile-layout';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { openMockedProject, ticketListLoaded } from './open-mocked-project';
 import { seedLocalGitTickets } from './real-ticket-fixture';
@@ -131,10 +132,18 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
     await expect(workerStatus).toHaveText('No workers are registered for this project.');
     await expect(page.locator('[data-worker-coverage-problems]')).toHaveCount(0);
     await expect(page.locator('.app-toast')).toHaveCount(0);
+    // HS2-XNTFMT: each host's Jobs are options in their own Jobs listbox; selecting the remote one
+    // opens it in the Job Inspector and routes its actions to that host.
     expect(
-      await local.locator('[data-job-id]').evaluate((element) => element.closest('[role="listbox"]') === null),
-    ).toBe(true);
-    await remote.getByRole('button', { name: 'Expand Synthetic system checks', exact: true }).click();
+      await local
+        .locator('[data-job-id]')
+        .evaluate((element) => element.closest('[role="listbox"]')?.getAttribute('aria-label')),
+    ).toBe('Jobs');
+    await remote.getByRole('option').click();
+    await expect(remote.getByRole('option')).toHaveAttribute('aria-selected', 'true');
+    await expect(local.getByRole('option')).toHaveAttribute('aria-selected', 'false');
+    const inspector = page.locator(`[data-job-inspector="${jobs[1].id}"]`);
+    await expect(inspector).toBeVisible();
     await second.request(`/checkouts/${second.checkoutId}/jobs/report`, 'POST', {
       action: 'progress',
       id: jobs[1].id,
@@ -151,8 +160,8 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
     });
     await expect(remote).toContainText('80%');
     // HS2-JYXWZ1: Output appears once the Job has written a line; it opens on request.
-    await remote.locator('[data-job-output] > summary').click();
-    await expect(remote).toContainText('Synthetic remote output');
+    await inspector.locator('[data-job-output] > summary').click();
+    await expect(inspector).toContainText('Synthetic remote output');
     await expect(local).toContainText('20%');
     await expect(local).not.toContainText('Synthetic remote output');
     const priorConnections = remoteSockets.length;
@@ -166,9 +175,10 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
       done: 9,
     });
     await expect(remote).toContainText('90%');
-    await expect(remote).toContainText('Synthetic remote output');
+    await expect(inspector).toContainText('Synthetic remote output');
 
     await page.mouse.move(2, 2);
+    let previousWidth = 1440;
     for (const [label, width] of [
       ['wide', 1440],
       ['medium', 900],
@@ -176,11 +186,19 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
       ['wide-again', 1440],
     ] as const) {
       await page.setViewportSize({ width, height: 1000 });
-      await remote.scrollIntoViewIfNeeded();
-      await expect(remote.getByRole('button', { name: 'Cancel Synthetic system checks', exact: true })).toBeVisible();
-      await expect(workerStatus).toBeInViewport({ ratio: 1 });
+      // Entering the phone layout closes the rail; tapping the Job pushes its inspector (HS2-XNTFMT).
+      // Only on entering the phone layout: a narrower phone width keeps the pushed page.
+      if (isMobileViewport(width) && !isMobileViewport(previousWidth)) await remote.getByRole('option').click();
+      previousWidth = width;
+      await expect(page.getByRole('button', { name: 'Cancel Synthetic system checks', exact: true })).toBeVisible();
+      await expect(inspector).toBeInViewport();
+      // A phone pushes the inspector as a page over the columns; wider layouts keep both.
+      if (!isMobileViewport(width)) {
+        await remote.scrollIntoViewIfNeeded();
+        await expect(workerStatus).toBeInViewport({ ratio: 1 });
+      }
       await waitForSettledMotion(page);
-      await workerColumns.screenshot({
+      await page.screenshot({
         path: testInfo.outputPath(`system-jobs-${label}-${width}.png`),
         animations: 'disabled',
       });
@@ -188,10 +206,11 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
     }
     await page.emulateMedia({ colorScheme: 'dark' });
     await workerColumns.screenshot({ path: testInfo.outputPath('system-jobs-dark.png'), animations: 'disabled' });
-    await remote.getByRole('button', { name: 'Cancel Synthetic system checks', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel Synthetic system checks', exact: true }).click();
     await expect(remote).toContainText('Cancelled');
     await expect(local).toContainText('Running');
-    await remote.getByRole('button', { name: 'Dismiss Synthetic system checks', exact: true }).click();
+    await page.getByRole('button', { name: 'Dismiss Synthetic system checks', exact: true }).click();
+    await expect(inspector).toHaveCount(0);
     await expect(remote).toContainText('No Jobs');
     await expect(local.locator('[data-job-id]')).toHaveCount(1);
     expect(errors).toEqual([]);

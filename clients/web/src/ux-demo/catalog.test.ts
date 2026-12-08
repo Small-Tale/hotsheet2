@@ -97,6 +97,7 @@ describe('UX demo catalog', () => {
       'ticket-list',
       'jobs-list',
       'job-summary',
+      'job-inspector',
       'ticket-job-indicator',
       'ticket-group',
       'ticket-page-more',
@@ -291,6 +292,7 @@ describe('UX demo catalog', () => {
       'workspace-header',
       'search-scope-toolbar',
       'minimized-tickets-control',
+      'job-inspector',
       'ticket-inspector',
       'milestone-inspector',
       'terminal-dashboard',
@@ -399,6 +401,7 @@ describe('UX demo catalog', () => {
       'ticket-list',
       'jobs-list',
       'job-summary',
+      'job-inspector',
       'ticket-job-indicator',
       'ticket-group',
       'ticket-page-more',
@@ -500,6 +503,8 @@ describe('UX demo catalog', () => {
     // Helpers, sub-components, context menus, transient banners, and states rendered only within a
     // demoed parent are not standalone catalog surfaces. Keep each reason accurate.
     const EXEMPT: Record<string, string> = {
+      'job-details-body':
+        'Job details (steps, fields, Output) rendered within the cataloged Job Inspector and a ticket linked Job row (HS2-XNTFMT).',
       'active-claim':
         'Live-claim spinner, ETA, and header notice rendered within TicketRow and TicketInspector (both demo every claim state).',
       'phase-estimate':

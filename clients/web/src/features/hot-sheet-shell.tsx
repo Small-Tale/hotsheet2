@@ -270,6 +270,8 @@ export interface HotSheetShellDependencies {
   guidanceSearchModel: SearchFieldModel;
   workspaceSurfaceProps: () => WorkspaceSurfaceProps;
   milestoneInspector?: (projectId: string) => SidebarPanelParts;
+  /** HS2-XNTFMT: the selected Job's inspector, while a Job (not a ticket) is selected. */
+  jobInspector?: () => SidebarPanelParts | undefined;
   /** The search's scope and whether it may switch into All Tickets (HS2-4J6764). */
   searchScope: () => TicketScope;
   allTicketsSearchAvailable: () => boolean;
@@ -860,6 +862,10 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
               selectionCount: selectedTicketSlugs.value.length,
             });
           if (inspectorProps) return inspectorPanel(inspectorProps);
+          {
+            const job = dependencies.jobInspector?.();
+            if (job) return job;
+          }
           if (selectedTransitioning) return inspectorSkeletonPanel({ slug: selectedSlug });
           return inspectorPlaceholderPanel({ selectionCount: selectedTicketSlugs.value.length });
         default:

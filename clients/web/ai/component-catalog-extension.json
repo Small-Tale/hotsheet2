@@ -1356,12 +1356,54 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "job-details-body",
+      "name": "JobDetailsBody",
+      "kind": "composition",
+      "purpose": "A Job's steps, fields, merged commits and bounded Output, shared by the Job Inspector and an expanded linked Job (HS2-XNTFMT).",
+      "useWhen": [
+        "Rendering a Job's details inside the Job Inspector or an expanded linked Job row."
+      ],
+      "avoidWhen": [
+        "Rendering a Job row or its actions."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/job-details-body.tsx",
+      "geometry": {
+        "margin": "parent",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
+      "id": "job-inspector",
+      "name": "jobInspectorPanel",
+      "kind": "composition",
+      "purpose": "The selected Job's details in the right rail, pushed as a page on a phone: toolbar actions, steps, fields and Output (HS2-XNTFMT).",
+      "useWhen": [
+        "Showing the selected Job in the inspector."
+      ],
+      "avoidWhen": [
+        "Showing a ticket's linked Jobs inside that ticket's detail."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/job-inspector.tsx",
+      "geometry": {
+        "margin": "parent",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "job-summary",
       "name": "JobSummary",
       "kind": "composition",
-      "purpose": "Expandable hosting Job progress, steps, bounded output and capability-gated actions (HS2-JR20NM).",
+      "purpose": "A Job row: a selectable option that opens the Job Inspector (HS2-XNTFMT), or in a ticket's own detail a static row that expands its details in place (HS2-JR20NM, HS2-4VK4BN).",
       "useWhen": [
-        "Showing hosting-machine Job progress and output."
+        "Showing hosting-machine Job progress in a list, column or a ticket's linked Jobs."
       ],
       "avoidWhen": [
         "Rendering a selectable ticket."

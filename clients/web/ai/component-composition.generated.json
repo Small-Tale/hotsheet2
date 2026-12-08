@@ -4142,12 +4142,168 @@
       }
     },
     {
+      "key": "hotsheet-web:job-details-body",
+      "package": "hotsheet-web",
+      "id": "job-details-body",
+      "name": "JobDetailsBody",
+      "kind": "composition",
+      "purpose": "A Job's steps, fields, merged commits and bounded Output, shared by the Job Inspector and an expanded linked Job (HS2-XNTFMT).",
+      "publicExports": [
+        {
+          "name": "JobDetailsBody"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/job-details-body.tsx"
+      ],
+      "source": "src/components/job-details-body.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": true,
+        "helpers": [
+          "wireJobs"
+        ],
+        "sources": [
+          {
+            "export": "wireJobs",
+            "source": "src/interactions/jobs.ts"
+          }
+        ],
+        "obligations": [
+          "Wire the Output disclosure through wireJobs inside an element naming the Job and project."
+        ]
+      },
+      "responsive": {
+        "owner": "component",
+        "behaviors": [
+          "wrapping-details"
+        ]
+      },
+      "layout": {
+        "roles": [
+          "structure"
+        ],
+        "geometry": {
+          "margin": "parent",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": [
+          "Name the Output group with the Job's title."
+        ]
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/job-details-body.tsx",
+        "composition": "src/components/job-details-body.tsx"
+      }
+    },
+    {
+      "key": "hotsheet-web:job-inspector",
+      "package": "hotsheet-web",
+      "id": "job-inspector",
+      "name": "jobInspectorPanel",
+      "kind": "composition",
+      "purpose": "The selected Job's details in the right rail, pushed as a page on a phone: toolbar actions, steps, fields and Output (HS2-XNTFMT).",
+      "publicExports": [
+        {
+          "name": "jobInspectorPanel"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/job-inspector.tsx"
+      ],
+      "source": "src/components/job-inspector.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": true,
+        "helpers": [
+          "wireJobs"
+        ],
+        "sources": [
+          {
+            "export": "wireJobs",
+            "source": "src/interactions/jobs.ts"
+          }
+        ],
+        "obligations": [
+          "Wire delegated Job selection and actions with the hosting-project resource and dispose the binding."
+        ]
+      },
+      "responsive": {
+        "owner": "component",
+        "behaviors": [
+          "wrapping-details"
+        ]
+      },
+      "layout": {
+        "roles": [
+          "structure"
+        ],
+        "geometry": {
+          "margin": "parent",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": [
+          "Name toolbar actions with the Job's title; the heading names the Job."
+        ]
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/job-inspector.tsx",
+        "composition": "src/components/job-inspector.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:job-summary",
       "package": "hotsheet-web",
       "id": "job-summary",
       "name": "JobSummary",
       "kind": "composition",
-      "purpose": "Expandable hosting Job progress, steps, bounded output and capability-gated actions (HS2-JR20NM).",
+      "purpose": "A Job row: a selectable option that opens the Job Inspector (HS2-XNTFMT), or in a ticket's own detail a static row that expands its details in place (HS2-JR20NM, HS2-4VK4BN).",
       "publicExports": [
         {
           "name": "JobSummary"
@@ -4183,7 +4339,7 @@
           }
         ],
         "obligations": [
-          "Wire delegated Job actions with the hosting-project resource and dispose the binding."
+          "Wire delegated Job selection and actions with the hosting-project resource and dispose the binding."
         ]
       },
       "responsive": {
@@ -4204,7 +4360,7 @@
       },
       "accessibility": {
         "obligations": [
-          "Keep Jobs outside ticket listboxes; name disclosure and capability actions."
+          "Selectable rows are options in a single-select Jobs listbox apart from ticket listboxes; static rows name their disclosure and capability actions."
         ]
       },
       "boundaries": {

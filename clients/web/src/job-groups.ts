@@ -37,3 +37,9 @@ export function groupJobsByRun(jobs: readonly JobView[]): JobGroup[] {
 export function jobGroupTitle(group: JobGroup): string {
   return group.members.length > 1 ? `${group.lead.title} +${group.members.length - 1}` : group.lead.title;
 }
+
+/** HS2-XNTFMT: the row group holding the selected Job, which the inspector shows. */
+export function selectedJobGroup(jobs: readonly JobView[], selected: string | undefined): JobGroup | undefined {
+  if (selected === undefined) return;
+  return groupJobsByRun(jobs).find((group) => group.members.some((member) => member.id === selected));
+}

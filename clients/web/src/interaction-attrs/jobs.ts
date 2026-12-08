@@ -1,6 +1,9 @@
 import { action } from 'kerfjs/actions';
 
 export const JOB_ACTIONS = {
+  /** HS2-XNTFMT: select the Job, as a ticket row is selected; its details open in the inspector. */
+  select: action('select-job'),
+  /** HS2-4VK4BN: expand a ticket's linked Job row in place. */
   toggle: action('toggle-job'),
   cancel: action('cancel-job'),
   dismiss: action('dismiss-job'),

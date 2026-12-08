@@ -69,7 +69,7 @@ test('HS2-0NYXW7 shows CI watches on one run as one Started Job and splits them 
     await expect(rows).toHaveCount(1);
     await expect(rows.first().locator('[data-job-title]')).toHaveText('CI on main for 8c88cd7');
     await expect(rows.first().locator('[data-job-more]')).toHaveText('+1');
-    await expect(rows.first().getByRole('group').first()).toHaveAttribute(
+    await expect(rows.first().getByRole('option')).toHaveAttribute(
       'aria-label',
       /^CI on main for 8c88cd7, CI on main for 857dc0c: Running · 68%/u,
     );

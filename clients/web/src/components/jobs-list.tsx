@@ -13,11 +13,30 @@ export interface JobsListProps {
   state: JobsResourceState;
   now: number;
   presentation?: 'row' | 'card';
+  /**
+   * HS2-XNTFMT: rows select their Job into the inspector (the default). A ticket's own inspector or
+   * reader lists its linked Jobs as static rows, since selecting one would replace that ticket.
+   */
+  selectable?: boolean;
 }
 
-export function JobsList({ projectId, state, now, presentation = 'row' }: JobsListProps) {
+export function JobsList({ projectId, state, now, presentation = 'row', selectable = true }: JobsListProps) {
   if (!state.error && !(state.loading && !state.page) && !state.page?.jobs.length && !state.page?.unreadable.length)
     return <></>;
+  const groups = groupJobsByRun(state.page?.jobs ?? []);
+  // HS2-0NYXW7: per-commit CI watches on one run read as one Job, led by the newest.
+  const rows = groups.map(({ lead, members }) => (
+    <JobSummary
+      projectId={projectId}
+      job={lead}
+      members={members}
+      now={now}
+      presentation={presentation}
+      selectable={selectable}
+      details={selectable ? undefined : state.details[lead.id]}
+      selected={selectable && state.selected !== undefined && members.some((member) => member.id === state.selected)}
+    />
+  ));
   return (
     // Keyed, so appearing and disappearing never shifts its siblings' positions and remounts the rows after it.
     <List
@@ -52,17 +71,17 @@ export function JobsList({ projectId, state, now, presentation = 'row' }: JobsLi
           Unreadable Job: {item.reason}
         </Text>
       ))}
-      {/* HS2-0NYXW7: per-commit CI watches on one run read as one Job, led by the newest. */}
-      {groupJobsByRun(state.page?.jobs ?? []).map(({ lead, members }) => (
-        <JobSummary
-          projectId={projectId}
-          job={lead}
-          members={members}
-          now={now}
-          details={state.details[lead.id]}
-          presentation={presentation}
-        />
-      ))}
+      {groups.length > 0 &&
+        (selectable ? (
+          // HS2-XNTFMT: Jobs are single-select options, apart from the tickets' multi-select listbox.
+          <div role="listbox" aria-label="Jobs" data-jobs-listbox={projectId}>
+            <List gap="xs" rootAttributes={{ role: 'none' }}>
+              {rows}
+            </List>
+          </div>
+        ) : (
+          rows
+        ))}
     </List>
   );
 }

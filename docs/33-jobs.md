@@ -140,14 +140,37 @@ revocation rules. Feed content is never included in notification payloads.
 
 ### List and Started-column client (HS2-JR20NM)
 
-The List and Started-column summaries share one static Job component outside the
-ticket listboxes. Ticket counts, selection, dragging and pagination still count
-only tickets; Jobs and Started tickets use one column scroller. Expanding a Job
-shows its hierarchical step labels and, when the Job has written output, a
-collapsed **Output** disclosure counting the lines written (`feed.next_seq − 1`,
+The List and Started-column summaries share one Job component outside the ticket
+listboxes. Ticket counts, selection, dragging and pagination still count only
+tickets; Jobs and Started tickets use one column scroller.
+
+**Selecting a Job (HS2-XNTFMT).** A Job row is selectable like a ticket row,
+reversing HS2-JR20NM's static group. Its rows are options in their own
+single-select "Jobs" listbox. A click, Enter or Space selects one, and the
+selection is marked as a ticket's is. The details open in the right rail's **Job
+Inspector**, never inline, and the row has no expand chevron. On a phone the
+inspector is pushed as a page with Back, as a selected ticket's is. The inspector
+toolbar holds Cancel, Open (the run link) and Dismiss. Its content is the title,
+the state line with any merged count, the step bars, the fields, the "Also covers"
+line for merged CI commits, and Output. Tickets and Jobs share one selection:
+selecting a Job clears the ticket (and unreadable-ticket) selection and any other
+project's Job, and selecting a ticket clears the Job. A Cmd, Ctrl or Shift click on
+a Job selects only that Job, since Jobs join no multi-selection or batch action.
+Escape does not clear a Job selection, as it does not clear a ticket's. A selected
+Job that a refresh no longer lists (dismissed, pruned or retained away) leaves the
+selection, as a ticket that leaves the view does. The inspector then returns to
+its placeholder. A selected merged CI row stays selected while its members change,
+and the inspector shows the row's current lead.
+
+A ticket's own inspector and reader list its linked Jobs (HS2-4VK4BN) as static
+rows that expand in place with the same details. Selecting one there would replace
+the ticket being read, so those rows keep their chevron.
+
+A Job's details show its hierarchical step labels and, when the Job has written
+output, a collapsed **Output** disclosure counting the lines written (`feed.next_seq − 1`,
 from the Job view, without a feed read). Opening it shows the latest 100 feed
 entries as plain text; a missing earlier range is identified. Only an open Output
-of an expanded Job fetches its feed, and stream refreshes reread only open ones.
+of a selected or expanded Job fetches its feed, and stream refreshes reread only open ones.
 A Job that has never written output shows no Output section, rather than an empty
 or disabled one (HS2-JYXWZ1): owned processes write their stdout and stderr lines
 and reported Jobs their `feed` reports, while CI watches never write a feed, so

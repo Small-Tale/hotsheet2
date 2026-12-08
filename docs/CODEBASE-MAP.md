@@ -538,7 +538,8 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/jobs-resource.ts     # HS2-JR20NM coalesced hosting Job snapshots, expanded bounded feeds, epoch/disposal guards and cancel/dismiss actions; no polling
     src/project-jobs.ts      # Browser-project resources keep equal native checkout ids on different hosts isolated
     src/job-presentation.ts  # Pure Job status/progress/ETA, HTTP(S) action URL and hierarchical step labels
-    src/components/job-summary.tsx # Static Kerf SummaryRow + progress, steps/feed and capability controls; jobs-list.tsx composes List and Started-column regions outside ticket selection
+    src/components/job-summary.tsx # Kerf SummaryRow Job row: a selectable option (HS2-XNTFMT), or a ticket's static linked row that expands in place; jobs-list.tsx composes List and Started-column regions in a single-select Jobs listbox outside ticket selection
+    src/components/job-inspector.tsx # Job Inspector panel for the selected Job (toolbar actions + job-details-body.tsx steps, fields, Output); runtime's selectedJob (job-selection.ts) feeds the shell's right rail (HS2-XNTFMT)
     src/host-health-resource.ts # One server's host-health signal: reads on start, on `host_health` change events (cursor-deduped across project streams) and on resync, coalesced; never polls (HS2-DTAVQA)
     src/host-gauges.ts     #   Host CPU, physical memory, trend, and freshness projection for Project Live and Workspace Grid Gauges (HS2-EQFKM2); sidebar-host-cpu.ts owns the visible host subscription
     src/terminal-limits.ts  #   Client terminal history / warm-cap limits resolved from /terminal-limits and pushed to mounted emulators; conservative defaults on another device or a phone (HS2-Y5DYC0, HS2-ZWVDTZ)

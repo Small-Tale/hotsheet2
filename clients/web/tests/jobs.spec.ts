@@ -269,45 +269,19 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
     await expect(summary).toBeVisible();
     await expect(summary).toContainText('40%');
     expect(feedReads).toBe(0);
-    expect(await summary.locator('[role="option"], [draggable="true"], [data-ticket-slug]').count()).toBe(0);
-    expect(await summary.evaluate((node) => node.closest('[role="listbox"]') === null)).toBe(true);
+    // HS2-XNTFMT: a Job is a single-select option in its own Jobs listbox, above the tickets' one.
+    const option = summary.getByRole('option');
+    await expect(option).toHaveAttribute('aria-selected', 'false');
+    expect(await summary.locator('[draggable="true"], [data-ticket-slug], button').count()).toBe(0);
+    expect(await summary.evaluate((node) => node.closest('[role="listbox"]')?.getAttribute('aria-label'))).toBe('Jobs');
     const list = page.locator('[data-component="ticket-list"]');
     expect(
       await list.evaluate((node) => {
         const jobs = node.querySelector('[data-jobs-project]')!;
-        const tickets = node.querySelector('[role="listbox"]')!;
+        const tickets = node.querySelector('[data-ticket-selection-root]')!;
         return Boolean(jobs.compareDocumentPosition(tickets) & Node.DOCUMENT_POSITION_FOLLOWING);
       }),
     ).toBe(true);
-    const disclosure = summary.getByRole('button', { name: 'Expand Check synthetic workspace', exact: true });
-    await disclosure.focus();
-    await disclosure.press('Enter');
-    await expect(summary.getByText('Checks / Unit tests', { exact: true })).toBeVisible();
-    // HS2-JYXWZ1: Output is a counted disclosure, collapsed until opened.
-    const output = summary.locator('[data-job-output]');
-    await expect(output).not.toHaveAttribute('open');
-    await expect(summary.getByText('Synthetic checks started', { exact: true })).toBeHidden();
-    await summary.screenshot({ path: testInfo.outputPath('job-output-closed.png'), animations: 'disabled' });
-    await output.locator('summary').click();
-    await expect(summary.getByText('Synthetic checks started', { exact: true })).toBeVisible();
-    await summary.getByRole('button', { name: 'Collapse Check synthetic workspace', exact: true }).focus();
-    await report({ action: 'progress', ...producer, step: 'unit', done: 7, total: 10 });
-    await expect(summary).toContainText('70%');
-    await report({ action: 'feed', ...producer, stream: 'out', text: 'Synthetic stream update delivered' });
-    await expect(summary.getByText('Synthetic stream update delivered', { exact: true })).toBeVisible();
-    await expect(summary.getByRole('button', { name: 'Collapse Check synthetic workspace' })).toBeFocused();
-    const previousSocket = socket;
-    expect(previousSocket).toBeDefined();
-    await previousSocket!.close();
-    await report({ action: 'feed', ...producer, stream: 'out', text: 'Synthetic reconnect output' });
-    await expect.poll(() => socket !== previousSocket).toBe(true);
-    await expect(summary.getByText('Synthetic reconnect output', { exact: true })).toBeVisible();
-    // Measure idle request rate over a real two-second observation window. This is
-    // the measurement itself, not a stabilization delay; fake browser clocks also
-    // freeze the application renderer and cannot establish real stream idleness.
-    const idleReads = reads;
-    await observeInterval(2_000);
-    expect(reads).toBe(idleReads);
     const settleLayout = async (width: number) => {
       await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute(
         'data-mobile',
@@ -320,24 +294,9 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
       await page.setViewportSize({ width, height: 900 });
       await expect(summary).toBeVisible();
       await settleLayout(width);
-      const clipping = await summary
-        .getByRole('button', { name: 'Collapse Check synthetic workspace' })
-        .evaluate((button) => {
-          const bounds = button.getBoundingClientRect();
-          const clipped: Array<{ element: string; bottom: number; controlBottom: number }> = [];
-          for (
-            let parent = button.parentElement;
-            parent && parent !== button.closest('[data-component="job-summary"]');
-            parent = parent.parentElement
-          ) {
-            const style = getComputedStyle(parent);
-            const box = parent.getBoundingClientRect();
-            if (['hidden', 'clip'].includes(style.overflowY) && bounds.bottom > box.bottom + 0.5)
-              clipped.push({ element: parent.className, bottom: box.bottom, controlBottom: bounds.bottom });
-          }
-          return clipped;
-        });
-      expect(clipping).toEqual([]);
+      expect(
+        await summary.locator('[data-job-title]').evaluate((node) => node.getBoundingClientRect().width),
+      ).toBeGreaterThan(30);
       await page.screenshot({ path: testInfo.outputPath(`list-${width}.png`) });
       await testInfo.attach(`list-${width}.png`, {
         path: testInfo.outputPath(`list-${width}.png`),
@@ -345,27 +304,80 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
       });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
+    // Enter selects it, as on a ticket row; its details open in the Job Inspector, never inline.
+    await option.focus();
+    await option.press('Enter');
+    await expect(option).toHaveAttribute('aria-selected', 'true');
+    const inspector = page.locator(`[data-job-inspector="${job.id}"]`);
+    await expect(inspector.getByRole('heading', { name: 'Check synthetic workspace' })).toBeVisible();
+    await expect(inspector.getByText('Checks / Unit tests', { exact: true })).toBeVisible();
+    await expect(summary.getByText('Checks / Unit tests', { exact: true })).toHaveCount(0);
+    // HS2-JYXWZ1: Output is a counted disclosure, collapsed until opened.
+    const output = inspector.locator('[data-job-output]');
+    await expect(output).not.toHaveAttribute('open');
+    await expect(inspector.getByText('Synthetic checks started', { exact: true })).toBeHidden();
+    await output.locator('summary').click();
+    await expect(inspector.getByText('Synthetic checks started', { exact: true })).toBeVisible();
+    await option.focus();
+    await report({ action: 'progress', ...producer, step: 'unit', done: 7, total: 10 });
+    await expect(summary).toContainText('70%');
+    await report({ action: 'feed', ...producer, stream: 'out', text: 'Synthetic stream update delivered' });
+    await expect(inspector.getByText('Synthetic stream update delivered', { exact: true })).toBeVisible();
+    await expect(option).toBeFocused();
+    const previousSocket = socket;
+    expect(previousSocket).toBeDefined();
+    await previousSocket!.close();
+    await report({ action: 'feed', ...producer, stream: 'out', text: 'Synthetic reconnect output' });
+    await expect.poll(() => socket !== previousSocket).toBe(true);
+    await expect(inspector.getByText('Synthetic reconnect output', { exact: true })).toBeVisible();
+    // Measure idle request rate over a real two-second observation window. This is
+    // the measurement itself, not a stabilization delay; fake browser clocks also
+    // freeze the application renderer and cannot establish real stream idleness.
+    const idleReads = reads;
+    await observeInterval(2_000);
+    expect(reads).toBe(idleReads);
+    await page.screenshot({ path: testInfo.outputPath('job-inspector-1440.png') });
+    await testInfo.attach('job-inspector-1440.png', {
+      path: testInfo.outputPath('job-inspector-1440.png'),
+      contentType: 'image/png',
+    });
+    // On a phone the selected Job is pushed as a page with Back, as a selected ticket is.
+    await page.setViewportSize({ width: 390, height: 900 });
+    await settleLayout(390);
+    // Entering the phone layout closes the rail; tapping the selected Job pushes it.
+    await expect(inspector).toHaveCount(0);
+    await option.click();
+    await expect(inspector.getByRole('heading', { name: 'Check synthetic workspace' })).toBeVisible();
+    const back = page.locator('#app-compact-navigation [data-nav-back]').first();
+    await expect(back).toBeVisible();
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: testInfo.outputPath('job-inspector-390.png') });
+    await testInfo.attach('job-inspector-390.png', {
+      path: testInfo.outputPath('job-inspector-390.png'),
+      contentType: 'image/png',
+    });
+    await back.click();
+    await expect(summary).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await settleLayout(1440);
     await page.getByRole('button', { name: 'Columns View', exact: true }).click();
     const column = page.locator('[data-component="ticket-board-column"][data-column-id="started"]');
     await expect(column.locator(`[data-job-id="${job.id}"]`)).toBeVisible();
-    expect(await summary.evaluate((node) => node.closest('[role="listbox"]') === null)).toBe(true);
     expect(await column.locator('[data-ticket-scroll-owner]').count()).toBe(1);
-    // HS2-JR20NM: the one-line title and full disclosure control survive the narrow
-    // real parent; an ARIA name alone did not catch the original invisible title.
-    const title = summary.locator('[data-job-title]');
-    expect(await title.evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThan(30);
-    const control = summary.getByRole('button', { name: 'Collapse Check synthetic workspace' });
-    expect(
-      await control.evaluate((node) => {
-        const parent = node.closest('[data-component="summary-row"]')!.getBoundingClientRect();
-        const rect = node.getBoundingClientRect();
-        return rect.bottom <= parent.bottom && rect.right <= parent.right;
-      }),
-    ).toBe(true);
-    // HS2-HN4TZJ: with the inspector open at 1440 px the card is narrow; the state text reads on
-    // the metadata line below the title, so the title keeps most of the card's width.
-    await column.locator('[role="option"]').first().click();
-    await expect(page.getByRole('button', { name: 'Hide Ticket Inspector' })).toBeVisible();
+    // Selecting a ticket clears the Job selection, and selecting the Job clears the ticket's.
+    const ticketOption = column.getByRole('listbox', { name: 'Started tickets' }).getByRole('option').first();
+    await ticketOption.click();
+    await expect(ticketOption).toHaveAttribute('aria-selected', 'true');
+    await expect(option).toHaveAttribute('aria-selected', 'false');
+    await expect(inspector).toHaveCount(0);
+    // A modified click selects only the Job: Jobs join no multi-selection.
+    await option.click({ modifiers: ['ControlOrMeta'] });
+    await expect(option).toHaveAttribute('aria-selected', 'true');
+    await expect(ticketOption).toHaveAttribute('aria-selected', 'false');
+    await expect(inspector).toBeVisible();
+    // HS2-JR20NM: the one-line title survives the narrow real parent; an ARIA name alone did not
+    // catch the original invisible title. HS2-HN4TZJ: with the inspector open at 1440 px the card is
+    // narrow; the state text reads on the metadata line below the title.
     await settleLayout(1440);
     const fit = await summary.evaluate((node) => {
       const title = node.querySelector('[data-job-title]')!.getBoundingClientRect();
@@ -381,7 +393,10 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
       contentType: 'image/png',
     });
     await column.getByRole('button', { name: 'Select all Started tickets' }).click();
-    await expect(column.locator('[role="option"][aria-selected="true"]')).toHaveCount(2);
+    await expect(
+      column.getByRole('listbox', { name: 'Started tickets' }).locator('[role="option"][aria-selected="true"]'),
+    ).toHaveCount(2);
+    await expect(option).toHaveAttribute('aria-selected', 'false');
     await page.screenshot({ path: testInfo.outputPath('board-wide.png') });
     await testInfo.attach('board-wide.png', { path: testInfo.outputPath('board-wide.png'), contentType: 'image/png' });
     for (const width of [900, 390, 1440]) {
@@ -396,17 +411,22 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
     }
     await page.emulateMedia({ colorScheme: 'dark' });
     await settleLayout(1440);
+    await option.click();
+    await expect(inspector).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('board-dark.png') });
     await testInfo.attach('board-dark.png', { path: testInfo.outputPath('board-dark.png'), contentType: 'image/png' });
     refuseCancel = true;
-    await summary.getByRole('button', { name: 'Cancel Check synthetic workspace', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel Check synthetic workspace', exact: true }).click();
     await expect(page.locator('.app-toast')).toContainText('Synthetic permission refusal');
     refuseCancel = false;
-    await summary.getByRole('button', { name: 'Cancel Check synthetic workspace', exact: true }).click();
-    await expect(summary.getByRole('button', { name: 'Dismiss Check synthetic workspace', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel Check synthetic workspace', exact: true }).click();
+    const dismiss = page.getByRole('button', { name: 'Dismiss Check synthetic workspace', exact: true });
+    await expect(dismiss).toBeVisible();
     await expect(summary).toContainText('Cancelled');
-    await summary.getByRole('button', { name: 'Dismiss Check synthetic workspace', exact: true }).click();
+    await dismiss.click();
     await expect(summary).toHaveCount(0);
+    // The dismissed Job leaves the selection, as a ticket that leaves the view does.
+    await expect(inspector).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     await testInfo.attach('page-errors.json', { body: JSON.stringify(errors), contentType: 'application/json' });

@@ -95,6 +95,7 @@ import {
   requiredIntegration,
   selectDevelopmentStrategy,
 } from '../components/development-strategy-settings-interactions';
+import { jobInspectorPanel } from '../components/job-inspector';
 import { LiveCiContextMenu, type LiveCiMenuState } from '../components/live-ci-context-menu';
 import { wireLiveCiMenu } from '../components/live-ci-menu-interactions';
 import type { MarkdownEditorMode } from '../components/markdown-editor';
@@ -284,6 +285,7 @@ import { wireMilestoneFocus } from '../interactions/milestone-focus';
 import { wireMilestoneSettings } from '../interactions/milestone-settings';
 import { wireMilestones } from '../interactions/milestones';
 import type { DetailsFinishTask, NotWorkingTarget, PendingEvidence, Project } from '../interactions/types';
+import { findSelectedJob } from '../job-selection';
 import { collectionShowsJobs } from '../jobs-resource';
 import { stringArray, tryParseJson } from '../json-value';
 import { isAppleShortcutPlatform, loadShortcutOverrides, type ShortcutChord } from '../keyboard-shortcuts';
@@ -4364,7 +4366,7 @@ export async function startHotSheetWebClient() {
       case 'list':
       case 'board':
       case 'workers':
-        return selectedCorruptKey.value !== undefined;
+        return selectedCorruptKey.value !== undefined || selectedJob.value !== undefined;
       case 'notifications':
         return false;
       default:
@@ -4613,10 +4615,40 @@ export async function startHotSheetWebClient() {
   };
   const jobs = createProjectJobs();
   const jobsClock = signal(0);
+  /** HS2-XNTFMT: the selected Job, which the inspector shows in a ticket's place. */
+  const selectedJob = computed(() =>
+    findSelectedJob(
+      Object.fromEntries(Object.entries(jobs.resources.value).map(([id, resource]) => [id, resource?.state.value])),
+      selectedProjectId.value,
+    ),
+  );
+  /**
+   * Select a Job as a ticket row selects its ticket: it replaces the ticket (and unreadable-ticket)
+   * selection and any other project's Job, and opens the inspector. A modified click selects only
+   * the Job too: Jobs join no multi-selection.
+   */
+  function selectJob(projectId: string, id: string) {
+    batch(() => {
+      for (const [other, resource] of Object.entries(jobs.resources.peek()))
+        if (other !== projectId) resource?.select(undefined);
+      selectedCorruptKey.value = undefined;
+      selectedTicket.value = null;
+      selectedTicketSlugs.value = [];
+      ticketSelectionAnchor = undefined;
+      jobs.resources.peek()[projectId]?.select(id);
+    });
+    setInspectorVisible(true);
+  }
+  // Selecting a ticket, or an unreadable one, clears the Job selection, as selecting a Job clears theirs.
+  const disposeJobTicketExclusion = effect(() => {
+    if (selectedTicketSlugs.value.length === 0 && selectedCorruptKey.value === undefined) return;
+    for (const resource of Object.values(jobs.resources.peek())) resource?.select(undefined);
+  });
   const ticketJobs = (projectId: string, ticket: WireTicketRow) => {
     void jobsClock.value;
     const state = ticketJobsState(jobs.resources.value[projectId]?.state.value, ticket);
-    return state ? { projectId, state, now: serverClocks.now(projectId) } : undefined;
+    // HS2-XNTFMT: a ticket's linked Jobs are static rows there; selecting one would replace the ticket.
+    return state ? { projectId, state, now: serverClocks.now(projectId), selectable: false } : undefined;
   };
   const row = (ticket: WireTicketRow): TicketRowProps => ({
     slug: ticket.slug,
@@ -5686,7 +5718,19 @@ export async function startHotSheetWebClient() {
   const disposeJobsClock = effect(() => {
     jobsClockTimer.sync();
   });
-  const disposeJobsInteractions = wireJobs(document.body, (id) => jobs.resources.peek()[id], showToast);
+  const disposeJobsInteractions = wireJobs(document.body, (id) => jobs.resources.peek()[id], showToast, {
+    select: selectJob,
+    selected: () => {
+      const current = selectedJob.peek();
+      return (
+        current && {
+          projectId: current.projectId,
+          id: current.group.lead.id,
+          members: current.group.members.map((member) => member.id),
+        }
+      );
+    },
+  });
   // Disk choices for host health (HS2-NHK8V8): saved through the same server, then the snapshot re-read.
   const hostDisks = createHostDiskChoices(
     () => new Api(localHostTarget()?.apiPath ?? ''),
@@ -7850,6 +7894,16 @@ export async function startHotSheetWebClient() {
       permissionCount(projectId) + clientNotifications.pending(projectId ?? selectedProjectId.value).length,
     workersLive: (projectId: string) =>
       workersLive(projectLiveSummary(sidebarLiveStates.forProject(projectId), liveClock.value)),
+    jobInspector: () => {
+      const current = selectedJob.value;
+      if (!current) return;
+      void jobsClock.value;
+      return jobInspectorPanel(current.group, {
+        projectId: current.projectId,
+        now: serverClocks.now(current.projectId),
+        details: current.details,
+      });
+    },
     milestoneInspector: (projectId) => {
       const milestone = milestoneWorkspace.selectedMilestone(projectId);
       return milestoneInspectorPanel(milestone, {
@@ -9724,6 +9778,7 @@ export async function startHotSheetWebClient() {
       systems.dispose();
       hostHealth.dispose();
       disposeJobsInteractions();
+      disposeJobTicketExclusion();
       disposeJobsClock();
       jobsClockTimer.stop();
       jobs.dispose();

@@ -4,7 +4,8 @@ import type { Api, ChangeEvent, JobFeedPage, JobsPage } from './api';
 import { responseDateMs, type ServerClocks, serverClocks } from './server-clock';
 
 export interface JobDetailsState {
-  expanded: boolean;
+  /** A ticket's linked Job row shows its details inline (HS2-4VK4BN); elsewhere selection does. */
+  expanded?: boolean;
   /** HS2-JYXWZ1: the Output disclosure is open; its feed loads only then. */
   outputOpen?: boolean;
   feed?: JobFeedPage;
@@ -17,11 +18,20 @@ export interface JobsResourceState {
   loading: boolean;
   error?: string;
   details: Partial<Record<string, JobDetailsState>>;
+  /**
+   * HS2-XNTFMT: the Job shown in the inspector, selected like a ticket. A refresh that no longer lists
+   * it clears it, as a ticket that leaves the view leaves the selection.
+   */
+  selected?: string;
 }
 type Transport = Pick<Api, 'jobs' | 'jobFeed' | 'cancelJob' | 'dismissJob'>;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-/** HS2-JYXWZ1: a feed is read only for an expanded Job whose Output disclosure is open. */
-const readsOutput = (details: JobDetailsState | undefined) => Boolean(details?.expanded && details.outputOpen);
+/**
+ * HS2-JYXWZ1, HS2-XNTFMT: a feed is read only while a Job's details show (selected, or expanded in a
+ * ticket) and its Output disclosure is open.
+ */
+const readsOutput = (state: JobsResourceState, id: string) =>
+  (state.selected === id || Boolean(state.details[id]?.expanded)) && Boolean(state.details[id]?.outputOpen);
 
 /**
  * HS2-JR20NM: one hosting checkout, refreshed only by stream invalidations and explicit actions.
@@ -53,7 +63,7 @@ export function createJobsResource(
     state.value = { ...current, details: { ...current.details, [id]: { ...current.details[id], ...patch } } };
   }
   function feed(id: string): Promise<void> {
-    if (!active() || !readsOutput(state.peek().details[id])) return Promise.resolve();
+    if (!active() || !readsOutput(state.peek(), id)) return Promise.resolve();
     const pending = feeds.get(id);
     if (pending) {
       feedAgain.add(id);
@@ -65,13 +75,13 @@ export function createJobsResource(
         feedAgain.delete(id);
         const current = state.peek();
         const job = current.page?.jobs.find((item) => item.id === id);
-        if (!active() || !job || !readsOutput(current.details[id])) return;
+        if (!active() || !job || !readsOutput(current, id)) return;
         const epoch = generation;
         detail(id, { loading: true, error: undefined });
         try {
           // Read the current bounded tail, never an unbounded replay after a long disconnection.
           const page = await transport.jobFeed(route, id, Math.max(0, job.feed.next_seq - 101));
-          if (epoch === generation && readsOutput(state.peek().details[id])) detail(id, { feed: page, loading: false });
+          if (epoch === generation && readsOutput(state.peek(), id)) detail(id, { feed: page, loading: false });
         } catch (error) {
           if (epoch === generation) detail(id, { loading: false, error: message(error) });
         }
@@ -105,16 +115,13 @@ export function createJobsResource(
           const details = Object.fromEntries(
             page.jobs.map((job) => {
               const old = previous.details[job.id];
-              return [
-                job.id,
-                changedEpoch
-                  ? { expanded: old?.expanded ?? false, outputOpen: old?.outputOpen }
-                  : (old ?? { expanded: false }),
-              ];
+              return [job.id, changedEpoch ? { expanded: old?.expanded, outputOpen: old?.outputOpen } : (old ?? {})];
             }),
           );
-          state.value = { page, details, loading: false };
-          await Promise.all(page.jobs.filter((job) => readsOutput(details[job.id])).map((job) => feed(job.id)));
+          const selected = page.jobs.some((job) => job.id === previous.selected) ? previous.selected : undefined;
+          state.value = { page, details, loading: false, selected };
+          const next = state.peek();
+          await Promise.all(page.jobs.filter((job) => readsOutput(next, job.id)).map((job) => feed(job.id)));
         } catch (error) {
           if (active()) state.value = { ...state.peek(), loading: false, error: message(error) };
         }
@@ -140,6 +147,15 @@ export function createJobsResource(
       }
       return fresh ? refresh() : undefined;
     },
+    /** HS2-XNTFMT: show `id` in the inspector, or clear the selection; an unlisted id selects nothing. */
+    select(id: string | undefined) {
+      const current = state.peek();
+      if (!active() || current.selected === id) return;
+      if (id !== undefined && !current.details[id]) return;
+      state.value = { ...current, selected: id };
+      if (id !== undefined) void feed(id);
+    },
+    /** HS2-4VK4BN: expand or collapse a ticket's linked Job row. */
     toggle(id: string) {
       const current = state.peek().details[id];
       if (!current) return;

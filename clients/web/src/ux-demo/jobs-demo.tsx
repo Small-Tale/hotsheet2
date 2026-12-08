@@ -2,8 +2,11 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 import { signal } from 'kerfjs';
 
 import type { JobsPage } from '../api';
+import { jobInspectorPanel } from '../components/job-inspector';
 import { JobsList, type JobsListProps } from '../components/jobs-list';
+import { SidebarPane } from '../components/sidebar-panel';
 import { wireJobs } from '../interactions/jobs';
+import { findSelectedJob } from '../job-selection';
 import { createJobsResource, type JobsResource } from '../jobs-resource';
 import type { DemoModule } from './demo-module';
 import { demoJob } from './jobs-fixtures';
@@ -15,6 +18,10 @@ export function demoJobsProps(): JobsListProps | undefined {
   const resource = jobsDemoResource.value;
   return resource ? { projectId: 'demo-jobs', state: resource.state.value, now } : undefined;
 }
+function demoInspector(resource: JobsResource) {
+  const selected = findSelectedJob({ 'demo-jobs': resource.state.value });
+  return jobInspectorPanel(selected?.group, { projectId: 'demo-jobs', now, details: selected?.details });
+}
 export function JobsDemo() {
   const resource = jobsDemoResource.value;
   if (!resource) return <></>;
@@ -25,6 +32,13 @@ export function JobsDemo() {
       </CatalogExample>
       <CatalogExample label="Started Column Jobs" viewport={{ width: 'sidebar' }}>
         <JobsList projectId="demo-jobs" state={resource.state.value} now={now} presentation="card" />
+      </CatalogExample>
+      {/* HS2-XNTFMT: choosing a Job above selects it; the inspector shows the selected Job. */}
+      <CatalogExample label="Job Inspector" viewport={{ width: 'sidebar' }}>
+        <SidebarPane side="right" parts={demoInspector(resource)} />
+      </CatalogExample>
+      <CatalogExample label="Ticket Linked Jobs" viewport={{ width: 'sidebar' }}>
+        <JobsList projectId="demo-jobs" state={resource.state.value} now={now} selectable={false} />
       </CatalogExample>
       <CatalogExample label="Jobs Read Failed" viewport={{ width: 'sidebar' }}>
         <JobsList
@@ -97,7 +111,10 @@ export function resetJobsDemo() {
     },
   });
   jobsDemoResource.value = resource;
-  void resource.refresh();
+  // HS2-XNTFMT: open on the merged CI Job selected, so the inspector shows its details.
+  void resource.refresh().then(() => {
+    resource.select('01M6FXNGCHPJB35XDTCDS5VSP1');
+  });
 }
 export const demoModule: DemoModule = {
   entries: {
@@ -105,7 +122,21 @@ export const demoModule: DemoModule = {
   },
   wire(root) {
     resetJobsDemo();
-    const stop = wireJobs(root, (id) => (id === 'demo-jobs' ? jobsDemoResource.peek() : undefined));
+    const lookup = (id: string) => (id === 'demo-jobs' ? jobsDemoResource.peek() : undefined);
+    const stop = wireJobs(root, lookup, undefined, {
+      select: (projectId, id) => lookup(projectId)?.select(id),
+      selected: () => {
+        const resource = jobsDemoResource.peek();
+        const found = resource && findSelectedJob({ 'demo-jobs': resource.state.peek() });
+        return (
+          found && {
+            projectId: found.projectId,
+            id: found.group.lead.id,
+            members: found.group.members.map((member) => member.id),
+          }
+        );
+      },
+    });
     return () => {
       stop();
       jobsDemoResource.peek()?.dispose();

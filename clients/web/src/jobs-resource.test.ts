@@ -84,34 +84,47 @@ describe('HS2-JR20NM Jobs resource', () => {
     await resource.refresh();
     expect(resource.state.value.error).toBeUndefined();
   });
-  it('reads bounded output only while expanded with Output open; collapse and empty/refill reset it', async () => {
+  it('reads bounded output only while selected with Output open; deselect and empty/refill reset it', async () => {
     const { transport, resource } = setup();
     transport.jobs.mockResolvedValue(snapshot([{ ...job, feed: { first_seq: 100, next_seq: 301 } }]));
     await resource.refresh();
-    resource.toggle(job.id);
+    resource.select(job.id);
+    expect(resource.state.value.selected).toBe(job.id);
     await resource.refresh();
-    // HS2-JYXWZ1: expanding alone reads no feed; opening Output does.
+    // HS2-JYXWZ1: selecting alone reads no feed; opening Output does.
     expect(transport.jobFeed).not.toHaveBeenCalled();
     resource.output(job.id, true);
     await resource.refresh();
     expect(transport.jobFeed).toHaveBeenLastCalledWith(job.checkout_id, job.id, 200);
     expect(resource.state.value.details[job.id]!.feed).toEqual(output);
-    resource.toggle(job.id);
+    resource.select(undefined);
     transport.jobFeed.mockClear();
     await resource.refresh();
     expect(transport.jobFeed).not.toHaveBeenCalled();
+    // HS2-XNTFMT: a selected Job the snapshot no longer lists leaves the selection, as a ticket does.
+    resource.select(job.id);
+    transport.jobFeed.mockClear();
     transport.jobs.mockResolvedValueOnce(snapshot([]));
     await resource.refresh();
     expect(resource.state.value.details).toEqual({});
+    expect(resource.state.value.selected).toBeUndefined();
     await resource.refresh();
-    expect(resource.state.value.details[job.id]).toEqual({ expanded: false });
+    expect(resource.state.value.details[job.id]).toEqual({});
+    expect(resource.state.value.selected).toBeUndefined();
+    // An unlisted Job selects nothing; reselecting the current one changes nothing.
+    resource.select('missing');
+    expect(resource.state.value.selected).toBeUndefined();
+    resource.select(job.id);
+    const selected = resource.state.value;
+    resource.select(job.id);
+    expect(resource.state.value).toBe(selected);
   });
-  it('drops a pre-epoch feed reply and rereads the expanded Job', async () => {
+  it('drops a pre-epoch feed reply and rereads the selected Job', async () => {
     const { transport, resource } = setup();
     await resource.refresh();
     const old = deferred<JobFeedPage>();
     transport.jobFeed.mockReturnValueOnce(old.promise);
-    resource.toggle(job.id);
+    resource.select(job.id);
     resource.output(job.id, true);
     transport.jobs.mockResolvedValue(snapshot([job], 'restarted'));
     const read = resource.resync();
@@ -120,20 +133,20 @@ describe('HS2-JR20NM Jobs resource', () => {
     await read;
     expect(resource.state.value.details[job.id]!.feed).toEqual(output);
   });
-  it('shows feed errors, retries on reopen, and ignores a collapsed reply', async () => {
+  it('shows feed errors, retries on reselect, and ignores a deselected reply', async () => {
     const { transport, resource } = setup();
     await resource.refresh();
     transport.jobFeed.mockRejectedValueOnce(new Error('feed unavailable'));
-    resource.toggle(job.id);
+    resource.select(job.id);
     resource.output(job.id, true);
     await Promise.resolve();
     await Promise.resolve();
     expect(resource.state.value.details[job.id]!.error).toBe('feed unavailable');
-    resource.toggle(job.id);
+    resource.select(undefined);
     const pending = deferred<JobFeedPage>();
     transport.jobFeed.mockReturnValueOnce(pending.promise);
-    resource.toggle(job.id);
-    resource.toggle(job.id);
+    resource.select(job.id);
+    resource.select(undefined);
     pending.resolve(output);
     await Promise.resolve();
     expect(resource.state.value.details[job.id]!.feed).toBeUndefined();
@@ -144,7 +157,7 @@ describe('HS2-JR20NM Jobs resource', () => {
     resource.output(job.id, true);
     expect(transport.jobFeed).not.toHaveBeenCalled();
     expect(resource.state.value.details[job.id]!.outputOpen).toBe(true);
-    resource.toggle(job.id);
+    resource.select(job.id);
     await vi.waitFor(() => {
       expect(resource.state.value.details[job.id]!.feed).toEqual(output);
     });
@@ -159,7 +172,8 @@ describe('HS2-JR20NM Jobs resource', () => {
     transport.jobs.mockResolvedValue(snapshot([job], 'restarted'));
     resource.output(job.id, true);
     await resource.resync();
-    expect(resource.state.value.details[job.id]).toMatchObject({ expanded: true, outputOpen: true });
+    expect(resource.state.value.details[job.id]).toMatchObject({ outputOpen: true });
+    expect(resource.state.value.selected).toBe(job.id);
     expect(transport.jobFeed).toHaveBeenCalledTimes(4);
     resource.output('missing', true);
     expect(resource.state.value.details.missing).toBeUndefined();

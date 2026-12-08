@@ -9,7 +9,7 @@ const linked = demoJob({ ticket });
 function state(jobs = [linked]): JobsResourceState {
   return {
     loading: false,
-    details: { [linked.id]: { expanded: true } },
+    details: { [linked.id]: { outputOpen: true } },
     page: { checkout_id: 'checkout', epoch: 'epoch', cursor: 1, jobs, unreadable: [] },
   };
 }

@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test';
 
 import type { JobsPage, JobView } from '../src/api';
+import { isMobileViewport } from '../src/mobile-layout';
 import { openMockedProject } from './open-mocked-project';
 import { seedLocalGitTickets } from './real-ticket-fixture';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
-// HS2-1ZVWK0: an expanded CI-watch Job no longer lists its raw run metadata. Only a CI monitor
+// HS2-1ZVWK0: a CI-watch Job's details no longer list its raw run metadata. Only a CI monitor
 // writes a watch Job's latest values, so the route presents the real server's reported Job as a
 // GitHub Actions watch with the five run-identity keys every CI producer writes.
 test('HS2-1ZVWK0 an expanded CI watch Job shows no raw run metadata @ci-webkit', async ({ page }, testInfo) => {
@@ -68,13 +69,16 @@ test('HS2-1ZVWK0 an expanded CI watch Job shows no raw run metadata @ci-webkit',
     await page.getByRole('button', { name: 'Columns View', exact: true }).click();
     const started = page.locator('[data-column-id="started"]');
     const summary = started.locator(`[data-job-id="${job.id}"]`);
-    await summary.getByRole('button', { name: 'Expand CI on main for 8c88cd7', exact: true }).click();
-    await expect(summary).toContainText('10/16 steps · active');
+    // HS2-XNTFMT: selecting the Job opens its details in the Job Inspector.
+    await summary.getByRole('option').click();
+    const details = page.locator(`[data-job-inspector="${job.id}"]`);
+    await expect(details).toContainText('10/16 steps · active');
     for (const raw of ['current_step', 'run_attempt', 'run_head_sha', 'run_id', 'run_status', 'f6c37db', '47766293766'])
-      await expect(summary).not.toContainText(raw);
-    await expect(summary.locator('[data-job-output]')).toHaveCount(0);
+      await expect(details).not.toContainText(raw);
+    await expect(details.locator('[data-job-output]')).toHaveCount(0);
 
     await page.mouse.move(2, 2);
+    let previousWidth = 1440;
     for (const [label, width] of [
       ['wide', 1440],
       ['medium', 900],
@@ -82,16 +86,18 @@ test('HS2-1ZVWK0 an expanded CI watch Job shows no raw run metadata @ci-webkit',
       ['wide-again', 1440],
     ] as const) {
       await page.setViewportSize({ width, height: 900 });
-      await started.evaluate((element) => {
-        element.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'start' });
-      });
-      await expect(summary).toBeInViewport();
+      // Entering the phone layout closes the rail; tapping the Job pushes its inspector as a page over
+      // the board, as tapping a ticket pushes its reader. Wider layouts show it in the rail.
+      // Only on entering the phone layout: a narrower phone width keeps the pushed page.
+      if (isMobileViewport(width) && !isMobileViewport(previousWidth)) await summary.getByRole('option').click();
+      previousWidth = width;
+      await expect(details).toBeInViewport();
       await waitForSettledMotion(page);
       await page.screenshot({ path: testInfo.outputPath(`ci-details-${label}-${width}.png`), animations: 'disabled' });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
     await page.emulateMedia({ colorScheme: 'dark' });
-    await summary.screenshot({ path: testInfo.outputPath('ci-details-dark.png'), animations: 'disabled' });
+    await details.screenshot({ path: testInfo.outputPath('ci-details-dark.png'), animations: 'disabled' });
     expect(errors).toEqual([]);
   } finally {
     await server.stop(page);
