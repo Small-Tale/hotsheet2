@@ -25,6 +25,7 @@ import {
 import type { HostGaugeReadings } from '../host-gauges';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { SEARCH_AND_COMPOSER_ACTIONS } from '../interaction-attrs/search-and-composer';
+import { TOKEN_RATE_LABEL } from '../live-state';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
 import {
   formatGlanceDuration,
@@ -76,7 +77,7 @@ function gauges(summary: ProjectLiveSummary, expanded: boolean) {
       <GlanceGauge
         value={summary.tokensPerMinute}
         peak={summary.tokensPeakPerMinute}
-        label="Token rate"
+        label={TOKEN_RATE_LABEL}
         unit="tokens/min"
         variant={variant}
         size={size}

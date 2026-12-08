@@ -2,6 +2,7 @@ import './standby-screen.css';
 
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 
+import { TOKEN_RATE_LABEL } from '../live-state';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
 import type { StandbyModel } from '../standby';
 import { TOP_LAYER_OVERLAY_ATTRIBUTE } from '../top-layer-overlay';
@@ -79,7 +80,7 @@ export function StandbyScreen({
           <GlanceGauge
             value={model.tokensPerMinute}
             peak={model.tokensPeakPerMinute}
-            label="Token rate"
+            label={TOKEN_RATE_LABEL}
             unit="tokens/min"
             palette="standby"
             size="fill"

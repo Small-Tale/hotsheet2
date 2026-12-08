@@ -1710,6 +1710,7 @@ async fn send_drive_turn_inner(
                             model: usage.model.clone().or_else(|| selected_model.clone()),
                             tokens_in: usage.tokens_in,
                             tokens_out: usage.tokens_out,
+                            cache_read_tokens: usage.cache_read_in,
                             cost_usd: usage.cost_usd,
                             ticket: ticket.clone(),
                             session: Some(thread_id.clone()),
@@ -1745,6 +1746,7 @@ async fn send_drive_turn_inner(
                         model: priced.model,
                         tokens_in: priced.tokens_in,
                         tokens_out: priced.tokens_out,
+                        cache_read_in: priced.cache_read_tokens,
                         cost_usd: priced.cost_usd,
                         context: usage.context.clone(),
                     })

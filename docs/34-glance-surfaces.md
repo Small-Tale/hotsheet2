@@ -71,7 +71,12 @@ glance surface (HS2-5A83MR).
 
 The rates are:
 
-- **Tokens per minute**, from the metrics usage events ([14-metrics-interface.md](14-metrics-interface.md)) that each
+- **Fresh tokens per minute** (HS2-ZBP3G1): new input, cache writes and output; cache reads are
+  excluded ([14-metrics-interface.md](14-metrics-interface.md) §14.2). Every gauge names it
+  "Fresh token rate" in its title and accessible name, and the resource card's accessible name reads
+  "fresh tok/min". The 24-hour peak book stores the fresh peak under a new key, so peaks recorded
+  before the change, which counted cache reads, are ignored and rebuilt from the retained events. The
+  rate comes from the metrics usage events ([14-metrics-interface.md](14-metrics-interface.md)) that each
   project's terminals record in that project's own store (HS2-B4EQ87). Claude and Codex
   terminals record per model response while a turn runs (HS2-SSMDQ1, HS2-CYHAWB). A turn the server's
   opt-in driving loop runs moves its ticket store's tokens per minute when the turn's usage is recorded (HS2-P37AH7).
@@ -529,7 +534,7 @@ Shown on leaving standby, approved as `m7-away-digest-light`, composed with Kerf
     that share a store. It comes from each open project's `GET /checkouts/{id}/confidence-report`,
     read once when standby exits; a failed read counts none.
   - Need you is the waiting count at the moment standby exits.
-  - Tokens is each open project's stores' recorded tokens across the whole window, read once when
+  - Tokens is each open project's stores' recorded fresh tokens (cache reads excluded, HS2-ZBP3G1) across the whole window, read once when
     standby exits from `GET /stores/{id}/live-tokens?since_ms&until_ms` (HS2-ZTRF4Q). Before that
     read, a gap of more than the pushed snapshot's 5-minute series between snapshots read as 0. The
     tile never shows fewer than the distinct per-minute buckets the snapshots carried. When any store's

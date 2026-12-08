@@ -493,10 +493,10 @@ test('HS2-GM2JXQ scales the AI rate with suffixes and keeps it and its unit insi
       ).toBeLessThan(2);
     };
     for (const [count, name, value] of [
-      [141_075, 'AI: 141075 tok/min', '141K'],
-      [2_400_000, 'AI: 2400000 tok/min', '2.4M'],
-      [1_200_000_000_000, 'AI: 1200000000000 tok/min', '1.2T'],
-      [999, 'AI: 999 tok/min', '999'],
+      [141_075, 'AI: 141075 fresh tok/min', '141K'],
+      [2_400_000, 'AI: 2400000 fresh tok/min', '2.4M'],
+      [1_200_000_000_000, 'AI: 1200000000000 fresh tok/min', '1.2T'],
+      [999, 'AI: 999 fresh tok/min', '999'],
     ] as const) {
       tokens = count;
       await page.reload();
@@ -504,7 +504,7 @@ test('HS2-GM2JXQ scales the AI rate with suffixes and keeps it and its unit insi
     }
     tokens = 141_075;
     await page.reload();
-    await inside('AI: 141075 tok/min', '141K');
+    await inside('AI: 141075 fresh tok/min', '141K');
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await resources.screenshot({ path: testInfo.outputPath(`hs2-gm2jxq-wide-${scheme}.png`) });
@@ -512,13 +512,13 @@ test('HS2-GM2JXQ scales the AI rate with suffixes and keeps it and its unit insi
     await page.emulateMedia({ colorScheme: 'light' });
     const separator = page.locator('#app-left-rail').getByRole('separator', { name: 'Resize Sidebar rail' });
     await separator.press('Home');
-    await inside('AI: 141075 tok/min', '141K');
+    await inside('AI: 141075 fresh tok/min', '141K');
     await resources.screenshot({ path: testInfo.outputPath('hs2-gm2jxq-narrow-rail.png') });
     await showProjectSidebarAt(page, 390);
-    await inside('AI: 141075 tok/min', '141K');
+    await inside('AI: 141075 fresh tok/min', '141K');
     await resources.screenshot({ path: testInfo.outputPath('hs2-gm2jxq-phone.png') });
     await showProjectSidebarAt(page, 1440);
-    await inside('AI: 141075 tok/min', '141K');
+    await inside('AI: 141075 fresh tok/min', '141K');
   } finally {
     await server.stop(page);
   }
@@ -542,7 +542,7 @@ test('HS2-7TCXXW keeps compact Project resource values distinct at narrow rail w
     const tabs = rail.getByRole('tablist', { name: 'Project sidebar pages' });
     const separator = rail.getByRole('separator', { name: 'Resize Sidebar rail' });
     const assertDistinctValues = async () => {
-      await expect(resources.getByRole('region', { name: 'AI: 0 tok/min', exact: true })).toBeVisible();
+      await expect(resources.getByRole('region', { name: 'AI: 0 fresh tok/min', exact: true })).toBeVisible();
       const { cardLeft, cardRight, values } = await resources.evaluate(async (card) => {
         await document.fonts.ready;
         const box = card.getBoundingClientRect();

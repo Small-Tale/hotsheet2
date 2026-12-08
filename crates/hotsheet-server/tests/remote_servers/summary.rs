@@ -176,6 +176,7 @@ async fn hs2_s13719_http_mcp_and_cli_read_the_same_progress_and_cost_summary() {
                 model: Some("model-a".into()),
                 tokens_in: 10,
                 tokens_out: 2,
+                cache_read_tokens: 0,
                 cost_usd: Some(cost_usd),
                 ticket: ticket.map(|ticket| ticket.id.to_string()),
                 session: Some("session-a".into()),

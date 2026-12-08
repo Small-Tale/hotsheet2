@@ -244,7 +244,7 @@ pub struct LiveRates {
     pub tickets_updated: LiveUpdatedRate,
 }
 
-/// Tokens per minute = the sum of `minutes` whose start lies in the last
+/// Fresh tokens per minute (cache reads excluded, HS2-ZBP3G1) = the sum of `minutes` whose start lies in the last
 /// `window_minutes` whole minutes (the current one included), divided by `window_minutes`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LiveTokenRate {
@@ -264,7 +264,7 @@ pub struct LiveTokenMinute {
     pub tokens: u64,
 }
 
-/// One hour's tokens (in + out), starting at `start_ms`.
+/// One hour's fresh tokens (cache reads excluded, HS2-ZBP3G1), starting at `start_ms`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveTokenHour {
     pub start_ms: i64,
@@ -856,11 +856,21 @@ fn updated_rate(
 struct UsageTail {
     /// Bytes consumed per file, up to its last complete line.
     offsets: HashMap<PathBuf, u64>,
-    /// Tokens (in + out) per minute start, kept for two days.
+    /// Fresh tokens (`UsageEvent::fresh_tokens`, HS2-ZBP3G1) per minute start, kept for two days.
     minutes: BTreeMap<i64, u64>,
     /// The recorded cost per minute start, and the tokens of events recorded without one (an
     /// unpriced model), kept like `minutes` (HS2-9V4CGN).
     costs: BTreeMap<i64, MinuteCost>,
+}
+
+/// One raw usage line: the event plus the Claude repricing categories some older lines carry,
+/// whose cache-read count stands in when the event predates `cache_read_tokens` (HS2-ZBP3G1).
+#[derive(serde::Deserialize)]
+struct RawUsageLine {
+    #[serde(flatten)]
+    event: hotsheet_ticketing::metrics::UsageEvent,
+    #[serde(default)]
+    claude_tokens: Option<hotsheet_ticketing::metrics::ClaudeTokenCategories>,
 }
 
 /// One minute's recorded cost and the tokens no price covered.
@@ -886,15 +896,20 @@ impl UsageTail {
             };
             self.offsets.insert(path, offset + consumed);
             for line in text.lines().filter(|line| !line.trim().is_empty()) {
-                let Ok(event) =
-                    serde_json::from_str::<hotsheet_ticketing::metrics::UsageEvent>(line)
+                let Ok(RawUsageLine {
+                    event,
+                    claude_tokens,
+                }) = serde_json::from_str::<RawUsageLine>(line)
                 else {
                     continue;
                 };
                 let Some(at) = instant(Some(&event.ts)) else {
                     continue;
                 };
-                let tokens = event.tokens_in.saturating_add(event.tokens_out);
+                // HS2-ZBP3G1: the rate counts fresh tokens (new input, cache writes, output),
+                // not the cached context every request re-reads.
+                let tokens =
+                    event.fresh_tokens(claude_tokens.map(|categories| categories.cache_read));
                 if tokens == 0 {
                     continue;
                 }
@@ -950,6 +965,9 @@ fn read_complete_lines(path: &Path, offset: u64) -> Option<(String, u64)> {
 /// Per-UTC-hour maxima behind the rolling 24-hour peaks (HS2-7CS5A4), machine-local and
 /// gitignored at `metrics/local/live-peaks.json`. A book written before HS2-7CS5A4 kept
 /// per-day maxima under `days`; that member is ignored, so its 30-day peaks stop counting.
+/// Token peaks are saved as `fresh_tokens_per_minute` (HS2-ZBP3G1); a book's older
+/// `tokens_per_minute` counted cache reads, so it is ignored and the first ingest's 24-hour
+/// backfill raises the fresh peaks again.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 struct PeakBook {
     /// Keyed by the hour's start (Unix ms).
@@ -959,7 +977,7 @@ struct PeakBook {
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 struct HourPeak {
-    #[serde(default)]
+    #[serde(default, rename = "fresh_tokens_per_minute")]
     tokens_per_minute: f64,
     #[serde(default)]
     tickets_per_hour: u64,
@@ -1071,7 +1089,7 @@ pub(crate) async fn store_live_state(
 /// How long the per-minute token series is kept (see [`UsageTail::prune`]).
 const TOKEN_RETENTION_MS: i64 = 2 * 86_400_000;
 
-/// Recorded tokens (in + out) of one store inside a window (HS2-ZTRF4Q). The standby digest reads
+/// Recorded fresh tokens (cache reads excluded, HS2-ZBP3G1) of one store inside a window (HS2-ZTRF4Q). The standby digest reads
 /// it once on exit, so a gap between pushed snapshots longer than the snapshot's five-minute
 /// series cannot lose tokens. `complete` is false when the window starts before the retained
 /// series, so the sum may be short.
@@ -1353,6 +1371,76 @@ mod tests {
         );
         assert_eq!(saved.peak_tokens(30 * HOUR_MS), 30.0);
         assert_eq!(saved.peak_tickets(30 * HOUR_MS), 2);
+    }
+
+    #[test]
+    fn hs2_zbp3g1_peak_book_ignores_token_peaks_that_counted_cache_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FsStore::init(
+            dir.path().join("demo.hs2"),
+            &hotsheet_ticketing::StoreMetadata::new("HS2"),
+        )
+        .unwrap();
+        let path = PeakBook::path(&store);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let hour = 30 * HOUR_MS;
+        std::fs::write(
+            &path,
+            format!(
+                r#"{{"hours":{{"{hour}":{{"tokens_per_minute":4000000.0,"tickets_per_hour":3}}}}}}"#
+            ),
+        )
+        .unwrap();
+        let book = PeakBook::load(&store);
+        assert_eq!(
+            book.peak_tokens(hour),
+            0.0,
+            "a processed-token peak no longer counts"
+        );
+        assert_eq!(book.peak_tickets(hour), 3, "the tickets peak is unchanged");
+        let mut book = book;
+        book.raise_tokens(hour, 25.0);
+        book.save(&store, hour);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("fresh_tokens_per_minute"), "{text}");
+        assert_eq!(PeakBook::load(&store).peak_tokens(hour), 25.0);
+    }
+
+    #[test]
+    fn hs2_zbp3g1_token_rate_counts_fresh_tokens_and_excludes_cache_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FsStore::init(
+            dir.path().join("demo.hs2"),
+            &hotsheet_ticketing::StoreMetadata::new("HS2"),
+        )
+        .unwrap();
+        let now = at(1_800_000_000_000); // 2027-01-15T08:00:00Z
+        let raw = store.root().join("metrics").join("raw");
+        std::fs::create_dir_all(&raw).unwrap();
+        let lines = [
+            // Split recorded on the event: 100 new + 50 cache writes + 9850 reads, 40 out.
+            r#"{"ts":"2027-01-15T07:58:10Z","tool":"claude","tokens_in":10000,"cache_read_tokens":9850,"tokens_out":40,"cost_usd":0.01}"#,
+            // An older Claude line with the split only in its repricing categories.
+            r#"{"ts":"2027-01-15T07:59:00Z","tool":"claude","tokens_in":5000,"tokens_out":10,"claude_tokens":{"uncached_input":20,"cache_read":4900,"cache_write_5m":80,"cache_write_1h":0,"cache_write_unclassified":0,"output":10}}"#,
+            // A Codex response: input includes its cached subset.
+            r#"{"ts":"2027-01-15T07:59:30Z","tool":"codex","tokens_in":1200,"cache_read_tokens":900,"tokens_out":30}"#,
+            // A line with no split reported counts all of its input.
+            r#"{"ts":"2027-01-15T08:00:00Z","tool":"opencode","tokens_in":7,"tokens_out":3}"#,
+            // Only cache reads: no fresh tokens, so no bucket.
+            r#"{"ts":"2027-01-15T08:00:10Z","tool":"claude","tokens_in":800,"cache_read_tokens":800}"#,
+        ];
+        std::fs::write(
+            raw.join(format!("{}.jsonl", day_of(unix_ms(now)))),
+            lines.join("\n") + "\n",
+        )
+        .unwrap();
+        let mut live = StoreLive::default();
+        let rate = token_rate(&mut live, &store, now);
+        let buckets: Vec<u64> = rate.minutes.iter().map(|minute| minute.tokens).collect();
+        assert_eq!(buckets, [190, 110 + 330, 10], "per-minute fresh tokens");
+        // The rate, its 24-hour peak and the standby window total (`tokens_between_at`) all
+        // read these same per-minute buckets.
+        assert_eq!(rate.peak_per_minute, 640.0 / 5.0);
     }
 
     #[test]

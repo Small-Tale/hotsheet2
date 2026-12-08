@@ -524,6 +524,7 @@ mod tests {
             model: model.map(str::to_owned),
             tokens_in: input,
             tokens_out: output,
+            cache_read_tokens: 0,
             cost_usd: None,
             ticket: Some("ticket-1".into()),
             session: Some("session-1".into()),

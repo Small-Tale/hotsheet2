@@ -204,6 +204,7 @@ async fn remote_dispatch_supervise_and_cancel_through_the_cli(pairing: Pairing) 
                 model: Some("model-a".into()),
                 tokens_in: 10,
                 tokens_out: 2,
+                cache_read_tokens: 0,
                 cost_usd: Some(cost_usd),
                 ticket: Some(first_id.clone()),
                 session: Some("session-a".into()),

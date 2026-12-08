@@ -226,7 +226,7 @@ pub trait TurnHandle {
 ///
 /// `tokens_in` is the **total** input the model processed, including any cached-prompt
 /// tokens (cache-read + cache-creation) the tool reports separately — they're summed in so
-/// the count is complete (a finer cached/uncached split is a future enhancement, docs/14).
+/// the count is complete; `cache_read_in` keeps the cache-read subset (HS2-ZBP3G1, docs/14).
 /// `cost_usd` carries a tool-reported cost when the tool provides one (e.g. Claude Code's
 /// `total_cost_usd`); otherwise `None`, and the metrics layer prices it from the table.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -235,6 +235,9 @@ pub struct Usage {
     pub model: Option<String>,
     pub tokens_in: u64,
     pub tokens_out: u64,
+    /// The prompt-cache reads included in `tokens_in`, when the tool reports them
+    /// (HS2-ZBP3G1). The live tokens-per-minute rate excludes them.
+    pub cache_read_in: u64,
     /// A tool-reported cost in USD, when available (HS2-CQ6B96). `None` → priced from the table.
     pub cost_usd: Option<f64>,
     /// The session's conversation context after this turn, when the tool reports it

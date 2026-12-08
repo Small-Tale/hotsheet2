@@ -67,6 +67,10 @@ pub struct UsageEvent {
     pub tokens_in: u64,
     #[serde(default)]
     pub tokens_out: u64,
+    /// The prompt-cache reads included in `tokens_in`, when the tool reports them
+    /// (HS2-ZBP3G1). Omitted when zero, so older events read as having none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cache_read_tokens: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
     /// The active ticket (ULID string) when attributable, else `None` (project-only).
@@ -104,7 +108,26 @@ impl ClaudeTokenCategories {
     }
 }
 
+fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
 impl UsageEvent {
+    /// The tokens this event adds to the live tokens-per-minute rate (HS2-ZBP3G1): new
+    /// input, cache writes and output. Cache reads are excluded because a long session
+    /// re-reads its whole cached context on every request, which would dwarf the work done.
+    /// `cache_read` covers older events that recorded the split only in Claude's
+    /// repricing categories.
+    pub fn fresh_tokens(&self, cache_read: Option<u64>) -> u64 {
+        let read = match self.cache_read_tokens {
+            0 => cache_read.unwrap_or(0),
+            recorded => recorded,
+        };
+        self.tokens_in
+            .saturating_sub(read)
+            .saturating_add(self.tokens_out)
+    }
+
     /// The `YYYY-MM-DD` day the event belongs to (from `ts`), or `"unknown"`.
     fn day(&self) -> &str {
         self.ts.get(..10).unwrap_or("unknown")
@@ -694,6 +717,7 @@ mod tests {
             model: None,
             tokens_in: 7,
             tokens_out: 3,
+            cache_read_tokens: 0,
             cost_usd: None,
             ticket: None,
             session: Some("session-1".into()),
@@ -714,6 +738,7 @@ mod tests {
             model: None,
             tokens_in,
             tokens_out: 1,
+            cache_read_tokens: 0,
             cost_usd: None,
             ticket: None,
             session: Some("s".into()),
@@ -757,6 +782,7 @@ mod tests {
             model: Some("claude-fable-5-1".into()),
             tokens_in: 20,
             tokens_out: 2,
+            cache_read_tokens: 0,
             cost_usd: None,
             ticket: None,
             session: Some("session-1".into()),
@@ -865,6 +891,7 @@ mod tests {
             model: Some(model.into()),
             tokens_in: tin,
             tokens_out: tout,
+            cache_read_tokens: 0,
             cost_usd: Some(cost),
             ticket: ticket.map(str::to_string),
             session: None,
@@ -1022,6 +1049,55 @@ mod tests {
         assert_eq!(usage.events[0].ts, "2026-08-20T10:00:00Z");
         assert!((usage.settled_cost_usd - 2.0).abs() < 1e-9, "{usage:?}");
         assert_eq!(usage.settled_through, "2026-08-20");
+    }
+
+    #[test]
+    fn hs2_zbp3g1_fresh_tokens_exclude_cache_reads_and_the_split_round_trips() {
+        let mut event = ev(
+            "2026-08-19T08:00:00Z",
+            "claude",
+            "opus",
+            10_000,
+            40,
+            0.0,
+            None,
+        );
+        assert_eq!(
+            event.fresh_tokens(None),
+            10_040,
+            "no split reported: all input counts"
+        );
+        assert_eq!(
+            event.fresh_tokens(Some(9_000)),
+            1_040,
+            "an older line's repricing categories supply the reads"
+        );
+        let json = serde_json::to_value(&event).unwrap();
+        assert!(
+            json.get("cache_read_tokens").is_none(),
+            "zero is omitted: {json}"
+        );
+        event.cache_read_tokens = 9_850;
+        assert_eq!(event.fresh_tokens(None), 190);
+        assert_eq!(
+            event.fresh_tokens(Some(1)),
+            190,
+            "the event's own split wins over categories"
+        );
+        let json = serde_json::to_value(&event).unwrap();
+        assert_eq!(json["cache_read_tokens"], 9_850);
+        assert_eq!(
+            json["tokens_in"], 10_000,
+            "stored input still includes the reads"
+        );
+        let back: UsageEvent = serde_json::from_value(json).unwrap();
+        assert_eq!(back, event);
+        event.cache_read_tokens = 20_000;
+        assert_eq!(
+            event.fresh_tokens(None),
+            40,
+            "inconsistent reads never underflow"
+        );
     }
 
     #[test]
@@ -1276,6 +1352,7 @@ mod priced_tests {
                 model: Some("claude-opus-4-8".into()),
                 tokens_in: 1_000_000,
                 tokens_out: 0,
+                cache_read_tokens: 0,
                 cost_usd: None,
                 ticket: None,
                 session: None,
@@ -1291,6 +1368,7 @@ mod priced_tests {
                 model: Some("claude-opus-4-8".into()),
                 tokens_in: 1_000_000,
                 tokens_out: 0,
+                cache_read_tokens: 0,
                 cost_usd: Some(0.01),
                 ticket: None,
                 session: None,

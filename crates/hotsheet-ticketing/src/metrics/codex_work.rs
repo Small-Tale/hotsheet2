@@ -47,6 +47,9 @@ struct TokenRecord {
 struct TokenCounts {
     input_tokens: u64,
     output_tokens: u64,
+    /// The cached subset of `input_tokens` (HS2-ZBP3G1).
+    #[serde(default)]
+    cached_input_tokens: u64,
 }
 
 #[derive(Clone)]
@@ -314,6 +317,7 @@ pub fn capture_session(
                 model: models.get(&payload.root_turn_id).cloned(),
                 tokens_in: payload.usage.input_tokens,
                 tokens_out: payload.usage.output_tokens,
+                cache_read_tokens: payload.usage.cached_input_tokens,
                 cost_usd: None,
                 ticket: Some(ticket),
                 session: None,
@@ -503,7 +507,7 @@ mod tests {
             serde_json::json!({"type":"turn_context","timestamp":"2026-10-21T01:00:00Z","payload":{"root_turn_id":"turn-1","model":"gpt-6-sol"}}),
             serde_json::json!({"type":"response_item","timestamp":"2026-10-21T01:05:00Z","payload":{"secret":"do-not-store-this"}}),
             serde_json::json!({"type":"token_usage_record","timestamp":"2026-10-21T00:59:59Z","payload":{"response_id":"before","root_turn_id":"turn-1","usage":{"input_tokens":1,"output_tokens":1}}}),
-            serde_json::json!({"type":"token_usage_record","timestamp":"2026-10-21T01:10:00Z","payload":{"response_id":"response-one","root_turn_id":"turn-1","usage":{"input_tokens":100,"output_tokens":10}}}),
+            serde_json::json!({"type":"token_usage_record","timestamp":"2026-10-21T01:10:00Z","payload":{"response_id":"response-one","root_turn_id":"turn-1","usage":{"input_tokens":100,"cached_input_tokens":60,"output_tokens":10}}}),
             serde_json::json!({"type":"token_usage_record","timestamp":"2026-10-21T01:40:00Z","payload":{"response_id":"response-two","root_turn_id":"turn-1","usage":{"input_tokens":200,"output_tokens":20}}}),
             serde_json::json!({"type":"token_usage_record","timestamp":"2026-10-21T02:40:00Z","payload":{"response_id":"after","root_turn_id":"turn-1","usage":{"input_tokens":1,"output_tokens":1}}}),
         ];
@@ -522,6 +526,9 @@ mod tests {
         assert_eq!(first_usage.events.len(), 1);
         assert_eq!(second_usage.events.len(), 1);
         assert_eq!(first_usage.events[0].tokens_in, 100);
+        // HS2-ZBP3G1: the cached subset is kept so the live rate can exclude it.
+        assert_eq!(first_usage.events[0].cache_read_tokens, 60);
+        assert_eq!(second_usage.events[0].cache_read_tokens, 0);
         assert_eq!(second_usage.events[0].tokens_out, 20);
         assert_eq!(first_usage.events[0].model.as_deref(), Some("gpt-6-sol"));
         assert!(
@@ -677,6 +684,7 @@ mod tests {
                 model: None,
                 tokens_in: 10,
                 tokens_out: 1,
+                cache_read_tokens: 0,
                 cost_usd: None,
                 ticket: Some(ticket.id.to_string()),
                 session: Some(session.into()),
@@ -748,6 +756,7 @@ mod tests {
             model: None,
             tokens_in: tokens,
             tokens_out: 1,
+            cache_read_tokens: 0,
             cost_usd: None,
             ticket: Some(ticket.id.to_string()),
             session: None,

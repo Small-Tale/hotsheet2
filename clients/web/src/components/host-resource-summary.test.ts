@@ -44,7 +44,7 @@ describe('HostResourceSummary (HS2-JS0ZQW)', () => {
     expect(markup).toContain('CPU: 42%');
     expect(markup).toContain('GPU: 0%');
     expect(markup).toContain('RAM: 66%');
-    expect(markup).toContain('AI: 1600 tok/min');
+    expect(markup).toContain('AI: 1600 fresh tok/min');
     expect(markup).toContain('AI usage over the last 6 minutes: 200, 400, 800, 1200, 1400, 1600');
     expect(markup).not.toContain('tickets/hour');
   });
@@ -96,7 +96,7 @@ describe('HS2-GM2JXQ compact AI rate', () => {
     };
     for (const layout of ['compact', 'page'] as const) {
       const markup = String(HostResourceSummary({ readings: hostGaugeDemoReadings, summary, layout }));
-      expect(markup).toContain('aria-label="AI: 141075 tok/min"');
+      expect(markup).toContain('aria-label="AI: 141075 fresh tok/min"');
       expect(markup).toMatch(/data-ai-rate-value=""[^>]*>141K</);
       expect(markup).toMatch(/>\s*tok\/min\s*</);
       expect(markup).not.toContain('141075 tok/min<');

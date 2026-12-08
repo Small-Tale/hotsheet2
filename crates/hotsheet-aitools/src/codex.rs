@@ -743,6 +743,7 @@ pub fn turn_usage(turn: &Value) -> Option<crate::drive::Usage> {
         model,
         tokens_in,
         tokens_out,
+        cache_read_in: cached_in,
         cost_usd,
         context: None,
     })
@@ -786,6 +787,10 @@ pub fn notification_usage(notification: &Value) -> Option<crate::drive::Usage> {
         tokens_in: usage.get("inputTokens")?.as_u64()?,
         tokens_out: usage
             .get("outputTokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        cache_read_in: usage
+            .get("cachedInputTokens")
             .and_then(Value::as_u64)
             .unwrap_or(0),
         cost_usd: None,
@@ -2206,6 +2211,10 @@ mod usage_tests {
         }))
         .unwrap();
         assert_eq!(u.tokens_in, 1250, "base 1000 + 250 cached");
+        assert_eq!(
+            u.cache_read_in, 250,
+            "HS2-ZBP3G1: the cached subset is kept"
+        );
         assert_eq!(u.tokens_out, 40);
         assert_eq!(u.cost_usd, Some(0.012));
 
@@ -2235,6 +2244,10 @@ mod usage_tests {
         });
         let u = token_usage_updated(&notification, "thread-1", Some("turn-1")).unwrap();
         assert_eq!(u.tokens_in, 14752, "cached input is already included");
+        assert_eq!(
+            u.cache_read_in, 11008,
+            "HS2-ZBP3G1: the cached subset is kept"
+        );
         assert_eq!(u.tokens_out, 5);
         assert_eq!(u.model, None);
         assert_eq!(u.cost_usd, None);

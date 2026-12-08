@@ -177,7 +177,7 @@ test.describe('standby (HS2-EQVZTZ)', () => {
     await expect(screen).toHaveAttribute('aria-label', 'Standby');
     // Entered from a project tab, it still shows every open project, and nothing from closed ones.
     await expect(screen.locator('[data-role="standby-scope"]')).toHaveText('All projects');
-    await expect(screen.getByRole('img', { name: /^Token rate: 3\.2k tokens\/min/ })).toBeVisible();
+    await expect(screen.getByRole('img', { name: /^Fresh token rate: 3\.2k tokens\/min/ })).toBeVisible();
     await expect(screen.getByRole('img', { name: 'Tickets updated: 4' })).toBeVisible();
     await expect(screen.locator('[data-role="standby-row"]')).toHaveCount(2);
     await expect(screen.locator('[data-role="standby-row"]').first()).toContainText('Hot Sheet 2');

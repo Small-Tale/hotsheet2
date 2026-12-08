@@ -788,6 +788,7 @@ pub fn usage(value: &Value) -> Option<Usage> {
         model: None,
         tokens_in,
         tokens_out,
+        cache_read_in: 0,
         cost_usd: None,
         context: None,
     })
@@ -887,6 +888,7 @@ mod tests {
                 model: None,
                 tokens_in: 41,
                 tokens_out: 7,
+                cache_read_in: 0,
                 cost_usd: None,
                 context: None,
             })
@@ -982,6 +984,7 @@ mod tests {
                 model: None,
                 tokens_in: 4,
                 tokens_out: 2,
+                cache_read_in: 0,
                 cost_usd: None,
                 context: None,
             }))

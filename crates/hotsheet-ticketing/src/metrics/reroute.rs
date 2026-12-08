@@ -238,6 +238,7 @@ mod tests {
             model: Some("claude-opus-4-8".into()),
             tokens_in: tokens,
             tokens_out: 1,
+            cache_read_tokens: 0,
             cost_usd: None,
             ticket: None,
             session: Some(session.into()),

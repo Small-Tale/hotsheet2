@@ -47,6 +47,7 @@ fn usage(ticket: Option<&Ticket>, ts: &str, cost_usd: Option<f64>) -> UsageEvent
         model: Some("model-a".into()),
         tokens_in: 10,
         tokens_out: 2,
+        cache_read_tokens: 0,
         cost_usd,
         ticket: ticket.map(|ticket| ticket.id.to_string()),
         session: Some("session-a".into()),

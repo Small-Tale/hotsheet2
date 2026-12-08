@@ -491,6 +491,7 @@ mod pump_tests {
                 model: Some("gpt".into()),
                 tokens_in: 100,
                 tokens_out: 20,
+                cache_read_in: 0,
                 cost_usd: None,
                 context: None,
             }),

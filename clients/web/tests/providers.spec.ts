@@ -30216,7 +30216,7 @@ test('Stats Right now shows live tiles and projects sorted by need, scoped and r
   );
   await expect(ciTile).not.toContainText('0123456');
   await expect(rightNow.locator('[data-tile="completed"]')).toContainText(/9\s*Completed since/u);
-  await expect(rightNow.locator('[data-tile="tokens"] svg.glance-gauge')).toHaveAccessibleName(/^Token rate: /u);
+  await expect(rightNow.locator('[data-tile="tokens"] svg.glance-gauge')).toHaveAccessibleName(/^Fresh token rate: /u);
   const rows = rightNow.locator('[data-component="stats-projects-table"] tbody tr');
   await expect(rows).toHaveCount(4);
   await expect(rightNow).not.toContainText('Closed Project');

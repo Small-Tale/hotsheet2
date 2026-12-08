@@ -290,7 +290,7 @@ describe('TerminalOperationsSidebar', () => {
       expect(markup).toContain('data-live-word="may_be_stuck"');
       expect(markup).toContain('Two: May be stuck, no progress for 34 minutes');
       expect(markup).toContain(
-        'aria-label="Open project statistics, 1.2k tokens/min, 6 tickets updated in the last hour, May be stuck"',
+        'aria-label="Open project statistics, 1.2k fresh tokens/min, 6 tickets updated in the last hour, May be stuck"',
       );
       expect(markup).toContain('data-action="open-project-stats"');
     });
@@ -317,7 +317,7 @@ describe('TerminalOperationsSidebar', () => {
         expect(gauges.match(/data-interactive="false"/g)).toHaveLength(3);
         expect(gauges).not.toContain('Open project statistics');
         expect(gauges).toContain(
-          'aria-label="Live gauges: 1.2k tokens/min, 6 tickets updated in the last hour, May be stuck"',
+          'aria-label="Live gauges: 1.2k fresh tokens/min, 6 tickets updated in the last hour, May be stuck"',
         );
         const completion = markupOf('completion');
         expect(openers(completion)).toEqual([]);
@@ -368,12 +368,12 @@ describe('TerminalOperationsSidebar', () => {
       expect(markup.match(/data-tone="brand"[^>]*data-fraction="0.25"/g)).toHaveLength(3);
       expect(markup.match(/data-tone="success"[^>]*data-fraction="0.25"/g)).toHaveLength(3);
       // Titles name the shared scale; the aggregate names its own.
-      expect(markup.match(/Token rate: 1.2k tokens\/min \(All projects 24-hour peak 4.8k\)/g)).toHaveLength(4);
-      expect(markup.match(/Token rate: 1.2k tokens\/min \(24-hour peak 4.8k\)/g)).toHaveLength(2);
+      expect(markup.match(/Fresh token rate: 1.2k tokens\/min \(All projects 24-hour peak 4.8k\)/g)).toHaveLength(4);
+      expect(markup.match(/Fresh token rate: 1.2k tokens\/min \(24-hour peak 4.8k\)/g)).toHaveLength(2);
       // A lone project has no All projects group and keeps its own scale.
       const single = String(gridSidebarPageContent('gauges', { projects: [live[0]], allLive: shared }));
       expect(single).not.toContain('data-gauge-scale="all-projects"');
-      expect(single).toContain('Token rate: 1.2k tokens/min (24-hour peak 2.4k)');
+      expect(single).toContain('Fresh token rate: 1.2k tokens/min (24-hour peak 2.4k)');
       // Before All projects reports, projects keep their own scale.
       const pending = String(gridSidebarPageContent('gauges', { projects: live }));
       expect(pending).not.toContain('data-gauge-scale="all-projects"');

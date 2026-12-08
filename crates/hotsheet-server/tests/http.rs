@@ -389,6 +389,7 @@ impl PreparedClientDrive for FakePreparedClientDrive {
                 model: (request.prompt != "no-model").then(|| "claude-opus-4-8".into()),
                 tokens_in: 1_000,
                 tokens_out: 100,
+                cache_read_in: 0,
                 cost_usd: None,
                 // HS2-6ZBZ9V: a session context reading, as Codex reports it.
                 context: Some(hotsheet_aitools::ConversationContext {
@@ -34594,6 +34595,7 @@ async fn checkout_ticket_usage_lists_attributed_events_in_order_and_keeps_settle
             model: Some("opus".into()),
             tokens_in,
             tokens_out: 10,
+            cache_read_tokens: 0,
             cost_usd: Some(0.25),
             ticket: ticket.map(str::to_owned),
             session: Some("s1".into()),
@@ -34707,6 +34709,7 @@ async fn hs2_38saet_checkout_usage_route_projects_repriced_cost_once() {
             model: Some("claude-fable-5-1".into()),
             tokens_in: 2_000_000,
             tokens_out: 0,
+            cache_read_tokens: 0,
             cost_usd: None,
             ticket: Some(id),
             session: Some("session-1".into()),

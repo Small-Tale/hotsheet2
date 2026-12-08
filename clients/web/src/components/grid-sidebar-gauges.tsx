@@ -5,6 +5,7 @@ import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { statsOpenerEnabled } from '../feature-areas';
 import { type GridSidebarLive, LIVE_WORD_LABELS, liveStateTitle, liveWordColor } from '../grid-sidebar-live';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
+import { TOKEN_RATE_LABEL } from '../live-state';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
 import { GlanceGauge } from './glance-gauge';
 import { formatGlanceValue, GLANCE_GAUGE_OWN_SCALE } from './glance-gauge-geometry';
@@ -50,7 +51,7 @@ export function GridSidebarGauges({ projectId, name, live, showState = true, sca
   const stateTitle = live && showState ? liveStateTitle(name, live) : undefined;
   const interactive = statsOpenerEnabled(projectId);
   const readings = [
-    `${formatGlanceValue(tokens)} tokens/min`,
+    `${formatGlanceValue(tokens)} fresh tokens/min`,
     `${formatGlanceValue(tickets)} tickets updated in the last hour`,
     ...(live && showState ? [LIVE_WORD_LABELS[live.state]] : []),
   ];
@@ -60,7 +61,7 @@ export function GridSidebarGauges({ projectId, name, live, showState = true, sca
         value: tokens,
         peak: tokensPeak,
         ...shared,
-        label: 'Token rate',
+        label: TOKEN_RATE_LABEL,
         unit: 'tokens/min',
         variant: 'bare',
         tone: 'brand',

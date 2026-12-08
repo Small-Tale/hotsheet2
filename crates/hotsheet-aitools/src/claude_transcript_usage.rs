@@ -185,6 +185,7 @@ fn usage_from_lines(bytes: &[u8], prices: Option<&Prices>) -> Option<ClaudeTurnU
     for (_, usage, cost, message_categories) in messages.values() {
         total.tokens_in = total.tokens_in.saturating_add(usage.tokens_in);
         total.tokens_out = total.tokens_out.saturating_add(usage.tokens_out);
+        total.cache_read_in = total.cache_read_in.saturating_add(usage.cache_read_in);
         total_cost = total_cost.zip(*cost).map(|(sum, amount)| sum + amount);
         categories = categories
             .zip(*message_categories)
@@ -1423,6 +1424,10 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!((usage.tokens_in, usage.tokens_out), (1040, 5));
+        assert_eq!(
+            usage.cache_read_in, 1000,
+            "HS2-ZBP3G1: one deduplicated message's reads"
+        );
         // 10 × $10 + 1000 × $0.25 + 20 × $12.50 + 10 × $20 + 5 × $50, per million.
         assert_eq!(usage.cost_usd, Some(0.00105));
     }

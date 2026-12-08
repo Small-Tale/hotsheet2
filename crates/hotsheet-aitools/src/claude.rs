@@ -564,6 +564,7 @@ pub fn claude_result_usage(result: &Value) -> Option<crate::drive::Usage> {
         model,
         tokens_in,
         tokens_out,
+        cache_read_in: cache_read,
         cost_usd,
         context: None,
     })
@@ -586,6 +587,7 @@ fn absorb_usage(total: &mut Option<crate::drive::Usage>, usage: Option<crate::dr
             model: usage.model.or(previous.model),
             tokens_in: previous.tokens_in + usage.tokens_in,
             tokens_out: previous.tokens_out + usage.tokens_out,
+            cache_read_in: previous.cache_read_in + usage.cache_read_in,
             cost_usd: match (previous.cost_usd, usage.cost_usd) {
                 (Some(left), Some(right)) => Some(left.max(right)),
                 (left, right) => left.or(right),
@@ -1469,6 +1471,10 @@ mod usage_tests {
         });
         let u = claude_result_usage(&ev).unwrap();
         assert_eq!(u.tokens_in, 5200, "1000 + 4000 + 200");
+        assert_eq!(
+            u.cache_read_in, 4000,
+            "HS2-ZBP3G1: the cache-read subset is kept"
+        );
         assert_eq!(u.tokens_out, 350);
         assert_eq!(u.model.as_deref(), Some("claude-opus-4-8"));
         assert_eq!(u.cost_usd, Some(0.0731));
@@ -1513,6 +1519,8 @@ mod usage_tests {
                 model: model.map(str::to_string),
                 tokens_in,
                 tokens_out,
+                // HS2-ZBP3G1: cache reads add across results like the input they belong to.
+                cache_read_in: tokens_in / 2,
                 cost_usd,
                 context: None,
             })

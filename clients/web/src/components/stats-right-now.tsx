@@ -11,6 +11,7 @@ import { Text } from '@kerfjs/ui/text';
 import { ExternalLink } from 'lucide';
 
 import { CI_PRESENTATION, ciDetail } from '../ci-presentation';
+import { TOKEN_RATE_LABEL } from '../live-state';
 import type { RightNowRow, RightNowTiles } from '../stats-right-now';
 import { GlanceGauge } from './glance-gauge';
 import { formatGlanceValue } from './glance-gauge-geometry';
@@ -69,7 +70,7 @@ export function StatsRightNow({ scope, stores, tiles, rows, completed, asOfMs }:
                   <GlanceGauge
                     value={tiles.tokensPerMinute}
                     peak={tiles.tokensPeakPerMinute}
-                    label="Token rate"
+                    label={TOKEN_RATE_LABEL}
                     unit="tokens/min"
                   />
                   <Text variant="span" size="compact" tone="quiet" flush>

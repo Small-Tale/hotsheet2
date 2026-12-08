@@ -287,6 +287,7 @@ fn start_watch(state: &AppState, record: WatchRecord) -> bool {
                             model: usage.model,
                             tokens_in: usage.tokens_in,
                             tokens_out: usage.tokens_out,
+                            cache_read_tokens: usage.cache_read_in,
                             cost_usd: None,
                             ticket: target.ticket,
                             session: None,

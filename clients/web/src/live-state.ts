@@ -41,7 +41,14 @@ export function isNewerLiveState(current: LiveStoreState | undefined, next: Live
   return next.revision > current.revision;
 }
 
-/** Tokens per minute at `nowMs`: the window's whole minutes, the current one included. */
+/**
+ * What every token-rate surface names its reading (HS2-ZBP3G1). The server counts fresh tokens
+ * per minute: new input, cache writes and output. Cache reads are excluded, since a long session
+ * re-reads its whole cached context on every request and would dwarf the work being done.
+ */
+export const TOKEN_RATE_LABEL = 'Fresh token rate';
+
+/** Fresh tokens per minute at `nowMs` (HS2-ZBP3G1): the window's whole minutes, the current one included. */
 export function tokensPerMinute(state: LiveStoreState, nowMs: number): number {
   const { window_minutes: window, minutes } = state.rates.tokens;
   if (window <= 0) return 0;

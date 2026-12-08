@@ -410,6 +410,7 @@ fn record_ready(
                 model: message.usage.model.clone(),
                 tokens_in: message.usage.tokens_in,
                 tokens_out: message.usage.tokens_out,
+                cache_read_tokens: message.usage.cache_read_in,
                 cost_usd: message.usage.cost_usd,
                 ticket: target.ticket.clone(),
                 session: Some(inner.session_id.clone()),

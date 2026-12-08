@@ -610,6 +610,7 @@ mod tests {
             model: Some("synthetic-model".into()),
             tokens_in: 1200,
             tokens_out: 300,
+            cache_read_tokens: 0,
             cost_usd,
             ticket: Some("01M6N3H10PF7JHA3VHWS72N5Z1".into()),
             session: session.map(Into::into),

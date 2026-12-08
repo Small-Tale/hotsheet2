@@ -28,10 +28,10 @@ tool's telemetry into one shape — a **usage event**:
   "ts": "2026-08-19T14:03:11.482Z",
   "tool": "claude", // plugin id
   "model": "claude-opus-4-8",
-  "tokens_in": 18234,
+  "tokens_in": 18234, // every input class, cache reads and writes included
   "tokens_out": 2101,
-  "cache_read": 15000, // optional, when the tool reports it
-  "cache_write": 0,
+  "cache_read_tokens": 15000, // the cache reads inside tokens_in; omitted when zero or unreported
+
   "cost_usd": 0.0423, // tool-reported, else computed from a price table
   "project": "01J9Z…", // project id
   "ticket": "01J9ZK…", // ULID when attributable, else null
@@ -39,6 +39,15 @@ tool's telemetry into one shape — a **usage event**:
 }
 ```
 
+- **Fresh tokens (HS2-ZBP3G1).** The live tokens-per-minute rate and the standby window
+  total count `tokens_in - cache_read_tokens + tokens_out`: new input, cache writes and
+  output. Cache reads are excluded because a long session re-reads its whole cached
+  context on every request; counted, they were about 98% of the rate and far above what
+  a session reports. Claude's stream-json result and transcript rows supply
+  `cache_read_input_tokens`; Codex supplies `cachedInputTokens` (app-server) and
+  `cached_input_tokens` (rollouts); ACP reports none, so its input counts in full. An
+  event written before the field existed uses its `claude_tokens.cache_read` when it has
+  one, otherwise its whole input. Stored `tokens_in`, costs and rollups are unchanged.
 - **The plugin's only job** is to turn its native telemetry (Claude's OTLP stream,
   Codex's usage output, an ACP tool's counters) into these events. The host owns
   everything else. A tool with no telemetry omits the capability.

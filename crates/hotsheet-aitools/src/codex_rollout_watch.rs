@@ -140,6 +140,8 @@ pub struct ResponseUsage {
     pub model: Option<String>,
     pub tokens_in: u64,
     pub tokens_out: u64,
+    /// The cached subset of `tokens_in` (HS2-ZBP3G1).
+    pub cache_read_in: u64,
 }
 
 #[derive(Deserialize)]
@@ -218,6 +220,8 @@ struct TokenRecord {
 struct TokenCounts {
     input_tokens: u64,
     output_tokens: u64,
+    #[serde(default)]
+    cached_input_tokens: u64,
 }
 
 /// An incremental reader of one session's rollout. Records timestamped before `live_after`
@@ -319,6 +323,7 @@ impl RolloutReader {
                     model,
                     tokens_in: record.usage.input_tokens,
                     tokens_out: record.usage.output_tokens,
+                    cache_read_in: record.usage.cached_input_tokens,
                 }))
             }
             _ => None,
@@ -789,6 +794,30 @@ mod tests {
     }
 
     #[test]
+    fn hs2_zbp3g1_a_response_keeps_its_cached_input_subset() {
+        let mut reader = RolloutReader::new(SESSION, at("2026-11-05T01:00:00Z"));
+        let line = json!({"timestamp":"2026-11-05T01:00:03.000Z","type":"token_usage_record","payload":{"response_id":"resp_c","turn_id":"t1","root_turn_id":"t1","usage":{"input_tokens":1200,"cached_input_tokens":900,"output_tokens":40}}}).to_string();
+        for prior in [
+            meta(SESSION),
+            context("2026-11-05T01:00:01.000Z", "t1", "gpt-synthetic"),
+        ] {
+            reader.feed_line(&prior);
+        }
+        let signal = std::iter::once(started("2026-11-05T01:00:01.100Z", "t1"))
+            .chain(std::iter::once(line))
+            .filter_map(|line| reader.feed_line(&line))
+            .find(|signal| matches!(signal, RolloutSignal::Usage(_)));
+        let Some(RolloutSignal::Usage(usage)) = signal else {
+            panic!("expected a usage signal, got {signal:?}");
+        };
+        assert_eq!(
+            (usage.tokens_in, usage.cache_read_in, usage.tokens_out),
+            (1200, 900, 40),
+            "input keeps its cached subset; the live rate subtracts it"
+        );
+    }
+
+    #[test]
     fn hs2_cyhawb_live_turns_resume_count_usage_and_halt_on_a_failed_completion() {
         let mut reader = RolloutReader::new(SESSION, at("2026-11-05T01:00:00Z"));
         let lines = [
@@ -819,6 +848,7 @@ mod tests {
                     model: Some("gpt-synthetic".into()),
                     tokens_in: 1200,
                     tokens_out: 40,
+                    cache_read_in: 0,
                 }),
                 // A normal completion closes the turn's narration (HS2-WH40WD).
                 RolloutSignal::Activity(json!({ "type": "turn_end" })),

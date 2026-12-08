@@ -122,7 +122,8 @@ const TOKEN_UNIT = 'tok/min';
 function AiUsage({ summary }: { summary?: ProjectLiveSummary }) {
   const values = summary?.tokenTrend ?? [],
     points = glanceSparklinePoints(values);
-  const rate = summary ? `${Math.round(summary.tokensPerMinute)} ${TOKEN_UNIT}` : UNAVAILABLE;
+  // The accessible name says the rate counts fresh tokens, cache reads excluded (HS2-ZBP3G1).
+  const rate = summary ? `${Math.round(summary.tokensPerMinute)} fresh ${TOKEN_UNIT}` : UNAVAILABLE;
   const label = summary
     ? `AI usage over the last ${values.length} minutes: ${values.join(', ')}`
     : 'AI usage unavailable';

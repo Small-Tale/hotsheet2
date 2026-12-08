@@ -14,6 +14,7 @@ import {
   progressAgeMs,
   ticketsUpdatedPerHour,
   TOKEN_HOURS,
+  TOKEN_RATE_LABEL,
   tokenHours,
   tokensPerMinute,
   worstLiveWord,
@@ -174,6 +175,18 @@ describe('live state helpers (HS2-JTTQMY)', () => {
     expect(ticketsUpdatedPerHour(state, NOW)).toBe(2);
     expect(ticketsUpdatedPerHour(state, NOW + 1.5 * MINUTE)).toBe(1);
     expect(ticketsUpdatedPerHour(state, NOW + 61 * MINUTE)).toBe(0);
+  });
+
+  it('averages the server fresh-token buckets as sent and names them fresh (HS2-ZBP3G1)', () => {
+    // The server's buckets already exclude cache reads; the client must not add anything back.
+    const base = liveFixture();
+    const minutes = [
+      { start_ms: NOW - 2 * MINUTE, tokens: 190 },
+      { start_ms: NOW, tokens: 440 },
+    ];
+    const state = { ...base, rates: { ...base.rates, tokens: { ...base.rates.tokens, minutes } } };
+    expect(tokensPerMinute(state, NOW)).toBe((190 + 440) / 5);
+    expect(TOKEN_RATE_LABEL).toBe('Fresh token rate');
   });
 
   it('ages, ETA overruns, and gauge positions', () => {

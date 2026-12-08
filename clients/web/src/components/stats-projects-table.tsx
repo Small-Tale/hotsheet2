@@ -162,7 +162,7 @@ export function StatsProjectsTable({ rows }: StatsProjectsTableProps) {
                       tone="quiet"
                       flush
                       wrap="nowrap"
-                      title={`${Math.round(row.tokensPerMinute)} tokens per minute`}
+                      title={`${Math.round(row.tokensPerMinute)} fresh tokens per minute`}
                     >
                       {formatGlanceValue(row.tokensPerMinute)}/min
                     </Text>

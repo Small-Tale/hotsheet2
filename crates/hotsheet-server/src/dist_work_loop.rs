@@ -488,6 +488,7 @@ fn drive_one_ticket(
             model: u.model,
             tokens_in: u.tokens_in,
             tokens_out: u.tokens_out,
+            cache_read_tokens: u.cache_read_in,
             // A tool-reported cost when present; else record_priced fills from the table.
             cost_usd: u.cost_usd,
             ticket: Some(id.to_string()),
@@ -750,6 +751,7 @@ mod tests {
             model: Some("claude-synthetic".into()),
             tokens_in,
             tokens_out,
+            cache_read_tokens: 0,
             cost_usd: Some(0.0),
             ticket: Some(Ulid::new().to_string()),
             session: Some("drive-synthetic".into()),
