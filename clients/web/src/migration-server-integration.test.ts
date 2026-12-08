@@ -8,7 +8,7 @@ import { execFileAsync } from './child-process';
 import { createDevApp } from './dev-server';
 import { backupGit, hasHs1Backup } from './hs1-backup';
 import type { MigrationJob, MigrationStart } from './migration-progress';
-import { listServerCheckouts, openLocalProject, projectSessionRegistry } from './project-bridge';
+import { listServerCheckouts, openLocalProject, projectSessionRegistry, toolBinary } from './project-bridge';
 
 /** Real exporter, Rust importer, project server, source registration, job routes, and bare Git remote. */
 describe.skipIf(process.env.HOTSHEET_LIVE_SERVER !== '1')('background migration through the real local servers', () => {
@@ -211,13 +211,7 @@ describe.skipIf(process.env.HOTSHEET_LIVE_SERVER !== '1')('background migration 
       // Replaying terminal history must not undo an intentional later relink.
       const replacement = resolve(workspace, 'replacement.hs2');
       await mkdir(replacement);
-      await execFileAsync(process.env.HOTSHEET_CLI_BIN ?? 'hotsheet-cli', [
-        '-C',
-        replacement,
-        'init',
-        '--prefix',
-        'ALT',
-      ]);
+      await execFileAsync(toolBinary(), ['-C', replacement, 'init', '--prefix', 'ALT']);
       await writeFile(resolve(root, '.hotsheet2/store'), `${replacement}\n`);
       const history = await app.request(`/__hotsheet/projects/migration-jobs?root=${encodeURIComponent(root)}`);
       expect(((await history.json()) as { job: MigrationJob }).job.store).toBe(store);

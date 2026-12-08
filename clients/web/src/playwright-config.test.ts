@@ -20,6 +20,21 @@ describe('Playwright output isolation (HS2-ZJJ4K6)', () => {
     expect(existsSync(new URL('../target/visual-captures/claude/', import.meta.url))).toBe(true);
     expect(existsSync(new URL('../target/visual-captures/claude-501/', import.meta.url))).toBe(true);
   });
+
+  it('HS2-2ZE24K keeps the live-server suites portable to the Linux CI job', () => {
+    // CI's live-server-suites job runs these on Linux: no macOS temp path, and the checkout's own CLI, not PATH's.
+    for (const name of [
+      'remote-auth-server-integration.test.ts',
+      'remote-auth-lifecycle-integration.test.ts',
+      'checkouts-server-integration.test.ts',
+      'migration-server-integration.test.ts',
+    ]) {
+      const source = readFileSync(new URL(name, import.meta.url), 'utf8');
+      expect(source, name).not.toContain('/private/tmp/');
+      expect(source, name).not.toMatch(/['"]hotsheet-(cli|server|migrate)['"]\s*,\s*\[/u);
+      expect(source, name).not.toMatch(/\?\?\s*['"]hotsheet-(cli|server|migrate)['"]/u);
+    }
+  });
 });
 
 describe('Playwright web server ownership (HS2-BJ00D1)', () => {

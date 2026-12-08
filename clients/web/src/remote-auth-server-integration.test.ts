@@ -275,11 +275,11 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       page.on('requestfailed', (request) => errors.push(`${request.url()}: ${request.failure()?.errorText}`));
       await page.goto(origin);
       await page.getByRole('heading', { name: 'Pair this browser with Hot Sheet' }).waitFor();
-      await page.screenshot({ path: '/private/tmp/hs2-7dbjms-pairing-wide.png', fullPage: true });
+      await page.screenshot({ path: join(tmpdir(), 'hs2-7dbjms-pairing-wide.png'), fullPage: true });
       await page.setViewportSize({ width: 768, height: 900 });
-      await page.screenshot({ path: '/private/tmp/hs2-7dbjms-pairing-medium.png', fullPage: true });
+      await page.screenshot({ path: join(tmpdir(), 'hs2-7dbjms-pairing-medium.png'), fullPage: true });
       await page.setViewportSize({ width: 375, height: 812 });
-      await page.screenshot({ path: '/private/tmp/hs2-7dbjms-pairing-narrow.png', fullPage: true });
+      await page.screenshot({ path: join(tmpdir(), 'hs2-7dbjms-pairing-narrow.png'), fullPage: true });
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.getByRole('textbox', { name: 'Device name' }).fill('Synthetic browser UI');
       await page.getByRole('button', { name: 'Request Access' }).click();
@@ -290,7 +290,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       });
       await page.getByRole('button', { name: 'Continue After Approval' }).click();
       await page.waitForTimeout(1_000);
-      await page.screenshot({ path: '/private/tmp/hs2-7dbjms-after-approval.png', fullPage: true });
+      await page.screenshot({ path: join(tmpdir(), 'hs2-7dbjms-after-approval.png'), fullPage: true });
       await page
         .getByText('Open a Hot Sheet Project')
         .waitFor({ timeout: 10_000 })
@@ -308,7 +308,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       await page.locator(`[data-checkout-root="${checkoutRoot}"]`).click();
       await page.getByText('Open a Hot Sheet Project').waitFor({ state: 'detached', timeout: 20_000 });
       expect(opens).toEqual([201]);
-      await page.screenshot({ path: '/private/tmp/hs2-3hc9ht-remote-project-open.png', fullPage: true });
+      await page.screenshot({ path: join(tmpdir(), 'hs2-3hc9ht-remote-project-open.png'), fullPage: true });
     } finally {
       await browser.close();
     }
@@ -457,9 +457,11 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       await page.locator(`[data-checkout-root="${checkoutRoot}"]`).click();
       await page.getByText('Open a Hot Sheet Project').waitFor({ state: 'detached', timeout: 20_000 });
       await page.getByText('Synthetic gallery').first().dblclick();
+      // The reader's own tab: the dialog opens before its tabs render, and the inspector's tab sits behind
+      // the modal (HS2-2ZE24K, seen in Linux WebKit).
       await page
+        .locator('dialog[data-reader-dialog]')
         .getByRole('tab', { name: /Attachments/ })
-        .last()
         .click();
       // Every gallery image decodes: a broken image reports a zero natural width.
       const decoded = () =>
