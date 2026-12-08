@@ -323,7 +323,10 @@ final annotation: the host/update metadata shares the Resources header's left ed
   focused action chip, lists one item per shown run, each naming it (`Clear main Platforms Status`; a single run
   reads `Clear CI Status`). The app handles the context-menu key and Shift+F10 itself (HS2-VWB4KK). On a
   focused CI chip they offer that chip's run, and in every engine the menu opens below the focused control.
-  WebKit sends no event for the key, and Chromium reports one at the control's middle. A CI run without a
+  WebKit sends no event for the key, and Chromium reports one at the control's middle. A right-click or
+  Control-click that opens this menu selects no text: WebKit selected the chip's label behind the menu, so
+  the press and the selection it starts are cancelled until the press ends or the menu opens (HS2-3AC8AS).
+  A CI run without a
   page is a passive badge, so when the line shows one, a small **"…"** menu button (Kerf icon-only
   `PopupMenu`, Lucide `ellipsis`, named "Live Actions") follows the passive CI badges and lists the same
   Clear CI Status item for each shown run (HS2-CZ0NY7, maintainer choice; Kerf's "…" menu convention). It

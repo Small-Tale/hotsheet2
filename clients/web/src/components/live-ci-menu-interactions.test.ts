@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { LiveCiContextMenu, type LiveCiMenuState } from './live-ci-context-menu';
-import { isContextMenuKey, liveCiMenuTargets, wireLiveCiMenu } from './live-ci-menu-interactions';
+import { isContextMenuKey, isSecondaryPress, liveCiMenuTargets, wireLiveCiMenu } from './live-ci-menu-interactions';
 
 interface Registration {
   event: string;
@@ -30,6 +30,7 @@ const handler = (event: string, selector: string) => {
 };
 const contextmenu = () => handler('contextmenu', '[data-component="project-live-section"]');
 const keydown = () => handler('keydown', '[data-component="project-live-section"]');
+const mousedown = () => handler('mousedown', '[data-component="project-live-section"]');
 const clearClick = () => handler('click', COMMANDS_AND_AI_ACTIONS.clearLiveCi.selector);
 
 /** A fake root: records its own listeners so dismissal can be driven. */
@@ -129,6 +130,48 @@ describe('Live CI context menu (HS2-7PSBHQ, HS2-D3JJ49)', () => {
     // A malformed element names nothing; a section without runs offers nothing.
     expect(liveCiMenuTargets(section([runElement({ ciClearCheckout: 'c' })]), null)).toEqual([]);
     expect(liveCiMenuTargets(section([]), null)).toEqual([]);
+  });
+
+  it('HS2-3AC8AS keeps a secondary press that opens the menu from selecting text', () => {
+    expect(isSecondaryPress({ button: 2, ctrlKey: false })).toBe(true);
+    expect(isSecondaryPress({ button: 0, ctrlKey: true })).toBe(true);
+    expect(isSecondaryPress({ button: 0, ctrlKey: false })).toBe(false);
+    expect(isSecondaryPress({ button: 1, ctrlKey: true })).toBe(false);
+    const root = fakeRoot(),
+      dispose = wireLiveCiMenu(root, { menu: signal<LiveCiMenuState | undefined>(undefined), clear: vi.fn() });
+    const platforms = runElement(PLATFORMS_RUN);
+    // WebKit's selection starts after the press, so the press decides whether the next selectstart is cancelled.
+    const selects = () => {
+      const start = event(0, 0, platforms);
+      root.listeners.get('selectstart')!(start);
+      return !start.defaultPrevented;
+    };
+    const press = (button: number, ctrlKey: boolean, runs: HTMLElement[]) => {
+      const down = { ...event(120, 340, platforms), button, ctrlKey };
+      mousedown()(down, section(runs));
+      return down.defaultPrevented;
+    };
+    // A right-click or Control-click on a run selects nothing; a plain press keeps its default (focus, link).
+    expect(press(2, false, [platforms])).toBe(true);
+    expect(selects()).toBe(false);
+    // The menu opening ends the press: a later drag-select is the user's own.
+    contextmenu()(event(120, 340, platforms), section([platforms]));
+    expect(selects()).toBe(true);
+    expect(press(0, true, [platforms])).toBe(true);
+    expect(selects()).toBe(false);
+    // Releasing the button ends it too.
+    root.listeners.get('mouseup')!({});
+    expect(selects()).toBe(true);
+    expect(press(0, false, [platforms])).toBe(false);
+    expect(selects()).toBe(true);
+    // A section without a run keeps the native menu, so the press keeps its default too.
+    const bare = { ...event(10, 10), button: 2, ctrlKey: false };
+    mousedown()(bare, section([]));
+    expect(bare.defaultPrevented).toBe(false);
+    expect(selects()).toBe(true);
+    dispose();
+    expect(root.listeners.has('mouseup')).toBe(false);
+    expect(root.listeners.has('selectstart')).toBe(false);
   });
 
   it('opens at the pointer on a right-click of a run, then clears that run once', async () => {

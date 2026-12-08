@@ -18,6 +18,10 @@ export interface LiveCiMenuBindings {
 export const isContextMenuKey = (event: Pick<KeyboardEvent, 'key' | 'shiftKey'>) =>
   event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
 
+/** A press that opens a context menu: the secondary button, or Control with the primary on macOS. */
+export const isSecondaryPress = (event: Pick<MouseEvent, 'button' | 'ctrlKey'>) =>
+  event.button === 2 || (event.button === 0 && event.ctrlKey);
+
 /** The section the menu opens on, and the elements that name a shown run. */
 const SECTION = '[data-component="project-live-section"]';
 const RUN = '[data-ci-clear-checkout]';
@@ -80,12 +84,38 @@ export function wireLiveCiMenu(root: HTMLElement, { menu, clear }: LiveCiMenuBin
   lifetime.add(() => {
     root.removeEventListener('keyup', release);
   });
+  // HS2-3AC8AS: a secondary press selected the chip's label behind this menu. WebKit starts that selection
+  // with a `selectstart` after the press even when the press's default is prevented, so a press that will
+  // open the menu cancels both, until the press ends or the menu opens.
+  let menuPress = false;
+  lifetime.add(
+    delegate(root, 'mousedown', SECTION, (event, target) => {
+      menuPress =
+        isSecondaryPress(event as MouseEvent) && liveCiMenuTargets(target as HTMLElement, event.target).length > 0;
+      if (menuPress) event.preventDefault();
+    }),
+  );
+  // The selection starts on the pressed text node, which a selector delegate cannot match; the flag
+  // already says the press was on this section.
+  const cancelSelection = (event: Event) => {
+    if (menuPress) event.preventDefault();
+  };
+  const pressEnded = () => {
+    menuPress = false;
+  };
+  root.addEventListener('selectstart', cancelSelection);
+  root.addEventListener('mouseup', pressEnded);
+  lifetime.add(() => {
+    root.removeEventListener('selectstart', cancelSelection);
+    root.removeEventListener('mouseup', pressEnded);
+  });
   lifetime.add(
     delegate(root, 'contextmenu', SECTION, (event, target) => {
       const element = target as HTMLElement,
         targets = liveCiMenuTargets(element, event.target);
       if (!targets.length) return;
       event.preventDefault();
+      menuPress = false;
       if (keyed) {
         keyed = false;
         return;

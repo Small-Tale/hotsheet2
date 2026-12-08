@@ -1226,6 +1226,8 @@ test('HS2-7PSBHQ clears one CI run from the Live section context menu', async ({
     // Right-click on one chip offers that run alone.
     await platforms.click({ button: 'right' });
     await expect(items).toHaveCount(1);
+    // HS2-3AC8AS: the press leaves no text selected behind the menu (WebKit selected the chip's label).
+    expect(await page.evaluate(() => document.getSelection()?.toString() ?? '')).toBe('');
     await expect(items.first()).toHaveText('Clear CI Status');
     await expect(items.first()).toHaveAttribute('data-ci-clear-workflow', 'Platforms');
     await expect(items.first().locator('[data-lucide="eraser"]')).toBeAttached();
@@ -1253,6 +1255,7 @@ test('HS2-7PSBHQ clears one CI run from the Live section context menu', async ({
     await platforms.click({ button: 'right' });
     await expect(items).toHaveCount(1);
     await expect(live).toHaveAttribute('data-mode', 'compact');
+    expect(await page.evaluate(() => document.getSelection()?.toString() ?? '')).toBe('');
 
     const capture = async (name: string) => {
       // The menu fades in; capture it settled.
