@@ -16687,7 +16687,11 @@ interface RenderMetricsSnapshot {
   mutations: number;
 }
 type InstrumentedWindow = typeof window & {
-  __hotsheetRenderMetrics?: { reset(): void; snapshot(): RenderMetricsSnapshot };
+  __hotsheetRenderMetrics?: {
+    reset(options?: { trace?: boolean }): void;
+    snapshot(): RenderMetricsSnapshot;
+    origins(): string[];
+  };
 };
 interface RowMotionWork {
   rowGeometryReads: number;
@@ -16768,12 +16772,16 @@ const finishRowMotionProbe = (page: import('@playwright/test').Page) =>
     state.__rowMotionProbeRestore?.();
     return { ...state.__rowMotionProbe!, passes: state.__hotsheetRenderMetrics?.snapshot().passes };
   });
-const resetRenderMetrics = (page: import('@playwright/test').Page) =>
-  page.evaluate(() => {
-    (window as InstrumentedWindow).__hotsheetRenderMetrics?.reset();
-  });
+const resetRenderMetrics = (page: import('@playwright/test').Page, trace = false) =>
+  page.evaluate((trace) => {
+    (window as InstrumentedWindow).__hotsheetRenderMetrics?.reset({ trace });
+  }, trace);
 const renderMetrics = (page: import('@playwright/test').Page) =>
   page.evaluate(() => (window as InstrumentedWindow).__hotsheetRenderMetrics?.snapshot());
+// HS2-FJG36Y: after `resetRenderMetrics(page, true)`, name each later pass's signal writer so a failing
+// zero-render assertion says which work rendered instead of only how many passes ran.
+const renderPassOrigins = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => (window as InstrumentedWindow).__hotsheetRenderMetrics?.origins() ?? []);
 
 test('shows no spurious permission popup or repeated work while an open project is idle', async ({ page }) => {
   const permissionRequests: string[] = [];
@@ -31670,14 +31678,14 @@ test('releases video resources and event work after repeated gallery playback cy
     await expect(gallery.getByRole('button', { name: 'Pause' })).toBeVisible();
     const scrubber = gallery.getByRole('slider', { name: 'Video position' });
     await scrubber.fill(String(700 + cycle * 600));
-    await resetRenderMetrics(page);
+    await resetRenderMetrics(page, true);
     const updateMs = await video.evaluate((node) => {
       const started = performance.now();
       for (let index = 0; index < 600; index += 1) node.dispatchEvent(new Event('timeupdate'));
       return performance.now() - started;
     });
     expect(updateMs).toBeLessThan(1000);
-    expect((await renderMetrics(page))?.passes).toBe(0);
+    expect((await renderMetrics(page))?.passes, (await renderPassOrigins(page)).join('\n')).toBe(0);
     if (cycle === 2) await gallery.screenshot({ path: 'target/visual-captures/hs2-3f7n4p-third-playback-cycle.png' });
     await gallery.getByRole('button', { name: 'Close video gallery' }).click();
     await expect(gallery).toHaveCount(0);
@@ -31694,12 +31702,12 @@ test('releases video resources and event work after repeated gallery playback cy
         };
       }),
     ).toEqual({ connected: false, paused: true, hasSource: false, srcObject: null, loadCalls: 1, pauseCalls: 1 });
-    await resetRenderMetrics(page);
+    await resetRenderMetrics(page, true);
     await retained.evaluate((node) => {
       for (let index = 0; index < 600; index += 1) node.dispatchEvent(new Event('timeupdate', { bubbles: true }));
     });
     await page.waitForTimeout(250);
-    expect(await renderMetrics(page)).toEqual({ passes: 0, mutations: 0 });
+    expect(await renderMetrics(page), (await renderPassOrigins(page)).join('\n')).toEqual({ passes: 0, mutations: 0 });
     const settledRequests = requests.length;
     await page.waitForTimeout(250);
     expect(requests).toHaveLength(settledRequests);

@@ -1032,7 +1032,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   transitions and no-op interactions from an explicitly loaded, quiescent baseline so
   late project initialization is not attributed to the event under test. A permission
   request announced by long poll produces exactly one render with visible DOM mutations.
-  In particular, activating an already-selected,
+  A test can reset the counters with tracing on. Each later pass then records its
+  signal-writing call site, so a failed zero-render budget names the work that rendered
+  (HS2-FJG36Y). In particular, activating an already-selected,
   fully loaded ticket again performs no detail request, render pass, or DOM mutation;
   capture-phase pointer handling prevents the click from starting the editor's blur
   lifecycle, preserving focus plus draft state. This makes broad Kerf render
