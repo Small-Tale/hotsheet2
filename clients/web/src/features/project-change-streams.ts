@@ -37,6 +37,7 @@ import {
   startProjectChangeStream,
 } from '../project-change-poll';
 import { createProjectChangeRefresh } from '../project-change-refresh';
+import { isProjectSessionLost } from '../project-session-recovery';
 import type { createRefreshBarrier } from '../refresh-barrier';
 import type { RemoteHostHealth, RemoteProviderUsage } from '../remote-host-health';
 import type { RemoteLiveStates } from '../remote-live-states';
@@ -188,6 +189,12 @@ export interface ProjectChangeStreamsDependencies {
    * (`false`), or was stopped (`undefined`). Standby's freshness line reads it (HS2-EQVZTZ).
    */
   onStreamHealth?: (projectId: string, live: boolean | undefined) => void;
+  /**
+   * A local project's stream found no session for it on the host, which a host restart empties
+   * (HS2-6DPA11). The runtime reopens the project's root and wakes the stream; remote-binding tabs
+   * have their own reconnect path and never ask.
+   */
+  projectSessionLost?: (project: Project) => void;
   /**
    * Run every project's transport in the shared change-stream worker (HS2-SH9179). Off by default;
    * defaults to the `hotsheet.change-stream-worker` local setting. The main-thread stream remains
@@ -371,6 +378,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     remoteSessionChanged,
     liveHistory,
     onStreamHealth,
+    projectSessionLost,
   } = dependencies;
   const projectChangeStreams = new Map<string, () => void>();
   /** Each open project's wake: a tab click or the network coming back retries a stream that is down (HS2-ZTAJ1R). */
@@ -546,8 +554,9 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           }),
           refresh,
           // Only the transport reports here: the handlers contain their own failures.
-          onError: () => {
+          onError: (reason) => {
             onStreamHealth?.(current.id, false);
+            if (!isRemoteProjectId(current.id) && isProjectSessionLost(reason)) projectSessionLost?.(current);
             // A stream that stops after it was live may have lost its session; retries do not re-read.
             // That covers this page's own remote-mode session too: one that expired while open sends
             // no event, so the drop re-reads it once and an ended session shows its screen (HS2-HFEZ96).

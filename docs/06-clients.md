@@ -2296,6 +2296,18 @@ checkout name>`, where the host is the machine name the peer last reported on th
   socket, it relays the announcement to each page as a versioned `client-build` message, after
   its `ready` and only when the build changes; a SharedWorker also gives it to tabs that connect
   later (HS2-WHW3M1).
+  The host keeps each opened project's session only in its process memory, so a restarted host
+  answers an open page's project requests with 404 "Project session is not open." while the
+  detached server still holds the checkout and its terminals (HS2-6DPA11). The page recovers
+  without a reload: when a local project's change stream gets that answer (directly, or as the
+  project's 404 inside the change multiplex), the page reopens the project's root through
+  `/__hotsheet/projects/open`, as a reload would. The checkout id is the project's path
+  identity, so the tab, its API path, and its terminals stay the same. The stream then retries
+  at once, and its resync re-reads the project's collections. One reopen runs at a time per
+  project, and the stream's bounded backoff paces retries; nothing polls on a timer. When the
+  reopen fails, a toast says "Could not reconnect <project> after the host restarted: <reason>"
+  once per lost episode, and later retries continue silently until one succeeds.
+  Remote-binding tabs keep their own reconnect path.
   Every banner in the header slot wraps inside the viewport when several stack, including at
   phone width: the slot is one shrinkable grid track, and the connection alert gives its detail
   its own wrapping line (StateBanner `copyLayout="stacked"`) rather than truncating it beside

@@ -1,7 +1,7 @@
 import { signal } from 'kerfjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CheckoutTicketQuery, TicketRow } from '../api';
+import { ApiHttpError, type CheckoutTicketQuery, type TicketRow } from '../api';
 import { ticketReadCursors } from '../change-read-gap';
 import type { ProjectCloseDialogState } from '../components/project-close-dialog';
 import type { ProjectRestoreFailure } from '../components/project-restore-error';
@@ -10,6 +10,7 @@ import type { InlineSearchToken } from '../inline-search';
 import type { Project } from '../interactions/types';
 import { createLiveStateStore } from '../live-state';
 import { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
+import { PROJECT_SESSION_LOST_MESSAGE } from '../project-session-recovery';
 import { createRefreshBarrier } from '../refresh-barrier';
 import { createRemoteHostHealth } from '../remote-host-health';
 import { createRemoteLiveStates } from '../remote-live-states';
@@ -855,6 +856,53 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     expect(remoteSessionChanged).toHaveBeenCalledTimes(4);
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(remoteSessionChanged).toHaveBeenCalledTimes(4);
+    owner.dispose();
+  });
+
+  it('change streams: a local stream that finds no host session asks to reopen only that project (HS2-6DPA11)', () => {
+    const remote = { ...project('remote'), id: 'remote:01ARZ3NDEKTSV4RRFFQ69G5FAV:launch' };
+    const projects = signal([project('a'), project('b'), remote]),
+      noop = vi.fn(async () => undefined),
+      projectSessionLost = vi.fn(),
+      owner = createProjectChangeStreamsController({
+        projects,
+        project: () => projects.value[0],
+        shellMode: signal('project'),
+        statsProjectId: signal(undefined),
+        localTicketMutationBarrier: createRefreshBarrier(),
+        localTicketChangeAcknowledgements: new LocalTicketChangeAcknowledgements(),
+        projectTabRefresh: { request: noop },
+        turnStreamEvents: () => [],
+        conversationPersistence: { flush: vi.fn() } as never,
+        updateConversation: vi.fn(),
+        conversationForActivity: vi.fn(),
+        refreshDriveConnections: noop,
+        refreshPermissions: noop,
+        serverResolvedPermission: vi.fn(),
+        permissionRulesChanged: vi.fn(),
+        applyTerminalRenamed: vi.fn(),
+        refreshTerminalDashboard: noop,
+        refreshProviderOutbox: noop,
+        refreshCommands: noop,
+        refreshCustomViews: noop,
+        refreshRepositoryStatus: noop,
+        loadConfidenceReport: noop,
+        loadRepositorySize: noop,
+        remoteSessionChanged: vi.fn(),
+        projectSessionLost,
+      });
+    owner.syncProjectChangeStreams();
+    // The host is down: connection failures are ordinary outages.
+    streams.onError.get('/api/a')!(new TypeError('Failed to fetch'));
+    streams.onError.get('/api/a')!(new Error('Change poll failed with 502.'));
+    expect(projectSessionLost).not.toHaveBeenCalled();
+    // The host is back without the session: each such failure asks, for its own project only.
+    streams.onError.get('/api/a')!(new Error(PROJECT_SESSION_LOST_MESSAGE));
+    streams.onError.get('/api/a')!(new ApiHttpError(PROJECT_SESSION_LOST_MESSAGE, 404));
+    expect(projectSessionLost.mock.calls).toEqual([[projects.value[0]], [projects.value[0]]]);
+    // A remote-binding tab has its own reconnect path and never asks.
+    streams.onError.get('/api/remote')!(new Error(PROJECT_SESSION_LOST_MESSAGE));
+    expect(projectSessionLost).toHaveBeenCalledTimes(2);
     owner.dispose();
   });
 

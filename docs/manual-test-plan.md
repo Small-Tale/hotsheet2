@@ -298,6 +298,19 @@ reopen to restart now)" until the next retry succeeds (within 30 seconds), and t
 returns to "Hot Sheet 2". Finally, quit the app normally and confirm no bridge is
 relaunched and no `node … local-host.mjs` process remains.
 
+### Open page survives a host restart (HS2-6DPA11)
+
+Run the web client from a dev host (`npm run dev` in `clients/web`) or the production
+local host, open a local project in a browser, and start a terminal in it. Stop only the
+host process (the detached server keeps running) and start it again on the same port.
+Without reloading, within a few seconds the project's tab reads its tickets again, the
+terminal reattaches with its earlier output, and the browser's network log shows one
+`POST /__hotsheet/projects/open` for the project followed by successful project reads
+instead of repeated 404 "Project session is not open." answers. Then rename the project
+folder and restart the host again: one toast says "Could not reconnect <project> after the
+host restarted", no further toast appears while it keeps failing, and restoring the
+folder name lets the next retry reconnect the tab.
+
 ### Refused instant-apply Settings saves (HS2-Q9PNG0)
 
 In an isolated project, make the Settings service refuse a save under Project

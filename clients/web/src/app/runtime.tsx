@@ -328,6 +328,7 @@ import {
   saveMinimizedProjects,
   visibleProjectIds,
 } from '../project-minimization';
+import { createProjectSessionRecovery } from '../project-session-recovery';
 import { openProjectFetch, restoreRememberedProjects } from '../project-startup';
 import { projectTabActionFit } from '../project-tab-action-fit';
 import { reselectReturnsHome } from '../project-tab-home';
@@ -5956,6 +5957,20 @@ export async function startHotSheetWebClient() {
       void featureAreas.refresh();
     });
   });
+  // A restarted host forgets every project session; reopen a local project's root as a reload
+  // would, then retry its stream at once so its resync re-reads everything (HS2-6DPA11).
+  const projectSessionRecovery = createProjectSessionRecovery<Project>({
+    reopen: async (lost) => {
+      const opened = await openProjectFetch(lost.root);
+      return opened.ok ? { ok: true, id: opened.project.id } : { ok: false, error: opened.error };
+    },
+    recovered: (lost) => {
+      wakeChangeStreamRef.current?.(lost.id);
+    },
+    failed: (lost, error) => {
+      showToast(`Could not reconnect ${lost.name} after the host restarted: ${error}`);
+    },
+  });
   const {
     syncProjectChangeStreams,
     wakeProjectChangeStream,
@@ -6059,7 +6074,13 @@ export async function startHotSheetWebClient() {
       standby.streamHealth(projectId, live);
       remoteStreamHealth(projectId, live);
       if (live === false) providerQueue.disconnected(projectId);
-      if (live === undefined) providerQueue.forget(projectId);
+      if (live === undefined) {
+        providerQueue.forget(projectId);
+        projectSessionRecovery.forget(projectId);
+      }
+    },
+    projectSessionLost: (lost) => {
+      projectSessionRecovery.lost(lost);
     },
     providerQueue,
     liveHistory: { resync: () => statsOvernight.resync?.() ?? Promise.resolve() },
@@ -9909,6 +9930,7 @@ export async function startHotSheetWebClient() {
       window.removeEventListener('online', wakeChangeStreamsOnline);
       disposeRemoteHostNames();
       wakeChangeStreamRef.current = undefined;
+      projectSessionRecovery.dispose();
       disposeProjectChangeStreams();
       providerQueue.select();
       statsGlance.dispose();

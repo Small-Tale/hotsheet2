@@ -2,6 +2,8 @@
 
 Project-tab activity rings exclude claims on other hosts while retaining overall activity and Up Next totals (HS2-J5HH6J; docs/06-clients.md §6.6).
 
+Shipped: an open page reopens its local projects after a host restart instead of failing with 404 until reload (HS2-6DPA11; docs/06-clients.md §6).
+
 This directory holds the design for **Hot Sheet 2** — a **Small Tale Inc.** project,
 and a from-scratch rewrite of the original [Hot Sheet](https://github.com/brianwestphal/hotsheet). It is
 in **early implementation** — the Rust core, CLI, server, index, MCP shim, and

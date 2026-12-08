@@ -22,6 +22,8 @@
 import type { PollResponse } from './api';
 import { CHANGE_MUX_MAX_POLLS, CHANGE_MUX_VERSION, type ChangeMuxPoll } from './change-mux-bridge';
 import { DirectPollSlots, type SlotGrant } from './change-poll-slots';
+import { errorMessageOf } from './json-value';
+import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 
 export type ChangePollFn = (since?: number, signal?: AbortSignal, timeoutMs?: number) => Promise<PollResponse>;
 
@@ -324,10 +326,13 @@ export class ChangePollMultiplexer {
           this.settle(entry, () => {
             entry.resolve(page);
           });
-        } else
+        } else {
+          // A restarted host holds no session for the project: say so, so the page reopens it (HS2-6DPA11).
+          const lost = result.status === 404 && errorMessageOf(result.body) === PROJECT_SESSION_LOST_MESSAGE;
           this.settle(entry, () => {
-            entry.reject(new Error(`Change poll failed with ${result.status}.`));
+            entry.reject(new Error(lost ? PROJECT_SESSION_LOST_MESSAGE : `Change poll failed with ${result.status}.`));
           });
+        }
       }
       if (this.pending.size) this.schedule();
     })();

@@ -13,6 +13,7 @@ import {
 import type { SlotLeaseBus, SlotLeaseMessage } from './change-poll-slot-leases';
 import { DirectPollSlots, type SlotGrant } from './change-poll-slots';
 import { type ProjectChangeSink, runProjectChangePollTransport } from './project-change-poll';
+import { isProjectSessionLost, PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 import { parsePollResponse } from './server-response-parsers';
 
 interface MuxCall {
@@ -249,11 +250,33 @@ describe('ChangePollMultiplexer', () => {
     const b = m.poll('b', neverDirect, 1);
     await tick();
     bridge.calls[0].respond([
-      { project: 'a', status: 404, body: { error: 'Project session is not open.' } },
+      { project: 'a', status: 404, body: { error: 'Checkout not found.' } },
       { project: 'b', body: page(2) },
     ]);
     await expect(a).rejects.toThrow('Change poll failed with 404.');
     await expect(b).resolves.toEqual(page(2));
+    expect(m.mode).toBe('mux');
+  });
+
+  it('names a project the restarted host holds no session for, so the page reopens it (HS2-6DPA11)', async () => {
+    const bridge = fakeBridge();
+    const m = mux(bridge.fetcher);
+    const a = m.poll('a', neverDirect, 1);
+    const b = m.poll('b', neverDirect, 1);
+    const c = m.poll('c', neverDirect, 1);
+    await tick();
+    bridge.calls[0].respond([
+      { project: 'a', status: 404, body: { error: PROJECT_SESSION_LOST_MESSAGE } },
+      // Only a 404 means the session is gone; the same text on another status is an ordinary failure.
+      { project: 'b', status: 502, body: { error: PROJECT_SESSION_LOST_MESSAGE } },
+      { project: 'c', body: page(2) },
+    ]);
+    const lost = await a.catch((reason: unknown) => reason);
+    expect(isProjectSessionLost(lost)).toBe(true);
+    const failed = await b.catch((reason: unknown) => reason);
+    expect(isProjectSessionLost(failed)).toBe(false);
+    expect(failed).toEqual(new Error('Change poll failed with 502.'));
+    await expect(c).resolves.toEqual(page(2));
     expect(m.mode).toBe('mux');
   });
 

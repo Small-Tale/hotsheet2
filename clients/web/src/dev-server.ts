@@ -41,6 +41,7 @@ import {
   unhealthyServerRecovery,
   UnregisteredRemoteProjectError,
 } from './project-bridge';
+import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 import { REGISTERED_PROJECTS_PATH, type RegisteredProject } from './registered-projects-model';
 import {
   beginRemotePairing,
@@ -590,7 +591,7 @@ export function createDevApp(
     const remoteAllowed = mayUseRemoteProjects(context.req.raw);
     const forward: ChangeMuxForward = (project, path, signal) =>
       !remoteAllowed && isRemoteProjectId(project)
-        ? Promise.resolve(Response.json({ error: 'Project session is not open.' }, { status: 404 }))
+        ? Promise.resolve(Response.json({ error: PROJECT_SESSION_LOST_MESSAGE }, { status: 404 }))
         : forwardChangePoll(project, path, signal, browser);
     return context.json(await multiplexChangePolls(request, forward, context.req.raw.signal));
   });

@@ -24,6 +24,7 @@ import { hotsheetHome, hotsheetLegacyHome, type MachineHomeEnvironment, nonBlank
 import type { MigrationJob, MigrationProgress, MigrationResult } from './migration-progress';
 import { parseGitProgress, parseMigrationProgress, runMigrationProcess } from './migration-stream';
 import { resolveProjectRoot } from './project-relocation';
+import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 import type { RegisteredProject } from './registered-projects-model';
 import {
   remoteConnectionCreate,
@@ -2370,7 +2371,7 @@ export async function proxyProjectRequest(
   mark?: (phase: 'dispatch' | 'headers') => void,
 ): Promise<Response> {
   const target = sessions.get(projectId);
-  if (!target) return Response.json({ error: 'Project session is not open.' }, { status: 404 });
+  if (!target) return Response.json({ error: PROJECT_SESSION_LOST_MESSAGE }, { status: 404 });
   if (target.remote) {
     // On a remote-mode host the bridge admits only a local-grant session here (HS2-F04J42).
     try {
@@ -2576,7 +2577,7 @@ export async function revealCorruptTicket(
   launch: RevealLauncher = launchReveal,
 ): Promise<void> {
   const target = sessions.get(projectId);
-  if (!target) throw new Error('Project session is not open.');
+  if (!target) throw new Error(PROJECT_SESSION_LOST_MESSAGE);
   const diagnostics = await serverRequest(
     target,
     `/checkouts/${encodeURIComponent(projectId)}/corrupt-tickets`,
