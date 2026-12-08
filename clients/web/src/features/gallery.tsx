@@ -5,6 +5,7 @@ import type { Api, Attachment, FullTicket, MediaAnnotation } from '../api';
 import {
   type AttachmentReferenceContext,
   attachmentReferences,
+  attachmentReferenceTicket,
   attachmentReferenceUrl,
   isGalleryMediaAttachment,
   isVideoAttachment,
@@ -138,14 +139,15 @@ export function createGalleryController(dependencies: GalleryDependencies) {
               ? api().checkoutAttachmentThumbnailUrl(current.id, ticket.qualified_id, item.id)
               : undefined,
           aliases: [attachmentReferenceUrl(context, { filename: item.filename })],
-          ticket: ticket.slug,
+          // The same ticket segment rendered references carry, so a gallery selection matches (HS2-RCPSV6).
+          ticket: context.ticket,
           attachmentId: item.id,
         })),
-      seen = new Set(images.map((image) => `${ticket.slug}\0${image.name}`));
+      seen = new Set(images.map((image) => `${context.ticket}\0${image.name}`));
     for (const note of ticket.notes)
       for (const reference of attachmentReferences(note.text, context)) {
         if (!isGalleryMediaAttachment(reference.filename)) continue;
-        const referencedTicket = reference.ticket ?? ticket.slug,
+        const referencedTicket = attachmentReferenceTicket(context, reference),
           key = `${referencedTicket}\0${reference.filename}`,
           url = attachmentReferenceUrl(context, reference);
         if (!seen.has(key)) {

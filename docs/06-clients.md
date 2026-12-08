@@ -4106,6 +4106,10 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   also address the ticket by its source-qualified id (HS2-1QXSGE).
   Row motion, the focus return after a reader closes, and a long title's expanded
   state match the row's `data-ticket-key` the same way (HS2-XQH0MD).
+  Attachment adds, menus and links route by the qualified id too: a shared slug's
+  attachment URLs name the ticket by its qualified id (the server rejects the ambiguous
+  slug; a unique slug keeps its slug URL), and `attachment:[SLUG]name` naming a shared
+  slug resolves to the referencing ticket's own source before any other (HS2-RCPSV6).
   Every selected row uses the same blue border
   and background component state in list and column layouts. The inspector remains
   available in both layouts: it shows ticket details only for exactly one selection,

@@ -16,7 +16,7 @@ import {
 } from '../api';
 import { describeUnreadableAttachments, screenAttachmentFiles } from '../attachment-files';
 import { attachmentUploadBatchId } from '../attachment-grouping';
-import { type AttachmentReferenceContext, isVideoAttachment } from '../attachment-references';
+import { type AttachmentReferenceContext, attachmentTicketSegment, isVideoAttachment } from '../attachment-references';
 import { browserOutboxId, browserRandomId } from '../browser-id';
 import type { BulkUpdateHandle } from '../bulk-update-progress';
 import type { BulkTicketDialogState } from '../components/bulk-ticket-dialog';
@@ -2211,14 +2211,17 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     });
   }
   function attachmentContext(ticket: FullTicket, current = project()): AttachmentReferenceContext | undefined {
-    return current
-      ? {
-          baseUrl: current.apiPath,
-          checkout: current.id,
-          ticket: ticket.slug,
-          attachments: ticket.attachments.map((item) => ({ id: item.id, filename: item.filename })),
-        }
-      : undefined;
+    if (!current) return undefined;
+    // URLs name the ticket by slug unless a sibling source shares it; then by qualified id (HS2-RCPSV6).
+    const rows = knownTicketRows(current.id),
+      resolveTicket = (reference: string) => attachmentTicketSegment(reference, ticket, rows);
+    return {
+      baseUrl: current.apiPath,
+      checkout: current.id,
+      ticket: resolveTicket(ticket.qualified_id),
+      attachments: ticket.attachments.map((item) => ({ id: item.id, filename: item.filename })),
+      resolveTicket,
+    };
   }
   function duplicateTarget(project: Project, ticket: WireTicketRow): DuplicateTarget {
     return {
@@ -2279,7 +2282,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     }
     return result.ticket;
   }
-  async function addAttachments(slug: string, files: FileList | File[], frameId?: string) {
+  /** Adds files to the selected ticket named by its source-qualified id (HS2-RCPSV6), or to a linked reader frame. */
+  async function addAttachments(key: string, files: FileList | File[], frameId?: string) {
     // A linked reader frame attaches to its own ticket through its owning project (HS2-W8VEMP).
     const frame = frameId ? linkedReaderStack.value.find((item) => item.id === frameId) : undefined;
     if (frame) {
@@ -2287,7 +2291,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       return;
     }
     const current = project(),
-      ticket = selectedTicket.value?.slug === slug ? selectedTicket.value : undefined;
+      ticket = selectedTicket.value?.qualified_id === key ? selectedTicket.value : undefined;
     if (!current || !ticket || files.length === 0 || !canUseAttachments()) return;
     loading.value = true;
     attachmentMessage.value = `Adding ${files.length} attachment${files.length === 1 ? '' : 's'}…`;

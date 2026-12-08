@@ -18,6 +18,7 @@ import {
   createAttachmentLabelEditor,
 } from '../attachment-label-editing';
 import { attachmentOwnerTarget } from '../attachment-owner';
+import { namesAttachmentTicket, resolveAttachmentTicket } from '../attachment-references';
 import { browserRandomId } from '../browser-id';
 import {
   type AttachmentContextMenuRequest,
@@ -89,7 +90,8 @@ export interface AttachmentAndGalleryInteractionsDependencies {
    */
   readonly canRemoveAttachments?: () => boolean;
   readonly tickets: Signal<TicketRow[]>;
-  readonly addAttachments: (slug: string, files: FileList | File[], frameId?: string) => Promise<void>;
+  /** Adds files to the selected ticket named by its source-qualified id, or to a linked reader frame (HS2-RCPSV6). */
+  readonly addAttachments: (key: string, files: FileList | File[], frameId?: string) => Promise<void>;
   /** Stacked reader frames; a frame's attachment actions target its own ticket and project (HS2-W8VEMP). */
   readonly linkedReaderStack: Signal<TicketReaderFrame[]>;
   readonly replaceLinkedReaderFrame: (id: string, update: (frame: TicketReaderFrame) => TicketReaderFrame) => void;
@@ -278,10 +280,12 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
       refresh: () => refreshProject(),
     };
   }
-  const routedTicketId = (slug: string) =>
-    (selectedTicket.value?.slug === slug ? selectedTicket.value.qualified_id : undefined) ??
-    tickets.value.find((ticket) => ticket.slug === slug)?.qualified_id ??
-    slug;
+  /**
+   * The qualified id an attachment reference (a qualified id, or a slug two sources may share) routes
+   * to: the owning ticket, then its own source's row, then the first listed one (HS2-RCPSV6).
+   */
+  const routedTicketId = (reference: string, owner: FullTicket | null | undefined = selectedTicket.value) =>
+    resolveAttachmentTicket(reference, owner ?? undefined, tickets.value)?.qualified_id ?? reference;
   async function openSelectedAttachment(id: string, frameId?: string) {
     const owner = attachmentOwner(frameId);
     if (!owner) return;
@@ -392,13 +396,15 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
     wireTicketAttachmentActions(document.body, {
       addFiles: (files, origin) => {
         const frameId = frameIdOf(origin),
-          rowKey = origin.closest<HTMLElement>('[data-ticket-key]')?.dataset.ticketKey;
-        // A row attaches only to its own ticket, never a sibling source's same-slug one (HS2-0SB96H).
-        if (!frameId && rowKey && rowKey !== selectedTicket.value?.qualified_id) return;
-        const slug =
-          origin.closest<HTMLElement>('[data-ticket-slug]')?.dataset.ticketSlug ??
-          attachmentOwner(frameId)?.ticket.slug;
-        if (slug) void addAttachments(slug, files, frameId);
+          owner = attachmentOwner(frameId)?.ticket,
+          row = frameId ? null : origin.closest<HTMLElement>('[data-ticket-key], [data-ticket-slug]'),
+          // A row attaches only to its own ticket, never a sibling source's same-slug one (HS2-0SB96H):
+          // the drop names the ticket by its qualified id (HS2-RCPSV6).
+          key = row
+            ? (row.dataset.ticketKey ??
+              (owner && row.dataset.ticketSlug === owner.slug ? owner.qualified_id : undefined))
+            : owner?.qualified_id;
+        if (key) void addAttachments(key, files, frameId);
       },
       extraDropTargets: INSPECTOR_RAIL_DROP_TARGET,
       labelEditor,
@@ -503,7 +509,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
           void frameOwner.client
             .checkoutAttachmentByNameAction(
               frameOwner.projectId,
-              ticket === frameOwner.ticket.slug ? frameOwner.ticket.qualified_id : ticket,
+              namesAttachmentTicket(ticket, frameOwner.ticket) ? frameOwner.ticket.qualified_id : ticket,
               name,
               'open',
             )
@@ -551,10 +557,10 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
         url = item?.dataset.attachmentUrl,
         id = item?.dataset.attachmentActionId;
       if (ticket && name && url && id)
-        attachmentMenu.value = { x, y, trigger, ticket: ticket.slug, name, url, id, kind, reader };
+        attachmentMenu.value = { x, y, trigger, ticket: ticket.qualified_id, name, url, id, kind, reader };
       return;
     }
-    const ticket = data(target).attachmentTicket ?? attachmentOwner(frameIdOf(target))?.ticket.slug,
+    const ticket = data(target).attachmentTicket ?? attachmentOwner(frameIdOf(target))?.ticket.qualified_id,
       name = data(target).attachmentName,
       url = data(target).attachmentUrl,
       id = data(target).attachmentActionId ?? data(target).galleryAttachmentId;
@@ -565,11 +571,16 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
   async function attachmentMenuHostAction(menu: AttachmentMenu, action: 'open' | 'reveal' | 'path') {
     const owner = attachmentOwner(menuFrameId(menu) || undefined);
     if (!owner) return undefined;
-    return menu.id && menu.ticket === owner.ticket.slug
+    return menu.id && namesAttachmentTicket(menu.ticket, owner.ticket)
       ? owner.client.checkoutAttachmentAction(owner.projectId, owner.ticket.qualified_id, menu.id, action)
       : owner.frameId
         ? owner.client.checkoutAttachmentByNameAction(owner.projectId, owner.ticket.qualified_id, menu.name, action)
-        : owner.client.checkoutAttachmentByNameAction(owner.projectId, routedTicketId(menu.ticket), menu.name, action);
+        : owner.client.checkoutAttachmentByNameAction(
+            owner.projectId,
+            routedTicketId(menu.ticket, owner.ticket),
+            menu.name,
+            action,
+          );
   }
   lifetime.add(
     delegate(
@@ -589,7 +600,8 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
           return;
         }
         if (action === 'copy-reference') {
-          const local = menu.ticket === attachmentOwner(menuFrameId(menu) || undefined)?.ticket.slug;
+          const owner = attachmentOwner(menuFrameId(menu) || undefined),
+            local = owner ? namesAttachmentTicket(menu.ticket, owner.ticket) : false;
           void copyText(`attachment:${local ? '' : `[${menu.ticket}]`}${menu.name}`)
             .then(() => {
               showToast('Attachment reference copied to clipboard.');

@@ -51,6 +51,8 @@ interface Fixture {
   title: string;
   status: string;
   up_next?: boolean;
+  details?: string;
+  attachments?: Array<{ id: string; filename: string; created_at: string }>;
 }
 const fixtures = (): Fixture[] => [
   { connection: 'alpha', native: '7', id: 'alpha-7', slug: 'HS2-SHARED', title: 'Alpha shared', status: 'not_started' },
@@ -79,10 +81,10 @@ const wire = (item: Fixture, index: number) => ({
 const full = (item: Fixture, index: number) => ({
   store: item.connection,
   ...wire(item, index),
-  details: '',
+  details: item.details ?? '',
   blocked_reason: null,
   notes: [],
-  attachments: [],
+  attachments: item.attachments ?? [],
   concurrency_token: `token-${item.id}`,
 });
 const counts = (open: number) => ({
@@ -103,10 +105,16 @@ interface Recorded {
   batches: Array<Array<{ id: string; status?: string }>>;
   /** Single-ticket updates as `[qualified id, patch]` (HS2-1QXSGE). */
   patches: Array<[string, Record<string, unknown>]>;
+  /** Attachment uploads as `[ticket path segment, filename]` (HS2-RCPSV6). */
+  uploads: Array<[string, string]>;
+  /** Attachment host actions as `ticket path segment/attachment path` (HS2-RCPSV6). */
+  actions: string[];
+  /** The ticket path segment of every attachment media request (HS2-RCPSV6). */
+  media: string[];
 }
 
 async function installSources(page: Page, rows: Fixture[]): Promise<Recorded> {
-  const recorded: Recorded = { details: [], batches: [], patches: [] };
+  const recorded: Recorded = { details: [], batches: [], patches: [], uploads: [], actions: [], media: [] };
   await page.route(appRequests, async (route) => {
     const request = route.request(),
       url = new URL(request.url()),
@@ -139,6 +147,37 @@ async function installSources(page: Page, rows: Fixture[]): Promise<Recorded> {
         return full(item, index);
       });
       return route.fulfill({ json: updated });
+    }
+    const attachment = /\/tickets\/([^/]+)\/attachments(?:\/(.+))?$/.exec(path);
+    if (attachment) {
+      const key = decodeURIComponent(attachment[1]),
+        rest = attachment[2] ? decodeURIComponent(attachment[2]) : '';
+      if (method === 'POST' && rest.endsWith('/action')) {
+        recorded.actions.push(`${key}/${rest.slice(0, -'/action'.length)}`);
+        return route.fulfill({ json: { path: '/work/synthetic/attachment' } });
+      }
+      if (method === 'POST' && !rest) {
+        const index = rows.findIndex((item) => qualified(item) === key),
+          filename = decodeURIComponent(request.headers()['x-hotsheet-filename'] ?? 'attachment');
+        recorded.uploads.push([key, filename]);
+        if (index < 0) return route.fulfill({ status: 409, json: { error: `ticket ${key} is ambiguous` } });
+        const item = rows[index];
+        item.attachments = [
+          ...(item.attachments ?? []),
+          { id: `UP-${item.id}-${filename}`, filename, created_at: '2026-09-14T01:00:00Z' },
+        ];
+        return route.fulfill({ status: 201, json: full(item, index) });
+      }
+      if (method === 'GET') {
+        recorded.media.push(key);
+        // The server cannot pick between two sources for a shared slug.
+        if (!rows.some((item) => qualified(item) === key))
+          return route.fulfill({ status: 409, json: { error: `ticket ${key} is ambiguous` } });
+        return route.fulfill({
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#2d73da"/></svg>',
+        });
+      }
     }
     const detail = /\/tickets\/([^/]+)$/.exec(path)?.[1];
     if (detail && method === 'PATCH') {
@@ -469,4 +508,118 @@ test('a long title stays expanded only for the source that expanded it (HS2-XQH0
   await rowFor(page, 'beta:7').click();
   await expect(disclosure).toHaveAttribute('data-ticket-key', 'beta:7');
   await expect(disclosure).toHaveAttribute('data-title-expanded', 'true');
+});
+
+// HS2-RCPSV6: attachment links, images, menus and adds route by the source-qualified id. A shared slug's
+// own references name its source in URLs (the server rejects the ambiguous slug), and a cross-ticket
+// reference to a shared slug follows the referencing ticket's own source. All data is synthetic.
+const attachmentFixtures = (): Fixture[] => {
+  const rows = fixtures(),
+    at = '2026-09-14T00:30:00Z';
+  rows[0].attachments = [{ id: 'A-ALPHA', filename: 'evidence.svg', created_at: at }];
+  rows[0].details = 'Alpha evidence: attachment:evidence.svg';
+  rows[1].attachments = [{ id: 'A-BETA', filename: 'evidence.svg', created_at: at }];
+  rows[1].details = 'Beta evidence: attachment:evidence.svg\n\nBeta log: `attachment:run.log`';
+  rows.push({
+    connection: 'beta',
+    native: '9',
+    id: 'beta-9',
+    slug: 'HS2-BETAONLY',
+    title: 'Beta cross reference',
+    status: 'not_started',
+    details: 'Shared log: `attachment:[HS2-SHARED]run.log`',
+  });
+  return rows;
+};
+const railDetails = (page: Page) => page.locator('#app-right-rail .ticket-info-panel__details-surface');
+
+test("a shared slug's attachment links and images name only its own source (HS2-RCPSV6)", async ({ page }) => {
+  const recorded = await open(page, attachmentFixtures());
+  await rowFor(page, 'beta:7').click();
+  await expectSelected(page, ['beta:7']);
+  const details = railDetails(page);
+  await expect(details).toContainText('Beta evidence');
+  // The image and the link name Beta's ticket by its qualified id, never the shared slug.
+  const image = details.getByRole('button', { name: 'Open evidence.svg in image gallery' });
+  await expect(image).toHaveAttribute('data-attachment-url', /\/tickets\/beta%3A7\/attachments\/A-BETA$/);
+  await expect(image).toHaveAttribute('data-attachment-ticket', 'beta:7');
+  const log = details.getByRole('link', { name: 'run.log' });
+  await expect(log).toHaveAttribute('href', /\/tickets\/beta%3A7\/attachments\/by-name\/run\.log$/);
+  await expect.poll(() => recorded.media).toContain('beta:7');
+  // Following the link opens Beta's file.
+  await log.click();
+  await expect.poll(() => recorded.actions).toEqual(['beta:7/by-name/run.log']);
+  // The image opens in the gallery as Beta's attachment.
+  await image.click();
+  const gallery = page.locator('[data-component="attachment-gallery"]');
+  await expect(gallery.locator('img').first()).toHaveAttribute('src', /\/tickets\/beta%3A7\/attachments\/A-BETA/);
+  await page.keyboard.press('Escape');
+  await expect(gallery).toHaveCount(0);
+
+  // Alpha's same-slug ticket renders its own source in turn.
+  await rowFor(page, 'alpha:7').click();
+  await expectSelected(page, ['alpha:7']);
+  await expect(details).toContainText('Alpha evidence');
+  await expect(details.getByRole('button', { name: 'Open evidence.svg in image gallery' })).toHaveAttribute(
+    'data-attachment-url',
+    /\/tickets\/alpha%3A7\/attachments\/A-ALPHA$/,
+  );
+  await expect.poll(() => recorded.media).toContain('alpha:7');
+  expect(recorded.media.filter((key) => key === 'HS2-SHARED')).toEqual([]);
+});
+
+test("a cross-ticket attachment reference to a shared slug follows the referencing ticket's source (HS2-RCPSV6)", async ({
+  page,
+}) => {
+  const recorded = await open(page, attachmentFixtures());
+  await rowFor(page, 'beta:9').click();
+  await expectSelected(page, ['beta:9']);
+  const log = railDetails(page).getByRole('link', { name: 'run.log' });
+  await expect(log).toHaveAttribute('href', /\/tickets\/beta%3A7\/attachments\/by-name\/run\.log$/);
+  await log.click();
+  await expect.poll(() => recorded.actions).toEqual(['beta:7/by-name/run.log']);
+});
+
+test('adding an attachment to a shared slug uploads to the chosen source only (HS2-RCPSV6)', async ({ page }) => {
+  const rows = attachmentFixtures(),
+    recorded = await open(page, rows);
+  await rowFor(page, 'beta:7').click();
+  await expectSelected(page, ['beta:7']);
+  // Browse into the selected Beta ticket's attachments.
+  await page
+    .locator('#app-right-rail')
+    .getByRole('tab', { name: /Attachments/ })
+    .click();
+  await page
+    .locator('#app-right-rail input[type="file"][name="ticket-attachments"]')
+    .first()
+    .setInputFiles({ name: 'browsed.txt', mimeType: 'text/plain', buffer: Buffer.from('synthetic') });
+  await expect.poll(() => recorded.uploads).toEqual([['beta:7', 'browsed.txt']]);
+
+  // Files dropped on a row attach to that row's own ticket: Beta's row adds to Beta, while Alpha's
+  // same-slug row (not the selection) adds nothing.
+  const drop = async (key: string, name: string) => {
+    const transfer = await page.evaluateHandle((filename) => {
+      const data = new DataTransfer();
+      data.items.add(new File(['synthetic'], filename, { type: 'text/plain' }));
+      return data;
+    }, name);
+    await rowFor(page, key).dispatchEvent('drop', { dataTransfer: transfer });
+  };
+  await drop('alpha:7', 'alpha-drop.txt');
+  await drop('beta:7', 'beta-drop.txt');
+  await expect
+    .poll(() => recorded.uploads)
+    .toEqual([
+      ['beta:7', 'browsed.txt'],
+      ['beta:7', 'beta-drop.txt'],
+    ]);
+  expect(rows.find((item) => item.id === 'alpha-7')?.attachments?.map((item) => item.filename)).toEqual([
+    'evidence.svg',
+  ]);
+  expect(rows.find((item) => item.id === 'beta-7')?.attachments?.map((item) => item.filename)).toEqual([
+    'evidence.svg',
+    'browsed.txt',
+    'beta-drop.txt',
+  ]);
 });

@@ -6,8 +6,63 @@ export interface AttachmentReference {
 export interface AttachmentReferenceContext {
   baseUrl?: string;
   checkout: string;
+  /** The URL ticket segment of the ticket whose text holds the references. */
   ticket: string;
   attachments?: readonly { ticket?: string; filename: string; id?: string }[];
+  /** Maps a written `[ticket]` reference to its URL ticket segment (HS2-RCPSV6); identity when absent. */
+  resolveTicket?: (reference: string) => string;
+}
+
+/** The fields that identify a ticket row across linked sources (HS2-RCPSV6). */
+export interface AttachmentTicketRow {
+  readonly qualified_id: string;
+  readonly slug: string;
+  readonly connection_id: string;
+}
+
+/**
+ * The row an attachment ticket reference names (HS2-RCPSV6). Two linked sources can share a slug, so
+ * a qualified id wins outright; a slug prefers the owning ticket, then the owner's own source, then
+ * the first listed row (the single-source answer).
+ */
+export function resolveAttachmentTicket(
+  reference: string,
+  owner: AttachmentTicketRow | undefined,
+  rows: readonly AttachmentTicketRow[],
+): AttachmentTicketRow | undefined {
+  if (owner && reference === owner.qualified_id) return owner;
+  const qualified = rows.find((row) => row.qualified_id === reference);
+  if (qualified) return qualified;
+  if (owner && reference === owner.slug) return owner;
+  const matches = rows.filter((row) => row.slug === reference);
+  return (owner && matches.find((row) => row.connection_id === owner.connection_id)) ?? matches[0];
+}
+
+/**
+ * The ticket segment an attachment URL names for `reference` (HS2-RCPSV6): the slug while only one
+ * known row carries it, so single-source URLs are unchanged, else the qualified id, which the
+ * server requires once the slug is ambiguous across a checkout's sources.
+ */
+export function attachmentTicketSegment(
+  reference: string,
+  owner: AttachmentTicketRow | undefined,
+  rows: readonly AttachmentTicketRow[],
+): string {
+  const row = resolveAttachmentTicket(reference, owner, rows);
+  if (!row) return reference;
+  const shared = new Set(rows.filter((item) => item.slug === row.slug).map((item) => item.qualified_id));
+  if (owner?.slug === row.slug) shared.add(owner.qualified_id);
+  return shared.size > 1 ? row.qualified_id : row.slug;
+}
+
+/** Whether an attachment ticket reference names `ticket` itself, by qualified id or slug (HS2-RCPSV6). */
+export function namesAttachmentTicket(reference: string | undefined, ticket: AttachmentTicketRow): boolean {
+  return reference === ticket.qualified_id || reference === ticket.slug;
+}
+
+/** The URL ticket segment a reference resolves to in `context` (HS2-RCPSV6). */
+export function attachmentReferenceTicket(context: AttachmentReferenceContext, reference: AttachmentReference): string {
+  return reference.ticket ? (context.resolveTicket?.(reference.ticket) ?? reference.ticket) : context.ticket;
 }
 
 const IMAGE_EXTENSIONS = new Set(['avif', 'bmp', 'gif', 'ico', 'jpeg', 'jpg', 'png', 'svg', 'webp']);
@@ -36,7 +91,7 @@ export function parseAttachmentReference(value: string): AttachmentReference | u
 
 export function attachmentReferenceUrl(context: AttachmentReferenceContext, reference: AttachmentReference): string {
   const base = context.baseUrl ?? '';
-  const ticket = reference.ticket || context.ticket,
+  const ticket = attachmentReferenceTicket(context, reference),
     attachment = reference.id ? encodeURIComponent(reference.id) : `by-name/${encodeURIComponent(reference.filename)}`;
   return `${base}/checkouts/${encodeURIComponent(context.checkout)}/tickets/${encodeURIComponent(ticket)}/attachments/${attachment}`;
 }
@@ -45,7 +100,7 @@ function resolveKnownAttachment(
   context: AttachmentReferenceContext,
   reference: AttachmentReference,
 ): AttachmentReference {
-  const ticket = reference.ticket ?? context.ticket;
+  const ticket = attachmentReferenceTicket(context, reference);
   const matched = context.attachments
     ?.filter((item) => (item.ticket ?? context.ticket) === ticket && reference.filename.startsWith(item.filename))
     .sort((a, b) => b.filename.length - a.filename.length)[0];
