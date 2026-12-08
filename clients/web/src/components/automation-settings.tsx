@@ -62,7 +62,7 @@ export function AutomationSettings({
         {/* Block copy keeps the item inset so it lines up with the framed rule list's edge (HS2-ZTCBEY,
             as HS2-9DY7Q8). */}
         <Text tone="quiet" size="compact">
-          Rules run in order on each new ticket. The first matching rule starts an AI session for it.
+          Rules run in order on each new ticket. Each matching rule starts an AI session for it, one after another.
         </Text>
         {!!error && (
           <StateBanner

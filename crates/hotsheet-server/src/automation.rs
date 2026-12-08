@@ -13,15 +13,21 @@
 //! any work they ask for; Hot Sheet does not limit it to a field list (HS2-V34WMB). A `session`
 //! rule's session receives its saved AI command's prompt (HS2-DFC0T3). Either kind opens the
 //! session in a new, visible AI terminal instead of the background when its mode is `terminal`
-//! (HS2-NEHY0F, [`crate::routes::ticket_terminals`]). Only the first matching rule starts a
-//! session for a ticket; each later matching rule notes that it was skipped. The built-in
-//! grouping rule stays in [`crate::auto_group`].
+//! (HS2-NEHY0F, [`crate::routes::ticket_terminals`]).
+//!
+//! Every matching rule runs on a ticket, in list order, one at a time (HS2-EW11CA): a ticket's
+//! chain starts the next rule's session only once the previous session has released the ticket.
+//! Each later rule's search is evaluated again against the ticket as it is then; a ticket that
+//! has ended ends the chain, and an outside claim makes the chain wait for its release, up to
+//! [`OUTSIDE_CLAIM_WAIT`]. The chain advances on the ticket's change events and on its claim
+//! lease's expiry, never on a polling timer. Chains live in memory only, so a server restart
+//! drops the rules still waiting. The built-in grouping rule stays in [`crate::auto_group`].
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::Instant;
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 use hotsheet_model::{Status, Ulid};
 use hotsheet_ticketing::automation::{AutomationRule, RuleAction, SessionMode, rule_matches};
@@ -62,6 +68,9 @@ pub struct SessionRequest {
     /// Open the session in a new, visible AI terminal rather than the background
     /// (HS2-NEHY0F).
     pub terminal: bool,
+    /// The rule's place among the rules that matched the ticket, `(n, of)`, when more than one
+    /// matched (HS2-EW11CA).
+    pub position: Option<(usize, usize)>,
 }
 
 impl SessionRequest {
@@ -73,6 +82,11 @@ impl SessionRequest {
                 CommandSource::Inline(Box::new(rule_command(&self.rule_id, &self.rule_name)))
             }
         }
+    }
+
+    /// How a ticket note names the rule: bold, with its place in the chain (HS2-EW11CA).
+    fn rule_label(&self) -> String {
+        rule_label(&self.rule_name, self.position)
     }
 
     /// How a ticket note names what the session runs.
@@ -95,12 +109,69 @@ pub(crate) fn rule_command(rule_id: &str, rule_name: &str) -> CommandDefinition 
     .expect("an AI command definition parses")
 }
 
+/// How long a chain waits for a claim someone else took between its rules before the remaining
+/// rules give up (HS2-EW11CA).
+pub const OUTSIDE_CLAIM_WAIT: Duration = Duration::from_secs(60 * 60);
+
 /// Starts one AI session; injectable for tests. It must not block: the default spawns the
-/// delivery on the server's runtime and records its outcome on the ticket.
-pub type Launch = Arc<dyn Fn(SessionRequest) + Send + Sync>;
+/// delivery on the server's runtime, records its outcome on the ticket, and then reports through
+/// [`Finished`] whether the session started (and so holds the ticket's claim).
+pub type Launch = Arc<dyn Fn(SessionRequest, Finished) + Send + Sync>;
+
+/// What the rules worker receives.
+enum Message {
+    /// A change-bus event for one ticket.
+    Event {
+        store: String,
+        id: String,
+        kind: String,
+    },
+    /// A rule's session start resolved for a ticket's chain (HS2-EW11CA).
+    Finished {
+        store: String,
+        id: Ulid,
+        started: bool,
+    },
+}
+
+/// Reports a rule session's start outcome to the ticket's chain (HS2-EW11CA). Dropped without a
+/// report, it reports that nothing started, so the chain never waits on a lost launch.
+pub struct Finished {
+    sender: Option<mpsc::Sender<Message>>,
+    store: String,
+    id: Ulid,
+}
+
+impl Finished {
+    /// Report whether the session started; a started session holds the ticket's claim.
+    pub fn report(mut self, started: bool) {
+        self.send(started);
+    }
+
+    fn send(&mut self, started: bool) {
+        if let Some(sender) = self.sender.take() {
+            let report = Message::Finished {
+                store: self.store.clone(),
+                id: self.id,
+                started,
+            };
+            let _ = sender.send(report); // reason: a closed channel means the rules worker stopped
+        }
+    }
+}
+
+impl Drop for Finished {
+    fn drop(&mut self) {
+        self.send(false);
+    }
+}
 
 struct Engine {
     launch: Launch,
+    /// The bus forwarder's sender, which [`Finished`] clones; weak, so the worker ends with the
+    /// forwarder.
+    sender: Weak<mpsc::Sender<Message>>,
+    outside_wait: Duration,
 }
 
 /// Start the subscriber with the project's AI tools. The handle keeps the bus task.
@@ -109,19 +180,35 @@ pub fn spawn_automation(state: AppState) -> tokio::task::JoinHandle<()> {
     let runtime = tokio::runtime::Handle::current();
     spawn_automation_with(
         state,
-        Arc::new(move |request: SessionRequest| {
+        Arc::new(move |request: SessionRequest, finished: Finished| {
             let state = launching.clone();
-            runtime.spawn(async move { start_session(&state, request).await });
+            runtime.spawn(async move {
+                let started = start_session(&state, request).await;
+                finished.report(started);
+            });
         }),
     )
 }
 
 /// Start the subscriber with a given `launch` (tests pass a recording one).
 pub fn spawn_automation_with(state: AppState, launch: Launch) -> tokio::task::JoinHandle<()> {
+    spawn_engine(state, launch, OUTSIDE_CLAIM_WAIT)
+}
+
+fn spawn_engine(
+    state: AppState,
+    launch: Launch,
+    outside_wait: Duration,
+) -> tokio::task::JoinHandle<()> {
     let mut events = state.subscribe();
-    let (queued, pending) = mpsc::channel::<(String, String)>();
+    let (queued, pending) = mpsc::channel::<Message>();
+    let queued = Arc::new(queued);
     let worker = state.clone();
-    let engine = Engine { launch };
+    let engine = Engine {
+        launch,
+        sender: Arc::downgrade(&queued),
+        outside_wait,
+    };
     std::thread::Builder::new()
         .name("hotsheet-automation".into())
         .spawn(move || work(&worker, &pending, &engine))
@@ -130,9 +217,16 @@ pub fn spawn_automation_with(state: AppState, launch: Launch) -> tokio::task::Jo
         loop {
             match events.recv().await {
                 Ok(event) => {
-                    if (event.kind == "created" || event.kind == "changed")
-                        && !event.id.is_empty()
-                        && queued.send((event.store, event.id)).is_err()
+                    // Every ticket event reaches the worker: `created` and `changed` offer a new
+                    // ticket to the rules, and any event may advance that ticket's chain.
+                    if !event.id.is_empty()
+                        && queued
+                            .send(Message::Event {
+                                store: event.store,
+                                id: event.id,
+                                kind: event.kind,
+                            })
+                            .is_err()
                     {
                         break;
                     }
@@ -146,33 +240,76 @@ pub fn spawn_automation_with(state: AppState, launch: Launch) -> tokio::task::Jo
     })
 }
 
+/// One ticket's remaining rules (HS2-EW11CA).
+struct Chain {
+    /// The enabled rules that matched the new ticket, in list order.
+    rules: Vec<AutomationRule>,
+    /// The next rule to consider.
+    next: usize,
+    phase: Phase,
+    /// When to look at the ticket again without an event: a claim lease's expiry or the end of
+    /// the outside-claim wait.
+    wake: Option<Instant>,
+}
+
+enum Phase {
+    /// A rule's session is starting; wait for its [`Finished`] report.
+    Starting,
+    /// The rule's session holds the ticket's claim as `holder`.
+    Running { holder: String },
+    /// Someone else holds the claim; give up at `until`.
+    Waiting { until: Instant },
+}
+
+type ChainKey = (String, Ulid);
+
 /// Gather new tickets per store and run the rules on each store's batch once it has been quiet
-/// for [`COALESCE`]. Blocks on the channel while nothing is pending, so an idle server does no
-/// work.
-fn work(state: &AppState, pending: &mpsc::Receiver<(String, String)>, engine: &Engine) {
+/// for [`COALESCE`]; advance each ticket's chain on its events, its session's report, or its
+/// wake time. Blocks on the channel while nothing is pending, so an idle server does no work.
+fn work(state: &AppState, pending: &mpsc::Receiver<Message>, engine: &Engine) {
     let mut considered: HashSet<(String, Ulid)> = HashSet::new();
     let mut batches: BTreeMap<String, (Instant, Vec<Ulid>)> = BTreeMap::new();
+    let mut chains: HashMap<ChainKey, Chain> = HashMap::new();
     loop {
-        let next = batches.values().map(|(due, _)| *due).min();
+        let next = batches
+            .values()
+            .map(|(due, _)| *due)
+            .chain(chains.values().filter_map(|chain| chain.wake))
+            .min();
         let received = match next {
             None => pending.recv().map_err(|_| RecvTimeoutError::Disconnected),
             Some(due) => pending.recv_timeout(due.saturating_duration_since(Instant::now())),
         };
         match received {
-            Ok((store, id)) => {
+            Ok(Message::Event { store, id, kind }) => {
                 let Ok(id) = id.parse::<Ulid>() else { continue };
-                if considered.insert((store.clone(), id)) {
+                let key = (store, id);
+                if chains.contains_key(&key) {
+                    step(state, engine, &mut chains, key.clone(), None);
+                }
+                if (kind == "created" || kind == "changed") && considered.insert(key.clone()) {
                     let batch = batches
-                        .entry(store)
+                        .entry(key.0)
                         .or_insert_with(|| (Instant::now(), Vec::new()));
                     batch.0 = Instant::now() + COALESCE;
                     batch.1.push(id);
                 }
             }
+            Ok(Message::Finished { store, id, started }) => {
+                step(state, engine, &mut chains, (store, id), Some(started));
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
         let now = Instant::now();
+        let woken: Vec<ChainKey> = chains
+            .iter()
+            .filter(|(_, chain)| chain.wake.is_some_and(|at| at <= now))
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in woken {
+            step(state, engine, &mut chains, key, None);
+        }
         let due: Vec<String> = batches
             .iter()
             .filter(|(_, (at, _))| *at <= now)
@@ -180,7 +317,7 @@ fn work(state: &AppState, pending: &mpsc::Receiver<(String, String)>, engine: &E
             .collect();
         for store in due {
             if let Some((_, ids)) = batches.remove(&store) {
-                run_rules(state, &store, &ids, engine);
+                run_rules(state, &store, &ids, engine, &mut chains);
             }
         }
     }
@@ -217,14 +354,20 @@ fn checkout_for(state: &AppState, store_root: &Path) -> Option<(String, PathBuf,
         })
 }
 
-/// Run every enabled rule, in order, on one store's batch of new tickets. The first matching
-/// rule starts a ticket's session; a later matching rule notes that it was skipped.
-fn run_rules(state: &AppState, store_id: &str, ids: &[Ulid], engine: &Engine) {
+/// Offer one store's batch of new tickets to the enabled rules: each ticket that any rule matches
+/// gets a chain of its matching rules, in list order, and its first rule starts (HS2-EW11CA).
+fn run_rules(
+    state: &AppState,
+    store_id: &str,
+    ids: &[Ulid],
+    engine: &Engine,
+    chains: &mut HashMap<ChainKey, Chain>,
+) {
     let Some(entry) = state.host.get(store_id) else {
         return;
     };
     let store_root = entry.store.root().to_path_buf();
-    let Some((reference, project_root, settings)) = checkout_for(state, &store_root) else {
+    let Some((_, project_root, settings)) = checkout_for(state, &store_root) else {
         return;
     };
     let rules = match settings.automation_rules() {
@@ -239,49 +382,237 @@ fn run_rules(state: &AppState, store_id: &str, ids: &[Ulid], engine: &Engine) {
     }
     let group_names = GroupRegistry::for_checkout(&project_root).names().ok();
     let now = time::OffsetDateTime::now_utc();
-    let tickets: Vec<hotsheet_model::Ticket> = ids
+    for ticket in ids
         .iter()
         .filter_map(|id| entry.store.read_ticket(id).ok())
         .filter(|ticket| is_new(ticket, now))
-        .collect();
-    // The rule that started each ticket's session.
-    let mut started: HashMap<Ulid, String> = HashMap::new();
-    for rule in rules.iter().filter(|rule| rule.enabled) {
-        for ticket in tickets
+    {
+        let matching: Vec<AutomationRule> = rules
             .iter()
-            .filter(|ticket| rule_matches(rule, ticket, now, group_names.as_ref()))
-        {
-            if let Some(first) = started.get(&ticket.id) {
-                add_note(
-                    state,
-                    &entry,
-                    &ticket.id,
-                    format!("Automation rule {} skipped this ticket", rule.name.trim()),
-                    format!(
-                        "Automation rule **{}** also matched this ticket, but rule **{first}** \
-already started its AI session, so it started none.",
-                        rule.name.trim()
-                    ),
-                );
-                continue;
-            }
-            started.insert(ticket.id, rule.name.trim().to_owned());
-            session_rule(state, &entry, engine, &reference, &settings, rule, ticket);
+            .filter(|rule| rule.enabled && rule_matches(rule, &ticket, now, group_names.as_ref()))
+            .cloned()
+            .collect();
+        if matching.is_empty() {
+            continue;
+        }
+        let key = (store_id.to_owned(), ticket.id);
+        let mut chain = Chain {
+            rules: matching,
+            next: 0,
+            phase: Phase::Starting,
+            wake: None,
+        };
+        if start_next(state, &entry, engine, &key, &mut chain, &ticket) {
+            chains.insert(key, chain);
         }
     }
 }
 
-/// Ask the launcher to start a rule's AI session for one new ticket, or record on the ticket why
-/// it cannot start.
-fn session_rule(
+/// Advance one ticket's chain after an event, its session's start report (`finished`), or its
+/// wake time (HS2-EW11CA).
+fn step(
+    state: &AppState,
+    engine: &Engine,
+    chains: &mut HashMap<ChainKey, Chain>,
+    key: ChainKey,
+    finished: Option<bool>,
+) {
+    let Some(mut chain) = chains.remove(&key) else {
+        return;
+    };
+    if advance(state, engine, &key, &mut chain, finished) {
+        chains.insert(key, chain);
+    }
+}
+
+/// Whether the chain goes on. The current rule's turn ends when its session reports that it did
+/// not start, or when the session's claim is gone; then a claim someone else holds makes the chain
+/// wait, and a free ticket gets the next rule that still matches.
+fn advance(
+    state: &AppState,
+    engine: &Engine,
+    key: &ChainKey,
+    chain: &mut Chain,
+    finished: Option<bool>,
+) -> bool {
+    let Some(entry) = state.host.get(&key.0) else {
+        return false;
+    };
+    let Ok(ticket) = entry.store.read_ticket(&key.1) else {
+        return false;
+    };
+    if has_ended(&ticket) {
+        return false;
+    }
+    let holder = live_holder(&ticket);
+    match (&chain.phase, finished) {
+        // Events while a session starts wait for its report.
+        (Phase::Starting, None) => return true,
+        (Phase::Starting, Some(true)) => {
+            if let Some(holder) = holder.clone() {
+                chain.phase = Phase::Running { holder };
+                chain.wake = lease_wake(&ticket);
+                return true;
+            }
+        }
+        (Phase::Running { holder: session }, _) if holder.as_ref() == Some(session) => {
+            chain.wake = lease_wake(&ticket);
+            return true;
+        }
+        _ => {}
+    }
+    if let Some(holder) = holder {
+        let until = match chain.phase {
+            Phase::Waiting { until } => until,
+            _ => Instant::now() + engine.outside_wait,
+        };
+        if Instant::now() >= until {
+            skip_rest(state, &entry, &key.1, chain, &holder, engine.outside_wait);
+            return false;
+        }
+        chain.phase = Phase::Waiting { until };
+        chain.wake = Some(lease_wake(&ticket).map_or(until, |lease| lease.min(until)));
+        return true;
+    }
+    start_next(state, &entry, engine, key, chain, &ticket)
+}
+
+/// Start the chain's next rule whose search still matches the ticket; a rule that no longer
+/// matches, or cannot start, notes why and the next one is tried. False when none is left.
+fn start_next(
     state: &AppState,
     entry: &crate::multistore::StoreEntry,
     engine: &Engine,
+    key: &ChainKey,
+    chain: &mut Chain,
+    ticket: &hotsheet_model::Ticket,
+) -> bool {
+    let Some((reference, project_root, settings)) = checkout_for(state, entry.store.root()) else {
+        return false;
+    };
+    let group_names = GroupRegistry::for_checkout(&project_root).names().ok();
+    let total = chain.rules.len();
+    while chain.next < total {
+        let index = chain.next;
+        chain.next += 1;
+        let rule = &chain.rules[index];
+        let position = (total > 1).then_some((index + 1, total));
+        let label = rule_label(rule.name.trim(), position);
+        if index > 0
+            && !rule_matches(
+                rule,
+                ticket,
+                time::OffsetDateTime::now_utc(),
+                group_names.as_ref(),
+            )
+        {
+            add_note(
+                state,
+                entry,
+                &ticket.id,
+                format!("Automation rule {} skipped this ticket", rule.name.trim()),
+                format!(
+                    "Automation rule {label} no longer matches this ticket after the earlier \
+rules, so it started no session."
+                ),
+            );
+            continue;
+        }
+        let Some(request) =
+            session_request(state, entry, &reference, &settings, rule, ticket, position)
+        else {
+            continue;
+        };
+        let Some(sender) = engine.sender.upgrade() else {
+            return false;
+        };
+        // Built only for a real launch, so a report always belongs to the rule now starting.
+        let finished = Finished {
+            sender: Some((*sender).clone()),
+            store: key.0.clone(),
+            id: key.1,
+        };
+        (engine.launch)(request, finished);
+        chain.phase = Phase::Starting;
+        chain.wake = None;
+        return true;
+    }
+    false
+}
+
+/// The rules left when an outside claim outlasted the wait each note that they did not run.
+fn skip_rest(
+    state: &AppState,
+    entry: &crate::multistore::StoreEntry,
+    id: &Ulid,
+    chain: &Chain,
+    holder: &str,
+    waited: Duration,
+) {
+    let total = chain.rules.len();
+    let minutes = waited.as_secs().div_ceil(60);
+    for (index, rule) in chain.rules.iter().enumerate().skip(chain.next) {
+        let label = rule_label(rule.name.trim(), (total > 1).then_some((index + 1, total)));
+        add_note(
+            state,
+            entry,
+            id,
+            format!("Automation rule {} skipped this ticket", rule.name.trim()),
+            format!(
+                "Automation rule {label} started no session: `{holder}` held this ticket's \
+claim for more than {minutes} minutes after the earlier rules."
+            ),
+        );
+    }
+}
+
+/// Whether the ticket's work is over, so its chain ends: completed, verified, archived, deleted,
+/// moved, or closed.
+fn has_ended(ticket: &hotsheet_model::Ticket) -> bool {
+    matches!(
+        ticket.status,
+        Status::Completed | Status::Verified | Status::Archive | Status::Deleted | Status::Moved
+    ) || ticket.closed_at.is_some()
+}
+
+/// The worker holding the ticket's live claim, if any.
+fn live_holder(ticket: &hotsheet_model::Ticket) -> Option<String> {
+    let now = crate::now();
+    ticket.claimed_by.clone().filter(|_| {
+        ticket
+            .claim_lease_expires_at
+            .as_ref()
+            .is_none_or(|expires| expires.is_after(&now))
+    })
+}
+
+/// Just after the ticket's claim lease expires, when the chain looks again without an event.
+fn lease_wake(ticket: &hotsheet_model::Ticket) -> Option<Instant> {
+    let expires = ticket.claim_lease_expires_at.as_ref()?.instant()?;
+    let left = expires - time::OffsetDateTime::now_utc();
+    let left = Duration::try_from(left).unwrap_or(Duration::ZERO);
+    Some(Instant::now() + left + Duration::from_secs(1))
+}
+
+/// A rule's name for notes, bold, with its place in the chain when more than one rule matched.
+fn rule_label(name: &str, position: Option<(usize, usize)>) -> String {
+    match position {
+        Some((index, total)) => format!("**{name}** (rule {index} of {total})"),
+        None => format!("**{name}**"),
+    }
+}
+
+/// The launcher request for a rule's AI session on one ticket, or `None` after recording on the
+/// ticket why it cannot start.
+fn session_request(
+    state: &AppState,
+    entry: &crate::multistore::StoreEntry,
     reference: &str,
     settings: &Settings,
     rule: &AutomationRule,
     ticket: &hotsheet_model::Ticket,
-) {
+    position: Option<(usize, usize)>,
+) -> Option<SessionRequest> {
     let (command, prompt, mode) = match &rule.action {
         RuleAction::Instructions { instructions, mode } => {
             (SessionCommand::Instructions, instructions.clone(), *mode)
@@ -304,11 +635,11 @@ fn session_rule(
                         rule.name.trim()
                     ),
                     format!(
-                        "Automation rule **{}** could not start an AI session: the project has no AI command `{command_id}`.",
-                        rule.name.trim(),
+                        "Automation rule {} could not start an AI session: the project has no AI command `{command_id}`.",
+                        rule_label(rule.name.trim(), position),
                     ),
                 );
-                return;
+                return None;
             };
             (
                 SessionCommand::Saved {
@@ -326,7 +657,7 @@ fn session_rule(
         ticket.id
     );
     let prompt = session_prompt(&prompt, rule, &ticket.slug, &qualified);
-    (engine.launch)(SessionRequest {
+    Some(SessionRequest {
         reference: reference.to_owned(),
         rule_id: rule.id.clone(),
         rule_name: rule.name.trim().to_owned(),
@@ -336,7 +667,8 @@ fn session_rule(
         tool: rule.ai_tool.clone(),
         prompt,
         terminal: mode == SessionMode::Terminal,
-    });
+        position,
+    })
 }
 
 /// The turn a rule's session receives: the rule's instructions or its command's prompt, applied
@@ -364,7 +696,8 @@ work; a change that only prepares the ticket leaves its status as it is.",
 }
 
 /// Start the session through the AI command delivery path and record the outcome on the ticket.
-async fn start_session(state: &AppState, request: SessionRequest) {
+/// True when the session started, and so holds the ticket's claim.
+async fn start_session(state: &AppState, request: SessionRequest) -> bool {
     let start = if request.terminal {
         let claim_note = format!("Automation rule {}", request.rule_name);
         crate::routes::ticket_terminals::start_ai_terminal_for_ticket(
@@ -397,11 +730,15 @@ async fn start_session(state: &AppState, request: SessionRequest) {
     } else {
         "in the background"
     };
+    let started = matches!(
+        start,
+        crate::routes::command_schedules::TicketSessionStart::Started { .. }
+    );
     let Some((store, native)) = request.ticket_id.split_once(':') else {
-        return;
+        return started;
     };
     let (Some(entry), Ok(id)) = (state.host.get(store), native.parse::<Ulid>()) else {
-        return;
+        return started;
     };
     let runs = request.runs();
     let (summary, text) = match start {
@@ -411,8 +748,8 @@ async fn start_session(state: &AppState, request: SessionRequest) {
                 request.rule_name
             ),
             format!(
-                "Automation rule **{}** started an AI session ({tool}) {place} {runs} for this ticket.",
-                request.rule_name
+                "Automation rule {} started an AI session ({tool}) {place} {runs} for this ticket.",
+                request.rule_label()
             ),
         ),
         crate::routes::command_schedules::TicketSessionStart::Failed { reason } => (
@@ -421,14 +758,15 @@ async fn start_session(state: &AppState, request: SessionRequest) {
                 request.rule_name
             ),
             format!(
-                "Automation rule **{}** could not start an AI session {place} {runs} (`{reason}`).",
-                request.rule_name
+                "Automation rule {} could not start an AI session {place} {runs} (`{reason}`).",
+                request.rule_label()
             ),
         ),
     };
     let entry = entry.clone();
     let state = state.clone();
     let _ = tokio::task::spawn_blocking(move || add_note(&state, &entry, &id, summary, text)).await;
+    started
 }
 
 /// Add one note from the automation actor and announce the change.
@@ -483,6 +821,20 @@ mod tests {
         entry: crate::multistore::StoreEntry,
         code: PathBuf,
         launches: Arc<Mutex<Vec<SessionRequest>>>,
+        /// Each recorded launch's start report, by ticket slug, until the test reports it.
+        finishers: Arc<Mutex<Vec<(String, Finished)>>>,
+    }
+
+    impl Harness {
+        /// Report the start outcome of `slug`'s pending launch (HS2-EW11CA).
+        fn finish(&self, slug: &str, started: bool) {
+            let mut finishers = self.finishers.lock().unwrap();
+            let index = finishers
+                .iter()
+                .position(|(pending, _)| pending == slug)
+                .expect("a pending launch for the ticket");
+            finishers.remove(index).1.report(started);
+        }
     }
 
     /// A served Git store linked to a registered checkout, with the rules running on a launcher
@@ -493,6 +845,14 @@ mod tests {
 
     /// [`harness`], with `configure` adjusting the server state before the rules start.
     fn harness_with(configure: impl FnOnce(&Path, AppState) -> AppState) -> Harness {
+        harness_waiting(OUTSIDE_CLAIM_WAIT, configure)
+    }
+
+    /// [`harness_with`], with chains giving up on an outside claim after `outside_wait`.
+    fn harness_waiting(
+        outside_wait: Duration,
+        configure: impl FnOnce(&Path, AppState) -> AppState,
+    ) -> Harness {
         let dir = tempfile::tempdir().unwrap();
         let code = dir.path().join("code");
         std::fs::create_dir_all(&code).unwrap();
@@ -512,10 +872,18 @@ mod tests {
         state.host.register(state.default_entry());
         let entry = state.default_entry();
         let launches = Arc::new(Mutex::new(Vec::new()));
-        let launched = launches.clone();
-        drop(spawn_automation_with(
+        let finishers = Arc::new(Mutex::new(Vec::new()));
+        let (launched, finishing) = (launches.clone(), finishers.clone());
+        drop(spawn_engine(
             state.clone(),
-            Arc::new(move |request: SessionRequest| launched.lock().unwrap().push(request)),
+            Arc::new(move |request: SessionRequest, finished: Finished| {
+                finishing
+                    .lock()
+                    .unwrap()
+                    .push((request.ticket_slug.clone(), finished));
+                launched.lock().unwrap().push(request);
+            }),
+            outside_wait,
         ));
         Harness {
             _dir: dir,
@@ -523,6 +891,7 @@ mod tests {
             entry,
             code,
             launches,
+            finishers,
         }
     }
 
@@ -564,8 +933,8 @@ mod tests {
     /// HS2-V34WMB: an instructions rule (including one saved under the legacy `triage` kind)
     /// starts an AI session for each matching new ticket whose prompt is the rule's own
     /// instructions, so the session can do any work; there is no field list or JSON reply. A
-    /// later matching rule notes that it was skipped, a disabled rule and an unmatched ticket start
-    /// nothing, and later edits never start another session.
+    /// later matching rule runs after the first one's session (HS2-EW11CA), a disabled rule and an
+    /// unmatched ticket start nothing, and later edits never start another session.
     #[tokio::test(flavor = "multi_thread")]
     async fn hs2_v34wmb_instructions_rule_starts_a_session_with_its_instructions() {
         let harness = harness();
@@ -590,14 +959,8 @@ mod tests {
         harness.state.changed_in(&harness.entry, "changed", &second);
         harness.state.changed_in(&harness.entry, "created", &other);
         assert!(
-            wait_for(|| {
-                harness.launches.lock().unwrap().len() == 2
-                    && [first.id, second.id]
-                        .iter()
-                        .all(|id| notes_with(&harness, id, "also matched this ticket") == 1)
-            })
-            .await,
-            "both matching tickets started one session each"
+            wait_for(|| harness.launches.lock().unwrap().len() == 2).await,
+            "both matching tickets started their first rule's session"
         );
         let launches = harness.launches.lock().unwrap().clone();
         for ticket in [&first, &second] {
@@ -618,22 +981,25 @@ mod tests {
                 !launch.prompt.contains("JSON"),
                 "no reply format is imposed"
             );
-            let skipped = harness
-                .entry
-                .store
-                .read_ticket(&ticket.id)
-                .unwrap()
-                .notes
-                .into_iter()
-                .find(|note| note.text.contains("also matched this ticket"))
+            assert_eq!(launch.position, Some((1, 2)));
+        }
+        // HS2-EW11CA: the second matching rule waits for the first session, then runs.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(harness.launches.lock().unwrap().len(), 2);
+        harness.finish(&first.slug, false);
+        harness.finish(&second.slug, false);
+        assert!(wait_for(|| harness.launches.lock().unwrap().len() == 4).await);
+        let launches = harness.launches.lock().unwrap().clone();
+        for ticket in [&first, &second] {
+            let later = launches
+                .iter()
+                .filter(|launch| launch.ticket_slug == ticket.slug)
+                .nth(1)
                 .unwrap();
-            assert!(skipped.text.contains(
-                "**UX intake command** also matched this ticket, but rule **Intake UX review**"
-            ));
-            assert_eq!(
-                skipped.actor.as_ref().and_then(|actor| actor.id.as_deref()),
-                Some(AUTOMATION_ACTOR)
-            );
+            assert_eq!(later.rule_id, "ux");
+            assert_eq!(later.position, Some((2, 2)));
+            assert_eq!(notes_with(&harness, &ticket.id, "also matched"), 0);
+            harness.finish(&ticket.slug, false);
         }
         assert!(
             launches
@@ -648,7 +1014,7 @@ mod tests {
         harness.state.changed_in(&harness.entry, "updated", &first);
         harness.state.changed_in(&harness.entry, "changed", &second);
         tokio::time::sleep(COALESCE + Duration::from_millis(500)).await;
-        assert_eq!(harness.launches.lock().unwrap().len(), 2);
+        assert_eq!(harness.launches.lock().unwrap().len(), 4);
     }
 
     /// HS2-V34WMB: an instructions rule saved with `mode: terminal` asks for a new terminal.
@@ -698,6 +1064,221 @@ mod tests {
         );
     }
 
+    /// Claim `ticket` for `worker` with a lease of `lease`, as a session or a person would.
+    fn claim_for(
+        harness: &Harness,
+        ticket: &hotsheet_model::Ticket,
+        worker: &str,
+        lease: Duration,
+    ) {
+        let now = crate::now();
+        let expires = hotsheet_model::Timestamp::from_datetime(
+            time::OffsetDateTime::now_utc() + time::Duration::try_from(lease).unwrap(),
+        );
+        let claimed = ops::claim_with_options(
+            &harness.entry.store,
+            &ticket.id,
+            &now,
+            expires,
+            worker,
+            None,
+            None,
+            ops::ClaimStart::Keep,
+        )
+        .unwrap();
+        harness
+            .state
+            .changed_in(&harness.entry, "claimed", &claimed);
+    }
+
+    fn release_for(harness: &Harness, ticket: &hotsheet_model::Ticket, worker: &str) {
+        let released = ops::release(
+            &harness.entry.store,
+            &ticket.id,
+            crate::now(),
+            worker,
+            false,
+        )
+        .unwrap();
+        harness
+            .state
+            .changed_in(&harness.entry, "released", &released);
+    }
+
+    fn patch(harness: &Harness, ticket: &hotsheet_model::Ticket, patch: ops::TicketPatch) {
+        let updated = ops::update(&harness.entry.store, &ticket.id, crate::now(), patch).unwrap();
+        harness
+            .state
+            .changed_in(&harness.entry, "updated", &updated);
+    }
+
+    fn launched_rules(harness: &Harness, ticket: &hotsheet_model::Ticket) -> Vec<String> {
+        harness
+            .launches
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|launch| launch.ticket_slug == ticket.slug)
+            .map(|launch| launch.rule_id.clone())
+            .collect()
+    }
+
+    /// HS2-EW11CA: every matching rule runs, in order, one at a time. The next rule waits while the
+    /// previous rule's session holds the claim, even across the session's own edits; a later rule
+    /// whose search no longer matches notes that and is passed over; a terminal rule's turn lasts
+    /// until its terminal's claim is released.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_ew11ca_rules_run_in_order_after_each_session_releases() {
+        let harness = harness();
+        set_rules(
+            &harness,
+            serde_json::json!([
+                {"id": "first", "name": "Determine milestone",
+                 "action": {"kind": "instructions", "instructions": "Pick a milestone."}},
+                {"id": "second", "name": "Triage", "when": "tag:triage",
+                 "action": {"kind": "instructions", "instructions": "Triage it."}},
+                {"id": "third", "name": "Visible review",
+                 "action": {"kind": "instructions", "instructions": "Review it.", "mode": "terminal"}}
+            ]),
+        );
+        let ticket = create(&harness, "Chained", &["triage"]);
+        harness.state.changed_in(&harness.entry, "created", &ticket);
+        assert!(wait_for(|| harness.launches.lock().unwrap().len() == 1).await);
+        assert_eq!(harness.launches.lock().unwrap()[0].position, Some((1, 3)));
+        claim_for(&harness, &ticket, "session-one", Duration::from_secs(1800));
+        harness.finish(&ticket.slug, true);
+        // The session's own edit (removing the tag) does not end its turn.
+        patch(
+            &harness,
+            &ticket,
+            ops::TicketPatch {
+                tags: Some(Vec::new()),
+                ..ops::TicketPatch::default()
+            },
+        );
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(launched_rules(&harness, &ticket), ["first"]);
+        release_for(&harness, &ticket, "session-one");
+        assert!(wait_for(|| launched_rules(&harness, &ticket).len() == 2).await);
+        assert_eq!(launched_rules(&harness, &ticket), ["first", "third"]);
+        assert_eq!(
+            notes_with(
+                &harness,
+                &ticket.id,
+                "**Triage** (rule 2 of 3) no longer matches"
+            ),
+            1
+        );
+        let third = harness.launches.lock().unwrap()[1].clone();
+        assert!(third.terminal);
+        assert_eq!(third.position, Some((3, 3)));
+        // The terminal's claim holds the turn until the terminal closes; then the chain is done.
+        claim_for(
+            &harness,
+            &ticket,
+            "claude-terminal-1",
+            Duration::from_secs(1800),
+        );
+        harness.finish(&ticket.slug, true);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        release_for(&harness, &ticket, "claude-terminal-1");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(launched_rules(&harness, &ticket).len(), 2);
+    }
+
+    /// HS2-EW11CA: a rule whose session fails to start leaves its note and the chain continues; a
+    /// ticket completed by an earlier rule ends the chain without further rules or notes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_ew11ca_a_failure_continues_and_an_ended_ticket_stops_the_chain() {
+        let harness = harness();
+        set_commands(&harness);
+        set_rules(
+            &harness,
+            serde_json::json!([
+                {"id": "a", "name": "A", "action": {"kind": "instructions", "instructions": "A."}},
+                {"id": "gone", "name": "Missing", "action": {"kind": "session", "command_id": "nope"}},
+                {"id": "b", "name": "B", "action": {"kind": "instructions", "instructions": "B."}},
+                {"id": "c", "name": "C", "action": {"kind": "instructions", "instructions": "C."}}
+            ]),
+        );
+        let ticket = create(&harness, "Chained", &[]);
+        harness.state.changed_in(&harness.entry, "created", &ticket);
+        assert!(wait_for(|| harness.launches.lock().unwrap().len() == 1).await);
+        harness.finish(&ticket.slug, false);
+        assert!(wait_for(|| launched_rules(&harness, &ticket).len() == 2).await);
+        assert_eq!(launched_rules(&harness, &ticket), ["a", "b"]);
+        assert_eq!(
+            notes_with(
+                &harness,
+                &ticket.id,
+                "**Missing** (rule 2 of 4) could not start an AI session: the project has no AI command `nope`"
+            ),
+            1
+        );
+        patch(
+            &harness,
+            &ticket,
+            ops::TicketPatch {
+                status: Some(Status::Completed),
+                ..ops::TicketPatch::default()
+            },
+        );
+        harness.finish(&ticket.slug, false);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(launched_rules(&harness, &ticket), ["a", "b"]);
+        assert_eq!(notes_with(&harness, &ticket.id, "**C**"), 0);
+    }
+
+    /// HS2-EW11CA: a claim someone else holds between rules makes the chain wait; its release
+    /// resumes the chain, and a claim held past the wait makes each remaining rule note that it
+    /// did not run. A session whose lease lapses without a release event ends its turn at expiry.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_ew11ca_an_outside_claim_waits_then_resumes_or_gives_up() {
+        let harness = harness_waiting(Duration::from_secs(2), |_, state| state);
+        set_rules(
+            &harness,
+            serde_json::json!([
+                {"id": "a", "name": "A", "action": {"kind": "instructions", "instructions": "A."}},
+                {"id": "b", "name": "B", "action": {"kind": "instructions", "instructions": "B."}},
+                {"id": "c", "name": "C", "action": {"kind": "instructions", "instructions": "C."}}
+            ]),
+        );
+        let resumed = create(&harness, "Resumed", &[]);
+        let held = create(&harness, "Held", &[]);
+        let lapsed = create(&harness, "Lapsed", &[]);
+        for ticket in [&resumed, &held, &lapsed] {
+            harness.state.changed_in(&harness.entry, "created", ticket);
+        }
+        assert!(wait_for(|| harness.launches.lock().unwrap().len() == 3).await);
+
+        claim_for(&harness, &resumed, "person", Duration::from_secs(1800));
+        harness.finish(&resumed.slug, false);
+        claim_for(&harness, &held, "person", Duration::from_secs(1800));
+        harness.finish(&held.slug, false);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(launched_rules(&harness, &resumed), ["a"]);
+        release_for(&harness, &resumed, "person");
+        assert!(wait_for(|| launched_rules(&harness, &resumed) == ["a", "b"]).await);
+
+        // No event arrives for `held` or `lapsed`: their wake times move them on.
+        claim_for(&harness, &lapsed, "session-a", Duration::from_secs(1));
+        harness.finish(&lapsed.slug, true);
+        assert!(wait_for(|| launched_rules(&harness, &lapsed) == ["a", "b"]).await);
+        assert!(
+            wait_for(|| notes_with(&harness, &held.id, "held this ticket's claim") == 2).await,
+            "each remaining rule notes that it did not run"
+        );
+        assert_eq!(
+            notes_with(
+                &harness,
+                &held.id,
+                "**B** (rule 2 of 3) started no session: `person` held this ticket's claim"
+            ),
+            1
+        );
+        assert_eq!(launched_rules(&harness, &held), ["a"]);
+    }
+
     #[test]
     fn hs2_v34wmb_rule_command_is_an_ai_command_named_for_the_rule() {
         let command = rule_command("intake", "Intake UX review");
@@ -734,8 +1315,9 @@ mod tests {
     }
 
     /// HS2-DFC0T3: a background session rule asks the launcher once per matching new ticket,
-    /// with the command's prompt applied to that ticket and the rule's tool; only the first
-    /// matching session rule launches, and an unmatched ticket never does.
+    /// with the command's prompt applied to that ticket and the rule's tool; a later matching rule
+    /// launches after the first one's session (HS2-EW11CA), and an unmatched ticket's own rule
+    /// still does.
     #[tokio::test(flavor = "multi_thread")]
     async fn hs2_dfc0t3_session_rule_launches_the_command_for_each_match() {
         let harness = harness();
@@ -791,10 +1373,18 @@ mod tests {
             rest.rule_id, "again",
             "the unmatched ticket falls to the next rule"
         );
-        assert!(
-            wait_for(|| notes_with(&harness, &first.id, "also matched this ticket") == 1).await,
-            "the second rule notes that it skipped the first ticket"
+        assert_eq!(
+            rest.position, None,
+            "one matching rule has no chain position"
         );
+        harness.finish(&first.slug, false);
+        assert!(wait_for(|| harness.launches.lock().unwrap().len() == 3).await);
+        let second = harness.launches.lock().unwrap()[2].clone();
+        assert_eq!(
+            (second.ticket_slug.as_str(), second.rule_id.as_str()),
+            (first.slug.as_str(), "again")
+        );
+        assert_eq!(second.position, Some((2, 2)));
     }
 
     /// HS2-DFC0T3: a rule naming a missing or shell command never launches; each leaves one
@@ -868,6 +1458,7 @@ mod tests {
                 tool: Some("hs2-dfc0t3-missing-tool".into()),
                 prompt: "Split it.".into(),
                 terminal: false,
+                position: None,
             },
         )
         .await;
@@ -911,6 +1502,7 @@ mod tests {
                 tool: Some("hs2-v34wmb-missing-tool".into()),
                 prompt: "Do the intake work.".into(),
                 terminal: false,
+                position: None,
             },
         )
         .await;
@@ -1036,6 +1628,7 @@ args = ["--synthetic"]
             tool: None,
             prompt: "Split it into tickets.".into(),
             terminal: true,
+            position: None,
         }
     }
 

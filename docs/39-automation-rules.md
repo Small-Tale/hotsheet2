@@ -46,9 +46,27 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   edit fields, split the ticket into new tickets, add notes, or change code. There is no reply
   format or allowed-changes list. A `session` rule's session receives a saved AI command's
   prompt instead (below).
-- **One session per ticket.** Only the first matching rule, in list order, starts a ticket's
-  session. Each later rule that also matches adds a note from `hotsheet-automation` saying that
-  it was skipped and which rule started the session.
+- **Every matching rule runs, one at a time (HS2-EW11CA).** Each enabled rule whose search
+  matches a new ticket runs on it, in list order. The next rule's session starts only after the
+  previous rule's session has released the ticket: it finished, failed, or its terminal closed.
+  A session whose claim lease lapses without a release also ends its turn at the lease's expiry.
+  When more than one rule matched, each rule's notes say where it is in the chain ("rule 2 of 3").
+  - **Searched again.** When a later rule's turn comes, its search is evaluated again against the
+    ticket as it is then, so an earlier rule's change can make it stop matching. Such a rule adds a
+    note saying that it no longer matches and started no session.
+  - **Ended tickets.** A ticket that has been completed, verified, archived, closed, trashed or
+    moved by then ends the chain; the remaining rules do nothing.
+  - **Someone else's claim.** If another worker or a person holds the ticket's claim when a rule's
+    turn comes, the remaining rules wait for its release, for up to one hour. After that, each
+    remaining rule adds a note saying that it started no session and who held the claim.
+  - **Failures.** A rule that cannot start its session, or whose delivery fails, notes why as
+    below, and the chain goes on with the next rule.
+  - **Prepared, not started.** With HS2-QZVKDV's claims, prepare-only rules leave the ticket Not
+    Started across the whole chain.
+  - **No polling.** The chain advances on the ticket's change events (a claim's release) and on
+    its claim lease's expiry, never on a timer.
+  - **Restart.** The waiting rules are kept in memory only. A server restart drops them, and the
+    ticket is not offered to the rules again.
 - **Cost.** Each matching ticket gets its own session, so a broad search on a busy project starts
   many sessions. Narrow the search to the tickets the work is for.
 
