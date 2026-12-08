@@ -2105,18 +2105,25 @@ test('HS2-MKCJZN leads the Host Stats Resources box with a full-width per-core m
     const placed = async (label: string) => {
       const meter = host.locator('[data-component="cpu-core-meter"]');
       await expect(meter).toHaveAttribute('data-cores', String(cores.length));
-      const geometry = await host.evaluate((root) => {
-        const rect = (node: Element | null) => node!.getBoundingClientRect();
-        const meter = rect(root.querySelector('[data-component="cpu-core-meter"]')),
-          metrics = rect(root.querySelector('section.host-resource-summary__metric')!.parentElement),
-          gauge = rect(root.querySelector('section[aria-label^="CPU:"]'));
-        return { meter, metrics, gauge, overflow: root.scrollWidth - root.clientWidth };
-      });
-      // Above the CPU and GPU percentages, across the same full content width as the metrics.
-      expect(geometry.meter.bottom, label).toBeLessThanOrEqual(geometry.gauge.top);
-      expect(Math.abs(geometry.meter.left - geometry.metrics.left), label).toBeLessThanOrEqual(1);
-      expect(Math.abs(geometry.meter.right - geometry.metrics.right), label).toBeLessThanOrEqual(1);
-      expect(geometry.overflow, label).toBeLessThanOrEqual(1);
+      // HS2-WYHFF6: under load WebKit delivers the resize and the rail's slide after setViewportSize
+      // returns, so a single read could land mid-reflow. Wait for the resting rail and motion, then
+      // retry the read until the settled layout holds; the 1px limit is unchanged.
+      await expectProjectSidebarLayout(page, true);
+      await waitForSettledMotion(page);
+      await expect(async () => {
+        const geometry = await host.evaluate((root) => {
+          const rect = (node: Element | null) => node!.getBoundingClientRect();
+          const meter = rect(root.querySelector('[data-component="cpu-core-meter"]')),
+            metrics = rect(root.querySelector('section.host-resource-summary__metric')!.parentElement),
+            gauge = rect(root.querySelector('section[aria-label^="CPU:"]'));
+          return { meter, metrics, gauge, overflow: root.scrollWidth - root.clientWidth };
+        });
+        // Above the CPU and GPU percentages, across the same full content width as the metrics.
+        expect(geometry.meter.bottom, label).toBeLessThanOrEqual(geometry.gauge.top);
+        expect(Math.abs(geometry.meter.left - geometry.metrics.left), label).toBeLessThanOrEqual(1);
+        expect(Math.abs(geometry.meter.right - geometry.metrics.right), label).toBeLessThanOrEqual(1);
+        expect(geometry.overflow, label).toBeLessThanOrEqual(1);
+      }).toPass({ timeout: 10_000 });
     };
     for (const count of [8, 12, 32]) {
       cores = Array.from({ length: count }, (_, index) => [0, 100, 35, 82][index % 4]);
