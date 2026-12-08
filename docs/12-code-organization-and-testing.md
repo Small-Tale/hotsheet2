@@ -200,6 +200,12 @@ crate boundary preserves. Decision + rationale: [09](09-technology-decisions.md)
   Vite, Vitest, Playwright and other tooling), naming the import chain. Type-only imports
   are ignored. There is no allowlist: browser code that needs Node work calls the bridge.
   A synthetic fixture proves each edge kind is followed.
+- `clients/web/package.json` overrides `@hono/vite-dev-server`'s `@hono/node-server` with the app's
+  own pinned version (`$@hono/node-server`, 2.x) (HS2-20DCV8). The dev server's 0.26.1 asks for
+  `^1.19.11`, whose `serveStatic` double-decodes paths (GHSA-rmxm-3fg6-px4f, fixed in 2.1.3). The dev
+  server uses only `getRequestListener` and `conninfo`, which 2.x keeps. Every Playwright run and
+  `scripts/stable-dev.e2e.test.mjs` go through it. Drop the override when a `@hono/vite-dev-server`
+  release accepts node-server 2.x.
 - Git checkouts keep text files LF on every platform through the root
   `.gitattributes` (`* text=auto eol=lf`, HS2-AHE5SV). This makes the same tracked
   Markdown, workflow, and source bytes pass Prettier on Windows when Git's

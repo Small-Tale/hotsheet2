@@ -96,5 +96,10 @@
     "source": "./kerf.components.json",
     "output": "./ai/component-composition.generated.json",
     "selectionOutput": "./ai/component-catalog-extension.json"
+  },
+  "overrides": {
+    "@hono/vite-dev-server": {
+      "@hono/node-server": "$@hono/node-server"
+    }
   }
 }
