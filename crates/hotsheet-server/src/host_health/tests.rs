@@ -887,6 +887,22 @@ impl super::live_cpu::CoreSource for ScriptedCores {
     }
 }
 
+/// [`ScriptedCores`] that also reports core kinds (HS2-MS8V19).
+struct KindedCores {
+    cores: ScriptedCores,
+    kinds: Vec<super::core_kind::CoreKind>,
+}
+
+impl super::live_cpu::CoreSource for KindedCores {
+    fn ticks(&mut self) -> Option<Vec<(u64, u64)>> {
+        self.cores.ticks()
+    }
+
+    fn kinds(&mut self) -> Vec<super::core_kind::CoreKind> {
+        self.kinds.clone()
+    }
+}
+
 // ---- other disks (HS2-NHK8V8) ------------------------------------------------------------
 
 fn volume(id: &str, label: &str, free_gib: u64) -> source::VolumeReading {
@@ -1609,6 +1625,47 @@ mod server {
         .await;
         assert!(resumed["seq"].as_u64().unwrap() > held);
         assert_eq!(resumed["status"], "live");
+    }
+
+    #[tokio::test]
+    async fn ms8v19_live_frames_carry_core_kinds_only_when_they_match_the_cores() {
+        use super::super::core_kind::CoreKind;
+        use std::time::Duration;
+        for (kinds, expected) in [
+            (
+                vec![CoreKind::Efficiency, CoreKind::Performance],
+                Some(serde_json::json!(["efficiency", "performance"])),
+            ),
+            // A count that does not match the cores is dropped, not realigned.
+            (vec![CoreKind::Performance], None),
+            (Vec::new(), None),
+        ] {
+            let (_dir, state) = state();
+            let router = app(state.clone());
+            let live = &state.host_health.live_cpu;
+            live.set_timing(
+                Duration::from_millis(30),
+                Duration::from_millis(10),
+                Duration::from_millis(300),
+            );
+            live.set_source(Box::new(super::KindedCores {
+                cores: super::ScriptedCores {
+                    reads: 0,
+                    fail_at: None,
+                },
+                kinds,
+            }));
+            let (_, frame) = json(
+                &router,
+                "GET",
+                "/host-health/cpu?after=0&timeout_ms=5000",
+                None,
+            )
+            .await;
+            assert_eq!(frame["status"], "live");
+            assert_eq!(frame["core_percent"], serde_json::json!([50.0, 0.0]));
+            assert_eq!(frame.get("core_kind").cloned(), expected);
+        }
     }
 
     #[tokio::test]

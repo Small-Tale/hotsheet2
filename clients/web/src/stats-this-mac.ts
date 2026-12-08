@@ -1,4 +1,4 @@
-import type { HostCpuFrame } from './host-cpu-feed';
+import { frameCoreKinds, type HostCpuCoreKind, type HostCpuFrame } from './host-cpu-feed';
 import type {
   HostHealthDiskVolume,
   HostHealthSignalId,
@@ -34,6 +34,8 @@ export interface ThisMacCard {
   trend?: { values: number[]; label: string };
   /** Each logical core's busy percent from the live feed (HS2-CPFBWP), for the per-core meter. */
   cores?: number[];
+  /** Each of `cores`' kind (HS2-MS8V19), when the host can tell its cores apart. */
+  coreKinds?: HostCpuCoreKind[];
 }
 
 const GIB = 1024 ** 3;
@@ -154,7 +156,7 @@ export function cpuTrend(history: HostHealthSignals['cpu']['history']): ThisMacC
 /** A live frame with values (HS2-CPFBWP); anything else leaves the card on the sampled snapshot. */
 const liveValues = (live: HostCpuFrame | undefined) =>
   live?.status === 'live' && live.busy_percent !== null
-    ? { busy: live.busy_percent, cores: live.core_percent }
+    ? { busy: live.busy_percent, cores: live.core_percent, kinds: frameCoreKinds(live) }
     : undefined;
 
 function cpuCard(cpu: HostHealthSignals['cpu'], live?: HostCpuFrame): ThisMacCard {
@@ -187,7 +189,7 @@ function cpuCard(cpu: HostHealthSignals['cpu'], live?: HostCpuFrame): ThisMacCar
     details,
     ...(processLine === undefined ? {} : { processLine }),
     ...(trend === undefined ? {} : { trend }),
-    ...(now?.cores.length ? { cores: now.cores } : {}),
+    ...(now?.cores.length ? { cores: now.cores, ...(now.kinds ? { coreKinds: now.kinds } : {}) } : {}),
   };
 }
 

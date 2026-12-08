@@ -10,6 +10,9 @@ import { type ResponseParser, ServerResponseShapeError } from './server-response
  */
 export type HostCpuStatus = 'live' | 'starting' | 'unavailable' | 'unsupported';
 
+/** A logical core's kind from the host's CPU topology (HS2-MS8V19). */
+export type HostCpuCoreKind = 'performance' | 'standard' | 'efficiency' | 'unknown';
+
 export interface HostCpuFrame {
   seq: number;
   status: HostCpuStatus;
@@ -17,10 +20,16 @@ export interface HostCpuFrame {
   busy_percent: number | null;
   /** Each logical core's busy percent over the interval, in OS order. */
   core_percent: number[];
+  /**
+   * Each core's kind, parallel to `core_percent` (HS2-MS8V19). Absent when the server cannot tell the cores
+   * apart, from older servers, and on uniform machines.
+   */
+  core_kind?: HostCpuCoreKind[];
   interval_ms: number;
 }
 
 const STATUSES: readonly string[] = ['live', 'starting', 'unavailable', 'unsupported'];
+const CORE_KINDS: readonly string[] = ['performance', 'standard', 'efficiency', 'unknown'];
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -34,10 +43,25 @@ export const parseHostCpuFrame: ResponseParser<HostCpuFrame> = (value) => {
     (value.busy_percent === null || typeof value.busy_percent === 'number') &&
     Array.isArray(value.core_percent) &&
     value.core_percent.every((item) => typeof item === 'number') &&
+    (value.core_kind === undefined ||
+      (Array.isArray(value.core_kind) && value.core_kind.every((item) => CORE_KINDS.includes(item as string)))) &&
     typeof value.interval_ms === 'number';
   if (!ok) throw new ServerResponseShapeError('live CPU');
   return value as unknown as HostCpuFrame;
 };
+
+/**
+ * A frame's per-core kinds when they describe its cores (HS2-MS8V19): the same count as `core_percent` and at
+ * least one known kind. Anything else draws every core alike.
+ */
+export function frameCoreKinds(
+  frame: Pick<HostCpuFrame, 'core_percent' | 'core_kind'> | undefined,
+): HostCpuCoreKind[] | undefined {
+  const kinds = frame?.core_kind;
+  return kinds?.length && kinds.length === frame?.core_percent.length && kinds.some((kind) => kind !== 'unknown')
+    ? kinds
+    : undefined;
+}
 
 export interface HostPollFeedState<Frame> {
   frame?: Frame;

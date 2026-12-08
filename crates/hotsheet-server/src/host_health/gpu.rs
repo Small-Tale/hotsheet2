@@ -117,58 +117,13 @@ pub(super) fn sample() -> GpuReadings {
 
 #[cfg(target_os = "macos")]
 mod macos {
+    use super::super::iokit::{self, IoObject, property};
     use super::{GpuSample, Probe, model_name};
-    use core_foundation::base::{CFAllocatorRef, CFType, TCFType};
+    use core_foundation::base::CFType;
     use core_foundation::data::CFData;
-    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef, CFMutableDictionaryRef};
+    use core_foundation::dictionary::CFDictionary;
     use core_foundation::number::CFNumber;
     use core_foundation::string::CFString;
-    use libc::{boolean_t, kern_return_t, mach_port_t};
-    use std::{num::NonZeroU32, ptr};
-
-    #[link(name = "IOKit", kind = "framework")]
-    unsafe extern "C" {
-        fn IOServiceMatching(name: *const libc::c_char) -> CFDictionaryRef;
-        fn IOServiceGetMatchingServices(
-            main_port: mach_port_t,
-            matching: CFDictionaryRef,
-            existing: *mut mach_port_t,
-        ) -> kern_return_t;
-        fn IOIteratorNext(iterator: mach_port_t) -> mach_port_t;
-        fn IOIteratorIsValid(iterator: mach_port_t) -> boolean_t;
-        fn IOObjectRelease(object: mach_port_t) -> kern_return_t;
-        fn IORegistryEntryGetRegistryEntryID(
-            entry: mach_port_t,
-            entry_id: *mut u64,
-        ) -> kern_return_t;
-        fn IORegistryEntryGetParentEntry(
-            entry: mach_port_t,
-            plane: *const libc::c_char,
-            parent: *mut mach_port_t,
-        ) -> kern_return_t;
-        fn IORegistryEntryCreateCFProperties(
-            entry: mach_port_t,
-            properties: *mut CFMutableDictionaryRef,
-            allocator: CFAllocatorRef,
-            options: u32,
-        ) -> kern_return_t;
-    }
-
-    struct IoObject(NonZeroU32);
-
-    impl Drop for IoObject {
-        fn drop(&mut self) {
-            // SAFETY: this wrapper owns one reference to a nonzero IOKit handle.
-            unsafe { IOObjectRelease(self.0.get()) };
-        }
-    }
-
-    fn property(dictionary: &CFDictionary, key: &CFString) -> Option<CFType> {
-        let value = dictionary.find(key.as_CFTypeRef())?;
-        // SAFETY: IOKit registry properties are CF objects. The live dictionary
-        // keeps the borrowed value valid until wrap_under_get_rule retains it.
-        Some(unsafe { CFType::wrap_under_get_rule(*value) })
-    }
 
     fn percent(properties: &CFDictionary, statistics: &CFString, busy: &CFString) -> Probe<u8> {
         let Some(statistics) = property(properties, statistics) else {
@@ -186,22 +141,8 @@ mod macos {
             .map_or(Probe::Unavailable, |value| Probe::Value(value as u8))
     }
 
-    fn entry_properties(entry: &IoObject) -> Option<CFDictionary> {
-        let mut properties = ptr::null_mut();
-        // SAFETY: the live entry is borrowed, the out-pointer is writable, and
-        // a null allocator requests the default. Success transfers ownership.
-        let result = unsafe {
-            IORegistryEntryCreateCFProperties(entry.0.get(), &mut properties, ptr::null(), 0)
-        };
-        if result != 0 || properties.is_null() {
-            return None;
-        }
-        // SAFETY: the successful call returned an owned property dictionary.
-        Some(unsafe { CFDictionary::wrap_under_create_rule(properties.cast_const()) })
-    }
-
     fn model(properties: &CFDictionary, key: &CFString) -> Option<String> {
-        let value = property(properties, key)?;
+        let value: CFType = property(properties, key)?;
         if let Some(text) = value.downcast::<CFString>() {
             return model_name(text.to_string().as_bytes());
         }
@@ -218,47 +159,20 @@ mod macos {
         if let Some(name) = properties.and_then(|properties| model(properties, key)) {
             return Some(name);
         }
-        let mut parent = 0;
-        // SAFETY: the live entry and static plane name are borrowed; the out-pointer is writable.
-        let result = unsafe {
-            IORegistryEntryGetParentEntry(entry.0.get(), c"IOService".as_ptr(), &mut parent)
-        };
-        if result != 0 {
-            return None;
-        }
-        let parent = IoObject(NonZeroU32::new(parent)?);
-        model(&entry_properties(&parent)?, key)
+        let parent = entry.parent(c"IOService")?;
+        model(&parent.properties()?, key)
     }
 
     pub(super) fn sample_devices() -> Option<Vec<GpuSample>> {
-        let mut iterator = 0;
-        // SAFETY: the service name is static, matching consumes the dictionary,
-        // and the out-parameter receives an owned iterator on success.
-        let result = unsafe {
-            let matching = IOServiceMatching(c"IOAccelerator".as_ptr());
-            if matching.is_null() {
-                return None;
-            }
-            IOServiceGetMatchingServices(0, matching, &mut iterator)
-        };
-        if result != 0 {
-            return None;
-        }
-        let iterator = IoObject(NonZeroU32::new(iterator)?);
+        let entries = iokit::matching_services(c"IOAccelerator")?;
         let statistics = CFString::from_static_string("PerformanceStatistics");
         let busy = CFString::from_static_string("Device Utilization %");
         let model_key = CFString::from_static_string("model");
         let mut devices = Vec::new();
-        // SAFETY: the iterator remains live; each nonzero handle is an owned entry.
-        while let Some(entry) = NonZeroU32::new(unsafe { IOIteratorNext(iterator.0.get()) }) {
-            let entry = IoObject(entry);
-            let mut id = 0;
-            // SAFETY: the live entry is borrowed and the ID out-pointer is writable.
-            if unsafe { IORegistryEntryGetRegistryEntryID(entry.0.get(), &mut id) } != 0 || id == 0
-            {
-                return None;
-            }
-            let properties = entry_properties(&entry);
+        for entry in entries {
+            // A missing id discards the partial set; the next sample tries again.
+            let id = entry.registry_id()?;
+            let properties = entry.properties();
             let percent = properties
                 .as_ref()
                 .map_or(Probe::Unavailable, |properties| {
@@ -270,14 +184,13 @@ mod macos {
                 percent,
             ));
         }
-        // SAFETY: the iterator is live. A topology change can invalidate this
-        // traversal, so discard the partial set and try on the next sample.
-        (unsafe { IOIteratorIsValid(iterator.0.get()) } != 0).then_some(devices)
+        Some(devices)
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
+        use core_foundation::base::TCFType;
 
         fn statistics(properties: &[(CFString, CFType)]) -> CFDictionary {
             CFDictionary::from_CFType_pairs(properties).into_untyped()

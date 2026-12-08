@@ -148,6 +148,10 @@ describe('HS2-NS0AYR This Mac cards', () => {
     const snapshot = hostHealthFixture('normal');
     const cpu = thisMacCards(snapshot, live).find((item) => item.id === 'cpu');
     expect(cpu).toMatchObject({ headline: '61%', details: ['2 cores · top: cargo (88%)'], cores: [90, 32.8] });
+    expect(cpu?.coreKinds).toBeUndefined();
+    // HS2-MS8V19: matching core kinds travel with the cores.
+    const kinded = { ...live, core_kind: ['performance' as const, 'efficiency' as const] };
+    expect(thisMacCards(snapshot, kinded)[2]).toMatchObject({ coreKinds: ['performance', 'efficiency'] });
     // Anything but a live frame leaves the sampled reading alone.
     for (const status of ['starting', 'unavailable', 'unsupported'] as const)
       expect(thisMacCards(snapshot, { ...live, status, busy_percent: null, core_percent: [] })[2]).toMatchObject({

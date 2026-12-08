@@ -197,7 +197,7 @@ export function HostResourceSummary({
         // details (HS2-MKCJZN, reviewer's choice).
         <List gap="m">
           {readings.cpuCores?.length ? (
-            <CpuCoreMeter cores={readings.cpuCores} width="fill" />
+            <CpuCoreMeter cores={readings.cpuCores} kinds={readings.cpuCoreKinds} width="fill" />
           ) : readings.cpuTrend.length > 1 ? (
             <GlanceSparkline values={readings.cpuTrend} max={100} tone="brand" label="Recent CPU usage, percent" />
           ) : null}

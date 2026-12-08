@@ -22,6 +22,29 @@ export function HostResourceSummaryDemo() {
           layout="page"
         />
       </CatalogExample>
+      <CatalogExample label="Host Stats with Per-Core CPU by Core Type" viewport={{ width: 'sidebar' }}>
+        <HostResourceSummary
+          readings={{
+            ...hostGaugeDemoReadings,
+            cpuCores: [6, 3, 72, 41, 18, 86, 54, 33, 9, 61],
+            cpuCoreKinds: [
+              'efficiency',
+              'efficiency',
+              'performance',
+              'performance',
+              'performance',
+              'performance',
+              'performance',
+              'performance',
+              'performance',
+              'performance',
+            ],
+            cpuCoreCount: 10,
+          }}
+          summary={projectSidebarLiveSummary}
+          layout="page"
+        />
+      </CatalogExample>
       <CatalogExample label="Busy AI Rate" viewport={{ width: 'sidebar' }}>
         <HostResourceSummary readings={hostGaugeDemoReadings} summary={busyAiSummary} />
       </CatalogExample>

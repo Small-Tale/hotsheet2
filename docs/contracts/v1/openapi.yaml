@@ -38460,6 +38460,18 @@ components:
           type: array
           items:
             type: number
+        core_kind:
+          description: >
+            Each core's kind, parallel to core_percent (HS2-MS8V19), from the host's CPU topology (macOS IORegistry
+            cluster types, Linux hybrid CPU lists or cpu_capacity tiers). Omitted when no core's kind is known or the
+            count differs from core_percent.
+          type: array
+          items:
+            enum:
+              - performance
+              - standard
+              - efficiency
+              - unknown
         interval_ms:
           type: integer
       additionalProperties: false

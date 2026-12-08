@@ -8,6 +8,7 @@
 //! [`LIVE_CPU_IDLE`] after the last one. Frames are not change events, so they never enter the
 //! cursored ring the threshold crossings use. Values are metrics only.
 
+use super::core_kind::CoreKind;
 use crate::AppState;
 use hotsheet_sync::LockExt;
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,10 @@ const POLL_MAX_MS: u64 = 25_000;
 pub(crate) trait CoreSource: Send {
     /// `None` when the reader failed this tick.
     fn ticks(&mut self) -> Option<Vec<(u64, u64)>>;
+    /// Each core's kind in tick order (HS2-MS8V19); empty when the platform cannot tell.
+    fn kinds(&mut self) -> Vec<CoreKind> {
+        Vec::new()
+    }
 }
 
 /// Whether a frame carries values.
@@ -57,6 +62,10 @@ pub(crate) struct LiveCpuFrame {
     pub(crate) busy_percent: Option<f64>,
     /// Each logical core's busy percent over the interval, in OS order.
     pub(crate) core_percent: Vec<f64>,
+    /// Each core's kind, parallel to `core_percent` (HS2-MS8V19). Omitted when no core's kind is
+    /// known or the counts differ, so older clients and uniform machines see no change.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) core_kind: Vec<CoreKind>,
     /// The sampling cadence, so a client can label the frame's freshness.
     pub(crate) interval_ms: u64,
 }
@@ -69,6 +78,7 @@ impl LiveCpuFrame {
             sampled_at: None,
             busy_percent: None,
             core_percent: Vec::new(),
+            core_kind: Vec::new(),
             interval_ms: millis(interval),
         }
     }
@@ -178,6 +188,12 @@ impl LiveCpu {
         self.source.with_lock(|slot| slot.is_some())
     }
 
+    fn read_kinds(&self) -> Vec<CoreKind> {
+        self.source
+            .with_lock(|slot| slot.as_mut().map(|source| source.kinds()))
+            .unwrap_or_default()
+    }
+
     fn read_ticks(&self) -> Option<Option<Vec<(u64, u64)>>> {
         self.source
             .with_lock(|slot| slot.as_mut().map(|source| source.ticks()))
@@ -189,7 +205,7 @@ impl LiveCpu {
         self.running.load(Ordering::SeqCst)
     }
 
-    fn publish(&self, status: LiveCpuStatus, values: Option<(f64, Vec<f64>)>) {
+    fn publish(&self, status: LiveCpuStatus, values: Option<(f64, Vec<f64>)>, kinds: &[CoreKind]) {
         let sampled_at = super::rfc3339(crate::client_drive::now_ms());
         self.frame.send_modify(|frame| {
             frame.seq += 1;
@@ -198,6 +214,12 @@ impl LiveCpu {
             (frame.busy_percent, frame.core_percent) = match values {
                 Some((busy, cores)) => (Some(busy), cores),
                 None => (None, Vec::new()),
+            };
+            // A kind list that no longer matches the cores (a core went offline) is dropped.
+            frame.core_kind = if kinds.len() == frame.core_percent.len() {
+                kinds.to_vec()
+            } else {
+                Vec::new()
             };
         });
     }
@@ -212,18 +234,20 @@ impl LiveCpu {
 async fn run(state: AppState) {
     let live = &state.host_health.live_cpu;
     let mut previous: Option<Vec<(u64, u64)>> = None;
+    // The topology is read once per run; it does not change while the sampler watches.
+    let kinds = live.read_kinds();
     let mut wait = LiveCpu::duration(&live.first_interval_ms);
     while let Some(reading) = live.read_ticks() {
         match (reading, previous.take()) {
             (Some(now), Some(before)) => {
                 match frame_values(&before, &now) {
-                    Some(values) => live.publish(LiveCpuStatus::Live, Some(values)),
-                    None => live.publish(LiveCpuStatus::Starting, None),
+                    Some(values) => live.publish(LiveCpuStatus::Live, Some(values), &kinds),
+                    None => live.publish(LiveCpuStatus::Starting, None, &kinds),
                 }
                 previous = Some(now);
             }
             (Some(now), None) => previous = Some(now),
-            (None, _) => live.publish(LiveCpuStatus::Unavailable, None),
+            (None, _) => live.publish(LiveCpuStatus::Unavailable, None, &kinds),
         }
         if !live.interested() {
             live.running.store(false, Ordering::SeqCst);

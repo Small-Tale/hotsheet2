@@ -104,6 +104,27 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
     }
   });
 
+  it('HS2-MS8V19 carries core kinds only beside the cores they describe', () => {
+    const sampled = health(gib, 16 * gib);
+    const frame = {
+      ...fastCpu(40, 2_000).frame,
+      core_percent: [5, 90],
+      core_kind: ['efficiency' as const, 'performance' as const],
+    };
+    expect(hostGaugeReadings(sampled, { frame }, 'Studio', now)).toMatchObject({
+      cpuCores: [5, 90],
+      cpuCoreKinds: ['efficiency', 'performance'],
+    });
+    for (const feed of [
+      { frame: { ...frame, core_kind: ['performance' as const] } },
+      { frame: { ...frame, core_kind: ['unknown' as const, 'unknown' as const] } },
+      { frame: { ...frame, core_kind: undefined } },
+    ])
+      expect(hostGaugeReadings(sampled, feed, 'Studio', now).cpuCoreKinds).toBeUndefined();
+    // Kinds never outlive the cores: a stale frame drops both.
+    expect(hostGaugeReadings(sampled, { frame, error: 'offline' }, 'Studio', now).cpuCoreKinds).toBeUndefined();
+  });
+
   it('distinguishes expired and missing host samples and preserves host identity', () => {
     const expired = hostGaugeReadings(health(gib, 16 * gib, now), undefined, 'This Computer', now);
     expect(expired).toEqual({

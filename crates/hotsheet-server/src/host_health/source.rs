@@ -458,6 +458,10 @@ impl super::live_cpu::CoreSource for SystemCoreSource {
     fn ticks(&mut self) -> Option<Vec<(u64, u64)>> {
         platform_core_ticks()
     }
+
+    fn kinds(&mut self) -> Vec<super::core_kind::CoreKind> {
+        super::core_kind::system_kinds()
+    }
 }
 
 /// Whether this platform has a per-core reader.

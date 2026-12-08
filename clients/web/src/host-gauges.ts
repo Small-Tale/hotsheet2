@@ -1,4 +1,4 @@
-import type { HostCpuFeedState } from './host-cpu-feed';
+import { frameCoreKinds, type HostCpuCoreKind, type HostCpuFeedState } from './host-cpu-feed';
 import type { HostHardwareFeedState } from './host-hardware-feed';
 import { type HostHardwareRow, hostHardwareRows } from './host-hardware-readings';
 import type { HostHealthCpuHistory, HostHealthDiskVolume } from './host-health';
@@ -16,6 +16,8 @@ export interface HostGaugeReadings {
   /** The host's physical memory (HS2-NX41K9); capacity does not go stale with the sample. */
   memoryTotalBytes?: number;
   cpuCores?: readonly number[];
+  /** Each of `cpuCores`' kind (HS2-MS8V19); absent when the host cannot tell its cores apart. */
+  cpuCoreKinds?: readonly HostCpuCoreKind[];
   /** Logical cores in the host's newest live CPU frame (HS2-D2TY03), the per-core meter's count; it does not go stale. */
   cpuCoreCount?: number;
   cpuTrend: readonly number[];
@@ -108,7 +110,9 @@ export function hostGaugeReadings(
     cpu,
     memory,
     ...(total != null && Number.isFinite(total) && total > 0 ? { memoryTotalBytes: total } : {}),
-    ...(cores?.length && cores.every((value) => asPercent(value) !== undefined) ? { cpuCores: cores } : {}),
+    ...(cores?.length && cores.every((value) => asPercent(value) !== undefined)
+      ? { cpuCores: cores, ...(frameCoreKinds(frame) ? { cpuCoreKinds: frameCoreKinds(frame) } : {}) }
+      : {}),
     ...(coreCount(frame) ? { cpuCoreCount: coreCount(frame) } : {}),
     cpuTrend: stale ? [] : recentCpuTrend(snapshot?.signals.cpu.history),
     ...(hardware ? { hardware: hostHardwareRows(hardware, nowMs) } : {}),

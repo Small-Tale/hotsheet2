@@ -17,8 +17,11 @@
 
 pub(crate) mod capabilities;
 pub(crate) mod capacity;
+pub(crate) mod core_kind;
 mod gpu;
 mod io;
+#[cfg(target_os = "macos")]
+mod iokit;
 pub(crate) mod live_cpu;
 pub(crate) mod live_hardware;
 pub(crate) mod routes;

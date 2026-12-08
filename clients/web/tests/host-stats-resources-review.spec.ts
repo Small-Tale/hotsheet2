@@ -622,3 +622,76 @@ test('HS2-D2TY03 labels the Resources CPU metric with the core count, "CPU (10 c
     await server.stop(page);
   }
 });
+
+test('HS2-MS8V19 draws per-core bars by core type: narrower efficiency columns and a gap between clusters', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(150_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    // A synthetic two-tier laptop chip: two efficiency cores, then eight performance cores.
+    const cores = [6, 3, 72, 41, 18, 86, 54, 33, 9, 61];
+    const kinds = ['efficiency', 'efficiency', ...Array<'performance'>(8).fill('performance')] as const;
+    const cpu: HostCpuFrame = {
+      seq: 1,
+      status: 'live',
+      sampled_at: new Date(now).toISOString(),
+      busy_percent: 40,
+      core_percent: cores,
+      core_kind: [...kinds],
+      interval_ms: 2_000,
+    };
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { host } = await openHostStatsPage(page, server, {
+      snapshot: hostSnapshot(now),
+      hardware: demoHardwareFrame(now),
+      cpu,
+    });
+    const resources = host.locator('[data-host-resource-summary="page"]');
+    const meter = resources.locator('[data-component="cpu-core-meter"]');
+    await expect(meter).toHaveAttribute('data-core-kinds', 'true', { timeout: 30_000 });
+    // The type is in the accessible name and tooltip, not only in the drawing.
+    await expect(meter).toHaveAttribute(
+      'aria-label',
+      /^10 cores \(8 performance, 2 efficiency\): core 1 \(efficiency\) 6%/u,
+    );
+    await expect(meter.locator('title')).toHaveText(/core 3 \(performance\) 72%/u);
+    /** Each column's rendered left edge and width, from its bottom segment. */
+    const columns = () =>
+      meter.locator('rect').evaluateAll((rects) =>
+        rects
+          .filter((_, index) => index % 5 === 0)
+          .map((rect) => {
+            const box = rect.getBoundingClientRect();
+            return { left: box.left, width: box.width, kind: rect.getAttribute('data-kind') };
+          }),
+      );
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of WIDTHS.entries()) {
+        await showProjectSidebarAt(page, width);
+        await settled(page, host);
+        const drawn = await columns();
+        expect(
+          drawn.map((column) => column.kind),
+          `${scheme} ${width}`,
+        ).toEqual([...kinds]);
+        const [e1, e2, p1, p2] = drawn;
+        // Efficiency columns are half a performance column, and the cluster gap is three ordinary gaps.
+        expect(e1.width / p1.width, `${scheme} ${width}`).toBeCloseTo(0.5, 1);
+        const gap = p2.left - (p1.left + p1.width);
+        expect((p1.left - (e2.left + e2.width)) / gap, `${scheme} ${width}`).toBeCloseTo(3, 1);
+        // The meter still spans the box (HS2-MKCJZN).
+        const box = (await resources.boundingBox())!;
+        const meterBox = (await meter.boundingBox())!;
+        expect(meterBox.x, `${scheme} ${width}`).toBeGreaterThanOrEqual(box.x);
+        expect(meterBox.x + meterBox.width, `${scheme} ${width}`).toBeLessThanOrEqual(box.x + box.width + 0.5);
+        await resources.screenshot({ path: testInfo.outputPath(`hs2-ms8v19-${scheme}-${step}-${width}.png`) });
+      }
+    }
+  } finally {
+    await server.stop(page);
+  }
+});

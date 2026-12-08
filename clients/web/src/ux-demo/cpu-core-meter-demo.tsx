@@ -2,10 +2,19 @@ import { CatalogExample, CatalogExampleStack } from '@kerfjs/ui/catalog';
 import { Row } from '@kerfjs/ui/row';
 
 import { CpuCoreMeter } from '../components/cpu-core-meter';
+import type { HostCpuCoreKind } from '../host-cpu-feed';
 import type { DemoModule } from './demo-module';
 
 const MIXED = [96, 81, 62, 44, 33, 21, 12, 6, 2, 0];
 const MANY = Array.from({ length: 64 }, (_, index) => (index * 37) % 101);
+const kinds = (...runs: [HostCpuCoreKind, number][]) =>
+  runs.flatMap(([kind, count]) => Array<HostCpuCoreKind>(count).fill(kind));
+/** HS2-MS8V19 synthetic topologies: a two-tier laptop chip, a three-tier chip, and a 24-core hybrid desktop. */
+const TWO_TIER = kinds(['efficiency', 2], ['performance', 8]);
+const THREE_TIER = kinds(['standard', 10], ['performance', 5]);
+const THREE_TIER_CORES = [8, 22, 41, 13, 5, 37, 60, 18, 2, 29, 94, 71, 88, 46, 83];
+const HYBRID = kinds(['performance', 8], ['efficiency', 16]);
+const HYBRID_CORES = Array.from({ length: 24 }, (_, index) => (index * 41) % 97);
 
 /** Fixed per-core readings (HS2-CPFBWP). Hover the meter for each core's value. */
 export function CpuCoreMeterDemo() {
@@ -31,6 +40,21 @@ export function CpuCoreMeterDemo() {
         note="At the top of the Host Stats Resources box the meter spans the box, so its columns widen to fit (HS2-MKCJZN)."
       >
         {CpuCoreMeter({ cores: MIXED, width: 'fill' })}
+      </CatalogExample>
+      <CatalogExample
+        label="Core Types"
+        note="When the host reports core types, efficiency columns are half width and standard columns three quarters, with a wider gap between clusters; the title names each core's type (HS2-MS8V19)."
+      >
+        <Row gap="m" vAlign="middle" wrap>
+          {CpuCoreMeter({ cores: MIXED, kinds: TWO_TIER })}
+          {CpuCoreMeter({ cores: THREE_TIER_CORES, kinds: THREE_TIER })}
+        </Row>
+      </CatalogExample>
+      <CatalogExample
+        label="Core Types at Full Width"
+        note="A 24-core hybrid desktop (8 performance, 16 efficiency) spanning the Resources box."
+      >
+        {CpuCoreMeter({ cores: HYBRID_CORES, kinds: HYBRID, width: 'fill' })}
       </CatalogExample>
     </CatalogExampleStack>
   );

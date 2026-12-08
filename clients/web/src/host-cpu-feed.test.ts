@@ -35,6 +35,10 @@ describe('HS2-CPFBWP live CPU feed', () => {
   it('parses frames and rejects drift', () => {
     expect(parseHostCpuFrame(frame(3))).toEqual(frame(3));
     expect(parseHostCpuFrame(frame(0, 'unsupported')).status).toBe('unsupported');
+    // HS2-MS8V19: the optional per-core kinds pass through; older servers omit them.
+    const kinded = { ...frame(4), core_kind: ['efficiency', 'performance'] };
+    expect(parseHostCpuFrame(kinded)).toEqual(kinded);
+    expect(parseHostCpuFrame(frame(4)).core_kind).toBeUndefined();
     for (const drifted of [
       null,
       { ...frame(1), status: 'busy' },
@@ -42,6 +46,8 @@ describe('HS2-CPFBWP live CPU feed', () => {
       { ...frame(1), core_percent: ['80'] },
       { ...frame(1), busy_percent: '40' },
       { ...frame(1), interval_ms: undefined },
+      { ...frame(1), core_kind: ['big'] },
+      { ...frame(1), core_kind: 'performance' },
     ])
       expect(() => parseHostCpuFrame(drifted)).toThrow(ServerResponseShapeError);
   });
