@@ -7240,7 +7240,12 @@ Consumer tests on it (no `fseventsd` timing):
   and `# hs2_ssmdq1_claude_usage_records_per_response_mid_turn_and_resumes_after_restart` (HS2-4915EX)
   (through `AppState::with_transcript_stream`) follow Claude transcripts on the in-process stream;
   `hs2_jw6n67_transcript_watch_wakes_on_subagent_appends_in_a_later_session_directory` keeps the
-  transcript watch's real-stream smoke test (HS2-1Z17A4).
+  transcript watch's real-stream smoke test (HS2-1Z17A4). HS2-7DXD4Y: its stages share one 150 s
+  deadline; a marker in the transcript directory proves the stream delivers before the session
+  directory is created, each stage needs a follower read made after the stream reported the
+  awaited path (the awaited file rewritten, or the new directories touched, every second: under
+  file churn a proven-live stream lost the directories' creation), and a stalled stage fails
+  naming the stage, the time spent and the last paths the stream reported.
 - `hotsheet-jobs/src/watch.rs # hs2_hqjtr6_*` (HS2-HQJTR6): a proven `BackgroundWatcher` on a held
   stream is not live and keeps `recheck` pending until its probe arrives, then delivers the held
   write before `Live` and never a probe path; an unanswered probe is written again and a change is

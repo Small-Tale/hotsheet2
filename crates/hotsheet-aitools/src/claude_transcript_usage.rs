@@ -1197,8 +1197,133 @@ mod tests {
     /// processes started and stopped streams at once (HS2-F6F42W). No wake waits on it.
     const STREAM_START: std::time::Duration = std::time::Duration::from_secs(120);
 
+    /// HS2-7DXD4Y (the HS2-3N936X / HS2-6PCZ7V pattern): how long the real-stream smoke test
+    /// waits for all of its stages together, the stream's start included. Each stage ends at
+    /// the event it needs, so a healthy stream ends them in seconds; under an `fseventsd`
+    /// backlog the test fails naming the stalled stage well inside the runner's limit.
+    const REAL_STREAM_SMOKE_BOUND: std::time::Duration = std::time::Duration::from_secs(150);
+
+    /// The smoke test's shared deadline and the paths its real stream reported, each with
+    /// when it was reported, for the stages' checks and the diagnostic a stalled stage fails
+    /// with (HS2-7DXD4Y).
+    struct Smoke {
+        started: std::time::Instant,
+        deadline: std::time::Instant,
+        seen: std::sync::Arc<std::sync::Mutex<Vec<(std::time::Instant, std::path::PathBuf)>>>,
+    }
+
+    impl Smoke {
+        fn new() -> Self {
+            let started = std::time::Instant::now();
+            Self {
+                started,
+                deadline: started + REAL_STREAM_SMOKE_BOUND,
+                seen: std::sync::Arc::default(),
+            }
+        }
+
+        /// [`starter_telling`], noting every path the platform reports (and when) before the
+        /// follower's own handler filters it.
+        fn starter(&self, live: std::sync::mpsc::Sender<()>) -> hotsheet_jobs::watch::StartStream {
+            let mut start = starter_telling(live);
+            let seen = self.seen.clone();
+            Box::new(move |paths, mut handler| {
+                let seen = seen.clone();
+                start(
+                    paths,
+                    Box::new(move |delivery: hotsheet_jobs::watch::Delivery| {
+                        let at = std::time::Instant::now();
+                        let mut seen = seen.lock().unwrap();
+                        match &delivery {
+                            Ok(event) => {
+                                if event.need_rescan() {
+                                    seen.push((at, "<rescan>".into()));
+                                }
+                                seen.extend(event.paths.iter().map(|path| (at, path.clone())));
+                            }
+                            Err(error) => seen.push((at, format!("<error: {error}>").into())),
+                        }
+                        drop(seen);
+                        handler(delivery);
+                    }),
+                )
+            })
+        }
+
+        fn fail(&self, stage: &str) -> ! {
+            let seen = self.seen.lock().unwrap();
+            let last: Vec<&std::path::PathBuf> = seen[seen.len().saturating_sub(5)..]
+                .iter()
+                .map(|(_, path)| path)
+                .collect();
+            panic!(
+                "{stage}: not done after {:?}; the stream reported {} paths, last {last:?}",
+                self.started.elapsed(),
+                seen.len(),
+            );
+        }
+
+        /// The next message on `receiver`, within the shared deadline.
+        fn recv<T>(&self, receiver: &std::sync::mpsc::Receiver<T>, stage: &str) {
+            let remaining = self
+                .deadline
+                .saturating_duration_since(std::time::Instant::now());
+            if receiver.recv_timeout(remaining).is_err() {
+                self.fail(stage);
+            }
+        }
+
+        /// Wait for a read of the follower (each sends when it ran) made after the stream
+        /// reported a path matching `reported`: a read before that report does not count.
+        /// Every second without it `rewrite` runs (the awaited file written again with the
+        /// same contents), so a write made before the stream could report it is followed by
+        /// one it reports. A stalled stage fails with its name, the time spent and the last
+        /// paths the stream reported.
+        fn read_after(
+            &self,
+            reads: &std::sync::mpsc::Receiver<std::time::Instant>,
+            reported: impl Fn(&Path) -> bool,
+            mut rewrite: impl FnMut(),
+            stage: &str,
+        ) {
+            let mut rewritten = std::time::Instant::now();
+            loop {
+                let now = std::time::Instant::now();
+                if now >= self.deadline {
+                    self.fail(stage);
+                }
+                if now.duration_since(rewritten) >= std::time::Duration::from_secs(1) {
+                    rewrite();
+                    rewritten = now;
+                }
+                let wait = (self.deadline - now).min(std::time::Duration::from_secs(1));
+                if let Ok(read) = reads.recv_timeout(wait) {
+                    let covered = self
+                        .seen
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .any(|(at, path)| *at <= read && reported(path));
+                    if covered {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The transcript watch's real-stream smoke test (HS2-1Z17A4): a session directory
+    /// created after the watch started wakes the follower, and so do appends deep inside it.
+    ///
+    /// HS2-7DXD4Y: under an `fseventsd` backlog its separate 10 s and 2 s waits failed. All
+    /// stages now share one [`REAL_STREAM_SMOKE_BOUND`]; the stream is proven to deliver
+    /// with a marker in the transcript directory before the session directory is created;
+    /// and each stage needs a read made after the stream reported the path it waits for
+    /// (once live and settled, only a reported event wakes the follower), with the awaited
+    /// file rewritten (a directory touched) every second.
     #[test]
     fn hs2_jw6n67_transcript_watch_wakes_on_subagent_appends_in_a_later_session_directory() {
+        let smoke = Smoke::new();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("session.jsonl");
         let (sent, received) = std::sync::mpsc::channel();
@@ -1206,43 +1331,60 @@ mod tests {
         let _watch = watch_transcript_with(
             &path,
             move || {
-                let _ = sent.send(());
+                let _ = sent.send(std::time::Instant::now());
             },
-            starter_telling(live),
+            smoke.starter(live),
         )
         .unwrap();
-        let wait = || {
-            received
-                .recv_timeout(std::time::Duration::from_secs(10))
-                .expect("a wake arrives");
-        };
         // HS2-PTK0CK: the first read never waits for the native stream.
-        wait();
-        started
-            .recv_timeout(STREAM_START)
-            .expect("the platform starts the native stream");
-        // Its live read.
-        wait();
+        smoke.recv(&received, "the first read");
+        smoke.recv(&started, "the platform to start the native stream");
+        smoke.recv(&received, "the live read");
+        // HS2-7DXD4Y: prove the stream delivers before anything is awaited from it.
+        let marker = dir.path().join("hs2-7dxd4y-ready");
+        std::fs::write(&marker, b"x").unwrap();
+        smoke.read_after(
+            &received,
+            |path| path.ends_with("hs2-7dxd4y-ready"),
+            || std::fs::write(&marker, b"x").unwrap(),
+            "the stream to report the marker",
+        );
         while received.try_recv().is_ok() {}
-        // The session directory appears after the watch started; its creation wakes once,
-        // and from then on appends deep inside it wake the follower too.
+        // The session directory appears after the watch started; its creation wakes the
+        // follower, and from then on appends deep inside it wake the follower too.
         let agents = dir.path().join("session").join("subagents");
         std::fs::create_dir_all(&agents).unwrap();
-        wait();
-        while received.try_recv().is_ok() {}
-        let agent = agents.join("agent-a1.jsonl");
-        // Retry the append until a wake proves the new directory is watched; a native stream
-        // can miss writes made in the moment the watch is being added.
-        for attempt in 0.. {
-            std::fs::write(&agent, format!("{attempt}\n")).unwrap();
-            if received
-                .recv_timeout(std::time::Duration::from_secs(2))
-                .is_ok()
-            {
-                break;
+        // A directory cannot be written again, so it is touched instead (its modification
+        // time set): under 16-loop file churn the proven-live stream went on reporting the
+        // marker for 200 s but never reported the directories' creation (HS2-7DXD4Y).
+        // Best effort: Windows opens no directory as a file; a touch that fails only leaves
+        // the wait to the creation's own report.
+        let touch = |directory: &Path| {
+            if let Ok(handle) = std::fs::File::open(directory) {
+                let _ = handle.set_modified(std::time::SystemTime::now());
             }
-            assert!(attempt < 10, "a subagent append never woke the follower");
-        }
+        };
+        smoke.read_after(
+            &received,
+            |path| path.ends_with("session") || path.ends_with("session/subagents"),
+            || {
+                touch(&agents);
+                touch(agents.parent().unwrap());
+            },
+            "the session directory's creation to wake the follower",
+        );
+        while received.try_recv().is_ok() {}
+        // Rewritten until a read follows its report: a native stream can miss writes made
+        // in the moment a watch is being added (elsewhere than macOS the session directory
+        // is added once it exists).
+        let agent = agents.join("agent-a1.jsonl");
+        std::fs::write(&agent, b"0\n").unwrap();
+        smoke.read_after(
+            &received,
+            |path| path.ends_with("session/subagents/agent-a1.jsonl"),
+            || std::fs::write(&agent, b"0\n").unwrap(),
+            "a subagent append to wake the follower",
+        );
     }
 
     /// HS2-PTK0CK: on macOS one stream covers the transcript directory from the start, so a
