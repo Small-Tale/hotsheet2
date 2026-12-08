@@ -389,18 +389,20 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   Host conditions past a threshold (HS2-DTAVQA) are full-width Kerf `StateBanner` callouts in both
   modes, 16px below the gauges and badges (HS2-0EQMZZ). Numbers derive in `project-live-summary.ts`; ages re-render from a local render-only clock.
 
-- `HostGauges` — **shipped** (HS2-EQFKM2, `components/host-gauges.tsx`). Project Live and the
-  Workspace Grid Gauges page share a compact server-host readout. Kerf `Gauge` renders named
+- `HostGauges` — **shipped** (HS2-EQFKM2, `components/host-gauges.tsx`). A compact server-host
+  readout; the Workspace Grid Gauges page now uses `HostResourceSummary` instead (HS2-Y3E10H), and
+  HS2-X4CCDQ retires this component. Kerf `Gauge` renders named
   CPU and memory meters, paired with visible values in `Text`. Compact Live lays out each label
   and value on one line and visibly names remote hosts. Missing and stale readings have words in
   place of meters. At short heights, the command list stays in the sidebar's existing scroll
-  region and the Drive footer stays anchored. The expanded Live section and the Gauges page show
-  the latest recorded CPU trend when available. The catalog includes current and stale or
+  region and the Drive footer stays anchored. The expanded Live section shows the latest recorded
+  CPU trend when available. The catalog includes current and stale or
   unavailable readings.
 
 - `HostResourceSummary` — **shipped** (HS2-JS0ZQW, `components/host-resource-summary.tsx`). One
   non-interactive framed Kerf `ContentItem` showing the host's CPU, GPU, RAM, and AI usage: four
-  columns on the Project sidebar page and two on Host Stats. Unavailable readings say so instead of
+  columns on the Project sidebar page and the Workspace Grid Gauges page (HS2-Y3E10H), and two on
+  Host Stats. Unavailable readings say so instead of
   showing zero. The AI rate shows a suffix-scaled value over its unit (HS2-GM2JXQ). Given the readings' `nowMs`, the AI line
   slides on a continuous six-minute axis (HS2-RV6YTR, `ai-usage-trend.ts`). The catalog
   includes both layouts, a busy AI rate, and stale or unavailable readings.

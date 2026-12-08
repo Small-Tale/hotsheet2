@@ -202,6 +202,37 @@ describe('grid sidebar live numbers and page (HS2-EZSQDF)', () => {
     fetchSpy.mockRestore();
   });
 
+  it('feeds the Gauges page host readout the All projects live summary (HS2-Y3E10H)', () => {
+    const liveStates = createLiveStateStore();
+    // s1 is linked by both projects and counts once; the unopened project's store is left out.
+    liveStates.apply(store('s1', ['p1', 'p2']));
+    liveStates.apply(store('s2', ['p2']));
+    liveStates.apply(store('closed', ['p3']));
+    const host = {
+      hostName: 'Synthetic host',
+      hasReport: true,
+      cpu: { status: 'unavailable' },
+      memory: { status: 'unavailable' },
+      cpuTrend: [],
+    } as const;
+    const hostGauges = vi.fn(() => host);
+    const surface = surfaceWith({ liveStates, hostGauges });
+    // Other pages read neither the host nor the summary.
+    expect(surface.terminalOperationsSurfaceProps()).not.toHaveProperty('hostSummary');
+    expect(hostGauges).not.toHaveBeenCalled();
+    surface.selectGridSidebarPage('gauges');
+    const props = surface.terminalOperationsSurfaceProps();
+    expect(props.host).toBe(host);
+    expect(props.hostSummary).toMatchObject({ tokensPerMinute: 1200, workersLive: 2 });
+    expect(props.hostSummary?.tokenMinutes).toEqual([{ startMs: NOW, tokens: 1200 }]);
+    // Without host readings there is no readout, so no summary either.
+    const hostless = surfaceWith({ liveStates, hostGauges: () => undefined });
+    hostless.selectGridSidebarPage('gauges');
+    expect(hostless.terminalOperationsSurfaceProps()).not.toHaveProperty('hostSummary');
+    surface.dispose();
+    hostless.dispose();
+  });
+
   it('starts on Completion, restores and persists the viewer page, and ignores unknown values', () => {
     expect(surfaceWith().terminalOperationsSurfaceProps().page).toBe('completion');
     const storage = memoryStorage({ [GRID_SIDEBAR_PAGE_STORAGE_KEY]: 'triage' });

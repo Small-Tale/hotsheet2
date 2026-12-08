@@ -424,11 +424,15 @@ source's share of the counts, All projects adds every source once, so projects t
 of their sources count the shared ones once (HS2-AP1ZCS). A project from an older server without
 those shares, or without live store information, still counts on its own.
 
-The Gauges page also shows the same CPU and memory row for the server hosting the selected project
-(HS2-EQFKM2). It identifies that host above the project activity groups, which continue to show
-per-project and All Projects work metrics.
+The Gauges page also shows the server hosting the selected project (HS2-EQFKM2) with the Project
+page's compact CPU, GPU, RAM, and AI resource card (§34.6), the same `HostResourceSummary` component
+fed the same host readings (HS2-Y3E10H). Its AI usage covers the same stores as All projects, each
+store counted once; with one project open those are that project's stores. The card sits above the
+project activity groups, which continue to show per-project and All Projects work metrics. It shows
+no host name, CPU trend, or per-disk and per-interface rows; that detail belongs to Host Stats
+(HS2-0WVTWP gives the grid sidebar that page).
 
-The Project sidebar's Host Stats Resources card and the expanded Grid Gauges CPU graph show per-core
+The Project sidebar's Host Stats Resources card shows per-core
 busy percentages when the selected host supplies a fresh frame (HS2-H6CKF2, HS2-4X4GH8). On Host
 Stats the per-core meter (or the history fallback) leads the Resources card at its full content width,
 above the CPU and GPU percentages (HS2-MKCJZN). Both keep the
@@ -437,8 +441,8 @@ Project page keeps its compact aggregate CPU glance.
 
 The same selected host supplies disk read and write throughput, network RX and TX throughput, and
 GPU activity when its platform exposes those measurements (HS2-YQBEC0, HS2-Y85WKB, HS2-TZBFQN).
-The Project resource card shows the measured GPU host total when available. Host Stats and expanded
-Grid Gauges show individual devices, with disk operation rates when reported. Host Stats identifies
+The Project resource card shows the measured GPU host total when available. Host Stats shows
+individual devices, with disk operation rates when reported. Host Stats identifies
 hardware that is warming up, unavailable, or unsupported. It keeps known disk capacity and measured
 GPU device readings even when the host cannot report aggregate activity (HS2-GJZWAB). See
 [live hardware readings](host-health.md#live-disk-network-and-gpu-activity) for the sampling and aggregation rules.
@@ -623,6 +627,7 @@ HS2-GAJSX9:
 | Standby settings pushed to running clients                    | §34.5      | HS2-A5BTTK | HS2-EQVZTZ              |
 | Project sidebar Live section                                  | §34.6      | HS2-F788GW | HS2-JTTQMY, HS2-CVE3SK  |
 | Server host CPU and memory sidebar gauges                     | §34.6–34.7 | HS2-EQFKM2 | HS2-DTAVQA, HS2-CPFBWP  |
+| Grid Gauges compact host resource card                        | §34.7      | HS2-Y3E10H | HS2-NJE8DW              |
 | Workers view button badge                                     | §34.6      | HS2-6B9S7P | HS2-JTTQMY, `KF-170258` |
 | Grid sidebar shared groups, gauge and triage page bodies      | §34.7      | HS2-E1AQE8 | HS2-JTTQMY, HS2-CVE3SK  |
 | Grid sidebar paging with floating dots                        | §34.7      | HS2-EZSQDF | HS2-E1AQE8, `KF-0QJ2K3` |

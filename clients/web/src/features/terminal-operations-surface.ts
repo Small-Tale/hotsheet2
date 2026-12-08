@@ -14,6 +14,7 @@ import { gridSidebarLive } from '../grid-sidebar-live';
 import type { HostGaugeReadings } from '../host-gauges';
 import { type Project } from '../interactions/types';
 import { type LiveStateStore, liveStoreIdentity } from '../live-state';
+import { projectLiveSummary } from '../project-live-summary';
 import { ticketCompletionTrend } from '../ticket-completion-trend';
 
 /** Live application bindings createTerminalOperationsSurface reads (HS2-K0VC2C). */
@@ -102,13 +103,17 @@ export function createTerminalOperationsSurface(dependencies: TerminalOperations
     const allLive = gridSidebarLive([...hosted.values()], now);
     const page = gridSidebarPage.value;
     const current = page === 'gauges' && projects.value.find((item) => item.id === selectedProjectId.value);
+    const host = current ? dependencies.hostGauges?.(current) : undefined;
+    // HS2-Y3E10H: the host readout's AI usage covers the same de-duplicated stores as All projects.
+    const hostSummary = host ? projectLiveSummary([...hosted.values()], now) : undefined;
     const minimized = minimizedProjectIds?.value ?? [];
     return {
       projects: summaries,
       ...(allLive ? { allLive } : {}),
       page,
       ...(minimized.length ? { minimizedProjectIds: minimized, minimizedExpanded: minimizedExpanded.value } : {}),
-      ...(current ? { host: dependencies.hostGauges?.(current) } : {}),
+      ...(current ? { host } : {}),
+      ...(hostSummary ? { hostSummary } : {}),
     };
   }
   /** Record a person's page change: re-render on it and remember it for this viewer. */

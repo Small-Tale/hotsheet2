@@ -13,11 +13,12 @@ import { type GridSidebarLive, liveStateTitle, liveWordColor, triageOrder } from
 import type { HostGaugeReadings } from '../host-gauges';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
+import type { ProjectLiveSummary } from '../project-live-summary';
 import { MINIMIZED_PROJECTS_LABEL, partitionMinimizedProjects } from '../project-minimization';
 import { GridSidebarGauges } from './grid-sidebar-gauges';
 import { GridSidebarGroup } from './grid-sidebar-group';
 import { GridSidebarTriageRow, statsOpenerProps } from './grid-sidebar-triage-row';
-import { HostGauges } from './host-gauges';
+import { HostResourceSummary } from './host-resource-summary';
 import { aggregateAlignedChartValues, chartDomainMaximum, ProjectSummary } from './project-summary';
 import { SidebarPane, type SidebarPanelParts } from './sidebar-panel';
 
@@ -118,6 +119,11 @@ export interface TerminalOperationsPanelProps {
   page?: GridSidebarPage;
   host?: HostGaugeReadings;
   /**
+   * The live summary behind the Gauges page's host readout (HS2-Y3E10H): the AI usage dial covers every
+   * open project's stores, the same scope as All projects (one project's stores when only one is open).
+   */
+  hostSummary?: ProjectLiveSummary;
+  /**
    * Minimized project tabs (HS2-RNW1YT): their groups move after the open projects under a
    * collapsed Minimized Projects header. All projects still counts them.
    */
@@ -198,7 +204,14 @@ function triageSummaryBody(live: GridSidebarLive | undefined) {
  */
 export function gridSidebarPageContent(
   page: GridSidebarPage,
-  { projects, allLive, host, minimizedProjectIds = [], minimizedExpanded = false }: TerminalOperationsPanelProps,
+  {
+    projects,
+    allLive,
+    host,
+    hostSummary,
+    minimizedProjectIds = [],
+    minimizedExpanded = false,
+  }: TerminalOperationsPanelProps,
 ) {
   const aggregate = projects.length > 1 ? aggregateTerminalProjectSummaries(projects) : undefined;
   // HS2-RNW1YT: open projects keep their order; minimized ones follow under their own header.
@@ -236,7 +249,9 @@ export function gridSidebarPageContent(
   );
   return (
     <List gap="m" controlInsets="trbl" rootAttributes={{ 'data-grid-sidebar-page': page }}>
-      {page === 'gauges' && host && <HostGauges readings={host} showTrend />}
+      {/* HS2-Y3E10H: the Project sidebar's compact host readout, not a copy; per-disk and per-interface
+          detail belongs to Host Stats. */}
+      {page === 'gauges' && host && <HostResourceSummary readings={host} summary={hostSummary} />}
       {groups.map(projectGroup)}
       {minimized.length > 0 && (
         <ListHeader

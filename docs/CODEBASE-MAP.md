@@ -433,7 +433,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       project-switch-setting.ts # Project-scoped verified values, write ordering and feedback for the terminal history and automatic grouping switches (HS2-Q9PNG0)
       sidebar-surface.ts # Left sidebar projection: settings/notification navigation or project stats, views, commands (actively scheduled AI commands filtered out unless kept by `command-schedules.ts` `sidebarCommandDefinitions`, HS2-MA31ZN), Drive (HS2-BSSWGV)
       ticket-view-surface.tsx # Ticket view titles, view action spec, ticket context-menu surface (HS2-K0VC2C)
-      terminal-operations-surface.ts # Terminal operations dashboard per-project summary (HS2-K0VC2C); grid sidebar live numbers on a local minute clock, the persisted page (`hotsheet.terminals.sidebar-page`), and its Kerf PagedView wiring (HS2-EZSQDF)
+      terminal-operations-surface.ts # Terminal operations dashboard per-project summary (HS2-K0VC2C); grid sidebar live numbers on a local minute clock, the persisted page (`hotsheet.terminals.sidebar-page`), and its Kerf PagedView wiring (HS2-EZSQDF); the Gauges page's host readout summary over the All projects stores (HS2-Y3E10H)
       inspector-surface.ts # Selected-ticket inspector props, not-working dialog props, attachment items (HS2-K0VC2C)
       reader-layers-surface.tsx # Ticket reader stack: reader layer props, gallery source lookup (HS2-K0VC2C)
       workspace-surface.tsx # Main workspace pane props and empty states (HS2-K0VC2C)
@@ -546,7 +546,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/components/job-inspector.tsx # Job Inspector panel for the selected Job (toolbar actions + job-details-body.tsx steps, fields, Output); runtime's selectedJob (job-selection.ts) feeds the shell's right rail (HS2-XNTFMT)
     src/host-health-resource.ts # One server's change-read snapshot (`createChangeReadResource`): host health reads on start, on `host_health` change events (cursor-deduped across project streams) and on resync, coalesced; never polls (HS2-DTAVQA). The AI allowances snapshot reads the same way on `provider_usage` (HS2-DWH09K)
     src/provider-allowances.ts # Host AI provider allowances: `/host-health/provider-usage` parser and the Host Stats rows (window labels, resets, tones, account and reading states); shown by src/components/ai-allowance-summary.tsx on Host Stats (HS2-DWH09K)
-    src/host-gauges.ts     #   Host CPU, physical memory, trend, and freshness projection for Project Live and Workspace Grid Gauges (HS2-EQFKM2); sidebar-host-cpu.ts owns the visible host subscription
+    src/host-gauges.ts     #   Host CPU, physical memory, trend, and freshness projection for Project Live and the Workspace Grid Gauges page's compact `HostResourceSummary` (HS2-EQFKM2, HS2-Y3E10H); sidebar-host-cpu.ts owns the visible host subscription
     src/terminal-limits.ts  #   Client terminal history / warm-cap limits resolved from /terminal-limits and pushed to mounted emulators; conservative defaults on another device or a phone (HS2-Y5DYC0, HS2-ZWVDTZ)
     src/terminal-progressive-work.ts # Bounded visible-preview mounting and detached-runtime teardown queue
     src/terminal-theme.ts    # Light/dark xterm themes resolved from the terminal tokens, followed live on scheme changes (HS2-QNSS9C); terminal search highlight colors (HS2-M5QPED)

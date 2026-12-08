@@ -184,7 +184,9 @@ const pageOffset = (pager: ReturnType<Page['locator']>) =>
     return Math.abs(target.getBoundingClientRect().left - node.getBoundingClientRect().left);
   });
 
-test('HS2-EQFKM2 the Workspace Grid Gauges page names the selected project host', async ({ page }, testInfo) => {
+test('HS2-EQFKM2 HS2-Y3E10H the Workspace Grid Gauges page shows the compact host readout', async ({
+  page,
+}, testInfo) => {
   const gib = 1024 ** 3;
   await page.setViewportSize({ width: 1280, height: 900 });
   const { pager } = await openWorkspaceGrid(page, async () => {
@@ -213,13 +215,17 @@ test('HS2-EQFKM2 the Workspace Grid Gauges page names the selected project host'
       }),
     );
   });
-  const host = currentPanel(pager).getByRole('region', { name: 'Server Host: Grid Studio' });
+  // HS2-Y3E10H: the Project sidebar's compact HostResourceSummary, with no per-disk or per-interface rows.
+  const host = currentPanel(pager).locator('[data-host-resource-summary="compact"]');
   await expect(host).toHaveCount(0);
   await pager.getByRole('tab', { name: 'Gauges' }).click();
-  await expect(host.getByRole('meter', { name: 'Memory' })).toHaveAttribute('aria-valuenow', '0');
-  await expect(host.getByRole('img', { name: 'Recent CPU usage, percent' })).toBeVisible();
-  await expect(host.locator('[data-component="cpu-core-meter"]')).toHaveCount(0);
-  await host.screenshot({ path: testInfo.outputPath('hs2-eqfkm2-workspace-grid-gauges.png') });
+  await expect(host).toBeVisible();
+  await expect(host.getByRole('region', { name: 'RAM: 0%' })).toBeVisible();
+  for (const name of [/^CPU: /, /^GPU: /, /^AI: /]) await expect(host.getByRole('region', { name })).toBeVisible();
+  await expect(currentPanel(pager).locator('[data-component="host-gauges"]')).toHaveCount(0);
+  await expect(currentPanel(pager).locator('[data-host-hardware]')).toHaveCount(0);
+  await expect(currentPanel(pager).getByText('Grid Studio')).toHaveCount(0);
+  await host.screenshot({ path: testInfo.outputPath('hs2-y3e10h-workspace-grid-gauges.png') });
   await pager.getByRole('tab', { name: 'Triage' }).click();
   await expect(host).toHaveCount(0);
 });

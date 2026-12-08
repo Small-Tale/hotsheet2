@@ -18,12 +18,17 @@ import {
 import { allFeaturesOn, FEATURE_AREAS, featureSettings, featureSettingsView } from '../feature-areas';
 import type { GridSidebarLive } from '../grid-sidebar-live';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
+import { projectLiveSummary } from '../project-live-summary';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
 import { hostGaugeDemoReadings, remoteHostGaugeDemoReadings } from './host-gauge-fixtures';
+import { DEMO_LIVE_NOW_MS, demoLiveState } from './live-section-fixtures';
 import { syncSettingsControls } from './settings-controls';
 
 const MINUTE = 60_000;
+
+/** The Gauges page's host readout AI usage (HS2-Y3E10H): the same synthetic summary the Project sidebar demo uses. */
+const GRID_SIDEBAR_DEMO_HOST_SUMMARY = projectLiveSummary([demoLiveState('quiet')], DEMO_LIVE_NOW_MS);
 
 /** A synthetic live reading (HS2-E1AQE8); every name and number is made up. */
 export function gridSidebarDemoLive(state: LiveWord, overrides: Partial<GridSidebarLive> = {}): GridSidebarLive {
@@ -171,6 +176,7 @@ export function TerminalOperationsSidebarDemo() {
         projects={projects}
         {...(received ? { allLive: GRID_SIDEBAR_DEMO_ALL } : {})}
         host={received ? hostGaugeDemoReadings : remoteHostGaugeDemoReadings}
+        {...(received && GRID_SIDEBAR_DEMO_HOST_SUMMARY ? { hostSummary: GRID_SIDEBAR_DEMO_HOST_SUMMARY } : {})}
         page={gridSidebarDemoSettings.page.value}
         minimizedProjectIds={DEMO_MINIMIZED_IDS[gridSidebarDemoSettings.minimized.value]}
         minimizedExpanded={gridSidebarDemoSettings.minimizedExpanded.value}

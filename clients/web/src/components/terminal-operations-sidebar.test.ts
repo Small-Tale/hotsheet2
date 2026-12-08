@@ -6,6 +6,11 @@ import type { LiveWord } from '../api';
 import { allFeaturesOn, featureSettings, featureSettingsView, resetFeatureSettings } from '../feature-areas';
 import { type GridSidebarLive, LIVE_WORD_LABELS } from '../grid-sidebar-live';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
+import { projectLiveSummary } from '../project-live-summary';
+import { hostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
+import { DEMO_LIVE_NOW_MS, demoLiveState } from '../ux-demo/live-section-fixtures';
+import { HostResourceSummary } from './host-resource-summary';
+import { ProjectSidebar, type ProjectSidebarProps } from './project-sidebar';
 import {
   aggregateTerminalProjectSummaries,
   GRID_SIDEBAR_PAGED_VIEW_ID,
@@ -293,6 +298,75 @@ describe('TerminalOperationsSidebar', () => {
         'aria-label="Open project statistics, 1.2k fresh tokens/min, 6 tickets updated in the last hour, May be stuck"',
       );
       expect(markup).toContain('data-action="open-project-stats"');
+    });
+
+    describe('host readout reuses the Project sidebar summary (HS2-Y3E10H)', () => {
+      const summary = projectLiveSummary([demoLiveState('quiet')], DEMO_LIVE_NOW_MS);
+      const expected = String(HostResourceSummary({ readings: hostGaugeDemoReadings, summary }));
+      const projectSidebar: ProjectSidebarProps = {
+        completedToday: 0,
+        inProgress: 0,
+        completionTrend: [],
+        branch: 'main',
+        unpushed: 0,
+        uncommitted: 0,
+        views: [{ id: 'all', label: 'Queue', count: 1, icon: 'all' }],
+        selectedViewId: 'all',
+        commandGroupLabel: 'Commands',
+        commands: [],
+        commandGroupExpanded: true,
+        driveRunning: false,
+        driveTool: 'claude',
+        openCount: 1,
+        upNextCount: 0,
+        activeCount: 0,
+        live: { callouts: [], host: hostGaugeDemoReadings, summary },
+      };
+
+      it('renders the same compact HostResourceSummary markup as the Project sidebar', () => {
+        featureSettings.value = allFeaturesOn();
+        const markup = String(
+          gridSidebarPageContent('gauges', {
+            projects: live,
+            allLive,
+            host: hostGaugeDemoReadings,
+            hostSummary: summary,
+          }),
+        );
+        expect(expected).toContain('data-host-resource-summary="compact"');
+        expect(markup).toContain(expected);
+        expect(String(ProjectSidebar(projectSidebar))).toContain(expected);
+        expect(markup.match(/data-host-resource-summary=/g)).toHaveLength(1);
+        // The per-project gauge groups stay below it, unchanged.
+        expect(markup.indexOf('data-host-resource-summary')).toBeLessThan(markup.indexOf('grid-sidebar-gauges'));
+        expect(markup.match(/data-component="grid-sidebar-gauges"/g)).toHaveLength(3);
+      });
+
+      it('shows no per-disk or per-interface rows, though the readings carry them', () => {
+        expect(hostGaugeDemoReadings.hardware?.some((row) => row.kind === 'disk' || row.kind === 'network')).toBe(true);
+        const markup = String(gridSidebarPageContent('gauges', { projects: live, host: hostGaugeDemoReadings }));
+        expect(markup).not.toContain('data-host-hardware');
+        expect(markup).not.toContain('Disk I/O');
+        expect(markup).not.toContain('Network I/O');
+        expect(markup).not.toContain('data-component="host-gauges"');
+      });
+
+      it('shows the host readout only on the Gauges page and only with readings', () => {
+        for (const page of ['completion', 'triage'] as const)
+          expect(
+            String(gridSidebarPageContent(page, { projects: live, host: hostGaugeDemoReadings })),
+            page,
+          ).not.toContain('data-host-resource-summary');
+        expect(String(gridSidebarPageContent('gauges', { projects: live }))).not.toContain(
+          'data-host-resource-summary',
+        );
+      });
+
+      it('imports the shared component, not a copy', () => {
+        const source = readFileSync(new URL('./terminal-operations-sidebar.tsx', import.meta.url), 'utf8');
+        expect(source).toContain("import { HostResourceSummary } from './host-resource-summary';");
+        expect(source).not.toMatch(/from '\.\/host-gauges'/);
+      });
     });
 
     describe('statistics openers follow their feature (HS2-CB0QBX)', () => {
