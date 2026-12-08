@@ -44,6 +44,8 @@
       }
       .launch-screen-status {
         margin: 0;
+        max-inline-size: min(36rem, calc(100vw - 2rem));
+        text-align: center;
         color: #6e6e73;
       }
       .launch-screen-progress {
@@ -55,13 +57,22 @@
       }
       .launch-screen-progress-fill {
         block-size: 100%;
-        inline-size: 33%;
+        inline-size: 20%;
         border-radius: inherit;
         background: #0a84ff;
         transition: inline-size 0.4s ease-out;
       }
-      .launch-screen[data-launch-phase='server'] .launch-screen-progress-fill {
-        inline-size: 67%;
+      /* HS2-BMZV1D: the bridge's real supervision phases, one step each; waiting phases pulse. */
+      .launch-screen[data-launch-phase='finding'] .launch-screen-progress-fill {
+        inline-size: 40%;
+      }
+      .launch-screen[data-launch-phase='starting'] .launch-screen-progress-fill,
+      .launch-screen[data-launch-phase='joining'] .launch-screen-progress-fill {
+        inline-size: 60%;
+        animation: launch-screen-pulse 1.6s ease-in-out infinite;
+      }
+      .launch-screen[data-launch-phase='connecting'] .launch-screen-progress-fill {
+        inline-size: 80%;
         animation: launch-screen-pulse 1.6s ease-in-out infinite;
       }
       @keyframes launch-screen-pulse {
@@ -72,10 +83,6 @@
       /* HS2-C10P75: the inline boot guard's failure phase, when the application bundle cannot run. */
       .launch-screen[data-launch-phase='failed'] .launch-screen-progress {
         display: none;
-      }
-      .launch-screen[data-launch-phase='failed'] .launch-screen-status {
-        max-inline-size: min(36rem, calc(100vw - 2rem));
-        text-align: center;
       }
       .launch-screen-detail {
         margin: 0;
@@ -120,7 +127,7 @@
       }
       @media (prefers-reduced-motion: reduce) {
         .launch-screen .launch-screen-progress-fill,
-        .launch-screen[data-launch-phase='server'] .launch-screen-progress-fill {
+        .launch-screen[data-launch-phase] .launch-screen-progress-fill {
           transition: none;
           animation: none;
         }
@@ -138,7 +145,7 @@
           role="progressbar"
           aria-label="Starting Hot Sheet"
           aria-valuemin="0"
-          aria-valuemax="3"
+          aria-valuemax="5"
           aria-valuenow="1"
         >
           <div class="launch-screen-progress-fill"></div>

@@ -233,9 +233,21 @@ and identity-less legacy entries remain conservatively blocking.
 
 **Launch screen (HS2-EXADES).** The application document paints a launch screen inside
 `#app` before any script or stylesheet loads: the app icon, "Hot Sheet", a progress bar
-and a status line. It reads "Loading Hot Sheet…" while the bundle downloads and "Starting
-the Hot Sheet server…" once the bundle runs and waits for the host, whose first session or
-project request can block until a fresh launch's server has started. The first mount into
+and a status line. It reads "Loading Hot Sheet…" while the bundle downloads. Once the bundle
+runs, it follows the host's real server start phases (HS2-BMZV1D), because the first
+session or project request can block until a fresh launch's server has started: "Finding
+the Hot Sheet server…", "Starting the Hot Sheet server…", "Waiting for another window to
+start the server…" (our launch lost the store lock to a server another window or the CLI is
+starting), and "Connecting to the Hot Sheet server…" (registered, not yet answering
+`/health`). The bridge's `superviseServer` reports each phase to one tracker
+(`clients/web/src/server-start-status.ts`), and the page reads it from
+`GET /__hotsheet/server-start?after=<revision>&wait_ms=` by genuine long polling. The route
+answers at once for a stale cursor and otherwise when the phase changes or the wait ends;
+nothing polls on a fixed interval, and the page aborts its poll once the application mounts
+or fails. A phase shows only after it has lasted 300 ms, so a warm restart stays on
+"Loading Hot Sheet…" without flicker, and no elapsed time is shown. The route is host-only:
+a remote device's page, or a host without it, falls back to "Starting the Hot Sheet
+server…". The first mount into
 `#app`, the application or the pairing screen, replaces it. Its phases live in
 `clients/web/src/launch-screen.ts`; its rules ship inline in `index.html` because no
 stylesheet has loaded when it first paints.

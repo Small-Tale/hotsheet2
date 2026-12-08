@@ -29,7 +29,7 @@ import { installDesktopClose } from './desktop-close';
 import { initializeDesktopStorage } from './desktop-storage';
 import { installDocumentScrollRestore } from './document-scroll-restore';
 import { isUxDemoPath } from './host-features';
-import { showLaunchPhase } from './launch-screen';
+import { watchServerStartPhases } from './launch-screen';
 import { regionCommitRoutes } from './resizable-region-commits';
 import { bootUxDemo } from './ux-demo-entry';
 
@@ -42,9 +42,10 @@ else {
   // A start that fails before the first render shows a failure screen with Reload, never a blank or
   // stuck window; this takes over from index.html's inline boot guard (HS2-C10P75).
   const bootFailures = captureBootFailures(window);
-  // A fresh launch can wait here for the host to start its server; the launch screen says so until
-  // the first mount replaces it (HS2-EXADES).
-  showLaunchPhase(document, 'server');
+  // A fresh launch can wait here for the host to start its server; the launch screen follows the
+  // bridge's real start phases until the first mount replaces it (HS2-EXADES, HS2-BMZV1D).
+  const launchWatch = new AbortController();
+  void watchServerStartPhases(document, { signal: launchWatch.signal });
   try {
     const remoteBrowser = await ensureRemoteBrowserSession();
     // The release shell marks this window; ordinary browser and Vite sessions keep their own storage.
@@ -77,5 +78,7 @@ else {
     bootFailures.dispose();
   } catch (error) {
     bootFailures.fail(error);
+  } finally {
+    launchWatch.abort();
   }
 }

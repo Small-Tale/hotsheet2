@@ -215,20 +215,19 @@ describe('feature-owned interaction wiring (HS2-YWF98M)', () => {
   it('keeps main.tsx as a bounded side-effect bootstrap', () => {
     // HS2-2055AY/HS2-7DBJMS: Kerf overlay wiring and remote approval remain in the bounded browser entry.
     // HS2-EF4BGZ selects the `/ux-demo` branch by pathname ahead of the app boot.
-    expect(main.split('\n')).toHaveLength(82);
+    expect(main.split('\n')).toHaveLength(85);
     // HS2-C10P75: the entry takes over from index.html's inline boot guard before the launch screen's server
-    // phase, and a failed start shows the boot failure screen instead of leaving the window blank.
+    // phases, and a failed start shows the boot failure screen instead of leaving the window blank.
+    const watch = 'void watchServerStartPhases(document, { signal: launchWatch.signal });';
     expect(main.indexOf('const bootFailures = captureBootFailures(window);')).toBeGreaterThan(-1);
-    expect(main.indexOf('const bootFailures = captureBootFailures(window);')).toBeLessThan(
-      main.indexOf("showLaunchPhase(document, 'server');"),
-    );
+    expect(main.indexOf('const bootFailures = captureBootFailures(window);')).toBeLessThan(main.indexOf(watch));
     expect(main).toContain('bootFailures.fail(error);');
     expect(main.indexOf('bootFailures.dispose();')).toBeGreaterThan(main.indexOf('await startHotSheetWebClient()'));
-    // HS2-EXADES: the launch screen shows the server phase before the session check can wait on the host.
-    expect(main.indexOf("showLaunchPhase(document, 'server');")).toBeGreaterThan(-1);
-    expect(main.indexOf("showLaunchPhase(document, 'server');")).toBeLessThan(
-      main.indexOf('await ensureRemoteBrowserSession()'),
-    );
+    // HS2-EXADES, HS2-BMZV1D: the launch screen follows the server's start phases before the session check
+    // can wait on the host, and the watch ends (its long poll aborted) however the start settles.
+    expect(main.indexOf(watch)).toBeGreaterThan(-1);
+    expect(main.indexOf(watch)).toBeLessThan(main.indexOf('await ensureRemoteBrowserSession()'));
+    expect(main).toMatch(/} finally {\n\s+launchWatch\.abort\(\);\n\s+}/);
     // The catalog boot is not awaited: its chunk imports this entry chunk, and awaiting it from the
     // entry's top-level await deadlocks both modules (HS2-ZF70Y9).
     expect(main).toContain('if (isUxDemoPath(window.location.pathname)) void bootUxDemo(document);');

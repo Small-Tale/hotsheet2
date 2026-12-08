@@ -36,6 +36,7 @@ import {
   removeImportedHs1Data,
   removeRegisteredProject,
   revealCorruptTicket,
+  serverStartStatus,
   type UnhealthyServerRecovery,
   unhealthyServerRecovery,
   UnregisteredRemoteProjectError,
@@ -61,6 +62,7 @@ import { createRemoteMachineBridge, type RemoteMachineBridge } from './remote-pr
 import { createPairingBundleImport } from './remote-projects/pairing-bundle';
 import { desktopPairingBundleBridge } from './remote-projects/pairing-bundle-bridge';
 import { remoteRequest } from './remote-projects/transport';
+import { parseServerStartQuery } from './server-start-status';
 
 /** A remote session's polls ride the browser's own session cookie, as its project-api requests
  * do; the proxy adds the CSRF header from it and never forwards a loopback secret (HS2-ZVSMTZ). */
@@ -230,6 +232,14 @@ export function createDevApp(
     return next();
   });
   app.get('/__hotsheet/remote-auth/mode', (context) => context.json({ required: remoteBrowserAuthRequired() }));
+  // HS2-BMZV1D: the machine server's start phase for the launch screen, by genuine long polling with
+  // a revision cursor. A host-only route: a remote device's launch screen keeps its generic phase.
+  app.get('/__hotsheet/server-start', async (context) => {
+    if (!local) return context.notFound();
+    const query = parseServerStartQuery(context.req.query('after'), context.req.query('wait_ms'));
+    if (typeof query === 'string') return context.json({ error: query }, 400);
+    return context.json(await serverStartStatus.watch(query.after, query.waitMs, context.req.raw.signal));
+  });
   app.all('/__hotsheet/remote-auth/*', async (context) => {
     const path = context.req.path.slice('/__hotsheet'.length);
     if (

@@ -48,7 +48,7 @@ test('the document paints the launch screen while the application bundle loads',
   await expect(launchScreen(page)).toHaveCount(0);
 });
 
-test('a remote browser sees the server phase until the pairing screen mounts', async ({ page }) => {
+test('a remote browser sees the generic server phase until the pairing screen mounts', async ({ page }) => {
   // The serving host stamps the browser mode into the document (HS2-7DBJMS); serve it as remote.
   await page.route(
     (url) => url.pathname === '/',
@@ -65,15 +65,70 @@ test('a remote browser sees the server phase until the pairing screen mounts', a
   const session = await hold(page, '**/__hotsheet/remote-auth/me');
   await page.goto('/');
   await session.requested;
-  await expect(launchScreen(page)).toHaveAttribute('data-launch-phase', 'server');
+  // HS2-BMZV1D: the start route is host-only, so a remote device keeps the generic phase.
+  await expect(launchScreen(page)).toHaveAttribute('data-launch-phase', 'starting');
   await expect(page.getByRole('status').getByText('Starting the Hot Sheet server…')).toBeVisible();
-  await expect(launchProgress(page)).toHaveAttribute('aria-valuenow', '2');
+  await expect(launchProgress(page)).toHaveAttribute('aria-valuenow', '3');
 
   await session.release((route) =>
     route.fulfill({ status: 401, json: { error: 'Remote session required.', code: 'session_required' } }),
   );
   await expect(page.locator('[data-component="remote-auth-screen"]')).toBeVisible();
   await expect(launchScreen(page)).toHaveCount(0);
+});
+
+test('the launch screen follows the server start phases and stops polling once the app mounts', async ({ page }) => {
+  // HS2-BMZV1D: script the bridge's long poll; the second answer is a phase change while the screen is up.
+  const polls: string[] = [];
+  let next!: () => void;
+  const changed = new Promise<void>((resolve) => (next = resolve));
+  await page.route('**/__hotsheet/server-start*', async (route) => {
+    const url = new URL(route.request().url());
+    polls.push(url.search);
+    if (!url.searchParams.has('after')) return route.fulfill({ json: { revision: 1, phase: 'starting' } });
+    if (url.searchParams.get('after') === '1') {
+      await changed;
+      return route.fulfill({ json: { revision: 2, phase: 'connecting' } });
+    }
+    // Held like a real long poll until the page aborts it.
+    await new Promise(() => {});
+  });
+  await page.route(
+    (url) => url.pathname === '/',
+    async (route) => {
+      const response = await proxyFetch(route);
+      const html = (await response.text()).replace(
+        /<meta name="hotsheet-browser-auth" content="local"\s*\/?>/,
+        '<meta name="hotsheet-browser-auth" content="remote">',
+      );
+      await route.fulfill({ response, body: html });
+    },
+  );
+  const session = await hold(page, '**/__hotsheet/remote-auth/me');
+  await page.goto('/');
+  await session.requested;
+  await expect(launchScreen(page)).toHaveAttribute('data-launch-phase', 'starting');
+  await expect(launchProgress(page)).toHaveAttribute('aria-valuenow', '3');
+  next();
+  await expect(launchScreen(page)).toHaveAttribute('data-launch-phase', 'connecting');
+  await expect(page.getByRole('status').getByText('Connecting to the Hot Sheet server…')).toBeVisible();
+  await expect(launchProgress(page)).toHaveAttribute('aria-valuenow', '4');
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [step, width] of [1440, 390, 1440].entries()) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(launchScreen(page)).toBeInViewport();
+      await page.screenshot({ path: `target/visual-captures/hs2-bmzv1d-connecting-${scheme}-${step}-${width}.png` });
+    }
+  }
+
+  // The mount replaces the screen during the third, pending poll; nothing polls afterwards.
+  await session.release((route) =>
+    route.fulfill({ status: 401, json: { error: 'Remote session required.', code: 'session_required' } }),
+  );
+  await expect(page.locator('[data-component="remote-auth-screen"]')).toBeVisible();
+  await expect(launchScreen(page)).toHaveCount(0);
+  expect(polls).toHaveLength(3);
 });
 
 /** Serve the application document through `edit`, as the remote-phase test above stamps its mode. */
@@ -134,7 +189,11 @@ test('HS2-C10P75 an early rejection shows the failure screen until the first mou
   const session = await hold(page, '**/__hotsheet/remote-auth/me');
   await page.goto('/');
   await session.requested;
-  await expect(launchScreen(page)).toHaveAttribute('data-launch-phase', 'server');
+  // The start reached the server wait; the bridge names its real phase there (HS2-BMZV1D).
+  await expect(launchScreen(page)).toHaveAttribute(
+    'data-launch-phase',
+    /^(?:server|finding|starting|joining|connecting)$/u,
+  );
   await page.evaluate(() => {
     void Promise.reject(new Error('Synthetic early rejection'));
   });

@@ -1624,6 +1624,99 @@ describe('machine server supervision', () => {
     };
   }
 
+  /** The distinct phases a supervision call reported, in order (HS2-BMZV1D). */
+  function phases() {
+    const seen: string[] = [];
+    return {
+      seen,
+      report: (phase: string) => {
+        if (seen.at(-1) !== phase) seen.push(phase);
+      },
+    };
+  }
+
+  it('reports the real start phases for the launch screen (HS2-BMZV1D)', async () => {
+    // A healthy server: finding, then ready.
+    const warm = phases();
+    await superviseServer(
+      {
+        discover: vi.fn().mockResolvedValue(running),
+        probe: vi.fn().mockResolvedValue(true),
+        launch: vi.fn(),
+        wait: vi.fn(),
+      },
+      { report: warm.report },
+    );
+    expect(warm.seen).toEqual(['finding', 'ready']);
+
+    // A cold start: launched, registers, slow to answer /health, then healthy.
+    const fake = clock(),
+      cold = phases();
+    let registered = false;
+    await superviseServer(
+      {
+        discover: vi.fn(async () => (registered ? replacement : undefined)),
+        probe: vi.fn(async () => fake.now() >= 2_000),
+        launch: vi.fn(),
+        starting: vi.fn(async () => {
+          registered = fake.now() >= 500;
+          return true;
+        }),
+        ...fake,
+      },
+      { report: cold.report },
+    );
+    expect(cold.seen).toEqual(['finding', 'starting', 'connecting', 'ready']);
+
+    // Our launch lost the lock to another window's server that is still starting: joining.
+    const other = clock(),
+      joined = phases();
+    await superviseServer(
+      {
+        discover: vi.fn(async () => (other.now() >= 1_000 ? replacement : undefined)),
+        probe: vi.fn(async () => true),
+        launch: vi.fn(),
+        starting: vi.fn(async () => true),
+        launchedExit: () => 'exit code 1',
+        ...other,
+      },
+      { report: joined.report },
+    );
+    expect(joined.seen).toEqual(['finding', 'starting', 'joining', 'connecting', 'ready']);
+
+    // A failed start ends in failed.
+    const dead = clock(),
+      failed = phases();
+    await expect(
+      superviseServer(
+        {
+          discover: vi.fn(async () => undefined),
+          probe: vi.fn(),
+          launch: vi.fn(),
+          starting: vi.fn(async () => false),
+          launchedExit: () => 'exit code 1',
+          ...dead,
+        },
+        { report: failed.report },
+      ),
+    ).rejects.toThrow(/exited/);
+    expect(failed.seen).toEqual(['finding', 'starting', 'failed']);
+
+    // A registered server that is unhealthy at first is connecting, never starting.
+    const slow = clock(),
+      registeredOnly = phases();
+    await superviseServer(
+      {
+        discover: vi.fn().mockResolvedValue(running),
+        probe: vi.fn(async () => slow.now() >= 300),
+        launch: vi.fn(),
+        ...slow,
+      },
+      { report: registeredOnly.report },
+    );
+    expect(registeredOnly.seen).toEqual(['finding', 'connecting', 'ready']);
+  });
+
   it('reuses a healthy discovered server without launching another process', async () => {
     const launch = vi.fn(),
       probe = vi.fn().mockResolvedValue(true);

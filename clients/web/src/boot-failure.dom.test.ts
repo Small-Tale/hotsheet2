@@ -116,7 +116,7 @@ describe('captureBootFailures (HS2-C10P75)', () => {
     const reload = vi.fn();
     const capture = captureBootFailures(window, reload);
     expect(window.__hotsheetBootGuard).toBeUndefined();
-    showLaunchPhase(document, 'server');
+    showLaunchPhase(document, 'starting');
     capture.fail(new Error('Server answered 500'));
 
     expect(screen()).toBeNull();

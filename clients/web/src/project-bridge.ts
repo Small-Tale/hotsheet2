@@ -57,6 +57,7 @@ import {
   parseServerCompatibility,
   type ResponseParser,
 } from './server-response-parsers';
+import { type ServerStartPhase, ServerStartStatus } from './server-start-status';
 
 export interface ProjectSession {
   id: string;
@@ -1294,7 +1295,12 @@ export interface SuperviseServerOptions {
   startDeadlineMs?: number;
   /** Deadline for a registered server that was unhealthy from the first check. */
   registeredDeadlineMs?: number;
+  /** HS2-BMZV1D: told each start phase, for the launch screen. */
+  report?: (phase: ServerStartPhase) => void;
 }
+
+/** The bridge's one machine-server start tracker, read by `GET /__hotsheet/server-start` (HS2-BMZV1D). */
+export const serverStartStatus = new ServerStartStatus();
 
 export class UnhealthyManagedServerError extends Error {
   constructor(
@@ -1330,18 +1336,37 @@ export async function superviseServer(
   {
     startDeadlineMs = SERVER_START_DEADLINE_MS,
     registeredDeadlineMs = REGISTERED_SERVER_HEALTH_DEADLINE_MS,
+    report = () => {},
   }: SuperviseServerOptions = {},
+): Promise<InstanceInfo> {
+  try {
+    const instance = await superviseServerPhases(platform, startDeadlineMs, registeredDeadlineMs, report);
+    report('ready');
+    return instance;
+  } catch (error) {
+    report('failed');
+    throw error;
+  }
+}
+
+async function superviseServerPhases(
+  platform: ServerSupervisorPlatform,
+  startDeadlineMs: number,
+  registeredDeadlineMs: number,
+  report: (phase: ServerStartPhase) => void,
 ): Promise<InstanceInfo> {
   const now = (): number => platform.now?.() ?? Date.now(),
     started = now();
+  report('finding');
   const first = await platform.discover();
   let probes = 0;
   if (first && (await platform.probe(first, probes++))) return first;
   let launched = false;
   if (!first) {
+    report('starting');
     await platform.launch();
     launched = true;
-  }
+  } else report('connecting');
   // A registered server we did not launch keeps the short budget unless it goes away and a
   // replacement has to start.
   let deadline = started + (launched ? startDeadlineMs : registeredDeadlineMs);
@@ -1352,11 +1377,13 @@ export async function superviseServer(
     await platform.wait(attempt);
     const current = await platform.discover();
     if (current) {
+      report('connecting');
       if (await platform.probe(current, probes++)) return current;
       phase = `registered (pid ${current.pid}) but not yet answering /health`;
       continue;
     }
     if (!launched) {
+      report('starting');
       await platform.launch();
       launched = true;
       deadline = Math.max(deadline, now() + startDeadlineMs);
@@ -1364,6 +1391,8 @@ export async function superviseServer(
       continue;
     }
     if (await platform.starting?.()) {
+      // Our launch exited while the lock stays held: another window or the CLI is starting it.
+      report(platform.launchedExit?.() ? 'joining' : 'starting');
       phase = 'starting (the store lock is held but the server has not registered)';
       continue;
     }
@@ -1563,7 +1592,7 @@ export function serverWaitDelayMs(attempt: number): number {
 
 async function ensureServer(store: string): Promise<InstanceInfo> {
   try {
-    return await superviseServer(serverPlatform(store));
+    return await superviseServer(serverPlatform(store), { report: serverStartStatus.report });
   } catch (error) {
     if (error instanceof UnhealthyManagedServerError) throw new UnhealthyManagedServerError(error.instance, store);
     throw error;
@@ -1598,7 +1627,7 @@ export async function recoverUnhealthyServer(
       value.url === recovery.expected.url &&
       value.started_at === recovery.expected.started_at,
     );
-  const replacement = async () => superviseServer(host);
+  const replacement = async () => superviseServer(host, { report: serverStartStatus.report });
   let current = await host.discover();
   if (!expected(current)) return replacement();
   await host.terminate(current!, 'SIGTERM');
@@ -1783,7 +1812,7 @@ async function restartForUpgrade(store: string, target: SessionTarget, current: 
   return safelyRestartServer(current, {
     request: () => serverRequest(target, '/lifecycle/restart', ignoreBody, { method: 'POST' }).then(() => undefined),
     discover: () => platform.discover(),
-    supervise: () => superviseServer(platform),
+    supervise: () => superviseServer(platform, { report: serverStartStatus.report }),
     wait: () => platform.wait(),
   });
 }
