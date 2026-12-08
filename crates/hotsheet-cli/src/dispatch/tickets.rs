@@ -143,7 +143,9 @@ pub(crate) fn cmd_new(
         group,
         milestone,
         due,
+        on_behalf_of,
     } = args;
+    let created_by = super::providers::creator(actor, on_behalf_of.as_deref())?;
     let priority = priority.as_str();
     let title = title
         .or(title_flag)
@@ -196,7 +198,7 @@ pub(crate) fn cmd_new(
             up_next,
             blocked_by,
         },
-        hotsheet_ticketing::actor::note_actor(actor),
+        created_by,
     )?;
     println!(
         "Created {} ({})",
@@ -1469,6 +1471,10 @@ pub(crate) struct NewArgs {
     /// The ticket's own due date, `YYYY-MM-DD` (HS2-A820C1).
     #[arg(long)]
     due: Option<String>,
+    /// Record that an AI created this ticket because a person asked for it (HS2-BZQ5V6):
+    /// `human`. Requires `--actor-role ai`; omit it for tickets the AI files on its own.
+    #[arg(long, value_name = "human")]
+    on_behalf_of: Option<String>,
 }
 
 #[derive(Args)]

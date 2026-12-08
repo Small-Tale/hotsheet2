@@ -461,6 +461,7 @@ fn system_actor() -> hotsheet_model::NoteActor {
     hotsheet_model::NoteActor {
         role: hotsheet_model::AttachmentActorRole::System,
         id: Some(AUTOMATION_ACTOR.into()),
+        on_behalf_of: None,
     }
 }
 

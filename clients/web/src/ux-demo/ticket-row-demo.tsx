@@ -44,12 +44,14 @@ const TICKET_ROW_CONFIDENCE_CHOICES: SelectChoice[] = [
   { value: '25', label: '25% (Largely Unverified)' },
 ];
 
-/** Recorded creators the demo exposes (HS2-9FPHWY); only an AI creator changes the summary. */
-export type TicketRowCreator = 'unknown' | 'human' | 'ai';
+/** Recorded creators the demo exposes (HS2-9FPHWY); only an AI acting on its own initiative changes the
+ * summary. An AI creating a ticket a person asked for renders like the person's ticket (HS2-BZQ5V6). */
+export type TicketRowCreator = 'unknown' | 'human' | 'ai' | 'ai-for-human';
 export const TICKET_ROW_CREATOR: Record<TicketRowCreator, NoteActor | undefined> = {
   unknown: undefined,
   human: { role: 'human' },
   ai: { role: 'ai', id: 'claude' },
+  'ai-for-human': { role: 'ai', id: 'claude', on_behalf_of: 'human' },
 };
 
 export const ticketRowSettings = {
@@ -342,6 +344,7 @@ export function TicketRowSettings() {
           { value: 'unknown', label: 'Unknown' },
           { value: 'human', label: 'Person' },
           { value: 'ai', label: 'AI (Claude)' },
+          { value: 'ai-for-human', label: 'AI (Claude) for a Person' },
         ]}
       />
       <Button type="button" action={'reset-settings'}>

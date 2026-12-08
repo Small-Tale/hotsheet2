@@ -77,6 +77,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             priority,
             details,
             tags,
+            on_behalf_of,
         } => cmd_provider_new(
             path,
             &connection,
@@ -91,8 +92,9 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
                 up_next: false,
                 blocked_by: vec![],
                 transfer: None,
-                // The creating actor is recorded as the ticket's creator (HS2-9FPHWY).
-                created_by: hotsheet_ticketing::actor::note_actor(actor),
+                // The creating actor is recorded as the ticket's creator (HS2-9FPHWY), with
+                // whom an AI acted for (HS2-BZQ5V6).
+                created_by: creator(actor, on_behalf_of.as_deref())?,
                 due_on: None,
                 milestone: None,
             },
@@ -2184,6 +2186,18 @@ pub(crate) fn read_key_secret(
         bail!("refusing to store an empty key")
     }
     Ok(value)
+}
+
+/// The `created_by` a CLI create records (HS2-9FPHWY, HS2-BZQ5V6): the acting role plus an
+/// optional `--on-behalf-of human`, refused unless the actor is an AI.
+pub(crate) fn creator(
+    actor: Option<&hotsheet_ticketing::actor::MutationActor>,
+    on_behalf_of: Option<&str>,
+) -> anyhow::Result<Option<hotsheet_model::NoteActor>> {
+    let on_behalf_of = hotsheet_ticketing::actor::parse_on_behalf_of(on_behalf_of)
+        .map_err(|violation| anyhow::anyhow!("{} ({})", violation.message, violation.code))?;
+    hotsheet_ticketing::actor::creator(actor, on_behalf_of)
+        .map_err(|violation| anyhow::anyhow!("{} ({})", violation.message, violation.code))
 }
 
 #[cfg(test)]

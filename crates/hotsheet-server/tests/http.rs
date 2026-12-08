@@ -4933,6 +4933,97 @@ async fn create_extracts_leading_title_tags_over_http() {
     );
 }
 
+/// HS2-BZQ5V6: an AI create for a person records `on_behalf_of` on the store and provider
+/// routes; the same option from a person, Hot Sheet, or an unspecified caller is refused
+/// with 422 `on_behalf_of_requires_ai`, and nothing is written.
+#[tokio::test]
+async fn hs2_bzq5v6_create_records_ai_for_human_and_refuses_other_roles() {
+    let (_dir, state) = state();
+    let app = app(state);
+    let post = |uri: String, body: String| {
+        let app = app.clone();
+        async move {
+            app.oneshot(authed("POST", &uri, Some(&body)))
+                .await
+                .unwrap()
+        }
+    };
+    let providers = body_json(
+        app.clone()
+            .oneshot(authed("GET", "/providers", None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let connection = providers[0]["connection_id"].as_str().unwrap().to_owned();
+    for uri in [
+        "/tickets".to_owned(),
+        format!("/providers/{connection}/tickets"),
+    ] {
+        let created = post(
+            uri.clone(),
+            r#"{"title":"Requested in chat","actor":{"role":"ai","id":"claude-1"},"on_behalf_of":"human"}"#
+                .into(),
+        )
+        .await;
+        assert_eq!(created.status(), StatusCode::CREATED, "{uri}");
+        assert_eq!(
+            body_json(created).await["created_by"],
+            serde_json::json!({"role":"ai","id":"claude-1","on_behalf_of":"human"}),
+            "{uri}"
+        );
+        for actor in [
+            r#","actor":{"role":"human"}"#,
+            r#","actor":{"role":"system"}"#,
+            "",
+        ] {
+            let refused = post(
+                uri.clone(),
+                format!(r#"{{"title":"Refused creator"{actor},"on_behalf_of":"human"}}"#),
+            )
+            .await;
+            assert_eq!(
+                refused.status(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{uri} {actor}"
+            );
+            assert_eq!(
+                body_json(refused).await["code"],
+                "on_behalf_of_requires_ai",
+                "{uri} {actor}"
+            );
+        }
+        let invalid = post(
+            uri.clone(),
+            r#"{"title":"Refused creator","actor":{"role":"ai"},"on_behalf_of":"team"}"#.into(),
+        )
+        .await;
+        assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
+    }
+    let rows = body_json(
+        app.clone()
+            .oneshot(authed("GET", "/tickets?fields=title", None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["title"] != "Refused creator")
+    );
+    // The ai-created filter leaves the requested ticket out.
+    let ai_created = body_json(
+        app.clone()
+            .oneshot(authed("GET", "/tickets?ai_created=true&fields=title", None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(ai_created, serde_json::json!([]));
+}
+
 /// HS2-9FPHWY: a create records its actor as the ticket's creator on the store route and
 /// the provider route, every list and get carries it, and an unspecified caller leaves it
 /// unknown rather than guessing.

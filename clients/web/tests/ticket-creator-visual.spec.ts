@@ -6,16 +6,26 @@ import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
-// HS2-1NBJZH: compare the actual painted list/column surfaces with a private real server.
+// HS2-1NBJZH: compare the actual painted list/column surfaces with a private real server. HS2-BZQ5V6
+// adds a ticket an AI created for a person, which must paint like a person's ticket.
 test('quietly paints ordinary AI ticket surfaces without dimming content', async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
   try {
-    const create = (title: string, actor?: { role: string; id?: string }) =>
-      server.request<FullTicket>('/tickets', 'POST', { title, category: 'task', tags: ['synthetic'], actor });
+    const create = (title: string, actor?: { role: string; id?: string }, onBehalfOf?: 'human') =>
+      server.request<FullTicket>('/tickets', 'POST', {
+        title,
+        category: 'task',
+        tags: ['synthetic'],
+        actor,
+        on_behalf_of: onBehalfOf,
+      });
     const ai = await create('Synthetic agent request', { role: 'ai', id: 'claude-fixture' });
     const human = await create('Synthetic person request', { role: 'human' });
     const unknown = await create('Synthetic legacy request');
+    // HS2-BZQ5V6: an AI created this one because a person asked; it paints like the person's ticket.
+    const forHuman = await create('Synthetic requested in chat', { role: 'ai', id: 'claude-fixture' }, 'human');
+    expect(forHuman.created_by).toEqual({ role: 'ai', id: 'claude-fixture', on_behalf_of: 'human' });
     const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
     await page.routeWebSocket(/.*/, (route) => {
       void route.close();
@@ -81,10 +91,14 @@ test('quietly paints ordinary AI ticket surfaces without dimming content', async
           await expect(agent).toHaveAttribute('data-row-quiet-ai-surface', 'true');
           await expect(row(human.slug)).toHaveAttribute('data-row-quiet-ai-surface', 'false');
           await expect(row(unknown.slug)).toHaveAttribute('data-row-quiet-ai-surface', 'false');
+          await expect(row(forHuman.slug)).toHaveAttribute('data-row-quiet-ai-surface', 'false');
+          await expect(row(forHuman.slug).locator('strong.ticket-list-row__title')).toHaveCount(1);
+          await expect(row(forHuman.slug).getByRole('img', { name: /Created by AI/u })).toHaveCount(0);
           expect(await surfaceAlpha(agent)).toBeGreaterThanOrEqual(126);
           expect(await surfaceAlpha(agent)).toBeLessThanOrEqual(129);
           expect(await surfaceAlpha(row(human.slug))).toBe(255);
           expect(await surfaceAlpha(row(unknown.slug))).toBe(255);
+          expect(await surfaceAlpha(row(forHuman.slug))).toBe(255);
           expect(
             await agent.locator('.ticket-list-row__title').evaluate((node) => getComputedStyle(node).opacity),
           ).toBe('1');
@@ -101,6 +115,20 @@ test('quietly paints ordinary AI ticket surfaces without dimming content', async
     await selectedAi.click();
     await expect(selectedAi).toHaveAttribute('data-row-quiet-ai-surface', 'false');
     expect(await surfaceAlpha(selectedAi)).toBe(255);
+    // HS2-BZQ5V6: the inspector's history still says honestly who created the requested ticket.
+    await page
+      .locator('[data-component="ticket-board"]')
+      .locator(`[data-component="ticket-list-row-container"]:has([data-ticket-slug="${forHuman.slug}"])`)
+      .click();
+    const inspector = page.locator('#app-right-rail');
+    await expect(inspector).toContainText('Synthetic requested in chat');
+    await inspector.getByRole('tab', { name: 'Timeline' }).click();
+    const timeline = inspector.locator('[data-component="ticket-timeline"]');
+    await expect(timeline).toContainText('Created by AI (Claude) for you');
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.screenshot({ path: testInfo.outputPath(`hs2-bzq5v6-timeline-${theme}.png`), animations: 'disabled' });
+    }
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await server.stop();

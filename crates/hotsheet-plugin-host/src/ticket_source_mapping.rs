@@ -330,13 +330,29 @@ pub(crate) fn encode_actor(actor: &NoteActor) -> Result<v1::TicketSourceActor, P
         role: enum_name(actor.role)?,
         id: actor.id.clone(),
         display_name: None,
+        on_behalf_of: actor
+            .on_behalf_of
+            .map(|principal| principal.as_str().to_owned()),
     })
 }
 
+/// A plugin actor as Hot Sheet authorship. A creator's `on_behalf_of` (HS2-BZQ5V6) must be
+/// `human` on an `ai` actor; anything else is refused like an unknown role.
 pub(crate) fn decode_actor(actor: v1::TicketSourceActor) -> Result<NoteActor, PluginError> {
+    let role = parse_enum("actor role", actor.role)?;
+    let on_behalf_of = actor
+        .on_behalf_of
+        .map(|principal| {
+            hotsheet_model::OnBehalfOf::parse(&principal)
+                .ok()
+                .filter(|_| role == hotsheet_model::AttachmentActorRole::Ai)
+                .ok_or_else(|| invalid("actor on_behalf_of"))
+        })
+        .transpose()?;
     Ok(NoteActor {
-        role: parse_enum("actor role", actor.role)?,
+        role,
         id: actor.id,
+        on_behalf_of,
     })
 }
 

@@ -3414,6 +3414,15 @@ test('round-trips every TicketRow setting and selection action', async ({ page }
   await setCreator('human');
   await expect(row.locator('strong.ticket-list-row__title')).toHaveCount(1);
   await expect(creatorGlyph).toHaveCount(0);
+  // HS2-BZQ5V6: an AI creating a ticket a person asked for renders like the person's ticket.
+  await setCreator('ai-for-human');
+  await expect(creator).toHaveJSProperty('value', 'ai-for-human');
+  await expect(row.locator('strong.ticket-list-row__title')).toHaveCount(1);
+  await expect(row.getByRole('img', { name: /Created by AI/u })).toHaveCount(0);
+  await expect(row.locator('xpath=ancestor::*[@data-row-quiet-ai-surface][1]')).toHaveAttribute(
+    'data-row-quiet-ai-surface',
+    'false',
+  );
   await setCreator('ai');
   await expect(creatorGlyph).toHaveCount(1);
   const feedbackNeeded = inspector.locator('input[type="checkbox"][name="feedback-needed"]');

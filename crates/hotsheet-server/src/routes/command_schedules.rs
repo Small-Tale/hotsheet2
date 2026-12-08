@@ -684,6 +684,7 @@ fn note_manual_failure(
             actor: Some(hotsheet_model::NoteActor {
                 role: hotsheet_model::AttachmentActorRole::System,
                 id: Some("hotsheet-command-runner".into()),
+                on_behalf_of: None,
             }),
             ..ops::NoteMetadataInput::default()
         },
@@ -748,6 +749,7 @@ fn create_occurrence_ticket(
         group: None,
         group_resolved: false,
         actor: None,
+        on_behalf_of: None,
         due_on: None,
         milestone: None,
         milestone_resolved: false,
@@ -1760,6 +1762,7 @@ fn note_delivery_uncertain(state: &AppState, reference: &str, ticket_id: &str) {
             actor: Some(hotsheet_model::NoteActor {
                 role: hotsheet_model::AttachmentActorRole::System,
                 id: Some("hotsheet-command-scheduler".into()),
+                on_behalf_of: None,
             }),
             ..ops::NoteMetadataInput::default()
         },
@@ -1812,6 +1815,7 @@ fn note_delivery_failure(
             actor: Some(hotsheet_model::NoteActor {
                 role: hotsheet_model::AttachmentActorRole::System,
                 id: Some("hotsheet-command-scheduler".into()),
+                on_behalf_of: None,
             }),
             ..ops::NoteMetadataInput::default()
         },

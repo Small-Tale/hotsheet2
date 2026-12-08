@@ -377,6 +377,7 @@ pub fn encode_attachment(
                 role: enum_name(actor.role)?,
                 id: actor.identity,
                 display_name: actor.display_name,
+                on_behalf_of: None,
             })
         })
         .transpose()?;

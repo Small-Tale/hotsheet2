@@ -204,6 +204,9 @@ message TicketSourceActor {
   string role = 1;
   optional string id = 2;
   optional string display_name = 3; // Attachment authors may disclose a display name.
+  // A ticket creator's principal when an AI created it for a person: "human" (HS2-BZQ5V6).
+  // Only `created_by` with role "ai" carries it; older plugins ignore the field.
+  optional string on_behalf_of = 4;
 }
 
 message TicketSourceReview {

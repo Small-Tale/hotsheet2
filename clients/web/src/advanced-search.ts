@@ -12,6 +12,7 @@ import {
   tokenFromRaw,
 } from './inline-search';
 import { dueDeadlineMs } from './milestone-due';
+import { isAiInitiatedCreator } from './ticket-creator';
 import { ticketGroupMatchesSearch } from './ticket-group-state';
 import { ticketGroupValue } from './ticket-groups';
 
@@ -39,7 +40,8 @@ export function matchesHostedWaitingTicket(ticket: Pick<TicketRow, 'status' | 'f
 }
 /** One predicate per supported `is:` value; the Record type keeps it exhaustive (HS2-2GCMY1). */
 const lifecyclePredicates: Record<SearchLifecycle, (ticket: TicketRow, now: number) => boolean> = {
-  'ai-created': (ticket) => ticket.created_by?.role === 'ai',
+  // HS2-BZQ5V6: a ticket an AI created for a person is not AI-created.
+  'ai-created': (ticket) => isAiInitiatedCreator(ticket.created_by),
   'up-next': (ticket) => ticket.up_next,
   active: (ticket, now) => isTicketActivelyWorkedOn(ticket, now),
   'needs-review': (ticket) => ticket.needs_review ?? ticket.feedback_needed,

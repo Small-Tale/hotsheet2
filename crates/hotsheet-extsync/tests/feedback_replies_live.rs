@@ -345,10 +345,12 @@ fn ai_author_round_trip(
     let ai = NoteActor {
         role: AttachmentActorRole::Ai,
         id: Some(worker.clone()),
+        on_behalf_of: None,
     };
     let person = NoteActor {
         role: AttachmentActorRole::Human,
         id: Some("live-person".into()),
+        on_behalf_of: None,
     };
     let not_ai = |ticket: &ApiTicket, note_id: &str, what: &str| {
         let note = ticket

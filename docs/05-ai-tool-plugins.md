@@ -863,6 +863,21 @@ The actor is also recorded (HS2-32QDZ3):
   the ticket's write-once `created_by` frontmatter, exposed as `created_by` on full tickets
   and list rows and printed by `show`. An unspecified caller leaves it absent (unknown).
   External providers report none.
+- **AI for a person (HS2-BZQ5V6):** a create may add `on_behalf_of: "human"` (CLI `new` /
+  `provider-new --on-behalf-of human`, HTTP `CreateTicket.on_behalf_of` on the store,
+  provider, and checkout routes, MCP `hotsheet_create` `on_behalf_of`) when an AI files a
+  ticket a person asked for: in chat, one ticket or several, or through intake of the
+  person's own request such as a UX review intake ticket. It is recorded as
+  `created_by: {role: ai, id, on_behalf_of: human}`; the role stays `ai`, so every AI-only
+  rule still applies to the creator. Only an `ai` actor may give it: a `human`, `system`, or
+  unspecified caller is refused with 422 `on_behalf_of_requires_ai` (CLI error) and nothing
+  is written; any value but `human` is `invalid_on_behalf_of`. Tickets an AI files on its own
+  initiative (follow-ups, gaps, bugs it found) omit it. The Hot Sheet skill, the
+  design-review skill's approved follow-ups, and the `hotsheet_create` tool description
+  carry this rule. Plugin ticket sources carry it as `TicketSourceActor.on_behalf_of`
+  (`ai` only; anything else is refused at decode). GitHub, Jira, GitLab, and the provider
+  overlay record no creator, so there is nothing to carry there. Marking an existing AI
+  ticket "for me" is HS2 follow-up work.
 - **What is not stamped:** claim-driven Started transitions stay unattributed; the claim
   history already names the worker. Editing a note keeps its original author.
 - **External trackers** attribute comments to their own authenticated account, so Hot

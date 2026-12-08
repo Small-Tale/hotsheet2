@@ -707,6 +707,7 @@ pub(crate) async fn create_corrupt_ticket_repair(
                 milestone_resolved: false,
                 due_on: None,
                 actor: None,
+                on_behalf_of: None,
             },
         )?;
         return Ok((

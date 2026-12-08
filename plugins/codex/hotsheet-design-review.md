@@ -47,7 +47,7 @@ Re-read the complete ticket first with `hotsheet-cli show <slug>` or MCP `hotshe
 
 1. Create implementation follow-ups only after explicit design sign-off. Sign-off is a maintainer note or an answered feedback request that approves a named revision. Record it in a `## Design sign-off` note naming the approved batch label and attachment ids.
 2. Keep product implementation separate from upstream Kerf gaps.
-   - Product work goes in app tickets: `hotsheet-cli new --title ... --follow-up-to <slug> --project <checkout>`. The `--project` checkout keeps the follow-up link qualified.
+   - Product work goes in app tickets: `hotsheet-cli new --title ... --follow-up-to <slug> --project <checkout> --on-behalf-of human`. The `--project` checkout keeps the follow-up link qualified. The maintainer approved these tickets, so `--on-behalf-of human` (MCP `on_behalf_of: "human"`) records them as created by AI for that person (HS2-BZQ5V6).
    - A missing Kerf prop, variant or component goes in a `KF-*` ticket in the Kerf store.
    - Each follow-up names the approved revision and the relevant attachment and annotation ids.
    - Preserve every unresolved choice, either as a decision on the design ticket or as a separate ticket.

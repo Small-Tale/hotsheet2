@@ -1,5 +1,6 @@
 import type { FullTicket, Note } from './api';
 import type { TicketTimelineEntry } from './components/ticket-timeline';
+import { ticketCreationTitle } from './ticket-creator';
 
 export interface TimestampedTimelineEntry extends TicketTimelineEntry {
   timestamp: string;
@@ -124,7 +125,7 @@ export function ticketTimelineEntries(ticket: FullTicket): TimestampedTimelineEn
     if (!timestamp || (dedupeTransition && recordedTransitionTimestamps.has(timestamp))) return;
     entries.push({ id, timestamp, time: timestamp, title, emphasized: true });
   };
-  addLifecycle(`${ticket.id}-created`, ticket.created_at, 'Ticket created');
+  addLifecycle(`${ticket.id}-created`, ticket.created_at, ticketCreationTitle(ticket.created_by));
   addLifecycle(`${ticket.id}-completed`, ticket.completed_at, 'Completed', true);
   addLifecycle(`${ticket.id}-verified`, verifiedAt, 'Verified', true);
   const sorted = entries.sort(

@@ -2631,6 +2631,9 @@ impl serde::Serialize for TicketSourceActor {
         if self.display_name.is_some() {
             len += 1;
         }
+        if self.on_behalf_of.is_some() {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceActor", len)?;
         if !self.role.is_empty() {
             struct_ser.serialize_field("role", &self.role)?;
@@ -2640,6 +2643,9 @@ impl serde::Serialize for TicketSourceActor {
         }
         if let Some(v) = self.display_name.as_ref() {
             struct_ser.serialize_field("displayName", v)?;
+        }
+        if let Some(v) = self.on_behalf_of.as_ref() {
+            struct_ser.serialize_field("onBehalfOf", v)?;
         }
         struct_ser.end()
     }
@@ -2654,12 +2660,15 @@ impl<'de> serde::Deserialize<'de> for TicketSourceActor {
             "id",
             "display_name",
             "displayName",
+            "on_behalf_of",
+            "onBehalfOf",
         ];
 
         enum GeneratedField {
             Role,
             Id,
             DisplayName,
+            OnBehalfOf,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -2683,6 +2692,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceActor {
                             "role" => Ok(GeneratedField::Role),
                             "id" => Ok(GeneratedField::Id),
                             "displayName" | "display_name" => Ok(GeneratedField::DisplayName),
+                            "onBehalfOf" | "on_behalf_of" => Ok(GeneratedField::OnBehalfOf),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -2705,6 +2715,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceActor {
                 let mut role__ = None;
                 let mut id__ = None;
                 let mut display_name__ = None;
+                let mut on_behalf_of__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::Role => {
@@ -2725,12 +2736,19 @@ impl<'de> serde::Deserialize<'de> for TicketSourceActor {
                             }
                             display_name__ = map_.next_value()?;
                         }
+                        GeneratedField::OnBehalfOf => {
+                            if on_behalf_of__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("onBehalfOf"));
+                            }
+                            on_behalf_of__ = map_.next_value()?;
+                        }
                     }
                 }
                 Ok(TicketSourceActor {
                     role: role__.unwrap_or_default(),
                     id: id__,
                     display_name: display_name__,
+                    on_behalf_of: on_behalf_of__,
                 })
             }
         }

@@ -31,6 +31,7 @@ fn headless_feedback_review_is_private_opt_in_and_idempotent() {
         Some(NoteActor {
             role: AttachmentActorRole::Human,
             id: Some("reviewer-1".into()),
+            on_behalf_of: None,
         }),
     )
     .unwrap();
@@ -44,6 +45,7 @@ fn headless_feedback_review_is_private_opt_in_and_idempotent() {
         Some(NoteActor {
             role: AttachmentActorRole::Human,
             id: Some("reviewer-2".into()),
+            on_behalf_of: None,
         }),
     )
     .unwrap();
@@ -57,6 +59,7 @@ fn headless_feedback_review_is_private_opt_in_and_idempotent() {
         Some(NoteActor {
             role: AttachmentActorRole::Human,
             id: Some("reviewer-3".into()),
+            on_behalf_of: None,
         }),
     )
     .unwrap();

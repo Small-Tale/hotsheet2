@@ -1,6 +1,6 @@
 //! Store-generic ticket write logic shared by unprefixed and store-scoped routes.
 
-use crate::api_error::{ApiError, parse_actor};
+use crate::api_error::{ApiError, parse_actor, request_creator};
 use crate::dto::{
     BatchError, BatchReq, BatchResult, CloseReq, CreateReq, DuplicateOfReq, ListParams, UpdateReq,
 };
@@ -89,8 +89,7 @@ pub(crate) fn do_create(
     }
     let prefix = entry.store.metadata()?.ticket_prefix;
     let status = initial_status(req.status.as_deref())?;
-    let created_by =
-        hotsheet_ticketing::actor::note_actor(parse_actor(req.actor.as_ref())?.as_ref());
+    let created_by = request_creator(&req)?;
     // Index-backed blocker lookups (HS2-HEKMKH).
     let blocked_by = ops::resolve_blockers_with(None, &req.blocked_by.unwrap_or_default(), |n| {
         entry.resolve(n)

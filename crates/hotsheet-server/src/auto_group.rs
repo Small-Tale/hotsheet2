@@ -294,6 +294,7 @@ fn apply(
         actor: Some(hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::System,
             id: Some(AUTO_GROUP_ACTOR.into()),
+            on_behalf_of: None,
         }),
         ..ops::TicketPatch::default()
     };

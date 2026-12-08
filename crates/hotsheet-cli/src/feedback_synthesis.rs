@@ -594,6 +594,7 @@ mod tests {
             rater: Some(NoteActor {
                 role: AttachmentActorRole::Human,
                 id: Some(rater.into()),
+                on_behalf_of: None,
             }),
             created_at: "2026-10-01T00:00:00Z".into(),
             edited_at: "2026-10-02T00:00:00Z".into(),

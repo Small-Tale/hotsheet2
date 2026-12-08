@@ -925,6 +925,7 @@ fn hs2_9fphwy_list_rows_carry_the_recorded_creator() {
     ticket.created_by = Some(hotsheet_model::NoteActor {
         role: hotsheet_model::AttachmentActorRole::Ai,
         id: Some("claude-1".into()),
+        on_behalf_of: None,
     });
     ix.upsert(&ticket, "first.md", "with-creator").unwrap();
     let indexed = row(&ix);
@@ -943,6 +944,7 @@ fn hs2_18qfj5_index_filters_creator_before_bounded_page() {
     ticket.created_by = Some(hotsheet_model::NoteActor {
         role: hotsheet_model::AttachmentActorRole::Ai,
         id: Some("fixture-ai".into()),
+        on_behalf_of: None,
     });
     ix.upsert(&ticket, "ai.md", "ai-creator").unwrap();
     let query = TicketQuery {
@@ -3402,6 +3404,7 @@ fn hs2_vgpv7r_lifecycle_states_match_the_file_scan_and_saved_views() {
             ticket.created_by = Some(hotsheet_model::NoteActor {
                 role: hotsheet_model::AttachmentActorRole::Ai,
                 id: Some("fixture-ai".into()),
+                on_behalf_of: None,
             });
         }
         // HS2-M9F08J: leases around the evaluation time; only shape 1 is live.
@@ -3749,4 +3752,65 @@ fn hs2_j5hh6j_summary_counts_remote_claims_without_changing_total_activity() {
     ix.rebuild_from_store(&store).unwrap();
     let released = ix.summary(now, &[]).unwrap();
     assert_eq!((released.active, released.remote_active), (0, 0));
+}
+
+#[test]
+fn hs2_bzq5v6_index_keeps_ai_for_human_creators_out_of_ai_created() {
+    let (_dir, store, ix) = seeded();
+    let for_human = ulid("01ARZ3NDEKTSV4RRFFQ69G5FB0");
+    let agent = ulid("01ARZ3NDEKTSV4RRFFQ69G5FB2");
+    for (id, on_behalf_of, file) in [
+        (
+            for_human,
+            Some(hotsheet_model::OnBehalfOf::Human),
+            "first.md",
+        ),
+        (agent, None, "ai.md"),
+    ] {
+        let mut ticket = store.read_ticket(&id).unwrap();
+        ticket.created_by = Some(hotsheet_model::NoteActor {
+            role: hotsheet_model::AttachmentActorRole::Ai,
+            id: Some("fixture-ai".into()),
+            on_behalf_of,
+        });
+        ix.upsert(&ticket, file, "creator").unwrap();
+    }
+    let ids = |query: TicketQuery| {
+        let mut ids = ix
+            .query(&query)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id)
+            .collect::<Vec<_>>();
+        ids.sort();
+        ids
+    };
+    assert_eq!(
+        ids(TicketQuery {
+            ai_created: Some(true),
+            ..Default::default()
+        }),
+        vec![agent.to_string()]
+    );
+    assert!(
+        ids(TicketQuery {
+            ai_created: Some(false),
+            ..Default::default()
+        })
+        .contains(&for_human.to_string())
+    );
+    assert_eq!(
+        ids(TicketQuery {
+            lifecycles: vec![hotsheet_ticketing::TicketLifecycle::AiCreated],
+            ..Default::default()
+        }),
+        vec![agent.to_string()]
+    );
+    let row = ix
+        .query(&TicketQuery::default())
+        .unwrap()
+        .into_iter()
+        .find(|row| row.id == for_human.to_string())
+        .unwrap();
+    assert!(row.created_by.unwrap().ai_for_human());
 }

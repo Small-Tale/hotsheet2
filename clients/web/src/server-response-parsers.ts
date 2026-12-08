@@ -957,8 +957,9 @@ const orchestrationLink = shape<OrchestrationLink>(
   { native_id: isString, operation_id: isString },
 );
 
-/** A recorded actor such as a ticket's creator (HS2-9FPHWY): a role and an optional stable id. */
-const actor = shape<NoteActor>('actor', { role: isString }, { id: isString });
+/** A recorded actor such as a ticket's creator (HS2-9FPHWY): a role, an optional stable id, and
+ * for an AI creator acting for a person, `on_behalf_of` (HS2-BZQ5V6). */
+const actor = shape<NoteActor>('actor', { role: isString }, { id: isString, on_behalf_of: isString });
 
 const rowOptional: Record<string, Check> = {
   id: isString,

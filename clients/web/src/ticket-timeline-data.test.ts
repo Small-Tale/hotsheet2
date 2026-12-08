@@ -53,6 +53,15 @@ describe('ticketTimelineEntries', () => {
     expect(ticketTimelineEntries(ticket()).map((entry) => entry.title)).toEqual(['Ticket created', 'Completed']);
   });
 
+  it('HS2-BZQ5V6 attributes a ticket an AI created for a person honestly, and no other creator', () => {
+    const creation = (created_by: FullTicket['created_by']) => ticketTimelineEntries(ticket({ created_by }))[0]?.title;
+    expect(creation({ role: 'ai', id: 'claude-1', on_behalf_of: 'human' })).toBe('Created by AI (Claude) for you');
+    expect(creation({ role: 'ai', on_behalf_of: 'human' })).toBe('Created by AI for you');
+    expect(creation({ role: 'ai', id: 'claude-1' })).toBe('Ticket created');
+    expect(creation({ role: 'human' })).toBe('Ticket created');
+    expect(creation(undefined)).toBe('Ticket created');
+  });
+
   it('orders activity/status notes chronologically and keeps detail out of the timeline', () => {
     const entries = ticketTimelineEntries(
       ticket({

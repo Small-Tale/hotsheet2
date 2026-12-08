@@ -343,6 +343,10 @@ pub(crate) struct CreateReq {
     /// unspecified, never assumed human or AI.
     #[serde(default)]
     pub(crate) actor: Option<ActorReq>,
+    /// Whom an AI creator acted for (HS2-BZQ5V6): `human` when a person asked for the
+    /// ticket. Only valid with an `ai` actor; refused with `on_behalf_of_requires_ai`.
+    #[serde(default)]
+    pub(crate) on_behalf_of: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

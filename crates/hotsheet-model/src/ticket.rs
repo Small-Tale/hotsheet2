@@ -58,6 +58,63 @@ pub struct NoteActor {
     pub role: AttachmentActorRole,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// Whom an AI creator acted for (HS2-BZQ5V6): `human` when a person asked for the
+    /// ticket (in chat, or through intake of their own request). Only a ticket's
+    /// `created_by` carries it, and only with role `ai`; note actors never do. Absent is
+    /// the AI's own initiative. Older readers ignore the key and drop it on rewrite.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_behalf_of: Option<OnBehalfOf>,
+}
+
+/// The principal an AI ticket creator acted for (HS2-BZQ5V6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnBehalfOf {
+    Human,
+}
+
+impl OnBehalfOf {
+    /// Parse the wire spelling (`human`, case-insensitive); anything else is an explicit
+    /// error naming the accepted value.
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "human" => Ok(Self::Human),
+            other => Err(format!("invalid on_behalf_of '{other}': expected human")),
+        }
+    }
+
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Human => "human",
+        }
+    }
+}
+
+impl NoteActor {
+    /// An actor with a role and optional id, acting for no one else.
+    #[must_use]
+    pub fn new(role: AttachmentActorRole, id: Option<String>) -> Self {
+        Self {
+            role,
+            id,
+            on_behalf_of: None,
+        }
+    }
+
+    /// An AI created this ticket because a person asked for it (HS2-BZQ5V6): it renders
+    /// and filters like a person's ticket while its authorship stays recorded as AI.
+    #[must_use]
+    pub fn ai_for_human(&self) -> bool {
+        self.role == AttachmentActorRole::Ai && self.on_behalf_of == Some(OnBehalfOf::Human)
+    }
+
+    /// An AI created this ticket on its own initiative: the `ai-created` filter, lifecycle
+    /// fact, and quiet summary all use this one rule (HS2-9FPHWY, HS2-BZQ5V6).
+    #[must_use]
+    pub fn ai_initiated(&self) -> bool {
+        self.role == AttachmentActorRole::Ai && self.on_behalf_of.is_none()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

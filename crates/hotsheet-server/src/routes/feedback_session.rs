@@ -418,6 +418,7 @@ fn write_activity(
             actor: Some(hotsheet_model::NoteActor {
                 role: AttachmentActorRole::System,
                 id: None,
+                on_behalf_of: None,
             }),
             ..Default::default()
         },
@@ -1122,6 +1123,7 @@ mod tests {
             actor: actor.map(|(role, id)| NoteActor {
                 role,
                 id: Some(id.into()),
+                on_behalf_of: None,
             }),
             kind_explicit: true,
             created_at: "2026-01-01T00:00:00Z".into(),
@@ -1210,6 +1212,7 @@ mod tests {
             actor: actor.map(|(role, id)| NoteActor {
                 role,
                 id: Some(id.into()),
+                on_behalf_of: None,
             }),
             kind_explicit: true,
             created_at: "2026-01-01T00:00:00Z".into(),
@@ -1535,7 +1538,11 @@ mod tests {
             response_to: None,
             ai_feedback: None,
             human_edited: false,
-            actor: role.map(|role| hotsheet_model::NoteActor { role, id: None }),
+            actor: role.map(|role| hotsheet_model::NoteActor {
+                role,
+                id: None,
+                on_behalf_of: None,
+            }),
             text: "Synthetic note".into(),
         });
         ApiTicket::from(&model)
@@ -1581,6 +1588,7 @@ mod tests {
                 actor: author.map(|(role, id)| hotsheet_model::NoteActor {
                     role,
                     id: id.map(Into::into),
+                    on_behalf_of: None,
                 }),
                 text: "Synthetic note".into(),
             });

@@ -92,6 +92,16 @@ describe('advanced search semantics', () => {
     expect(rows.filter((ticket) => matchesSearchExpression(ticket, 'NOT is:ai-created'))).toEqual([human, unknown]);
     expect(filterAdvancedSearchResults(rows, 'is:ai-created AND is:not-started')).toEqual([ai]);
   });
+  it('HS2-BZQ5V6 leaves tickets an AI created for a person out of is:ai-created', () => {
+    const ai = row('HS2-AI', 'not_started', { created_by: { role: 'ai', id: 'claude-1' } }),
+      forHuman = row('HS2-FOR-HUMAN', 'not_started', {
+        created_by: { role: 'ai', id: 'claude-1', on_behalf_of: 'human' },
+      }),
+      rows = [ai, forHuman];
+    expect(rows.filter((ticket) => matchesSearchExpression(ticket, 'is:ai-created'))).toEqual([ai]);
+    expect(rows.filter((ticket) => matchesSearchExpression(ticket, 'NOT is:ai-created'))).toEqual([forHuman]);
+    expect(filterAdvancedSearchResults(rows, 'is:ai-created')).toEqual([ai]);
+  });
   it('HS2-C7917F matches is:closed by a terminal status or a recorded close outcome on any status', () => {
     const notPlanned = row('HS2-NOT-PLANNED', 'backlog', { close_reason: 'not_planned' }),
       obsolete = row('HS2-OBSOLETE', 'backlog', { close_reason: 'obsolete' }),

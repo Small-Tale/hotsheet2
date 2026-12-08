@@ -435,6 +435,10 @@ pub struct TicketSourceActor {
     /// Attachment authors may disclose a display name.
     #[prost(string, optional, tag = "3")]
     pub display_name: ::core::option::Option<::prost::alloc::string::String>,
+    /// A ticket creator's principal when an AI created it for a person: "human" (HS2-BZQ5V6).
+    /// Only `created_by` with role "ai" carries it; older plugins ignore the field.
+    #[prost(string, optional, tag = "4")]
+    pub on_behalf_of: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TicketSourceReview {

@@ -813,7 +813,7 @@ fn provider_expression_matches(
                 ai_created: ticket
                     .created_by
                     .as_ref()
-                    .is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai),
+                    .is_some_and(hotsheet_model::NoteActor::ai_initiated),
                 blocked_reason: ticket.blocked_reason.as_deref(),
                 close_reason: ticket.close_reason,
                 lease_active: crate::lifecycle::lease_active(
@@ -1069,7 +1069,7 @@ pub fn filter_provider_ticket_page(
                 ticket
                     .created_by
                     .as_ref()
-                    .is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai)
+                    .is_some_and(hotsheet_model::NoteActor::ai_initiated)
                     == want
             })
             && query.lifecycles.iter().all(|state| {
@@ -1086,7 +1086,7 @@ pub fn filter_provider_ticket_page(
                     ai_created: ticket
                         .created_by
                         .as_ref()
-                        .is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai),
+                        .is_some_and(hotsheet_model::NoteActor::ai_initiated),
                     blocked_reason: ticket.blocked_reason.as_deref(),
                     close_reason: ticket.close_reason,
                 })
@@ -3460,6 +3460,7 @@ mod tests {
         rows[1].created_by = Some(hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::Ai,
             id: None,
+            on_behalf_of: None,
         });
         let matches = filter_provider_ticket_page(
             rows.clone(),
@@ -4570,6 +4571,7 @@ mod tests {
                     actor: Some(hotsheet_model::NoteActor {
                         role: hotsheet_model::AttachmentActorRole::Ai,
                         id: Some("codex".into()),
+                        on_behalf_of: None,
                     }),
                     ..Default::default()
                 },
@@ -4589,6 +4591,7 @@ mod tests {
                     actor: Some(hotsheet_model::NoteActor {
                         role: hotsheet_model::AttachmentActorRole::Human,
                         id: None,
+                        on_behalf_of: None,
                     }),
                     allow_feedback_prompt_edit: false,
                     response_to: None,
@@ -5717,6 +5720,7 @@ mod tests {
         let creator = NoteActor {
             role: AttachmentActorRole::Ai,
             id: Some("claude-1".into()),
+            on_behalf_of: None,
         };
         let source_id = Ulid::new();
         let created = source
@@ -5890,6 +5894,7 @@ mod tests {
             Some(NoteActor {
                 role: AttachmentActorRole::Human,
                 id: Some("rater".into()),
+                on_behalf_of: None,
             }),
         )
         .unwrap();
@@ -6018,6 +6023,7 @@ mod tests {
                 NoteActor {
                     role: AttachmentActorRole::Human,
                     id: Some("rater".into()),
+                    on_behalf_of: None,
                 },
                 None,
             ),

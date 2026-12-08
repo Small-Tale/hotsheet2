@@ -883,6 +883,7 @@ mod tests {
         filed.created_by = Some(hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::Ai,
             id: Some("codex-1".into()),
+            on_behalf_of: None,
         });
         let expected = serde_json::json!({ "role": "ai", "id": "codex-1" });
         let api = ApiTicket::from(&filed);

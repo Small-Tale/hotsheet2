@@ -52,8 +52,9 @@ surface accepts `has:attachment`,
 lifecycle bounds such as `created-after:<local-date>` or
 `completed-before:<local-date-and-time>`. Attachment and media-annotation presence are
 indexed fields; commit presence is evaluated against the selected checkout's git history.
-`is:ai-created` matches only a recorded AI ticket creator; missing or unknown creator
-provenance does not match. A lone positive term filters local indexed rows before
+`is:ai-created` matches only a recorded AI ticket creator acting on its own initiative;
+missing or unknown creator provenance does not match, nor does an AI creator recorded with
+`on_behalf_of: human` (HS2-BZQ5V6). A lone positive term filters local indexed rows before
 bounded pagination and applies the same predicate to provider rows, while Boolean
 combinations, including `NOT is:ai-created`, evaluate against the complete candidate
 set (HS2-18QFJ5).

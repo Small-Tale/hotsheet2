@@ -381,7 +381,7 @@ pub(super) fn request(
             created_at: timestamp.clone(), edited_at: timestamp.clone(), summary: None,
             confidence: None, feedback_for: None, feedback_request: false, response_to: None,
             ai_feedback: None, human_edited: false,
-            actor: Some(NoteActor { role: AttachmentActorRole::Ai, id: Some(identity.id.clone()) }),
+            actor: Some(NoteActor { role: AttachmentActorRole::Ai, id: Some(identity.id.clone()), on_behalf_of: None }),
             text: format!("## Advisory review request\nRequest record: {}\n\nAddress this exact frozen handoff through the stated route. Delivery requires an explicit send or human relay; this note does not wake the reviewer.", serde_json::to_string(&record)?) });
         ticket.updated_at = timestamp;
         store.write_ticket_committing(&ticket)?;
@@ -440,7 +440,7 @@ pub(super) fn cancel(
             created_at: timestamp.clone(), edited_at: timestamp.clone(), summary: None,
             confidence: None, feedback_for: None, feedback_request: false, response_to: None,
             ai_feedback: None, human_edited: false,
-            actor: Some(NoteActor { role: AttachmentActorRole::Ai, id: Some(identity.id.clone()) }),
+            actor: Some(NoteActor { role: AttachmentActorRole::Ai, id: Some(identity.id.clone()), on_behalf_of: None }),
             text: format!("## Advisory review cancellation\nAssignment: {assignment}\nRequest note: {request_note}\n\nThe integrator cancelled this advisory request; any later result needs a new addressed request.") });
         ticket.updated_at = timestamp;
         store.write_ticket_committing(&ticket)?;
@@ -726,7 +726,7 @@ pub(super) fn run(
             created_at: now.clone(), edited_at: now.clone(), summary: None,
             confidence: None, feedback_for: None, feedback_request: false,
             response_to: None, ai_feedback: None, human_edited: false,
-            actor: Some(NoteActor { role: AttachmentActorRole::Ai, id: Some(reviewer.to_owned()) }),
+            actor: Some(NoteActor { role: AttachmentActorRole::Ai, id: Some(reviewer.to_owned()), on_behalf_of: None }),
             text,
         });
         ticket.updated_at = now;

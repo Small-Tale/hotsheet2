@@ -171,6 +171,19 @@ pub(crate) fn parse_actor(
         .transpose()
 }
 
+/// The `created_by` a create request records (HS2-9FPHWY, HS2-BZQ5V6): its actor plus the
+/// optional `on_behalf_of` principal, which only an `ai` actor may give (422 otherwise).
+pub(crate) fn request_creator(
+    req: &crate::dto::CreateReq,
+) -> Result<Option<hotsheet_model::NoteActor>, ApiError> {
+    let actor = parse_actor(req.actor.as_ref())?;
+    let on_behalf_of = hotsheet_ticketing::actor::parse_on_behalf_of(req.on_behalf_of.as_deref())?;
+    Ok(hotsheet_ticketing::actor::creator(
+        actor.as_ref(),
+        on_behalf_of,
+    )?)
+}
+
 /// HS2-Z8X4XP: a ticket whose stored attachment filename is not one safe path
 /// component. The stored state, not the request, is wrong, so it is a 409 the client
 /// can explain, naming the headless repair.

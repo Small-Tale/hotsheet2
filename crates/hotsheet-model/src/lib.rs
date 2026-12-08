@@ -39,7 +39,8 @@ pub use ticket::{
     Attachment, AttachmentActor, AttachmentActorRole, AttachmentMetadata, AttachmentPurpose,
     ClaimEvent, ClaimEventKind, Confidence, ConfidenceError, ExternalLink,
     INVALID_MEDIA_ANNOTATIONS, ImageCrop, MAX_ATTACHMENT_FILENAME_BYTES, MediaAnnotation, Note,
-    NoteActor, ReviewRequest, Ticket, safe_attachment_component, validate_media_annotations,
+    NoteActor, OnBehalfOf, ReviewRequest, Ticket, safe_attachment_component,
+    validate_media_annotations,
 };
 pub use ticket_ref::ProjectTicketRef;
 pub use timestamp::Timestamp;

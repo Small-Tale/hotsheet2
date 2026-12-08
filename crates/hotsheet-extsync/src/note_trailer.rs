@@ -144,6 +144,7 @@ pub fn parse_note_actor(body: &str) -> Option<hotsheet_model::NoteActor> {
         Some(hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::Ai,
             id: Some(id),
+            on_behalf_of: None,
         })
     })
 }
@@ -385,6 +386,7 @@ mod tests {
         let ai = |name: &str| NoteActor {
             role: AttachmentActorRole::Ai,
             id: Some(name.into()),
+            on_behalf_of: None,
         };
         let mut body =
             compose_feedback_comment("Which one?", None, id, NoteKind::FeedbackNeeded, None);
@@ -402,10 +404,12 @@ mod tests {
             Some(NoteActor {
                 role: AttachmentActorRole::Human,
                 id: Some("maintainer".into()),
+                on_behalf_of: None,
             }),
             Some(NoteActor {
                 role: AttachmentActorRole::Ai,
                 id: None,
+                on_behalf_of: None,
             }),
             Some(ai("")),
             Some(ai("bad\nid")),

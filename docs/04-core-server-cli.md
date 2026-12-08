@@ -1175,6 +1175,8 @@ hotsheet milestone show <id or title> [--json]   # each write is committed in th
 hotsheet milestone delete <id or title>          # clears it from every ticket first (HS2-A820C1)
 hotsheet milestone move-open <from> <to>         # relinks the unfinished tickets of <from>
 hotsheet new "…" --milestone <id or title> [--due 2026-12-15]   # a title never creates a milestone
+hotsheet --actor-role ai new "…" --on-behalf-of human   # an AI files a ticket a person asked for (HS2-BZQ5V6);
+                                           # also provider-new; refused for any role but ai
 hotsheet edit <slug> --milestone <id or title> | --clear-milestone [--due <date> | --clear-due]
 hotsheet ls --milestone <id or title> | --has-milestone | --no-milestone [--due-before <date>]
 hotsheet group migrate                    # explicit, idempotent: legacy group names -> registry ids

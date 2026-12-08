@@ -35,6 +35,7 @@ async fn hs2_vgpv7r_lifecycle_states_filter_before_the_bounded_http_list() {
             ai.then_some(NoteActor {
                 role: AttachmentActorRole::Ai,
                 id: None,
+                on_behalf_of: None,
             }),
         )
         .unwrap();

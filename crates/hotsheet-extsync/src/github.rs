@@ -3046,6 +3046,7 @@ mod tests {
         let actor = hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::Ai,
             id: Some("claude-planner".into()),
+            on_behalf_of: None,
         };
         let mut composed = note_trailer::compose_explicit_feedback_comment(
             "Which one?",

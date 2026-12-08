@@ -2835,6 +2835,7 @@ mod tests {
                 Some(NoteActor {
                     role: AttachmentActorRole::Human,
                     id: Some(actor),
+                    on_behalf_of: None,
                 }),
             )
             .unwrap();
@@ -2891,6 +2892,7 @@ mod tests {
                     actor: Some(NoteActor {
                         role: AttachmentActorRole::Human,
                         id: Some("first".into()),
+                        on_behalf_of: None,
                     }),
                     text: "First rating".into(),
                 });

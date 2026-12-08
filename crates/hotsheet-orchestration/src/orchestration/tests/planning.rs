@@ -968,6 +968,7 @@ fn hs2_n5bde4_a_planner_question_is_visible_until_it_is_answered() {
             actor: Some(NoteActor {
                 role: AttachmentActorRole::Ai,
                 id: Some(planner.clone()),
+                on_behalf_of: None,
             }),
             ..Default::default()
         },
@@ -998,6 +999,7 @@ fn hs2_n5bde4_a_planner_question_is_visible_until_it_is_answered() {
             actor: Some(NoteActor {
                 role: AttachmentActorRole::Human,
                 id: Some("maintainer".into()),
+                on_behalf_of: None,
             }),
             response_to: Some(question.to_string()),
             ..Default::default()

@@ -60,6 +60,7 @@ impl MutationActor {
         hotsheet_model::NoteActor {
             role: self.role,
             id: self.id.clone(),
+            on_behalf_of: None,
         }
     }
 }
@@ -68,6 +69,68 @@ impl MutationActor {
 #[must_use]
 pub fn note_actor(actor: Option<&MutationActor>) -> Option<hotsheet_model::NoteActor> {
     actor.map(MutationActor::note_actor)
+}
+
+/// Stable error code for `on_behalf_of` given by a caller that is not an AI (HS2-BZQ5V6).
+pub const ON_BEHALF_OF_REQUIRES_AI: &str = "on_behalf_of_requires_ai";
+
+/// Stable error code for an `on_behalf_of` value other than `human` (HS2-BZQ5V6).
+pub const INVALID_ON_BEHALF_OF: &str = "invalid_on_behalf_of";
+
+/// Parse a create request's optional `on_behalf_of` spelling (HS2-BZQ5V6). Blank is absent.
+pub fn parse_on_behalf_of(
+    value: Option<&str>,
+) -> Result<Option<hotsheet_model::OnBehalfOf>, RuleViolation> {
+    value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| {
+            hotsheet_model::OnBehalfOf::parse(value).map_err(|message| RuleViolation {
+                code: INVALID_ON_BEHALF_OF,
+                message,
+            })
+        })
+        .transpose()
+}
+
+/// The `created_by` a create records (HS2-9FPHWY, HS2-BZQ5V6): the acting role and id, plus
+/// whom an AI acted for. `on_behalf_of` is only meaningful for an AI creator; a person, Hot
+/// Sheet itself, or an unspecified caller giving it is refused before anything is written,
+/// so a ticket can never claim AI-for-human authorship without an AI author. Every AI-only
+/// rule still applies to the creator, because an AI is still the one acting.
+pub fn creator(
+    actor: Option<&MutationActor>,
+    on_behalf_of: Option<hotsheet_model::OnBehalfOf>,
+) -> Result<Option<hotsheet_model::NoteActor>, RuleViolation> {
+    let Some(on_behalf_of) = on_behalf_of else {
+        return Ok(note_actor(actor));
+    };
+    match actor {
+        Some(actor) if actor.is_ai() => Ok(Some(hotsheet_model::NoteActor {
+            on_behalf_of: Some(on_behalf_of),
+            ..actor.note_actor()
+        })),
+        other => {
+            let source = other.map_or("an unspecified actor".to_owned(), |actor| {
+                format!("actor role '{}'", role_name(actor.role))
+            });
+            Err(RuleViolation {
+                code: ON_BEHALF_OF_REQUIRES_AI,
+                message: format!(
+                    "on_behalf_of is only valid when an AI creates a ticket for a person (actor role 'ai'); this create came from {source}. Drop on_behalf_of, or create as the AI actor"
+                ),
+            })
+        }
+    }
+}
+
+fn role_name(role: ActorRole) -> &'static str {
+    match role {
+        ActorRole::Human => "human",
+        ActorRole::Ai => "ai",
+        ActorRole::System => "system",
+        ActorRole::Unknown => "unknown",
+    }
 }
 
 /// A role-specific rule rejected the mutation before anything was written.
@@ -287,5 +350,44 @@ mod tests {
             .unwrap();
         }
         assert!(!scored_in_current_cycle(&read()));
+    }
+
+    #[test]
+    fn hs2_bzq5v6_creator_records_ai_for_human_and_refuses_other_roles() {
+        use hotsheet_model::OnBehalfOf;
+        let ai = MutationActor::parse("ai", Some("claude-1".into())).unwrap();
+        // Without on_behalf_of the creator is exactly the actor, as before.
+        assert_eq!(creator(Some(&ai), None).unwrap(), Some(ai.note_actor()));
+        assert_eq!(creator(None, None).unwrap(), None);
+        let for_human = creator(Some(&ai), Some(OnBehalfOf::Human))
+            .unwrap()
+            .unwrap();
+        assert_eq!(for_human.role, ActorRole::Ai);
+        assert_eq!(for_human.id.as_deref(), Some("claude-1"));
+        assert!(for_human.ai_for_human() && !for_human.ai_initiated());
+        assert!(ai.note_actor().ai_initiated() && !ai.note_actor().ai_for_human());
+        for role in ["human", "system"] {
+            let actor = MutationActor::parse(role, None).unwrap();
+            let refused = creator(Some(&actor), Some(OnBehalfOf::Human)).unwrap_err();
+            assert_eq!(refused.code, ON_BEHALF_OF_REQUIRES_AI);
+            assert!(refused.message.contains(&format!("'{role}'")), "{refused}");
+        }
+        let unspecified = creator(None, Some(OnBehalfOf::Human)).unwrap_err();
+        assert_eq!(unspecified.code, ON_BEHALF_OF_REQUIRES_AI);
+        assert!(unspecified.message.contains("unspecified"));
+    }
+
+    #[test]
+    fn hs2_bzq5v6_parses_only_human_and_treats_blank_as_absent() {
+        use hotsheet_model::OnBehalfOf;
+        assert_eq!(
+            parse_on_behalf_of(Some(" Human ")).unwrap(),
+            Some(OnBehalfOf::Human)
+        );
+        assert_eq!(parse_on_behalf_of(Some("  ")).unwrap(), None);
+        assert_eq!(parse_on_behalf_of(None).unwrap(), None);
+        let refused = parse_on_behalf_of(Some("team")).unwrap_err();
+        assert_eq!(refused.code, INVALID_ON_BEHALF_OF);
+        assert!(refused.message.contains("expected human"));
     }
 }

@@ -1340,7 +1340,7 @@ impl Index {
             });
         }
         if let Some(want) = q.ai_created {
-            let predicate = "(COALESCE(json_extract(t.created_by_json, '$.role'), '') = 'ai')";
+            let predicate = hotsheet_ticketing::lifecycle::AI_INITIATED_SQL;
             wheres.push(if want {
                 predicate.into()
             } else {

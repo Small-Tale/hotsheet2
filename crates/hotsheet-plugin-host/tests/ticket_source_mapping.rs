@@ -136,6 +136,7 @@ fn hs2_5p32mr_core_patch_retains_clears_empty_fields_and_attribution() {
         actor: Some(NoteActor {
             role: AttachmentActorRole::Ai,
             id: Some("synthetic-actor".into()),
+            on_behalf_of: None,
         }),
     };
     let request = encode_update(ticket.clone(), &now, &patch).unwrap();
@@ -217,6 +218,7 @@ fn hs2_5p32mr_ticket_projection_preserves_external_markers_and_media() {
                 role: "ai".into(),
                 id: Some("synthetic-agent".into()),
                 display_name: None,
+                on_behalf_of: None,
             }),
             ..Default::default()
         }],
@@ -228,6 +230,7 @@ fn hs2_5p32mr_ticket_projection_preserves_external_markers_and_media() {
                 role: "human".into(),
                 id: Some("synthetic-reviewer".into()),
                 display_name: Some("Synthetic reviewer".into()),
+                on_behalf_of: None,
             }),
             annotations: vec![
                 v1::TicketSourceAnnotation {
@@ -433,5 +436,48 @@ fn hs2_f8ssg1_summary_carries_remote_activity() {
             .decode::<v1::TicketSourceSummary>()
             .unwrap();
         assert_eq!((decoded.active, decoded.remote_active), (4, 3));
+    }
+}
+
+#[test]
+fn hs2_bzq5v6_plugin_creator_carries_ai_for_human_and_refuses_it_off_ai() {
+    use hotsheet_plugin_host::ticket_source_ticket::{decode_ticket, encode_ticket};
+
+    let ticket = |role: &str, on_behalf_of: Option<&str>| v1::TicketSourceTicket {
+        ticket: Some(v1::TicketSourceRef {
+            connection_id: "source-a".into(),
+            native_id: "008".into(),
+        }),
+        slug: "SYN-8".into(),
+        title: "Synthetic requested ticket".into(),
+        category: "task".into(),
+        priority: "default".into(),
+        status: "not_started".into(),
+        created_at: "2026-05-01T04:00:00Z".into(),
+        updated_at: "2026-05-01T04:00:00Z".into(),
+        created_by: Some(v1::TicketSourceActor {
+            role: role.into(),
+            id: Some("synthetic-agent".into()),
+            display_name: None,
+            on_behalf_of: on_behalf_of.map(str::to_owned),
+        }),
+        ..Default::default()
+    };
+    let decoded = decode_ticket("source-a", ticket("ai", Some("human"))).unwrap();
+    let creator = decoded.created_by.clone().unwrap();
+    assert!(creator.ai_for_human(), "{creator:?}");
+    let encoded = encode_ticket(decoded).unwrap();
+    assert_eq!(
+        encoded.created_by.unwrap().on_behalf_of.as_deref(),
+        Some("human")
+    );
+    // An older plugin that never sets the field keeps an ordinary AI creator.
+    let plain = decode_ticket("source-a", ticket("ai", None)).unwrap();
+    assert!(plain.created_by.unwrap().ai_initiated());
+    for (role, principal) in [("human", "human"), ("system", "human"), ("ai", "team")] {
+        assert!(
+            decode_ticket("source-a", ticket(role, Some(principal))).is_err(),
+            "{role} {principal}"
+        );
     }
 }

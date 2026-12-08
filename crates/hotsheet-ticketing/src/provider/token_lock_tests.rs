@@ -137,6 +137,7 @@ fn an_interleaved_same_token_rating_conflicts_instead_of_overwriting() {
         NoteActor {
             role: AttachmentActorRole::Human,
             id: Some("rater".into()),
+            on_behalf_of: None,
         },
         Some(&read_token),
     ));

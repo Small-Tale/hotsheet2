@@ -791,6 +791,8 @@ export interface CompactionResult {
 export interface NoteActor {
   role: 'human' | 'ai' | 'system' | 'unknown';
   id?: string;
+  /** A ticket creator only: `human` when an AI created the ticket because a person asked for it (HS2-BZQ5V6). */
+  on_behalf_of?: 'human';
 }
 export interface MediaAnnotation {
   id: string;

@@ -1010,6 +1010,7 @@ mod tests {
         t.created_by = Some(hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::Human,
             id: None,
+            on_behalf_of: None,
         });
         assert!(!matches("IS:AI-CREATED", &t));
         t.created_by.as_mut().unwrap().role = hotsheet_model::AttachmentActorRole::Ai;

@@ -159,6 +159,13 @@ is non-compliant. Example:
 Sheet launches already set `HOTSHEET_ACTOR_ROLE=ai` (with `HOTSHEET_ACTOR_ID`), and
 generated MCP configs declare it for the `hotsheet-mcp` shim; otherwise pass
 `--actor-role ai --actor-id <worker>` on CLI writes (MCP `actor_role: "ai"`, `actor_id`).
+**Tickets a person asked for (HS2-BZQ5V6):** when a person asks you to create tickets (in
+chat, one ticket or several, or through intake of their own request such as a UX review
+intake ticket), create them as the AI actor with `--on-behalf-of human` (MCP
+`on_behalf_of: "human"`), even when you fill in some of the details. They are recorded as
+created by AI for that person and shown like the person's own tickets. Omit it for tickets
+you file on your own initiative, such as follow-ups, gaps, or bugs you discovered. Any other
+actor role giving it is refused with `on_behalf_of_requires_ai`.
 An AI completion without a confidence score is rejected with `confidence_required` and
 changes nothing; retry the same call with the score.
 An AI completion whose commits are not on the remote is rejected with

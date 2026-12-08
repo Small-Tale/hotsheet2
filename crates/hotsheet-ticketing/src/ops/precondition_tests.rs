@@ -59,6 +59,7 @@ fn rater() -> Option<NoteActor> {
     Some(NoteActor {
         role: AttachmentActorRole::Human,
         id: Some("rater".into()),
+        on_behalf_of: None,
     })
 }
 

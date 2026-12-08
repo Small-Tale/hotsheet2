@@ -15218,6 +15218,82 @@ fn hs2_9fphwy_new_records_the_creating_actor() {
         .stdout(predicate::str::contains("created_by").not());
 }
 
+/// HS2-BZQ5V6: `new --on-behalf-of human` records an AI creator acting for a person, `show`
+/// prints it, and the option from a person, Hot Sheet, or an unspecified caller is refused
+/// before anything is written.
+#[test]
+fn hs2_bzq5v6_new_records_ai_for_human_and_refuses_other_roles() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    hs(p).args(["init"]).assert().success();
+    let out = hs(p)
+        .args([
+            "--actor-role",
+            "ai",
+            "--actor-id",
+            "claude-1",
+            "new",
+            "Requested in chat",
+            "--on-behalf-of",
+            "human",
+        ])
+        .assert()
+        .success();
+    let slug = String::from_utf8(out.get_output().stdout.clone())
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .to_string();
+    let store = hotsheet_ticketing::FsStore::open(p).unwrap();
+    let creator = hotsheet_ticketing::ops::resolve(&store, &slug)
+        .unwrap()
+        .unwrap()
+        .created_by
+        .unwrap();
+    assert!(creator.ai_for_human(), "{creator:?}");
+    assert_eq!(creator.id.as_deref(), Some("claude-1"));
+    hs(p)
+        .args(["show", &slug])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "created_by:\n  role: ai\n  id: claude-1\n  on_behalf_of: human\n",
+        ));
+    let before = hotsheet_ticketing::ops::query(&store, &Default::default())
+        .unwrap()
+        .len();
+    for role in [Some("human"), Some("system"), None] {
+        let mut cmd = hs(p);
+        cmd.env_remove("HOTSHEET_ACTOR_ROLE");
+        if let Some(role) = role {
+            cmd.args(["--actor-role", role]);
+        }
+        cmd.args(["new", "Refused", "--on-behalf-of", "human"])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("on_behalf_of_requires_ai"));
+    }
+    hs(p)
+        .args([
+            "--actor-role",
+            "ai",
+            "new",
+            "Refused",
+            "--on-behalf-of",
+            "team",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("expected human"));
+    assert_eq!(
+        hotsheet_ticketing::ops::query(&store, &Default::default())
+            .unwrap()
+            .len(),
+        before
+    );
+}
+
 /// HS2-RD4M29: an `ai` actor (flag or `HOTSHEET_ACTOR_ROLE`) cannot complete a ticket
 /// without a confidence score; humans, `system`, and unspecified callers are never held to
 /// it. The refusal is AI-actionable and writes nothing.
@@ -15307,6 +15383,7 @@ fn ai_actor_completion_requires_a_confidence_score() {
     let ai = Some(hotsheet_model::NoteActor {
         role: hotsheet_model::AttachmentActorRole::Ai,
         id: None,
+        on_behalf_of: None,
     });
     let authored = completed
         .notes

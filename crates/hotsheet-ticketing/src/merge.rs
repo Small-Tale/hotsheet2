@@ -592,6 +592,7 @@ mod tests {
         let creator = hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::Ai,
             id: Some("codex-1".into()),
+            on_behalf_of: None,
         };
         let mut base = base_ticket();
         base.created_by = Some(creator.clone());

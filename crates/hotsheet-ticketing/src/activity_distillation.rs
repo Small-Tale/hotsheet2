@@ -292,6 +292,7 @@ pub fn write_distilled_note(
             actor: Some(NoteActor {
                 role: AttachmentActorRole::Ai,
                 id: Some("hotsheet".into()),
+                on_behalf_of: None,
             }),
             ..Default::default()
         },

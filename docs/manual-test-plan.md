@@ -330,6 +330,14 @@ CI uses fake Codex parents; this checks an installed Codex against the user's ow
 3. Open a third Codex terminal with no effort and no model. Hot Sheet launches it with `--no-daemon` (HS2-4J7WCV), so confirm it connects only itself and that neither earlier tab changes state.
 4. In a Hot Sheet shell terminal, run your own `codex` (on the shared daemon) and trigger a permission prompt. Confirm the prompt appears in Hot Sheet without being pinned to any Codex tab, and that the shell terminal and the earlier tabs show no hook connection change (HS2-4J7WCV).
 
+### Live AI ticket creation for a person (HS2-BZQ5V6)
+
+Automated tests pin the `on_behalf_of` field and the guidance text; whether a live agent follows the guidance needs a real session after `hotsheet-cli setup` refreshes the skill.
+
+1. In a Claude or Codex session in a scratch project, ask it to create two tickets for you. Confirm both show `created_by` with `role: ai` and `on_behalf_of: human` (`hotsheet-cli show <slug>`), render with bold titles and no bot glyph, and stay out of `is:ai-created`.
+2. Ask the same session to implement a small ticket that needs a follow-up. Confirm the follow-up it files on its own has no `on_behalf_of` and renders as a quiet AI row.
+3. Tag a person-created ticket `ux-review` with an intake automation rule enabled. Confirm the per-finding tickets the intake session creates carry `on_behalf_of: human`.
+
 ### Automation rule terminals with installed tools (HS2-NEHY0F)
 
 Automated tests use synthetic tools; this checks that real installed tools pick up the rule's prompt.

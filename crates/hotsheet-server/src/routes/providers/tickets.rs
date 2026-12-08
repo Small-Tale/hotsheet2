@@ -1,6 +1,6 @@
 //! Provider ticket routes: read, create, update, feedback, not-working reports, close, assign, and copy/move (HS2-YMG48C).
 
-use crate::api_error::{ActorReq, ApiError, parse_actor};
+use crate::api_error::{ActorReq, ApiError, parse_actor, request_creator};
 use crate::dto::{
     AiFeedbackReq, CloseReq, CreateReq, DuplicateOfReq, ListParams, UpdateReq, parse_fields,
 };
@@ -127,8 +127,7 @@ pub(crate) fn do_provider_create(
     }
     let priority = opt_parse(req.priority.as_deref())?.unwrap_or_default();
     let status = initial_status(req.status.as_deref())?;
-    let created_by =
-        hotsheet_ticketing::actor::note_actor(parse_actor(req.actor.as_ref())?.as_ref());
+    let created_by = request_creator(&req)?;
     let provider = provider_for_create(state, connection_id)?;
     // HS2-PDSHNN, HS2-9KZSD4: an invalid name is the caller's error (400) whatever the
     // provider; a connection has no registry, so it takes a group id, not a name. A

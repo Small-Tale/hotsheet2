@@ -69,6 +69,7 @@ fn ai_actor() -> Option<NoteActor> {
     Some(NoteActor {
         role: AttachmentActorRole::Ai,
         id: Some("claude-4b58913f".into()),
+        on_behalf_of: None,
     })
 }
 
@@ -264,6 +265,7 @@ async fn hs2_g3hjzh_ai_notes_are_recorded_with_rules_and_templates() {
             actor: Some(NoteActor {
                 role: AttachmentActorRole::Human,
                 id: None,
+                on_behalf_of: None,
             }),
             ..NoteMetadataInput::default()
         },

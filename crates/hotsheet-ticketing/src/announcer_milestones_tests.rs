@@ -20,6 +20,7 @@ fn actor(role: AttachmentActorRole, id: &str) -> Option<NoteActor> {
     Some(NoteActor {
         role,
         id: Some(id.into()),
+        on_behalf_of: None,
     })
 }
 

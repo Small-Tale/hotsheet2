@@ -2408,7 +2408,8 @@ checkout name>`, where the host is the machine name the peer last reported on th
   and the column can reach its full done total (HS2-F2N4ZN).
   Workspace search delegates to the checkout index rather than filtering Markdown bodies
   in the browser. It therefore matches slug, title, tags, Markdown details, and note text.
-  `is:ai-created` matches only tickets with a recorded AI creator. A lone positive term
+  `is:ai-created` matches only tickets with a recorded AI creator that did not act for a
+  person (`on_behalf_of: human`, HS2-BZQ5V6). A lone positive term
   filters before bounded pagination; Boolean combinations, including `NOT`, evaluate
   against the complete candidate set so unknown and human creators remain distinguishable
   (HS2-18QFJ5).
@@ -6400,6 +6401,12 @@ and column cards, at every width, follow one rule:
 - **Human, Hot Sheet, or unknown creators** keep the prominent bold title and no glyph. Tickets
   created before the field existed, by unspecified callers, or in external trackers have no
   recorded creator, so they are never shown as AI-created.
+- **AI for a person** (`created_by.on_behalf_of` is `human`, HS2-BZQ5V6): an AI created the
+  ticket because a person asked for it, in chat or through intake of their own request. The
+  summary renders exactly like a person's ticket: bold title, no glyph, opaque surface, and
+  `is:ai-created` leaves it out. The authorship stays honest where creation is shown as text:
+  the inspector Timeline's creation entry reads "Created by AI (Claude) for you" (the tool
+  from the creator id, or "Created by AI for you") instead of "Ticket created".
 - **This client** marks the tickets it creates as human.
 
 AI-authored notes, narration items, and activity summaries use the shared `AIContentLabel`;

@@ -469,6 +469,7 @@ fn parse_note_metadata(id: Ulid, tokens: Vec<&str>) -> NoteMetadata {
             .map(|role| NoteActor {
                 role,
                 id: value_after("actor_id_hex:").and_then(decode_note_summary),
+                on_behalf_of: None,
             }),
     }
 }
@@ -965,6 +966,7 @@ mod tests {
             t.created_by = Some(NoteActor {
                 role,
                 id: id.map(str::to_string),
+                on_behalf_of: None,
             });
             let text = to_file_string(&t);
             assert!(text.contains(yaml), "{text}");
@@ -977,6 +979,55 @@ mod tests {
             assert_eq!(parsed, t);
             assert!(!parsed.extra.contains_key("created_by"));
         }
+    }
+
+    #[test]
+    fn hs2_bzq5v6_ai_for_human_creator_round_trips_and_old_readers_ignore_it() {
+        use crate::ticket::OnBehalfOf;
+        let mut t = sample();
+        t.created_by = Some(NoteActor {
+            role: AttachmentActorRole::Ai,
+            id: Some("claude-1".into()),
+            on_behalf_of: Some(OnBehalfOf::Human),
+        });
+        let text = to_file_string(&t);
+        assert!(
+            text.contains("created_by:\n  role: ai\n  id: claude-1\n  on_behalf_of: human\n"),
+            "{text}"
+        );
+        let parsed = parse_file(&text).unwrap();
+        assert_eq!(parsed, t);
+        assert!(parsed.created_by.as_ref().unwrap().ai_for_human());
+        assert!(!parsed.extra.contains_key("created_by"));
+        // A creator without the field is written exactly as before (byte-identical files).
+        t.created_by.as_mut().unwrap().on_behalf_of = None;
+        let plain = to_file_string(&t);
+        assert!(!plain.contains("on_behalf_of"));
+        assert_eq!(plain, text.replace("  on_behalf_of: human\n", ""));
+
+        // An older binary's creator type (role + id, no `deny_unknown_fields`) reads the new
+        // key without error and drops it on rewrite; it never refuses the ticket.
+        #[derive(serde::Deserialize, serde::Serialize, PartialEq, Debug)]
+        struct OldCreator {
+            role: AttachmentActorRole,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            id: Option<String>,
+        }
+        let old: OldCreator =
+            serde_yaml::from_str("role: ai\nid: claude-1\non_behalf_of: human\n").unwrap();
+        assert_eq!(
+            old,
+            OldCreator {
+                role: AttachmentActorRole::Ai,
+                id: Some("claude-1".into())
+            }
+        );
+        assert_eq!(
+            serde_yaml::to_string(&old).unwrap(),
+            "role: ai\nid: claude-1\n"
+        );
+        // An unknown principal is refused like an unknown role.
+        assert!(parse_file(&text.replace("on_behalf_of: human", "on_behalf_of: team")).is_err());
     }
 
     #[test]
@@ -1513,10 +1564,12 @@ mod tests {
         ticket.notes[0].actor = Some(NoteActor {
             role: AttachmentActorRole::Ai,
             id: Some("codex-session 7".into()),
+            on_behalf_of: None,
         });
         ticket.notes[1].actor = Some(NoteActor {
             role: AttachmentActorRole::Human,
             id: None,
+            on_behalf_of: None,
         });
         let encoded = to_file_string(&ticket);
         assert!(encoded.contains(" actor: ai actor_id_hex: 636f6465782d73657373696f6e2037 -->"));

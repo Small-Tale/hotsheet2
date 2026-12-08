@@ -32053,7 +32053,7 @@ components:
         legacy_number:
           type: string
         created_by:
-          $ref: '#/components/schemas/Actor'
+          $ref: '#/components/schemas/TicketCreator'
         claim_count:
           type: integer
         latest_confidence:
@@ -32275,7 +32275,7 @@ components:
         legacy_number:
           type: string
         created_by:
-          $ref: '#/components/schemas/Actor'
+          $ref: '#/components/schemas/TicketCreator'
         claim_count:
           type: integer
         claim_history:
@@ -32455,6 +32455,13 @@ components:
           description: Qualified source ticket reference on checkout creation (HS2-2Z11A5).
         actor:
           $ref: '#/components/schemas/Actor'
+        on_behalf_of:
+          enum:
+            - human
+          description:
+            Whom an AI creator acted for (HS2-BZQ5V6). `human` when a person asked for the ticket; recorded as
+            `created_by.on_behalf_of`. Only valid with an `ai` actor; otherwise refused with 422
+            `on_behalf_of_requires_ai` (an unknown value with 422 `invalid_on_behalf_of`).
         group:
           anyOf: *a7
           description:
@@ -32481,6 +32488,25 @@ components:
             - system
         id:
           type: string
+      additionalProperties: false
+    TicketCreator:
+      description:
+        Who created a ticket (HS2-9FPHWY). `on_behalf_of` is `human` when an AI created it because a person asked for it
+        (HS2-BZQ5V6); clients show such tickets like a person's and keep them out of the `ai-created` filter.
+      type: object
+      required:
+        - role
+      properties:
+        role:
+          enum:
+            - human
+            - ai
+            - system
+        id:
+          type: string
+        on_behalf_of:
+          enum:
+            - human
       additionalProperties: false
     AiFeedback:
       type: object
@@ -33085,7 +33111,7 @@ components:
         legacy_number:
           type: string
         created_by:
-          $ref: '#/components/schemas/Actor'
+          $ref: '#/components/schemas/TicketCreator'
         claim_count:
           type: integer
         claim_history:
@@ -33300,7 +33326,7 @@ components:
         legacy_number:
           type: string
         created_by:
-          $ref: '#/components/schemas/Actor'
+          $ref: '#/components/schemas/TicketCreator'
         claim_count:
           type: integer
         claim_history:
@@ -33644,7 +33670,7 @@ components:
         legacy_number:
           type: string
         created_by:
-          $ref: '#/components/schemas/Actor'
+          $ref: '#/components/schemas/TicketCreator'
         claim_count:
           type: integer
         claim_history:

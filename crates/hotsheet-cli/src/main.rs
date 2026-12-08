@@ -243,6 +243,10 @@ enum Cmd {
         details: Option<String>,
         #[arg(long = "tag")]
         tags: Vec<String>,
+        /// `human` when an AI creates this ticket because a person asked for it
+        /// (HS2-BZQ5V6); requires `--actor-role ai`.
+        #[arg(long, value_name = "human")]
+        on_behalf_of: Option<String>,
     },
     /// Update a provider-native ticket with optional optimistic concurrency.
     ProviderEdit {

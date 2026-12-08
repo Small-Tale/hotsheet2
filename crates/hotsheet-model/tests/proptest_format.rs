@@ -120,7 +120,11 @@ fn arb_opt_actor() -> impl Strategy<Value = Option<hotsheet_model::NoteActor>> {
                 Just(Some("Dana Ö <dana@example.com>".to_string())),
             ],
         )
-            .prop_map(|(role, id)| Some(hotsheet_model::NoteActor { role, id })),
+            .prop_map(|(role, id)| Some(hotsheet_model::NoteActor {
+                role,
+                id,
+                on_behalf_of: None
+            })),
     ]
 }
 

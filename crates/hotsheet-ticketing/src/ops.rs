@@ -398,7 +398,7 @@ pub fn query(store: &FsStore, q: &TicketQuery) -> Result<Vec<Ticket>, StoreError
             && q.ai_created.is_none_or(|want| {
                 t.created_by
                     .as_ref()
-                    .is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai)
+                    .is_some_and(hotsheet_model::NoteActor::ai_initiated)
                     == want
             })
             && q.claimed.is_none_or(|want| t.claimed_by.is_some() == want)
@@ -654,7 +654,7 @@ pub fn lifecycle_facts(t: &Ticket, now: time::OffsetDateTime) -> crate::Lifecycl
         ai_created: t
             .created_by
             .as_ref()
-            .is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai),
+            .is_some_and(hotsheet_model::NoteActor::ai_initiated),
         blocked_reason: t.blocked_reason.as_deref(),
         close_reason: t.close_reason,
     }
@@ -1950,6 +1950,7 @@ pub fn publish_handoff_note(
             actor: Some(hotsheet_model::NoteActor {
                 role: hotsheet_model::AttachmentActorRole::Ai,
                 id: Some(worker.to_owned()),
+                on_behalf_of: None,
             }),
             text,
         });
@@ -2444,6 +2445,7 @@ pub fn edit_note_with_metadata(
                 note.actor = Some(hotsheet_model::NoteActor {
                     role: hotsheet_model::AttachmentActorRole::Ai,
                     id: Some("hotsheet".into()),
+                    on_behalf_of: None,
                 });
             }
             note.text = text;
@@ -4335,6 +4337,7 @@ mod tests {
         let ai = hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::Ai,
             id: Some("claude-1".into()),
+            on_behalf_of: None,
         };
         let created = create_by(
             &store,
@@ -4364,6 +4367,7 @@ mod tests {
                 actor: Some(hotsheet_model::NoteActor {
                     role: hotsheet_model::AttachmentActorRole::Human,
                     id: None,
+                    on_behalf_of: None,
                 }),
                 ..Default::default()
             },
@@ -4389,7 +4393,11 @@ mod tests {
                     title: title.into(),
                     ..Default::default()
                 },
-                Some(hotsheet_model::NoteActor { role, id: None }),
+                Some(hotsheet_model::NoteActor {
+                    role,
+                    id: None,
+                    on_behalf_of: None,
+                }),
             )
             .unwrap();
         }
@@ -4413,6 +4421,62 @@ mod tests {
         )
         .unwrap();
         assert_eq!(other.len(), 2);
+    }
+
+    #[test]
+    fn hs2_bzq5v6_ai_for_human_tickets_store_their_principal_and_are_not_ai_created() {
+        let (_dir, store) = store();
+        let creator = |on_behalf_of| hotsheet_model::NoteActor {
+            role: hotsheet_model::AttachmentActorRole::Ai,
+            id: Some("claude-1".into()),
+            on_behalf_of,
+        };
+        let mut ids = Vec::new();
+        for (title, on_behalf_of) in [
+            (
+                "Requested by a person",
+                Some(hotsheet_model::OnBehalfOf::Human),
+            ),
+            ("Filed by the agent", None),
+        ] {
+            let created = create_by(
+                &store,
+                Ulid::new(),
+                "HS",
+                ts("2026-12-08T00:00:00Z"),
+                NewTicket {
+                    title: title.into(),
+                    ..Default::default()
+                },
+                Some(creator(on_behalf_of)),
+            )
+            .unwrap();
+            assert_eq!(
+                store.read_ticket(&created.id).unwrap().created_by,
+                Some(creator(on_behalf_of))
+            );
+            ids.push(created.id);
+        }
+        let titles = |ai_created| {
+            query(
+                &store,
+                &TicketQuery {
+                    ai_created: Some(ai_created),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .into_iter()
+            .map(|t| t.title)
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(titles(true), vec!["Filed by the agent".to_owned()]);
+        assert_eq!(titles(false), vec!["Requested by a person".to_owned()]);
+        let now = time::OffsetDateTime::now_utc();
+        let for_human = store.read_ticket(&ids[0]).unwrap();
+        let agent = store.read_ticket(&ids[1]).unwrap();
+        assert!(!lifecycle_facts(&for_human, now).ai_created);
+        assert!(lifecycle_facts(&agent, now).ai_created);
     }
 
     #[test]
@@ -4856,6 +4920,7 @@ mod tests {
         let actor = |role| hotsheet_model::NoteActor {
             role,
             id: Some("someone".into()),
+            on_behalf_of: None,
         };
         let note_id = Ulid::new();
         add_note_with_metadata(
@@ -6347,6 +6412,7 @@ mod tests {
         let actor = Some(NoteActor {
             role: AttachmentActorRole::Human,
             id: Some("rater-1".into()),
+            on_behalf_of: None,
         });
         let rate = |at, value, detail| {
             rate_ai_content(
@@ -6396,6 +6462,7 @@ mod tests {
         let second_actor = Some(NoteActor {
             role: AttachmentActorRole::Human,
             id: Some("rater-2".into()),
+            on_behalf_of: None,
         });
         let two = rate_ai_content(
             &store,
@@ -6451,6 +6518,7 @@ mod tests {
         let actor = Some(hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::Human,
             id: Some("rater-1".into()),
+            on_behalf_of: None,
         });
         let rate = |target: String, rating| {
             rate_ai_content(&store, &id, ts("t2"), &target, rating, None, actor.clone())
@@ -6512,10 +6580,12 @@ mod tests {
         let ai = hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::Ai,
             id: Some("codex-session".into()),
+            on_behalf_of: None,
         };
         let human = hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::Human,
             id: Some("reviewer".into()),
+            on_behalf_of: None,
         };
         add_note_with_metadata(
             &store,
@@ -6571,6 +6641,7 @@ mod tests {
         let ai = hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::Ai,
             id: Some("synthetic-session".into()),
+            on_behalf_of: None,
         };
         add_note_with_metadata(
             &store,
@@ -6598,6 +6669,7 @@ mod tests {
                 actor: Some(hotsheet_model::NoteActor {
                     role: hotsheet_model::AttachmentActorRole::Human,
                     id: None,
+                    on_behalf_of: None,
                 }),
                 allow_feedback_prompt_edit: false,
                 response_to: None,
@@ -6625,6 +6697,7 @@ mod tests {
                 actor: Some(hotsheet_model::NoteActor {
                     role: hotsheet_model::AttachmentActorRole::Human,
                     id: None,
+                    on_behalf_of: None,
                 }),
                 allow_feedback_prompt_edit: false,
                 response_to: None,
@@ -6651,6 +6724,7 @@ mod tests {
         let ai = hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::Ai,
             id: Some("synthetic-session".into()),
+            on_behalf_of: None,
         };
         add_note_with_metadata(
             &store,
@@ -6682,6 +6756,7 @@ mod tests {
                     actor: Some(hotsheet_model::NoteActor {
                         role: hotsheet_model::AttachmentActorRole::Human,
                         id: None,
+                        on_behalf_of: None,
                     }),
                     ..Default::default()
                 },
@@ -6704,6 +6779,7 @@ mod tests {
         let ai = hotsheet_model::NoteActor {
             role: hotsheet_model::AttachmentActorRole::Ai,
             id: Some("synthetic-session".into()),
+            on_behalf_of: None,
         };
         add_note_with_metadata(
             &store,
@@ -6733,6 +6809,7 @@ mod tests {
                     actor: Some(hotsheet_model::NoteActor {
                         role: hotsheet_model::AttachmentActorRole::Human,
                         id: None,
+                        on_behalf_of: None,
                     }),
                     allow_feedback_prompt_edit: false,
                     response_to: None,
@@ -6779,6 +6856,7 @@ mod tests {
                 actor: Some(hotsheet_model::NoteActor {
                     role: hotsheet_model::AttachmentActorRole::Human,
                     id: None,
+                    on_behalf_of: None,
                 }),
                 allow_feedback_prompt_edit: false,
                 response_to: None,
@@ -7116,6 +7194,7 @@ mod tests {
                 actor: Some(hotsheet_model::NoteActor {
                     role: hotsheet_model::AttachmentActorRole::Ai,
                     id: Some("synthetic-worker".into()),
+                    on_behalf_of: None,
                 }),
                 ..Default::default()
             },
@@ -7646,6 +7725,7 @@ mod tests {
                     actor: Some(hotsheet_model::NoteActor {
                         role: hotsheet_model::AttachmentActorRole::Ai,
                         id: Some("synthetic-agent".into()),
+                        on_behalf_of: None,
                     }),
                     ..Default::default()
                 },
@@ -7662,7 +7742,11 @@ mod tests {
     ) -> NoteEditInput {
         NoteEditInput {
             response_to: Some(request.map(Ulid::to_string)),
-            actor: Some(hotsheet_model::NoteActor { role, id: None }),
+            actor: Some(hotsheet_model::NoteActor {
+                role,
+                id: None,
+                on_behalf_of: None,
+            }),
             ..Default::default()
         }
     }

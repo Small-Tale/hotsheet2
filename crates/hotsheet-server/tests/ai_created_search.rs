@@ -30,7 +30,11 @@ async fn hs2_18qfj5_ai_creator_filter_precedes_bounded_http_list() {
                 title: title.into(),
                 ..Default::default()
             },
-            role.map(|role| NoteActor { role, id: None }),
+            role.map(|role| NoteActor {
+                role,
+                id: None,
+                on_behalf_of: None,
+            }),
         )
         .unwrap();
     }

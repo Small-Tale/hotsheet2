@@ -624,6 +624,7 @@ fn add_tombstone_notes(
             actor: Some(NoteActor {
                 role: AttachmentActorRole::System,
                 id: Some("repository-compaction".into()),
+                on_behalf_of: None,
             }),
             text,
         });

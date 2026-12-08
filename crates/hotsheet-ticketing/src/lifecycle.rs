@@ -63,6 +63,12 @@ pub fn lease_active(
             .is_some_and(|expiry| expiry > now)
 }
 
+/// The index's condition for a ticket an AI created on its own initiative (HS2-18QFJ5,
+/// HS2-BZQ5V6): `created_by.role` is `ai` and no `on_behalf_of` principal is recorded, the
+/// SQL twin of [`hotsheet_model::NoteActor::ai_initiated`].
+pub const AI_INITIATED_SQL: &str = "(COALESCE(json_extract(t.created_by_json, '$.role'), '') = 'ai' \
+     AND json_extract(t.created_by_json, '$.on_behalf_of') IS NULL)";
+
 impl TicketLifecycle {
     /// Every state with its `is:` spelling; `backlogged` is an alias of `backlog`.
     pub const ALL: &'static [(&'static str, TicketLifecycle)] = &[
@@ -124,7 +130,7 @@ impl TicketLifecycle {
                 "(t.status IN ('not_started','started') AND t.claimed_by IS NOT NULL \
                  AND hotsheet_timestamp_after(t.claim_lease_expires_at, ?) = 1)"
             }
-            Self::AiCreated => "(COALESCE(json_extract(t.created_by_json, '$.role'), '') = 'ai')",
+            Self::AiCreated => AI_INITIATED_SQL,
             Self::UpNext => "(t.up_next = 1 AND t.status IN ('not_started','started'))",
             Self::NeedsReview => {
                 "(t.feedback_needed = 1 OR EXISTS (SELECT 1 FROM reviews WHERE store_id=t.store_id AND ticket_id=t.id))"

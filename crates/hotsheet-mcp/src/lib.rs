@@ -309,7 +309,7 @@ fn base_tools_list() -> Value {
         },
         {
             "name": "hotsheet_create",
-            "description": "Create a ticket.",
+            "description": "Create a ticket. When a person asked you for this ticket (in chat, one ticket or several, or through intake of their own request such as a UX review intake ticket), pass actor_role \"ai\" with on_behalf_of \"human\": it is recorded as created by AI for that person and shown like a person's ticket. Omit on_behalf_of for tickets you file on your own initiative (follow-ups or bugs you discovered). on_behalf_of with any other actor role is refused with on_behalf_of_requires_ai.",
             "inputSchema": { "type": "object", "properties": {
                 "title": str_prop("required"),
                 "category": str_prop(""), "priority": str_prop(""),
@@ -321,6 +321,7 @@ fn base_tools_list() -> Value {
                 ,"milestone": str_prop("link the ticket to this milestone: its id, or (with a checkout) its title; an unknown title is refused with milestone_not_found")
                 ,"due_on": str_prop("the ticket's own due date, YYYY-MM-DD")
                 ,"follow_up_to": str_prop("qualified @project/connection:native source ticket; requires checkout")
+                ,"on_behalf_of": { "type": "string", "enum": ["human"], "description": "human when a person asked for this ticket (HS2-BZQ5V6); requires actor_role ai" }
                 ,"checkout": str_prop("optional checkout id/alias/path"), "store": str_prop("linked store id; required when checkout has multiple stores"), "connection": str_prop("optional ticket-provider connection id")
             }, "required": ["title"] }
         },
@@ -4069,8 +4070,14 @@ mod core_backend {
                             .unwrap_or(false),
                         blocked_by,
                     };
-                    let created_by =
-                        hotsheet_ticketing::actor::note_actor(body_actor(body)?.as_ref());
+                    let created_by = hotsheet_ticketing::actor::creator(
+                        body_actor(body)?.as_ref(),
+                        hotsheet_ticketing::actor::parse_on_behalf_of(
+                            body.get("on_behalf_of").and_then(Value::as_str),
+                        )
+                        .map_err(rule_err)?,
+                    )
+                    .map_err(rule_err)?;
                     let t = ops::create_by(
                         &self.store,
                         (self.mint)(),
@@ -5988,6 +5995,73 @@ mod tests {
             .find(|row| row["slug"] == created["slug"])
             .unwrap();
         assert_eq!(row["created_by"], created["created_by"]);
+    }
+
+    #[test]
+    fn hs2_bzq5v6_corebackend_create_records_ai_for_human_and_refuses_other_roles() {
+        let (_d, backend) = core();
+        let created = call(
+            &backend,
+            "hotsheet_create",
+            json!({"title":"requested in chat", "actor_role":"ai", "actor_id":"claude-1",
+                   "on_behalf_of":"human"}),
+        );
+        assert_eq!(
+            created["created_by"],
+            json!({"role":"ai","id":"claude-1","on_behalf_of":"human"})
+        );
+        let fetched = call(
+            &backend,
+            "hotsheet_get",
+            json!({"id": created["slug"].clone()}),
+        );
+        assert_eq!(fetched["created_by"], created["created_by"]);
+        for role in ["human", "system"] {
+            let refused = call(
+                &backend,
+                "hotsheet_create",
+                json!({"title":"refused", "actor_role": role, "on_behalf_of":"human"}),
+            );
+            let message = refused["error"].as_str().unwrap_or_default();
+            assert!(message.contains("on_behalf_of is only valid"), "{refused}");
+        }
+        let rows = call(&backend, "hotsheet_query", json!({}));
+        assert!(
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["title"] != "refused")
+        );
+    }
+
+    #[test]
+    fn hs2_bzq5v6_create_tool_forwards_on_behalf_of_and_documents_it() {
+        let backend = FakeBackend::default();
+        handle_message(
+            &req(
+                "tools/call",
+                json!({ "name": "hotsheet_create", "arguments": {
+                    "title": "Fix it", "actor_role": "ai", "on_behalf_of": "human" } }),
+            ),
+            &backend,
+        )
+        .unwrap();
+        assert!(backend.calls.borrow()[0].contains(r#""on_behalf_of":"human""#));
+        let tools = handle_message(&req("tools/list", json!({})), &backend).unwrap();
+        let create = tools["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "hotsheet_create")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            create["inputSchema"]["properties"]["on_behalf_of"]["enum"],
+            json!(["human"])
+        );
+        let description = create["description"].as_str().unwrap();
+        assert!(description.contains("on_behalf_of \"human\""));
+        assert!(description.contains("on your own initiative"));
     }
 
     #[test]
