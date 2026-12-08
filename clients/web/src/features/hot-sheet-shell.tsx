@@ -214,7 +214,7 @@ export interface HotSheetShellDependencies {
   selectedProjectRestoreRoot: Signal<string>;
   selectedRows: () => WireTicketRow[];
   selectedTicket: Signal<FullTicket | null>;
-  selectedTicketSlugs: Signal<string[]>;
+  selectedTicketKeys: Signal<string[]>;
   selectedView: Signal<TicketView>;
   settingsCategory: () => SettingsCategory;
   /** Settings → Orchestration's selected project detail, shown in the inspector (HS2-W27N1D). */
@@ -344,7 +344,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     selectedProjectRestoreRoot,
     selectedRows,
     selectedTicket,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     selectedView,
     settingsCategory,
     settingsInspector,
@@ -735,12 +735,16 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
       );
     if (!current) return <AppEmptyState />;
     const selection = selectedRows(),
-      selectedSlug = selectedTicketSlugs.value.length === 1 ? selectedTicketSlugs.value[0] : undefined,
-      selectedReady = Boolean(selectedSlug && selectedTicket.value?.slug === selectedSlug),
-      selectedTransitioning = Boolean(selectedSlug && selectedTicket.value && !selectedReady),
+      selectedKey = selectedTicketKeys.value.length === 1 ? selectedTicketKeys.value[0] : undefined,
+      // The skeleton names the ticket by the slug people read (HS2-0SB96H).
+      selectedSlug = selectedKey
+        ? (selection.find((ticket) => ticket.qualified_id === selectedKey)?.slug ?? selectedKey)
+        : undefined,
+      selectedReady = Boolean(selectedKey && selectedTicket.value?.qualified_id === selectedKey),
+      selectedTransitioning = Boolean(selectedKey && selectedTicket.value && !selectedReady),
       // An uncached ticket renders from its list row while the full detail loads (HS2-15833W).
       previewRow =
-        selectedSlug && !selectedReady ? selection.find((ticket) => ticket.slug === selectedSlug) : undefined,
+        selectedKey && !selectedReady ? selection.find((ticket) => ticket.qualified_id === selectedKey) : undefined,
       inspectorProps = selectedReady
         ? selectedInspectorProps()
         : previewRow
@@ -866,7 +870,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
             return corruptInspectorPanel({
               ticket: corruptTicket,
               recovery: corruptRecovery.value[corruptKey],
-              selectionCount: selectedTicketSlugs.value.length,
+              selectionCount: selectedTicketKeys.value.length,
             });
           if (inspectorProps) return inspectorPanel(inspectorProps);
           {
@@ -874,7 +878,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
             if (job) return job;
           }
           if (selectedTransitioning) return inspectorSkeletonPanel({ slug: selectedSlug });
-          return inspectorPlaceholderPanel({ selectionCount: selectedTicketSlugs.value.length });
+          return inspectorPlaceholderPanel({ selectionCount: selectedTicketKeys.value.length });
         default:
           return viewMode.value satisfies never;
       }

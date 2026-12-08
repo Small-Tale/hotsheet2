@@ -38,7 +38,7 @@ const projectFor = (name: string): Project => ({
 });
 const sessionFor = (name: string, selectedView = 'all') => ({
   selectedView,
-  selectedTicketSlugs: [],
+  selectedTicketKeys: [],
   searchOpen: true,
   searchQuery: '',
   inspectorTab: 'info',

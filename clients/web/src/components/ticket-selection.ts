@@ -140,16 +140,16 @@ export function collectionTicketSlugs(entries: readonly DrawnTicketEntry[]): str
   return [...slugs];
 }
 
-/** The attribute a collapsed group carries its hidden members' slugs in (HS2-3SJ5G8). */
-export const HIDDEN_TICKET_SLUGS_ATTRIBUTE = 'data-ticket-group-hidden-slugs';
+/** The attribute a collapsed group carries its hidden members' keys in (HS2-3SJ5G8, HS2-0SB96H). */
+export const HIDDEN_TICKET_KEYS_ATTRIBUTE = 'data-ticket-group-hidden-keys';
 
-/** The attribute value a collapsed group carries for its hidden members' slugs (HS2-3SJ5G8). */
-export function encodeHiddenTicketSlugs(slugs: readonly string[]): string {
-  return JSON.stringify(slugs);
+/** The attribute value a collapsed group carries for its hidden members' keys (HS2-3SJ5G8). */
+export function encodeHiddenTicketKeys(keys: readonly string[]): string {
+  return JSON.stringify(keys);
 }
 
-/** Read a collapsed group's hidden member slugs; a missing or malformed value holds none. */
-export function decodeHiddenTicketSlugs(value: string | undefined): string[] {
+/** Read a collapsed group's hidden member keys; a missing or malformed value holds none. */
+export function decodeHiddenTicketKeys(value: string | undefined): string[] {
   if (!value) return [];
   try {
     const parsed: unknown = JSON.parse(value);

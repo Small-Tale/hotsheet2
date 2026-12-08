@@ -15,7 +15,7 @@ import { ticketPriorityValue } from '../components/priority-presentation';
 import { STRANDED_ATTACHMENTS_MESSAGE } from '../components/quick-ticket-composer';
 import { wireQuickTicketComposer } from '../components/quick-ticket-composer-interactions';
 import { wireSearchScopeToolbar } from '../components/search-scope-toolbar';
-import { wireTicketRowUpNextToggle } from '../components/ticket-collection-interactions';
+import { ticketRowKey, wireTicketRowUpNextToggle } from '../components/ticket-collection-interactions';
 import {
   type WorkspaceSort,
   type WorkspaceSortDirection,
@@ -74,8 +74,7 @@ export interface SearchAndComposerInteractionsDependencies {
   readonly selectedRows: () => WireTicketRow[];
   readonly executeBulkTicketAction: (action: BulkTicketAction, targetSlugs?: string[]) => Promise<boolean>;
   readonly ticketContextMenu: Signal<
-    | { x: number; y: number; trigger?: MenuTrigger; ticketSlug: string; hideUpNext?: boolean; group?: string }
-    | undefined
+    { x: number; y: number; trigger?: MenuTrigger; ticketKey: string; hideUpNext?: boolean; group?: string } | undefined
   >;
   readonly viewMode: Signal<WorkspaceViewMode>;
   readonly openTicketComposer: (trigger?: HTMLElement) => void;
@@ -103,7 +102,7 @@ export interface SearchAndComposerInteractionsDependencies {
   readonly composerAttachmentMessage: Signal<string>;
   readonly composerAttachmentError: Signal<boolean>;
   /** A ticket drag in progress; `wholeGroup` marks a dragged board group (HS2-4AYKJK). */
-  draggedTickets: { slugs: string[]; source: Project; wholeGroup?: boolean } | undefined;
+  draggedTickets: { keys: string[]; source: Project; wholeGroup?: boolean } | undefined;
   readonly submitNewTicket: () => Promise<void>;
   readonly tickets: Signal<WireTicketRow[]>;
   readonly history: (projectId?: string) => TicketHistory;
@@ -340,14 +339,18 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
         if (selected.length > 0)
           void executeBulkTicketAction(
             { kind: 'up-next', value: !selected.every((ticket) => ticket.up_next) },
-            selected.map((ticket) => ticket.slug),
+            selected.map((ticket) => ticket.qualified_id),
           );
       },
       openSelectedTicketActions: (anchor) => {
         const selected = selectedRows();
         if (selected.length === 0) return;
         // The menu anchors to the button, trailing edges aligned, below it when it fits (HS2-52JZA3).
-        ticketContextMenu.value = { ...menuTriggerAnchor(anchor), ticketSlug: selected[0].slug, hideUpNext: true };
+        ticketContextMenu.value = {
+          ...menuTriggerAnchor(anchor),
+          ticketKey: selected[0].qualified_id,
+          hideUpNext: true,
+        };
       },
       openSearch: () => {
         tokenSearchFields.open(guidanceSearchActive() ? 'guidance-search' : 'workspace-search');
@@ -479,7 +482,9 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
   );
   lifetime.add(
     wireTicketRowUpNextToggle(document.body, (row) => {
-      const ticket = tickets.value.find((item) => item.slug === row.dataset.ticketSlug);
+      // The star's row names its ticket by key, so a sibling source's same slug is never toggled (HS2-0SB96H).
+      const key = ticketRowKey(row),
+        ticket = tickets.value.find((item) => item.qualified_id === key);
       if (ticket) void history().execute(ticket.slug, { up_next: !ticket.up_next });
     }),
   );

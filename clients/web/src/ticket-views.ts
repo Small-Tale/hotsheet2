@@ -93,11 +93,12 @@ export function createdTicketVisibleInView(ticket: TicketRow, view: TicketView):
 
 export function selectionVisibleInView(
   tickets: readonly TicketRow[],
-  selectedSlugs: readonly string[],
+  selectedKeys: readonly string[],
   view: TicketView,
 ): string[] {
-  const visible = new Set(ticketsForView(tickets, view).map((ticket) => ticket.slug));
-  return selectedSlugs.filter((slug) => visible.has(slug));
+  // Selection keys are source-qualified ids (HS2-0SB96H).
+  const visible = new Set(ticketsForView(tickets, view).map((ticket) => ticket.qualified_id));
+  return selectedKeys.filter((key) => visible.has(key));
 }
 
 export function selectionAfterTicketViewChange(

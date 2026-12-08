@@ -146,24 +146,24 @@ describe('ticket views', () => {
     expect(
       selectionVisibleInView(
         tickets,
-        tickets.map((item) => item.slug),
+        tickets.map((item) => item.qualified_id),
         'all',
       ),
-    ).toEqual(['HS-not_started']);
+    ).toEqual(['git:not_started']);
     expect(
       selectionVisibleInView(
         tickets,
-        tickets.map((item) => item.slug),
+        tickets.map((item) => item.qualified_id),
         'archive',
       ),
-    ).toEqual(['HS-archive']);
+    ).toEqual(['git:archive']);
     expect(
       selectionVisibleInView(
         tickets,
-        tickets.map((item) => item.slug),
+        tickets.map((item) => item.qualified_id),
         'backlog',
       ),
-    ).toEqual(['HS-backlog']);
+    ).toEqual(['git:backlog']);
   });
 
   it('drops the complete selection only when the ticket view changes', () => {

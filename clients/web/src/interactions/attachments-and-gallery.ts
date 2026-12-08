@@ -392,9 +392,12 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
     wireTicketAttachmentActions(document.body, {
       addFiles: (files, origin) => {
         const frameId = frameIdOf(origin),
-          slug =
-            origin.closest<HTMLElement>('[data-ticket-slug]')?.dataset.ticketSlug ??
-            attachmentOwner(frameId)?.ticket.slug;
+          rowKey = origin.closest<HTMLElement>('[data-ticket-key]')?.dataset.ticketKey;
+        // A row attaches only to its own ticket, never a sibling source's same-slug one (HS2-0SB96H).
+        if (!frameId && rowKey && rowKey !== selectedTicket.value?.qualified_id) return;
+        const slug =
+          origin.closest<HTMLElement>('[data-ticket-slug]')?.dataset.ticketSlug ??
+          attachmentOwner(frameId)?.ticket.slug;
         if (slug) void addAttachments(slug, files, frameId);
       },
       extraDropTargets: INSPECTOR_RAIL_DROP_TARGET,

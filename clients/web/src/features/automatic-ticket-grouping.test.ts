@@ -8,8 +8,8 @@ import { AUTOMATIC_GROUP_CONNECTION_PREFIX, createAutomaticTicketGrouping } from
 const PROJECT = { id: 'demo-checkout', apiPath: '/api' } as Project;
 const GROUPS = [{ id: '7K3M9P2QXA', name: 'Board polish' }];
 const ROWS = [
-  { slug: 'HS2-AAAAAA', title: 'Fix drag', category: 'bug' },
-  { slug: 'HS2-BBBBBB', title: 'Persist widths', category: 'feature' },
+  { slug: 'HS2-AAAAAA', qualified_id: 'git:HS2-AAAAAA', title: 'Fix drag', category: 'bug' },
+  { slug: 'HS2-BBBBBB', qualified_id: 'git:HS2-BBBBBB', title: 'Persist widths', category: 'feature' },
 ] as TicketRow[];
 
 /**
@@ -85,7 +85,7 @@ function harness(
         : [],
     toolLabel: (tool) => ({ claude: 'Claude', codex: 'Codex', gemini: 'Gemini' })[tool] ?? tool,
     groups: () => GROUPS,
-    rowsFor: (slugs) => (options.rows ?? ROWS).filter((row) => slugs.includes(row.slug)),
+    rowsFor: (keys) => (options.rows ?? ROWS).filter((row) => keys.includes(row.qualified_id)),
     disabledReason: () => options.disabledReason,
     assignExisting,
     assignNew,
@@ -105,7 +105,7 @@ const answer = (content: string): ClientTurnEvent[] => [
   { type: 'output', content: content.slice(5), truncated: false },
   { type: 'done', reason: 'completed' },
 ];
-const SLUGS = ['HS2-AAAAAA', 'HS2-BBBBBB'];
+const SLUGS = ['git:HS2-AAAAAA', 'git:HS2-BBBBBB'];
 
 describe('createAutomaticTicketGrouping (HS2-4C32A0)', () => {
   it('asks the default tool in a private connection and applies an existing group', async () => {
@@ -126,14 +126,17 @@ describe('createAutomaticTicketGrouping (HS2-4C32A0)', () => {
     const { grouping, toasts, assignNew, assignExisting } = harness({
       reply: () => answer(assign({ slug: 'HS2-AAAAAA', new_group: 'Release prep' })),
     });
-    expect(await grouping.run(['HS2-AAAAAA'])).toBe(true);
-    expect(assignNew).toHaveBeenCalledWith('Release prep', ['HS2-AAAAAA']);
+    expect(await grouping.run(['git:HS2-AAAAAA'])).toBe(true);
+    expect(assignNew).toHaveBeenCalledWith('Release prep', ['git:HS2-AAAAAA']);
     expect(assignExisting).not.toHaveBeenCalled();
     expect(toasts).toEqual(['Added 1 ticket to new “Release prep”.']);
   });
 
   it('groups each ticket on its own and says which fit no group (HS2-4H6XJ1)', async () => {
-    const rows = [...ROWS, { slug: 'HS2-CCCCCC', title: 'Changelog', category: 'task' }] as TicketRow[],
+    const rows = [
+        ...ROWS,
+        { slug: 'HS2-CCCCCC', qualified_id: 'git:HS2-CCCCCC', title: 'Changelog', category: 'task' },
+      ] as TicketRow[],
       { grouping, toasts, assignExisting, assignNew, prompts } = harness({
         rows,
         reply: () =>
@@ -145,12 +148,12 @@ describe('createAutomaticTicketGrouping (HS2-4C32A0)', () => {
             ),
           ),
       });
-    expect(await grouping.run(['HS2-AAAAAA', 'HS2-BBBBBB', 'HS2-CCCCCC'])).toBe(true);
+    expect(await grouping.run(['git:HS2-AAAAAA', 'git:HS2-BBBBBB', 'git:HS2-CCCCCC'])).toBe(true);
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain('judging each ticket on its own');
     expect(assignExisting).toHaveBeenCalledTimes(1);
-    expect(assignExisting).toHaveBeenCalledWith(['HS2-AAAAAA'], '7K3M9P2QXA');
-    expect(assignNew).toHaveBeenCalledWith('Release prep', ['HS2-BBBBBB']);
+    expect(assignExisting).toHaveBeenCalledWith(['git:HS2-AAAAAA'], '7K3M9P2QXA');
+    expect(assignNew).toHaveBeenCalledWith('Release prep', ['git:HS2-BBBBBB']);
     expect(toasts).toEqual([
       'Added 1 ticket to “Board polish”, 1 ticket to new “Release prep”. 1 ticket fit no group.',
     ]);
@@ -164,9 +167,24 @@ describe('createAutomaticTicketGrouping (HS2-4C32A0)', () => {
     expect(toasts).toEqual(['Claude found no fitting group for 2 tickets; no group was changed.']);
   });
 
+  it('HS2-0SB96H applies an answer only to the selected tickets carrying its slug, by key', async () => {
+    // Two sources share HS2-AAAAAA; only the git one is selected, so the GitHub ticket never moves.
+    const rows = [
+        ...ROWS,
+        { slug: 'HS2-AAAAAA', qualified_id: 'github:HS2-AAAAAA', title: 'Other source', category: 'bug' },
+      ] as TicketRow[],
+      { grouping, assignExisting } = harness({
+        rows,
+        reply: () => answer(assign({ slug: 'HS2-AAAAAA', group_id: '7K3M9P2QXA' })),
+      });
+    expect(await grouping.run(['git:HS2-AAAAAA'])).toBe(true);
+    expect(assignExisting).toHaveBeenCalledWith(['git:HS2-AAAAAA'], '7K3M9P2QXA');
+  });
+
   it('asks about a large selection in chunks and shares a new name across them (HS2-4H6XJ1)', async () => {
     const rows = Array.from({ length: 45 }, (_, index) => ({
         slug: `HS2-T${String(index).padStart(5, '0')}`,
+        qualified_id: `git:HS2-T${String(index).padStart(5, '0')}`,
         title: `Ticket ${index}`,
         category: 'task',
       })) as TicketRow[],
@@ -177,7 +195,7 @@ describe('createAutomaticTicketGrouping (HS2-4C32A0)', () => {
           return answer(assign(...context.tickets.map((ticket) => ({ slug: ticket.slug, new_group: 'Batch' }))));
         },
       });
-    expect(await grouping.run(rows.map((row) => row.slug))).toBe(true);
+    expect(await grouping.run(rows.map((row) => row.qualified_id))).toBe(true);
     expect(prompts).toHaveLength(2);
     expect(assignNew).toHaveBeenCalledTimes(1);
     expect((assignNew.mock.calls[0] as unknown as [string, string[]])[1]).toHaveLength(45);
@@ -320,7 +338,7 @@ describe('createAutomaticTicketGrouping (HS2-4C32A0)', () => {
       'Asking Codex to choose groups…',
       undefined,
     ]);
-    expect(assignExisting).toHaveBeenCalledWith(['HS2-AAAAAA'], '7K3M9P2QXA');
+    expect(assignExisting).toHaveBeenCalledWith(['git:HS2-AAAAAA'], '7K3M9P2QXA');
     expect(toasts).toEqual(['Added 1 ticket to “Board polish”. 1 ticket fit no group.']);
   });
 
@@ -330,8 +348,8 @@ describe('createAutomaticTicketGrouping (HS2-4C32A0)', () => {
       reply: (_prompt, tool) =>
         answer(tool === 'claude' ? 'Put them together.' : assign({ slug: 'HS2-AAAAAA', new_group: 'Release prep' })),
     });
-    expect(await grouping.run(['HS2-AAAAAA'])).toBe(true);
-    expect(assignNew).toHaveBeenCalledWith('Release prep', ['HS2-AAAAAA']);
+    expect(await grouping.run(['git:HS2-AAAAAA'])).toBe(true);
+    expect(assignNew).toHaveBeenCalledWith('Release prep', ['git:HS2-AAAAAA']);
     expect(toasts).toEqual(['Added 1 ticket to new “Release prep”.']);
   });
 
@@ -354,6 +372,7 @@ describe('createAutomaticTicketGrouping (HS2-4C32A0)', () => {
   it('applies nothing when a later chunk fails on every tool (HS2-G86TV3)', async () => {
     const rows = Array.from({ length: 45 }, (_, index) => ({
         slug: `HS2-T${String(index).padStart(5, '0')}`,
+        qualified_id: `git:HS2-T${String(index).padStart(5, '0')}`,
         title: `Ticket ${index}`,
         category: 'task',
       })) as TicketRow[],
@@ -367,7 +386,7 @@ describe('createAutomaticTicketGrouping (HS2-4C32A0)', () => {
             : answer(assign(...context.tickets.map((ticket) => ({ slug: ticket.slug, new_group: 'Batch' }))));
         },
       });
-    expect(await grouping.run(rows.map((row) => row.slug))).toBe(false);
+    expect(await grouping.run(rows.map((row) => row.qualified_id))).toBe(false);
     // The first chunk succeeded on the primary; the second was asked of both tools.
     expect(prompts).toHaveLength(3);
     expect(assignNew).not.toHaveBeenCalled();

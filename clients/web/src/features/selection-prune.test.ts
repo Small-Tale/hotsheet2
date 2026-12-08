@@ -25,8 +25,8 @@ function harness({ visible, selected = ['HS2-A'] }: { visible: string[]; selecte
   const applied: string[][] = [];
   const dependencies = {
     visibleSelection: () => state.selected.filter((slug) => state.visible.includes(slug)),
-    selectedSlugs: () => state.selected,
-    selectedTicketSlug: () => state.open,
+    selectedKeys: () => state.selected,
+    selectedTicketKey: () => state.open,
     flushSelectedTicketEdits: vi.fn(() => (autosave.pending() ? autosave.flush() : undefined)),
     stillCurrent: () => state.current,
     apply: (next: readonly string[]) => {

@@ -188,45 +188,45 @@ describe('ticket groups controller (HS2-3XNTSD)', () => {
 
   it('sets a group through the bulk path, reusing an existing group’s stored value', async () => {
     const { controller, executeBulkTicketAction } = setup();
-    await controller.setGroup(['HS2-C'], '  BOARD ');
+    await controller.setGroup(['git:HS2-C'], '  BOARD ');
     expect(executeBulkTicketAction).toHaveBeenLastCalledWith({ kind: 'group', group: 'Board', status: undefined }, [
-      'HS2-C',
+      'git:HS2-C',
     ]);
-    await controller.setGroup(['HS2-C'], ' New   name ', 'started');
+    await controller.setGroup(['git:HS2-C'], ' New   name ', 'started');
     expect(executeBulkTicketAction).toHaveBeenLastCalledWith({ kind: 'group', group: 'New name', status: 'started' }, [
-      'HS2-C',
+      'git:HS2-C',
     ]);
-    await controller.setGroup(['HS2-A'], null);
+    await controller.setGroup(['git:HS2-A'], null);
     expect(executeBulkTicketAction).toHaveBeenLastCalledWith({ kind: 'group', group: null, status: undefined }, [
-      'HS2-A',
+      'git:HS2-A',
     ]);
     // An id, or the one group a typed display name names, is stored as the id (HS2-9KZSD4).
     projectTicketGroups.value = { p: [summary(UNLOADED, 'Unloaded')] };
-    await controller.setGroup(['HS2-C'], UNLOADED);
+    await controller.setGroup(['git:HS2-C'], UNLOADED);
     expect(executeBulkTicketAction).toHaveBeenLastCalledWith({ kind: 'group', group: UNLOADED, status: undefined }, [
-      'HS2-C',
+      'git:HS2-C',
     ]);
-    await controller.setGroup(['HS2-C'], 'unloaded');
+    await controller.setGroup(['git:HS2-C'], 'unloaded');
     expect(executeBulkTicketAction).toHaveBeenLastCalledWith({ kind: 'group', group: UNLOADED, status: undefined }, [
-      'HS2-C',
+      'git:HS2-C',
     ]);
   });
 
   it('refuses a provider without group support and says why', async () => {
     const { controller, executeBulkTicketAction, showToast } = setup();
-    expect(controller.disabledReason(['HS2-A'])).toBeUndefined();
-    expect(controller.disabledReason(['HS2-A', 'GH-1'])).toContain('do not support groups');
-    await expect(controller.setGroup(['GH-1'], 'Board')).resolves.toBe(false);
+    expect(controller.disabledReason(['git:HS2-A'])).toBeUndefined();
+    expect(controller.disabledReason(['git:HS2-A', 'github:GH-1'])).toContain('do not support groups');
+    await expect(controller.setGroup(['github:GH-1'], 'Board')).resolves.toBe(false);
     expect(executeBulkTicketAction).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledWith(expect.stringContaining('do not support groups'));
-    controller.openNewGroup(['GH-1']);
+    controller.openNewGroup(['github:GH-1']);
     expect(ticketGroupDialog.value).toBeUndefined();
   });
 
   it('HS2-GXKX1Q opens New Group for no tickets from Project Settings and creates an empty group', async () => {
     const { controller, executeBulkTicketAction, api } = setup();
     controller.openNewGroup([], true);
-    expect(ticketGroupDialog.value).toMatchObject({ mode: 'new', name: '', slugs: [] });
+    expect(ticketGroupDialog.value).toMatchObject({ mode: 'new', name: '', keys: [] });
     await settle();
     await controller.submitDialog('Future work');
     expect(api.createCheckoutGroup).toHaveBeenCalledWith('p', 'Future work');
@@ -247,12 +247,12 @@ describe('ticket groups controller (HS2-3XNTSD)', () => {
     });
     controller.openNewGroup([]);
     expect(ticketGroupDialog.value).toBeUndefined();
-    controller.openNewGroup(['HS2-C', 'HS2-A']);
+    controller.openNewGroup(['git:HS2-C', 'git:HS2-A']);
     expect(ticketGroupDialog.value).toMatchObject({
       mode: 'new',
       name: '',
       groups: ['Board'],
-      slugs: ['HS2-C', 'HS2-A'],
+      keys: ['git:HS2-C', 'git:HS2-A'],
     });
     await settle();
     // The server's list arrives while the dialog is open and extends the duplicate check.
@@ -270,8 +270,8 @@ describe('ticket groups controller (HS2-3XNTSD)', () => {
     expect(ticketGroupDialog.value).toBeUndefined();
     expect(api.createCheckoutGroup).toHaveBeenCalledWith('p', 'Search syntax');
     expect(executeBulkTicketAction).toHaveBeenCalledWith({ kind: 'group', group: CREATED, status: undefined }, [
-      'HS2-C',
-      'HS2-A',
+      'git:HS2-C',
+      'git:HS2-A',
     ]);
     // The new group is named before its members move, and the summaries are read again afterward.
     expect(shownName).toBe('Search syntax');
@@ -281,7 +281,7 @@ describe('ticket groups controller (HS2-3XNTSD)', () => {
   it('keeps New Group open with the server message when the group cannot be created', async () => {
     const { controller, executeBulkTicketAction, api } = setup();
     api.createCheckoutGroup.mockRejectedValueOnce(new Error('invalid_group_name'));
-    controller.openNewGroup(['HS2-C']);
+    controller.openNewGroup(['git:HS2-C']);
     await controller.submitDialog('Polish');
     expect(ticketGroupDialog.value).toMatchObject({ busy: false, error: 'invalid_group_name', name: 'Polish' });
     expect(executeBulkTicketAction).not.toHaveBeenCalled();
@@ -289,7 +289,7 @@ describe('ticket groups controller (HS2-3XNTSD)', () => {
 
   it('gives each open its own session and closes on cancel', () => {
     const { controller } = setup();
-    controller.openNewGroup(['HS2-C']);
+    controller.openNewGroup(['git:HS2-C']);
     const first = ticketGroupDialog.value!.session;
     controller.closeDialog();
     expect(ticketGroupDialog.value).toBeUndefined();

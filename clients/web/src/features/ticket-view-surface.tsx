@@ -38,14 +38,14 @@ export interface TicketViewSurfaceDependencies {
   sourceNameFor?: (connectionId: string) => string | undefined;
   customViewFor: (view: TicketView, projectId?: string) => CustomView | undefined;
   priority: (value?: string) => TicketPriority;
-  selectedTicketSlugs: Signal<string[]>;
+  selectedTicketKeys: Signal<string[]>;
   status: (value?: string) => TicketStatus;
   ticketCloseDialog: Signal<TicketCloseDialogState | undefined>;
   ticketContextMenu: Signal<
     | {
         x: number;
         y: number;
-        ticketSlug: string;
+        ticketKey: string;
         hideUpNext?: boolean;
         group?: string;
         groupScope?: string;
@@ -79,7 +79,7 @@ export function createTicketViewSurface(dependencies: TicketViewSurfaceDependenc
     sourceNameFor,
     customViewFor,
     priority,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     status,
     ticketCloseDialog,
     ticketContextMenu,
@@ -159,13 +159,15 @@ export function createTicketViewSurface(dependencies: TicketViewSurfaceDependenc
       // list may not have loaded; the selection and list-only entries do not apply to it.
       const standalone = menu.qualifiedId !== undefined,
         rows = standalone ? withContextRows(tickets.value, dependencies.contextTicketRows?.() ?? []) : tickets.value,
-        ticket = rows.find((item) => item.slug === menu.ticketSlug),
-        slugs = !standalone && selectedTicketSlugs.value.length ? selectedTicketSlugs.value : [menu.ticketSlug],
-        selected = rows.filter((item) => slugs.includes(item.slug)),
-        onlyCompleted = slugs.length === 1 && ticket?.status === 'completed',
-        reopenable = slugs.length === 1 && (ticket?.status === 'verified' || ticket?.status === 'archive'),
+        // Menu targets are selection keys (source-qualified ids), never bare slugs (HS2-0SB96H).
+        ticket = rows.find((item) => item.qualified_id === menu.ticketKey),
+        keys = !standalone && selectedTicketKeys.value.length ? selectedTicketKeys.value : [menu.ticketKey],
+        selected = rows.filter((item) => keys.includes(item.qualified_id)),
+        onlyCompleted = keys.length === 1 && ticket?.status === 'completed',
+        reopenable = keys.length === 1 && (ticket?.status === 'verified' || ticket?.status === 'archive'),
         allCompleted =
-          slugs.length > 0 && slugs.every((slug) => rows.find((item) => item.slug === slug)?.status === 'completed'),
+          keys.length > 0 &&
+          keys.every((key) => rows.find((item) => item.qualified_id === key)?.status === 'completed'),
         capabilities = ticket ? capabilitiesFor(ticket.connection_id) : undefined;
       props = {
         x: menu.x,
@@ -173,8 +175,8 @@ export function createTicketViewSurface(dependencies: TicketViewSurfaceDependenc
         category: ticket?.category,
         priority: priority(ticket?.priority),
         status: status(ticket?.status),
-        upNextEligible: slugs.every((slug) => {
-          const value = rows.find((item) => item.slug === slug)?.status;
+        upNextEligible: keys.every((key) => {
+          const value = rows.find((item) => item.qualified_id === key)?.status;
           return value === 'not_started' || value === 'started';
         }),
         upNextDisabledReason: ticketUpNextDisabledReason(selected, capabilitiesFor, sourceNameFor),
@@ -183,8 +185,8 @@ export function createTicketViewSurface(dependencies: TicketViewSurfaceDependenc
         verifyAction: allCompleted && (capabilities?.update ?? true),
         notWorkingAction: onlyCompleted && (capabilities?.not_working_report ?? false) && featureOn('not-working'),
         reopenAction: reopenable && (capabilities?.not_working_report ?? false),
-        closeAction: slugs.length === 1 && Boolean(capabilities?.close && capabilities.close_reasons),
-        selectionCount: slugs.length,
+        closeAction: keys.length === 1 && Boolean(capabilities?.close && capabilities.close_reasons),
+        selectionCount: keys.length,
         canBulkUpdate: canBulkUpdate(selected, capabilitiesFor),
         milestone: { disabledReason: milestoneSelectionDisabledReason(selected, capabilitiesFor) },
         canCreateFollowUp: Boolean(ticket && isGitSource(ticket.connection_id)),

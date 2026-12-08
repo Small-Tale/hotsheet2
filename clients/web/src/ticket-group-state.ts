@@ -81,7 +81,8 @@ export const ticketGroupDropTarget = signal<TicketGroupDropTarget | undefined>(u
 /** The open New Group or Rename Group dialog, with the tickets a new group will hold. */
 export interface TicketGroupDialogSession extends TicketGroupDialogState {
   projectId: string;
-  slugs: string[];
+  /** The selection keys (source-qualified ids, HS2-0SB96H) of the tickets a new group will hold. */
+  keys: string[];
 }
 export const ticketGroupDialog = signal<TicketGroupDialogSession | undefined>(undefined);
 

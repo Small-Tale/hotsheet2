@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { TicketRow as WireTicketRow } from '../api';
 import { railDetailSource } from './terminal-rail-surface';
 
-const row = (slug: string) => ({ slug }) as WireTicketRow;
+const row = (key: string) => ({ slug: 'HS2-SAME', qualified_id: key }) as WireTicketRow;
 
 describe('railDetailSource (HS2-1ABEYX)', () => {
   it('pushes nothing on the root screen or without exactly one selection', () => {
@@ -25,5 +25,13 @@ describe('railDetailSource (HS2-1ABEYX)', () => {
 
   it('pushes nothing when the selected row is not available', () => {
     expect(railDetailSource('ticket', ['A'], undefined, [])).toBeUndefined();
+  });
+
+  it('HS2-0SB96H previews only the selected source when two sources share a slug', () => {
+    const rows = [row('git:A'), row('github:A')];
+    expect(railDetailSource('ticket', ['github:A'], undefined, rows)).toEqual({ kind: 'preview', row: rows[1] });
+    // A loaded sibling with the same slug is not the selected ticket.
+    expect(railDetailSource('ticket', ['github:A'], 'git:A', rows)).toEqual({ kind: 'preview', row: rows[1] });
+    expect(railDetailSource('ticket', ['github:A'], 'github:A', rows)).toEqual({ kind: 'loaded' });
   });
 });

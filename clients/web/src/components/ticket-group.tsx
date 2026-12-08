@@ -9,7 +9,7 @@ import { Ellipsis } from 'lucide';
 import { TICKET_GROUP_ACTIONS } from '../interaction-attrs/ticket-groups';
 import { ticketGroupDomId, ticketGroupKey } from '../ticket-groups';
 import type { TicketRowPresentation } from './ticket-row';
-import { encodeHiddenTicketSlugs } from './ticket-selection';
+import { encodeHiddenTicketKeys } from './ticket-selection';
 
 export interface TicketGroupProps {
   /** The group's stored value: its id, or a legacy group's name (HS2-9KZSD4). */
@@ -28,10 +28,11 @@ export interface TicketGroupProps {
   /** A dragged ticket is over this group. */
   dropTarget?: boolean;
   /**
-   * The slugs of the tickets this container holds. A collapsed group draws no rows, so it carries
-   * them for a column header's Select All and ⌘A, which select hidden members too (HS2-3SJ5G8).
+   * The selection keys (qualified ids, HS2-0SB96H) of the tickets this container holds. A collapsed
+   * group draws no rows, so it carries them for a column header's Select All and ⌘A, which select
+   * hidden members too (HS2-3SJ5G8).
    */
-  memberSlugs?: readonly string[];
+  memberKeys?: readonly string[];
   /**
    * A group in a board status column drags as a whole, members included, to move them to another
    * column (HS2-4AYKJK). Its rows stay individually draggable.
@@ -56,7 +57,7 @@ export function TicketGroup({
   presentation = 'list',
   collapsed = false,
   dropTarget = false,
-  memberSlugs = [],
+  memberKeys = [],
   draggable = false,
   children,
 }: TicketGroupProps) {
@@ -76,7 +77,7 @@ export function TicketGroup({
       data-ticket-drop-group={group}
       data-collapsed={String(collapsed)}
       data-drop-target={dropTarget ? 'true' : undefined}
-      data-ticket-group-hidden-slugs={collapsed ? encodeHiddenTicketSlugs(memberSlugs) : undefined}
+      data-ticket-group-hidden-keys={collapsed ? encodeHiddenTicketKeys(memberKeys) : undefined}
       draggable={draggable ? 'true' : undefined}
       role="group"
       aria-label={`${name} group`}

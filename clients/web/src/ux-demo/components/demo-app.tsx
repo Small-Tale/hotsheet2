@@ -29,14 +29,14 @@ export function DemoApp() {
   // The standalone TicketRow demo row isn't a collection ticket, so resolve its context
   // menu from the live demo settings; collection rows resolve from their fixtures (HS2-AFB17W).
   const menuTicket =
-    contextMenu.value?.ticketSlug === TICKET_ROW_DEMO_SLUG
+    contextMenu.value?.ticketKey === TICKET_ROW_DEMO_SLUG
       ? {
           category: ticketRowSettings.category.value,
           priority: ticketRowSettings.priority.value,
           status: ticketRowSettings.status.value,
         }
-      : contextMenu.value?.ticketSlug
-        ? collectionTickets.value.find((ticket) => ticket.slug === contextMenu.value?.ticketSlug)
+      : contextMenu.value?.ticketKey
+        ? collectionTickets.value.find((ticket) => ticket.slug === contextMenu.value?.ticketKey)
         : undefined;
   return (
     <>

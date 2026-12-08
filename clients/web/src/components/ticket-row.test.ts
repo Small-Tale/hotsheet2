@@ -118,6 +118,22 @@ describe('TicketRow', () => {
       expect(singleSource).not.toContain('data-provider="github"');
     }
   });
+  it('HS2-0SB96H keys the row by its qualified id beside the shared slug', () => {
+    const ticket: TicketRowProps = {
+      slug: 'HS2-SAME',
+      title: 'Shared slug',
+      status: 'not_started',
+      priority: 'default',
+      category: 'issue',
+      tags: [],
+    };
+    const keyed = String(TicketRow({ ...ticket, qualifiedId: 'github:42' }));
+    expect(keyed).toContain('data-ticket-key="github:42"');
+    expect(keyed).toContain('data-ticket-slug="HS2-SAME"');
+    expect(keyed).toContain('data-key="ticket:github:42"');
+    // A row drawn without a qualified id keys by its slug.
+    expect(String(TicketRow(ticket))).toContain('data-ticket-key="HS2-SAME"');
+  });
   it('shows a compact GitHub issue number while retaining its canonical row identity', () => {
     const ticket: TicketRowProps = {
       slug: 'Small-Tale/hotsheet2#5',

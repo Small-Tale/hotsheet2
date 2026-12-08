@@ -18134,7 +18134,7 @@ test('restores a saved composer draft without painting the dialog during remembe
   await mockProject(page);
   const session = {
     selectedView: 'all',
-    selectedTicketSlugs: [],
+    selectedTicketKeys: [],
     searchOpen: false,
     searchQuery: '',
     inspectorTab: 'info',
@@ -31336,10 +31336,10 @@ test('keeps a composer cancelled during the first activation refresh closed when
   await page.evaluate((key) => {
     const session = JSON.parse(localStorage.getItem(key)!) as {
       composer: { open: boolean };
-      selectedTicketSlugs: string[];
+      selectedTicketKeys: string[];
     };
     session.composer.open = true;
-    session.selectedTicketSlugs = ['HS2-DEMO01'];
+    session.selectedTicketKeys = ['HS2-DEMO01'];
     localStorage.setItem(key, JSON.stringify(session));
   }, sessionKey);
   await expect.poll(() => held.length).toBeGreaterThan(0);
@@ -31395,10 +31395,10 @@ test('keeps a composer cancelled while the selected project reopens closed when 
   await page.evaluate((key) => {
     const session = JSON.parse(localStorage.getItem(key)!) as {
       composer: { open: boolean };
-      selectedTicketSlugs: string[];
+      selectedTicketKeys: string[];
     };
     session.composer.open = true;
-    session.selectedTicketSlugs = ['HS2-DEMO01'];
+    session.selectedTicketKeys = ['HS2-DEMO01'];
     localStorage.setItem(key, JSON.stringify(session));
   }, sessionKey);
   for (const route of held.splice(0)) await route.fulfill({ status: 404, body: '' });
@@ -39068,7 +39068,7 @@ test('activates a project the startup reveal finds still opening only once, keep
   await page.addInitScript(() => {
     localStorage.setItem(
       'hotsheet.workspace.project-session.v1.demo-checkout',
-      JSON.stringify({ selectedView: 'all', selectedTicketSlugs: [], composer: { open: false } }),
+      JSON.stringify({ selectedView: 'all', selectedTicketKeys: [], composer: { open: false } }),
     );
   });
   await mockProject(page);

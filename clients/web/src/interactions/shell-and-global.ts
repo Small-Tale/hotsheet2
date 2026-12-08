@@ -15,7 +15,7 @@ import { type AppTabMenuState } from '../components/project-tab-context-menu';
 import { type RepositoryFileMenu } from '../components/repository-status-popover';
 import { type SavedViewContextMenuState } from '../components/saved-view-context-menu';
 import { type TerminalEditMenuState } from '../components/terminal-edit-menu';
-import { groupMemberSlugs } from '../components/ticket-collection-interactions';
+import { groupMemberKeys, ticketRowKey } from '../components/ticket-collection-interactions';
 import { type WorkspaceViewMode } from '../components/workspace-header';
 import {
   type ContextPopupMenuElement,
@@ -99,13 +99,13 @@ export interface ShellAndGlobalInteractionsDependencies {
   readonly syncTerminalDrawerMaximum: () => void;
   readonly updateTerminalDrawerBounds: (target: HTMLElement, rect?: Pick<DOMRectReadOnly, 'width' | 'height'>) => void;
   /** A ticket drag in progress; `wholeGroup` marks a dragged board group (HS2-4AYKJK). */
-  draggedTickets: { slugs: string[]; source: Project; wholeGroup?: boolean } | undefined;
+  draggedTickets: { keys: string[]; source: Project; wholeGroup?: boolean } | undefined;
   readonly project: () => Project | undefined;
-  readonly selectedTicketSlugs: Signal<string[]>;
+  readonly selectedTicketKeys: Signal<string[]>;
   readonly tickets: Signal<WireTicketRow[]>;
   readonly history: (projectId?: string) => TicketHistory;
   readonly executeBulkTicketAction: (action: BulkTicketAction, targetSlugs?: string[]) => Promise<boolean>;
-  readonly copyDraggedTickets: (destination: Project, drag: { slugs: string[]; source: Project }) => Promise<void>;
+  readonly copyDraggedTickets: (destination: Project, drag: { keys: string[]; source: Project }) => Promise<void>;
   /** Group membership changes made by drag and drop (HS2-PRXD39). */
   readonly ticketGroups: Pick<TicketGroupsController, 'disabledReason' | 'setGroup'>;
   readonly projects: Signal<Project[]>;
@@ -133,7 +133,7 @@ export interface ShellAndGlobalInteractionsDependencies {
   readonly copySelection: (cut: boolean) => void;
   readonly pasteSelection: () => Promise<void>;
   readonly ticketContextMenu: Signal<
-    { x: number; y: number; ticketSlug: string; hideUpNext?: boolean; group?: string } | undefined
+    { x: number; y: number; ticketKey: string; hideUpNext?: boolean; group?: string } | undefined
   >;
   readonly appTabContextMenu: Signal<AppTabMenuState | undefined>;
   readonly terminalContextMenu: Signal<{ key: string; x: number; y: number } | undefined>;
@@ -192,7 +192,7 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
     syncTerminalDrawerMaximum,
     updateTerminalDrawerBounds,
     project,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     tickets,
     history,
     executeBulkTicketAction,
@@ -490,16 +490,17 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
   lifetime.add(
     delegate(document.body, 'dragstart', TICKET_SELECTION_ACTIONS.selectTicketRow.selector, (event, target) => {
       const source = project(),
-        slug = data(target).ticketSlug;
-      if (!source || !slug) return;
-      const slugs = selectedTicketSlugs.value.includes(slug) ? [...selectedTicketSlugs.value] : [slug];
-      dependencies.draggedTickets = { slugs, source };
+        key = ticketRowKey(target);
+      if (!source || !key) return;
+      // A drag carries selection keys (source-qualified ids), never bare slugs (HS2-0SB96H).
+      const keys = selectedTicketKeys.value.includes(key) ? [...selectedTicketKeys.value] : [key];
+      dependencies.draggedTickets = { keys, source };
       // The source row hears its own `dragend` even after a render removes it (HS2-43A1Y8).
       target.addEventListener('dragend', clearTicketDrag, { once: true });
       const transfer = (event as DragEvent).dataTransfer;
       if (transfer) {
         transfer.effectAllowed = 'copyMove';
-        transfer.setData('application/x-hotsheet-tickets', slugs.join(','));
+        transfer.setData('application/x-hotsheet-tickets', keys.join(','));
       }
     }),
   );
@@ -509,14 +510,14 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
     delegate(document.body, 'dragstart', '[data-component="ticket-group"][draggable="true"]', (event, target) => {
       if ((event.target as Element).closest(TICKET_SELECTION_ACTIONS.selectTicketRow.selector)) return;
       const source = project(),
-        slugs = groupMemberSlugs(target);
-      if (!source || slugs.length === 0) return;
-      dependencies.draggedTickets = { slugs, source, wholeGroup: true };
+        keys = groupMemberKeys(target);
+      if (!source || keys.length === 0) return;
+      dependencies.draggedTickets = { keys, source, wholeGroup: true };
       target.addEventListener('dragend', clearTicketDrag, { once: true });
       const transfer = (event as DragEvent).dataTransfer;
       if (transfer) {
         transfer.effectAllowed = 'copyMove';
-        transfer.setData('application/x-hotsheet-tickets', slugs.join(','));
+        transfer.setData('application/x-hotsheet-tickets', keys.join(','));
       }
     }),
   );
@@ -580,9 +581,9 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
     const drag = dependencies.draggedTickets?.wholeGroup ? undefined : dependencies.draggedTickets,
       // The handler-transition tests wire this module with partial dependencies, so the controller may be absent.
       groups = ticketGroups as typeof ticketGroups | undefined;
-    return drag && groups && project()?.id === drag.source.id && !groups.disabledReason(drag.slugs) ? drag : undefined;
+    return drag && groups && project()?.id === drag.source.id && !groups.disabledReason(drag.keys) ? drag : undefined;
   };
-  const draggedRows = (slugs: readonly string[]) => tickets.value.filter((ticket) => slugs.includes(ticket.slug));
+  const draggedRows = (keys: readonly string[]) => tickets.value.filter((ticket) => keys.includes(ticket.qualified_id));
   /**
    * HS2-K2QA1J: a drag from another board column is a status change, so a group in a column takes
    * the drop only when every dragged ticket is already in that column. A list group always does.
@@ -593,7 +594,7 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
     const column = group.closest<HTMLElement>('[data-component="ticket-board-column"]');
     if (!column) return true;
     const status = data(column).ticketDropStatus;
-    return draggedRows(drag.slugs).every((ticket) => ticket.status === status);
+    return draggedRows(drag.keys).every((ticket) => ticket.status === status);
   }
   /** The group under the pointer inside the board column `column`, when it accepts this drag. */
   function columnGroupDropElement(event: Event, column: Element) {
@@ -637,13 +638,13 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
       event.preventDefault();
       event.stopPropagation();
       clearTicketDrag();
-      void ticketGroups.setGroup(drag.slugs, group);
+      void ticketGroups.setGroup(drag.keys, group);
     }),
   );
   // Dropping a grouped ticket on the list outside every group removes its group.
   function overUngroupDropZone(event: Event) {
     const drag = groupableDrag();
-    if (!drag || groupDropElement(event) || !draggedRows(drag.slugs).some(ticketGroupValue)) return;
+    if (!drag || groupDropElement(event) || !draggedRows(drag.keys).some(ticketGroupValue)) return;
     event.preventDefault();
     if ((event as DragEvent).dataTransfer) (event as DragEvent).dataTransfer!.dropEffect = 'move';
   }
@@ -656,9 +657,9 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
     delegate(document.body, 'drop', TICKET_GROUP_TARGETS.ungroupDropZone.selector, (event) => {
       const drag = groupableDrag();
       if (!drag || groupDropElement(event)) return;
-      const grouped = draggedRows(drag.slugs)
+      const grouped = draggedRows(drag.keys)
         .filter(ticketGroupValue)
-        .map((ticket) => ticket.slug);
+        .map((ticket) => ticket.qualified_id);
       if (!grouped.length) return;
       event.preventDefault();
       event.stopPropagation();
@@ -676,7 +677,7 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
       if (dropGroup) {
         // Only tickets already in this column reach here, so the drop changes just the group.
         clearTicketDrag();
-        void ticketGroups.setGroup(drag.slugs, dropGroup, data(target).ticketDropStatus);
+        void ticketGroups.setGroup(drag.keys, dropGroup, data(target).ticketDropStatus);
         return;
       }
       // Dropped in its own board column outside every group, a grouped ticket leaves its group;
@@ -684,25 +685,26 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
       // the group (HS2-K2QA1J).
       const leaving =
         target.matches('[data-component="ticket-board-column"]') && groupableDrag() && !groupDropElement(event, target)
-          ? draggedRows(drag.slugs)
+          ? draggedRows(drag.keys)
               .filter((ticket) => ticket.status === data(target).ticketDropStatus && ticketGroupValue(ticket))
-              .map((ticket) => ticket.slug)
+              .map((ticket) => ticket.qualified_id)
           : [];
       if (leaving.length) void ticketGroups.setGroup(leaving, null);
       const nextStatus = data(target).ticketDropStatus,
         itemId = data(target).itemId,
-        rows = tickets.value.filter((ticket) => drag.slugs.includes(ticket.slug)),
-        eligible = rows
-          .filter((ticket) =>
-            nextStatus === 'not_started' && itemId === 'all'
-              ? ['backlog', 'archive', 'deleted', 'moved'].includes(ticket.status ?? '')
-              : ticket.status !== nextStatus,
-          )
-          .map((ticket) => ticket.slug);
+        rows = draggedRows(drag.keys),
+        eligible = rows.filter((ticket) =>
+          nextStatus === 'not_started' && itemId === 'all'
+            ? ['backlog', 'archive', 'deleted', 'moved'].includes(ticket.status ?? '')
+            : ticket.status !== nextStatus,
+        );
       clearTicketDrag();
-      if (eligible.length === 1) void history().execute(eligible[0], { status: nextStatus });
+      if (eligible.length === 1) void history().execute(eligible[0].slug, { status: nextStatus });
       else if (eligible.length > 1)
-        void executeBulkTicketAction({ kind: 'field', field: 'status', value: nextStatus! }, eligible);
+        void executeBulkTicketAction(
+          { kind: 'field', field: 'status', value: nextStatus! },
+          eligible.map((ticket) => ticket.qualified_id),
+        );
     }),
   );
   lifetime.add(
@@ -932,7 +934,7 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
         ticketWorkAreaFocused: ticketWorkAreaFocused(),
         editable: editable || Boolean(document.querySelector('wa-dialog[open]')),
         textSelected: ordinaryTextSelected(),
-        hasTicketSelection: selectedTicketSlugs.value.length > 0,
+        hasTicketSelection: selectedTicketKeys.value.length > 0,
         hasTicketClipboard: Boolean(dependencies.clipboard?.tickets.length),
       });
       if (!action) return;

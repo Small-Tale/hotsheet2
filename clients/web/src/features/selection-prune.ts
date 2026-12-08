@@ -2,9 +2,9 @@
 export interface SelectionPruneDependencies {
   /** The current selection with every row the view no longer shows removed. */
   readonly visibleSelection: () => readonly string[];
-  readonly selectedSlugs: () => readonly string[];
-  /** Slug of the ticket whose detail is open, if any. */
-  readonly selectedTicketSlug: () => string | undefined;
+  readonly selectedKeys: () => readonly string[];
+  /** Selection key (source-qualified id, HS2-0SB96H) of the ticket whose detail is open, if any. */
+  readonly selectedTicketKey: () => string | undefined;
   /** Saves the open ticket's unsaved edits; `undefined` when nothing is queued or in flight (HS2-QW3PGE). */
   readonly flushSelectedTicketEdits: () => Promise<boolean> | undefined;
   /** False once the owning project is no longer active, so a deferred rerun stops. */
@@ -22,8 +22,8 @@ export interface SelectionPruneDependencies {
  */
 export function pruneSelectionSavingEdits(dependencies: SelectionPruneDependencies): void {
   const next = dependencies.visibleSelection();
-  if (next.length === dependencies.selectedSlugs().length) return;
-  const open = dependencies.selectedTicketSlug();
+  if (next.length === dependencies.selectedKeys().length) return;
+  const open = dependencies.selectedTicketKey();
   if (open !== undefined && !next.includes(open)) {
     const saving = dependencies.flushSelectedTicketEdits();
     if (saving) {

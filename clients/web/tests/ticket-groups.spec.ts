@@ -1136,12 +1136,12 @@ test('HS2-XX6HHA a Shift range across a collapsed group takes its hidden members
     await expect(group(columns, SEARCH, 'not-started').locator('[data-ticket-slug]')).toHaveCount(0);
     const expected = await notStarted.evaluate((column) => {
       const entries = [
-        ...column.querySelectorAll('[data-action="select-ticket-row"], [data-ticket-group-hidden-slugs]'),
+        ...column.querySelectorAll('[data-action="select-ticket-row"], [data-ticket-group-hidden-keys]'),
       ];
       const order = entries.flatMap((entry) =>
         entry.matches('[data-action="select-ticket-row"]')
           ? [(entry as HTMLElement).dataset.ticketSlug!]
-          : (JSON.parse(entry.getAttribute('data-ticket-group-hidden-slugs') ?? '[]') as string[]),
+          : (JSON.parse(entry.getAttribute('data-ticket-group-hidden-keys') ?? '[]') as string[]),
       );
       const rows = [...column.querySelectorAll<HTMLElement>('[data-action="select-ticket-row"]')].map(
         (row) => row.dataset.ticketSlug!,

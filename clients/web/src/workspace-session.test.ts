@@ -20,7 +20,7 @@ describe('workspace session', () => {
       };
     const session = {
       selectedView: 'backlog' as const,
-      selectedTicketSlugs: ['HS2-ONE'],
+      selectedTicketKeys: ['HS2-ONE'],
       searchOpen: true,
       searchQuery: 'draft',
       inspectorTab: 'timeline' as const,
@@ -76,18 +76,33 @@ describe('workspace session', () => {
     const value = JSON.stringify({
       selectedView: 'wat',
       composer: { attachments: [null, { id: 'x', name: 'x' }] },
-      selectedTicketSlugs: [1, 'HS2-X'],
+      selectedTicketKeys: [1, 'HS2-X'],
       feedbackReplies: { n: [null, { offset: 1, text: 'ok' }] },
     });
     expect(loadProjectWorkspaceSession({ getItem: () => value }, 'p')).toMatchObject({
       selectedView: 'all',
-      selectedTicketSlugs: ['HS2-X'],
+      selectedTicketKeys: ['HS2-X'],
       inspectorTab: 'info',
       readerTab: 'info',
       // Sessions saved before HS2-V72HCC have no priority or backlog choice.
       composer: { attachments: [{ id: 'x', name: 'x' }], priority: 'default', backlog: false },
       feedbackReplies: { n: [{ offset: 1, text: 'ok' }] },
     });
+  });
+  it('HS2-0SB96H reads selection keys, and a session saved before keys by its slugs', () => {
+    const load = (fields: Record<string, unknown>) =>
+      loadProjectWorkspaceSession(
+        { getItem: () => JSON.stringify({ composer: { open: false }, selectedView: 'all', ...fields }) },
+        'p',
+      );
+    expect(load({ selectedTicketKeys: ['git:A'] })?.selectedTicketKeys).toEqual(['git:A']);
+    // A legacy session's slugs come back for `restoreTicketSelection` to resolve against live rows.
+    expect(load({ selectedTicketSlugs: ['HS2-A', 7] })?.selectedTicketKeys).toEqual(['HS2-A']);
+    // Keys win over a legacy field; neither yields an empty selection.
+    expect(load({ selectedTicketKeys: ['git:A'], selectedTicketSlugs: ['HS2-B'] })?.selectedTicketKeys).toEqual([
+      'git:A',
+    ]);
+    expect(load({})?.selectedTicketKeys).toEqual([]);
   });
   it('HS2-C5Y899 restores a saved query with its search open, whatever the stored open flag says', () => {
     const load = (fields: Record<string, unknown>) =>
@@ -106,7 +121,7 @@ describe('workspace session', () => {
   });
   it('restores well-formed custom view ids and rejects malformed ones', () => {
     const stored = (selectedView: string) =>
-      JSON.stringify({ selectedView, composer: { open: false }, selectedTicketSlugs: [], feedbackReplies: {} });
+      JSON.stringify({ selectedView, composer: { open: false }, selectedTicketKeys: [], feedbackReplies: {} });
     expect(loadProjectWorkspaceSession({ getItem: () => stored('custom:needs-docs') }, 'p')?.selectedView).toBe(
       'custom:needs-docs',
     );

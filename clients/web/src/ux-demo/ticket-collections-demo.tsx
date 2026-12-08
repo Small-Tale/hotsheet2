@@ -346,7 +346,7 @@ function wireTicketCollectionsDemo(root: HTMLElement): () => void {
   // The production TicketList/TicketBoard handlers, with fixture side effects (HS2-RWY78R).
   demoListeners.add(
     wireTicketCollection(root, {
-      selectedSlugs: () => {
+      selectedKeys: () => {
         if (usesCollectionState())
           return collectionTickets.value.filter((ticket) => ticket.selected).map((ticket) => ticket.slug);
         const slug = root.querySelector<HTMLElement>(rowSelector)?.dataset.ticketSlug;
@@ -397,12 +397,12 @@ function wireTicketCollectionsDemo(root: HTMLElement): () => void {
       },
       contextMenu: () => {
         const menu = contextMenu.value;
-        return menu?.ticketSlug ? { x: menu.x, y: menu.y, ticketSlug: menu.ticketSlug } : undefined;
+        return menu?.ticketKey ? { x: menu.x, y: menu.y, ticketKey: menu.ticketKey } : undefined;
       },
       setContextMenu: (menu) => {
         contextMenu.value = menu;
         if (!menu) return;
-        if (usesCollectionState()) recordCollectionEvent(`Context menu opened for ${menu.ticketSlug}`);
+        if (usesCollectionState()) recordCollectionEvent(`Context menu opened for ${menu.ticketKey}`);
         else ticketRowSettings.event.value = 'Context menu opened';
       },
       onContextField: (field, value, slugs) => {

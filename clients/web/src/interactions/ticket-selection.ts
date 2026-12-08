@@ -8,7 +8,9 @@ import { PENDING_ATTACHMENT_PICKER } from '../components/pending-attachment-pick
 import { type TicketCloseDialogState } from '../components/ticket-close-dialog';
 import {
   collectionSelectAll,
-  groupMemberSlugs,
+  groupMemberKeys,
+  ticketRowElement,
+  ticketRowKey,
   wireTicketCollection,
 } from '../components/ticket-collection-interactions';
 import { wireTicketGroups } from '../components/ticket-group-interactions';
@@ -47,29 +49,29 @@ export interface TicketSelectionInteractionsDependencies {
   /** Open the inspector overlay on a phone (Kerf closes the sidebar); a no-op on larger layouts. */
   /** A phone pushes the tapped ticket's reader, resetting the stack to the list plus it (HS2-AZTESX). */
   readonly revealInspectorOverlay: (trigger?: HTMLElement) => boolean;
+  /** Select by selection key: the ticket's source-qualified id (HS2-0SB96H). */
   readonly selectTickets: (
-    slug: string,
+    key: string,
     intent?: { range?: boolean; toggle?: boolean },
     ordered?: string[],
-    qualifiedId?: string,
   ) => Promise<FullTicket | null> | Promise<(FullTicket & { store: string }) | undefined>;
   readonly selectionOrder: (target: Element) => string[];
   /** The order a Shift range runs over, collapsed groups' members included (HS2-XX6HHA). */
   readonly rangeOrder: (target: Element) => string[];
-  readonly selectedTicketSlugs: Signal<string[]>;
+  readonly selectedTicketKeys: Signal<string[]>;
   readonly terminalRailScreen: Signal<'root' | 'ticket'>;
   readonly selectedTicket: Signal<FullTicket | null>;
   readonly visibleTickets: () => WireTicketRow[];
   readonly cancelTicketDrafts: () => void;
   readonly selectedCorruptKey: Signal<string | undefined>;
   ticketSelectionAnchor: string | undefined;
-  readonly openTicketReader: (slug: string, ordered?: string[], trigger?: HTMLElement) => Promise<void>;
+  readonly openTicketReader: (key: string, ordered?: string[], trigger?: HTMLElement) => Promise<void>;
   readonly ticketContextMenu: Signal<
     | {
         x: number;
         y: number;
         trigger?: MenuTrigger;
-        ticketSlug: string;
+        ticketKey: string;
         hideUpNext?: boolean;
         group?: string;
         groupScope?: string;
@@ -78,8 +80,8 @@ export interface TicketSelectionInteractionsDependencies {
     | undefined
   >;
   readonly selectedRows: () => WireTicketRow[];
-  readonly openBulkMilestone: (slugs: string[]) => void;
-  readonly executeBulkTicketAction: (action: BulkTicketAction, targetSlugs?: string[]) => Promise<boolean>;
+  readonly openBulkMilestone: (keys: string[]) => void;
+  readonly executeBulkTicketAction: (action: BulkTicketAction, targetKeys?: string[]) => Promise<boolean>;
   readonly tickets: Signal<WireTicketRow[]>;
   /** HS2-9WXBGF: loaded rows beyond the list (the inspected milestone's members) a menu may act on. */
   readonly contextTicketRows?: () => WireTicketRow[];
@@ -88,9 +90,9 @@ export interface TicketSelectionInteractionsDependencies {
   readonly copySelection: (cut: boolean) => void;
   readonly pasteSelection: () => Promise<void>;
   readonly showToast: (message: string) => void;
-  readonly openBulkTicketDialog: (kind: 'add-tag' | 'remove-tag' | 'delete', targetSlugs?: string[]) => void;
-  readonly restoreTrashedTickets: (targetSlugs: readonly string[]) => Promise<void>;
-  bulkTicketSlugs: string[];
+  readonly openBulkTicketDialog: (kind: 'add-tag' | 'remove-tag' | 'delete', targetKeys?: string[]) => void;
+  readonly restoreTrashedTickets: (targetKeys: readonly string[]) => Promise<void>;
+  bulkTicketKeys: string[];
   readonly bulkTicketDialog: Signal<BulkTicketDialogState | undefined>;
   readonly openEmptyTrash: () => void;
   readonly emptyTrash: () => Promise<void>;
@@ -117,7 +119,7 @@ export interface TicketSelectionInteractionsDependencies {
   /** Ticket group membership, collapse, rename, and ungroup (HS2-3XNTSD). */
   readonly ticketGroups: TicketGroupsController;
   /** Add to Group › Automatic: ask the default AI tool to choose or name a group (HS2-4C32A0). */
-  readonly runAutomaticTicketGroup: (slugs: string[]) => void;
+  readonly runAutomaticTicketGroup: (keys: string[]) => void;
   readonly appleShortcutPlatform: boolean;
 }
 
@@ -130,7 +132,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
     selectTickets,
     selectionOrder,
     rangeOrder,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     terminalRailScreen,
     selectedTicket,
     visibleTickets,
@@ -188,39 +190,40 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
     closeTargetSearchInput.cancel();
     notWorkingNoteInput.cancel();
   });
-  const menuTicket = (slug: string) =>
-    tickets.value.find((item) => item.slug === slug) ?? contextTicketRows?.().find((item) => item.slug === slug);
+  /** The row a menu target key names, never a sibling source's same-slug ticket (HS2-0SB96H). */
+  const menuTicket = (key: string) =>
+    tickets.value.find((item) => item.qualified_id === key) ??
+    contextTicketRows?.().find((item) => item.qualified_id === key);
   /**
    * Select a set of tickets at once, as a column header's Select All does. A hidden inspector stays
    * hidden: it opens on its own only to show one ticket's details, never a multi-selection (HS2-85TR7P).
    */
-  function selectMany(slugs: string[], anchor = slugs[0]): void {
+  function selectMany(keys: string[], anchor = keys[0]): void {
     cancelTicketDrafts();
     selectedCorruptKey.value = undefined;
-    selectedTicketSlugs.value = slugs;
+    selectedTicketKeys.value = keys;
     dependencies.ticketSelectionAnchor = anchor;
     selectedTicket.value = null;
   }
   /**
    * Select a group's members in one container (the list, or one board column) from its frame or its
    * menu's Select All in Group (HS2-EYEGDQ, HS2-3GHMPB). A collapsed group stays collapsed: its members
-   * come from the slugs it carries, as a column Select All reads them (HS2-3SJ5G8). Drawn rows keep the
+   * come from the keys it carries, as a column Select All reads them (HS2-3SJ5G8). Drawn rows keep the
    * active sort's order.
    */
   function selectGroupMembers(frame: HTMLElement, intent: TicketSelectionIntent = {}): void {
-    const members = groupMemberSlugs(frame);
+    const members = groupMemberKeys(frame);
     if (members.length === 0) return;
     const next = updateGroupSelection(
         rangeOrder(frame),
-        { anchor: dependencies.ticketSelectionAnchor, selected: new Set(selectedTicketSlugs.value) },
+        { anchor: dependencies.ticketSelectionAnchor, selected: new Set(selectedTicketKeys.value) },
         members,
         intent,
       ),
       selected = [...next.selected];
     // One ticket is an ordinary single selection, so the inspector shows it.
     if (selected.length === 1) {
-      const row = frame.querySelector<HTMLElement>(`[data-ticket-slug="${CSS.escape(selected[0])}"]`);
-      void selectTickets(selected[0], undefined, [selected[0]], row?.dataset.ticketQualifiedId);
+      void selectTickets(selected[0], undefined, [selected[0]]);
       return;
     }
     selectMany(selected, next.anchor);
@@ -236,10 +239,10 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
   }
   lifetime.add(
     wireTicketCollection(document.body, {
-      selectedSlugs: () => selectedTicketSlugs.value,
+      selectedKeys: () => selectedTicketKeys.value,
       selectionOrder,
       rangeOrder,
-      select: (slug, intent, ordered, row, event) => {
+      select: (key, intent, ordered, row, event) => {
         const pointer = event.type === 'click' ? (event as MouseEvent) : undefined,
           rail = Boolean(pointer && row.closest('[data-component="terminal-ticket-rail-list"]'));
         // Mobile has no side inspector, so a plain tap on a workspace-list ticket pushes its reader onto
@@ -256,14 +259,15 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
           })
         )
           revealInspectorOverlay(row);
-        const loading = selectTickets(slug, intent, ordered, row.dataset.ticketQualifiedId),
-          single = selectedTicketSlugs.value.length === 1 ? selectedTicketSlugs.value[0] : undefined;
+        // A Workers card is always a single selection; list and board rows keep range and toggle.
+        const workers = Boolean(row.closest('[data-worker-view]')),
+          loading = workers ? selectTickets(key, {}, [key]) : selectTickets(key, intent, ordered),
+          single = selectedTicketKeys.value.length === 1 ? selectedTicketKeys.value[0] : undefined;
         // The rail pushes the detail at once; an uncached ticket shows its row-backed partial while
         // the full detail loads (HS2-1ABEYX). A failed read pops back to the list.
         if (rail && single) terminalRailScreen.value = 'ticket';
         void loading.then((ticket) => {
-          const stillSingle =
-            single && selectedTicketSlugs.value.length === 1 && selectedTicketSlugs.value[0] === single;
+          const stillSingle = single && selectedTicketKeys.value.length === 1 && selectedTicketKeys.value[0] === single;
           if (rail && !ticket && stillSingle) terminalRailScreen.value = 'root';
         });
       },
@@ -273,66 +277,66 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       // anchor stays on a drawn row so a later range starts from a visible ticket.
       selectAll: (row) => {
         const board = row.closest('[data-component="ticket-board"]'),
-          { slugs, reachable } = board
+          { keys, reachable } = board
             ? collectionSelectAll(board)
             : {
-                slugs: visibleTickets().map((ticket) => ticket.slug),
-                reachable: ticketGroups.navigable(visibleTickets()).map((ticket) => ticket.slug),
+                keys: visibleTickets().map((ticket) => ticket.qualified_id),
+                reachable: ticketGroups.navigable(visibleTickets()).map((ticket) => ticket.qualified_id),
               },
-          next = selectAllTickets(slugs, reachable);
+          next = selectAllTickets(keys, reachable);
         dependencies.ticketSelectionAnchor = next.anchor;
-        selectedTicketSlugs.value = [...next.selected];
+        selectedTicketKeys.value = [...next.selected];
       },
-      selectColumn: (slugs, reachable) => {
-        selectMany(slugs, selectAllTickets(slugs, reachable).anchor);
+      selectColumn: (keys, reachable) => {
+        selectMany(keys, selectAllTickets(keys, reachable).anchor);
       },
-      openReader: (slug, ordered, row) => {
-        void openTicketReader(slug, ordered, row);
+      openReader: (key, ordered, row) => {
+        void openTicketReader(key, ordered, row);
       },
       contextMenu: () => ticketContextMenu.value,
       setContextMenu: (menu) => {
         ticketContextMenu.value = menu;
       },
-      onContextField: (field, value, slugs) => {
-        void executeBulkTicketAction({ kind: 'field', field, value }, slugs);
+      onContextField: (field, value, keys) => {
+        void executeBulkTicketAction({ kind: 'field', field, value }, keys);
       },
-      onContextGroup: (group, slugs) => {
-        if (group === NEW_TICKET_GROUP_CHOICE) ticketGroups.openNewGroup(slugs);
-        else if (group === AUTOMATIC_TICKET_GROUP_CHOICE) runAutomaticTicketGroup(slugs);
-        else void ticketGroups.setGroup(slugs, group);
+      onContextGroup: (group, keys) => {
+        if (group === NEW_TICKET_GROUP_CHOICE) ticketGroups.openNewGroup(keys);
+        else if (group === AUTOMATIC_TICKET_GROUP_CHOICE) runAutomaticTicketGroup(keys);
+        else void ticketGroups.setGroup(keys, group);
       },
-      onContextAction: (action, slugs, menuSlug) => {
-        const selected = slugs.flatMap((slug) => menuTicket(slug) ?? []);
+      onContextAction: (action, keys, menuKey) => {
+        const selected = keys.flatMap((key) => menuTicket(key) ?? []);
         if (action === SET_MILESTONE_CONTEXT_ACTION.action) {
-          openBulkMilestone(slugs);
+          openBulkMilestone(keys);
           return;
         }
         if (action === REMOVE_FROM_GROUP_CONTEXT_ACTION.action) {
-          void ticketGroups.setGroup(slugs, null);
+          void ticketGroups.setGroup(keys, null);
           return;
         }
         if (action === 'Report not working' || action === 'Reopen ticket' || action === 'Close ticket') {
           // These act on the ticket the menu was opened on, not the whole selection.
-          const ticket = menuTicket(menuSlug);
+          const ticket = menuTicket(menuKey);
           if (!ticket) return;
           if (action === 'Close ticket') openTicketClose(ticket);
           else openNotWorking(ticket, action === 'Reopen ticket' ? 'reopen' : undefined);
           return;
         }
         if (action === 'Open ticket') {
-          const row = document.querySelector<HTMLElement>(
-            `[data-action="select-ticket-row"][data-ticket-slug="${CSS.escape(menuSlug)}"]`,
-          );
+          const row = ticketRowElement(document, menuKey);
           // HS2-9WXBGF: a milestone inspector card opens its ticket through its own activation, which
           // reads the ticket by source whether or not the list has loaded it (HS2-Q4BW16).
           if (row && insideMilestoneSignals(row)) {
             row.click();
             return;
           }
-          void openTicketReader(menuSlug, undefined, row ?? undefined);
+          void openTicketReader(menuKey, undefined, row ?? undefined);
           return;
         }
         if (action === 'Copy ticket IDs') {
+          // The copied IDs are the slugs people read; the targets are still chosen by key (HS2-0SB96H).
+          const slugs = selected.map((ticket) => ticket.slug);
           // Copy before the click gesture ends so Safari's synchronous fallback can run.
           void copyText(slugs.join('\n'))
             .then(() => {
@@ -344,11 +348,11 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
           return;
         }
         if (action === 'Verify ticket') {
-          void executeBulkTicketAction({ kind: 'field', field: 'status', value: 'verified' }, slugs);
+          void executeBulkTicketAction({ kind: 'field', field: 'status', value: 'verified' }, keys);
           return;
         }
         if (action === 'Toggle Up Next' && selected.length) {
-          void executeBulkTicketAction({ kind: 'up-next', value: !selected.every((ticket) => ticket.up_next) }, slugs);
+          void executeBulkTicketAction({ kind: 'up-next', value: !selected.every((ticket) => ticket.up_next) }, keys);
           return;
         }
         if (action === 'Duplicate ticket') {
@@ -357,26 +361,26 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
           return;
         }
         if (action === 'Create follow-up') {
-          const ticket = menuTicket(menuSlug);
+          const ticket = menuTicket(menuKey);
           if (ticket) openFollowUpComposer(ticket);
           return;
         }
         if (action === 'Move to Backlog') {
-          void executeBulkTicketAction({ kind: 'field', field: 'status', value: 'backlog' }, slugs);
+          void executeBulkTicketAction({ kind: 'field', field: 'status', value: 'backlog' }, keys);
           return;
         }
         if (action === 'Archive ticket') {
-          void executeBulkTicketAction({ kind: 'field', field: 'status', value: 'archive' }, slugs);
+          void executeBulkTicketAction({ kind: 'field', field: 'status', value: 'archive' }, keys);
           return;
         }
         if (action === 'Add tag' || action === 'Remove tag' || action === 'Delete ticket') {
           openBulkTicketDialog(
             action === 'Add tag' ? 'add-tag' : action === 'Remove tag' ? 'remove-tag' : 'delete',
-            slugs,
+            keys,
           );
           return;
         }
-        if (action === 'Restore ticket') void restoreTrashedTickets(slugs);
+        if (action === 'Restore ticket') void restoreTrashedTickets(keys);
       },
     }),
   );
@@ -388,7 +392,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       (event, target) => {
         const pointer = event as PointerEvent,
           active = document.activeElement,
-          slug = data(target).ticketSlug!;
+          key = ticketRowKey(target);
         if (
           pointer.button === 0 &&
           active instanceof HTMLElement &&
@@ -398,7 +402,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
           active.matches(
             'input, textarea, select, kui-select, [role="textbox"], [contenteditable]:not([contenteditable="false"])',
           ) &&
-          isPlainTicketReselection(selectedTicketSlugs.value, selectedTicket.value?.slug, slug, {
+          isPlainTicketReselection(selectedTicketKeys.value, selectedTicket.value?.qualified_id, key, {
             range: pointer.shiftKey,
             toggle: pointer.metaKey || pointer.ctrlKey,
           })
@@ -413,7 +417,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       if (selected.length === 0) return;
       void executeBulkTicketAction(
         { kind: 'up-next', value: !selected.every((ticket) => ticket.up_next) },
-        selected.map((ticket) => ticket.slug),
+        selected.map((ticket) => ticket.qualified_id),
       );
     }),
   );
@@ -424,7 +428,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       // The menu anchors to the button, trailing edges aligned, below it when it fits (HS2-52JZA3).
       ticketContextMenu.value = {
         ...menuTriggerAnchor(target as HTMLElement),
-        ticketSlug: selected[0].slug,
+        ticketKey: selected[0].qualified_id,
         hideUpNext: true,
       };
     }),
@@ -435,7 +439,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
         ticketGroups.toggleGroup(group);
       },
       openMenu: (group, x, y, scope, trigger) => {
-        ticketContextMenu.value = { x, y, trigger, ticketSlug: '', group, groupScope: scope };
+        ticketContextMenu.value = { x, y, trigger, ticketKey: '', group, groupScope: scope };
       },
       selectAll: (group, scope) => {
         ticketContextMenu.value = undefined;
@@ -450,10 +454,10 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
         ticketContextMenu.value = undefined;
         const frame = groupFrame(group, scope);
         if (!frame) return;
-        const members = new Set(groupMemberSlugs(frame)),
+        const members = new Set(groupMemberKeys(frame)),
           eligible = tickets.value
-            .filter((ticket) => members.has(ticket.slug) && ticket.status !== status)
-            .map((ticket) => ticket.slug);
+            .filter((ticket) => members.has(ticket.qualified_id) && ticket.status !== status)
+            .map((ticket) => ticket.qualified_id);
         if (eligible.length) void executeBulkTicketAction({ kind: 'field', field: 'status', value: status }, eligible);
       },
       rename: (group) => {
@@ -484,18 +488,18 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       submitTag: (mode, tag) => {
         void executeBulkTicketAction(
           { kind: mode === 'add' ? 'add-tag' : 'remove-tag', tag },
-          dependencies.bulkTicketSlugs,
+          dependencies.bulkTicketKeys,
         );
       },
       confirmDelete: () => {
-        void executeBulkTicketAction({ kind: 'delete' }, dependencies.bulkTicketSlugs);
+        void executeBulkTicketAction({ kind: 'delete' }, dependencies.bulkTicketKeys);
       },
       confirmEmptyTrash: () => {
         void emptyTrash();
       },
       dismiss: () => {
         bulkTicketDialog.value = undefined;
-        dependencies.bulkTicketSlugs = [];
+        dependencies.bulkTicketKeys = [];
       },
     }),
   );

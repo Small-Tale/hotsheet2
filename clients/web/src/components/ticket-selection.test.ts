@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   adjacentTicketSlug,
   collectionTicketSlugs,
-  decodeHiddenTicketSlugs,
+  decodeHiddenTicketKeys,
   type DrawnTicketEntry,
-  encodeHiddenTicketSlugs,
+  encodeHiddenTicketKeys,
   isPlainTicketReselection,
   pruneTicketSelection,
   restoreTicketSelection,
@@ -79,12 +79,12 @@ describe('HS2-3SJ5G8 Select All includes tickets in collapsed groups', () => {
 
   it('round-trips hidden member slugs and treats a missing or malformed value as none', () => {
     const slugs = ['HS2-A', 'gh:owner/repo#12', 'with space'];
-    expect(decodeHiddenTicketSlugs(encodeHiddenTicketSlugs(slugs))).toEqual(slugs);
-    expect(decodeHiddenTicketSlugs(undefined)).toEqual([]);
-    expect(decodeHiddenTicketSlugs('')).toEqual([]);
-    expect(decodeHiddenTicketSlugs('not json')).toEqual([]);
-    expect(decodeHiddenTicketSlugs('{"a":1}')).toEqual([]);
-    expect(decodeHiddenTicketSlugs('["HS2-A", 3, "", null]')).toEqual(['HS2-A']);
+    expect(decodeHiddenTicketKeys(encodeHiddenTicketKeys(slugs))).toEqual(slugs);
+    expect(decodeHiddenTicketKeys(undefined)).toEqual([]);
+    expect(decodeHiddenTicketKeys('')).toEqual([]);
+    expect(decodeHiddenTicketKeys('not json')).toEqual([]);
+    expect(decodeHiddenTicketKeys('{"a":1}')).toEqual([]);
+    expect(decodeHiddenTicketKeys('["HS2-A", 3, "", null]')).toEqual(['HS2-A']);
   });
 });
 

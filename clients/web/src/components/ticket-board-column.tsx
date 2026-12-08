@@ -131,7 +131,7 @@ export function TicketBoardColumn({
                   presentation="column"
                   collapsed={collapsedGroups.includes(segment.key)}
                   dropTarget={dropGroup === segment.key}
-                  memberSlugs={segment.items.map((ticket) => ticket.slug)}
+                  memberKeys={segment.items.map((ticket) => ticket.qualifiedId ?? ticket.slug)}
                   draggable={boardColumnStatus(id) !== undefined}
                 >
                   {segment.items.map((ticket) => (

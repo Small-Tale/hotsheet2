@@ -706,7 +706,7 @@ function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
     const selected = collectionTickets.value.find((ticket) => ticket.selected);
     if (!selected) return;
     // Production's anchoring: the menu meets the button's trailing edge, below it when it fits (HS2-52JZA3).
-    contextMenu.value = { ...menuTriggerAnchor(target as HTMLElement), ticketSlug: selected.slug };
+    contextMenu.value = { ...menuTriggerAnchor(target as HTMLElement), ticketKey: selected.slug };
   }
   demoListeners.add(delegate(root, 'click', DEMO_ACTIONS.toggleSelectedUpNext.selector, toggleWorkspaceDemoUpNext));
   demoListeners.add(

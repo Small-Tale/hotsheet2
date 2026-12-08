@@ -54,7 +54,7 @@ export interface ProjectRefreshDependencies {
   partialSourcesByProject: Signal<Record<string, boolean>>;
   boardColumnPages: Signal<Record<string, BoardColumnPage>>;
   defaultProviders: Signal<Record<string, ProjectTicketSources | undefined>>;
-  selectedTicketSlugs: Signal<string[]>;
+  selectedTicketKeys: Signal<string[]>;
   selectedTicket: Signal<FullTicket | null>;
   corruptTickets: Signal<CorruptTicket[]>;
   selectedCorruptKey: Signal<string | undefined>;
@@ -127,7 +127,7 @@ export function createProjectRefresh(dependencies: ProjectRefreshDependencies) {
     partialSourcesByProject,
     boardColumnPages,
     defaultProviders,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     selectedTicket,
     corruptTickets,
     selectedCorruptKey,
@@ -282,12 +282,12 @@ export function createProjectRefresh(dependencies: ProjectRefreshDependencies) {
           // A toggled-off anchor clears whenever its row leaves, not only when a selected row
           // vanished (HS2-QW3PGE); the pure rule and its transitions are pinned in HS2-YAME3D.
           const anchor = dependencies.ticketSelectionAnchor.get(),
-            pruned = pruneTicketSelection(new Set(finalTickets.map((ticket) => ticket.slug)), {
+            pruned = pruneTicketSelection(new Set(finalTickets.map((ticket) => ticket.qualified_id)), {
               anchor,
-              selected: selectedTicketSlugs.value,
+              selected: selectedTicketKeys.value,
             });
-          if (pruned.selected.length !== selectedTicketSlugs.value.length) {
-            selectedTicketSlugs.value = pruned.selected;
+          if (pruned.selected.length !== selectedTicketKeys.value.length) {
+            selectedTicketKeys.value = pruned.selected;
             if (pruned.selected.length !== 1) selectedTicket.value = null;
           }
           if (pruned.anchor !== anchor) dependencies.ticketSelectionAnchor.set(pruned.anchor);
@@ -334,7 +334,7 @@ export function createProjectRefresh(dependencies: ProjectRefreshDependencies) {
             detailGeneration === selectedDetailGeneration &&
             shown?.qualified_id === previous.qualified_id &&
             refreshed.qualified_id === previous.qualified_id &&
-            selectedTicketSlugs.value.includes(refreshed.slug)
+            selectedTicketKeys.value.includes(refreshed.qualified_id)
           )
             reconcileRefreshedSelected(shown, refreshed);
         }

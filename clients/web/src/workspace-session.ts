@@ -12,7 +12,11 @@ export interface StoredPendingAttachment {
 }
 export interface ProjectWorkspaceSession {
   selectedView: TicketView;
-  selectedTicketSlugs: string[];
+  /**
+   * Selected tickets by selection key (source-qualified id, HS2-0SB96H). A session saved before keys
+   * holds bare slugs, read from its `selectedTicketSlugs` field; `restoreTicketSelection` resolves both.
+   */
+  selectedTicketKeys: string[];
   searchOpen: boolean;
   searchQuery: string;
   inspectorTab: InspectorTab;
@@ -96,6 +100,11 @@ function validSelections(value: unknown): Record<string, string[]> {
   );
 }
 
+/** A stored selection's string entries: keys, or a legacy session's slugs (HS2-0SB96H). */
+function storedSelection(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
 export function loadProjectWorkspaceSession(
   storage: Pick<Storage, 'getItem'>,
   projectId: string,
@@ -113,9 +122,7 @@ export function loadProjectWorkspaceSession(
       /^custom:[a-z0-9][a-z0-9-]{0,63}$/.test(selectedView)
         ? selectedView
         : 'all') as TicketView,
-      selectedTicketSlugs: Array.isArray(value.selectedTicketSlugs)
-        ? value.selectedTicketSlugs.filter((item): item is string => typeof item === 'string')
-        : [],
+      selectedTicketKeys: storedSelection(value.selectedTicketKeys ?? value.selectedTicketSlugs),
       // HS2-C5Y899: a saved query means an open search. Kerf shows a collapsible field with content
       // as open, so restoring it closed sized the group as the collapsed icon with the query
       // wrapped inside, and each later switch re-saved that state. Sessions saved before

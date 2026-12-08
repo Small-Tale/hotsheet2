@@ -30,13 +30,14 @@ export interface AutomaticTicketGroupingDependencies {
   selections: () => readonly AiToolDefaults[];
   toolLabel: (tool: string) => string;
   groups: () => readonly TicketGroupOption[];
-  rowsFor: (slugs: readonly string[]) => WireTicketRow[];
+  /** The rows that selection keys (source-qualified ids, HS2-0SB96H) name. */
+  rowsFor: (keys: readonly string[]) => WireTicketRow[];
   /** Why the tickets cannot be grouped, such as a provider without group support. */
-  disabledReason: (slugs: readonly string[]) => string | undefined;
-  /** Move tickets into an existing group: an ordinary, undoable bulk update. */
-  assignExisting: (slugs: string[], group: string) => Promise<boolean>;
-  /** Create a group by name, then move the tickets into it. */
-  assignNew: (name: string, slugs: string[]) => Promise<{ id: string; name: string }>;
+  disabledReason: (keys: readonly string[]) => string | undefined;
+  /** Move tickets, by selection key, into an existing group: an ordinary, undoable bulk update. */
+  assignExisting: (keys: string[], group: string) => Promise<boolean>;
+  /** Create a group by name, then move the tickets, by selection key, into it. */
+  assignNew: (name: string, keys: string[]) => Promise<{ id: string; name: string }>;
   showToast: (message: string) => void;
   /** The running request's busy label for the app's corner status; undefined when idle. */
   busy: Signal<string | undefined>;
@@ -196,9 +197,9 @@ export function createAutomaticTicketGrouping(dependencies: AutomaticTicketGroup
   }
 
   /** Run Automatic for the tickets. Resolves whether a group was applied. */
-  async function run(slugs: readonly string[]): Promise<boolean> {
+  async function run(keys: readonly string[]): Promise<boolean> {
     const current = project(),
-      targets = [...slugs];
+      targets = [...keys];
     if (!current || targets.length === 0 || busy.value !== undefined) return false;
     const reason = disabledReason(targets);
     if (reason) {
@@ -210,8 +211,12 @@ export function createAutomaticTicketGrouping(dependencies: AutomaticTicketGroup
       showToast('Automatic grouping needs an AI tool. Set one up in AI settings; no group was changed.');
       return false;
     }
-    const known = groups(),
-      rows = rowsFor(targets).map((row) => ({ slug: row.slug, title: row.title, category: row.category }));
+    const targetRows = rowsFor(targets),
+      known = groups(),
+      rows = targetRows.map((row) => ({ slug: row.slug, title: row.title, category: row.category })),
+      // The AI answers by slug; each answer applies only to the selected tickets carrying it (HS2-0SB96H).
+      keysBySlug = new Map<string, string[]>();
+    for (const row of targetRows) keysBySlug.set(row.slug, [...(keysBySlug.get(row.slug) ?? []), row.qualified_id]);
     const label = toolLabel(candidates[0].tool);
     busy.value = `Asking ${label} to choose groups…`;
     try {
@@ -233,22 +238,22 @@ export function createAutomaticTicketGrouping(dependencies: AutomaticTicketGroup
         return false;
       }
       // One write per group: existing groups by id, new names created once and shared.
-      const existing = new Map<string, { name: string; slugs: string[] }>(),
-        created = new Map<string, { name: string; slugs: string[] }>();
+      const existing = new Map<string, { name: string; keys: string[] }>(),
+        created = new Map<string, { name: string; keys: string[] }>();
       for (const { slug, proposal } of assignments) {
         const target = proposal.kind === 'existing' ? existing : created,
           key = proposal.kind === 'existing' ? proposal.id : ticketGroupNameKey(proposal.name),
-          entry = target.get(key) ?? { name: proposal.name, slugs: [] };
-        entry.slugs.push(slug);
+          entry = target.get(key) ?? { name: proposal.name, keys: [] };
+        entry.keys.push(...(keysBySlug.get(slug) ?? []));
         target.set(key, entry);
       }
       const applied: string[] = [];
       for (const [id, entry] of existing)
-        if (await assignExisting(entry.slugs, id)) applied.push(`${plural(entry.slugs.length)} to “${entry.name}”`);
+        if (await assignExisting(entry.keys, id)) applied.push(`${plural(entry.keys.length)} to “${entry.name}”`);
       for (const entry of created.values()) {
         try {
-          const group = await assignNew(entry.name, entry.slugs);
-          applied.push(`${plural(entry.slugs.length)} to new “${group.name}”`);
+          const group = await assignNew(entry.name, entry.keys);
+          applied.push(`${plural(entry.keys.length)} to new “${group.name}”`);
         } catch (failure) {
           showToast(`Automatic grouping could not create “${entry.name}”: ${failureMessage(failure)}`);
         }

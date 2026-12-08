@@ -35,7 +35,7 @@ function mount(columns: TicketBoardColumnProps[]) {
 
 function bindings() {
   return {
-    selectedSlugs: () => [],
+    selectedKeys: () => [],
     selectionOrder: () => [],
     select: vi.fn(),
     isSelectAll: () => false,
@@ -127,7 +127,7 @@ describe('HS2-3SJ5G8 column Select All with collapsed groups', () => {
     clickHeader(host, 'Started');
     const all = ['HS2-A', 'HS2-B', 'HS2-C', 'HS2-D', 'HS2-E', 'HS2-F'];
     expect(state.selectColumn).toHaveBeenLastCalledWith(all, all);
-    expect(host.querySelector('[data-ticket-group-hidden-slugs]')).toBeNull();
+    expect(host.querySelector('[data-ticket-group-hidden-keys]')).toBeNull();
     dispose();
   });
 });

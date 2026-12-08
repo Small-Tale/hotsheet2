@@ -29,7 +29,7 @@ import {
   strandedNewTicketAttachments,
 } from '../components/quick-ticket-composer';
 import type { TicketCloseDialogState } from '../components/ticket-close-dialog';
-import { collectionSelectAll } from '../components/ticket-collection-interactions';
+import { collectionSelectAll, ticketRowKey } from '../components/ticket-collection-interactions';
 import type { InspectorTab } from '../components/ticket-inspector';
 import type { TicketLinkChoice } from '../components/ticket-link-choice-dialog';
 import { isPlainTicketReselection, updateTicketSelection } from '../components/ticket-selection';
@@ -57,7 +57,6 @@ import type { InlineFeedbackReply } from '../feedback-replies';
 import { syncFocusedDraftControl } from '../focused-draft-sync';
 import { TICKET_SELECTION_TARGETS } from '../interaction-attrs/ticket-selection';
 import { beginInteractionTiming } from '../interaction-performance';
-import { data } from '../interactions/dom';
 import type { Control, NotWorkingTarget, PendingEvidence, Project } from '../interactions/types';
 import type { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
 import { createTicketWithAttachments, describeNewTicketAttachmentFailures } from '../new-ticket-attachments';
@@ -158,7 +157,7 @@ import { pruneSelectionSavingEdits } from './selection-prune';
 
 interface TicketWorkflowMutableState {
   blockedReasonDraftBase: string;
-  bulkTicketSlugs: string[];
+  bulkTicketKeys: string[];
   clipboard: { tickets: ClipboardTicket[]; cut: boolean; source: Project } | undefined;
   detailsDraftBase: string;
   detailsEditGeneration: number;
@@ -189,7 +188,7 @@ export interface TicketWorkflowDependencies {
   ticketRowsByProject: Signal<Record<string, WireTicketRow[]>>;
   ticketCountsByProject: Signal<Record<string, CheckoutTicketCounts>>;
   selectedTicket: Signal<FullTicket | null>;
-  selectedTicketSlugs: Signal<string[]>;
+  selectedTicketKeys: Signal<string[]>;
   selectedCorruptKey: Signal<string | undefined>;
   selectedView: Signal<TicketView>;
   ticketCollectionState: Signal<{ projectId: string; view: TicketView; status: 'loading' | 'error' } | undefined>;
@@ -392,7 +391,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     ticketRowsByProject,
     ticketCountsByProject,
     selectedTicket,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     selectedCorruptKey,
     selectedView,
     ticketCollectionState,
@@ -1504,29 +1503,30 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     if (saved && top && titleEditingSurface.value === 'reader') titleEditingSurface.value = undefined;
     return saved;
   }
+  /** The selected rows in list order, matched by selection key (source-qualified id, HS2-0SB96H). */
   function selectedRows() {
-    const selected = new Set(selectedTicketSlugs.value);
+    const selected = new Set(selectedTicketKeys.value);
     const selectedQualified = selectedTicket.value?.qualified_id;
     if (selected.size === 1 && selectedQualified && workerDetails.value[selectedQualified])
       return [workerDetails.value[selectedQualified]];
-    return tickets.value.filter((ticket) => selected.has(ticket.slug));
+    return tickets.value.filter((ticket) => selected.has(ticket.qualified_id));
   }
   // An open edit of a ticket the bulk change moved out of view is saved, not cancelled, before the
   // ticket is deselected (HS2-41KEQD), matching the refresh path (HS2-QW3PGE).
   function pruneSelectionForCurrentView() {
     const projectId = project()?.id;
     pruneSelectionSavingEdits({
-      visibleSelection: () => selectionVisibleInView(tickets.value, selectedTicketSlugs.value, selectedView.value),
-      selectedSlugs: () => selectedTicketSlugs.value,
-      selectedTicketSlug: () => selectedTicket.value?.slug,
+      visibleSelection: () => selectionVisibleInView(tickets.value, selectedTicketKeys.value, selectedView.value),
+      selectedKeys: () => selectedTicketKeys.value,
+      selectedTicketKey: () => selectedTicket.value?.qualified_id,
       flushSelectedTicketEdits,
       stillCurrent: () => project()?.id === projectId,
       apply: (next) => {
         batch(() => {
-          selectedTicketSlugs.value = [...next];
+          selectedTicketKeys.value = [...next];
           if (state.ticketSelectionAnchor && !next.includes(state.ticketSelectionAnchor))
             state.ticketSelectionAnchor = next[0];
-          if (selectedTicket.value && !next.includes(selectedTicket.value.slug)) {
+          if (selectedTicket.value && !next.includes(selectedTicket.value.qualified_id)) {
             cancelTicketDrafts();
             selectedTicket.value = null;
           }
@@ -1535,7 +1535,9 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       },
     });
   }
+  /** One ticket's bulk change, joined by its source-qualified `key`; `slug` only names it in messages (HS2-0SB96H). */
   interface BulkOperation {
+    key: string;
     slug: string;
     id: string;
     patch: TicketPatch;
@@ -1564,21 +1566,21 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         project: current.id,
       }),
       releaseRefresh = beginLocalTicketMutation(),
-      slugs = new Set(operations.map((item) => item.slug)),
-      before = knownTicketRows(current.id).filter((ticket) => slugs.has(ticket.slug)),
+      keys = new Set(operations.map((item) => item.key)),
+      before = knownTicketRows(current.id).filter((ticket) => keys.has(ticket.qualified_id)),
       beforeCounts = Object.hasOwn(ticketCountsByProject.value, current.id)
         ? ticketCountsByProject.value[current.id]
         : undefined,
       selectedBefore = project()?.id === current.id ? selectedTicket.value : null;
-    const operationsBySlug = new Map(operations.map((operation) => [operation.slug, operation]));
+    const operationsByKey = new Map(operations.map((operation) => [operation.key, operation]));
     const optimistic = projectTabTicketRows(current.id).map((ticket) => {
-        const operation = operationsBySlug.get(ticket.slug);
+        const operation = operationsByKey.get(ticket.qualified_id);
         return operation ? projectTicketPatch(ticket, operation.patch) : ticket;
       }),
-      optimisticBySlug = new Map(optimistic.map((ticket) => [ticket.slug, ticket])),
+      optimisticByKey = new Map(optimistic.map((ticket) => [ticket.qualified_id, ticket])),
       optimisticChanges = before.map((ticket) => ({
         before: ticket,
-        after: optimisticBySlug.get(ticket.slug) ?? ticket,
+        after: optimisticByKey.get(ticket.qualified_id) ?? ticket,
       })),
       optimisticCounts = beforeCounts && projectBulkTicketCounts(beforeCounts, optimisticChanges);
     suppressBulkTicketMotion(operations.length);
@@ -1586,7 +1588,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       setProjectTicketRows(current.id, optimistic, optimisticCounts);
       beginBulkBoardRefill(current.id, before, optimistic, optimisticCounts);
       if (project()?.id === current.id && selectedTicket.value) {
-        const operation = operationsBySlug.get(selectedTicket.value.slug);
+        const operation = operationsByKey.get(selectedTicket.value.qualified_id);
         if (operation) selectedTicket.value = projectTicketPatch(selectedTicket.value, operation.patch);
       }
     });
@@ -1597,8 +1599,9 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     try {
       const client = new Api(current.apiPath),
         requestOperations = operations.map((operation) => {
-          const ticket = before.find((item) => item.slug === operation.slug),
-            token = selectedBefore?.slug === operation.slug ? selectedBefore.concurrency_token : ticket?.updated_at;
+          const ticket = before.find((item) => item.qualified_id === operation.key),
+            token =
+              selectedBefore?.qualified_id === operation.key ? selectedBefore.concurrency_token : ticket?.updated_at;
           if (!ticket) throw new Error(`Ticket ${operation.slug} is no longer available for update.`);
           return {
             ...operation,
@@ -1607,7 +1610,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         }),
         atomic = canAtomicallyBulkUpdate(before, capabilitiesFor),
         updated: FullTicket[] = [],
-        failures: Array<{ slug: string; message: string }> = [];
+        failures: Array<{ key: string; slug: string; message: string }> = [];
       const queuedFields = new Set(['title', 'details', 'category', 'priority', 'tags', 'expected_token']);
       const queueConnection = before[0]?.connection_id;
       const canQueueBatch = Boolean(
@@ -1619,7 +1622,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       let queuedBatch = false;
       if (canQueueBatch && queueConnection) {
         const queuedOperations = requestOperations.map((operation) => {
-          const ticket = before.find((item) => item.slug === operation.slug)!;
+          const ticket = before.find((item) => item.qualified_id === operation.key)!;
           const patch = Object.fromEntries(
             Object.entries(operation.patch).filter(([field]) => field !== 'expected_token'),
           );
@@ -1660,10 +1663,13 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         updateProgress = beginBulkUpdateProgress(requestOperations.length);
         for (const operation of requestOperations) {
           try {
-            const ticket = before.find((item) => item.slug === operation.slug)!;
-            updated.push((await client.updateCheckoutTicket(current.id, ticket.qualified_id, operation.patch)).ticket);
+            updated.push((await client.updateCheckoutTicket(current.id, operation.key, operation.patch)).ticket);
           } catch (reason) {
-            failures.push({ slug: operation.slug, message: reason instanceof Error ? reason.message : String(reason) });
+            failures.push({
+              key: operation.key,
+              slug: operation.slug,
+              message: reason instanceof Error ? reason.message : String(reason),
+            });
           }
           updateProgress.advance(updated.length + failures.length);
         }
@@ -1674,22 +1680,25 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           id: ticket.id,
           kind: 'updated',
         });
-      const succeeded = new Set(updated.map((item) => item.slug));
+      const succeeded = new Set(updated.map((item) => item.qualified_id));
       let next = projectTabTicketRows(current.id).map((ticket) => {
         const match = updated.find((item) => item.id === ticket.id);
         return match ? ticketRowFromFull(ticket, match) : ticket;
       });
       if (failures.length)
         next = next.map((ticket) =>
-          failures.some((item) => item.slug === ticket.slug)
-            ? (before.find((item) => item.slug === ticket.slug) ?? ticket)
+          failures.some((item) => item.key === ticket.qualified_id)
+            ? (before.find((item) => item.qualified_id === ticket.qualified_id) ?? ticket)
             : ticket,
         );
       const actualCounts =
         beforeCounts &&
         projectBulkTicketCounts(
           beforeCounts,
-          before.map((ticket) => ({ before: ticket, after: next.find((item) => item.slug === ticket.slug) ?? ticket })),
+          before.map((ticket) => ({
+            before: ticket,
+            after: next.find((item) => item.qualified_id === ticket.qualified_id) ?? ticket,
+          })),
         );
       suppressBulkTicketMotion(operations.length);
       batch(() => {
@@ -1697,7 +1706,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         if (project()?.id === current.id) {
           const selectedUpdate = selectedTicket.value && updated.find((item) => item.id === selectedTicket.value?.id);
           if (selectedUpdate) selectedTicket.value = selectedUpdate;
-          else if (selectedBefore && failures.some((item) => item.slug === selectedBefore.slug))
+          else if (selectedBefore && failures.some((item) => item.key === selectedBefore.qualified_id))
             selectedTicket.value = selectedBefore;
           pruneSelectionForCurrentView();
         }
@@ -1719,10 +1728,12 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       batch(() => {
         setProjectTicketRows(
           current.id,
-          projectTabTicketRows(current.id).map((ticket) => before.find((item) => item.slug === ticket.slug) ?? ticket),
+          projectTabTicketRows(current.id).map(
+            (ticket) => before.find((item) => item.qualified_id === ticket.qualified_id) ?? ticket,
+          ),
           beforeCounts,
         );
-        if (project()?.id === current.id && selectedBefore && slugs.has(selectedBefore.slug))
+        if (project()?.id === current.id && selectedBefore && keys.has(selectedBefore.qualified_id))
           selectedTicket.value = selectedBefore;
       });
       reportBulkFailure(current, reason instanceof Error ? reason.message : String(reason));
@@ -1736,17 +1747,18 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     } finally {
       updateProgress?.finish();
       releaseRefresh();
-      if (contextTicketRows?.(current.id).some((row) => slugs.has(row.slug))) contextTicketRowsChanged?.(current);
+      if (contextTicketRows?.(current.id).some((row) => keys.has(row.qualified_id)))
+        contextTicketRowsChanged?.(current);
       await finishBulkBoardRefill(current.id);
     }
   }
   /** Restore Trash tickets through the server so each returns to its pre-deletion status. */
-  async function restoreTrashedTickets(targetSlugs: readonly string[]) {
+  async function restoreTrashedTickets(targetKeys: readonly string[]) {
     const current = project();
     if (!current) return;
     const api = new Api(current.apiPath),
       rows = knownTicketRows(current.id).filter(
-        (ticket) => targetSlugs.includes(ticket.slug) && isTrashedTicket(ticket),
+        (ticket) => targetKeys.includes(ticket.qualified_id) && isTrashedTicket(ticket),
       );
     try {
       for (const row of rows) await api.restoreCheckoutTicket(current.id, row.qualified_id);
@@ -1755,16 +1767,17 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     }
     await refreshProject({ showLoading: false });
   }
-  function executeBulkTicketAction(action: BulkTicketAction, targetSlugs = selectedTicketSlugs.value) {
+  /** Apply `action` to the tickets the selection keys (source-qualified ids) name (HS2-0SB96H). */
+  function executeBulkTicketAction(action: BulkTicketAction, targetKeys = selectedTicketKeys.value) {
     const requestedProject = project(),
-      requestedSlugs = [...targetSlugs];
+      requestedKeys = [...targetKeys];
     bulkTicketDialog.value = undefined;
-    state.bulkTicketSlugs = [];
+    state.bulkTicketKeys = [];
     if (!requestedProject) return Promise.resolve(false);
     const projectHistory = history(requestedProject.id);
     const operation = bulkTicketMutationSequencer.enqueue(requestedProject.id, async () => {
-      const requestedSet = new Set(requestedSlugs);
-      const selected = knownTicketRows(requestedProject.id).filter((ticket) => requestedSet.has(ticket.slug));
+      const requestedSet = new Set(requestedKeys);
+      const selected = knownTicketRows(requestedProject.id).filter((ticket) => requestedSet.has(ticket.qualified_id));
       if (!canBulkUpdate(selected, capabilitiesFor)) {
         reportBulkFailure(requestedProject, 'One or more selected ticket providers do not support ticket updates.');
         return false;
@@ -1785,16 +1798,17 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       }
       const operations: BulkOperation[] = selected.flatMap((ticket) => {
         const patch = bulkTicketPatch(ticket, action);
-        return patch ? [{ slug: ticket.slug, id: ticket.id, patch }] : [];
+        return patch ? [{ key: ticket.qualified_id, slug: ticket.slug, id: ticket.id, patch }] : [];
       });
       if (operations.length === 0) return true;
       const result = await applyBulkOperations(requestedProject, operations);
-      const selectedBySlug = new Map(selected.map((ticket) => [ticket.slug, ticket]));
+      const selectedByKey = new Map(selected.map((ticket) => [ticket.qualified_id, ticket]));
       const inverse = operations.map((operation) => {
-          const ticket = selectedBySlug.get(operation.slug)!;
+          const ticket = selectedByKey.get(operation.key)!;
           const keys = new Set(Object.keys(operation.patch));
           if ('status' in operation.patch) keys.add('up_next');
           return {
+            key: operation.key,
             slug: operation.slug,
             id: operation.id,
             patch: Object.fromEntries(
@@ -1806,8 +1820,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
             ),
           };
         }),
-        succeededOperations = operations.filter((operation) => result.succeeded.has(operation.slug)),
-        succeededInverse = inverse.filter((operation) => result.succeeded.has(operation.slug));
+        succeededOperations = operations.filter((operation) => result.succeeded.has(operation.key)),
+        succeededInverse = inverse.filter((operation) => result.succeeded.has(operation.key));
       if (succeededOperations.length)
         projectHistory.recordExternal(
           async () => (await applyBulkOperations(requestedProject, succeededInverse)).complete,
@@ -1836,7 +1850,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       ...ticketCountsByProject.value,
       [current.id]: { ...beforeCounts, total: Math.max(0, beforeCounts.total - dialog.count), trash: 0 },
     };
-    selectedTicketSlugs.value = [];
+    selectedTicketKeys.value = [];
     selectedTicket.value = null;
     state.ticketSelectionAnchor = undefined;
     selectTicketView('all', { refresh: false });
@@ -1872,12 +1886,12 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       } else showToast(`${current.name}: Empty Trash failed — ${message}`);
     }
   }
-  function openBulkTicketDialog(kind: 'add-tag' | 'remove-tag' | 'delete', targetSlugs = selectedTicketSlugs.value) {
+  function openBulkTicketDialog(kind: 'add-tag' | 'remove-tag' | 'delete', targetKeys = selectedTicketKeys.value) {
     const current = project(),
       listed = current ? knownTicketRows(current.id, tickets.value) : tickets.value,
-      selected = listed.filter((ticket) => targetSlugs.includes(ticket.slug));
+      selected = listed.filter((ticket) => targetKeys.includes(ticket.qualified_id));
     if (!canBulkUpdate(selected, capabilitiesFor)) return;
-    state.bulkTicketSlugs = selected.map((ticket) => ticket.slug);
+    state.bulkTicketKeys = selected.map((ticket) => ticket.qualified_id);
     bulkTicketDialog.value =
       kind === 'delete'
         ? { kind: 'delete', count: selected.length }
@@ -1930,7 +1944,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       source: current,
     };
     state.clipboard = snapshot;
-    selectedTicketSlugs.value = [...selectedTicketSlugs.value];
+    selectedTicketKeys.value = [...selectedTicketKeys.value];
     // Plain-HTTP LAN origins (a remote device) have no async Clipboard API, and the full-text write
     // below runs after a fetch, outside the shortcut's user gesture. Copy what is already known
     // synchronously so the local pasteboard still receives the ticket ids (HS2-B68KPQ).
@@ -2006,8 +2020,9 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         },
       );
       await refreshProject();
-      selectedTicketSlugs.value = created.map((ticket) => ticket.slug);
-      state.ticketSelectionAnchor = created[0]?.slug;
+      // A copied ticket's id is its source-qualified id: the selection key (HS2-0SB96H).
+      selectedTicketKeys.value = created.map((ticket) => ticket.id);
+      state.ticketSelectionAnchor = created[0]?.id;
     } catch (reason) {
       for (const ticket of created)
         await destinationApi.updateCheckoutTicket(current.id, ticket.id, { status: 'deleted' }).catch(() => undefined);
@@ -2024,8 +2039,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       operationId: browserRandomId,
     };
   }
-  async function copyDraggedTickets(destination: Project, drag: { slugs: string[]; source: Project }) {
-    const sourceRows = tickets.value.filter((ticket) => drag.slugs.includes(ticket.slug));
+  async function copyDraggedTickets(destination: Project, drag: { keys: string[]; source: Project }) {
+    const sourceRows = tickets.value.filter((ticket) => drag.keys.includes(ticket.qualified_id));
     if (project()?.id !== drag.source.id || sourceRows.length === 0) return;
     const sourceApi = new Api(drag.source.apiPath),
       destinationApi = new Api(destination.apiPath),
@@ -2063,8 +2078,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       );
       if (project()?.id === destination.id) {
         await refreshProject();
-        selectedTicketSlugs.value = created.map((ticket) => ticket.slug);
-        state.ticketSelectionAnchor = created[0]?.slug;
+        selectedTicketKeys.value = created.map((ticket) => ticket.id);
+        state.ticketSelectionAnchor = created[0]?.id;
       }
       showToast(`${created.length} ticket${created.length === 1 ? '' : 's'} copied to ${destination.name}.`);
     } catch (reason) {
@@ -2319,10 +2334,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
   function selectionOrder(target: Element) {
     const column = target.closest('[data-component="ticket-board-column"]');
     return column
-      ? [...column.querySelectorAll<HTMLElement>('[data-action="select-ticket-row"]')].map(
-          (item) => data(item).ticketSlug!,
-        )
-      : navigableTickets().map((ticket) => ticket.slug);
+      ? [...column.querySelectorAll<HTMLElement>('[data-action="select-ticket-row"]')].map(ticketRowKey)
+      : navigableTickets().map((ticket) => ticket.qualified_id);
   }
   /**
    * The order a Shift range runs over (HS2-XX6HHA): like `selectionOrder`, but each collapsed group's
@@ -2332,7 +2345,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
    */
   function rangeOrder(target: Element) {
     const column = target.closest('[data-component="ticket-board-column"]');
-    return column ? collectionSelectAll(column).slugs : visibleTickets().map((ticket) => ticket.slug);
+    return column ? collectionSelectAll(column).keys : visibleTickets().map((ticket) => ticket.qualified_id);
   }
   /** Visible tickets a person can reach: a collapsed group hides its members (HS2-WZ3JGZ). */
   function navigableTickets() {
@@ -2487,40 +2500,40 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     fieldConflictResolution.value = '';
   }
   let latestQualifiedSelection: string | undefined;
+  /**
+   * Select by selection key: a ticket's source-qualified id, so a sibling source's same-slug ticket is
+   * never the one selected (HS2-0SB96H). A list or board row keeps Shift range and Cmd/Ctrl toggle; a
+   * ticket only the Workers view shows is always a single selection.
+   */
   function selectTickets(
-    slug: string,
+    key: string,
     intent: { range?: boolean; toggle?: boolean } = {},
-    ordered = navigableTickets().map((ticket) => ticket.slug),
-    qualifiedId?: string,
+    ordered = navigableTickets().map((ticket) => ticket.qualified_id),
   ) {
-    const selectionIntent = qualifiedId ? {} : intent;
+    const listed = tickets.value.find((item) => item.qualified_id === key),
+      selectionIntent = listed ? intent : {};
     const loaded = selectedTicket.value;
-    if (
-      (!qualifiedId || loaded?.qualified_id === qualifiedId) &&
-      isPlainTicketReselection(selectedTicketSlugs.value, loaded?.slug, slug, selectionIntent)
-    )
+    if (isPlainTicketReselection(selectedTicketKeys.value, loaded?.qualified_id, key, selectionIntent))
       return Promise.resolve(loaded);
-    const finishTiming = beginInteractionTiming('ticket-selection', { slug }),
+    const finishTiming = beginInteractionTiming('ticket-selection', { slug: listed?.slug ?? key }),
       next = updateTicketSelection(
-        ordered,
-        { anchor: state.ticketSelectionAnchor, selected: new Set(selectedTicketSlugs.value) },
-        slug,
+        listed ? ordered : [key],
+        { anchor: state.ticketSelectionAnchor, selected: new Set(selectedTicketKeys.value) },
+        key,
         selectionIntent,
       ),
       selected = [...next.selected];
     state.ticketSelectionAnchor = next.anchor;
     batch(() => {
       selectedCorruptKey.value = undefined;
-      selectedTicketSlugs.value = selected;
+      selectedTicketKeys.value = selected;
       cancelTicketDrafts();
-      if (selected.length !== 1 || (qualifiedId && loaded?.qualified_id !== qualifiedId)) selectedTicket.value = null;
+      if (selected.length !== 1 || (!listed && loaded?.qualified_id !== key)) selectedTicket.value = null;
     });
     scheduleProjectSessionPersistence();
     finishTiming();
     if (selected.length !== 1) return Promise.resolve(undefined);
-    const ticket = qualifiedId
-        ? workerDetails.value[qualifiedId]
-        : tickets.value.find((item) => item.slug === selected[0]),
+    const ticket = tickets.value.find((item) => item.qualified_id === selected[0]) ?? workerDetails.value[selected[0]],
       current = project();
     if (!ticket || !current) return Promise.resolve(undefined);
     latestQualifiedSelection = ticket.qualified_id;
@@ -2529,16 +2542,16 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     if (loaded && loaded.qualified_id !== ticket.qualified_id) detailCache.put(current.id, loaded);
     const cached = detailCache.get(current.id, ticket);
     if (cached) presentTicket(cached.ticket);
-    const stillSelected = (slug: string) =>
+    const stillSelected = (key: string) =>
       project()?.id === current.id &&
-      selectedTicketSlugs.value.length === 1 &&
-      selectedTicketSlugs.value[0] === slug &&
+      selectedTicketKeys.value.length === 1 &&
+      selectedTicketKeys.value[0] === key &&
       latestQualifiedSelection === ticket.qualified_id;
     const refresh = api()
       .checkoutTicket(current.id, ticket.qualified_id)
       .then((result) => {
         detailCache.put(current.id, result.ticket);
-        if (!stillSelected(result.ticket.slug)) return result.ticket;
+        if (!stillSelected(result.ticket.qualified_id)) return result.ticket;
         const shown = selectedTicket.value;
         if (!cached || shown?.qualified_id !== result.ticket.qualified_id) presentTicket(result.ticket);
         else if (!sameTicketRevision(shown, result.ticket)) {
@@ -2568,15 +2581,21 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       readerBlockedReasonEditing.value,
     );
   }
-  async function openTicketReader(slug: string, ordered?: string[], trigger?: HTMLElement) {
+  async function openTicketReader(key: string, ordered?: string[], trigger?: HTMLElement) {
     const pending = dependencies.pendingTicketReader,
+      // The loading reader names the ticket by the slug people read (HS2-0SB96H).
+      slug =
+        trigger?.dataset.ticketSlug ??
+        tickets.value.find((item) => item.qualified_id === key)?.slug ??
+        workerDetails.value[key]?.slug ??
+        key,
       token = pending?.begin(slug);
     const finish = () => {
       if (token !== undefined) pending?.finish(token);
     };
     let ticket: Awaited<ReturnType<typeof selectTickets>>;
     try {
-      ticket = await selectTickets(slug, {}, ordered, trigger?.dataset.ticketQualifiedId);
+      ticket = await selectTickets(key, {}, ordered);
     } catch (reason) {
       finish();
       throw reason;
@@ -3121,8 +3140,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           publishOptimisticTicketRows(origin.id);
           if (!createdTicketVisibleInView(created, selectedView.value)) selectTicketView('all');
           selectedTicket.value = null;
-          selectedTicketSlugs.value = [created.slug];
-          state.ticketSelectionAnchor = created.slug;
+          selectedTicketKeys.value = [created.qualified_id];
+          state.ticketSelectionAnchor = created.qualified_id;
           // On a phone the new ticket's reader is pushed so its details editor is reachable
           // (HS2-QFW2A7, HS2-AZTESX); the edit opens in that reader.
           const pushed = revealTicketInspector();
@@ -3226,8 +3245,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           owning.id,
           projectTabTicketRows(owning.id).map((row) => (row.id === full.id ? ticketRowFromFull(row, full) : row)),
         );
-        selectedTicketSlugs.value = [target.slug];
-        state.ticketSelectionAnchor = target.slug;
+        selectedTicketKeys.value = [full.qualified_id];
+        state.ticketSelectionAnchor = full.qualified_id;
         presentTicket(full);
       }
       finishDraftSubmission(localStorage, target.projectId, { kind: 'not-working', draft: snapshot });

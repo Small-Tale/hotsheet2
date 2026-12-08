@@ -305,6 +305,9 @@ export function TicketRow(raw: TicketRowProps) {
         rootAttributes={{
           'data-status': props.status,
           'data-ticket-slug': props.slug,
+          // The selection key (HS2-0SB96H): the source-qualified id, so two sources' same-slug
+          // tickets select apart; the slug stays for display and ticket links.
+          'data-ticket-key': props.qualifiedId ?? props.slug,
           'data-ticket-qualified-id': props.qualifiedId,
           'data-attachment-drop-target': 'true',
           'data-busy': String(props.busy),

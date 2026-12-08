@@ -35,7 +35,7 @@ export interface NavigationAndTabInteractionsDependencies {
   readonly corruptTickets: Signal<CorruptTicket[]>;
   readonly selectedCorruptKey: Signal<string | undefined>;
   readonly selectedTicket: Signal<FullTicket | null>;
-  readonly selectedTicketSlugs: Signal<string[]>;
+  readonly selectedTicketKeys: Signal<string[]>;
   ticketSelectionAnchor: string | undefined;
   readonly setInspectorVisible: (visible: boolean) => void;
   readonly error: Signal<string>;
@@ -77,7 +77,7 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
     corruptTickets,
     selectedCorruptKey,
     selectedTicket,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     setInspectorVisible,
     error,
     statsProjectId,
@@ -178,7 +178,7 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
       if (!key || !corruptTickets.value.some((ticket) => corruptTicketKey(ticket) === key)) return;
       selectedCorruptKey.value = key;
       selectedTicket.value = null;
-      selectedTicketSlugs.value = [];
+      selectedTicketKeys.value = [];
       dependencies.ticketSelectionAnchor = undefined;
       setInspectorVisible(true);
       error.value = '';

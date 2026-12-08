@@ -8,9 +8,9 @@ import { insideOrchestrationView } from './orchestration-timeline-interactions';
 import {
   adjacentTicketSlug,
   collectionTicketSlugs,
-  decodeHiddenTicketSlugs,
+  decodeHiddenTicketKeys,
   type DrawnTicketEntry,
-  HIDDEN_TICKET_SLUGS_ATTRIBUTE,
+  HIDDEN_TICKET_KEYS_ATTRIBUTE,
   type TicketSelectionIntent,
 } from './ticket-selection';
 
@@ -26,7 +26,8 @@ function outsideCollection(target: EventTarget | null): boolean {
 export interface TicketCollectionMenu {
   readonly x: number;
   readonly y: number;
-  readonly ticketSlug: string;
+  /** The menu ticket's selection key: its source-qualified id (HS2-0SB96H). */
+  readonly ticketKey: string;
   /** HS2-9WXBGF: a menu opened on one ticket outside the collection acts on that ticket alone. */
   readonly qualifiedId?: string;
 }
@@ -39,9 +40,12 @@ export type TicketContextField = 'category' | 'priority' | 'status';
  * the same selection, keyboard, column, reader, and context-menu handlers.
  */
 export interface TicketCollectionBindings {
-  /** The currently selected ticket slugs. */
-  readonly selectedSlugs: () => readonly string[];
-  /** The slug order arrow keys, plain and toggle selection, and the reader walk: visible rows. */
+  /**
+   * The currently selected tickets' keys. A key is the row's `data-ticket-key`: its source-qualified
+   * id, so two sources' tickets that share a slug select apart (HS2-0SB96H).
+   */
+  readonly selectedKeys: () => readonly string[];
+  /** The key order arrow keys, plain and toggle selection, and the reader walk: visible rows. */
   readonly selectionOrder: (row: HTMLElement) => string[];
   /**
    * The order a Shift range runs over, with collapsed groups' hidden members where they sit
@@ -49,7 +53,7 @@ export interface TicketCollectionBindings {
    */
   readonly rangeOrder?: (row: HTMLElement) => string[];
   readonly select: (
-    slug: string,
+    key: string,
     intent: TicketSelectionIntent,
     ordered: string[],
     row: HTMLElement,
@@ -62,55 +66,72 @@ export interface TicketCollectionBindings {
    * Select every ticket in one board column, including the members of its collapsed groups
    * (HS2-3SJ5G8). `reachable` holds the drawn rows among them.
    */
-  readonly selectColumn: (slugs: string[], reachable: string[]) => void;
-  readonly openReader: (slug: string, ordered: string[], row: HTMLElement) => void;
+  readonly selectColumn: (keys: string[], reachable: string[]) => void;
+  readonly openReader: (key: string, ordered: string[], row: HTMLElement) => void;
   readonly contextMenu: () => TicketCollectionMenu | undefined;
   readonly setContextMenu: (menu: TicketCollectionMenu | undefined) => void;
   /** A context-menu field choice for its target tickets (the selection, or the menu's ticket). */
-  readonly onContextField: (field: TicketContextField, value: string, slugs: string[]) => void;
+  readonly onContextField: (field: TicketContextField, value: string, keys: string[]) => void;
   /** An Add to Group choice for its target tickets; an empty name asks for a new group (HS2-TX17CM). */
-  readonly onContextGroup?: (group: string, slugs: string[]) => void;
-  /** A context-menu action for its target tickets, plus the ticket the menu was opened on. */
-  readonly onContextAction: (action: string, slugs: string[], menuSlug: string) => void;
+  readonly onContextGroup?: (group: string, keys: string[]) => void;
+  /** A context-menu action for its target tickets' keys, plus the key of the ticket the menu was opened on. */
+  readonly onContextAction: (action: string, keys: string[], menuKey: string) => void;
 }
 
 const rowSelector = TICKET_SELECTION_ACTIONS.selectTicketRow.selector;
-const slugOf = (element: Element) => (element as HTMLElement).dataset.ticketSlug!;
+/** A row's selection key (HS2-0SB96H); a row drawn without one falls back to its slug. */
+export const ticketRowKey = (element: Element) => {
+  const { ticketKey, ticketSlug } = (element as HTMLElement).dataset;
+  return ticketKey ?? ticketSlug!;
+};
+const keyOf = ticketRowKey;
 
 /** The tickets a Select All takes from a drawn collection, and the drawn rows among them. */
 export interface CollectionSelectAll {
-  /** Every ticket in drawn order, with each collapsed group's members where the group sits. */
-  readonly slugs: string[];
+  /** Every ticket's key in drawn order, with each collapsed group's members where the group sits. */
+  readonly keys: string[];
   /** The drawn rows a person can reach; a range selection anchors on one of these. */
   readonly reachable: string[];
 }
 
 /**
  * Read every ticket a board column or board holds, collapsed groups included (HS2-3SJ5G8): a
- * collapsed group draws no rows, so it carries its members' slugs for Select All to find.
+ * collapsed group draws no rows, so it carries its members' keys for Select All to find.
  */
 export function collectionSelectAll(container: ParentNode): CollectionSelectAll {
   const entries: DrawnTicketEntry[] = [],
     reachable: string[] = [];
-  for (const element of container.querySelectorAll(`${rowSelector}, [${HIDDEN_TICKET_SLUGS_ATTRIBUTE}]`)) {
+  for (const element of container.querySelectorAll(`${rowSelector}, [${HIDDEN_TICKET_KEYS_ATTRIBUTE}]`)) {
     if (element.matches(rowSelector)) {
-      const slug = slugOf(element);
-      entries.push({ slug });
-      reachable.push(slug);
+      const key = keyOf(element);
+      entries.push({ slug: key });
+      reachable.push(key);
     } else
-      entries.push({ hiddenSlugs: decodeHiddenTicketSlugs(element.getAttribute(HIDDEN_TICKET_SLUGS_ATTRIBUTE) ?? '') });
+      entries.push({ hiddenSlugs: decodeHiddenTicketKeys(element.getAttribute(HIDDEN_TICKET_KEYS_ATTRIBUTE) ?? '') });
   }
-  return { slugs: collectionTicketSlugs(entries), reachable };
+  return { keys: collectionTicketSlugs(entries), reachable };
 }
 
 /**
  * One ticket group container's members (HS2-3GHMPB): its drawn rows, or, when it is collapsed, the
  * members it carries for Select All (HS2-3SJ5G8). Never expands the group.
  */
-export function groupMemberSlugs(group: Element): string[] {
-  const hidden = group.getAttribute(HIDDEN_TICKET_SLUGS_ATTRIBUTE);
-  if (hidden !== null) return decodeHiddenTicketSlugs(hidden);
-  return [...group.querySelectorAll(rowSelector)].map(slugOf);
+export function groupMemberKeys(group: Element): string[] {
+  const hidden = group.getAttribute(HIDDEN_TICKET_KEYS_ATTRIBUTE);
+  if (hidden !== null) return decodeHiddenTicketKeys(hidden);
+  return [...group.querySelectorAll(rowSelector)].map(keyOf);
+}
+
+/**
+ * The selectable row drawn for `key` under `root` (HS2-0SB96H): matched on `data-ticket-key`, or on
+ * the slug for a row drawn without a key.
+ */
+export function ticketRowElement(root: ParentNode, key: string): HTMLElement | null {
+  const escaped = CSS.escape(key);
+  return (
+    root.querySelector<HTMLElement>(`${rowSelector}[data-ticket-key="${escaped}"]`) ??
+    root.querySelector<HTMLElement>(`${rowSelector}:not([data-ticket-key])[data-ticket-slug="${escaped}"]`)
+  );
 }
 
 /** Wire ticket row selection, keyboard navigation, column selection, reader, and context menu under `root`. */
@@ -118,9 +139,9 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
   const lifetime = createScope();
   const rangeOrder = (row: HTMLElement) => (bindings.rangeOrder ?? bindings.selectionOrder)(row);
   const menuTargets = (menu: TicketCollectionMenu) => {
-    if (menu.qualifiedId !== undefined) return [menu.ticketSlug];
-    const selected = bindings.selectedSlugs();
-    return selected.length ? [...selected] : [menu.ticketSlug];
+    if (menu.qualifiedId !== undefined) return [menu.ticketKey];
+    const selected = bindings.selectedKeys();
+    return selected.length ? [...selected] : [menu.ticketKey];
   };
   lifetime.add(
     delegate(root, 'click', rowSelector, (event, target) => {
@@ -130,7 +151,7 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
       const pointer = event as MouseEvent,
         row = target as HTMLElement;
       bindings.select(
-        slugOf(row),
+        keyOf(row),
         { range: pointer.shiftKey, toggle: pointer.metaKey || pointer.ctrlKey },
         pointer.shiftKey ? rangeOrder(row) : bindings.selectionOrder(row),
         row,
@@ -144,8 +165,8 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
       if (outsideCollection(target)) return;
       const column = target.closest<HTMLElement>('[data-component="ticket-board-column"]');
       if (!column?.dataset.columnId) return;
-      const { slugs, reachable } = collectionSelectAll(column);
-      bindings.selectColumn(slugs, reachable);
+      const { keys, reachable } = collectionSelectAll(column);
+      bindings.selectColumn(keys, reachable);
     }),
   );
   lifetime.add(
@@ -153,7 +174,7 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
       if (outsideCollection(target)) return;
       if ((event.target as Element).closest('button, input, textarea, select, a, [contenteditable="true"]')) return;
       const row = target as HTMLElement;
-      bindings.openReader(slugOf(row), bindings.selectionOrder(row), row);
+      bindings.openReader(keyOf(row), bindings.selectionOrder(row), row);
     }),
   );
   lifetime.add(
@@ -162,12 +183,11 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
       event.preventDefault();
       const pointer = event as MouseEvent,
         row = target as HTMLElement,
-        slug = slugOf(row);
-      if (!bindings.selectedSlugs().includes(slug))
-        bindings.select(slug, {}, bindings.selectionOrder(row), row, pointer);
+        key = keyOf(row);
+      if (!bindings.selectedKeys().includes(key)) bindings.select(key, {}, bindings.selectionOrder(row), row, pointer);
       bindings.setContextMenu({
         ...viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
-        ticketSlug: slug,
+        ticketKey: key,
       });
     }),
   );
@@ -177,10 +197,10 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
       const menu = bindings.contextMenu(),
         { contextField, contextValue } = (target as HTMLElement).dataset;
       if (!menu || !contextField || !contextValue) return;
-      const slugs = menuTargets(menu);
+      const keys = menuTargets(menu);
       batch(() => {
         bindings.setContextMenu(undefined);
-        bindings.onContextField(contextField as TicketContextField, contextValue, slugs);
+        bindings.onContextField(contextField as TicketContextField, contextValue, keys);
       });
     }),
   );
@@ -190,10 +210,10 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
       const menu = bindings.contextMenu(),
         group = (target as HTMLElement).dataset.contextGroup;
       if (!menu || group === undefined) return;
-      const slugs = menuTargets(menu);
+      const keys = menuTargets(menu);
       batch(() => {
         bindings.setContextMenu(undefined);
-        bindings.onContextGroup?.(group, slugs);
+        bindings.onContextGroup?.(group, keys);
       });
     }),
   );
@@ -201,9 +221,9 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
     delegate(root, 'click', '[data-context-action]', (_event, target) => {
       const menu = bindings.contextMenu();
       if (!menu) return;
-      const slugs = menuTargets(menu);
+      const keys = menuTargets(menu);
       bindings.setContextMenu(undefined);
-      bindings.onContextAction((target as HTMLElement).dataset.contextAction!, slugs, menu.ticketSlug);
+      bindings.onContextAction((target as HTMLElement).dataset.contextAction!, keys, menu.ticketKey);
     }),
   );
   lifetime.add(
@@ -211,7 +231,7 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
       if (outsideCollection(target)) return;
       const keyboard = event as KeyboardEvent,
         row = target as HTMLElement,
-        slug = slugOf(row);
+        key = keyOf(row);
       if (bindings.isSelectAll(keyboard)) {
         event.preventDefault();
         bindings.selectAll(row);
@@ -220,9 +240,9 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
       if (keyboard.key === 'ArrowUp' || keyboard.key === 'ArrowDown') {
         event.preventDefault();
         const ordered = bindings.selectionOrder(row),
-          next = adjacentTicketSlug(ordered, slug, keyboard.key === 'ArrowDown' ? 1 : -1);
+          next = adjacentTicketSlug(ordered, key, keyboard.key === 'ArrowDown' ? 1 : -1);
         if (!next) return;
-        const nextRow = root.querySelector<HTMLElement>(`${rowSelector}[data-ticket-slug="${CSS.escape(next)}"]`);
+        const nextRow = ticketRowElement(root, next);
         nextRow?.focus();
         bindings.select(
           next,
@@ -236,7 +256,7 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
       if (keyboard.key === 'Enter' || keyboard.key === ' ') {
         event.preventDefault();
         bindings.select(
-          slug,
+          key,
           { range: keyboard.shiftKey, toggle: keyboard.metaKey || keyboard.ctrlKey },
           keyboard.shiftKey ? rangeOrder(row) : bindings.selectionOrder(row),
           row,

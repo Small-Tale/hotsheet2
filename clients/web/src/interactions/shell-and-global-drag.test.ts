@@ -65,8 +65,8 @@ describe('ticket drop targets accept on dragenter (HS2-SSD28G)', () => {
       draggedTickets: undefined,
       project: () => source,
       projects: signal([source]),
-      tickets: signal([{ slug: 'HS2-A', status: 'not_started', group: 'G1' }]),
-      selectedTicketSlugs: signal([]),
+      tickets: signal([{ slug: 'HS2-A', qualified_id: 'git:a', status: 'not_started', group: 'G1' }]),
+      selectedTicketKeys: signal([]),
       ticketGroups: { disabledReason: () => undefined, setGroup: vi.fn() },
     };
     // Every other dependency is only read when its own interaction runs.
@@ -114,7 +114,7 @@ describe('ticket drop targets accept on dragenter (HS2-SSD28G)', () => {
     expect(idle.preventDefault).not.toHaveBeenCalled();
     expect(ticketDropTarget.value).toBeUndefined();
 
-    dependencies.draggedTickets = { slugs: ['HS2-A'], source };
+    dependencies.draggedTickets = { keys: ['git:a'], source };
     const crossing = dragEvent('dragenter', label);
     enter.handle(crossing as never, column as never);
     expect(crossing.preventDefault).toHaveBeenCalledOnce();
@@ -130,7 +130,7 @@ describe('ticket drop targets accept on dragenter (HS2-SSD28G)', () => {
   it('accepts entering the ungroup zone only for a grouped ticket outside every group', () => {
     const zone = element({ ticketDropUngroup: 'true' }),
       [enter] = handlers('dragenter', UNGROUP_TARGET);
-    dependencies.draggedTickets = { slugs: ['HS2-A'], source };
+    dependencies.draggedTickets = { keys: ['git:a'], source };
     const entering = dragEvent('dragenter', zone);
     enter.handle(entering as never, zone as never);
     expect(entering.preventDefault).toHaveBeenCalledOnce();

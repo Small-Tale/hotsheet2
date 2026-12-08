@@ -17,7 +17,7 @@ function fixture() {
     };
   const session: ProjectWorkspaceSession = {
     selectedView: 'all',
-    selectedTicketSlugs: [],
+    selectedTicketKeys: [],
     searchOpen: false,
     searchQuery: '',
     inspectorTab: 'info',

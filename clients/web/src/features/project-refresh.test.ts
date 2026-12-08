@@ -50,7 +50,7 @@ const counts = { total: 2 } as CheckoutTicketCounts;
 function owner() {
   let current = { id: 'p1', apiPath: '/api/p1' } as Project;
   const barrier = createRefreshBarrier();
-  let anchor: string | undefined = 'GONE';
+  let anchor: string | undefined = 'git:GONE';
   const bindings = {
     loading: signal(false),
     error: signal(''),
@@ -66,7 +66,7 @@ function owner() {
     defaultProviders: signal<Record<string, ProjectTicketSources | undefined>>({
       p1: { sources: [{ provider: 'git' }] } as unknown as ProjectTicketSources,
     }),
-    selectedTicketSlugs: signal<string[]>(['A', 'GONE']),
+    selectedTicketKeys: signal<string[]>(['git:A', 'git:GONE']),
     selectedTicket: signal<FullTicket | null>(null),
     corruptTickets: signal<CorruptTicket[]>([]),
     selectedCorruptKey: signal<string | undefined>(undefined),
@@ -124,7 +124,7 @@ describe('selected project refresh owner (HS2-BSSWGV)', () => {
   it('HS2-J118P3 reconciles against the current same-ticket state instead of a captured previous object', async () => {
     const { refresh, bindings, reconcile } = owner();
     const previous = row('A') as FullTicket;
-    bindings.selectedTicketSlugs.value = ['A'];
+    bindings.selectedTicketKeys.value = ['git:A'];
     bindings.selectedTicket.value = previous;
     load.mockResolvedValue({ tickets: [row('A')] });
     let release!: (result: { store: string; ticket: FullTicket }) => void;
@@ -149,7 +149,7 @@ describe('selected project refresh owner (HS2-BSSWGV)', () => {
     const { refresh, bindings, reconcile } = owner();
     const previous = { ...row('A'), title: 'before' } as FullTicket;
     const newer = { ...previous, title: 'newer Worker detail', concurrency_token: 'worker-new' };
-    bindings.selectedTicketSlugs.value = ['A'];
+    bindings.selectedTicketKeys.value = ['git:A'];
     bindings.selectedTicket.value = previous;
     load.mockResolvedValue({ tickets: [row('A')], ticketCounts: counts });
     let release!: (result: { store: string; ticket: FullTicket }) => void;
@@ -180,7 +180,7 @@ describe('selected project refresh owner (HS2-BSSWGV)', () => {
     for (const changeProject of [false, true]) {
       const { refresh, bindings, reconcile, switchProject } = owner();
       const previous = row('A') as FullTicket;
-      bindings.selectedTicketSlugs.value = ['A'];
+      bindings.selectedTicketKeys.value = ['git:A'];
       bindings.selectedTicket.value = previous;
       load.mockResolvedValue({ tickets: [row('A')] });
       let release!: (result: { store: string; ticket: FullTicket }) => void;
@@ -212,7 +212,7 @@ describe('selected project refresh owner (HS2-BSSWGV)', () => {
     expect(bindings.ticketRowsByProject.value.p1).toHaveLength(2);
     expect(bindings.ticketCountsByProject.value.p1).toBe(counts);
     expect(bindings.ticketNextCursor.value).toBe('c2');
-    expect(bindings.selectedTicketSlugs.value).toEqual(['A']);
+    expect(bindings.selectedTicketKeys.value).toEqual(['git:A']);
     expect(anchor()).toBeUndefined();
     expect(bindings.projectProjectionById.value.p1).toMatchObject({ corruptTickets: [], repository: null });
     expect(bindings.loading.value).toBe(false);
@@ -318,7 +318,7 @@ describe('a refresh that prunes the selected ticket with an open edit (HS2-QW3PG
   function editedOwner() {
     const owned = owner();
     const { bindings } = owned;
-    bindings.selectedTicketSlugs.value = ['A'];
+    bindings.selectedTicketKeys.value = ['git:A'];
     bindings.selectedTicket.value = row('A') as FullTicket;
     bindings.tickets.value = [row('A'), row('B')];
     const writes: Array<{ slug: string; value: string; listed: boolean }> = [];
@@ -359,7 +359,7 @@ describe('a refresh that prunes the selected ticket with an open edit (HS2-QW3PG
       expect(bindings.selectedTicket.value).toBeNull();
     });
     expect(bindings.tickets.value.map((item) => item.slug)).toEqual(['B']);
-    expect(bindings.selectedTicketSlugs.value).toEqual([]);
+    expect(bindings.selectedTicketKeys.value).toEqual([]);
     expect(bindings.loading.value).toBe(false);
     expect(load).toHaveBeenCalledTimes(2);
     expect(flushEdits).toHaveBeenCalledTimes(2);
@@ -404,7 +404,7 @@ describe('a refresh that prunes the selected ticket with an open edit (HS2-QW3PG
       expect(readDetail).toHaveBeenCalled();
     });
     expect(bindings.selectedTicket.value?.slug).toBe('A');
-    expect(bindings.selectedTicketSlugs.value).toEqual(['A']);
+    expect(bindings.selectedTicketKeys.value).toEqual(['git:A']);
     expect(writes).toEqual([{ slug: 'A', value: 'typed text', listed: true }]);
     expect(flushEdits).toHaveBeenCalledOnce();
     expect(autosave.pending()).toBe(false);
@@ -451,10 +451,10 @@ describe('a refresh that prunes the selected ticket with an open edit (HS2-QW3PG
   it('clears a toggled-off range anchor when its row leaves', async () => {
     const { refresh, bindings, anchor } = owner();
     // GONE anchors a shift-click range but is no longer selected; selection length does not change.
-    bindings.selectedTicketSlugs.value = ['A'];
+    bindings.selectedTicketKeys.value = ['git:A'];
     load.mockResolvedValue({ tickets: [row('A'), row('B')], ticketCounts: counts });
     await refresh.refreshProject();
-    expect(bindings.selectedTicketSlugs.value).toEqual(['A']);
+    expect(bindings.selectedTicketKeys.value).toEqual(['git:A']);
     expect(anchor()).toBeUndefined();
   });
 
@@ -463,20 +463,20 @@ describe('a refresh that prunes the selected ticket with an open edit (HS2-QW3PG
     // A leaves while the anchor's row stays: the anchor keeps ranging from GONE.
     load.mockResolvedValue({ tickets: [row('GONE'), row('B')], ticketCounts: counts });
     await refresh.refreshProject();
-    expect(bindings.selectedTicketSlugs.value).toEqual(['GONE']);
-    expect(anchor()).toBe('GONE');
+    expect(bindings.selectedTicketKeys.value).toEqual(['git:GONE']);
+    expect(anchor()).toBe('git:GONE');
     // A repeated refresh with the same rows changes nothing.
     await refresh.refreshProject();
-    expect(bindings.selectedTicketSlugs.value).toEqual(['GONE']);
-    expect(anchor()).toBe('GONE');
+    expect(bindings.selectedTicketKeys.value).toEqual(['git:GONE']);
+    expect(anchor()).toBe('git:GONE');
     // An empty refresh clears both, and a refill never brings them back.
     load.mockResolvedValue({ tickets: [], ticketCounts: counts });
     await refresh.refreshProject();
-    expect(bindings.selectedTicketSlugs.value).toEqual([]);
+    expect(bindings.selectedTicketKeys.value).toEqual([]);
     expect(anchor()).toBeUndefined();
     load.mockResolvedValue({ tickets: [row('A'), row('GONE')], ticketCounts: counts });
     await refresh.refreshProject();
-    expect(bindings.selectedTicketSlugs.value).toEqual([]);
+    expect(bindings.selectedTicketKeys.value).toEqual([]);
     expect(anchor()).toBeUndefined();
   });
 

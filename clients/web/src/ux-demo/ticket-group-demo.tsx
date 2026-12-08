@@ -122,7 +122,7 @@ export function TicketGroupDemo() {
           scope="list"
           collapsed={collapsed.value}
           dropTarget={dropTarget.value}
-          memberSlugs={listTickets.map((ticket) => ticket.slug)}
+          memberKeys={listTickets.map((ticket) => ticket.slug)}
         >
           <List gap="none" rootAttributes={{ role: 'none' }}>
             {listTickets.map((ticket, index) => (
@@ -152,7 +152,7 @@ export function TicketGroupDemo() {
           presentation="column"
           collapsed={collapsed.value}
           dropTarget={dropTarget.value}
-          memberSlugs={columnTickets.map((ticket) => ticket.slug)}
+          memberKeys={columnTickets.map((ticket) => `column:${ticket.slug}`)}
         >
           {columnTickets.map((ticket, index) => (
             <TicketRow

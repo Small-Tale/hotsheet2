@@ -88,7 +88,7 @@ describe('ticket group collapse preference (HS2-WZ3JGZ)', () => {
     toggleTicketGroupCollapsed('p', 'all', 'Board', undefined);
     projectTicketGroups.value = { p: [summary('Board', 'Board', { legacy: true })] };
     ticketGroupDropTarget.value = { scope: 'list', key: 'board' };
-    ticketGroupDialog.value = { mode: 'new', name: '', groups: [], session: 1, projectId: 'p', slugs: ['HS2-A'] };
+    ticketGroupDialog.value = { mode: 'new', name: '', groups: [], session: 1, projectId: 'p', keys: ['HS2-A'] };
     resetTicketGroupSurfaces();
     expect(ticketGroupDropTarget.value).toBeUndefined();
     expect(ticketGroupDialog.value).toBeUndefined();

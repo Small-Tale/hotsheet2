@@ -152,8 +152,8 @@ describe('wireContextMenuDismissal (HS2-AFCWNG)', () => {
       }
     }
     const root = fakeRoot(),
-      oldState = { ticketSlug: 'OLD' },
-      newState = { ticketSlug: 'NEW' };
+      oldState = { ticketKey: 'OLD' },
+      newState = { ticketKey: 'NEW' };
     let current: typeof oldState | undefined = oldState;
     const close = vi.fn(() => {
       current = undefined;

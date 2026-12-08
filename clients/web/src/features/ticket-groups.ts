@@ -68,7 +68,7 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
   /** The open dialog's session, read fresh after an await. */
   const openSession = () => ticketGroupDialog.value?.session;
   const view = () => selectedView.value,
-    rowsFor = (slugs: readonly string[]) => tickets.value.filter((ticket) => slugs.includes(ticket.slug)),
+    rowsFor = (keys: readonly string[]) => tickets.value.filter((ticket) => keys.includes(ticket.qualified_id)),
     membersOf = (group: string) =>
       tickets.value.filter((ticket) => {
         const value = ticketGroupValue(ticket);
@@ -199,7 +199,7 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
   const navigable = (rows: readonly WireTicketRow[]) =>
     // With Ticket groups and saved views off nothing is grouped, so nothing is collapsed (HS2-3GJZGG).
     withoutCollapsedGroupMembers(rows, (group) => featureOn('ticket-groups') && isCollapsed(group));
-  const disabledReason = (slugs: readonly string[]) => ticketGroupDisabledReason(rowsFor(slugs), capabilitiesFor);
+  const disabledReason = (keys: readonly string[]) => ticketGroupDisabledReason(rowsFor(keys), capabilitiesFor);
 
   /**
    * The value to store for a chosen group: a known group's stored value, the one group a typed
@@ -212,13 +212,13 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
       named = groups().filter((option) => ticketGroupNameKey(option.name) === key);
     return named.length === 1 ? named[0].id : normalizeTicketGroupName(group);
   }
-  function setGroup(slugs: string[], group: string | null, status?: string): Promise<boolean> {
-    const reason = disabledReason(slugs);
+  function setGroup(keys: string[], group: string | null, status?: string): Promise<boolean> {
+    const reason = disabledReason(keys);
     if (reason) {
       showToast(reason);
       return Promise.resolve(false);
     }
-    return executeBulkTicketAction({ kind: 'group', group: group === null ? null : storedValue(group), status }, slugs);
+    return executeBulkTicketAction({ kind: 'group', group: group === null ? null : storedValue(group), status }, keys);
   }
   function focusNameField(): void {
     queueMicrotask(() => {
@@ -231,17 +231,17 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
    * Open New Group for these tickets; `empty` opens it for none, as Project Settings › Ticket groups'
    * New group does (HS2-GXKX1Q).
    */
-  function openNewGroup(slugs: string[], empty = false): void {
+  function openNewGroup(keys: string[], empty = false): void {
     const current = project();
     // An empty new group moves no ticket, so no provider capability applies to it (HS2-GXKX1Q).
-    if (!current || (slugs.length === 0 ? !empty : disabledReason(slugs))) return;
+    if (!current || (keys.length === 0 ? !empty : disabledReason(keys))) return;
     ticketGroupDialog.value = {
       mode: 'new',
       name: '',
       groups: dialogNames(),
       session: ++session,
       projectId: current.id,
-      slugs: [...slugs],
+      keys: [...keys],
     };
     void refreshGroups();
     focusNameField();
@@ -259,7 +259,7 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
       groups: dialogNames(group),
       session: ++session,
       projectId: current.id,
-      slugs: [],
+      keys: [],
     };
     void refreshGroups();
     focusNameField();
@@ -287,13 +287,13 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
       return;
     }
     if (openSession() === dialog.session) ticketGroupDialog.value = undefined;
-    await assignCreatedGroup(dialog.projectId, created, dialog.slugs);
+    await assignCreatedGroup(dialog.projectId, created, dialog.keys);
   }
   /** List a just-created group at once, so its members show its name, then move the tickets into it. */
   async function assignCreatedGroup(
     projectId: string,
     created: { id: string; name: string },
-    slugs: string[],
+    keys: string[],
   ): Promise<boolean> {
     const listed = projectTicketGroups.value[projectId] ?? [];
     if (!listed.some((group) => group.id === created.id))
@@ -302,7 +302,7 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
         { id: created.id, name: created.name, count: 0, named: true, legacy: false, duplicate: false },
       ]);
     // An empty group from Project Settings has no tickets to move (HS2-GXKX1Q).
-    const moved = slugs.length === 0 || (await setGroup(slugs, created.id));
+    const moved = keys.length === 0 || (await setGroup(keys, created.id));
     await refreshGroups();
     return moved;
   }
@@ -311,11 +311,11 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
    * dialog: Add to Group › Automatic uses it for a name the AI proposed (HS2-4C32A0). A failed
    * create rejects and changes no ticket.
    */
-  async function createAndAssignGroup(name: string, slugs: string[]): Promise<{ id: string; name: string }> {
+  async function createAndAssignGroup(name: string, keys: string[]): Promise<{ id: string; name: string }> {
     const current = project();
     if (!current) throw new Error('No project is open.');
     const created = await api().createCheckoutGroup(current.id, name);
-    await assignCreatedGroup(current.id, created, slugs);
+    await assignCreatedGroup(current.id, created, keys);
     return created;
   }
   async function renameGroup(

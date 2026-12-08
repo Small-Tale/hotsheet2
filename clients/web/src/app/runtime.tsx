@@ -148,6 +148,7 @@ import { type TicketLinkChoice } from '../components/ticket-link-choice-dialog';
 import { type TicketReaderDialogElement } from '../components/ticket-reader';
 import type { TicketPriority, TicketRowProps } from '../components/ticket-row';
 import { wireTicketSchedule } from '../components/ticket-schedule-interactions';
+import { restoreTicketSelection } from '../components/ticket-selection';
 import { type TrashRetentionDraft, type TrashRetentionFeedback } from '../components/trash-settings';
 import {
   type WorkspaceSort,
@@ -1035,13 +1036,13 @@ export async function startHotSheetWebClient() {
       },
     });
   const selectedCorruptKey = signal<string | undefined>(undefined);
-  const selectedTicketSlugs = signal<string[]>([]);
+  const selectedTicketKeys = signal<string[]>([]);
   const ticketContextMenu = signal<
     | {
         x: number;
         y: number;
         trigger?: MenuTrigger;
-        ticketSlug: string;
+        ticketKey: string;
         hideUpNext?: boolean;
         group?: string;
         groupScope?: string;
@@ -1056,7 +1057,7 @@ export async function startHotSheetWebClient() {
   const ticketCloseDialog = signal<TicketCloseDialogState | undefined>(undefined);
   const appTabContextMenu = signal<AppTabMenuState | undefined>(undefined);
   const bulkTicketDialog = signal<BulkTicketDialogState | undefined>(undefined);
-  let bulkTicketSlugs: string[] = [];
+  let bulkTicketKeys: string[] = [];
 
   const CLOSED_NOT_WORKING_TARGET: NotWorkingTarget = {
     projectId: '',
@@ -2660,7 +2661,7 @@ export async function startHotSheetWebClient() {
   const strategyTagReads = new Set<string>();
   effect(() => {
     const current = project();
-    if (!current || selectedTicketSlugs.value.length === 0) return;
+    if (!current || selectedTicketKeys.value.length === 0) return;
     const key = `${current.id}:${current.apiPath}`;
     if (strategyTagReads.has(key)) return;
     strategyTagReads.add(key);
@@ -3409,12 +3410,12 @@ export async function startHotSheetWebClient() {
     if (customTicketViewKey(next) && !definition) return;
     const finishTiming = beginInteractionTiming('ticket-view-change', { view: next }),
       previous = selectedView.value,
-      nextSelection = selectionAfterTicketViewChange(previous, next, selectedTicketSlugs.value);
+      nextSelection = selectionAfterTicketViewChange(previous, next, selectedTicketKeys.value);
     batch(() => {
-      if (nextSelection.length !== selectedTicketSlugs.value.length) {
+      if (nextSelection.length !== selectedTicketKeys.value.length) {
         cancelTicketDrafts();
         selectedCorruptKey.value = undefined;
-        selectedTicketSlugs.value = nextSelection;
+        selectedTicketKeys.value = nextSelection;
         ticketSelectionAnchor = undefined;
         selectedTicket.value = null;
       }
@@ -3880,7 +3881,7 @@ export async function startHotSheetWebClient() {
     retryUnsavedDraftFiles();
     const snapshot = {
       selectedView: selectedView.value,
-      selectedTicketSlugs: [...selectedTicketSlugs.value],
+      selectedTicketKeys: [...selectedTicketKeys.value],
       searchOpen: searchOpen.value,
       searchQuery: searchQuery.value,
       inspectorTab: inspectorTab.value,
@@ -3995,9 +3996,9 @@ export async function startHotSheetWebClient() {
         projection = projectProjectionById.value[next],
         stored = loadProjectWorkspaceSession(localStorage, next),
         generation = ++projectActivationGeneration,
+        // A saved selection restores by key; a session saved before keys restores an unambiguous slug (HS2-0SB96H).
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
-        live = new Set(rows?.map((ticket) => ticket.slug) ?? []),
-        selection = stored?.selectedTicketSlugs.filter((slug) => live.has(slug)) ?? [],
+        selection = restoreTicketSelection(rows ?? [], stored?.selectedTicketKeys ?? []),
         drawerActivation = terminalDrawerActivation(localStorage, next);
       // Resetting the old surface scheduled persistence. Keep this parked open intent while the
       // new activation refreshes, rather than saving its temporary closed placeholder (HS2-40JX5Q).
@@ -4064,7 +4065,7 @@ export async function startHotSheetWebClient() {
         searchMatchKeys.value = projection?.searchMatchKeys;
         selectedCorruptKey.value = undefined;
         selectedTicket.value = null;
-        selectedTicketSlugs.value = selection;
+        selectedTicketKeys.value = selection;
         activationTicketSelection = selection;
         activationSectionTabs = { inspector: inspectorTab.value, reader: readerTab.value, view: selectedView.value };
         ticketSelectionAnchor = selection[0];
@@ -4275,18 +4276,17 @@ export async function startHotSheetWebClient() {
       }
       // A ticket the user selected during this activation's async refresh window wins over the parked
       // session, like the composer above (HS2-VDJJEY); its stored per-ticket drafts belong elsewhere.
-      const userSelected = !selectionRestorable(activationTicketSelection, selectedTicketSlugs.value);
-      const live = new Set(tickets.value.map((ticket) => ticket.slug)),
-        selection = userSelected
-          ? selectedTicketSlugs.value
-          : stored.selectedTicketSlugs.filter((slug) => live.has(slug));
+      const userSelected = !selectionRestorable(activationTicketSelection, selectedTicketKeys.value);
+      const selection = userSelected
+        ? selectedTicketKeys.value
+        : restoreTicketSelection(tickets.value, stored.selectedTicketKeys);
       if (!userSelected) {
-        selectedTicketSlugs.value = selection;
+        selectedTicketKeys.value = selection;
         activationTicketSelection = selection;
         ticketSelectionAnchor = selection[0];
       }
       if (!userSelected && selection.length === 1) {
-        const row = tickets.value.find((ticket) => ticket.slug === selection[0]);
+        const row = tickets.value.find((ticket) => ticket.qualified_id === selection[0]);
         if (row) {
           const full = (await new Api(current.apiPath).checkoutTicket(current.id, row.qualified_id)).ticket;
           if (!active()) return;
@@ -4424,7 +4424,7 @@ export async function startHotSheetWebClient() {
       mobile: viewportMobile.value,
       inspectorPushed: !inspectorCollapsed.value && phoneInspectorSurface(),
       workspaceReaderOpen: shellMode.value === 'project' && readerOpen.value,
-      singleSelection: selectedTicketSlugs.value.length === 1,
+      singleSelection: selectedTicketKeys.value.length === 1,
       linkedFrameIds: linkedReaderStack.value.filter((frame) => frame.open).map((frame) => frame.id),
       pendingReaderSlug: pendingTicketReader.value?.slug,
     }),
@@ -4695,7 +4695,7 @@ export async function startHotSheetWebClient() {
         if (other !== projectId) resource?.select(undefined);
       selectedCorruptKey.value = undefined;
       selectedTicket.value = null;
-      selectedTicketSlugs.value = [];
+      selectedTicketKeys.value = [];
       ticketSelectionAnchor = undefined;
       jobs.resources.peek()[projectId]?.select(id);
     });
@@ -4703,7 +4703,7 @@ export async function startHotSheetWebClient() {
   }
   // Selecting a ticket, or an unreadable one, clears the Job selection, as selecting a Job clears theirs.
   const disposeJobTicketExclusion = effect(() => {
-    if (selectedTicketSlugs.value.length === 0 && selectedCorruptKey.value === undefined) return;
+    if (selectedTicketKeys.value.length === 0 && selectedCorruptKey.value === undefined) return;
     for (const resource of Object.values(jobs.resources.peek())) resource?.select(undefined);
   });
   const ticketJobs = (projectId: string, ticket: WireTicketRow) => {
@@ -4714,6 +4714,8 @@ export async function startHotSheetWebClient() {
   };
   const row = (ticket: WireTicketRow): TicketRowProps => ({
     slug: ticket.slug,
+    // The row's selection key (HS2-0SB96H): same-slug tickets from two sources select apart.
+    qualifiedId: ticket.qualified_id,
     title: ticket.title,
     status: status(ticket.status),
     startedPhase: ticket.started_phase,
@@ -4732,11 +4734,13 @@ export async function startHotSheetWebClient() {
     upNextDisabledReason: upNextDisabledReasonFor(ticket),
     feedbackNeeded: ticket.needs_review ?? ticket.feedback_needed,
     blocked: hasUnresolvedBlocker(ticket),
-    selected: selectedTicketSlugs.value.includes(ticket.slug),
+    selected: selectedTicketKeys.value.includes(ticket.qualified_id),
     cutPending: Boolean(
       clipboard?.cut &&
       clipboard.source.id === project()?.id &&
-      clipboard.tickets.some((item) => item.slug === ticket.slug),
+      clipboard.tickets.some(
+        (item) => item.connection_id === ticket.connection_id && item.native_id === ticket.native_id,
+      ),
     ),
     busy: isTicketActivelyWorkedOn(ticket),
     claimEta: claimEtaPresentation(ticket, claimEtaClock.value),
@@ -5406,7 +5410,7 @@ export async function startHotSheetWebClient() {
     partialSourcesByProject,
     boardColumnPages,
     defaultProviders,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     selectedTicket,
     corruptTickets,
     selectedCorruptKey,
@@ -6194,11 +6198,11 @@ export async function startHotSheetWebClient() {
       set blockedReasonDraftBase(value) {
         blockedReasonDraftBase = value;
       },
-      get bulkTicketSlugs() {
-        return bulkTicketSlugs;
+      get bulkTicketKeys() {
+        return bulkTicketKeys;
       },
-      set bulkTicketSlugs(value) {
-        bulkTicketSlugs = value;
+      set bulkTicketKeys(value) {
+        bulkTicketKeys = value;
       },
       get clipboard() {
         return clipboard;
@@ -6269,7 +6273,7 @@ export async function startHotSheetWebClient() {
     ticketRowsByProject,
     ticketCountsByProject,
     selectedTicket,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     selectedCorruptKey,
     selectedView,
     ticketCollectionState,
@@ -7580,7 +7584,7 @@ export async function startHotSheetWebClient() {
       ),
     customViewFor,
     priority,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     status,
     ticketCloseDialog,
     ticketContextMenu,
@@ -7877,7 +7881,7 @@ export async function startHotSheetWebClient() {
     },
     toolLabel: aiToolLabel,
     groups: () => ticketGroups.groups(),
-    rowsFor: (slugs) => tickets.value.filter((ticket) => slugs.includes(ticket.slug)),
+    rowsFor: (keys) => tickets.value.filter((ticket) => keys.includes(ticket.qualified_id)),
     disabledReason: (slugs) => ticketGroups.disabledReason(slugs),
     assignExisting: (slugs, group) => ticketGroups.setGroup(slugs, group),
     assignNew: (name, slugs) => ticketGroups.createAndAssignGroup(name, slugs),
@@ -8015,7 +8019,7 @@ export async function startHotSheetWebClient() {
     selectedInspectorProps,
     selectedRows,
     selectedTicket,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     selectedView,
     sort,
     sortDirection,
@@ -8143,7 +8147,7 @@ export async function startHotSheetWebClient() {
     selectedProjectRestoreRoot,
     selectedRows,
     selectedTicket,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     selectedView,
     settingsCategory,
     commandSettingsReady,
@@ -8180,7 +8184,7 @@ export async function startHotSheetWebClient() {
         : entry.kind === 'loading'
           ? entry.slug
           : entry.frameId === PHONE_WORKSPACE_READER
-            ? (selectedTicket.value?.slug ?? selectedTicketSlugs.value.at(0) ?? 'Ticket')
+            ? (selectedTicket.value?.slug ?? selectedRows().at(0)?.slug ?? 'Ticket')
             : (linkedReaderStack.value.find((frame) => frame.id === entry.frameId)?.ticket.slug ?? 'Ticket'),
     projectTabActionCompact,
     projectDashboardsFolded,
@@ -8621,7 +8625,7 @@ export async function startHotSheetWebClient() {
     openTicketMenu: (member, x, y) => {
       ticketContextMenu.value = {
         ...viewportSafePointerPosition(x, y, window.innerWidth, window.innerHeight),
-        ticketSlug: member.slug,
+        ticketKey: `${member.connection_id}:${member.id}`,
         qualifiedId: `${member.connection_id}:${member.id}`,
         hideUpNext: true,
       };
@@ -8918,8 +8922,8 @@ export async function startHotSheetWebClient() {
         },
       },
     },
-    runAutomaticTicketGroup: (slugs) => {
-      void automaticTicketGrouping.run(slugs);
+    runAutomaticTicketGroup: (keys) => {
+      void automaticTicketGrouping.run(keys);
     },
     openProjectPicker,
     chooseLocalProject,
@@ -9022,7 +9026,7 @@ export async function startHotSheetWebClient() {
     queueCorruptTicketRepair,
     corruptTickets,
     selectedCorruptKey,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     setInspectorVisible,
     statsProjectId,
     setShellMode,
@@ -9653,11 +9657,11 @@ export async function startHotSheetWebClient() {
     set pendingTerminalFocus(value) {
       terminalDrawer.pendingTerminalFocus = value;
     },
-    get bulkTicketSlugs() {
-      return bulkTicketSlugs;
+    get bulkTicketKeys() {
+      return bulkTicketKeys;
     },
-    set bulkTicketSlugs(value) {
-      bulkTicketSlugs = value;
+    set bulkTicketKeys(value) {
+      bulkTicketKeys = value;
     },
     get ticketLinkReturnFocus() {
       return ticketLinkReturnFocus;
@@ -9840,7 +9844,7 @@ export async function startHotSheetWebClient() {
       scheduleProjectSessionPersistence();
       if (link.ticket) {
         const ticket = (await new Api(target.apiPath).checkoutTicket(target.id, link.ticket)).ticket;
-        selectedTicketSlugs.value = [ticket.slug];
+        selectedTicketKeys.value = [ticket.qualified_id];
         presentTicket(ticket);
         presentTicketReaderDialog('workspace-reader', undefined, () => {
           readerOpen.value = true;

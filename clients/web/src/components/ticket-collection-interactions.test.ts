@@ -36,8 +36,20 @@ function row(slug: string) {
   rows.set(slug, element);
   return element;
 }
+/** A row drawn with a selection key (HS2-0SB96H): two sources' rows can share `slug`. */
+function keyedRow(key: string, slug: string) {
+  const element = {
+    dataset: { ticketKey: key, ticketSlug: slug },
+    closest: () => null,
+    focus: () => focused.push(key),
+  } as unknown as HTMLElement;
+  rows.set(key, element);
+  return element;
+}
 const root = {
   querySelector: (selector: string) => {
+    const key = /data-ticket-key="([^"]+)"/.exec(selector)?.[1];
+    if (key) return rows.get(key) ?? null;
     const slug = /data-ticket-slug="([^"]+)"/.exec(selector)?.[1];
     return slug ? (rows.get(slug) ?? null) : null;
   },
@@ -60,7 +72,7 @@ const focused: string[] = [];
 function bindings(selected: string[] = []) {
   let menu: TicketCollectionMenu | undefined;
   const value = {
-    selectedSlugs: () => selected,
+    selectedKeys: () => selected,
     selectionOrder: () => ['A', 'B', 'C'],
     select: vi.fn(),
     isSelectAll: (keyboard: KeyboardEvent) => keyboard.metaKey && keyboard.key === 'a',
@@ -170,7 +182,7 @@ describe('wireTicketCollection (HS2-RWY78R)', () => {
     const contextmenu = handler('contextmenu', rowSelector);
     contextmenu(event('contextmenu', { clientX: 10, clientY: 20 }), row('A'));
     expect(state.select).not.toHaveBeenCalled();
-    expect(state.contextMenu()).toMatchObject({ ticketSlug: 'A' });
+    expect(state.contextMenu()).toMatchObject({ ticketKey: 'A' });
     const field = { dataset: { contextField: 'priority', contextValue: 'high' } } as unknown as Element;
     handler('click', '[data-context-field]')(event('click'), field);
     expect(state.onContextField).toHaveBeenCalledWith('priority', 'high', ['A', 'B']);
@@ -197,7 +209,7 @@ describe('wireTicketCollection (HS2-RWY78R)', () => {
       // HS2-3SJ5G8: a collapsed group between the rows contributes its hidden members in place.
       collapsed = {
         matches: () => false,
-        getAttribute: (name: string) => (name === 'data-ticket-group-hidden-slugs' ? '["H1","H2"]' : null),
+        getAttribute: (name: string) => (name === 'data-ticket-group-hidden-keys' ? '["H1","H2"]' : null),
       },
       column = {
         dataset: { columnId: 'done' },
@@ -260,12 +272,12 @@ describe('wireTicketCollection (HS2-RWY78R)', () => {
     const state = { ...bindings(['A', 'B']), onContextGroup: vi.fn() };
     wireTicketCollection(root, state);
     // The milestone inspector opened this menu for C, with A and B selected in the list.
-    state.setContextMenu({ x: 10, y: 20, ticketSlug: 'C', qualifiedId: 'git:c' });
+    state.setContextMenu({ x: 10, y: 20, ticketKey: 'C', qualifiedId: 'git:c' });
     handler('click', '[data-context-field]')(event('click'), {
       dataset: { contextField: 'priority', contextValue: 'high' },
     } as unknown as Element);
     expect(state.onContextField).toHaveBeenCalledWith('priority', 'high', ['C']);
-    state.setContextMenu({ x: 10, y: 20, ticketSlug: 'C', qualifiedId: 'git:c' });
+    state.setContextMenu({ x: 10, y: 20, ticketKey: 'C', qualifiedId: 'git:c' });
     handler('click', '[data-context-action]')(event('click'), {
       dataset: { contextAction: 'Archive ticket' },
     } as unknown as Element);
@@ -276,5 +288,39 @@ describe('wireTicketCollection (HS2-RWY78R)', () => {
       dataset: { contextAction: 'Archive ticket' },
     } as unknown as Element);
     expect(state.onContextAction).toHaveBeenLastCalledWith('Archive ticket', ['A', 'B'], 'A');
+  });
+});
+
+describe('wireTicketCollection keys (HS2-0SB96H)', () => {
+  it('selects, walks, and targets two sources that share a slug by their keys', () => {
+    const state = { ...bindings(['github:A']), selectionOrder: () => ['git:A', 'github:A'] };
+    wireTicketCollection(root, state);
+    const git = keyedRow('git:A', 'HS2-SAME'),
+      github = keyedRow('github:A', 'HS2-SAME');
+    handler('click', rowSelector)(event('click', { metaKey: true }), github);
+    expect(state.select).toHaveBeenLastCalledWith(
+      'github:A',
+      { range: false, toggle: true },
+      ['git:A', 'github:A'],
+      github,
+      expect.anything(),
+    );
+    // Arrow Up from the GitHub row lands on the git row, found by its key rather than the shared slug.
+    handler('keydown', rowSelector)(event('keydown', { key: 'ArrowUp' }), github);
+    expect(focused).toEqual(['git:A']);
+    expect(state.select).toHaveBeenLastCalledWith(
+      'git:A',
+      { range: false },
+      ['git:A', 'github:A'],
+      git,
+      expect.anything(),
+    );
+    // A menu on the selected GitHub row targets only its key, never the git sibling.
+    handler('contextmenu', rowSelector)(event('contextmenu', { clientX: 4, clientY: 4 }), github);
+    expect(state.contextMenu()).toMatchObject({ ticketKey: 'github:A' });
+    handler('click', '[data-context-action]')(event('click'), {
+      dataset: { contextAction: 'Archive ticket' },
+    } as unknown as Element);
+    expect(state.onContextAction).toHaveBeenLastCalledWith('Archive ticket', ['github:A'], 'github:A');
   });
 });

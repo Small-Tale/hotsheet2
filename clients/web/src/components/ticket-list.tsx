@@ -117,7 +117,7 @@ export function TicketList({
                     scope="list"
                     collapsed={collapsedGroups.includes(segment.key)}
                     dropTarget={dropGroup === segment.key}
-                    memberSlugs={segment.items.map((ticket) => ticket.slug)}
+                    memberKeys={segment.items.map((ticket) => ticket.qualifiedId ?? ticket.slug)}
                   >
                     <List gap="none" rootAttributes={{ role: 'none' }}>
                       {rows(segment.items, selectedCount === segment.items.length ? 'group' : undefined)}

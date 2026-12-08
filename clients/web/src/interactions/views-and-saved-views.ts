@@ -21,7 +21,7 @@ import { type Control } from './types';
 /** Live application bindings used by this handler group. */
 export interface ViewAndSavedViewInteractionsDependencies {
   readonly selectedCorruptKey: Signal<string | undefined>;
-  readonly selectedTicketSlugs: Signal<string[]>;
+  readonly selectedTicketKeys: Signal<string[]>;
   ticketSelectionAnchor: string | undefined;
   readonly selectedTicket: Signal<FullTicket | null>;
   readonly selectTicketView: (next: TicketView, { refresh }?: { refresh?: boolean }) => void;
@@ -49,7 +49,7 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
   const lifetime = createScope();
   const {
     selectedCorruptKey,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     selectedTicket,
     selectTicketView,
     isEditableEvent,
@@ -103,7 +103,7 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
       )
         return;
       selectedCorruptKey.value = undefined;
-      selectedTicketSlugs.value = [];
+      selectedTicketKeys.value = [];
       dependencies.ticketSelectionAnchor = undefined;
       selectedTicket.value = null;
     }),

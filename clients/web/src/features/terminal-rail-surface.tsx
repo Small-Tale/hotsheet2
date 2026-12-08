@@ -69,7 +69,7 @@ export interface TerminalRailSurfaceDependencies {
   previewInspectorProps: ReturnType<typeof createInspectorSurface>['previewInspectorProps'];
   selectedRows: () => WireTicketRow[];
   selectedTicket: Signal<FullTicket | null>;
-  selectedTicketSlugs: Signal<string[]>;
+  selectedTicketKeys: Signal<string[]>;
   selectedView: Signal<TicketView>;
   sort: { value: WorkspaceSort };
   sortDirection: { value: WorkspaceSortDirection };
@@ -93,14 +93,15 @@ export interface TerminalRailSurfaceDependencies {
  */
 export function railDetailSource(
   screen: 'root' | 'ticket',
-  selectedSlugs: readonly string[],
-  loadedSlug: string | undefined,
+  selectedKeys: readonly string[],
+  loadedKey: string | undefined,
   selectedRows: readonly WireTicketRow[],
 ): { kind: 'loaded' } | { kind: 'preview'; row: WireTicketRow } | undefined {
-  if (screen !== 'ticket' || selectedSlugs.length !== 1) return undefined;
-  const slug = selectedSlugs[0];
-  if (loadedSlug === slug) return { kind: 'loaded' };
-  const row = selectedRows.find((ticket) => ticket.slug === slug);
+  if (screen !== 'ticket' || selectedKeys.length !== 1) return undefined;
+  // Selection keys are source-qualified ids (HS2-0SB96H).
+  const key = selectedKeys[0];
+  if (loadedKey === key) return { kind: 'loaded' };
+  const row = selectedRows.find((ticket) => ticket.qualified_id === key);
   return row ? { kind: 'preview', row } : undefined;
 }
 
@@ -133,7 +134,7 @@ export function createTerminalRailSurface(dependencies: TerminalRailSurfaceDepen
     previewInspectorProps,
     selectedRows,
     selectedTicket,
-    selectedTicketSlugs,
+    selectedTicketKeys,
     selectedView,
     sort,
     sortDirection,
@@ -213,8 +214,8 @@ export function createTerminalRailSurface(dependencies: TerminalRailSurfaceDepen
     // partial detail while the full detail loads, under the same key (HS2-1ABEYX).
     const railSource = railDetailSource(
         terminalRailScreen.value,
-        selectedTicketSlugs.value,
-        selectedTicket.value?.slug,
+        selectedTicketKeys.value,
+        selectedTicket.value?.qualified_id,
         selection,
       ),
       railInspectorProps =

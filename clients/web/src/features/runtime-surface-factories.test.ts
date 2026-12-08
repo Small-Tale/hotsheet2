@@ -18,7 +18,8 @@ afterEach(() => {
   resetFeatureSettings();
 });
 
-const row = (slug: string, status: string) => ({ slug, status, connection_id: 'git' }) as WireTicketRow;
+const row = (slug: string, status: string) =>
+  ({ slug, qualified_id: slug, status, connection_id: 'git' }) as WireTicketRow;
 
 describe('runtime surface factories (HS2-K0VC2C)', () => {
   it('projects terminal operations from the selected rows and other projects cached rows', () => {
@@ -46,7 +47,7 @@ describe('runtime surface factories (HS2-K0VC2C)', () => {
       isGitSource: () => true,
       customViewFor: (view) => (view === 'custom:x' ? { id: 'x', name: 'Mine', query: {} } : undefined) as never,
       priority: (value) => (value ?? 'default') as TicketPriority,
-      selectedTicketSlugs: signal([]),
+      selectedTicketKeys: signal([]),
       status: (value) => (value ?? 'not_started') as TicketStatus,
       ticketCloseDialog: signal(undefined),
       ticketContextMenu: signal(undefined),
@@ -73,14 +74,14 @@ describe('runtime surface factories (HS2-K0VC2C)', () => {
   });
 
   it('HS2-2Z11A5 composes follow-up creation only for Git source rows', () => {
-    const menu = signal({ x: 0, y: 0, ticketSlug: 'EXTERNAL' });
+    const menu = signal({ x: 0, y: 0, ticketKey: 'EXTERNAL' });
     const surface = createTicketViewSurface({
       canStageNewTicketAttachments: () => false,
       capabilitiesFor: () => ({ update: true }) as Capabilities,
       isGitSource: (connectionId) => connectionId === 'git',
       customViewFor: () => undefined,
       priority: (value) => (value ?? 'default') as TicketPriority,
-      selectedTicketSlugs: signal([]),
+      selectedTicketKeys: signal([]),
       status: (value) => (value ?? 'not_started') as TicketStatus,
       ticketCloseDialog: signal(undefined),
       ticketContextMenu: menu,
@@ -95,7 +96,7 @@ describe('runtime surface factories (HS2-K0VC2C)', () => {
       ),
     });
     expect(String(surface.ticketContextMenuSurface())).not.toContain('data-context-action="Create follow-up"');
-    menu.value = { x: 0, y: 0, ticketSlug: 'GIT' };
+    menu.value = { x: 0, y: 0, ticketKey: 'GIT' };
     expect(String(surface.ticketContextMenuSurface())).toContain('data-context-action="Create follow-up"');
   });
 
@@ -107,10 +108,10 @@ describe('runtime surface factories (HS2-K0VC2C)', () => {
       isGitSource: () => true,
       customViewFor: () => undefined,
       priority: (value) => (value ?? 'default') as TicketPriority,
-      selectedTicketSlugs: signal([]),
+      selectedTicketKeys: signal([]),
       status: (value) => (value ?? 'not_started') as TicketStatus,
       ticketCloseDialog: signal(undefined),
-      ticketContextMenu: signal({ x: 0, y: 0, ticketSlug: 'GIT' }),
+      ticketContextMenu: signal({ x: 0, y: 0, ticketKey: 'GIT' }),
       ticketGroups: () => [],
       ticketGroupName: (group) => group,
       ticketGroupMergeable: () => false,

@@ -107,7 +107,7 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       expect(collection.querySelector('[data-component="job-summary"] [draggable="true"]')).toBeNull();
       expect(collection.querySelector('[data-component="job-summary"] button')).toBeNull();
       const selection = collection.querySelector<HTMLElement>('[data-ticket-selection-root]')!;
-      expect(collectionSelectAll(selection).slugs).toEqual([ticket.slug]);
+      expect(collectionSelectAll(selection).keys).toEqual([ticket.slug]);
       expect(inspector.textContent).toContain('Select a Job to See Its Details');
       option().click();
       expect(resource.state.peek().selected).toBe(job.id);
