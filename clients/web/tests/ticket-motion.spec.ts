@@ -192,19 +192,24 @@ test('naturally moves a container overlay while both columns reflow together', a
       destinationFinal = destinationSibling.getBoundingClientRect().top,
       movingFinal = moving.getBoundingClientRect();
     motion.animateTicketMotion(snapshot, document, false);
-    await new Promise((resolve) => {
-      requestAnimationFrame(() => {
-        resolve(undefined);
-      });
-    });
+    // HS2-W6WECJ: sample the overlay at exact animation times (see HS2-Y3XGXD above). On a loaded
+    // macOS runner the animation was still pending its first frame when a 110 ms wall-clock timer
+    // fired, so the "midpoint" read the start position.
+    const animations = document.getAnimations(),
+      seek = (ms: number) => {
+        for (const animation of animations) {
+          animation.pause();
+          animation.currentTime = ms;
+        }
+      };
+    seek(0);
     const ghost = document.querySelector<HTMLElement>('[data-ticket-motion-ghost="move"]')!,
       ghostStart = ghost.getBoundingClientRect();
-    await new Promise((resolve) => {
-      setTimeout(resolve, 110);
-    });
+    seek(110);
     const ghostMid = ghost.getBoundingClientRect(),
       sourceMid = sourceSibling.getBoundingClientRect().top,
       destinationMid = destinationSibling.getBoundingClientRect().top;
+    for (const animation of animations) animation.play();
     await motion.waitForTicketMotionSettled();
     return {
       sourceStart,

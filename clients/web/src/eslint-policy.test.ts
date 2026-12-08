@@ -39,9 +39,9 @@ describe('web ESLint policy', () => {
     // root (HS2-D7QM9D), so a capture settled on it can show a half-transparent dialog. Only these
     // sites read document animations on purpose: they seek or finish specific light-DOM motion.
     const intentional: Record<string, number> = {
-      // Ticket list motion seeks and finishes row animations at exact times.
+      // Ticket list motion seeks and finishes row animations at exact times (HS2-Y3XGXD, HS2-W6WECJ).
       'providers.spec.ts': 2,
-      'ticket-motion.spec.ts': 2,
+      'ticket-motion.spec.ts': 3,
       // Waits only for the Workbench rails' transform transitions.
       'settings-medium-width.spec.ts': 1,
     };
