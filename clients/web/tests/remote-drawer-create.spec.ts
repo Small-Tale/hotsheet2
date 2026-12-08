@@ -544,9 +544,18 @@ test('follows remote role changes live and locks rename and close while read-onl
     await expect(terminalTab).toHaveCount(1);
     await expect.poll(() => changeSockets.length).toBeGreaterThan(0);
 
-    // Read-only: the terminal tab has no close, and every command in its menu says why and does nothing.
+    // Read-only: the terminal tab keeps its close in place but unavailable with the drawer's reason
+    // (HS2-JQASYR), and every command in its menu says why and does nothing.
+    // Kerf drops the close's data-action while it is unavailable, so find it by its name.
+    const close = terminalTab.getByRole('button', { name: /^Close / }),
+      tabWidth = async () => Math.round((await terminalTab.boundingBox())!.width);
     const expectLocked = async () => {
-      await expect(terminalTab.locator('[data-action="close-terminal-tab"]')).toHaveCount(0);
+      await expect(close).toHaveCount(1);
+      await expect(close).toBeDisabled();
+      await expect(close).toHaveAccessibleDescription(readOnly);
+      await terminalTab.getByRole('tab').focus();
+      await page.keyboard.press('Delete');
+      await expect(terminalTab).toHaveCount(1);
       await terminalTab.click({ button: 'right' });
       for (const name of ['Rename…', 'Close Tab', 'Close All Tabs']) {
         const item = menu.getByRole('menuitem', { name, exact: true });
@@ -558,6 +567,7 @@ test('follows remote role changes live and locks rename and close while read-onl
       await page.keyboard.press('Escape');
     };
     await expectLocked();
+    const lockedWidth = await tabWidth();
     await terminalTab.getByRole('tab').click();
     await expect(drawer.locator('[data-component="terminal-viewport"]')).toHaveCount(0);
     for (const [width, height] of [
@@ -585,7 +595,10 @@ test('follows remote role changes live and locks rename and close while read-onl
     expect(sessionReads.length).toBe(before + 1);
     await expect(drawer.locator('[data-component="terminal-viewport"]')).toContainText('Live remote output');
     expect(attached).toHaveLength(1);
+    await expect(close).toBeEnabled();
     await expect(terminalTab.locator('[data-action="close-terminal-tab"]')).toHaveCount(1);
+    // The close was there all along, so the role change does not resize the tab.
+    expect(Math.abs((await tabWidth()) - lockedWidth)).toBeLessThanOrEqual(1);
     await terminalTab.click({ button: 'right' });
     await expect(menu.getByRole('menuitem', { name: 'Rename…' })).not.toHaveAttribute('aria-disabled', 'true');
     await page.screenshot({

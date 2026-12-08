@@ -62,12 +62,6 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   since ⌘M is the OS window's. Interim decision waiting on Kerf `KF-HZTE26`:
   `PopupMenu` items have no second line, so a long title wraps at phone width. See
   [06-clients.md](06-clients.md) §6.3.
-- A read-only remote project's terminal tabs (HS2-X8E1M2) keep their place, but their context
-  menu commands are disabled with the drawer's Read-Only Access reason. Interim deviation from
-  interaction-conventions "Actions and feedback" (keep controls mounted, disable with a reason),
-  waiting on Kerf `KF-M6YVD5`: `TabBarItem` has no disabled close button with a reason, so those
-  tabs are fixed (`closable={false}`) until access returns. See
-  [08-distributed-and-remote.md](08-distributed-and-remote.md) §8.2.3.
 - Permission decisions remain visible across projects. Their automatic timers are
   explicit per-project choices and pause when hidden. See
   [05-ai-tool-plugins.md](05-ai-tool-plugins.md) §5.7.

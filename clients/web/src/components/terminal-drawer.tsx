@@ -307,9 +307,9 @@ export function TerminalDrawer({
               // Narrow drawers (phones) truncate terminal names sooner.
               labelMaxWidth={width <= 768 ? 112 : 144}
               selectAction="select-drawer-item"
-              // HS2-X8E1M2: the server would refuse to end a read-only remote terminal. Kerf has no
-              // disabled close with a reason yet (KF-M6YVD5), so the tab is fixed and its menu says why.
-              closable={!accessNotice}
+              // HS2-X8E1M2: the server would refuse to end a read-only remote terminal, so its close
+              // stays in place but unavailable, with the drawer's reason (Kerf KF-M6YVD5, HS2-JQASYR).
+              closeDisabledReason={accessNotice?.detail}
               closeAction="close-terminal-tab"
               closeIcon={<LucideIcon icon={X} name="x" />}
               rootAttributes={{

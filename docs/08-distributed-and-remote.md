@@ -542,10 +542,12 @@ when the stream drops after it was live, the desktop re-reads that server's
 of events share one read, and one more follows a change during a read. Nothing reads on a
 timer. So an upgrade attaches existing terminals and re-enables the drawer while the tab
 stays open, and a downgrade locks it before anything is refused. While the drawer shows a
-Read-Only or No Access notice, its terminal tabs have no close button, every command in a
-terminal tab's context menu (Rename, the Close commands, takeover and feedback) is disabled
-with the notice's reason, and closing tabs from an AI chat tab closes only chats. Kerf's
-TabBarItem has no disabled close with a reason yet (KF-M6YVD5), so the tab is fixed for now.
+Read-Only or No Access notice, its terminal tabs keep their close button in place but
+unavailable, with the notice's reason as its tooltip and description (Kerf
+`closeDisabledReason`, KF-M6YVD5, HS2-JQASYR), so a role change never resizes the tab; Delete
+and Backspace do not close it. Every command in a terminal tab's context menu (Rename, the
+Close commands, takeover and feedback) is disabled with the same reason, and closing tabs from
+an AI chat tab closes only chats.
 
 **Remote AI prompts (HS2-HSFVHC).** A question or permission prompt raised by an AI
 session in a remote tab's terminal is answered through that tab's project API on the
