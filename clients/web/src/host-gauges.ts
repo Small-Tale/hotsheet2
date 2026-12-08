@@ -27,8 +27,9 @@ export interface HostGaugeReadings {
    * no sample carries a time; `current` is false once every sample is past its freshness cutoff or the feed errs. */
   report?: { ageMs?: number; current: boolean };
   /**
-   * HS2-RV6YTR: when these readings were projected, on the host gauges' own tick. The AI usage graph
-   * beside them ends its time axis here, so it moves on the same tick.
+   * HS2-RV6YTR: the host gauges' tick, the sample time of the newest current CPU or hardware frame. The AI
+   * usage graph beside them ends its time axis here, so it moves when the gauges do. It changes only when a
+   * frame arrives, never on an unrelated render; absent while no live frame is current.
    */
   nowMs?: number;
 }
@@ -101,6 +102,12 @@ export function hostGaugeReadings(
   const hardwareCurrent = !hardware?.error && Number.isFinite(hardwareAt) && nowMs - hardwareAt < FAST_FRAME_MAX_AGE_MS;
   const newestAt = Math.max(...[fastAt, sampledAt, hardwareAt].filter(Number.isFinite));
   const current = (Number.isFinite(fastAt) && !fastStale) || (snapshot !== undefined && !stale) || hardwareCurrent;
+  // The newest live frame's own time, not the render's clock (HS2-RV6YTR).
+  const liveTimes = [
+    ...(Number.isFinite(fastAt) && !fastStale ? [fastAt] : []),
+    ...(hardwareCurrent ? [hardwareAt] : []),
+  ];
+  const tickAt = liveTimes.length ? Math.max(...liveTimes) : undefined;
   const failed = Boolean(health?.error || cpuFeed?.error || hardware?.error);
   const hasReport =
     snapshot !== undefined ||
@@ -112,7 +119,7 @@ export function hostGaugeReadings(
     hostName: snapshot?.host.name.trim() || fallbackName,
     // Older servers' HTTP 404 becomes an unsupported hardware placeholder with no readings.
     hasReport,
-    nowMs,
+    ...(tickAt === undefined ? {} : { nowMs: tickAt }),
     cpu,
     memory,
     ...(total != null && Number.isFinite(total) && total > 0 ? { memoryTotalBytes: total } : {}),

@@ -54,7 +54,7 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
     expect(hostGaugeReadings(health(16 * gib, 32 * gib), fastCpu(0, 2_000), 'Remote host', now)).toEqual({
       hostName: 'Studio',
       hasReport: true,
-      nowMs: now,
+      nowMs: now - 2_000,
       cpu: { status: 'live', percent: 0, valueText: '0%' },
       memory: { status: 'live', percent: 50, valueText: '50%, 16 GB of 32 GB used' },
       memoryTotalBytes: 32 * gib,
@@ -131,7 +131,6 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
     expect(expired).toEqual({
       hostName: 'Studio',
       hasReport: true,
-      nowMs: now,
       cpu: { status: 'stale' },
       memory: { status: 'stale' },
       // A stale sample still states the host's physical memory, which does not change (HS2-NX41K9).
@@ -146,7 +145,6 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
     expect(hostGaugeReadings(undefined, fastCpu(27, 15_000), 'Build server', now)).toEqual({
       hostName: 'Build server',
       hasReport: true,
-      nowMs: now,
       cpu: { status: 'stale' },
       memory: { status: 'unavailable' },
       cpuCoreCount: 1,
@@ -237,5 +235,31 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
     expect(host(undefined, undefined, demoHardwareFrame(now)).hasReport).toBe(true);
     expect(host(undefined, undefined, { ...unsupported, status: 'unavailable' }).hasReport).toBe(true);
     expect(host(undefined, undefined, unsupported).hasReport).toBe(false);
+  });
+  it('HS2-RV6YTR ticks the AI graph on the newest live frame, never on the render clock', () => {
+    const at = (
+      renderMs: number,
+      cpu?: Parameters<typeof hostGaugeReadings>[1],
+      hardware?: Parameters<typeof hostGaugeReadings>[4],
+    ) => hostGaugeReadings(undefined, cpu, 'This Computer', renderMs, hardware).nowMs;
+    // Two renders between frames see the same tick: an unrelated render changes nothing.
+    expect(at(now, fastCpu(10, 2_000))).toBe(now - 2_000);
+    expect(at(now + 700, fastCpu(10, 2_000))).toBe(now - 2_000);
+    // The newer of a current CPU and hardware frame wins.
+    const hardware = (ago: number) =>
+      ({
+        frame: {
+          seq: 4,
+          status: 'live',
+          sampled_at: new Date(now - ago).toISOString(),
+          interval_ms: 2_000,
+          readings: null,
+        },
+      }) as never;
+    expect(at(now, fastCpu(10, 3_000), hardware(1_000))).toBe(now - 1_000);
+    // A stale or missing feed makes no tick, so the graph falls back to whole minutes.
+    expect(at(now, fastCpu(10, 15_000))).toBeUndefined();
+    expect(at(now)).toBeUndefined();
+    expect(at(now, { error: 'offline' })).toBeUndefined();
   });
 });
