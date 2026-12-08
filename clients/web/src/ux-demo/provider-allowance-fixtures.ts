@@ -1,0 +1,73 @@
+import type { AllowanceWindow, ProviderAccountUsage, ProviderUsageSnapshot } from '../provider-allowances';
+
+/**
+ * HS2-DWH09K: synthetic provider allowance snapshots for the demo and tests, in the server's shape.
+ * Times are relative to `now` so labels read the same on any day.
+ */
+const HOUR = 60 * 60 * 1000;
+
+const window = (
+  now: number,
+  percent: number | null,
+  minutes: number,
+  resetsInHours: number | null,
+  availability: AllowanceWindow['availability'] = 'available',
+  observedHoursAgo = 0,
+): AllowanceWindow => ({
+  availability,
+  percent_remaining: percent,
+  duration_minutes: minutes,
+  resets_at_ms: resetsInHours === null ? null : now + resetsInHours * HOUR,
+  observed_at_ms: now - observedHoursAgo * HOUR,
+});
+
+const account = (
+  provider: string,
+  accountName: string,
+  windows: Record<string, AllowanceWindow>,
+  availability: ProviderAccountUsage['availability'] = 'available',
+  credits: ProviderAccountUsage['subscription']['buckets'][string]['credits'] = null,
+): ProviderAccountUsage => ({
+  provider,
+  account: accountName,
+  availability,
+  subscription: { buckets: Object.keys(windows).length || credits ? { [provider]: { windows, credits } } : {} },
+});
+
+/** Claude Code and Codex with 5-hour and weekly windows, one under 25% and one exhausted, and credits. */
+export function normalAllowances(now: number): ProviderUsageSnapshot {
+  return {
+    host_id: 'demo-host',
+    as_of_ms: now,
+    accounts: [
+      account('claude', 'default', {
+        primary: window(now, 62, 300, 2),
+        secondary: window(now, 88, 10_080, 72),
+      }),
+      account('codex', 'default', {
+        primary: window(now, 18, 300, 3),
+        secondary: window(now, 0, 10_080, 48),
+      }),
+      account('antigravity', 'default', {}, 'available', {
+        has_credits: true,
+        unlimited: false,
+        balance: { amount: '12.40', observed_at_ms: now },
+        observed_at_ms: now,
+      }),
+    ],
+  };
+}
+
+/** Two accounts of one provider (full and stale), an unavailable one, and one that reports nothing. */
+export function edgeAllowances(now: number): ProviderUsageSnapshot {
+  return {
+    host_id: 'demo-host',
+    as_of_ms: now,
+    accounts: [
+      account('claude', 'work', { primary: window(now, 100, 300, 4) }),
+      account('claude', 'personal', { primary: window(now, 41, 300, 1, 'stale', 1) }),
+      account('codex', 'default', {}, 'unavailable'),
+      account('gemini', 'default', {}),
+    ],
+  };
+}

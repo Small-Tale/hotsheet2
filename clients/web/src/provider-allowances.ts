@@ -1,0 +1,237 @@
+import { type ResponseParser, ServerResponseShapeError } from './server-response-parsers';
+
+/**
+ * HS2-DWH09K: the host's AI provider allowances (`GET /host-health/provider-usage`, HS2-81BSTR) and
+ * how the Host Stats page reads them. The server keeps the snapshot; `provider_usage` change events
+ * say it changed, so the client reads it once and then only on those events or a stream resync.
+ */
+
+export type UsageAvailability = 'available' | 'stale' | 'unavailable' | 'unsupported';
+
+export interface AllowanceWindow {
+  availability: UsageAvailability;
+  percent_remaining: number | null;
+  duration_minutes: number | null;
+  resets_at_ms: number | null;
+  observed_at_ms: number;
+}
+
+export interface AllowanceCredits {
+  has_credits: boolean;
+  unlimited: boolean;
+  balance: { amount: string; observed_at_ms: number } | null;
+  observed_at_ms: number;
+}
+
+export interface AllowanceBucket {
+  windows: Record<string, AllowanceWindow>;
+  credits: AllowanceCredits | null;
+}
+
+export interface ProviderAccountUsage {
+  provider: string;
+  account: string;
+  availability: UsageAvailability;
+  subscription: { buckets: Record<string, AllowanceBucket> };
+}
+
+export interface ProviderUsageSnapshot {
+  host_id: string | null;
+  as_of_ms: number;
+  accounts: ProviderAccountUsage[];
+}
+
+const AVAILABILITY: readonly string[] = ['available', 'stale', 'unavailable', 'unsupported'];
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const nullableNumber = (value: unknown) => value === null || (typeof value === 'number' && Number.isFinite(value));
+const timestamp = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+function isWindow(value: unknown): value is AllowanceWindow {
+  return (
+    isRecord(value) &&
+    AVAILABILITY.includes(value.availability as string) &&
+    nullableNumber(value.percent_remaining) &&
+    nullableNumber(value.duration_minutes) &&
+    nullableNumber(value.resets_at_ms) &&
+    timestamp(value.observed_at_ms)
+  );
+}
+
+function isCredits(value: unknown): value is AllowanceCredits | null {
+  if (value === null || value === undefined) return true;
+  if (!isRecord(value) || typeof value.has_credits !== 'boolean' || typeof value.unlimited !== 'boolean') return false;
+  const balance = value.balance;
+  return (
+    (balance === null ||
+      balance === undefined ||
+      (isRecord(balance) && typeof balance.amount === 'string' && timestamp(balance.observed_at_ms))) &&
+    timestamp(value.observed_at_ms)
+  );
+}
+
+function isAccount(value: unknown): value is ProviderAccountUsage {
+  if (!isRecord(value) || typeof value.provider !== 'string' || typeof value.account !== 'string') return false;
+  if (!AVAILABILITY.includes(value.availability as string) || !isRecord(value.subscription)) return false;
+  const buckets = value.subscription.buckets;
+  return (
+    isRecord(buckets) &&
+    Object.values(buckets).every(
+      (bucket) =>
+        isRecord(bucket) &&
+        isRecord(bucket.windows) &&
+        Object.values(bucket.windows).every(isWindow) &&
+        isCredits(bucket.credits),
+    )
+  );
+}
+
+/** `GET /host-health/provider-usage`: checks every field the readout reads. */
+export const parseProviderUsageSnapshot: ResponseParser<ProviderUsageSnapshot> = (value) => {
+  if (
+    !isRecord(value) ||
+    !(value.host_id === null || value.host_id === undefined || typeof value.host_id === 'string') ||
+    !timestamp(value.as_of_ms) ||
+    !Array.isArray(value.accounts) ||
+    !value.accounts.every(isAccount)
+  )
+    throw new ServerResponseShapeError('provider usage');
+  return value as unknown as ProviderUsageSnapshot;
+};
+
+/** Brand while there is room, warning under a quarter left, danger when exhausted (design v1). */
+export type AllowanceTone = 'brand' | 'warning' | 'danger';
+
+export interface AllowanceWindowView {
+  key: string;
+  /** "5 hours · resets 3:40 PM", "Weekly · limit until Thu", or "5 hours · as of 1:05 PM". */
+  label: string;
+  percent: number;
+  /** The accessible and visible value: "62% left". */
+  valueText: string;
+  tone: AllowanceTone;
+  stale: boolean;
+}
+
+export interface AllowanceProviderView {
+  key: string;
+  /** The provider, and the account when it is not the default one: "Codex", "Codex · work". */
+  name: string;
+  windows: AllowanceWindowView[];
+  /** A reading without a percent: "Unavailable", "Not supported", "Not reported", or a credit balance. */
+  detail?: string;
+}
+
+const PROVIDER_NAMES: Readonly<Record<string, string>> = {
+  claude: 'Claude Code',
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+  antigravity: 'Antigravity',
+  gemini: 'Gemini CLI',
+};
+
+export function providerName(provider: string): string {
+  return PROVIDER_NAMES[provider] ?? (provider ? provider[0].toUpperCase() + provider.slice(1) : 'AI provider');
+}
+
+/** A window's length in words: 300 minutes is "5 hours", 10080 "Weekly". */
+export function windowDuration(minutes: number | null): string | undefined {
+  if (!minutes || minutes <= 0) return undefined;
+  if (minutes === 7 * 24 * 60) return 'Weekly';
+  if (minutes === 24 * 60) return 'Daily';
+  // Compact, so a window's label and its reset fit the sidebar on one line (HS2-DWH09K).
+  if (minutes % (24 * 60) === 0) return `${minutes / (24 * 60)}d`;
+  if (minutes % 60 === 0) return `${minutes / 60}h`;
+  return `${minutes}m`;
+}
+
+/** A clock time today, else the weekday within a week, else the date. */
+export function allowanceTime(ms: number, now: number, locale?: string): string {
+  const at = new Date(ms),
+    today = new Date(now);
+  if (at.toDateString() === today.toDateString())
+    // A no-break space keeps a clock time and its day period together when the label wraps.
+    return at.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }).replace(/\s/gu, '\u00a0');
+  if (Math.abs(ms - now) < 6 * 24 * 60 * 60 * 1000) return at.toLocaleDateString(locale, { weekday: 'short' });
+  return at.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
+}
+
+export function allowanceTone(percent: number): AllowanceTone {
+  return percent <= 0 ? 'danger' : percent < 25 ? 'warning' : 'brand';
+}
+
+const DETAIL: Readonly<Record<Exclude<UsageAvailability, 'available' | 'stale'>, string>> = {
+  unavailable: 'Unavailable',
+  unsupported: 'Not supported',
+};
+
+function windowView(
+  bucketId: string,
+  windowId: string,
+  window: AllowanceWindow,
+  showBucket: boolean,
+  now: number,
+  locale?: string,
+): AllowanceWindowView | undefined {
+  if (window.percent_remaining === null) return undefined;
+  if (window.availability === 'unavailable' || window.availability === 'unsupported') return undefined;
+  const percent = Math.max(0, Math.min(100, Math.round(window.percent_remaining)));
+  const stale = window.availability === 'stale';
+  const duration = windowDuration(window.duration_minutes) ?? windowId;
+  const when = stale
+    ? `as of ${allowanceTime(window.observed_at_ms, now, locale)}`
+    : window.resets_at_ms === null
+      ? undefined
+      : `${percent === 0 ? 'limit until' : 'resets'} ${allowanceTime(window.resets_at_ms, now, locale)}`;
+  return {
+    key: `${bucketId}/${windowId}`,
+    label: [showBucket ? bucketId : undefined, duration, when].filter(Boolean).join(' · '),
+    percent,
+    valueText: `${percent}% left`,
+    tone: stale ? 'brand' : allowanceTone(percent),
+    stale,
+  };
+}
+
+function creditsDetail(credits: AllowanceCredits | null): string | undefined {
+  if (!credits) return undefined;
+  if (credits.unlimited) return 'Unlimited credits';
+  if (credits.balance) return `${credits.balance.amount} credits`;
+  return credits.has_credits ? undefined : 'No credits';
+}
+
+/**
+ * Every account of the snapshot as provider rows, each window shortest first. An account without a
+ * window percent says why: its availability, a credit balance, or "Not reported".
+ */
+export function allowanceProviders(
+  snapshot: ProviderUsageSnapshot,
+  now: number,
+  locale?: string,
+): AllowanceProviderView[] {
+  return snapshot.accounts.map((account) => {
+    const name =
+      account.account && account.account !== 'default'
+        ? `${providerName(account.provider)} · ${account.account}`
+        : providerName(account.provider);
+    const key = JSON.stringify([account.provider, account.account]);
+    if (account.availability === 'unavailable' || account.availability === 'unsupported')
+      return { key, name, windows: [], detail: DETAIL[account.availability] };
+    const buckets = Object.entries(account.subscription.buckets);
+    const showBucket = buckets.length > 1;
+    const windows = buckets
+      .flatMap(([bucketId, bucket]) =>
+        Object.entries(bucket.windows).map(([windowId, window]) => ({
+          view: windowView(bucketId, windowId, window, showBucket, now, locale),
+          minutes: window.duration_minutes ?? Number.MAX_SAFE_INTEGER,
+        })),
+      )
+      .filter((entry): entry is { view: AllowanceWindowView; minutes: number } => entry.view !== undefined)
+      .sort((a, b) => a.minutes - b.minutes)
+      .map(({ view }) => view);
+    const credits = buckets.map(([, bucket]) => creditsDetail(bucket.credits)).find(Boolean);
+    return windows.length > 0
+      ? { key, name, windows, ...(credits ? { detail: credits } : {}) }
+      : { key, name, windows, detail: credits ?? 'Not reported' };
+  });
+}

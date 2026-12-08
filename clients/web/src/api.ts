@@ -32,6 +32,7 @@ import type {
   PermissionSecretSuggestion,
 } from './permission-notifications';
 import { prioritiesToWire } from './priority-wire';
+import { parseProviderUsageSnapshot } from './provider-allowances';
 import { observeRequest } from './request-observer';
 import { beginServerRequest, describeServerRequest, endServerRequest } from './server-busy';
 import {
@@ -3788,6 +3789,8 @@ export class Api {
     }
   };
   hostHealthThresholds = () => this.parsed(parseHostHealthThresholds, '/host-health/thresholds');
+  /** HS2-DWH09K: the host's cached AI provider allowances; read once and on `provider_usage` events. */
+  hostProviderUsage = () => this.parsed(parseProviderUsageSnapshot, '/host-health/provider-usage');
   /** Include or ignore one disk in host health (HS2-NHK8V8); answers with the updated snapshot. */
   setHostHealthDisk = (id: string, monitor: boolean) =>
     this.parsed(parseHostHealth, '/host-health/disks', { method: 'PUT', body: JSON.stringify({ id, monitor }) });

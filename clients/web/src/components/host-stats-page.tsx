@@ -16,6 +16,7 @@ import type { HostNetworkKind } from '../host-hardware-feed';
 import { HOST_HARDWARE_STATUS_LABELS, type HostHardwareReading, type HostHardwareRow } from '../host-hardware-readings';
 import { formatGlanceDuration, type HostCallout, type ProjectLiveSummary } from '../project-live-summary';
 import { formatBytes } from '../stats-this-mac';
+import { AiAllowanceSummary, type AiAllowanceSummaryProps } from './ai-allowance-summary';
 import { HostCallouts } from './host-callouts';
 import { HostResourceSummary } from './host-resource-summary';
 
@@ -283,13 +284,21 @@ export interface HostStatsPageProps {
   callouts?: readonly HostCallout[];
   /** The project's server runs on another machine. */
   hostIsRemote?: boolean;
+  /** The host's AI provider allowances (HS2-DWH09K); the header above already names the host. */
+  allowances?: AiAllowanceSummaryProps;
 }
 
 /**
  * The project sidebar's second page (HS2-NJE8DW, Design v3): a host header naming the machine that serves the
  * project, its threshold callouts, then Resources, Storage and Network with each device's readings.
  */
-export function HostStatsPage({ readings, summary, callouts = [], hostIsRemote = false }: HostStatsPageProps) {
+export function HostStatsPage({
+  readings,
+  summary,
+  callouts = [],
+  hostIsRemote = false,
+  allowances,
+}: HostStatsPageProps) {
   const gpu = readings.hardware?.find((row) => row.kind === 'gpu');
   const disk = readings.hardware?.find((row) => row.kind === 'disk');
   const storage = storageCards(readings.disks, disk);
@@ -311,6 +320,13 @@ export function HostStatsPage({ readings, summary, callouts = [], hostIsRemote =
         {/* HS2-Y4ZTZ3: one GPU (or none) is already the Resources GPU gauge; list devices only when there are several. */}
         {gpu && gpu.devices.length > 1 && <GpuDevices row={gpu} />}
       </List>
+      {allowances && (
+        // HS2-DWH09K: with the CPU and memory gauges, as the ticket asked; the maintainer put the detail here.
+        <List gap="xs" rootAttributes={{ 'data-host-allowances': '' }}>
+          <ListHeader label="AI Allowances" headingLevel={2} size="m" />
+          <AiAllowanceSummary {...allowances} />
+        </List>
+      )}
       <List gap="xs" rootAttributes={{ 'data-host-hardware': 'disk', 'data-reading-status': disk?.status }}>
         <ListHeader label="Storage" headingLevel={2} size="m" />
         {disk && disk.status !== 'ready' ? (

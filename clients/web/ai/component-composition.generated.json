@@ -274,6 +274,74 @@
       }
     },
     {
+      "key": "hotsheet-web:ai-allowance-summary",
+      "package": "hotsheet-web",
+      "id": "ai-allowance-summary",
+      "name": "AiAllowanceSummary",
+      "kind": "component",
+      "purpose": "The host's AI provider allowances on the Host Stats page: a strong line per provider account, a compact ProgressBar per allowance window (window and reset as the label, percent left as the value, warning and danger tones), and a quiet value for readings without a percent (HS2-DWH09K).",
+      "publicExports": [
+        {
+          "name": "AiAllowanceSummary"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/ai-allowance-summary.tsx"
+      ],
+      "source": "src/components/ai-allowance-summary.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "component",
+        "behaviors": [
+          "Each allowance window is a full-width compact ProgressBar, so the readout follows the sidebar width; a provider line keeps its quiet value on the same row."
+        ]
+      },
+      "layout": {
+        "roles": [
+          "feedback"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "none",
+          "padding": "none"
+        }
+      },
+      "accessibility": {
+        "obligations": [
+          "Each window bar is named by its window and reset and announces the percent left; a reading without a percent names its provider and why (unavailable, not supported, not reported, or a credit balance), never zero."
+        ]
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/ai-allowance-summary.tsx",
+        "composition": "src/components/ai-allowance-summary.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:ai-content-label",
       "package": "hotsheet-web",
       "id": "ai-content-label",

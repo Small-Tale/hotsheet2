@@ -18,6 +18,7 @@ import { PHONE_NAVIGATION_STATE_KEY } from '../src/phone-navigation-history';
 import { projectScopedServerPath } from '../src/project-bridge';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { glanceScenario } from '../src/ux-demo/live-state-fixtures';
+import { edgeAllowances, normalAllowances } from '../src/ux-demo/provider-allowance-fixtures';
 import { appRequests } from './app-requests';
 import { clearClipboardText, grantClipboardAccess, readClipboardText } from './clipboard-text';
 import { routeEmptyJobs } from './empty-jobs-route';
@@ -30155,6 +30156,87 @@ test('HS2-EQFKM2 shows current, stale and unavailable host readings in the proje
   publish(103);
   await expect.poll(() => reads).toBe(baseline + 3);
   await expect(unavailableRam).toBeVisible();
+});
+
+test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on provider_usage events', async ({
+  page,
+}) => {
+  const now = Date.now();
+  let usage = normalAllowances(now),
+    reads = 0;
+  await mockProject(page);
+  await page.route('**/host-health', (route) => route.fulfill({ json: hostHealthFixture('normal') }));
+  await page.route('**/host-health/provider-usage', (route) => {
+    reads += 1;
+    return route.fulfill({ json: usage });
+  });
+  await page.route('**/ws/poll*', (route) => {
+    const since = new URL(route.request().url()).searchParams.get('since');
+    return route.fulfill({ json: { cursor: Number(since ?? 100), events: [], overflow: false } });
+  });
+  const sockets: import('@playwright/test').WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
+    sockets.push(route);
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const pager = page.locator('#project-sidebar-pages');
+  // The detail lives on Host Stats, not the Project page (the maintainer's placement).
+  await expect(pager.locator('[data-ai-allowance-summary]')).toHaveCount(0);
+  await pager.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
+  const section = pager.locator('[data-host-allowances]');
+  await expect(section.getByRole('heading', { name: 'AI Allowances' })).toBeVisible();
+  const summary = section.locator('[data-ai-allowance-summary=""]');
+  const bar = (key: string) => summary.locator(`[data-allowance-window="${key}"]`);
+  await expect(bar('claude/primary')).toContainText('5h · resets');
+  await expect(bar('claude/primary').getByRole('progressbar')).toHaveJSProperty('value', 62);
+  await expect(bar('codex/primary').getByRole('progressbar')).toHaveJSProperty('value', 18);
+  await expect(bar('codex/secondary')).toContainText('Weekly · limit until');
+  await expect(bar('codex/secondary').getByRole('progressbar')).toHaveJSProperty('value', 0);
+  await expect(summary.getByLabel('Antigravity: 12.40 credits')).toBeVisible();
+  // Under Resources, with the CPU and memory gauges, and above Storage.
+  const [resources, allowances, storage] = await Promise.all([
+    pager.getByRole('heading', { name: 'Resources' }).boundingBox(),
+    section.getByRole('heading', { name: 'AI Allowances' }).boundingBox(),
+    pager.getByRole('heading', { name: 'Storage' }).boundingBox(),
+  ]);
+  expect(resources!.y).toBeLessThan(allowances!.y);
+  expect(allowances!.y).toBeLessThan(storage!.y);
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  const baseline = reads;
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const width of [1440, 1024, 390, 1440]) {
+      await showProjectSidebarAt(page, width);
+      await section.scrollIntoViewIfNeeded();
+      await expect(bar('codex/secondary')).toBeInViewport();
+      expect(await section.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+      await section.screenshot({ path: `target/visual-captures/hs2-dwh09k-normal-${scheme}-${width}.png` });
+      if (width === 390) await page.screenshot({ path: `target/visual-captures/hs2-dwh09k-page-${scheme}-390.png` });
+    }
+  }
+  // Resizing and the passing time read nothing: no polling per gauge.
+  expect(reads).toBe(baseline);
+
+  // A provider_usage event rereads once: accounts, stale, unavailable, and not reported.
+  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  usage = edgeAllowances(Date.now());
+  for (const socket of sockets)
+    socket.send(JSON.stringify({ cursor: 101, store: '', kind: 'provider_usage', id: 'host', slug: 'changed' }));
+  await expect(summary.getByText('Claude Code · personal')).toBeVisible();
+  await expect.poll(() => reads).toBe(baseline + 1);
+  await expect(summary.locator('[data-allowance-stale="true"]')).toContainText('5h · as of');
+  await expect(bar('claude/primary').first().getByRole('progressbar')).toHaveJSProperty('value', 100);
+  await expect(summary.getByLabel('Codex: Unavailable')).toBeVisible();
+  await expect(summary.getByLabel('Gemini CLI: Not reported')).toBeVisible();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await section.screenshot({ path: 'target/visual-captures/hs2-dwh09k-edge-light-1440.png' });
+  // An unrelated event reads nothing (a real observation window for a negative check, not a settle delay).
+  for (const socket of sockets)
+    socket.send(JSON.stringify({ cursor: 102, store: '', kind: 'host_health', id: 'snapshot', slug: 'normal' }));
+  await page.waitForTimeout(500);
+  expect(reads).toBe(baseline + 1);
 });
 
 test('Stats This Mac CPU card follows its feed only while Stats shows with the sidebar closed (HS2-CPFBWP)', async ({

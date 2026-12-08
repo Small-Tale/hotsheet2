@@ -13,6 +13,7 @@ import type {
 } from '../api';
 import type { createClientNotifications } from '../client-notifications';
 import { commandClickActionLabel, type ScheduleView, sidebarCommandDefinitions } from '../command-schedules';
+import type { AiAllowanceSummaryProps } from '../components/ai-allowance-summary';
 import type { AiToolDescriptor } from '../components/drive-options-menu';
 import type { NotificationView } from '../components/notification-navigation';
 import {
@@ -107,6 +108,8 @@ export interface SidebarSurfaceDependencies {
   hostHealth?: (projectId: string) => HostHealthSnapshot | undefined;
   /** Gauges for the same host as the callouts, including freshness and fast CPU when available. */
   hostGauges?: (project: Project) => HostGaugeReadings | undefined;
+  /** HS2-DWH09K: the Host Stats page's AI allowances for the host serving this project. */
+  providerAllowances?: (project: Project) => AiAllowanceSummaryProps | undefined;
   /** Per-viewer storage for each project's chosen sidebar page. */
   storage?: Pick<Storage, 'getItem' | 'setItem'>;
 }
@@ -356,6 +359,7 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
         countsPartial,
         collapseControl: true,
         live: liveSection(current),
+        allowances: dependencies.providerAllowances?.(current),
         page: projectSidebarPage(current.id),
       },
     };

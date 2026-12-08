@@ -1,0 +1,234 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  allowanceProviders,
+  allowanceTime,
+  allowanceTone,
+  parseProviderUsageSnapshot,
+  providerName,
+  windowDuration,
+} from './provider-allowances';
+import { edgeAllowances, normalAllowances } from './ux-demo/provider-allowance-fixtures';
+
+// A fixed local noon, so same-day reset times and weekdays are stable.
+const NOW = new Date(2026, 11, 8, 12, 0, 0).getTime();
+const HOUR = 60 * 60 * 1000;
+
+describe('provider allowances (HS2-DWH09K)', () => {
+  it('parses the server snapshot and rejects malformed shapes', () => {
+    const snapshot = normalAllowances(NOW);
+    expect(parseProviderUsageSnapshot(JSON.parse(JSON.stringify(snapshot)))).toEqual(snapshot);
+    expect(parseProviderUsageSnapshot({ host_id: null, as_of_ms: 1, accounts: [] })).toEqual({
+      host_id: null,
+      as_of_ms: 1,
+      accounts: [],
+    });
+    const bad = (mutate: (value: Record<string, unknown>) => void) => {
+      const value = JSON.parse(JSON.stringify(snapshot)) as Record<string, unknown>;
+      mutate(value);
+      return () => parseProviderUsageSnapshot(value);
+    };
+    const first = (value: Record<string, unknown>) => (value.accounts as Record<string, unknown>[])[0];
+    const firstWindow = (value: Record<string, unknown>) =>
+      (first(value).subscription as { buckets: Record<string, { windows: Record<string, Record<string, unknown>> }> })
+        .buckets.claude.windows.primary;
+    for (const broken of [
+      bad((value) => (value.accounts = {})),
+      bad((value) => (value.as_of_ms = -1)),
+      bad((value) => (value.host_id = 3)),
+      bad((value) => (first(value).availability = 'gone')),
+      bad((value) => (first(value).provider = 1)),
+      bad((value) => (firstWindow(value).percent_remaining = '62')),
+      bad((value) => (firstWindow(value).observed_at_ms = 1.5)),
+      bad(
+        (value) =>
+          ((value.accounts as Record<string, unknown>[])[2].subscription = {
+            buckets: { x: { windows: {}, credits: { has_credits: 'yes' } } },
+          }),
+      ),
+    ])
+      expect(broken).toThrow();
+    expect(() => parseProviderUsageSnapshot(null)).toThrow();
+  });
+
+  it('names windows, providers, times and tones', () => {
+    expect([300, 10_080, 1_440, 2_880, 60, 90, 0, null].map(windowDuration)).toEqual([
+      '5h',
+      'Weekly',
+      'Daily',
+      '2d',
+      '1h',
+      '90m',
+      undefined,
+      undefined,
+    ]);
+    expect(['claude', 'codex', 'antigravity', 'gemini', 'grok', ''].map(providerName)).toEqual([
+      'Claude Code',
+      'Codex',
+      'Antigravity',
+      'Gemini CLI',
+      'Grok',
+      'AI provider',
+    ]);
+    expect(allowanceTime(NOW + 2 * HOUR, NOW, 'en-US')).toBe('2:00\u00a0PM');
+    expect(allowanceTime(NOW + 48 * HOUR, NOW, 'en-US')).toBe('Thu');
+    expect(allowanceTime(NOW + 10 * 24 * HOUR, NOW, 'en-US')).toBe('Dec 18');
+    expect([100, 25, 24, 1, 0].map(allowanceTone)).toEqual(['brand', 'brand', 'warning', 'warning', 'danger']);
+  });
+
+  it('reads every window shortest first, with resets, limits, and credits', () => {
+    expect(allowanceProviders(normalAllowances(NOW), NOW, 'en-US')).toEqual([
+      {
+        key: '["claude","default"]',
+        name: 'Claude Code',
+        windows: [
+          {
+            key: 'claude/primary',
+            label: '5h · resets 2:00\u00a0PM',
+            percent: 62,
+            valueText: '62% left',
+            tone: 'brand',
+            stale: false,
+          },
+          {
+            key: 'claude/secondary',
+            label: 'Weekly · resets Fri',
+            percent: 88,
+            valueText: '88% left',
+            tone: 'brand',
+            stale: false,
+          },
+        ],
+      },
+      {
+        key: '["codex","default"]',
+        name: 'Codex',
+        windows: [
+          {
+            key: 'codex/primary',
+            label: '5h · resets 3:00\u00a0PM',
+            percent: 18,
+            valueText: '18% left',
+            tone: 'warning',
+            stale: false,
+          },
+          {
+            key: 'codex/secondary',
+            label: 'Weekly · limit until Thu',
+            percent: 0,
+            valueText: '0% left',
+            tone: 'danger',
+            stale: false,
+          },
+        ],
+      },
+      { key: '["antigravity","default"]', name: 'Antigravity', windows: [], detail: '12.40 credits' },
+    ]);
+  });
+
+  it('keeps accounts apart and says why a reading has no percent', () => {
+    const rows = allowanceProviders(edgeAllowances(NOW), NOW, 'en-US');
+    expect(rows.map((row) => [row.name, row.detail, row.windows.map((window) => window.label)])).toEqual([
+      ['Claude Code · work', undefined, ['5h · resets 4:00\u00a0PM']],
+      ['Claude Code · personal', undefined, ['5h · as of 11:00\u00a0AM']],
+      ['Codex', 'Unavailable', []],
+      ['Gemini CLI', 'Not reported', []],
+    ]);
+    expect(rows[0].windows[0]).toMatchObject({ percent: 100, tone: 'brand' });
+    // A stale reading keeps its bar; only the label says when it was read.
+    expect(rows[1].windows[0]).toMatchObject({ percent: 41, tone: 'brand', stale: true });
+  });
+
+  it('handles unsupported accounts, null and unavailable windows, several buckets, and credit states', () => {
+    const at = { observed_at_ms: NOW };
+    const rows = allowanceProviders(
+      {
+        host_id: null,
+        as_of_ms: NOW,
+        accounts: [
+          { provider: 'codex', account: 'default', availability: 'unsupported', subscription: { buckets: {} } },
+          {
+            provider: 'codex',
+            account: 'team',
+            availability: 'available',
+            subscription: {
+              buckets: {
+                codex: {
+                  windows: {
+                    a: {
+                      availability: 'available',
+                      percent_remaining: 12.6,
+                      duration_minutes: null,
+                      resets_at_ms: null,
+                      ...at,
+                    },
+                    b: {
+                      availability: 'available',
+                      percent_remaining: null,
+                      duration_minutes: 300,
+                      resets_at_ms: null,
+                      ...at,
+                    },
+                    c: {
+                      availability: 'unsupported',
+                      percent_remaining: 5,
+                      duration_minutes: 300,
+                      resets_at_ms: null,
+                      ...at,
+                    },
+                  },
+                  credits: { has_credits: true, unlimited: true, balance: null, ...at },
+                },
+                codex_other: {
+                  windows: {
+                    d: {
+                      availability: 'available',
+                      percent_remaining: 140,
+                      duration_minutes: 300,
+                      resets_at_ms: null,
+                      ...at,
+                    },
+                  },
+                  credits: null,
+                },
+              },
+            },
+          },
+          {
+            provider: 'x',
+            account: 'default',
+            availability: 'available',
+            subscription: {
+              buckets: { x: { windows: {}, credits: { has_credits: false, unlimited: false, balance: null, ...at } } },
+            },
+          },
+          {
+            provider: 'y',
+            account: 'default',
+            availability: 'available',
+            subscription: {
+              buckets: { y: { windows: {}, credits: { has_credits: true, unlimited: false, balance: null, ...at } } },
+            },
+          },
+        ],
+      },
+      NOW,
+      'en-US',
+    );
+    expect(
+      rows.map((row) => [row.name, row.detail, row.windows.map((window) => [window.label, window.percent])]),
+    ).toEqual([
+      ['Codex', 'Not supported', []],
+      [
+        'Codex · team',
+        'Unlimited credits',
+        [
+          ['codex_other · 5h', 100],
+          ['codex · a', 13],
+        ],
+      ],
+      ['X', 'No credits', []],
+      ['Y', 'Not reported', []],
+    ]);
+  });
+});

@@ -16,7 +16,7 @@ import { type ChangeStreamWorkerLike, createChangeStreamWorkerHost } from '../ch
 import { createChangeWebSocketMultiplexers } from '../change-ws-mux';
 import { noteHostClientBuild } from '../client-update-notice';
 import type { ProjectTabBarMode } from '../components/project-tab-bar';
-import type { HostHealthResource } from '../host-health-resource';
+import type { HostHealthResource, ProviderUsageResource } from '../host-health-resource';
 import type { Project } from '../interactions/types';
 import type { LiveStateStore } from '../live-state';
 import type { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
@@ -38,7 +38,7 @@ import {
 } from '../project-change-poll';
 import { createProjectChangeRefresh } from '../project-change-refresh';
 import type { createRefreshBarrier } from '../refresh-barrier';
-import type { RemoteHostHealth } from '../remote-host-health';
+import type { RemoteHostHealth, RemoteProviderUsage } from '../remote-host-health';
 import type { RemoteLiveStates } from '../remote-live-states';
 import { isRemoteProjectId } from '../remote-projects/identity';
 import { remoteSessionMayHaveChanged } from '../remote-session-access';
@@ -138,6 +138,10 @@ export interface ProjectChangeStreamsDependencies {
    * resync feed its own server's resource here, never the local `hostHealth`.
    */
   remoteHostHealth?: Pick<RemoteHostHealth, 'resourceFor' | 'drop'>;
+  /** HS2-DWH09K: the host's AI provider allowances, read on `provider_usage` events and each resync. */
+  providerUsage?: Pick<ProviderUsageResource, 'applyEvents' | 'resync'>;
+  /** A remote project's own server's allowances, as for `remoteHostHealth`. */
+  remoteProviderUsage?: Pick<RemoteProviderUsage, 'resourceFor' | 'drop'>;
   /**
    * Machine-wide standby settings (HS2-A5BTTK): `standby_settings` events trigger one coalesced
    * re-read and each stream resync re-reads them. No timer reads them.
@@ -356,6 +360,8 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     remoteLiveStates,
     hostHealth,
     remoteHostHealth,
+    providerUsage,
+    remoteProviderUsage,
     jobs,
     driveContext,
     standbySettings,
@@ -450,6 +456,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         removeClientNotifications?.(id);
         remoteLiveStates?.drop(id);
         remoteHostHealth?.drop(id);
+        remoteProviderUsage?.drop(id);
         jobs?.drop(id);
         onStreamHealth?.(id, undefined);
       }
@@ -492,6 +499,9 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         const projectHostHealth = isRemoteProjectId(current.id)
           ? remoteHostHealth?.resourceFor(current.id, () => new Api(current.apiPath))
           : hostHealth;
+        const projectProviderUsage = isRemoteProjectId(current.id)
+          ? remoteProviderUsage?.resourceFor(current.id, () => new Api(current.apiPath))
+          : providerUsage;
         const wake = createProjectChangeWake();
         streamWakes.set(current.id, wake);
         // HS2-X8E1M2: a remote tab follows its server's view of this computer's session.
@@ -522,6 +532,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               ...(refreshClientNotifications ? [refreshClientNotifications(current)] : []),
               ...(projectLiveStore ? [projectLiveStore.resync(new Api(current.apiPath))] : []),
               ...(projectHostHealth ? [projectHostHealth.resync()] : []),
+              ...(projectProviderUsage ? [projectProviderUsage.resync()] : []),
               ...(standbySettings ? [standbySettings.resync()] : []),
               ...(featureSettings ? [featureSettings.resync()] : []),
               ...(browserGrants ? [browserGrants.resync()] : []),
@@ -555,6 +566,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             if (!response.overflow) void driveContext?.applyEvents(current.id, response.events);
             projectLiveStore?.applyEvents(response.events);
             void projectHostHealth?.applyEvents(response.events);
+            void projectProviderUsage?.applyEvents(response.events);
             void standbySettings?.applyEvents(response.events);
             void featureSettings?.applyEvents(response.events);
             void browserGrants?.applyEvents(response.events);

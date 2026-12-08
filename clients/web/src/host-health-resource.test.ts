@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ChangeEvent } from './api';
 import type { HostHealthSnapshot } from './host-health';
-import { createHostHealthResource } from './host-health-resource';
+import { createHostHealthResource, createProviderUsageResource } from './host-health-resource';
+import type { ProviderUsageSnapshot } from './provider-allowances';
 
 const snapshot = (level: HostHealthSnapshot['level']) => ({ level }) as HostHealthSnapshot;
 const event = (cursor: number | undefined, kind = 'host_health', id = 'disk'): ChangeEvent => ({
@@ -117,5 +118,22 @@ describe('host health resource (HS2-DTAVQA)', () => {
     expect(resource.state.value.snapshot).toBeUndefined();
     await resource.refresh();
     expect(transport.hostHealth).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('provider usage resource (HS2-DWH09K)', () => {
+  it('reads on resync and only for provider_usage events, never for host health', async () => {
+    const snapshots: ProviderUsageSnapshot[] = [
+      { host_id: null, as_of_ms: 1, accounts: [] },
+      { host_id: null, as_of_ms: 2, accounts: [] },
+    ];
+    const hostProviderUsage = vi.fn(() => Promise.resolve(snapshots.shift()!));
+    const resource = createProviderUsageResource(() => ({ hostProviderUsage }));
+    await resource.resync();
+    expect(resource.state.value.snapshot?.as_of_ms).toBe(1);
+    expect(resource.applyEvents([event(4)])).toBeUndefined();
+    await resource.applyEvents([event(5, 'provider_usage', 'host')]);
+    expect(resource.state.value.snapshot?.as_of_ms).toBe(2);
+    expect(hostProviderUsage).toHaveBeenCalledTimes(2);
   });
 });

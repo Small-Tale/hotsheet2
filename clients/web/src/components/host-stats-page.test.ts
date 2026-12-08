@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import type { HostHardwareRow } from '../host-hardware-readings';
+import { allowanceProviders } from '../provider-allowances';
 import { hostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
+import { edgeAllowances, normalAllowances } from '../ux-demo/provider-allowance-fixtures';
+import { AiAllowanceSummary } from './ai-allowance-summary';
 import { activeNetworkDevices, hostReportFreshness, HostStatsPage, NETWORK_KIND_ICONS } from './host-stats-page';
 
 describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
@@ -270,5 +273,43 @@ describe('HostStatsPage host header (HS2-NJE8DW)', () => {
     expect(stale).not.toContain('updated just now');
     const none = String(HostStatsPage({ readings: { ...hostGaugeDemoReadings, report: undefined } }));
     expect(none).toContain('This computer · no report yet');
+  });
+});
+
+describe('AI allowances on Host Stats (HS2-DWH09K)', () => {
+  const now = new Date(2026, 11, 8, 12).getTime();
+  it('adds the section after Resources only when allowances are given', () => {
+    const without = String(HostStatsPage({ readings: hostGaugeDemoReadings }));
+    expect(without).not.toContain('data-host-allowances');
+    const markup = String(
+      HostStatsPage({
+        readings: hostGaugeDemoReadings,
+        allowances: { providers: allowanceProviders(normalAllowances(now), now, 'en-US') },
+      }),
+    );
+    expect(markup).toContain('AI Allowances');
+    expect(markup.indexOf('AI Allowances')).toBeGreaterThan(markup.indexOf('Resources'));
+    expect(markup.indexOf('AI Allowances')).toBeLessThan(markup.indexOf('Storage'));
+  });
+
+  it('shows each window as a labelled bar and each percentless reading as a quiet value', () => {
+    const markup = String(AiAllowanceSummary({ providers: allowanceProviders(normalAllowances(now), now, 'en-US') }));
+    expect(markup).toContain('data-ai-allowance-summary=""');
+    expect(markup).toContain('5h · resets 2:00\u00a0PM');
+    expect(markup).toContain('Weekly · limit until Thu');
+    expect(markup).toContain('62% left');
+    expect(markup).toContain('data-allowance-window="codex/secondary"');
+    expect(markup).toContain('aria-label="Antigravity: 12.40 credits"');
+    const edge = String(AiAllowanceSummary({ providers: allowanceProviders(edgeAllowances(now), now, 'en-US') }));
+    expect(edge).toContain('Claude Code · personal');
+    expect(edge).toContain('data-allowance-stale="true"');
+    expect(edge).toContain('aria-label="Codex: Unavailable"');
+    expect(edge).toContain('aria-label="Gemini CLI: Not reported"');
+  });
+
+  it('says when there is nothing to show yet, none, or the read failed', () => {
+    expect(String(AiAllowanceSummary({}))).toContain('Reading AI allowances');
+    expect(String(AiAllowanceSummary({ providers: [] }))).toContain('No AI allowance readings');
+    expect(String(AiAllowanceSummary({ error: 'offline' }))).toContain('AI allowances unavailable');
   });
 });

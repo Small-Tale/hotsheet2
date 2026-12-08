@@ -1,8 +1,8 @@
 import { effect } from 'kerfjs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createHostHealthResource } from './host-health-resource';
-import { createRemoteHostHealth, projectHostHealth } from './remote-host-health';
+import { createRemoteHostHealth, createRemoteProviderUsage, projectHostHealth } from './remote-host-health';
 import { remoteProjectId } from './remote-projects/identity';
 import { demoHostHealth } from './ux-demo/live-section-fixtures';
 
@@ -100,5 +100,23 @@ describe('remote project host health (HS2-K4DY5G)', () => {
     stop();
     expect(seen.at(0)).toBeUndefined();
     expect(seen.at(-1)).toBe('warning');
+  });
+});
+
+describe('remote provider usage (HS2-DWH09K)', () => {
+  it('keeps each remote project its own server allowances and forgets a closed one', async () => {
+    const usage = createRemoteProviderUsage();
+    const hostProviderUsage = vi.fn(() => Promise.resolve({ host_id: 'remote', as_of_ms: 3, accounts: [] }));
+    const resource = usage.resourceFor(REMOTE, () => ({ hostProviderUsage }));
+    expect(usage.resourceFor(REMOTE, () => ({ hostProviderUsage }))).toBe(resource);
+    expect(usage.snapshot(REMOTE)).toBeUndefined();
+    await resource.resync();
+    expect(usage.snapshot(REMOTE)?.host_id).toBe('remote');
+    expect(usage.reading(OTHER)).toBeUndefined();
+    usage.drop(REMOTE);
+    expect(usage.snapshot(REMOTE)).toBeUndefined();
+    usage.resourceFor(OTHER, () => ({ hostProviderUsage }));
+    usage.reset();
+    expect(usage.reading(OTHER)).toBeUndefined();
   });
 });

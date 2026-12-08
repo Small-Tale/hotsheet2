@@ -855,6 +855,73 @@
       }
     },
     {
+      "id": "ai-allowance-summary",
+      "name": "AiAllowanceSummary",
+      "kind": "component",
+      "purpose": "The host's AI provider allowances on the Host Stats page: a strong line per provider account, a compact ProgressBar per allowance window (window and reset as the label, percent left as the value, warning and danger tones), and a quiet value for readings without a percent (HS2-DWH09K).",
+      "source": "src/components/ai-allowance-summary.tsx",
+      "publicExports": [
+        {
+          "name": "AiAllowanceSummary"
+        }
+      ],
+      "sourceLinks": ["src/components/ai-allowance-summary.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "component",
+          "behaviors": [
+            "Each allowance window is a full-width compact ProgressBar, so the readout follows the sidebar width; a provider line keeps its quiet value on the same row."
+          ]
+        },
+        "layout": {
+          "roles": ["feedback"],
+          "geometry": {
+            "margin": "none",
+            "border": "none",
+            "padding": "none"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": [
+          "Each window bar is named by its window and reset and announces the percent left; a reading without a percent names its provider and why (unavailable, not supported, not reported, or a credit balance), never zero."
+        ]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/ai-allowance-summary.tsx",
+        "composition": "src/components/ai-allowance-summary.tsx"
+      },
+      "selection": {
+        "useWhen": ["Host Stats shows how much of each AI provider allowance is left on one identified server host."],
+        "avoidWhen": ["The surface shows one driven chat context reading; use the chat model menu (HS2-RH6AJ3)."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "host-stats-page",
       "name": "HostStatsPage",
       "kind": "component",

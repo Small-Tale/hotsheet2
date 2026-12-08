@@ -7406,3 +7406,9 @@ The locked Cargo metadata test in `crates/hotsheet-ticketing/tests/dependency_bo
 checks declared normal, build, development and target-specific edges from the
 ticketing crate through its workspace dependencies. It rejects plugin, AI-tool
 and terminal dependencies anywhere in that chain.
+
+### Host Stats AI allowances (HS2-DWH09K)
+
+- Behavior: the Host Stats page shows the host's AI provider allowances under AI Allowances, after Resources: a bar per window (window and reset label, percent left, brand/warning/danger tones), stale readings as "as of", distinct accounts, and quiet values for unavailable, unsupported, not reported, and credit readings. It reads once per server and then only on `provider_usage` events or resyncs; a remote tab reads its own server.
+- Unit: `clients/web/src/provider-allowances.test.ts` (parser, names, durations, times, tones, every reading state); `host-health-resource.test.ts` (reads only on `provider_usage`); `remote-host-health.test.ts` (remote per-project resources); `components/host-stats-page.test.ts` (section placement and the summary's states).
+- End to end: `clients/web/tests/providers.spec.ts # HS2-DWH09K shows AI allowances on Host Stats and rereads them only on provider_usage events` checks placement under Resources, bars and values, 1440 → 1024 → 390 → 1440 in both schemes with no extra reads, then a `provider_usage` event rereading once into accounts, stale, unavailable, and not-reported states, and an unrelated event reading nothing.

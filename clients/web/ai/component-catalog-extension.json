@@ -91,6 +91,27 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "ai-allowance-summary",
+      "name": "AiAllowanceSummary",
+      "kind": "component",
+      "purpose": "The host's AI provider allowances on the Host Stats page: a strong line per provider account, a compact ProgressBar per allowance window (window and reset as the label, percent left as the value, warning and danger tones), and a quiet value for readings without a percent (HS2-DWH09K).",
+      "useWhen": [
+        "Host Stats shows how much of each AI provider allowance is left on one identified server host."
+      ],
+      "avoidWhen": [
+        "The surface shows one driven chat context reading; use the chat model menu (HS2-RH6AJ3)."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/ai-allowance-summary.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "none",
+        "padding": "none"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "ai-content-label",
       "name": "AIContentLabel",
       "kind": "component",

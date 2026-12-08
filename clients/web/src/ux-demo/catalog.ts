@@ -76,7 +76,15 @@ export const demoCatalog: DemoCategory[] = [
       ]),
       cataloged('project-summary'),
       cataloged('host-resource-summary', ['content-item', 'text']),
-      cataloged('host-stats-page', ['host-resource-summary', 'host-callouts', 'content-item', 'list', 'list-header']),
+      cataloged('host-stats-page', [
+        'host-resource-summary',
+        'host-callouts',
+        'ai-allowance-summary',
+        'content-item',
+        'list',
+        'list-header',
+      ]),
+      cataloged('ai-allowance-summary', ['content-item', 'list', 'row', 'text', 'progress-bar']),
       cataloged('host-callouts', ['state-banner', 'list']),
       cataloged('project-live-section', [
         'glance-gauge',

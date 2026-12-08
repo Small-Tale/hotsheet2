@@ -431,6 +431,28 @@ seconds, days and dates. A null metric is unavailable, while a reported zero is 
 The host snapshot covers the default native credential binding. API-key billing and throughput
 (HS2-CAJY7Q) and independently bound profiles (HS2-62M866) remain tracked under HS2-YF1NRT.
 
+The project sidebar's Host Stats page shows this snapshot under **AI Allowances**, after
+Resources (HS2-DWH09K). The maintainer placed the detail on Host Stats, not on the Project page.
+The page's host header already names the host, local or remote, so the readout adds no host line.
+A remote tab reads its own server's snapshot.
+
+- Each account is a strong line: the provider ("Codex", "Claude Code") and, for an account other
+  than the default, its name ("Claude Code · work").
+- Each window with a percent is a compact Kerf `ProgressBar`, shortest window first. Its label is
+  the window and its reset ("5h · resets 3:40 PM", "Weekly · limit until Thu" at 0%; compact durations keep a window on one line), and its
+  value is the percent left ("62% left"). The tone is brand, warning under 25%, and danger at 0%.
+- A stale window keeps its bar and reads "as of <time>" instead of its reset. When several
+  buckets report, each label starts with its bucket id.
+- A reading without a percent is a quiet value on the account's line: "Unavailable", "Not
+  supported", "Not reported", or a credit balance.
+- Before the first read, the section reads "Reading AI allowances". With no accounts it reads
+  "No AI allowance readings", and after a failed first read "AI allowances unavailable".
+
+The client reads the snapshot once per server, then again only for a `provider_usage` event or a
+stream resync, as it does host health. Resizing and the passing time read nothing. Claude Code
+allowances reach the server only per terminal, behind that terminal's authentication, so the
+host snapshot (and this readout) does not yet carry them: HS2-6Q98HJ tracks that.
+
 ### Claude Code session usage
 
 Claude Code can publish status-line observations for the exact live Hot Sheet terminal

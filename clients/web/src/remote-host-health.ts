@@ -1,10 +1,19 @@
 import { signal } from 'kerfjs';
 
 import type { HostHealthSnapshot } from './host-health';
-import { createHostHealthResource, type HostHealthResource } from './host-health-resource';
+import {
+  type ChangeReadState,
+  createHostHealthResource,
+  createProviderUsageResource,
+  type HostHealthResource,
+} from './host-health-resource';
+import type { ProviderUsageSnapshot } from './provider-allowances';
 import { isRemoteProjectId } from './remote-projects/identity';
 
-type Transport = Parameters<typeof createHostHealthResource>[0];
+interface RemoteResource<T> {
+  state: { readonly value: ChangeReadState<T> };
+  dispose(): void;
+}
 
 /**
  * Host health of cross-server (remote) project tabs (HS2-K4DY5G). The sidebar's disk and memory
@@ -14,15 +23,31 @@ type Transport = Parameters<typeof createHostHealthResource>[0];
  * fed by its own change stream (`host_health` events and resync). Nothing here reads on a timer.
  */
 export function createRemoteHostHealth() {
-  const byProject = new Map<string, HostHealthResource>();
+  return createRemoteReadings<HostHealthSnapshot, HostHealthResource, Parameters<typeof createHostHealthResource>[0]>(
+    createHostHealthResource,
+  );
+}
+
+/** HS2-DWH09K: each remote project's own server's AI provider allowances, as for its host health. */
+export function createRemoteProviderUsage() {
+  return createRemoteReadings<
+    ProviderUsageSnapshot,
+    ReturnType<typeof createProviderUsageResource>,
+    Parameters<typeof createProviderUsageResource>[0]
+  >(createProviderUsageResource);
+}
+
+/** One change-read resource per remote project, fed by that project's stream; nothing reads on a timer. */
+export function createRemoteReadings<T, R extends RemoteResource<T>, Transport>(create: (transport: Transport) => R) {
+  const byProject = new Map<string, R>();
   /** Bumped when a resource appears or goes, so a sidebar that read an empty answer re-renders. */
   const version = signal(0);
 
   /** The resource a remote project's stream feeds, created on first use. */
-  function resourceFor(projectId: string, transport: Transport): HostHealthResource {
+  function resourceFor(projectId: string, transport: Transport): R {
     let resource = byProject.get(projectId);
     if (!resource) {
-      resource = createHostHealthResource(transport);
+      resource = create(transport);
       byProject.set(projectId, resource);
       version.value += 1;
     }
@@ -36,7 +61,7 @@ export function createRemoteHostHealth() {
   }
 
   /** The remote server's latest snapshot for this remote project; `undefined` before the first read. */
-  function snapshot(projectId: string): HostHealthSnapshot | undefined {
+  function snapshot(projectId: string): T | undefined {
     return reading(projectId)?.snapshot;
   }
 
@@ -60,6 +85,7 @@ export function createRemoteHostHealth() {
 }
 
 export type RemoteHostHealth = ReturnType<typeof createRemoteHostHealth>;
+export type RemoteProviderUsage = ReturnType<typeof createRemoteProviderUsage>;
 
 /**
  * The host health a project's sidebar shows: a remote project reads its own server's snapshot and

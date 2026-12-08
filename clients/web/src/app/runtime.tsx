@@ -278,7 +278,7 @@ import { projectHaltedSessions } from '../halted-sessions';
 import { createHostCpuFeed, createHostPollFeed } from '../host-cpu-feed';
 import { createHostDiskChoices } from '../host-disk-choices';
 import { hostGaugeReadings } from '../host-gauges';
-import { createHostHealthResource } from '../host-health-resource';
+import { createHostHealthResource, createProviderUsageResource } from '../host-health-resource';
 import { effectiveSearch, type InlineSearchToken, orderedSearchText } from '../inline-search';
 import { beginInteractionTiming } from '../interaction-performance';
 import { wireJobs } from '../interactions/jobs';
@@ -347,9 +347,10 @@ import {
   type ProjectTicketRefresh,
 } from '../project-ticket-refresh';
 import { createProjectWarmCache } from '../project-warm-cache';
+import { allowanceProviders } from '../provider-allowances';
 import { createProviderQueueObservation, type ProviderQueueState } from '../provider-queue-observation';
 import { createRefreshBarrier } from '../refresh-barrier';
-import { createRemoteHostHealth, projectHostHealth } from '../remote-host-health';
+import { createRemoteHostHealth, createRemoteProviderUsage, projectHostHealth } from '../remote-host-health';
 import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates, projectStoreId } from '../remote-live-states';
 import {
   desktopRemoteDiscover,
@@ -5693,6 +5694,10 @@ export async function startHotSheetWebClient() {
   const hostHealth = createHostHealthResource(() => new Api(localHostTarget()?.apiPath ?? ''));
   // A cross-server tab reads its own server's health (HS2-K4DY5G); the sidebar picks per project.
   const remoteHostHealth = createRemoteHostHealth();
+  // HS2-DWH09K: the host's AI provider allowances for Host Stats, read like host health: once, then
+  // only on `provider_usage` events and stream resyncs. A remote tab reads its own server's.
+  const providerUsage = createProviderUsageResource(() => new Api(localHostTarget()?.apiPath ?? ''));
+  const remoteProviderUsage = createRemoteProviderUsage();
   const sidebarHostHealth = projectHostHealth(
     {
       get value() {
@@ -5779,6 +5784,16 @@ export async function startHotSheetWebClient() {
       now,
       sidebarHardware.reading(current.apiPath),
     );
+  };
+  const sidebarProviderAllowances = (current: Project) => {
+    if (!featureOn('live-activity')) return undefined;
+    const state = isRemoteProjectId(current.id) ? remoteProviderUsage.reading(current.id) : providerUsage.state.value;
+    // The live clock ages "as of" and reset times while the gauges show; it issues no request.
+    const now = Math.max(liveClock.value, Date.now());
+    return {
+      providers: state?.snapshot ? allowanceProviders(state.snapshot, now) : undefined,
+      error: state?.error,
+    };
   };
   // The compact CI chip's `CI · 1:05` face moves each second (HS2-505PHC): a second render-only clock,
   // running only while the page and sidebar show (the section is always compact, HS2-D1QK9S) and the selected project's
@@ -5970,6 +5985,8 @@ export async function startHotSheetWebClient() {
     remoteLiveStates,
     hostHealth,
     remoteHostHealth,
+    providerUsage,
+    remoteProviderUsage,
     jobs,
     driveContext,
     standbySettings: { applyEvents: standby.applySettingsEvents, resync: standby.resyncSettings },
@@ -6805,6 +6822,7 @@ export async function startHotSheetWebClient() {
     liveClock,
     hostHealth: sidebarHostHealth.forProject,
     hostGauges: sidebarHostGauges,
+    providerAllowances: sidebarProviderAllowances,
   });
   /**
    * Settings → Permissions lays the pending request's popup out above its automation controls instead of
@@ -9796,6 +9814,7 @@ export async function startHotSheetWebClient() {
       sidebarHardware.dispose();
       systems.dispose();
       hostHealth.dispose();
+      providerUsage.dispose();
       disposeJobsInteractions();
       disposeJobTicketExclusion();
       disposeDriveContextRetain();
@@ -9804,6 +9823,7 @@ export async function startHotSheetWebClient() {
       jobsClockTimer.stop();
       jobs.dispose();
       remoteHostHealth.reset();
+      remoteProviderUsage.reset();
       disposeSidebarPages();
       terminalOperationsSurface.dispose();
       liveStates.reset();

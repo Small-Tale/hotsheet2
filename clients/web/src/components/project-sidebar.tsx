@@ -13,6 +13,7 @@ import { Flag, MessageSquare } from 'lucide';
 import { featureOn } from '../feature-areas';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
+import type { AiAllowanceSummaryProps } from './ai-allowance-summary';
 import { CommandNavigation, type CommandNavigationItem } from './command-navigation';
 import { DriveControl } from './drive-control';
 import { type AiToolDescriptor, type AiToolSelection, DriveOptionsMenu } from './drive-options-menu';
@@ -68,6 +69,8 @@ export interface ProjectSidebarProps {
   collapseControl?: boolean;
   /** The Live section under the completion chart (HS2-F788GW); absent while nothing has reported. */
   live?: ProjectLiveSectionProps;
+  /** The Host Stats page's AI allowances (HS2-DWH09K). */
+  allowances?: AiAllowanceSummaryProps;
   /** Controlled and persisted by the sidebar surface. */
   page?: ProjectSidebarPage;
 }
@@ -249,6 +252,7 @@ export function projectSidebarPanel(props: ProjectSidebarProps): SidebarPanelPar
               summary={props.live?.summary}
               callouts={props.live?.callouts}
               hostIsRemote={props.live?.hostIsRemote}
+              allowances={props.allowances}
             />
           ),
         },
