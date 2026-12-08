@@ -30,21 +30,24 @@ async function settings(page: Page) {
   return page.getByRole('region', { name: 'Milestones Settings' });
 }
 
-async function dragAfter(page: Page, source: Locator, target: Locator, capture: () => Promise<Buffer>) {
-  const from = (await source.boundingBox())!;
-  const to = (await target.boundingBox())!;
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down();
-  try {
-    const x = to.x + to.width / 2;
-    const y = to.y + (to.height * 3) / 4;
-    await page.mouse.move(x, y, { steps: 8 });
-    await page.mouse.move(x + 1, y);
-    await expect(target).toHaveAttribute('data-drop-position', 'after');
-    await capture();
-  } finally {
-    await page.mouse.up();
-  }
+/** The Settings cards' titles in their displayed (shared) order, by card identity (HS2-0QGM8S). */
+async function displayedOrder(scope: Locator | Page, server: Server) {
+  const ids = await scope
+    .locator('[data-settings-card-id]')
+    .evaluateAll((cards) => cards.map((item) => (item as HTMLElement).dataset.settingsCardId ?? ''));
+  const { milestones } = await snapshot(server);
+  return ids.map((id) => milestones.find((item) => item.id === id)?.title ?? id);
+}
+
+const card = (scope: Locator | Page, title: string) =>
+  scope.locator('[data-settings-card-id]').filter({ hasText: title }).first();
+
+/** A card's context menu, opened by a secondary click (HS2-G39B4Y). */
+async function cardMenu(page: Page, scope: Locator | Page, title: string) {
+  await card(scope, title).click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: `Actions for ${title}` });
+  await expect(menu).toBeVisible();
+  return menu;
 }
 
 test('HS2-VNQ4AS keeps personal pins and shared order through real milestone Settings', async ({
@@ -96,27 +99,26 @@ test('HS2-VNQ4AS keeps personal pins and shared order through real milestone Set
     await openMockedProject(page);
     const region = await settings(page);
     const pin = (title: string) => region.getByRole('button', { name: `Pin ${title}`, exact: true });
-    const row = (title: string) => region.getByRole('button', { name: `Reorder ${title}`, exact: true });
-    const displayedOrder = () => region.locator('[data-action="show-milestone-order-menu"]').allTextContents();
+    const order = (server: Server = release) => displayedOrder(region, server);
     const startingOrder = [beta.title, tools.title, login.title, docs.title, 'Private beta'];
-    await expect.poll(displayedOrder).toEqual(startingOrder);
+    await expect.poll(() => order()).toEqual(startingOrder);
     await expect(region).toContainText('Order is shared across the project. Pins are personal.');
+    // The pin toggle sits in each card's top-right corner (HS2-YJSB09).
     await pin(beta.title).click();
     await pin(tools.title).click();
     await expect(pin(beta.title)).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(async () => [...(await snapshot(release)).pinned_ids].sort()).toEqual([beta.id, tools.id].sort());
-    await expect.poll(displayedOrder).toEqual(startingOrder);
+    await expect.poll(() => order()).toEqual(startingOrder);
     await capture('1440-light');
 
-    await dragAfter(page, row(tools.title), row(login.title), () => capture('reordering-1440-light'));
-    const dragged = [beta.title, login.title, tools.title, docs.title, 'Private beta'];
-    await expect.poll(displayedOrder).toEqual(dragged);
-    await expect.poll(async () => titles(await snapshot(release))).toEqual(dragged);
-    await row(beta.title).focus();
-    await row(beta.title).press('Alt+Shift+ArrowDown');
+    // Until cards can be dragged (HS2-V89JFR, KF-74KN6X), each card's menu moves it.
+    await (await cardMenu(page, region, tools.title)).getByRole('menuitem', { name: 'Move Down' }).click();
+    const moved = [beta.title, login.title, tools.title, docs.title, 'Private beta'];
+    await expect.poll(() => order()).toEqual(moved);
+    await expect.poll(async () => titles(await snapshot(release))).toEqual(moved);
+    await (await cardMenu(page, region, beta.title)).getByRole('menuitem', { name: 'Move Down' }).click();
     const keyboardOrder = [login.title, beta.title, tools.title, docs.title, 'Private beta'];
     await expect.poll(async () => titles(await snapshot(release))).toEqual(keyboardOrder);
-    await expect(row(beta.title)).toBeFocused();
     await expect(region.getByRole('status')).toContainText('Public Beta moved to position 2 of 5.');
 
     await page.route(
@@ -138,21 +140,21 @@ test('HS2-VNQ4AS keeps personal pins and shared order through real milestone Set
       placement: 'before',
     });
     const externalOrder = [docs.title, login.title, beta.title, tools.title, 'Private beta'];
-    await expect.poll(displayedOrder).toEqual(externalOrder);
+    await expect.poll(() => order()).toEqual(externalOrder);
     await page.reload();
     await settings(page);
-    await expect.poll(displayedOrder).toEqual(externalOrder);
+    await expect.poll(() => order()).toEqual(externalOrder);
     await expect(pin(beta.title)).toHaveAttribute('aria-pressed', 'true');
 
     await page.getByRole('button', { name: 'Add Project' }).click();
     await page.getByRole('button', { name: 'Local Project' }).click();
     await expect(projectTab(page, 'Other launch')).toHaveAttribute('aria-selected', 'true');
     await settings(page);
-    await expect.poll(displayedOrder).toEqual(['Independent milestone']);
+    await expect.poll(() => order(other)).toEqual(['Independent milestone']);
     await expect(pin('Independent milestone')).toHaveAttribute('aria-pressed', 'false');
     await projectTab(page, 'Release planning').click();
     await settings(page);
-    await expect.poll(displayedOrder).toEqual(externalOrder);
+    await expect.poll(() => order()).toEqual(externalOrder);
     await expect(pin(beta.title)).toHaveAttribute('aria-pressed', 'true');
 
     await page.emulateMedia({ colorScheme: 'dark' });
@@ -163,8 +165,7 @@ test('HS2-VNQ4AS keeps personal pins and shared order through real milestone Set
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await capture(`${step}-${width}-dark`);
       if (width === 390) {
-        await row(beta.title).click();
-        await page.getByRole('menuitem', { name: 'Move Down' }).click();
+        await (await cardMenu(page, region, beta.title)).getByRole('menuitem', { name: 'Move Down' }).click();
         await expect
           .poll(async () => titles(await snapshot(release)))
           .toEqual([docs.title, login.title, tools.title, beta.title, 'Private beta']);
@@ -200,8 +201,8 @@ test('HS2-81Z203 creates a milestone from Settings with the shipped New Mileston
     await page.goto('/');
     await openMockedProject(page);
     const region = await settings(page);
-    const displayedOrder = () => region.locator('[data-action="show-milestone-order-menu"]').allTextContents();
-    await expect.poll(displayedOrder).toEqual(['Public Beta']);
+    const order = () => displayedOrder(region, server);
+    await expect.poll(order).toEqual(['Public Beta']);
     const create = page.getByRole('button', { name: /^(New )?Milestone…$/u });
     for (const [step, width] of [1440, 760, 390, 1440].entries()) {
       await page.setViewportSize({ width, height: 900 });
@@ -217,7 +218,7 @@ test('HS2-81Z203 creates a milestone from Settings with the shipped New Mileston
     await dialog.getByRole('button', { name: 'Create Milestone' }).click();
     await expect(dialog).toHaveCount(0);
     // The new milestone joins the shared order at once, without a change-stream event (sockets are closed).
-    await expect.poll(displayedOrder).toEqual(['Public Beta', 'Future Work']);
+    await expect.poll(order).toEqual(['Public Beta', 'Future Work']);
     await expect.poll(async () => titles(await snapshot(server))).toEqual(['Public Beta', 'Future Work']);
     await expect(page.getByRole('navigation', { name: 'Project Settings' })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('hs2-81z203-created.png'), animations: 'disabled' });
@@ -226,7 +227,7 @@ test('HS2-81Z203 creates a milestone from Settings with the shipped New Mileston
   }
 });
 
-test('HS2-ZVFBV6 edits a milestone from its Settings row with the shipped Edit Milestone dialog', async ({
+test('HS2-ZVFBV6 HS2-G39B4Y HS2-FVA59D edits a milestone card from its menu or by double-click', async ({
   page,
 }, testInfo) => {
   test.setTimeout(120_000);
@@ -254,17 +255,17 @@ test('HS2-ZVFBV6 edits a milestone from its Settings row with the shipped Edit M
     await page.goto('/');
     await openMockedProject(page);
     const region = await settings(page);
-    const displayedOrder = () => region.locator('[data-action="show-milestone-order-menu"]').allTextContents();
-    await expect.poll(displayedOrder).toEqual(['Public Beta', 'Documentation Refresh']);
+    const order = () => displayedOrder(region, server);
+    await expect.poll(order).toEqual(['Public Beta', 'Documentation Refresh']);
     const pin = region.getByRole('button', { name: 'Pin Public Beta', exact: true });
     await pin.click();
     await expect(pin).toHaveAttribute('aria-pressed', 'true');
 
-    // Click opens the row menu: Edit… first, then the order moves.
-    await region.getByRole('button', { name: 'Reorder Public Beta', exact: true }).click();
-    const menu = page.getByRole('menu', { name: 'Milestone Actions' }).filter({ visible: true });
-    await expect(menu.getByRole('menuitem')).toHaveText(['Edit…', 'Move Up', 'Move Down']);
-    await page.screenshot({ path: testInfo.outputPath('hs2-zvfbv6-menu.png'), animations: 'disabled' });
+    // The card menu: Pin/Unpin, Edit…, the order moves, then Delete… (HS2-G39B4Y).
+    let menu = await cardMenu(page, region, 'Public Beta');
+    await expect(menu.getByRole('menuitem')).toHaveText(['Unpin', 'Edit…', 'Move Up', 'Move Down', 'Delete…']);
+    await expect(menu.getByRole('menuitem', { name: 'Move Up' })).toBeDisabled();
+    await page.screenshot({ path: testInfo.outputPath('hs2-g39b4y-menu.png'), animations: 'disabled' });
     await menu.getByRole('menuitem', { name: 'Edit…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Edit Milestone' });
     await expect(dialog.getByLabel('Title')).toHaveValue('Public Beta');
@@ -274,7 +275,7 @@ test('HS2-ZVFBV6 edits a milestone from its Settings row with the shipped Edit M
     await dialog.getByRole('button', { name: 'Save Changes' }).click();
     await expect(dialog).toHaveCount(0);
     // Settings shows the saved title at once (sockets are closed); pin and order are kept.
-    await expect.poll(displayedOrder).toEqual(['Public Beta 2', 'Documentation Refresh']);
+    await expect.poll(order).toEqual(['Public Beta 2', 'Documentation Refresh']);
     await expect(region.getByRole('button', { name: 'Pin Public Beta 2', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -287,16 +288,41 @@ test('HS2-ZVFBV6 edits a milestone from its Settings row with the shipped Edit M
       description: 'Second public beta.',
     });
 
-    // The context menu offers the same Edit… and it works again after a save.
-    await region.getByRole('button', { name: 'Reorder Documentation Refresh', exact: true }).click({ button: 'right' });
-    await expect(menu.getByRole('menuitem').first()).toHaveText('Edit…');
-    await menu.getByRole('menuitem', { name: 'Edit…' }).click();
+    // Unpin from the menu: the toggle and the menu label follow the saved pin.
+    menu = await cardMenu(page, region, 'Public Beta 2');
+    await menu.getByRole('menuitem', { name: 'Unpin' }).click();
+    await expect(region.getByRole('button', { name: 'Pin Public Beta 2', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await expect.poll(async () => (await snapshot(server)).pinned_ids).toEqual([]);
+    menu = await cardMenu(page, region, 'Public Beta 2');
+    await expect(menu.getByRole('menuitem').first()).toHaveText('Pin');
+    await page.keyboard.press('Escape');
+
+    // Double-click opens the same editor, again after a save (HS2-FVA59D).
+    await card(region, 'Documentation Refresh').dblclick();
     await expect(dialog.getByLabel('Title')).toHaveValue('Documentation Refresh');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog).toHaveCount(0);
+    // Double-clicking the pin toggle pins and unpins without opening the editor.
+    await region.getByRole('button', { name: 'Pin Documentation Refresh', exact: true }).dblclick();
+    await expect(dialog).toHaveCount(0);
+
+    // The context-menu key opens the focused card's menu at the card.
+    await card(region, 'Documentation Refresh').focus();
+    await page.keyboard.press('Shift+F10');
+    menu = page.getByRole('menu', { name: 'Actions for Documentation Refresh' });
+    await expect(menu).toBeVisible();
+    await menu.getByRole('menuitem', { name: 'Delete…' }).click();
+    const remove = page.getByRole('alertdialog', { name: 'Delete Milestone' });
+    await expect(remove).toBeVisible();
+    await remove.getByRole('button', { name: 'Delete Milestone' }).click();
+    await expect(remove).toHaveCount(0);
+    await expect.poll(order).toEqual(['Public Beta 2']);
     for (const [step, width] of [1440, 760, 390, 1440].entries()) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(region.getByRole('button', { name: 'Reorder Public Beta 2', exact: true })).toBeVisible();
+      await expect(card(region, 'Public Beta 2')).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath(`hs2-zvfbv6-${step}-${width}.png`), animations: 'disabled' });
     }
   } finally {
@@ -304,20 +330,82 @@ test('HS2-ZVFBV6 edits a milestone from its Settings row with the shipped Edit M
   }
 });
 
-test('HS2-VNQ4AS catalog uses the same pin and order controls', async ({ page }, testInfo) => {
+test('HS2-0QGM8S shows milestone cards and inspects the selected one in the right sidebar', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const { milestone: beta } = await server.request<MilestoneWrite>(milestonePath(server), 'POST', {
+      title: 'Public Beta',
+      due_on: '2030-01-01',
+    });
+    await server.request<MilestoneWrite>(milestonePath(server), 'POST', { title: 'Future Work' });
+    await routeProject(page, server);
+    await page.routeWebSocket(/.*/, (route) => void route.close());
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/u, (route) =>
+      route.fulfill({
+        status: 201,
+        json: {
+          id: server.checkoutId,
+          root: server.root,
+          name: 'Release planning',
+          stores: [server.store],
+          apiPath: bridgePath(server),
+        },
+      }),
+    );
+    const capture = (name: string) =>
+      page.screenshot({ path: testInfo.outputPath(`hs2-0qgm8s-${name}.png`), animations: 'disabled' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    const region = await settings(page);
+    await expect.poll(() => displayedOrder(region, server)).toEqual(['Public Beta', 'Future Work']);
+    await expect(region.getByText('Open Milestones', { exact: true })).toBeVisible();
+    await expect(card(region, 'Public Beta')).toContainText('Due');
+    await expect(card(region, 'Public Beta')).toContainText('No tickets');
+    await expect(card(region, 'Future Work')).toContainText('No due date');
+    await expect(page.getByText('Select a Milestone to See Its Details', { exact: true })).toBeVisible();
+    await capture('1440-empty');
+
+    // The pin toggle does not select its card.
+    await region.getByRole('button', { name: 'Pin Public Beta', exact: true }).click();
+    await expect(card(region, 'Public Beta')).toHaveAttribute('aria-selected', 'false');
+    await card(region, 'Public Beta').click();
+    await expect(card(region, 'Public Beta')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('heading', { name: 'Public Beta', exact: true })).toBeVisible();
+    await capture('1440-selected');
+    // Enter selects the focused card, as the card grid does everywhere.
+    await card(region, 'Future Work').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Future Work', exact: true })).toBeVisible();
+    await expect(card(region, 'Public Beta')).toHaveAttribute('aria-selected', 'false');
+    await card(region, 'Public Beta').click();
+    await expect(page.getByRole('heading', { name: beta.title, exact: true })).toBeVisible();
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of [1440, 1100, 760, 1440].entries()) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(card(region, 'Public Beta')).toBeVisible();
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        await capture(`${scheme}-${step}-${width}`);
+      }
+    }
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-VNQ4AS catalog uses the same pin and order controls', async ({ page }) => {
   await page.goto('/ux-demo?component=milestone-settings');
   const pin = page.getByRole('button', { name: 'Pin Documentation Refresh', exact: true });
-  const beta = page.getByRole('button', { name: 'Reorder Public Beta', exact: true });
-  const auth = page.getByRole('button', { name: 'Reorder Single Sign-On', exact: true });
   await pin.click();
   await expect(pin).toHaveAttribute('aria-pressed', 'true');
-  await dragAfter(page, beta, auth, () => page.screenshot({ path: testInfo.outputPath('catalog-insertion.png') }));
-  await expect(page.getByRole('status').filter({ hasText: 'Public Beta moved to position 3 of 4.' })).toBeVisible();
-  await beta.focus();
-  await beta.press('Alt+Shift+ArrowUp');
+  await (await cardMenu(page, page, 'Public Beta')).getByRole('menuitem', { name: 'Move Down' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Public Beta moved to position 2 of 4.' })).toBeVisible();
-  await expect(beta).toBeFocused();
-  await beta.click();
-  await page.getByRole('menuitem', { name: 'Move Up' }).click();
+  await (await cardMenu(page, page, 'Public Beta')).getByRole('menuitem', { name: 'Move Up' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Public Beta moved to position 1 of 4.' })).toBeVisible();
+  await card(page, 'Toolchain 2.0').click();
+  await expect(card(page, 'Toolchain 2.0')).toHaveAttribute('aria-selected', 'true');
 });

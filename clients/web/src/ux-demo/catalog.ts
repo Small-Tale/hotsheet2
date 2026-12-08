@@ -422,7 +422,7 @@ export const demoCatalog: DemoCategory[] = [
       cataloged('ticket-sources-settings', ['list', 'list-item', 'provider-icon']),
       cataloged('ticket-group-settings', ['list', 'list-action-row']),
       cataloged('automation-settings', ['list', 'popup-menu', 'state-banner']),
-      cataloged('milestone-settings', ['list', 'list-item', 'popup-menu']),
+      cataloged('milestone-settings', ['content-item', 'list', 'list-header', 'popup-menu', 'progress-bar']),
       cataloged('accounts-settings'),
       cataloged('settings-workspace', ['ticket-sources-settings', 'development-strategy-settings']),
       cataloged('development-strategy-settings'),

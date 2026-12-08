@@ -2674,7 +2674,13 @@ export async function startHotSheetWebClient() {
     },
   });
   const isMilestoneWorkspaceOpen = (target: Project) =>
-    selectedProjectId.peek() === target.id && viewMode.peek() === 'milestones';
+    selectedProjectId.peek() === target.id &&
+    (viewMode.peek() === 'milestones' || (viewMode.peek() === 'settings' && settingsCategory() === 'milestones'));
+  // The Milestones view and Settings › Milestones both inspect a selected milestone (HS2-0QGM8S).
+  const milestoneInspectionProject = () =>
+    viewMode.value === 'milestones' || (viewMode.value === 'settings' && settingsCategory() === 'milestones')
+      ? project()
+      : undefined;
   const refreshMilestoneRegistry = (target: Project) => {
     if (
       isMilestoneWorkspaceOpen(target) ||
@@ -2755,13 +2761,13 @@ export async function startHotSheetWebClient() {
     return page.items;
   });
   const disposeMilestoneMemberRows = effect(() => {
-    const current = viewMode.value === 'milestones' ? project() : undefined;
+    const current = milestoneInspectionProject();
     milestoneMemberRows.sync(current, current && milestoneWorkspace.selectedMilestone(current.id));
   });
   // HS2-9WXBGF: the inspected milestone's loaded member rows, so the ticket context menu opened on
   // an inspector card acts on its ticket even when the ticket list has not loaded it.
   const milestoneContextRows = (projectId: string): WireTicketRow[] => {
-    if (viewMode.value !== 'milestones') return [];
+    if (!milestoneInspectionProject()) return [];
     const milestone = milestoneWorkspace.selectedMilestone(projectId);
     return milestone ? Object.values(milestoneMemberRows.rowsFor(projectId, milestone.id) ?? {}) : [];
   };
@@ -4371,7 +4377,9 @@ export async function startHotSheetWebClient() {
         return timeline !== undefined && timeline.phase !== 'no_projects';
       }
       case 'settings':
-        return orchestrationSurfaceRef.current?.inspector(current) !== undefined;
+        return settingsCategory() === 'milestones'
+          ? milestoneWorkspace.selectedMilestone(current.id) !== undefined
+          : orchestrationSurfaceRef.current?.inspector(current) !== undefined;
       case 'list':
       case 'board':
       case 'workers':
@@ -6902,9 +6910,22 @@ export async function startHotSheetWebClient() {
     personId: () => orchestrationPersonId(localStorage),
   });
   orchestrationSurfaceRef.current = orchestrationSurface;
+  const milestoneInspector = (projectId: string) => {
+    const milestone = milestoneWorkspace.selectedMilestone(projectId);
+    return milestoneInspectorPanel(milestone, {
+      rows: milestone && milestoneMemberRows.rowsFor(projectId, milestone.id),
+      row,
+    });
+  };
   const { settingsWorkspace } = createSettingsSurface({
     settingsCategory: () => settingsCategory(),
-    milestoneSettings: (current) => milestoneSettings.view(current),
+    // The shared milestone cards draw registry summaries; the selected card fills the inspector (HS2-0QGM8S).
+    milestoneSettings: (current) => ({
+      ...milestoneSettings.view(current),
+      summaries: milestoneRegistry.listing(current.id)?.milestones,
+      selectedId: milestoneWorkspace.selectedMilestone(current.id)?.id,
+      closedExpanded: milestoneWorkspace.closedExpanded.value,
+    }),
     automation: (current) => ({
       ...automationRules.view(current.id),
       commands: automationCommandChoices(commandDefinitions.value),
@@ -7922,7 +7943,10 @@ export async function startHotSheetWebClient() {
     systems,
     sourceNameFor: ticketSourceName,
     minimizedTickets: () => minimizedDialogs.items(),
-    settingsInspector: (current) => orchestrationSurfaceRef.current?.inspector(current),
+    settingsInspector: (current) =>
+      settingsCategory() === 'milestones'
+        ? milestoneInspector(current.id)
+        : orchestrationSurfaceRef.current?.inspector(current),
     desktopRemoteServers,
     announcerTrigger: announcerController.trigger,
     announcerPanel: announcerController.panel,
@@ -7967,13 +7991,7 @@ export async function startHotSheetWebClient() {
         details: current.details,
       });
     },
-    milestoneInspector: (projectId) => {
-      const milestone = milestoneWorkspace.selectedMilestone(projectId);
-      return milestoneInspectorPanel(milestone, {
-        rows: milestone && milestoneMemberRows.rowsFor(projectId, milestone.id),
-        row,
-      });
-    },
+    milestoneInspector,
     orchestration: {
       available: (projectId: string) => orchestrationView.isOrchestrationProject(projectId),
       pageHeader: () => {
@@ -8476,6 +8494,13 @@ export async function startHotSheetWebClient() {
     retry: () => {
       const current = settingsMilestoneProject();
       if (current) milestoneSettings.retry(current);
+    },
+    select: (id) => {
+      milestoneWorkspace.select(id);
+      setInspectorVisible(true);
+    },
+    edit: (id) => {
+      milestoneWorkspace.open('edit', id);
     },
   });
   const disposeMilestoneFocus = wireMilestoneFocus(appRoot, {

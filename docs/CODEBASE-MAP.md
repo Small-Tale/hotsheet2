@@ -1935,7 +1935,9 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
 
 - `clients/web/src/features/milestone-settings.ts` owns each checkout's saved and pending Settings
   snapshot. `components/milestone-settings.tsx` and `interactions/milestone-settings.ts` render and
-  wire the separate pin and relative order controls (HS2-VNQ4AS).
+  wire the shared milestone cards (`milestoneCard` in `components/milestone-list.tsx`), each card's pin
+  toggle, double-click edit and Pin/Edit/Move/Delete menu, and the right-sidebar inspector selection
+  (HS2-VNQ4AS, HS2-0QGM8S).
 - Milestone focus in ticket views (HS2-HC6CVE): `clients/web/src/milestone-focus.ts` is the pure
   lane order, closed-pin eligibility per view, lane partitioning, the Columns View focus and its
   Pinned union, and the remembered focus (`hotsheet.milestone-focus` in browser storage).

@@ -3,28 +3,132 @@ import './milestone-settings.css';
 
 import { Button } from '@kerfjs/ui/button';
 import { List } from '@kerfjs/ui/list';
-import { ListItem } from '@kerfjs/ui/list-item';
+import { ListHeader } from '@kerfjs/ui/list-header';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu } from '@kerfjs/ui/popup-menu';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
-import { ArrowDown, ArrowUp, Pencil, Pin } from 'lucide';
+import { ArrowDown, ArrowUp, Pencil, Pin, PinOff, Trash2 } from 'lucide';
 
-import type { MilestoneSettingsListing } from '../api';
-import { MILESTONE_SETTINGS_ACTIONS, milestoneOrderListId } from '../interaction-attrs/milestone-settings';
+import type { MilestoneSettingsListing, MilestoneSummary } from '../api';
+import { MILESTONE_SETTINGS_ACTIONS } from '../interaction-attrs/milestone-settings';
 import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
+import { milestoneCard } from './milestone-list';
 
 export interface MilestoneSettingsProps {
   projectKey?: string;
   listing?: MilestoneSettingsListing;
+  /** The registry's milestone summaries, which the shared cards draw (HS2-0QGM8S). */
+  summaries?: readonly MilestoneSummary[];
+  /** The card the right sidebar inspects. */
+  selectedId?: string;
+  closedExpanded?: boolean;
   problem?: string;
   announcement?: string;
 }
 
-/** The project Settings pane owns scrolling. The leading pin and draggable row are siblings. */
-export function MilestoneSettings({ projectKey = '', listing, problem, announcement }: MilestoneSettingsProps) {
-  const milestones = listing?.milestones ?? [];
-  const pins = new Set(listing?.pinned_ids);
+type Neighbors = { before?: string; after?: string };
+
+/**
+ * A card's context menu, opened by a secondary click or the context-menu key (HS2-G39B4Y). Move Up and
+ * Move Down keep reordering available until cards can be dragged (HS2-V89JFR, KF-74KN6X).
+ */
+function cardMenu(milestone: MilestoneSummary, pinned: boolean, { before, after }: Neighbors) {
+  const { id, title, state } = milestone,
+    editable = state === 'open' || state === 'closed';
+  return (
+    <PopupMenu
+      context
+      label={`Actions for ${title}`}
+      rootAttributes={{ 'data-milestone-order-menu': id }}
+      items={[
+        {
+          label: pinned ? 'Unpin' : 'Pin',
+          icon: pinned ? <LucideIcon name="pin-off" icon={PinOff} /> : <LucideIcon name="pin" icon={Pin} />,
+          action: MILESTONE_SETTINGS_ACTIONS.pin.value,
+          attributes: { 'data-settings-milestone': id, 'data-settings-pinned': String(pinned) },
+        },
+        // The Milestones view's own Edit Milestone dialog (HS2-ZVFBV6).
+        {
+          label: 'Edit…',
+          icon: <LucideIcon name="pencil" icon={Pencil} />,
+          disabled: !editable,
+          action: MILESTONE_ACTIONS.edit.value,
+          attributes: { 'data-milestone-command-id': id },
+        },
+        { kind: 'divider' },
+        {
+          label: 'Move Up',
+          icon: <LucideIcon name="arrow-up" icon={ArrowUp} />,
+          disabled: before === undefined,
+          action: MILESTONE_SETTINGS_ACTIONS.move.value,
+          attributes: {
+            'data-settings-milestone': id,
+            'data-milestone-order-target': before,
+            'data-milestone-order-placement': 'before',
+          },
+        },
+        {
+          label: 'Move Down',
+          icon: <LucideIcon name="arrow-down" icon={ArrowDown} />,
+          disabled: after === undefined,
+          action: MILESTONE_SETTINGS_ACTIONS.move.value,
+          attributes: {
+            'data-settings-milestone': id,
+            'data-milestone-order-target': after,
+            'data-milestone-order-placement': 'after',
+          },
+        },
+        { kind: 'divider' },
+        {
+          label: 'Delete…',
+          icon: <LucideIcon name="trash-2" icon={Trash2} />,
+          tone: 'danger',
+          disabled: !editable,
+          action: MILESTONE_ACTIONS.delete.value,
+          attributes: { 'data-milestone-command-id': id },
+        },
+      ]}
+    />
+  );
+}
+
+/**
+ * Project Settings › Milestones: the Milestones view's cards in the shared project order, each with a
+ * personal pin toggle, a context menu, and double-click to edit; the selected card fills the right
+ * sidebar's milestone inspector (HS2-0QGM8S). The project Settings pane owns scrolling.
+ */
+export function MilestoneSettings({
+  projectKey = '',
+  listing,
+  summaries = [],
+  selectedId,
+  closedExpanded = false,
+  problem,
+  announcement,
+}: MilestoneSettingsProps) {
+  const pins = new Set(listing?.pinned_ids),
+    byId = new Map(summaries.map((summary) => [summary.id, summary])),
+    ordered = (listing?.milestones ?? []).flatMap(({ id }) => byId.get(id) ?? []),
+    open = ordered.filter((item) => item.state !== 'closed'),
+    closed = ordered.filter((item) => item.state === 'closed'),
+    loaded = listing !== undefined && (listing.milestones.length === 0 || summaries.length > 0);
+  const cards = (items: readonly MilestoneSummary[]) =>
+    items.map((milestone) =>
+      milestoneCard(milestone, selectedId, {
+        action: MILESTONE_SETTINGS_ACTIONS.select.value,
+        pinned: pins.has(milestone.id),
+        pinAction: MILESTONE_SETTINGS_ACTIONS.pin.value,
+      }),
+    );
+  // A move lands beside the neighbor in the same section; the shared order keeps the two adjacent.
+  const menus = (items: readonly MilestoneSummary[]) =>
+    items.map((milestone, index) =>
+      cardMenu(milestone, pins.has(milestone.id), {
+        before: index > 0 ? items.at(index - 1)?.id : undefined,
+        after: items.at(index + 1)?.id,
+      }),
+    );
   return (
     <section
       class="milestone-settings"
@@ -48,82 +152,42 @@ export function MilestoneSettings({ projectKey = '', listing, problem, announcem
             }
           />
         )}
-        {!!milestones.length && (
-          <List frame surface="base" rootAttributes={{ 'data-list-id': milestoneOrderListId(projectKey) }}>
-            {milestones.map(({ id, title }, index) => {
-              const pinned = pins.has(id);
-              const before = index > 0 ? milestones.at(index - 1) : undefined;
-              const after = milestones.at(index + 1);
-              return (
-                <div class="milestone-settings__row" data-key={id}>
-                  <Button
-                    size="compact"
-                    tone={pinned ? 'brand' : 'neutral'}
-                    emphasis={pinned ? 'secondary' : 'plain'}
-                    icon={<LucideIcon name="pin" icon={Pin} />}
-                    ariaLabel={`Pin ${title}`}
-                    title={pinned ? 'Unpin from my milestones' : 'Pin to my milestones'}
-                    pressed={pinned}
-                    action={MILESTONE_SETTINGS_ACTIONS.pin.value}
-                    rootAttributes={{ 'data-settings-milestone': id, 'data-settings-pinned': String(pinned) }}
-                  />
-                  <ListItem
-                    label={title}
-                    action={MILESTONE_SETTINGS_ACTIONS.showOrder.value}
-                    itemId={id}
-                    accessibleLabel={`Reorder ${title}`}
-                    title="Reorder with Option or Alt + Shift + Arrow Up or Down"
-                    draggable={milestones.length > 1}
-                    disabled={milestones.length < 2}
-                  />
-                  <PopupMenu
-                    context
-                    label="Milestone Actions"
-                    rootAttributes={{ 'data-milestone-order-menu': '' }}
-                    items={[
-                      // The Milestones view's own Edit Milestone dialog (HS2-ZVFBV6).
-                      {
-                        label: 'Edit…',
-                        icon: <LucideIcon name="pencil" icon={Pencil} />,
-                        action: MILESTONE_ACTIONS.edit.value,
-                        attributes: { 'data-milestone-command-id': id },
-                      },
-                      { kind: 'divider' },
-                      {
-                        label: 'Move Up',
-                        icon: <LucideIcon name="arrow-up" icon={ArrowUp} />,
-                        disabled: before === undefined,
-                        action: MILESTONE_SETTINGS_ACTIONS.move.value,
-                        attributes: {
-                          'data-settings-milestone': id,
-                          'data-milestone-order-target': before?.id,
-                          'data-milestone-order-placement': 'before',
-                        },
-                      },
-                      {
-                        label: 'Move Down',
-                        icon: <LucideIcon name="arrow-down" icon={ArrowDown} />,
-                        disabled: after === undefined,
-                        action: MILESTONE_SETTINGS_ACTIONS.move.value,
-                        attributes: {
-                          'data-settings-milestone': id,
-                          'data-milestone-order-target': after?.id,
-                          'data-milestone-order-placement': 'after',
-                        },
-                      },
-                    ]}
-                  />
-                </div>
-              );
-            })}
+        {loaded && open.length > 0 && (
+          <List gap="xs">
+            <ListHeader label="Open Milestones" count={open.length} countLabel={`${open.length} open milestones`} />
+            <List selectionMode="multiple" ariaLabel="Open Milestones" gap="xs">
+              {cards(open)}
+            </List>
           </List>
         )}
-        {listing && milestones.length === 0 && <Text tone="quiet">No milestones in this project.</Text>}
-        {!listing && !problem && <Text role="status">Loading milestones…</Text>}
+        {loaded && closed.length > 0 && (
+          <List gap="xs">
+            <ListHeader
+              label="Closed Milestones"
+              count={closed.length}
+              countLabel={`${closed.length} closed milestones`}
+              action={MILESTONE_ACTIONS.toggleClosed.value}
+              toggle
+              controls="settings-closed-milestones"
+              expanded={closedExpanded}
+            />
+            <div id="settings-closed-milestones" hidden={!closedExpanded}>
+              {closedExpanded && (
+                <List selectionMode="multiple" ariaLabel="Closed Milestones" gap="xs">
+                  {cards(closed)}
+                </List>
+              )}
+            </div>
+          </List>
+        )}
+        {listing && listing.milestones.length === 0 && <Text tone="quiet">No milestones in this project.</Text>}
+        {!loaded && !problem && <Text role="status">Loading milestones…</Text>}
         <span class="wa-visually-hidden" role="status" aria-atomic="true">
           {announcement}
         </span>
       </List>
+      {menus(open)}
+      {closedExpanded && menus(closed)}
     </section>
   );
 }

@@ -541,18 +541,23 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   keeps the choice with the draft. It fits beside Priority or uses the full width when
   stacked. A list or column selection gets **Set Milestone…** in its context menu. The bulk
   picker can assign or clear the selected tickets' milestone and supports undo.
-- **Project Settings → Milestones** (HS2-VNQ4AS). The project shares the list order. Each viewer's
-  pins are private to the checkout and never change that order. The independent pin button leads each
-  row. Drag the row body to a marked insertion line, use Alt or Option + Shift + Arrow Up/Down, or
-  open the row's Move Up/Move Down menu. A move applies relative to the named row in the latest saved
-  order. The Settings page restores its values after reload, keeps projects separate, follows shared
+- **Project Settings → Milestones** (HS2-VNQ4AS, HS2-0QGM8S). The page shows the Milestones view's
+  cards (flag, title, health, due date, progress, blocked / at-risk / question chips) in the project's
+  shared order: open milestones first, then a collapsible **Closed Milestones** section. Selecting a
+  card (click, Enter or Space) shows it in the right sidebar's milestone inspector, whose empty state is
+  "Select a Milestone to See Its Details". Each viewer's pins are private to the checkout and never
+  change that order. A pin toggle sits in each card's top-right corner (HS2-YJSB09). Double-clicking a
+  card opens the Edit Milestone dialog (HS2-FVA59D). A secondary click, Shift+F10 or the context-menu
+  key opens the card's menu: **Pin**/**Unpin**, **Edit…**, **Move Up**, **Move Down**, **Delete…**
+  (the shipped delete confirmation; HS2-G39B4Y). A move applies relative to the neighboring card in the
+  latest saved order. Dragging cards waits on Kerf KF-74KN6X (HS2-V89JFR); until then the menu moves
+  them. The Settings page restores its values after reload, keeps projects separate, follows shared
   registry changes through the checkout event stream, and offers Retry when an operation fails.
   Its page toolbar carries the Milestones view's primary **New Milestone…** action (compact
   **Milestone…** on narrow layouts), which opens the same New Milestone dialog. The new milestone
-  joins the shared order at once (HS2-81Z203). Each row's menu, opened by clicking the row or by a
-  secondary click, leads with **Edit…**, which opens the same Edit Milestone dialog as the Milestones
-  view (title, due date, description, integration branch, Close Milestone…). Pins and order are kept,
-  and the saved title shows at once (HS2-ZVFBV6).
+  joins the shared order at once (HS2-81Z203). **Edit…** opens the same Edit Milestone dialog as the
+  Milestones view (title, due date, description, integration branch, Close Milestone…). Pins and order
+  are kept, and the saved title shows at once (HS2-ZVFBV6).
 - **Milestone focus in ticket views** (HS2-HC6CVE). A viewer's pins save focus in Queue, Backlog and
   Archive; other views are unchanged.
   - **Order.** Pinned lanes and focus choices run latest due date first. Undated milestones come
