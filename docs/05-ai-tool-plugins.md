@@ -4378,7 +4378,11 @@ connection with a `launch` outcome (`skipped`: tool, reason `limited` or `failed
 The client names the chat tab from the provider that started and shows one toast naming the
 backup and why the default was skipped ("Started on Codex. Claude Code is at its usage limit
 until 3:40 PM."), or "Every AI tool looks limited. Started Claude Code anyway; it may stop at
-its limit." Default AI shells (HS2-3NE8RA), Drive and first-turn limits (HS2-E0QB55), the
+its limit." A default AI shell does the same (HS2-3NE8RA): `POST /terminals` `connect: "default"`
+(never with `command` or `shell_command`) walks the order of the project containing `cwd`, each
+provider with its own saved model and effort, and the terminal reply carries the started `tool`
+and the same `launch` outcome; the client names the tab from that tool ("Claude 1") and shows the
+same toast. Drive and first-turn limits (HS2-E0QB55), the
 Continue action on blocked chats and limit halts (HS2-NAR3Y0), and the CLI (HS2-XYX602) follow
 in their own slices.
 

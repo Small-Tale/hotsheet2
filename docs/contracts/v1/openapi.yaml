@@ -39090,6 +39090,10 @@ components:
             - type: string
             - type: 'null'
         connect:
+          description: >-
+            Register the terminal as a live AI-tool connection for this plugin id. `default` (HS2-3NE8RA) opens the
+            first available provider of the project's saved order, each with its own saved model and effort; it cannot
+            be combined with `command` or `shell_command`.
           anyOf:
             - type: string
             - type: 'null'
@@ -39213,6 +39217,11 @@ components:
           type: string
         name:
           type: string
+        launch:
+          description: >-
+            Only on a `connect: default` launch (HS2-3NE8RA): the providers passed over, and whether every provider
+            looked limited so the default started anyway.
+          $ref: '#/components/schemas/DriveLaunchOutcome'
         halt:
           $ref: '#/components/schemas/TerminalHalt'
         question:

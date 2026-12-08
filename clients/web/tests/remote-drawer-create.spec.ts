@@ -117,7 +117,10 @@ test('creates Terminal, AI shell, and AI Chat on the selected remote checkout (H
             cwd: String(body.cwd),
             alive: true,
             busy: false,
-            ...(typeof body.connect === 'string' ? { tool: body.connect, name: 'Claude' } : {}),
+            // A default launch opens the remote host's saved default (HS2-3NE8RA).
+            ...(typeof body.connect === 'string'
+              ? { tool: body.connect === 'default' ? 'claude' : body.connect, name: 'Claude' }
+              : {}),
           };
           sessions.push(created);
           return route.fulfill({ status: 201, json: { ...created, cwd: item.remoteId, launch_cwd: item.remoteId } });

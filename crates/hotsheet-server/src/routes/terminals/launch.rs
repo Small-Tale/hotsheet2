@@ -1,6 +1,7 @@
 //! Terminal launch, shell history, session registration, and session cleanup.
 
 use crate::api_error::ApiError;
+use crate::routes::launch_provider_order::{self, DEFAULT_LAUNCH_TOOL};
 use crate::routes::permissions::{discovered_ai_tools, now_ms};
 use crate::routes::session_messages;
 use crate::routes::terminals::{
@@ -23,6 +24,61 @@ use std::path::Path as FsPath;
 pub(crate) async fn open_terminal(
     State(state): State<AppState>,
     Json(req): Json<OpenTerminalReq>,
+) -> Result<Json<TerminalInfo>, ApiError> {
+    if req.connect.as_deref() == Some(DEFAULT_LAUNCH_TOOL) {
+        return open_default_terminal(state, req).await.map(Json);
+    }
+    open_terminal_with(state, req).await
+}
+
+/// HS2-3NE8RA: `connect: "default"` opens an AI shell on the first available provider of the
+/// project's saved order, each with its own saved model and effort, as a default AI chat does
+/// (HS2-1D2JED). The reply carries the started `tool` and the `launch` outcome.
+async fn open_default_terminal(
+    state: AppState,
+    req: OpenTerminalReq,
+) -> Result<TerminalInfo, ApiError> {
+    if req.command.is_some() || req.shell_command.is_some() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "a default AI shell cannot also run a command",
+        ));
+    }
+    let settings = req
+        .cwd
+        .as_deref()
+        .and_then(|cwd| super::usage_store::checkout_containing(&state, FsPath::new(cwd)))
+        .map_or_else(
+            || Settings::with_global_home(state.store.root(), state.machine_home()),
+            |checkout| checkout.settings(),
+        );
+    let order = launch_provider_order::launch_plan(&state, &settings)
+        .await?
+        .ok_or_else(|| {
+            ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "no AI tool is installed")
+        })?;
+    let (mut info, outcome) = launch_provider_order::launch_first(order, |candidate| {
+        let attempt = OpenTerminalReq {
+            connect: Some(candidate.tool),
+            model: candidate.model,
+            effort: candidate.effort,
+            ..req.clone()
+        };
+        let state = state.clone();
+        async move {
+            open_terminal_with(state, attempt)
+                .await
+                .map(|Json(info)| info)
+        }
+    })
+    .await?;
+    info.launch = Some(outcome);
+    Ok(info)
+}
+
+async fn open_terminal_with(
+    state: AppState,
+    req: OpenTerminalReq,
 ) -> Result<Json<TerminalInfo>, ApiError> {
     let id = req.id.clone().unwrap_or_else(|| Ulid::new().to_string());
     let fence = LaunchFence::new(req.launch_within_ms);

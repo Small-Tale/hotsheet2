@@ -3,7 +3,7 @@ import { type SearchFieldModel } from '@kerfjs/ui/search-field-model';
 import { delegate, delegateCapture, effect, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { type AiLaunchSelection, type AiToolDefaults, Api } from '../api';
+import { type AiLaunchSelection, Api } from '../api';
 import { browserRandomId } from '../browser-id';
 import { type ProjectCloseDialogState } from '../components/project-close-dialog';
 import { type ProjectRestoreFailure, projectRestoreTabId } from '../components/project-restore-error';
@@ -148,7 +148,7 @@ export interface TerminalInteractionsDependencies {
   readonly terminalEditMenu: Signal<TerminalEditMenuState | undefined>;
   readonly showToast: (message: string) => void;
   readonly focusDrawerTab: (projectId: string, id: string) => void;
-  readonly createProjectTerminal: (selection?: AiToolDefaults) => Promise<void>;
+  readonly createProjectTerminal: (selection?: AiLaunchSelection) => Promise<void>;
   readonly aiLaunchConfiguration: (
     kind: 'ai-shell' | 'ai-chat',
     customize: boolean,

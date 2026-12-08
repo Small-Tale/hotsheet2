@@ -645,6 +645,32 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
     dispose();
   });
 
+  it('HS2-3NE8RA opens a default AI shell with connect default and explains a backup once', async () => {
+    const { drawer, bindings, calls } = owner();
+    calls.refreshTerminalDashboard.mockImplementation(async () => {
+      bindings.terminalGroups.value = sessions('t1', 'sh');
+    });
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'sh',
+            kind: 'ai',
+            tool: 'codex',
+            alive: true,
+            busy: false,
+            launch: { skipped: [{ tool: 'claude', reason: 'limited' }], all_limited: false },
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    await drawer.createProjectTerminal({ tool: 'claude', model: 'm', effort: 'e', fallback: true }, 'sh');
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string) as Record<string, unknown>;
+    expect(body).toEqual({ id: 'sh', cwd: '/work/a', connect: 'default' });
+    expect(calls.showToast).toHaveBeenCalledWith('Started on codex. claude is at its usage limit.');
+  });
+
   it('HS2-1D2JED asks the server to choose when no provider was picked and names the tab from the started one', async () => {
     const { drawer, bindings, calls } = owner();
     fetchMock.mockImplementation(() =>

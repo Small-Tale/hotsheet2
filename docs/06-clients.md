@@ -4937,7 +4937,9 @@ A plain AI chat click with no Drive provider choice lets the server pick (HS2-1D
 the project default, or the first backup in the saved order when the default is installed-but-limited,
 names the tab from the provider that actually started ("Claude chat"), and shows one toast when a
 backup started ("Started on Claude. Codex is at its usage limit until 3:40 PM.") or every provider
-looked limited. An Option-click choice or a Drive provider choice is always sent as picked. See
+looked limited. The AI shell entry's Default row (or a lone provider that is also the default) does
+the same for a new AI shell (HS2-3NE8RA); its tab is numbered under the provider that opened.
+An Option-click choice, a named provider row, or a Drive provider choice is always sent as picked. See
 [05-ai-tool-plugins.md](05-ai-tool-plugins.md) for the server walk.
 Cancel, Escape, or closing aborts the whole launch without issuing a command; the former staged
 prompts could accidentally launch with defaults after canceling a later prompt, and that

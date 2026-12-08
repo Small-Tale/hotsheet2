@@ -1,13 +1,6 @@
 import { batch, effect, type Signal } from 'kerfjs';
 
-import {
-  type AiLaunchSelection,
-  type AiToolDefaults,
-  Api,
-  ApiHttpError,
-  type CommandDefinition,
-  type ToolConnection,
-} from '../api';
+import { type AiLaunchSelection, Api, ApiHttpError, type CommandDefinition, type ToolConnection } from '../api';
 import { browserRandomId } from '../browser-id';
 import type { AppTabMenuState } from '../components/project-tab-context-menu';
 import type { TerminalDashboardGroup, TerminalDashboardSession } from '../components/terminal-dashboard';
@@ -402,7 +395,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
     terminalCreateChain = next.catch(() => undefined);
     return next;
   }
-  async function createProjectTerminal(selection?: AiToolDefaults, requestedId = browserRandomId()) {
+  async function createProjectTerminal(selection?: AiLaunchSelection, requestedId = browserRandomId()) {
     const current = project();
     if (!current) return;
     const pending = beginPendingTab(current.id, selection ? aiToolLabel(selection.tool) : 'Terminal', 'terminal');
@@ -422,11 +415,22 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
             {
               id: requestedId,
               cwd: current.root,
-              ...(selection ? { connect: selection.tool, model: selection.model, effort: selection.effort } : {}),
+              // HS2-3NE8RA: with no provider picked the server opens the first available one,
+              // each provider with its own saved settings.
+              ...(selection?.fallback
+                ? { connect: DEFAULT_LAUNCH_TOOL }
+                : selection
+                  ? { connect: selection.tool, model: selection.model, effort: selection.effort }
+                  : {}),
             },
             signal,
           ),
         );
+        const fallbackToast =
+          selection?.fallback && created.tool
+            ? launchFallbackToast(created.tool, created.launch, aiToolLabel)
+            : undefined;
+        if (fallbackToast) showToast(fallbackToast);
         if (project()?.id !== current.id) {
           updatePendingTab(current.id, pending.tab.id, undefined);
           pendingRetries.delete(pending.tab.id);

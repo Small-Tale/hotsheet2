@@ -1189,54 +1189,28 @@ async fn create_default_drive_connection(
         Some(reference) => checkout_settings(&state, reference)?.1,
         None => Settings::with_global_home(state.store.root(), state.machine_home()),
     };
-    let installed = discovered_ai_tools_off_runtime(&state, false).await;
-    let saved = configured_ai_defaults(&state, &settings)?
-        .or_else(|| hotsheet_plugins::default_ai_settings(&installed))
+    let order = launch_provider_order::launch_plan(&state, &settings)
+        .await?
         .ok_or_else(|| {
             ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "no AI tool is installed")
                 .with_code(DRIVE_CANDIDATE_UNAVAILABLE)
         })?;
-    let entries =
-        hotsheet_ticketing::orchestration::ToolCapacityRegistry::new(state.machine_home())
-            .entries()
-            .unwrap_or_default();
-    let launch_provider_order::LaunchOrder {
-        candidates,
-        mut outcome,
-    } = launch_provider_order::ordered_launch_providers(
-        &saved,
-        &installed,
-        &entries,
-        client_drive::now_ms(),
-    );
-    let mut last_error = None;
-    for candidate in candidates {
+    launch_provider_order::launch_first(order, |candidate| {
         let attempt = CreateDriveConnectionReq {
-            tool: candidate.tool.clone(),
+            tool: candidate.tool,
             model: candidate.model,
             effort: candidate.effort,
             permission_mode: candidate.permission_mode,
             ..request.clone()
         };
-        match create_drive_connection_inner(state.clone(), attempt).await {
-            Ok((info, _)) => return Ok((info, outcome)),
-            Err(error) => {
-                outcome
-                    .skipped
-                    .push(launch_provider_order::SkippedProvider {
-                        tool: candidate.tool,
-                        reason: "failed",
-                        until_ms: None,
-                        message: Some(error.message.clone()),
-                    });
-                last_error = Some(error);
-            }
+        let state = state.clone();
+        async move {
+            create_drive_connection_inner(state, attempt)
+                .await
+                .map(|(info, _)| info)
         }
-    }
-    Err(last_error.unwrap_or_else(|| {
-        ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "no AI tool is installed")
-            .with_code(DRIVE_CANDIDATE_UNAVAILABLE)
-    }))
+    })
+    .await
 }
 
 async fn create_drive_connection_inner(

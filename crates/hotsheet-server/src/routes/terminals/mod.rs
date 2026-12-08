@@ -47,7 +47,7 @@ use serde::{Deserialize, Serialize};
 // ---- terminals (HS2-A6R5QV) ------------------------------------------------------
 
 /// Body for `POST /terminals`: what to run.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct OpenTerminalReq {
     /// The program to spawn (e.g. `bash`, `codex`).
     pub(crate) command: Option<String>,
@@ -570,6 +570,9 @@ pub(crate) struct TerminalInfo {
     /// (HS2-HJ4D1H); absent while it is running normally.
     #[serde(skip_serializing_if = "Option::is_none")]
     halt: Option<TerminalHalt>,
+    /// Only on a default AI launch's reply (HS2-3NE8RA): how the server chose its provider.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) launch: Option<crate::routes::launch_provider_order::LaunchOutcome>,
     /// An interactive question from the AI session awaiting an answer in this terminal.
     #[serde(skip_serializing_if = "Option::is_none")]
     question: Option<TerminalQuestion>,
@@ -922,6 +925,7 @@ pub(crate) fn term_info(term: &hotsheet_terminals::Terminal, id: &str) -> Termin
         tool: ai_terminal_tool(term.kind(), term.worker_id(), id),
         name: None,
         halt: None,
+        launch: None,
         question: None,
         ai_connection: None,
         last_hook_report: None,
@@ -952,6 +956,7 @@ pub(crate) fn broker_info(bi: hotsheet_terminals::BrokerTermInfo) -> TerminalInf
         tool,
         name: None,
         halt: None,
+        launch: None,
         question: None,
         ai_connection: None,
         last_hook_report: None,

@@ -36997,3 +36997,136 @@ async fn hs2_1d2jed_default_chat_starts_on_the_first_available_provider() {
     let (status, _) = create(serde_json::json!({"tool": "default", "session_id": "s"})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// HS2-3NE8RA: a default AI shell (`connect: "default"`) opens on the first provider of the saved
+/// order that is not limited and can be prepared, and its reply names the started tool and why
+/// any provider before it was passed over.
+#[tokio::test]
+async fn hs2_3ne8ra_default_ai_shell_opens_on_the_first_available_provider() {
+    let (dir, state) = state();
+    let machine_home = state.machine_home().to_path_buf();
+    let plugins = tempfile::tempdir().unwrap();
+    for (id, program) in [
+        ("fake-broken", "/nonexistent/hs2-3ne8ra-tool".to_string()),
+        ("fake-a", fixture_program::path().to_string()),
+        ("fake-b", fixture_program::path().to_string()),
+    ] {
+        let plugin = plugins.path().join(id);
+        std::fs::create_dir(&plugin).unwrap();
+        std::fs::write(plugin.join("instructions.md"), "Fake setup marker\n").unwrap();
+        std::fs::write(
+            plugin.join("manifest.toml"),
+            format!(
+                r#"
+id = "{id}"
+display_name = "{id}"
+product_name = "{id}"
+tier = "cli-agent"
+[instructions]
+target = "AGENTS.md"
+section = "instructions.md"
+[mcp]
+target = ".mcp.json"
+format = "claude-json"
+server_name = "hotsheet"
+command = "hotsheet-mcp"
+args = ["--path", "{{store}}"]
+[launch]
+program = '{program}'
+args = ["--print-template", "started:{id}"]
+"#
+            ),
+        )
+        .unwrap();
+    }
+    hotsheet_ticketing::Settings::with_global_home(dir.path(), &machine_home)
+        .set(
+            "ai.defaults",
+            serde_json::json!({"tool": ["fake-broken", "fake-a", "fake-b"]}),
+            hotsheet_ticketing::Scope::Global,
+        )
+        .unwrap();
+    let router = app(state
+        .with_plugin_dirs(vec![plugins.path().to_path_buf()])
+        .with_ai_tool_discovery(std::time::Duration::from_secs(3600), |_, _, _| {
+            ["fake-broken", "fake-a", "fake-b"]
+                .into_iter()
+                .map(|id| hotsheet_plugins::AiToolDescriptor {
+                    id: id.into(),
+                    ..Default::default()
+                })
+                .collect()
+        }));
+    let open = |body: serde_json::Value| {
+        let router = router.clone();
+        async move {
+            let response = router
+                .oneshot(authed("POST", "/terminals", Some(&body.to_string())))
+                .await
+                .unwrap();
+            (response.status(), body_json(response).await)
+        }
+    };
+
+    // The default cannot be prepared: the next provider opens, and the reply says why.
+    let (status, first) = open(serde_json::json!({"connect": "default", "id": "d1"})).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["tool"], "fake-a");
+    assert_eq!(first["kind"], "ai");
+    assert_eq!(first["launch"]["skipped"][0]["tool"], "fake-broken");
+    assert_eq!(first["launch"]["skipped"][0]["reason"], "failed");
+    assert_eq!(first["launch"]["all_limited"], false);
+
+    // The next is limited too: the last backup opens, with the limited one named first.
+    let now_ms = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap();
+    hotsheet_ticketing::orchestration::ToolCapacityRegistry::new(&machine_home)
+        .record(
+            &hotsheet_ticketing::orchestration::LimitSignal {
+                tool: "fake-a".into(),
+                account: None,
+                kind: hotsheet_ticketing::orchestration::SignalKind::UsageLimit,
+                at_ms: now_ms,
+                resets_at_ms: Some(now_ms + 3_600_000),
+                cost_cents: None,
+                session: Some("fake-a-limit".into()),
+            },
+            now_ms,
+        )
+        .unwrap();
+    let (status, backup) = open(serde_json::json!({"connect": "default", "id": "d2"})).await;
+    assert_eq!(status, StatusCode::OK, "{backup}");
+    assert_eq!(backup["tool"], "fake-b");
+    let skipped: Vec<(String, String)> = backup["launch"]["skipped"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["tool"].as_str().unwrap().to_string(),
+                item["reason"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        skipped,
+        [
+            ("fake-a".to_string(), "limited".to_string()),
+            ("fake-broken".to_string(), "failed".to_string()),
+        ]
+    );
+
+    // A named provider is the person's pick: no fallback and no launch outcome.
+    let (status, named) = open(serde_json::json!({"connect": "fake-b", "id": "n1"})).await;
+    assert_eq!(status, StatusCode::OK, "{named}");
+    assert!(named.get("launch").is_none());
+
+    // A default AI shell runs its provider, never a command.
+    let (status, _) = open(serde_json::json!({"connect": "default", "shell_command": "ls"})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

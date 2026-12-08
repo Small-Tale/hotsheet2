@@ -1628,6 +1628,8 @@ export interface TerminalInfo {
   kind?: 'shell' | 'ai';
   /** The AI tool an `ai` terminal launched (for example `claude`); names its tab (HS2-HZK0NK). */
   tool?: string;
+  /** Only on a default AI shell launch's reply (HS2-3NE8RA). */
+  launch?: LaunchOutcome;
   alive: boolean;
   /** Nonzero AI startup exit status, when known (HS2-JRQG1T). */
   exit_code?: number;

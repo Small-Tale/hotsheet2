@@ -8938,7 +8938,10 @@ test("opens an AI shell per provider from the drawer submenu with each provider'
   await expect.poll(() => created.at(-1)).toMatchObject({ connect: 'claude', model: 'opus', effort: 'medium' });
   await openSubmenu();
   await shell().click();
-  await expect.poll(() => created.at(-1)).toMatchObject({ connect: 'codex', model: 'gpt-6-astra', effort: 'medium' });
+  // The Default row lets the server choose, each provider with its own saved settings (HS2-3NE8RA).
+  await expect
+    .poll(() => created.at(-1))
+    .toEqual({ id: expect.any(String), cwd: expect.any(String), connect: 'default' });
   await openSubmenu();
   await shell('codex').click();
   await expect.poll(() => created.length).toBe(3);
@@ -8994,6 +8997,68 @@ test("opens an AI shell per provider from the drawer submenu with each provider'
   await page.screenshot({ path: test.info().outputPath('ai-shell-submenu-narrow.png') });
 });
 
+test('HS2-3NE8RA opens a default AI shell on the backup, names its tab from it, and says why once', async ({
+  page,
+}) => {
+  await mockProject(page);
+  const until = new Date();
+  until.setHours(15, 40, 0, 0);
+  const id = '00000000-0000-4000-8000-000000003e8a',
+    posts: Array<Record<string, unknown>> = [],
+    terminals: Array<Record<string, unknown>> = [];
+  await page.route(appRequests, async (route) => {
+    const request = route.request(),
+      path = new URL(request.url()).pathname;
+    if (!path.endsWith('/terminals')) return route.fallback();
+    if (request.method() === 'GET') return route.fulfill({ json: terminals });
+    if (request.method() !== 'POST') return route.fallback();
+    const body = request.postDataJSON() as Record<string, unknown>;
+    posts.push(body);
+    // The saved default (Codex) is at its usage limit, so the server opens Claude instead.
+    const info = { id, kind: 'ai', tool: 'claude', alive: true, busy: false, cwd: '/work/demo' };
+    terminals.push(info);
+    return route.fulfill({
+      json: {
+        ...info,
+        launch: { skipped: [{ tool: 'codex', reason: 'limited', until_ms: until.getTime() }], all_limited: false },
+      },
+    });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+  const drawer = page.locator('[data-component="terminal-drawer"]'),
+    menu = drawer.locator('[data-terminal-drawer-create]'),
+    parent = menu.locator('[data-item-id="ai-shell-providers"]');
+  await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+  await page.mouse.move(0, 0);
+  await parent.hover();
+  await parent
+    .locator('xpath=..')
+    .locator('[data-action="create-terminal-drawer-item"][data-item-id="ai-shell"]:not([data-provider])')
+    .click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ connect: 'default' });
+  expect(posts[0]).not.toHaveProperty('model');
+  await expect(
+    drawer.locator(`[data-tab-kind="terminal"][data-terminal-id="${id}"]`).getByRole('tab'),
+  ).toHaveAccessibleName('Claude 1');
+  const toast = page.locator('.app-toast');
+  await expect(toast).toContainText(/^Started on Claude\. Codex is at its usage limit until 3:40\sPM\.$/u);
+  await expect(toast).toHaveCount(1);
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: `target/visual-captures/hs2-3ne8ra-backup-shell-${scheme}-1440.png` });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(toast).toBeInViewport();
+  await page.screenshot({ path: 'target/visual-captures/hs2-3ne8ra-backup-shell-light-390.png' });
+});
+
 test('names AI shell tabs after their provider, numbered per provider (HS2-HZK0NK)', async ({ page }) => {
   await mockProject(page);
   // POST/GET /terminals may carry a caller-supplied UUID or a server-generated ULID (HS2-T9TE75).
@@ -9022,7 +9087,8 @@ test('names AI shell tabs after their provider, numbered per provider (HS2-HZK0N
       info = {
         id,
         kind: body.connect ? ('ai' as const) : ('shell' as const),
-        ...(body.connect ? { tool: body.connect } : {}),
+        // A default launch opens the saved default, Codex here (HS2-3NE8RA).
+        ...(body.connect ? { tool: body.connect === 'default' ? 'codex' : body.connect } : {}),
         alive: true,
         busy: false,
         cwd: '/work/demo',
@@ -11699,6 +11765,7 @@ test('HS2-1D2JED starts a default AI chat on the backup, names its tab from it, 
   await expect(toast).toContainText(/^Started on Claude\. Codex is at its usage limit until 3:40\sPM\.$/u);
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-1d2jed-backup-toast-${scheme}-1440.png` });
   }
   await page.emulateMedia({ colorScheme: 'light' });

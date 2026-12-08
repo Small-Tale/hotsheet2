@@ -1683,6 +1683,7 @@ export const parseToolSession = shape<ToolSession>('tool session', {
 });
 
 const terminalOptional: Record<string, Check> = {
+  launch: (value: unknown): value is LaunchOutcome => parseLaunchOutcome(value) !== undefined,
   exit_code: isNumber,
   kind: isString,
   tool: isString,

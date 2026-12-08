@@ -6,11 +6,17 @@
 //! launch a person started is how recovery is confirmed. When every provider is Limited the
 //! default starts anyway, since the reading may be stale (the maintainer's CHOICE 7).
 
+use axum::http::StatusCode;
 use hotsheet_plugins::{AiToolDefaults, AiToolDescriptor};
-use hotsheet_ticketing::orchestration::{CapacityEntry, CapacityState, SignalSupport, status_for};
+use hotsheet_ticketing::Settings;
+use hotsheet_ticketing::orchestration::{
+    CapacityEntry, CapacityState, SignalSupport, ToolCapacityRegistry, status_for,
+};
 use serde::Serialize;
 
 use super::command_provider_order::{CommandProvider, ordered_providers};
+use super::permissions;
+use crate::{ApiError, AppState};
 
 /// The request value that asks the server to choose (HS2-1D2JED).
 pub(crate) const DEFAULT_LAUNCH_TOOL: &str = "default";
@@ -84,6 +90,66 @@ pub(crate) fn ordered_launch_providers(
         candidates,
         outcome,
     }
+}
+
+/// The launch order for `settings`' saved providers on this machine: installed tools, the saved
+/// order and each provider's capacity record. `None` when no AI tool is installed.
+pub(crate) async fn launch_plan(
+    state: &AppState,
+    settings: &Settings,
+) -> Result<Option<LaunchOrder>, ApiError> {
+    let installed = permissions::discovered_ai_tools_off_runtime(state, false).await;
+    let Some(saved) = permissions::configured_ai_defaults(state, settings)?
+        .or_else(|| hotsheet_plugins::default_ai_settings(&installed))
+    else {
+        return Ok(None);
+    };
+    let entries = ToolCapacityRegistry::new(state.machine_home())
+        .entries()
+        .unwrap_or_default();
+    Ok(Some(ordered_launch_providers(
+        &saved,
+        &installed,
+        &entries,
+        permissions::now_ms(),
+    )))
+}
+
+/// Start the first candidate `start` accepts, recording each one it could not prepare as
+/// `failed`. A conflict (409: the caller's launch window passed, or the session already exists)
+/// is the request's answer, not the provider's, so it ends the walk.
+pub(crate) async fn launch_first<T, F, Fut>(
+    order: LaunchOrder,
+    mut start: F,
+) -> Result<(T, LaunchOutcome), ApiError>
+where
+    F: FnMut(CommandProvider) -> Fut,
+    Fut: std::future::Future<Output = Result<T, ApiError>>,
+{
+    let LaunchOrder {
+        candidates,
+        mut outcome,
+    } = order;
+    let mut last_error = None;
+    for candidate in candidates {
+        let tool = candidate.tool.clone();
+        match start(candidate).await {
+            Ok(started) => return Ok((started, outcome)),
+            Err(error) if error.status == StatusCode::CONFLICT => return Err(error),
+            Err(error) => {
+                outcome.skipped.push(SkippedProvider {
+                    tool,
+                    reason: "failed",
+                    until_ms: None,
+                    message: Some(error.message.clone()),
+                });
+                last_error = Some(error);
+            }
+        }
+    }
+    Err(last_error.unwrap_or_else(|| {
+        ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "no AI tool is installed")
+    }))
 }
 
 #[cfg(test)]
