@@ -1,5 +1,7 @@
 import { expect, type Locator, test } from '@playwright/test';
 
+import { waitForSettledMotion } from './settled-motion';
+
 const pausedMotion = '.content-transition__side { animation-play-state: paused !important; }';
 
 test('demonstrates adjacent full-width A-B push/pop with chrome crossfades and reduced motion', async ({ page }) => {
@@ -116,14 +118,16 @@ test('lays out dialog footers through the ContentTransition action-row variant (
     expect(await right(demoSide.getByRole('button', { name: 'Connect' }))).toBeCloseTo(await right(demoSide), 0);
 
     await page.goto('/ux-demo?component=ticket-source-setup-dialog');
+    // The Kerf DialogSurface scales in (HS2-9HDSJB); measure once its enter motion has finished.
+    await expect(page.locator('[data-ticket-source-setup-dialog]')).toHaveJSProperty('open', true);
+    await waitForSettledMotion(page);
     const setup = page.locator('[data-ticket-source-setup-dialog]'),
       setupFooter = setup.locator('[data-transition-region="footer"]'),
       label = setup.locator('[data-transition-region="label"]'),
       rootSide = await actionRow(setupFooter);
-    // The slotted label and footer regions span their dialog slots instead of shrinking to content.
-    const dialogWidth = await setup.evaluate(
-      (node) => node.shadowRoot!.querySelector('[part~="dialog"]')!.getBoundingClientRect().width,
-    );
+    // The label and footer regions span the Kerf DialogSurface heading and footer instead of shrinking
+    // to content (HS2-9HDSJB); the surface is the native dialog itself.
+    const dialogWidth = await setup.evaluate((node) => node.getBoundingClientRect().width);
     expect(await setupFooter.evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThan(dialogWidth / 2);
     expect(await label.evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThan(dialogWidth / 2);
     // The root step's lone Cancel keeps its start alignment through the dialog's own button class.

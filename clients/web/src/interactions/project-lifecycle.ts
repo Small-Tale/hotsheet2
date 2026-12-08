@@ -9,7 +9,7 @@ import { type MigrationJob } from '../migration-progress';
 import { dismissStaleSourceNotice } from '../source-stale-notice';
 import { dismissHs1CleanupPrompt, dismissHs1MigrationPrompt } from '../workspace-session';
 import { data } from './dom';
-import { type Control, type Project, type UnhealthyServerRecovery } from './types';
+import { type Project, type UnhealthyServerRecovery } from './types';
 
 /** Live application bindings used by this handler group. */
 export interface ProjectLifecycleInteractionsDependencies {
@@ -275,24 +275,32 @@ export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleI
       hs1MigrationProject.value = undefined;
     }),
   );
+  // Close and Escape ask Kerf's DialogSurface to close (HS2-9HDSJB). An import in flight refuses (the
+  // panel pulses); otherwise the prompt is dismissed in this turn, so the controlled-open pass closes it.
   lifetime.add(
-    delegate(document.body, 'wa-hide', PROJECT_LIFECYCLE_TARGETS.hs1MigrationDialog.selector, () => {
-      const target = hs1MigrationProject.value;
-      if (!target || hs1MigrationBusy.value) return;
-      dismissHs1MigrationPrompt(localStorage, target.id, hs1SourceIdentity(target));
-      hs1MigrationProject.value = undefined;
-    }),
+    delegateCapture(
+      document.body,
+      'kui-request-close',
+      PROJECT_LIFECYCLE_TARGETS.hs1MigrationDialog.selector,
+      (event, dialog) => {
+        if (event.target !== dialog) return;
+        if (hs1MigrationBusy.value) {
+          event.preventDefault();
+          return;
+        }
+        const target = hs1MigrationProject.value;
+        if (!target) return;
+        dismissHs1MigrationPrompt(localStorage, target.id, hs1SourceIdentity(target));
+        hs1MigrationProject.value = undefined;
+      },
+    ),
   );
   lifetime.add(
     delegate(document.body, 'click', PROJECT_LIFECYCLE_ACTIONS.openHs1Migration.selector, () => {
       const current = project();
       if (!current?.needsHs1Migration) return;
+      // The controlled-open pass opens the Kerf DialogSurface after this render (HS2-9HDSJB).
       hs1MigrationProject.value = current;
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() =>
-          document.querySelector<Control>('[data-component="hs1-migration-dialog"]')?.show?.(),
-        ),
-      );
     }),
   );
   lifetime.add(
@@ -452,24 +460,25 @@ export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleI
       );
     }),
   );
+  function clearTicketSourceSetup() {
+    ticketSourceSetupProject.value = undefined;
+    providerSetupKind.value = undefined;
+    providerEditingId.value = undefined;
+    providerSettingsError.value = '';
+    createdGitTicketStore.value = '';
+    ticketSourceRemoteError.value = '';
+  }
+  // Close and Escape ask Kerf's DialogSurface to close; clearing the setup state in this turn keeps the
+  // controlled-open pass from reopening it (HS2-9HDSJB).
   lifetime.add(
-    delegate(document.body, 'wa-hide', '[data-ticket-source-setup-dialog]', () => {
-      ticketSourceSetupProject.value = undefined;
-      providerSetupKind.value = undefined;
-      providerEditingId.value = undefined;
-      providerSettingsError.value = '';
-      createdGitTicketStore.value = '';
-      ticketSourceRemoteError.value = '';
+    delegateCapture(document.body, 'kui-request-close', '[data-ticket-source-setup-dialog]', (event, dialog) => {
+      if (event.target !== dialog) return;
+      clearTicketSourceSetup();
     }),
   );
   lifetime.add(
     delegate(document.body, 'click', PROJECT_LIFECYCLE_ACTIONS.dismissTicketSourceSetup.selector, () => {
-      ticketSourceSetupProject.value = undefined;
-      providerSetupKind.value = undefined;
-      providerEditingId.value = undefined;
-      providerSettingsError.value = '';
-      createdGitTicketStore.value = '';
-      ticketSourceRemoteError.value = '';
+      clearTicketSourceSetup();
     }),
   );
   lifetime.add(

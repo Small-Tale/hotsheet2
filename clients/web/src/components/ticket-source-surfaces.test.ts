@@ -16,7 +16,11 @@ describe('ticket source surfaces', () => {
         navigation: 'none',
       }),
     );
-    expect(markup).toContain('data-component="ticket-source-setup-dialog"');
+    // Kerf DialogSurface protects its own data-component (HS2-9HDSJB).
+    expect(markup).toContain('data-dialog-component="ticket-source-setup-dialog"');
+    expect(markup).not.toContain('<wa-dialog');
+    expect(markup).toMatch(/<dialog[^>]*class="kui-dialog-surface/);
+    expect(markup).toContain('data-controlled-open="true"');
     expect(markup).toContain('Demo</strong> is open');
     for (const action of [
       'create-project-git-source',
@@ -946,9 +950,10 @@ describe('ticket source surfaces', () => {
       '.ticket-provider-settings',
     ])
       expect(global).not.toContain(selector);
-    expect(readFileSync(new URL('./ticket-source-setup-dialog.css', import.meta.url), 'utf8')).toContain(
-      'data-ticket-source-setup-dialog',
-    );
+    // Kerf DialogSurface owns the setup dialog's width; no Web Awesome dialog rule remains (HS2-9HDSJB).
+    const setupCss = readFileSync(new URL('./ticket-source-setup-dialog.css', import.meta.url), 'utf8');
+    expect(setupCss).toContain('.ticket-source-setup__options');
+    expect(setupCss).not.toMatch(/wa-dialog|--width/);
     expect(provider).toContain('.provider-setup-form');
     // The collapse to one column is Kerf's (responsive Grid); the app keeps only the full-width rows
     // and the form's maximum width.

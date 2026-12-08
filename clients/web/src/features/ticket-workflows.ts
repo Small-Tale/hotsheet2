@@ -55,6 +55,7 @@ import {
 } from '../feedback-needed';
 import type { InlineFeedbackReply } from '../feedback-replies';
 import { syncFocusedDraftControl } from '../focused-draft-sync';
+import { TICKET_SELECTION_TARGETS } from '../interaction-attrs/ticket-selection';
 import { beginInteractionTiming } from '../interaction-performance';
 import { data } from '../interactions/dom';
 import type { Control, NotWorkingTarget, PendingEvidence, Project } from '../interactions/types';
@@ -148,7 +149,6 @@ import {
 import { timelineStageEstimate, typicalPhaseDurations } from '../timeline-stage-estimate';
 import { trashEmptyLeftTickets, trashEmptySummary } from '../trash-empty-summary';
 import { ensureVideoPoster } from '../video-posters';
-import { quietWebAwesomeNativeDialog } from '../wa-dialog-semantics';
 import { reconcileWorkerTicketSelection } from '../worker-ticket-refresh';
 import type { WorkerTicketDetails } from '../worker-view-model';
 import type { StoredPendingAttachment } from '../workspace-session';
@@ -2599,11 +2599,11 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           project()?.id !== target.projectId
         )
           return;
-        const dialog = document.querySelector<Control>('[data-component="not-working-dialog"]'),
-          // The host is the one exposed dialog; Web Awesome 3.14 would also label the shadow dialog.
-          native = dialog ? quietWebAwesomeNativeDialog(dialog) : null;
-        if (!native?.open) dialog?.show?.();
-        dialog?.querySelector<HTMLTextAreaElement>('[name="not-working-note"]')?.focus();
+        // The controlled-open pass opened the Kerf DialogSurface after the render (HS2-9HDSJB).
+        document
+          .querySelector(TICKET_SELECTION_TARGETS.notWorkingDialog.selector)
+          ?.querySelector<HTMLTextAreaElement>(TICKET_SELECTION_TARGETS.notWorkingNoteField.selector)
+          ?.focus();
       }),
     );
   }

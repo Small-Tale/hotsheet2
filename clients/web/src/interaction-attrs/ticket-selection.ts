@@ -49,5 +49,6 @@ export const TICKET_SELECTION_TARGETS = {
   ticketCloseDialog: attr('data-dialog-component', 'ticket-close-dialog'),
   notWorkingNoteField: attr('name', 'not-working-note'),
   notWorkingDropzone: attr('data-not-working-dropzone', 'true'),
-  notWorkingDialog: attr('data-component', 'not-working-dialog'),
+  /** The Not Working report's Kerf DialogSurface, which protects its own `data-component` (HS2-9HDSJB). */
+  notWorkingDialog: attr('data-dialog-component', 'not-working-dialog'),
 } as const;

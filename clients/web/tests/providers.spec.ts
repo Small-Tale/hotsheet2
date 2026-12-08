@@ -21,6 +21,7 @@ import { glanceScenario } from '../src/ux-demo/live-state-fixtures';
 import { edgeAllowances, normalAllowances } from '../src/ux-demo/provider-allowance-fixtures';
 import { appRequests } from './app-requests';
 import { clearClipboardText, grantClipboardAccess, readClipboardText } from './clipboard-text';
+import { captureDialogAcrossWidths } from './dialog-surface-captures';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openGlobalDashboard } from './global-dashboards';
@@ -5033,6 +5034,40 @@ test('changes a git source ticket prefix through the real server on Enter and bl
   }
 });
 
+test('closes the ticket source setup Kerf dialog by Escape and Close and returns focus to its source row (HS2-9HDSJB)', async ({
+  page,
+}, testInfo) => {
+  await mockProject(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByLabel('Settings View').click();
+  const row = page.locator('[data-source-row][data-source-id="git-local"][data-action="edit-provider-connection"]'),
+    dialog = page.locator('[data-ticket-source-setup-dialog]');
+  const open = async () => {
+    // Keyboard activation: WebKit does not focus a clicked button, and the native dialog returns
+    // focus to whatever was focused when it opened.
+    await row.focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveJSProperty('open', true);
+    expect(await dialog.evaluate((node) => node.matches(':modal'))).toBe(true);
+    await waitForSettledMotion(page);
+    expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  };
+  await open();
+  await expect(dialog.getByRole('textbox', { name: 'Location' })).toBeVisible();
+  await captureDialogAcrossWidths(page, dialog, 'hs2-9hdsjb-ticket-source-setup', testInfo);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveJSProperty('open', false);
+  await expect(dialog).toHaveAttribute('data-controlled-open', 'false');
+  await waitForSettledMotion(page);
+  await expect(row).toBeFocused();
+  await open();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toHaveJSProperty('open', false);
+  await waitForSettledMotion(page);
+  await expect(row).toBeFocused();
+});
+
 test('relinks a moved git ticket repository from its source dialog (HS2-8BG4W9, HS2-EFBAPC) @ci-smoke', async ({
   page,
 }, testInfo) => {
@@ -5465,7 +5500,7 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   const setup = page.locator('[data-ticket-source-setup-dialog]'),
     sourceOptions = setup.locator('.ticket-source-setup__options .kui-list-item');
   await expect(setup).toHaveAttribute('open', '');
-  await expect(setup).toHaveAttribute('data-component', 'ticket-source-setup-dialog');
+  await expect(setup).toHaveAttribute('data-dialog-component', 'ticket-source-setup-dialog');
   await expect(sourceOptions).toHaveCount(6);
   await expect(
     setup.getByRole('button', { name: 'Create a Hot Sheet 2 git ticket repository', exact: true }),
@@ -6742,9 +6777,9 @@ test('identifies detected HS1 data and keeps a dismissed import modal closed acr
   await mockProject(page, true, false, 0, 0, 0, false, 2, false, true);
   await page.goto('/');
   await openMockedProject(page);
-  const dialog = page.locator('[data-component="hs1-migration-dialog"]'),
-    dialogOpacity = () =>
-      dialog.evaluate((node) => getComputedStyle(node.shadowRoot!.querySelector('dialog')!).opacity);
+  const dialog = page.locator('[data-dialog-component="hs1-migration-dialog"]'),
+    // The Kerf DialogSurface is the native dialog itself (HS2-9HDSJB).
+    dialogOpacity = () => dialog.evaluate((node) => getComputedStyle(node).opacity);
   await expect(dialog).toHaveAttribute('open', '');
   await expect(dialog.getByText('/work/demo/.hotsheet/db', { exact: true })).toBeVisible();
   await expect(dialog.getByText('17', { exact: true })).toBeVisible();
@@ -12518,6 +12553,52 @@ test('keeps a rename when a terminal snapshot requested before it lands after th
   await expect(drawer.getByRole('tab', { name: /Tests/ })).toHaveCount(0);
 });
 
+test('closes the terminal rename Kerf dialog by Escape and Close and reseeds it on reopen (HS2-9HDSJB)', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockProject(page);
+  const renames: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && new URL(request.url()).pathname.endsWith('/name')) renames.push(request.url());
+  });
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  const drawer = page.locator('[data-component="terminal-drawer"]'),
+    tab = drawer.getByRole('tab', { name: /Tests/ }),
+    dialog = page.locator('[data-terminal-rename-dialog]'),
+    name = dialog.getByRole('textbox', { name: /Terminal Name/ });
+  const open = async () => {
+    await tab.click({ button: 'right' });
+    await page.locator('[data-context-menu="app-tab"]').getByText('Rename…').click();
+    await expect(dialog).toHaveJSProperty('open', true);
+    expect(await dialog.evaluate((node) => node.matches(':modal'))).toBe(true);
+    await waitForSettledMotion(page);
+    await expect(name).toBeFocused();
+  };
+  const expectClosed = async () => {
+    await expect(dialog).toHaveJSProperty('open', false);
+    await waitForSettledMotion(page);
+    // Focus never stays behind in the closed dialog.
+    expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(false);
+  };
+  await open();
+  await captureDialogAcrossWidths(page, dialog, 'hs2-9hdsjb-terminal-rename', testInfo);
+  await name.fill('Abandoned by Escape');
+  await page.keyboard.press('Escape');
+  await expectClosed();
+  // A close request cleared the rename, so reopening shows the current name, not the abandoned text.
+  await open();
+  await expect(name).toHaveValue(/Tests/);
+  await name.fill('Abandoned by Close');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expectClosed();
+  await expect(tab).toBeVisible();
+  await expect(drawer.getByRole('tab', { name: /Abandoned/ })).toHaveCount(0);
+  expect(renames).toEqual([]);
+});
+
 test('renames a terminal from its tab menu, saves it on the server, and keeps it after reload (HS2-89FPV1)', async ({
   page,
 }) => {
@@ -12723,8 +12804,8 @@ for (const width of [1280, 390])
     await expect(field).toHaveJSProperty('value', 'Quality shell');
     await expect(field).toHaveAttribute('aria-description', 'Default name: Tests');
     await expect(reset).toBeVisible();
-    await page.waitForTimeout(400); // let the dialog's open animation settle before measuring and capturing
-    const box = await dialog.locator('[part~="dialog"]').boundingBox(),
+    await waitForSettledMotion(page); // measure and capture the settled Kerf DialogSurface (HS2-9HDSJB)
+    const box = await dialog.boundingBox(),
       resetBox = await reset.boundingBox(),
       renameBox = await dialog.getByRole('button', { name: 'Rename' }).boundingBox();
     expect(resetBox!.x).toBeGreaterThanOrEqual(box!.x);
@@ -36225,7 +36306,7 @@ test('requires confirmation before permanently emptying Trash', async ({ page })
   await expect(page.locator('[data-dialog-component="empty-trash-dialog"]')).toHaveCount(0);
   await expect(page.locator('.kui-toolbar-text', { hasText: 'Queue' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Trash/ })).toHaveCount(0);
-  await expect(page.locator('[data-component="not-working-dialog"]')).toHaveCount(0);
+  await expect(page.locator('[data-dialog-component="not-working-dialog"]')).toHaveCount(0);
   await expect(page.getByText('Loading Queue')).toBeVisible();
   expect(emptyRequests).toHaveLength(1);
   await page.screenshot({ path: 'target/visual-captures/hs2-rdvwzx-empty-trash-optimistic.png', fullPage: true });
@@ -36887,6 +36968,75 @@ test('reports a completed ticket with note and evidence through one atomic provi
   const timeline = page.locator('[data-component="ticket-timeline"]');
   await expect(timeline).toContainText('Brian reported as not working');
   await expect(timeline).not.toContainText('The fix regressed after restart.');
+});
+
+test('closes the Not Working Kerf dialog by Escape and Close and refuses a close request while submitting (HS2-9HDSJB)', async ({
+  page,
+}, testInfo) => {
+  await mockProject(page);
+  let releaseFailure!: () => void,
+    requestStarted = false;
+  const failureReleased = new Promise<void>((resolve) => {
+    releaseFailure = resolve;
+  });
+  await page.route('**/not-working', async (route) => {
+    requestStarted = true;
+    await failureReleased;
+    return route.fulfill({ status: 500, json: { error: 'atomic report failed' } });
+  });
+  await page.goto('/');
+  await openMockedProject(page);
+  const dialog = page.locator('[data-dialog-component="not-working-dialog"]'),
+    note = dialog.getByRole('textbox', { name: 'What’s wrong?' });
+  const open = async () => {
+    await page.locator('[data-component="summary-row"][data-ticket-slug="HS2-DONE01"]').click({ button: 'right' });
+    await page
+      .locator('[data-context-menu="ticket"]')
+      .getByRole('menuitem', { name: 'Not Working…', exact: true })
+      .click();
+    await expect(dialog).toHaveJSProperty('open', true);
+    expect(await dialog.evaluate((node) => node.matches(':modal'))).toBe(true);
+    await waitForSettledMotion(page);
+    await expect(note).toBeFocused();
+  };
+  const focusOutsideClosedReport = () =>
+    page.evaluate(() => {
+      const active = document.activeElement;
+      return !active || (active.isConnected && !active.closest('[data-dialog-component="not-working-dialog"]'));
+    });
+  await open();
+  await captureDialogAcrossWidths(page, dialog, 'hs2-9hdsjb-not-working', testInfo);
+  await note.fill('Abandoned by Escape');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await focusOutsideClosedReport()).toBe(true);
+  await open();
+  await expect(note).toHaveValue('');
+  await note.fill('Abandoned by Close');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await focusOutsideClosedReport()).toBe(true);
+
+  await open();
+  await note.fill('Report under submission');
+  await dialog.getByRole('button', { name: 'Report Not Working' }).click();
+  await expect.poll(() => requestStarted).toBe(true);
+  // A submitting report hides at once (HS2-8EEYXD); a close request meanwhile is refused, so the
+  // failure below still restores the draft instead of finding it discarded.
+  expect(
+    await dialog.evaluate((node) => {
+      const request = new Event('kui-request-close', { bubbles: true, cancelable: true });
+      return !node.dispatchEvent(request);
+    }),
+  ).toBe(true);
+  releaseFailure();
+  await expect(dialog).toHaveJSProperty('open', true);
+  await waitForSettledMotion(page);
+  await expect(note).toHaveValue('Report under submission');
+  await expect(dialog.getByRole('alert')).toContainText('atomic report failed');
+  // Once the failure settles the report closes normally again.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
 });
 
 test('hides a pending Not Working report immediately and restores its draft on failure', async ({ page }) => {
@@ -41031,7 +41181,7 @@ test('dismisses every remaining dialog through its native close event (HS2-3RQ7V
     .locator('[data-context-menu="ticket"]')
     .getByRole('menuitem', { name: 'Not Working…', exact: true })
     .click();
-  dialog = page.locator('[data-component="not-working-dialog"]');
+  dialog = page.locator('[data-dialog-component="not-working-dialog"]');
   await expect(dialog).toHaveAttribute('open', '');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
@@ -44438,6 +44588,10 @@ test('coalesces Not Working note typing per pause and submits the latest draft (
   const dialog = page.getByRole('dialog', { name: 'Not Working — HS2-DONE01' });
   const note = dialog.getByRole('textbox', { name: 'What’s wrong?' });
   await expect(note).toBeFocused();
+  // The Kerf DialogSurface clears its enter-motion state after the motion ends, which WebKit can
+  // report a little after the animation itself (HS2-9HDSJB); count only what typing causes.
+  await waitForSettledMotion(page);
+  await expect(dialog).not.toHaveAttribute('data-kui-dialog-motion', /.*/);
   // Count DOM mutations in the dialog outside the textarea itself.
   await page.evaluate(() => {
     const state = window as unknown as { __notWorkingMutations: number };
@@ -44449,7 +44603,7 @@ test('coalesces Not Working note typing per pause and submits the latest draft (
             'textarea[name="not-working-note"]',
           ),
       ).length;
-    }).observe(document.querySelector('[data-component="not-working-dialog"]')!, {
+    }).observe(document.querySelector('[data-dialog-component="not-working-dialog"]')!, {
       subtree: true,
       childList: true,
       characterData: true,

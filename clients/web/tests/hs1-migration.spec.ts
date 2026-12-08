@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { hostOnlyActionMessage } from '../src/host-only-actions';
 import type { MigrationJob, MigrationProgress } from '../src/migration-progress';
+import { captureDialogAcrossWidths } from './dialog-surface-captures';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
 import { waitForSettledMotion } from './settled-motion';
@@ -241,12 +242,80 @@ async function mockHs1Project(
   };
 }
 
+test('closes the HS1 import Kerf dialog by Escape and Close, reopens from Import…, and refuses while importing (HS2-9HDSJB)', async ({
+  page,
+}, testInfo) => {
+  const { releaseImport } = await mockHs1Project(page);
+  // Hold the import start so the dialog stays busy while the close requests arrive.
+  let releaseStart!: () => void,
+    startRequested = false;
+  const startHeld = new Promise<void>((resolve) => {
+    releaseStart = resolve;
+  });
+  await page.route('**/__hotsheet/projects/migration-jobs', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    startRequested = true;
+    await startHeld;
+    return route.fallback();
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const dialog = page.locator('[data-dialog-component="hs1-migration-dialog"]'),
+    importAction = page.locator('[data-component="hs1-migration-banner"]').getByRole('button', { name: 'Import…' });
+  await expect(dialog).toHaveJSProperty('open', true);
+  expect(await dialog.evaluate((node) => node.matches(':modal'))).toBe(true);
+  await captureDialogAcrossWidths(page, dialog, 'hs2-9hdsjb-hs1-import', testInfo);
+  // A dismissed prompt unmounts at once, as the raw wa-dialog did; focus never stays behind in it.
+  const expectDismissed = async () => {
+    await expect(dialog).toHaveCount(0);
+    await expect(importAction).toBeVisible();
+    expect(
+      await page.evaluate(() => {
+        const active = document.activeElement;
+        return !active || (active.isConnected && !active.closest('[data-dialog-component="hs1-migration-dialog"]'));
+      }),
+    ).toBe(true);
+  };
+  await page.keyboard.press('Escape');
+  await expectDismissed();
+  const reopen = async () => {
+    await importAction.focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveJSProperty('open', true);
+    await waitForSettledMotion(page);
+    expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  };
+  await reopen();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expectDismissed();
+  await reopen();
+  await page.keyboard.press('Escape');
+  await expectDismissed();
+
+  await reopen();
+  await dialog.getByRole('button', { name: 'Import project' }).click();
+  await expect.poll(() => startRequested).toBe(true);
+  await expect(dialog.getByRole('button', { name: 'Importing…' })).toBeVisible();
+  // While the import starts, Escape and Close are refused: the panel pulses and the dialog stays.
+  await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await waitForSettledMotion(page);
+  await expect(dialog).toHaveJSProperty('open', true);
+  await expect(dialog).toHaveAttribute('data-controlled-open', 'true');
+  await expect(dialog.getByRole('button', { name: 'Importing…' })).toBeVisible();
+  releaseStart();
+  await expect(page.locator('[data-component="hs1-job-banner"]')).toContainText('Copying database');
+  releaseImport(1);
+  await expect(page.locator('[data-component="hs1-job-banner"]')).toContainText('1 ticket imported');
+});
+
 test('uses singular copy for one imported ticket at every banner width (HS2-M0SBKV)', async ({ page }, testInfo) => {
   const { releaseImport } = await mockHs1Project(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await openMockedProject(page);
-  const dialog = page.locator('[data-component="hs1-migration-dialog"]');
+  const dialog = page.locator('[data-dialog-component="hs1-migration-dialog"]');
   await dialog.getByRole('button', { name: 'Import project' }).click();
   const banner = page.locator('[data-component="hs1-job-banner"]');
   await expect(banner).toContainText('Copying database');
@@ -272,7 +341,7 @@ test('explains and disables HS1 import at each width on a remote device (HS2-14R
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.goto('/?device=remote&store=legacy');
 
-  const dialog = page.locator('[data-component="hs1-migration-dialog"]');
+  const dialog = page.locator('[data-dialog-component="hs1-migration-dialog"]');
   const reason = hostOnlyActionMessage('hs1-migration');
   const submit = dialog.getByRole('button', { name: 'Import project' });
   await expect(dialog).toHaveJSProperty('open', true);
@@ -531,7 +600,7 @@ test('imports an HS1 project, then offers cleanup only after remote backup', asy
   await page.setViewportSize({ width: 1100, height: 800 });
   await page.goto('/');
   await openMockedProject(page);
-  const dialog = page.locator('[data-component="hs1-migration-dialog"]');
+  const dialog = page.locator('[data-dialog-component="hs1-migration-dialog"]');
   await expect(dialog).toHaveJSProperty('open', true);
   await expect(dialog).toContainText('tickets, notes, attachments, settings, and AI-tool setup');
   await expect(dialog.getByRole('textbox', { name: 'Ticket Repository Folder' })).toHaveValue('/work/legacy.hs2');
@@ -714,7 +783,10 @@ test('keeps background import failure and retry owned by its project across navi
   await page.getByRole('button', { name: 'Open Project', exact: true }).click();
   await page.getByRole('button', { name: 'Local Project' }).click();
   await page.getByRole('button', { name: 'Open Project', exact: true }).last().click();
-  await page.locator('[data-component="hs1-migration-dialog"]').getByRole('button', { name: 'Import project' }).click();
+  await page
+    .locator('[data-dialog-component="hs1-migration-dialog"]')
+    .getByRole('button', { name: 'Import project' })
+    .click();
   await expect(page.locator('[data-component="hs1-job-banner"]')).toContainText('Copying database');
   await page.getByRole('button', { name: 'Add Project', exact: true }).click();
   await page.getByRole('button', { name: 'Local Project' }).click();

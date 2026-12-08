@@ -1,8 +1,4 @@
-/* Dialog width through Web Awesome's documented --width property. Kerf DialogSurface would name the inner
-   panel too, duplicating the host's explicit dialog role that the slotted-content tests and AT rely on. */
-.not-working-dialog {
-  --width: min(remify(512px), calc(100vw - remify(32px)));
-}
+/* Kerf DialogSurface owns the dialog's width and viewport cap (HS2-9HDSJB). */
 /* The note takes the shared native textarea chrome (native-textarea.css, HS2-FXSMB4); this module owns
    only its minimum height and type size. */
 .not-working-dialog__note textarea {

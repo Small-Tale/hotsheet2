@@ -1,7 +1,9 @@
 import { Button } from '@kerfjs/ui/button';
+import { remify } from '@kerfjs/ui/css-values';
 import { List } from '@kerfjs/ui/list';
 import { Row } from '@kerfjs/ui/row';
 import { Spacer } from '@kerfjs/ui/spacer';
+import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
 import { TextField } from '@kerfjs/ui/text-field';
 
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
@@ -25,41 +27,51 @@ export interface TerminalRenameTarget {
 }
 
 export function TerminalRenameDialog({ target }: { target?: TerminalRenameTarget }) {
+  const open = Boolean(target);
+  // Kerf DialogSurface owns the modal panel, title, Close, and Escape (HS2-9HDSJB); the controlled-open
+  // pass opens and closes it from `target`, and a close request clears that state in the same turn
+  // (terminal-component-interactions.ts).
   return (
-    <wa-dialog
-      data-key="terminal-rename-dialog"
-      data-terminal-rename-dialog
-      label="Rename terminal"
-      open={Boolean(target)}
-      data-controlled-open={String(Boolean(target))}
-    >
-      <form class="terminal-rename" {...TERMINALS_ACTIONS.renameTerminalForm.attrs}>
-        <List gap="l">
-          <TextField
-            rootAttributes={{ 'data-key': `terminal-rename-${target?.session ?? 0}` }}
-            name="terminal-name"
-            label="Terminal Name"
-            value={target?.value ?? ''}
-            hint={target?.defaultName ? `Default name: ${target.defaultName}` : undefined}
-            required
-            autofocus
-          />
-          <Row vAlign="middle" gap="xs">
-            {target?.defaultName ? (
-              <Button emphasis="plain" type="button" action={TERMINALS_ACTIONS.resetTerminalRename.value}>
-                Reset to Default
+    <div data-key="terminal-rename-dialog">
+      <DialogSurface
+        label="Rename terminal"
+        // Web Awesome's default dialog width (31rem), which this dialog had before the move.
+        preferredWidth={remify(496)}
+        viewportGutter={remify(16)}
+        rootAttributes={{
+          'data-key': 'terminal-rename-dialog',
+          'data-terminal-rename-dialog': '',
+          'data-controlled-open': String(open),
+        }}
+      >
+        <form class="terminal-rename" {...TERMINALS_ACTIONS.renameTerminalForm.attrs}>
+          <List gap="l">
+            <TextField
+              rootAttributes={{ 'data-key': `terminal-rename-${target?.session ?? 0}` }}
+              name="terminal-name"
+              label="Terminal Name"
+              value={target?.value ?? ''}
+              hint={target?.defaultName ? `Default name: ${target.defaultName}` : undefined}
+              required
+              autofocus
+            />
+            <Row vAlign="middle" gap="xs">
+              {target?.defaultName ? (
+                <Button emphasis="plain" type="button" action={TERMINALS_ACTIONS.resetTerminalRename.value}>
+                  Reset to Default
+                </Button>
+              ) : undefined}
+              <Spacer flex />
+              <Button emphasis="plain" type="button" action={TERMINALS_ACTIONS.cancelTerminalRename.value}>
+                Cancel
               </Button>
-            ) : undefined}
-            <Spacer flex />
-            <Button emphasis="plain" type="button" action={TERMINALS_ACTIONS.cancelTerminalRename.value}>
-              Cancel
-            </Button>
-            <Button emphasis="primary" type="submit">
-              Rename
-            </Button>
-          </Row>
-        </List>
-      </form>
-    </wa-dialog>
+              <Button emphasis="primary" type="submit">
+                Rename
+              </Button>
+            </Row>
+          </List>
+        </form>
+      </DialogSurface>
+    </div>
   );
 }

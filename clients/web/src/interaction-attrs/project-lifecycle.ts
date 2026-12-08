@@ -68,6 +68,7 @@ export const PROJECT_LIFECYCLE_ACTIONS = {
  */
 export const PROJECT_LIFECYCLE_TARGETS = {
   desktopRemoteDraftField: attr('data-desktop-remote-draft-field', 'true'),
-  hs1MigrationDialog: attr('data-component', 'hs1-migration-dialog'),
+  /** The HS1 import prompt's Kerf DialogSurface, which protects its own `data-component` (HS2-9HDSJB). */
+  hs1MigrationDialog: attr('data-dialog-component', 'hs1-migration-dialog'),
   hs1JobDetailsDialog: attr('data-hs1-job-details', 'true'),
 } as const;

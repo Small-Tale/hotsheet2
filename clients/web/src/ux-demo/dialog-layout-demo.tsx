@@ -71,7 +71,9 @@ function wireDialogLayoutDemo(root: HTMLElement): () => void {
   );
   demoListeners.add(delegate(root, 'click', DEMO_ACTIONS.dismissHs1Migration.selector, closeHs1MigrationDialogDemo));
   demoListeners.add(
-    delegate(root, 'wa-hide', DEMO_COMPONENTS.hs1MigrationDialog.selector, closeHs1MigrationDialogDemo),
+    delegate(root, 'kui-request-close', DEMO_COMPONENTS.hs1MigrationDialog.selector, (event, target) => {
+      if (event.target === target) closeHs1MigrationDialogDemo();
+    }),
   );
   return () => {
     demoListeners.dispose();

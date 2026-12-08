@@ -98,7 +98,11 @@ describe('terminal component wiring (HS2-XE048K)', () => {
     expect(bindings.rename.mock.calls).toEqual([['Build']]);
     handler('click', action('reset-terminal-rename'))(new Event('click'), {});
     handler('click', action('cancel-terminal-rename'))(new Event('click'), {});
-    handler('wa-hide', '[data-terminal-rename-dialog]')(new Event('wa-hide'), {});
+    const dialog = {},
+      close = handler('kui-request-close', '[data-terminal-rename-dialog]');
+    // A nested control's close request is not the dialog's own (HS2-9HDSJB).
+    close({ target: {} }, dialog);
+    close({ target: dialog }, dialog);
     expect(bindings.reset).toHaveBeenCalledTimes(1);
     expect(bindings.dismiss.mock.calls).toEqual([['cancel'], ['hide']]);
   });

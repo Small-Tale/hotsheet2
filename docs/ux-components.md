@@ -2991,7 +2991,12 @@ forwarded class as a literal union too. Kerf beta.140 classifies that bare typed
 positioned child (`KF-F24ZM8`), so the `SidebarPane` `KUI-L008` entry and the chat preview card's
 `KUI-L004` entry suppressed nothing and were removed (HS2-KPZY3Y). The last, a `KUI-L011` entry
 for the quick ticket composer's raw `wa-dialog` parts, went when HS2-CR912H moved the composer onto
-Kerf `DialogSurface`, so the profile holds no exceptions.
+Kerf `DialogSurface`, so the profile holds no exceptions. HS2-9HDSJB moved the last four raw
+`wa-dialog`s (terminal rename, HS1 import, Not Working, ticket source setup) onto `DialogSurface`
+the same way: a keyed wrapper, `data-dialog-component` (or the dialog's own data attribute) as its
+identity, `data-controlled-open`, and a `kui-request-close` handler that clears the app state in the
+same turn. The HS1 import and a Not Working submission refuse a close request while busy, so the
+panel pulses. A policy case in `src/kerf-ui-profile.test.ts` fails on any new raw `wa-dialog`.
 `src/kerf-ui-profile.test.ts`
 pins the exact ids. It requires every target to exist and still contain the flagged
 construct (`::part(`, the named classes, the quoted expressions), and requires every

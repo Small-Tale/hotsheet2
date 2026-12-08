@@ -132,7 +132,7 @@ export interface TerminalRenameDialogBindings {
   /** Rename to the trimmed, non-empty `name`. */
   readonly rename: (name: string) => void;
   readonly reset: () => void;
-  /** Cancel, or the dialog hid by any other route. */
+  /** Cancel, or a close request (Close or Escape). */
   readonly dismiss: (reason: 'cancel' | 'hide') => void;
 }
 
@@ -156,8 +156,11 @@ export function wireTerminalRenameDialog(root: HTMLElement, bindings: TerminalRe
       bindings.dismiss('cancel');
     }),
   );
+  // Close and Escape ask Kerf's DialogSurface to close; clearing the target in this turn keeps the
+  // controlled-open pass from reopening it (HS2-9HDSJB).
   lifetime.add(
-    delegate(root, 'wa-hide', '[data-terminal-rename-dialog]', () => {
+    delegate(root, 'kui-request-close', '[data-terminal-rename-dialog]', (event, target) => {
+      if (event.target !== target) return;
       bindings.dismiss('hide');
     }),
   );

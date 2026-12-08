@@ -18,10 +18,9 @@ export const notWorkingDemoOpen = signal(false),
   notWorkingDemoEvent = signal('');
 const notWorkingDemoRecovery = signal(false);
 
-// Keep the dialog mounted and drive its `open` property, exactly like the real app's
-// NotWorkingSurface. wa-dialog opens modally on the open property transitioning false->true;
-// conditionally rendering it already-open never fires that transition, so it stayed hidden
-// (HS2-AVTV2D).
+// Keep the dialog mounted and drive its controlled open state, exactly like the real app's
+// NotWorkingSurface: the controlled-open pass opens the Kerf DialogSurface modally when that state
+// turns true (HS2-AVTV2D, HS2-9HDSJB).
 export function NotWorkingDialogDemo() {
   return (
     <>
@@ -126,9 +125,13 @@ function wireNotWorkingDialogDemo(root: HTMLElement): () => void {
       notWorkingDemoEvent.value = 'Report cancelled.';
     }),
   );
+  // Close and Escape close the demo dialog like Cancel, as in the app (HS2-9HDSJB).
   demoListeners.add(
-    delegate(root, 'wa-request-close', DEMO_COMPONENTS.notWorkingDialog.selector, (event) => {
-      event.preventDefault();
+    delegate(root, 'kui-request-close', DEMO_COMPONENTS.notWorkingDialog.selector, (event, target) => {
+      if (event.target !== target) return;
+      notWorkingDemoOpen.value = false;
+      notWorkingDemoRecovery.value = false;
+      notWorkingDemoEvent.value = 'Report cancelled.';
     }),
   );
   return () => {

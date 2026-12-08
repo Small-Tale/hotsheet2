@@ -117,16 +117,16 @@ export const DEMO_ACTIONS = {
   zoomGalleryImage: attr('data-action', 'zoom-gallery-image'),
 } as const satisfies Record<string, AttrSpec<'data-action'>>;
 
-/** `data-component` roots whose demo-lifetime events the catalog handles. */
+/** `data-component` roots (`data-dialog-component` on Kerf DialogSurface roots, HS2-9HDSJB) whose demo-lifetime events the catalog handles. */
 export const DEMO_COMPONENTS = {
   aiConversation: attr('data-component', 'ai-conversation'),
   attachmentGallery: attr('data-component', 'attachment-gallery'),
-  hs1MigrationDialog: attr('data-component', 'hs1-migration-dialog'),
-  notWorkingDialog: attr('data-component', 'not-working-dialog'),
+  hs1MigrationDialog: attr('data-dialog-component', 'hs1-migration-dialog'),
+  notWorkingDialog: attr('data-dialog-component', 'not-working-dialog'),
   quickTicketComposer: attr('data-component', 'quick-ticket-composer'),
   terminalTile: attr('data-component', 'terminal-tile'),
   ticketReader: attr('data-component', 'ticket-reader'),
-} as const satisfies Record<string, AttrSpec<'data-component'>>;
+} as const satisfies Record<string, AttrSpec<'data-component'> | AttrSpec<'data-dialog-component'>>;
 
 /** Form-control `name` values whose input the UX demo mirrors into fixture state. */
 export const DEMO_FIELDS = {

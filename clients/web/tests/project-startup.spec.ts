@@ -720,8 +720,8 @@ test('defers inactive setup and migration prompts until their tab is activated',
   });
   await page.goto('/');
   await expect(page.getByRole('tab', { name: /^beta/ })).toHaveAttribute('aria-selected', 'true');
-  const setup = page.locator('[data-component="ticket-source-setup-dialog"]');
-  const migration = page.locator('[data-component="hs1-migration-dialog"]');
+  const setup = page.locator('[data-dialog-component="ticket-source-setup-dialog"]');
+  const migration = page.locator('[data-dialog-component="hs1-migration-dialog"]');
   const pendingAlpha = page.locator('[data-tab-kind="project"][data-project-id="pending:/work/alpha"]');
   const loadedTab = (id: string) => page.locator(`[data-tab-kind="project"][data-project-id="${id}"]`).getByRole('tab');
   await expect(pendingAlpha).toBeVisible();

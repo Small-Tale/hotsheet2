@@ -199,17 +199,13 @@ describe('Kerf application UI profile', () => {
   });
 
   it('HS2-CR912H keeps the remaining raw Web Awesome dialogs to a shrinking list', () => {
-    // Each move onto Kerf DialogSurface removes its file here; a new raw wa-dialog fails.
+    // Each move onto Kerf DialogSurface removed its file here; a new raw wa-dialog fails.
     const raw = sourceFiles(new URL('./', import.meta.url))
       .filter((url) => /<wa-dialog\b/.test(readFileSync(url, 'utf8')))
       .map((url) => url.pathname.split('/src/')[1])
       .sort();
-    expect(raw).toEqual([
-      'components/hs1-migration.tsx',
-      'components/not-working-dialog.tsx',
-      'components/terminal-rename-dialog.tsx',
-      'components/ticket-source-setup-dialog.tsx',
-    ]);
+    // HS2-9HDSJB moved the last four (HS1 import, Not Working, terminal rename, ticket source setup).
+    expect(raw).toEqual([]);
   });
 
   it('HS2-GPAHY2 highlights matched spans with Kerf Mark, never a raw or app-styled mark element', () => {

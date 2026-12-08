@@ -275,7 +275,7 @@ test('marks a ticket as a duplicate of an exact ticket in another project and re
   await expect(outcome).toContainText('Hot Sheet 2 · HS2-1S6DS9');
   await expect(outcome).toContainText('Canonical checkout registry repair');
   await expect(outcome).not.toContainText('git-target:canonical');
-  const staleDialog = page.locator('[data-component="not-working-dialog"]');
+  const staleDialog = page.locator('[data-dialog-component="not-working-dialog"]');
   if (await staleDialog.isVisible()) await staleDialog.getByRole('button', { name: 'Cancel' }).click();
   await page.screenshot({ path: 'target/visual-captures/hs2-95jesx-duplicate-of-details-wide.png', fullPage: true });
   await page.setViewportSize({ width: 1024, height: 700 });

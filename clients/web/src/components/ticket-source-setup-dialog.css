@@ -1,8 +1,4 @@
-/* The setup dialog's width: Web Awesome's documented --width, capped to the viewport. */
-wa-dialog[data-ticket-source-setup-dialog],
-wa-dialog.ticket-source-setup-dialog {
-  --width: min(remify(576px), calc(100vw - remify(32px)));
-}
+/* Kerf DialogSurface owns the setup dialog's width and viewport cap (HS2-9HDSJB). */
 /* The remote-backup card stays flush with the dialog's form controls; ContentItem's info appearance
    adds the standard 8px inline inset, which would misalign it inside the dialog body. */
 .ticket-source-setup__remote {

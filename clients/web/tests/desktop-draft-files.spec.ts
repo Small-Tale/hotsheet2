@@ -266,13 +266,13 @@ test.describe('desktop draft attachment persistence (HS2-791W19)', () => {
       });
       await expect(report.getByRole('textbox')).toBeVisible();
       expect(await app.records()).toHaveLength(2);
-      await captureWidths(page, 'not-working-failed-recovery', report.locator('dialog'));
+      await captureWidths(page, 'not-working-failed-recovery', report);
       const removed = responded(page, 'DELETE');
       await report.getByRole('button', { name: 'Remove missing-report.bin' }).click();
       await removed;
       await expect(report.getByText("Couldn't restore", { exact: false })).toHaveCount(0);
       await expect(report.getByRole('button', { name: 'Report Not Working', exact: true })).toBeEnabled();
-      await captureWidths(page, 'not-working-explicit-removal', report.locator('dialog'));
+      await captureWidths(page, 'not-working-explicit-removal', report);
       await report.getByRole('button', { name: 'Report Not Working', exact: true }).click();
       await expect(report).toBeHidden();
       await expect.poll(() => findFile(app.server.store, 'kept-report.bin')).toBeDefined();

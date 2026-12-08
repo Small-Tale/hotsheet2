@@ -647,13 +647,23 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       closeNotWorking();
     }),
   );
+  // Close and Escape ask Kerf's DialogSurface to close (HS2-9HDSJB). A submission in flight refuses (the
+  // panel pulses) so its report and any failure stay on screen; otherwise the report closes in this
+  // turn, so the controlled-open pass closes the dialog instead of reopening it.
   lifetime.add(
-    delegate(document.body, 'wa-hide', TICKET_SELECTION_TARGETS.notWorkingDialog.selector, (_event, dialog) => {
-      const target = notWorkingTarget.value,
-        activeLabel = target.mode === 'reopen' ? `Reopen Ticket — ${target.slug}` : `Not Working — ${target.slug}`;
-      if (!notWorkingSubmitting.value && target.slug && dialog.getAttribute('aria-label') === activeLabel)
-        closeNotWorking();
-    }),
+    delegateCapture(
+      document.body,
+      'kui-request-close',
+      TICKET_SELECTION_TARGETS.notWorkingDialog.selector,
+      (event, dialog) => {
+        if (event.target !== dialog) return;
+        if (notWorkingSubmitting.value) {
+          event.preventDefault();
+          return;
+        }
+        if (notWorkingTarget.value.slug) closeNotWorking();
+      },
+    ),
   );
   return () => {
     lifetime.dispose();

@@ -12,7 +12,8 @@ describe('global stylesheet ownership', () => {
       [
         'ticket-source setup',
         'ticket-source-setup-dialog.css',
-        ['data-ticket-source-setup-dialog', '.ticket-source-setup-dialog', '.ticket-source-setup'],
+        // Kerf DialogSurface owns the dialog shell's width (HS2-9HDSJB); the module keeps its body rules.
+        ['.ticket-source-setup'],
       ],
       ['provider setup', 'provider-setup-form.css', ['.provider-setup-form']],
       ['ticket-source Settings', 'ticket-sources-settings.css', ['.ticket-provider-settings']],

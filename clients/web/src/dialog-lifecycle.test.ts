@@ -18,19 +18,21 @@ describe('dialog lifecycle event contracts', () => {
     .map((file) => readFileSync(new URL(file, import.meta.url), 'utf8'))
     .join('\n');
 
-  it('uses cancelable Web Awesome wa-hide for every component dialog', () => {
-    for (const selector of [
-      'data-terminal-visibility-name-dialog',
-      'data-terminal-rename-dialog',
-      'bulk-tag-dialog',
-      'bulk-delete-dialog',
-      'not-working-dialog',
-    ]) {
-      expect(source).toContain(`'wa-hide'`);
-      expect(source).not.toMatch(new RegExp(`wa-request-close[^\\n]*${selector}`));
+  it('closes every component dialog through a Kerf close request, never a Web Awesome hide (HS2-9HDSJB)', () => {
+    const terminalWiring = readFileSync(
+      new URL('./components/terminal-component-interactions.ts', import.meta.url),
+      'utf8',
+    );
+    for (const text of [source, terminalWiring]) {
+      expect(text).not.toContain(`'wa-hide'`);
+      expect(text).not.toContain(`'wa-request-close'`);
     }
+    expect(terminalWiring).toMatchSource(
+      /delegate\(root,'kui-request-close','\[data-terminal-rename-dialog\]',\(event,target\)=>\{if\(event\.target!==target\)return;bindings\.dismiss\('hide'\)/,
+    );
+    // A Not Working submission in flight refuses the request; otherwise the report closes at once.
     expect(source).toMatchSource(
-      /'wa-hide',TICKET_SELECTION_TARGETS\.notWorkingDialog\.selector.*activeLabel.*!notWorkingSubmitting\.value.*dialog\.getAttribute\('aria-label'\)===activeLabel.*closeNotWorking\(\)/,
+      /delegateCapture\(document\.body,'kui-request-close',TICKET_SELECTION_TARGETS\.notWorkingDialog\.selector,\(event,dialog\)=>\{if\(event\.target!==dialog\)return;if\(notWorkingSubmitting\.value\)\{event\.preventDefault\(\);return;\}if\(notWorkingTarget\.value\.slug\)closeNotWorking\(\)/,
     );
   });
 

@@ -33,6 +33,25 @@ describe('HS1 migration presentation', () => {
     expect(dialog).toContain('Import failed.');
   });
 
+  it('renders a Kerf DialogSurface driven by controlled open state, not a raw wa-dialog (HS2-9HDSJB)', () => {
+    const props = {
+      projectName: 'Demo',
+      projectRoot: '/work/demo',
+      sourcePath: '/work/demo/.hotsheet',
+      databasePath: '/work/demo/.hotsheet/db',
+      defaultStore: '/work/demo.hs2',
+      busy: false,
+    };
+    const open = String(Hs1MigrationDialog({ ...props, open: true })),
+      closed = String(Hs1MigrationDialog({ ...props, open: false }));
+    expect(open).not.toContain('<wa-dialog');
+    expect(open).toMatch(/<dialog[^>]*class="kui-dialog-surface/);
+    expect(open).toContain('data-dialog-component="hs1-migration-dialog"');
+    expect(open).toContain('data-controlled-open="true"');
+    expect(closed).toContain('data-controlled-open="false"');
+    expect(open).toContain('Import Hot Sheet 1 project');
+  });
+
   it('asks only where to store tickets and describes the complete import', () => {
     const markup = String(
       Hs1MigrationDialog({

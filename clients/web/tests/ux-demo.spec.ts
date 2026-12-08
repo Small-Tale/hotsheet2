@@ -835,10 +835,12 @@ test('represents the application states extracted from main.tsx in the UX catalo
 
   await page.goto('/ux-demo?component=terminal-rename-dialog');
   const rename = page.locator('[data-terminal-rename-dialog]');
-  const renameSurface = rename.locator('[part~="dialog"]');
+  // The Kerf DialogSurface is the native dialog itself (HS2-9HDSJB).
+  const renameSurface = rename;
   await expect(rename).toHaveJSProperty('open', true);
   await expect(rename.getByRole('textbox', { name: 'Terminal Name' })).toHaveJSProperty('value', 'Development');
   await expect(renameSurface).toBeVisible();
+  await waitForSettledMotion(page);
   await renameSurface.screenshot({ path: 'target/visual-captures/hs2-737h3x-terminal-rename-wide.png' });
   // HS2-2Q7KTX: the renamed variant names its default and offers Reset to default; the
   // default-named variant does not.
@@ -867,8 +869,9 @@ test('represents the application states extracted from main.tsx in the UX catalo
   await page.goto('/ux-demo?component=terminal-rename-dialog');
   const narrowRename = page.locator('[data-terminal-rename-dialog]');
   await expect(narrowRename).toHaveJSProperty('open', true);
-  const narrowRenameSurface = narrowRename.locator('[part~="dialog"]');
+  const narrowRenameSurface = narrowRename;
   await expect(narrowRenameSurface).toBeVisible();
+  await waitForSettledMotion(page);
   await narrowRenameSurface.screenshot({ path: 'target/visual-captures/hs2-737h3x-terminal-rename-narrow.png' });
 
   await page.goto('/ux-demo?component=app-empty-state');
@@ -1426,7 +1429,7 @@ test('uses StateBanner for the responsive HS1 migration and cleanup notices (HS2
 test('uses canonical spacing in the HS1 migration dialog (HS2-4Y6SM9, HS2-0KZJ2S)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/ux-demo?component=hs1-migration-dialog');
-  const dialog = page.locator('[data-component="hs1-migration-dialog"]'),
+  const dialog = page.locator('[data-dialog-component="hs1-migration-dialog"]'),
     form = dialog.locator('form[data-action="import-hs1-project"]');
   await expect(dialog).toHaveJSProperty('open', true);
   // The dialog body composes Kerf List/Row spacing rather than app layout CSS (HS2-0KZJ2S).
@@ -3026,10 +3029,9 @@ test('demonstrates the production Not Working dialog and pending evidence picker
   await page.goto('/ux-demo?component=not-working-dialog');
   await page.getByRole('button', { name: 'Open Not Working Dialog' }).click();
   const dialog = page.getByRole('dialog', { name: 'Not Working — HS2-DEMO' });
-  // wa-dialog projects its content into a shadow-DOM native <dialog> in the top layer, so the
-  // host element itself has zero height — asserting toBeVisible() on the host is wrong (the real
-  // app's tests assert content/focus instead). Assert the dialog opened, then that its content shows.
+  // The Kerf DialogSurface is the native modal <dialog> itself (HS2-9HDSJB).
   await expect(dialog).toHaveAttribute('open', '');
+  await expect(dialog).toBeVisible();
   await expect(dialog.getByText('diagnostic screenshot with a deliberately long filename.png')).toBeVisible();
   await dialog.getByRole('textbox', { name: 'What’s wrong?' }).fill('The verification failed.');
   await dialog

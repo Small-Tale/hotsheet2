@@ -16,13 +16,19 @@ describe('project dialog lifecycle', () => {
     expect(source).toContainSource("openingDialog!.addEventListener('close',presentSetup,{once:true})");
   });
 
-  it('clears setup state on the actual dialog hide event so later renders cannot reopen it', () => {
+  it('clears setup and HS1 prompt state on the Kerf close request so later renders cannot reopen them (HS2-9HDSJB)', () => {
     const source = ['./app/runtime.tsx', './features/project-lifecycle.ts', './interactions/project-lifecycle.ts']
       .map((file) => readFileSync(new URL(file, import.meta.url), 'utf8'))
       .join('\n');
 
-    expect(source).toMatchSource(/delegate\(document\.body,'wa-hide','\[data-ticket-source-setup-dialog\]'/);
-    expect(source).not.toMatch(/delegate\(document\.body,'wa-request-close','\[data-ticket-source-setup-dialog\]'/);
+    expect(source).toMatchSource(
+      /delegateCapture\(document\.body,'kui-request-close','\[data-ticket-source-setup-dialog\]',\(event,dialog\)=>\{if\(event\.target!==dialog\)return;clearTicketSourceSetup\(\)/,
+    );
+    expect(source).toMatchSource(
+      /delegateCapture\(document\.body,'kui-request-close',PROJECT_LIFECYCLE_TARGETS\.hs1MigrationDialog\.selector,[^\n]*if\(hs1MigrationBusy\.value\)\{event\.preventDefault\(\);return;\}/,
+    );
+    expect(source).not.toMatch(/'wa-(?:hide|request-close)','\[data-ticket-source-setup-dialog\]'/);
+    expect(source).not.toMatch(/'wa-hide',PROJECT_LIFECYCLE_TARGETS\.hs1MigrationDialog/);
   });
 
   it('routes the project-tab plus through the Local or Remote Project choice on same-device clients and the open-projects list on remote clients or a remote-auth host (HS2-VFNCXG, HS2-3HC9HT, HS2-BT4KN6)', () => {

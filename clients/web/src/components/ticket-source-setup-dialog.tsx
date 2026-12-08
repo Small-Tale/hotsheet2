@@ -3,12 +3,13 @@ import '@awesome.me/webawesome/dist/components/progress-bar/progress-bar.js';
 
 import { Button } from '@kerfjs/ui/button';
 import { Checkbox } from '@kerfjs/ui/checkbox';
-import { uiColor } from '@kerfjs/ui/css-values';
+import { remify, uiColor } from '@kerfjs/ui/css-values';
 import { List } from '@kerfjs/ui/list';
 import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Row } from '@kerfjs/ui/row';
 import { Select, type SelectChoice } from '@kerfjs/ui/select';
+import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
 import { ChevronRight, GitBranch, Power, PowerOff, Trash2 } from 'lucide';
@@ -576,56 +577,69 @@ export function TicketSourceSetupDialog({
         </Button>
       </>
     );
+  // Kerf DialogSurface owns the modal panel, Close, Escape, width, and viewport cap (HS2-9HDSJB). The
+  // title and the action row cross-fade between the root and detail steps in its heading and footer;
+  // the controlled-open pass opens and closes it from `target`, and a close request clears that state
+  // in the same turn (interactions/project-lifecycle.ts).
   return (
-    <wa-dialog
-      data-key="ticket-source-setup-dialog"
-      class="ticket-source-setup-dialog"
-      data-component="ticket-source-setup-dialog"
-      data-ticket-source-setup-dialog
-      data-navigation={navigation}
-      data-preview-scenario={previewScenario}
-      label={detailLabel}
-      with-footer
-      open={Boolean(target)}
-      data-controlled-open={String(Boolean(target))}
-    >
-      <ContentTransition
-        active={active}
-        style="crossfade"
-        direction={direction}
-        region="label"
-        label="Ticket source setup title"
-        a={rootLabel as never}
-        b={detailLabel as never}
-      />
-      {previewScenario && (
-        <div data-demo-ticket-source-scenario>
-          <Select
-            name="scenario"
-            label="Preview Dialog State"
-            value={previewScenario}
-            choices={previewScenarioChoices}
+    <div class="ticket-source-setup-dialog" data-key="ticket-source-setup-dialog">
+      <DialogSurface
+        label={detailLabel}
+        heading={
+          <ContentTransition
+            active={active}
+            style="crossfade"
+            direction={direction}
+            region="label"
+            label="Ticket source setup title"
+            a={rootLabel as never}
+            b={detailLabel as never}
           />
-        </div>
-      )}
-      <ContentTransition
-        active={active}
-        style={navigationStyle}
-        direction={direction}
-        label="Ticket source setup navigation"
-        a={root}
-        b={detail}
-      />
-      <ContentTransition
-        active={active}
-        style="crossfade"
-        direction={direction}
-        region="footer"
-        sideLayout="actions"
-        label="Ticket source setup actions"
-        a={rootActions}
-        b={detailActions}
-      />
-    </wa-dialog>
+        }
+        preferredWidth={remify(576)}
+        viewportGutter={remify(16)}
+        rootAttributes={{
+          'data-key': 'ticket-source-setup-dialog',
+          'data-dialog-component': 'ticket-source-setup-dialog',
+          'data-ticket-source-setup-dialog': '',
+          'data-navigation': navigation,
+          ...(previewScenario ? { 'data-preview-scenario': previewScenario } : {}),
+          'data-controlled-open': String(Boolean(target)),
+        }}
+        footer={
+          <ContentTransition
+            active={active}
+            style="crossfade"
+            direction={direction}
+            region="footer"
+            sideLayout="actions"
+            label="Ticket source setup actions"
+            a={rootActions}
+            b={detailActions}
+          />
+        }
+      >
+        {previewScenario ? (
+          <div data-demo-ticket-source-scenario>
+            <Select
+              name="scenario"
+              label="Preview Dialog State"
+              value={previewScenario}
+              choices={previewScenarioChoices}
+            />
+          </div>
+        ) : (
+          <></>
+        )}
+        <ContentTransition
+          active={active}
+          style={navigationStyle}
+          direction={direction}
+          label="Ticket source setup navigation"
+          a={root}
+          b={detail}
+        />
+      </DialogSurface>
+    </div>
   );
 }

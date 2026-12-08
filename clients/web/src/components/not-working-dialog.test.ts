@@ -43,6 +43,19 @@ describe('NotWorkingDialog', () => {
     );
   });
 
+  it('renders a Kerf DialogSurface driven by controlled open state, not a raw wa-dialog (HS2-9HDSJB)', () => {
+    const open = String(NotWorkingDialog({ slug: 'HS2-DONE', open: true, note: '', attachments: [] })),
+      closed = String(NotWorkingDialog({ slug: 'HS2-DONE', note: '', attachments: [] }));
+    expect(open).not.toContain('<wa-dialog');
+    expect(open).toMatch(/<dialog[^>]*class="kui-dialog-surface/);
+    expect(open).toContain('data-dialog-component="not-working-dialog"');
+    expect(open).toContain('data-controlled-open="true"');
+    expect(closed).toContain('data-controlled-open="false"');
+    expect(open).toContain('Not Working — HS2-DONE');
+    // Kerf owns the width; the module no longer sets Web Awesome's --width.
+    expect(readFileSync(resolve(import.meta.dirname, 'not-working-dialog.css'), 'utf8')).not.toContain('--width');
+  });
+
   it('relabels the shared evidence flow when reopening a verified or archived ticket', () => {
     const markup = String(
       NotWorkingDialog({ slug: 'HS2-REOPEN', mode: 'reopen', note: 'Regression', attachments: [] }),
