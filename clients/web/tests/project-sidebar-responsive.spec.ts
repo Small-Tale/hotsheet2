@@ -2,8 +2,16 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { desktopApp, dialog, openNewTicket, openNotWorking, responded, stage } from './desktop-draft-files-fixture';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
+import { waitForSettledMotion } from './settled-motion';
 
-async function inspectWidths(page: Page, surface: Locator, name: string) {
+type Box = { x: number; y: number; width: number; height: number };
+const inside = (inner: Box, outer: Box) =>
+  inner.x >= outer.x - 1 &&
+  inner.y >= outer.y - 1 &&
+  inner.x + inner.width <= outer.x + outer.width + 1 &&
+  inner.y + inner.height <= outer.y + outer.height + 1;
+
+async function inspectWidths(page: Page, surface: Locator, name: string, actions: readonly string[] = []) {
   for (const [label, width] of [
     ['wide', 1280],
     ['medium', 900],
@@ -14,9 +22,19 @@ async function inspectWidths(page: Page, surface: Locator, name: string) {
     await expectProjectSidebarLayout(page, width >= 1024);
     await expect(surface.getByRole('textbox').first()).toBeVisible();
     // Kerf DialogSurface renders the native <dialog> as the dialog role itself (HS2-CR912H).
+    // Measure and capture the settled panel, not a frame of the resize motion (HS2-QNKA3Z).
+    await waitForSettledMotion(page);
     const bounds = (await surface.boundingBox())!;
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
+    // HS2-QNKA3Z: the footer actions stay wholly inside the panel and the window at every width,
+    // including a 390x900 phone with a staged attachment, where they were clipped by the body scroll.
+    const viewport = { x: 0, y: 0, width, height: 900 };
+    for (const action of actions) {
+      const box = (await surface.getByRole('button', { name: action, exact: true }).boundingBox())!;
+      expect(inside(box, bounds), `${action} inside the ${label} dialog`).toBe(true);
+      expect(inside(box, viewport), `${action} inside the ${label} window`).toBe(true);
+    }
     await page.screenshot({ path: `target/visual-captures/hs2-p36r6n-${name}-${label}.png` });
   }
 }
@@ -38,7 +56,7 @@ for (const colorScheme of ['light', 'dark'] as const)
         const saved = responded(page, 'PUT');
         await stage(page, [{ name: 'responsive-proof.txt', bytes: [1, 2, 3] }]);
         await saved;
-        await inspectWidths(page, dialog(page), `${browserName}-${colorScheme}-create`);
+        await inspectWidths(page, dialog(page), `${browserName}-${colorScheme}-create`, ['Cancel', 'Create ticket']);
         await expect(dialog(page).getByRole('textbox', { name: 'Ticket Title' })).toHaveValue(
           'Synthetic responsive draft',
         );

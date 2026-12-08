@@ -31188,7 +31188,10 @@ test('keeps the priority select open when opened right after creating a ticket (
     node.value = 'Race check';
     node.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await form.getByRole('button', { name: 'Create ticket' }).click();
+  await page
+    .locator('[data-dialog-component="quick-ticket-composer"]')
+    .getByRole('button', { name: 'Create ticket' })
+    .click();
   const inspector = page.locator('#app-right-rail'),
     priority = inspector.locator('kui-select[name="inspector-priority"]');
   await priority.locator('.kui-select__trigger').click();
@@ -31224,7 +31227,8 @@ for (const width of [390, 1280])
       document.addEventListener(
         'click',
         (event) => {
-          if (!(event.target as Element).closest('[data-action="create-ticket-form"] [type="submit"]')) return;
+          if (!(event.target as Element).closest('[data-dialog-component="quick-ticket-composer"] [type="submit"]'))
+            return;
           setTimeout(() => {
             const until = performance.now() + 250;
             while (performance.now() < until);
@@ -31233,7 +31237,10 @@ for (const width of [390, 1280])
         { capture: true, once: true },
       );
     });
-    await form.getByRole('button', { name: 'Create ticket' }).click();
+    await page
+      .locator('[data-dialog-component="quick-ticket-composer"]')
+      .getByRole('button', { name: 'Create ticket' })
+      .click();
     const editor = page.getByRole('textbox', { name: 'Ticket details' });
     await expect(editor).toBeFocused();
     await page.waitForTimeout(300);
@@ -31414,7 +31421,7 @@ test('stages safe attachment drops from the collapsed and expanded new-ticket co
   await page.setViewportSize({ width: 940, height: 844 });
   await form.screenshot({ path: 'target/visual-captures/hs2-v1xn4t-new-ticket-drop-narrow.png' });
   await page.setViewportSize({ width: 1280, height: 844 });
-  await form.getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('[data-dialog-component="quick-ticket-composer"]').getByRole('button', { name: 'Cancel' }).click();
   await launcher.click();
   await expect(form.getByText('second-proof.txt')).toHaveCount(0);
   await form
@@ -31425,7 +31432,10 @@ test('stages safe attachment drops from the collapsed and expanded new-ticket co
     node.value = 'Created with dropped evidence';
     node.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await form.getByRole('button', { name: 'Create ticket' }).click();
+  await page
+    .locator('[data-dialog-component="quick-ticket-composer"]')
+    .getByRole('button', { name: 'Create ticket' })
+    .click();
   await expect.poll(() => uploads).toEqual(['final-proof.txt']);
   await expect(page.locator('#app-right-rail')).toContainText('HS2-NEW001');
   await page.getByRole('tab', { name: /Attachments/ }).click();
@@ -32117,7 +32127,7 @@ for (const width of [1280, 390])
               });
             }
           await page
-            .locator('[data-action="create-ticket-form"]')
+            .locator('[data-dialog-component="quick-ticket-composer"]')
             .getByRole('button', { name: 'Cancel', exact: true })
             .click();
           await expect(editor).toBeHidden();
@@ -34004,7 +34014,7 @@ test('persists separate sidebar, reader, and new-ticket heights through rerender
       message: 'composer height after value rerender',
     })
     .toBe(157);
-  await composer.getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('[data-dialog-component="quick-ticket-composer"]').getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: 'New ticket…' }).click();
   await expect
     .poll(
@@ -38514,7 +38524,10 @@ test('drops files on another project tab to stage a new ticket in that project (
     node.value = 'Created from project tab drop';
     node.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await form.getByRole('button', { name: 'Create ticket' }).click();
+  await page
+    .locator('[data-dialog-component="quick-ticket-composer"]')
+    .getByRole('button', { name: 'Create ticket' })
+    .click();
   await expect.poll(() => creates).toEqual(['/__hotsheet/project-api/other-checkout/checkouts/other-checkout/tickets']);
   await expect
     .poll(() => uploads)

@@ -76,6 +76,8 @@ export interface QuickTicketComposerProps {
   submitting?: boolean;
   /** A dragged ticket is over the composer form (HS2-G8EK08). */
   dropTarget?: boolean;
+  /** The body form's id, which the footer's Create ticket button names; unique per rendered composer. */
+  formId?: string;
 }
 
 /**
@@ -248,12 +250,60 @@ export function QuickTicketComposer({
   recoveryBlocked = false,
   submitting = false,
   dropTarget = false,
+  formId = 'new-ticket-form',
 }: QuickTicketComposerProps) {
   // Files staged for a source that takes attachments stay listed after switching to one that does
   // not; creation is blocked until the user removes them or switches back (HS2-8HHHK3).
   const strandedAttachments = strandedNewTicketAttachments(attachments.length, attachmentsEnabled);
   // A source without Up Next never shows the star pressed, even when the draft chose it elsewhere.
   const upNext = requestedUpNext && !upNextDisabledReason;
+  const showDraft = expanded || closing;
+  // The actions are the DialogSurface footer, docked below the scrolling body, so Cancel and Create
+  // ticket stay in view however tall the draft grows on a phone (HS2-QNKA3Z). The submit button
+  // joins the body's form through its form attribute.
+  const footer = showDraft ? (
+    <div class="quick-ticket-composer__footer">
+      {sources.length > 1 ? (
+        <Row gap="xs" vAlign="middle" className="quick-ticket-composer__source">
+          <Text variant="span" tone="quiet" size="compact" border="none" flush aria-hidden="true">
+            Creating in
+          </Text>
+          <Select
+            name="new-ticket-source"
+            ariaLabel="Ticket Source"
+            value={source ?? sources[0].value}
+            choices={sources}
+            size="compact"
+            triggerWidth="fit-content"
+            disabled={submitting}
+          />
+        </Row>
+      ) : (
+        <Text variant="span" tone="quiet" size="compact" border="none" flush>
+          Creating in {providerName}
+        </Text>
+      )}
+      <div class="quick-ticket-composer__actions">
+        <Button
+          type="button"
+          emphasis="plain"
+          action={'cancel-ticket-composer'}
+          disabled={submitting}
+          rootAttributes={{ 'data-dialog-close': '' }}
+        >
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          form={formId}
+          emphasis="primary"
+          disabled={!canCreate || strandedAttachments || busy || submitting || recoveryBlocked}
+        >
+          {submitting ? 'Creating…' : 'Create ticket'}
+        </Button>
+      </div>
+    </div>
+  ) : undefined;
   return (
     // Kerf DialogSurface owns the modal panel, title, Close, width, and viewport cap (HS2-CR912H); the
     // controlled-open pass opens and closes it from `expanded`. A close request clears that state in
@@ -262,7 +312,11 @@ export function QuickTicketComposer({
       label={followUpSource ? `Create follow-up to ${followUpSource}` : 'Create ticket'}
       preferredWidth={remify(928)}
       viewportGutter={remify(16)}
+      // The dynamic viewport bounds the height on every width instead of the phone default's 80vh, so
+      // a phone composer uses the space below it (HS2-QNKA3Z).
+      maxHeight="viewport"
       bodyInset="none"
+      footer={footer}
       rootAttributes={{
         ...SEARCH_AND_COMPOSER_TARGETS.quickTicketComposer.attrs,
         'data-key': 'quick-ticket-composer',
@@ -271,7 +325,7 @@ export function QuickTicketComposer({
       headerActions={
         // Minimize keeps the draft and lists it in the Minimized control, with the reader's
         // Minimize icon beside the dialog's Close (HS2-3JR0ZH).
-        expanded || closing ? (
+        showDraft ? (
           <Button
             emphasis="plain"
             action={SEARCH_AND_COMPOSER_ACTIONS.minimizeTicketComposer.value}
@@ -283,8 +337,9 @@ export function QuickTicketComposer({
         ) : undefined
       }
     >
-      {(expanded || closing) && (
+      {showDraft && (
         <form
+          id={formId}
           class="quick-ticket-composer"
           {...SEARCH_AND_COMPOSER_ACTIONS.createTicketForm.attrs}
           {...SEARCH_AND_COMPOSER_TARGETS.newTicketDropTarget.attrs}
@@ -434,46 +489,6 @@ export function QuickTicketComposer({
               </Text>
             )}
           </section>
-          <div class="quick-ticket-composer__footer">
-            {sources.length > 1 ? (
-              <Row gap="xs" vAlign="middle" className="quick-ticket-composer__source">
-                <Text variant="span" tone="quiet" size="compact" border="none" flush aria-hidden="true">
-                  Creating in
-                </Text>
-                <Select
-                  name="new-ticket-source"
-                  ariaLabel="Ticket Source"
-                  value={source ?? sources[0].value}
-                  choices={sources}
-                  size="compact"
-                  triggerWidth="fit-content"
-                  disabled={submitting}
-                />
-              </Row>
-            ) : (
-              <Text variant="span" tone="quiet" size="compact" border="none" flush>
-                Creating in {providerName}
-              </Text>
-            )}
-            <div class="quick-ticket-composer__actions">
-              <Button
-                type="button"
-                emphasis="plain"
-                action={'cancel-ticket-composer'}
-                disabled={submitting}
-                rootAttributes={{ 'data-dialog-close': '' }}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                emphasis="primary"
-                disabled={!canCreate || strandedAttachments || busy || submitting || recoveryBlocked}
-              >
-                {submitting ? 'Creating…' : 'Create ticket'}
-              </Button>
-            </div>
-          </div>
           {!canCreate && (
             <p class="quick-ticket-composer__notice" role="status">
               This ticket provider does not support creating tickets.

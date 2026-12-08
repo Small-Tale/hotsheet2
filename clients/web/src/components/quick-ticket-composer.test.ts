@@ -99,6 +99,36 @@ describe('QuickTicketComposer', () => {
     expect(markup).toContain('Create follow-up to HS2-SOURCE');
     expect(markup).toContain('data-action="create-ticket-form"');
   });
+  it('HS2-QNKA3Z docks Cancel and Create ticket in the DialogSurface footer, bounded by the dynamic viewport', () => {
+    const markup = String(
+      QuickTicketComposer({
+        expanded: true,
+        sources: [
+          { value: 'git-a', label: 'Synthetic git' },
+          { value: 'github-b', label: 'Synthetic issues' },
+        ],
+      }),
+    );
+    const form = markup.slice(markup.indexOf('<form'), markup.indexOf('</form>'));
+    const footer = markup.slice(markup.indexOf('kui-dialog-surface__footer'));
+    // The actions and the source Select sit in the docked footer, never in the scrolling body form.
+    expect(form).not.toMatch(/quick-ticket-composer__footer|type="submit"|new-ticket-source/);
+    expect(footer).toContain('quick-ticket-composer__footer');
+    expect(footer).toContain('name="new-ticket-source"');
+    expect(footer).toMatch(/<button[^>]*data-dialog-close[^>]*>[\s\S]*?Cancel/);
+    // The submit button joins the body form through its form attribute.
+    expect(form).toContain('id="new-ticket-form"');
+    expect(footer).toMatch(
+      /<button[^>]*type="submit"[^>]*form="new-ticket-form"|<button[^>]*form="new-ticket-form"[^>]*type="submit"/,
+    );
+    const demo = String(QuickTicketComposer({ expanded: true, formId: 'demo-new-ticket-form' }));
+    expect(demo).toContain('id="demo-new-ticket-form"');
+    expect(demo).toContain('form="demo-new-ticket-form"');
+    // The height cap is the dynamic viewport less both gutters, not the phone default's 80vh.
+    expect(markup).toMatch(/<dialog[^>]*data-max-height/);
+    // Closed, the dialog renders no footer either.
+    expect(String(QuickTicketComposer({ expanded: false }))).not.toContain('quick-ticket-composer__footer');
+  });
   it('HS2-3JR0ZH offers Minimize beside Close only while open, and not while creating', () => {
     const open = String(QuickTicketComposer({ expanded: true }));
     // HS2-CR912H: DialogSurface's header actions hold Minimize just before its own Close.

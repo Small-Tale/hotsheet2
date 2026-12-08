@@ -633,6 +633,7 @@ export function AppShellDemo() {
         category={composerCategory.value}
         upNext={composerUpNext.value}
         providerName="Hot Sheet Git"
+        formId="app-shell-demo-new-ticket-form"
       />
       <DemoEvent>{shellEvent.value}</DemoEvent>
     </CatalogExample>

@@ -2730,7 +2730,9 @@ Beta.106 (HS2-BH7NZ4) removed Hot Sheet's remaining dependence on Web Awesome in
   takes initial focus on its panel unless an element has `autofocus`. The quick ticket composer is
   one of them (HS2-CR912H): an accepted close request clears its open state at once and keeps the
   draft on screen through the exit motion, and its native `close` then resets the draft unless it
-  reopened. Raw Web Awesome dialogs (ticket reader, Not Working, ticket source setup, terminal
+  reopened. Its source label and Cancel and Create ticket actions are the docked `footer`, with
+  Create ticket joined to the body form by its `form` attribute, and `maxHeight="viewport"` bounds
+  it by the dynamic viewport, so the actions stay in view on a 390x900 phone (HS2-QNKA3Z). Raw Web Awesome dialogs (ticket reader, Not Working, ticket source setup, terminal
   rename, HS1 migration) are unchanged.
 - **`PopupMenu` and `Select` are Kerf popovers.** Code reads a menu's state from its opener
   (`src/popup-menu-state.ts`), opens one with `openPopupMenu`, and follows its close through the

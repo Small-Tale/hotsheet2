@@ -5593,9 +5593,11 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
   await page.goto('/ux-demo?component=quick-ticket-composer');
   await page.getByRole('button', { name: /New ticket/ }).click();
   const form = page.locator('[data-action="create-ticket-form"]');
+  // The actions and source Select are the DialogSurface footer, outside the body form (HS2-QNKA3Z).
+  const composer = page.getByRole('dialog', { name: 'Create ticket' });
   const title = form.getByRole('textbox', { name: 'Ticket Title' });
   await expect(title).toBeFocused();
-  await form.getByRole('button', { name: 'Create ticket' }).click();
+  await composer.getByRole('button', { name: 'Create ticket' }).click();
   expect(await title.evaluate((node: HTMLInputElement) => node.checkValidity())).toBe(false);
   await expect(form).toBeVisible();
   await title.fill('Created from the UX demo');
@@ -5641,9 +5643,9 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
         attachments = getComputedStyle(node.querySelector('.quick-ticket-composer__attachments')!),
         headerLabel = getComputedStyle(node.querySelector('[data-component="file-picker-trigger"]')!),
         drop = getComputedStyle(node.querySelector('[data-component="file-drop-zone"]')!),
-        footer = getComputedStyle(node.querySelector('.quick-ticket-composer__footer')!),
-        actions = getComputedStyle(node.querySelector('.quick-ticket-composer__actions')!),
-        source = getComputedStyle(node.querySelector('.quick-ticket-composer__source')!);
+        footer = getComputedStyle(node.closest('dialog')!.querySelector('.quick-ticket-composer__footer')!),
+        actions = getComputedStyle(node.closest('dialog')!.querySelector('.quick-ticket-composer__actions')!),
+        source = getComputedStyle(node.closest('dialog')!.querySelector('.quick-ticket-composer__source')!);
       return {
         padding: style.paddingTop,
         regionGap: style.gap,
@@ -5674,12 +5676,12 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
     actionGap: '8px',
     sourceGap: '8px',
   });
-  await form.screenshot({ path: 'target/visual-captures/hs2-4y6sm9-quick-ticket-composer-wide.png' });
+  await composer.screenshot({ path: 'target/visual-captures/hs2-4y6sm9-quick-ticket-composer-wide.png' });
   await page.setViewportSize({ width: 560, height: 760 });
   await expect(form).toBeVisible();
-  await form.screenshot({ path: 'target/visual-captures/hs2-4y6sm9-quick-ticket-composer-narrow.png' });
+  await composer.screenshot({ path: 'target/visual-captures/hs2-4y6sm9-quick-ticket-composer-narrow.png' });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await form.getByRole('button', { name: 'Create ticket' }).click();
+  await composer.getByRole('button', { name: 'Create ticket' }).click();
   const createdList = page.getByRole('listbox', { name: 'Recently updated tickets' });
   await expect(createdList).toContainText('Created from the UX demo');
   await expect(
@@ -5691,7 +5693,7 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
   await expect(page.getByText(/HS2-DEMO\d created in Hot Sheet Git/)).toBeVisible();
   // HS2-NZMJBJ: several writable sources show a source Select; the last-used one is preselected.
   await page.getByRole('button', { name: /New ticket/ }).click();
-  const source = form.locator('kui-select[name="new-ticket-source"]');
+  const source = composer.locator('kui-select[name="new-ticket-source"]');
   const sourceWarning = form.locator('.quick-ticket-composer__source-warning [data-component="state-banner"]');
   await expect(source).toHaveJSProperty('value', 'git-local');
   await expect(sourceWarning).toHaveCount(0);
@@ -5701,7 +5703,7 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
   await expect(sourceWarning).toContainText('Creating in GitHub issues');
   await expect(sourceWarning).toContainText('not the default ticket source (Hot Sheet Git)');
   await form.getByRole('textbox', { name: 'Ticket Title' }).fill('Routed to GitHub');
-  await form.getByRole('button', { name: 'Create ticket' }).click();
+  await composer.getByRole('button', { name: 'Create ticket' }).click();
   await expect(page.getByText(/HS2-DEMO\d created in GitHub issues/)).toBeVisible();
   await page.getByRole('button', { name: /New ticket/ }).click();
   await expect(source).toHaveJSProperty('value', 'github-issues');
@@ -5718,7 +5720,7 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
   });
   await expect(sourceCount).toHaveJSProperty('value', 'one');
   await page.getByRole('button', { name: /New ticket/ }).click();
-  await expect(form.locator('.quick-ticket-composer__footer')).toContainText('Creating in Hot Sheet Git');
+  await expect(composer.locator('.quick-ticket-composer__footer')).toContainText('Creating in Hot Sheet Git');
   await expect(source).toHaveCount(0);
   await expect(sourceWarning).toHaveCount(0);
   await page.getByRole('button', { name: /Cancel/ }).click();
@@ -5741,7 +5743,7 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
     .getByLabel('Browse attachments for new ticket', { exact: true })
     .setInputFiles({ name: 'demo-proof.png', mimeType: 'image/png', buffer: Buffer.from('demo') });
   await expect(form.getByText('demo-proof.png')).toBeVisible();
-  const demoCreate = form.locator('button[type="submit"]'),
+  const demoCreate = composer.locator('button[type="submit"]'),
     demoStranded = form.locator('[data-new-ticket-attachments-stranded="true"]'),
     demoRemoveAll = form.getByRole('button', { name: 'Remove all staged attachments' });
   await expect(demoCreate).toHaveJSProperty('disabled', false);
