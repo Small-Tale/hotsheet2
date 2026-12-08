@@ -14,6 +14,9 @@ import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notificati
 import { terminalQuestionAnswers } from '../terminal-question-answer';
 import { TOP_LAYER_PRESENTED_EVENT } from '../top-layer-overlay';
 
+/** The attention icon inside a project tab (HS2-BM4Y6J). */
+export const PROJECT_ATTENTION_SELECTOR = '[data-tab-kind="project"] [data-project-attention]';
+
 export function createHaltedSessionsController(dependencies: {
   episodes: () => HaltedSessionEpisode[];
   unresolvedProjects: () => string[];
@@ -83,6 +86,15 @@ export function createHaltedSessionsController(dependencies: {
       }),
     );
   }
+  // The project tab's attention icon names the waiting sessions; clicking it (the tab still selects
+  // its project) presents that project's halted or questioning session again, even after it was
+  // dismissed, so the user can reach it (HS2-BM4Y6J).
+  lifetime.add(
+    delegate(document.body, 'click', PROJECT_ATTENTION_SELECTOR, (_event, target) => {
+      const projectId = target.closest<HTMLElement>('[data-tab-kind="project"]')?.dataset.projectId;
+      if (projectId && inbox.reveal(projectId)) update();
+    }),
+  );
   lifetime.add(
     delegate(
       document.body,

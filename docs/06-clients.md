@@ -4945,8 +4945,13 @@ failure. Each change emits a
 refetches its terminals on that event. A halted terminal's drawer tab replaces its busy dot
 with a danger `triangle-alert` icon, and its dashboard tile replaces the state dot the same
 way. Both name the error ("Stopped: …") in the icon's label and tooltip. Its project tab
-shows the attention icon ("An AI session needs your attention") even beside notification and
-work counts. This generic label also covers an unanswered AI question in the project.
+shows the attention icon even beside notification and work counts. The icon's label and
+tooltip name each waiting session (HS2-BM4Y6J): "<session> halted", "<session> is waiting for
+your answer", or "N AI sessions need your attention: A, B" when several halted or questioning
+sessions share the project. Clicking the icon selects the project and presents that project's
+halted-session or question prompt again, even after it was dismissed or while notifications
+are paused, so the waiting session stays reachable. The icon and its label clear as soon as the
+halt clears or the question is answered, including in the terminal itself.
 The phone project picker shows the same labelled danger icon for the selected
 project and marks attention-bearing options with the icon and “Needs attention” (HS2-34VG07).
 The selected icon names the full reason.

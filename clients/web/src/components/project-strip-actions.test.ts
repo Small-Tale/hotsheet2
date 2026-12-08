@@ -45,14 +45,14 @@ describe('Restore Project rows share the project tab presentation (HS2-R64JXA)',
       location: 'remote' as const,
       disconnected: true,
       attention: true,
-      attentionLabel: 'An AI session needs your attention',
+      attentionLabel: 'Claude is waiting for your answer',
       notificationCount: 1,
       upNextCount: 1,
       countsPartial: true,
       operation: { label: 'Import needs attention', state: 'failed' as const },
     };
     const row = String(minimizedProjectMenuItem({ id: 'p', name: 'P', ...status }).details);
-    expect(row).toContain('aria-label="An AI session needs your attention"');
+    expect(row).toContain('aria-label="Claude is waiting for your answer"');
     expect(row).toContain('aria-label="Server disconnected"');
     expect(row).toContain('aria-label="1 pending notification"');
     expect(row).toContain('aria-label="At least 1 Up Next ticket"');

@@ -35,7 +35,7 @@ export function ProjectTabBarDemo() {
               name: 'AI Playbook',
               location: 'local',
               attention: true,
-              attentionLabel: 'An AI session needs your attention',
+              attentionLabel: 'Claude is waiting for your answer',
               notificationCount: 2,
             },
             { id: 'restore-demo-duplicate', name: 'Apple FM', location: 'local', description: '/work/apple-fm' },

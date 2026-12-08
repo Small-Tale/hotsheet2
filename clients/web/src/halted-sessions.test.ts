@@ -11,6 +11,7 @@ import {
   loadHaltedSessionSeen,
   parseHaltedSessionSeen,
   persistHaltedSessionSeen,
+  projectAttentionLabel,
   projectHaltedSessions,
   synchronizeHaltedSessionSeen,
 } from './halted-sessions';
@@ -223,5 +224,60 @@ describe('halt episode projection', () => {
       }),
     ).toEqual([]);
     expect(projectHaltedSessions(projects, [], {}, {}, { c: failed })).toEqual([]);
+  });
+});
+
+describe('project attention icon (HS2-BM4Y6J)', () => {
+  const halt = { message: 'At capacity', at: '2026-01-01T00:00:00Z' } as never,
+    question = { question: 'Which branch?', tool_use_id: 'tool-1', at: '2026-01-01T00:00:00Z' };
+
+  it('names the one waiting session, several sessions, and clears when none waits', () => {
+    expect(projectAttentionLabel([])).toBeUndefined();
+    expect(projectAttentionLabel([{ id: 't1', title: 'Claude' }])).toBeUndefined();
+    expect(projectAttentionLabel([{ id: 't1', title: 'Claude', question }])).toBe('Claude is waiting for your answer');
+    expect(projectAttentionLabel([{ id: 't1', halt }])).toBe('t1 halted');
+    expect(
+      projectAttentionLabel([
+        { id: 't1', title: 'Claude', question },
+        { id: 't2', title: 'Shell' },
+        { id: 't3', title: 'Codex', halt },
+      ]),
+    ).toBe('2 AI sessions need your attention: Claude, Codex');
+    // Answered from the terminal itself: the hook clears the question and the icon goes away.
+    expect(projectAttentionLabel([{ id: 't1', title: 'Claude', question: undefined }])).toBeUndefined();
+  });
+
+  it('reveals a seen episode for its project until it is dismissed or resolves', () => {
+    const inbox = new HaltedSessionInbox(),
+      other = { ...episode('other'), projectId: 'q' },
+      chat = { ...episode('chat'), kind: 'chat' as const, projectId: 'r' };
+    inbox.reconcile([episode('a'), other, chat]);
+    expect(inbox.reveal('missing')).toBe(false);
+    expect(inbox.reveal('r')).toBe(false);
+    for (const key of ['a', 'other', 'chat']) {
+      inbox.visible(false, false);
+      inbox.presented(key);
+      inbox.dismiss(key);
+    }
+    expect(inbox.visible(false, false)).toBeUndefined();
+    expect(inbox.reveal('q')).toBe(true);
+    expect(inbox.visible(false, false)?.key).toBe('other');
+    // An explicit reveal shows even while notifications are paused, and repeated reads keep it.
+    expect(inbox.visible(true, false)?.key).toBe('other');
+    expect(inbox.presented('other')).toBe(false);
+    inbox.dismiss('other');
+    expect(inbox.visible(true, false)).toBeUndefined();
+    expect(inbox.visible(false, false)).toBeUndefined();
+    // Reveal again, then the session is answered elsewhere: the episode resolves and nothing shows.
+    expect(inbox.reveal('q')).toBe(true);
+    inbox.reconcile([episode('a'), chat]);
+    expect(inbox.visible(false, false)).toBeUndefined();
+    expect(inbox.reveal('q')).toBe(false);
+    // A later question in the same project is revealable again after the first resolved.
+    inbox.reconcile([episode('a'), { ...episode('other-2'), projectId: 'q' }]);
+    expect(inbox.visible(false, false)?.key).toBe('other-2');
+    inbox.dismiss('other-2');
+    expect(inbox.reveal('p')).toBe(true);
+    expect(inbox.visible(false, false)?.key).toBe('a');
   });
 });

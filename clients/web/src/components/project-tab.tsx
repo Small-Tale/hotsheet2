@@ -166,6 +166,8 @@ export function projectStatusIndicators({
   const attentionIcon = (
     <span
       class="project-tab__state project-tab__state--attention"
+      // Clicking the icon on a project tab presents the waiting session's popup again (HS2-BM4Y6J).
+      data-project-attention=""
       role={attentionLabel ? 'img' : undefined}
       aria-label={attentionLabel}
       title={attentionLabel}

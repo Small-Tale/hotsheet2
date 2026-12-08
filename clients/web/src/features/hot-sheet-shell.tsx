@@ -100,6 +100,7 @@ import {
   type WorkspaceViewMode,
 } from '../components/workspace-header';
 import { featureOn } from '../feature-areas';
+import { projectAttentionLabel } from '../halted-sessions';
 import { type Project } from '../interactions/types';
 import type { MigrationJob } from '../migration-progress';
 import { migrationPercent, migrationPhaseLabel } from '../migration-progress';
@@ -134,6 +135,8 @@ import type { ApprovalReminder } from './remote-approval-reminders';
 import type { SystemsController } from './systems';
 
 /** The views whose toolbar search filters tickets: List, Columns, and Workers (HS2-N7T4HV). */
+const attentionProps = (attentionLabel: string | undefined) =>
+  attentionLabel ? { attention: true, attentionLabel } : {};
 const ticketSearchView = (mode: WorkspaceViewMode) => mode === 'list' || mode === 'board' || mode === 'workers';
 
 /** Live application bindings createHotSheetShell reads (HS2-K0VC2C). */
@@ -464,14 +467,13 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
           ),
           selected: !restoreFailure && !openingRoot && !remotePlaceholder && item.id === selectedProjectId.value,
           notificationCount: permissionCount(item.id),
-          // A halted session or unanswered AI question in this project's terminals needs the user.
-          ...(terminalGroups.value.some(
-            (group) =>
-              group.projectId === item.id &&
-              group.sessions.some((session) => Boolean(session.halt || session.question)),
-          )
-            ? { attention: true, attentionLabel: 'An AI session needs your attention' }
-            : {}),
+          // A halted session or unanswered AI question in this project's terminals needs the user; the
+          // icon's label names each such session (HS2-BM4Y6J).
+          ...attentionProps(
+            projectAttentionLabel(
+              terminalGroups.value.flatMap((group) => (group.projectId === item.id ? group.sessions : [])),
+            ),
+          ),
           upNextCount: counts.up_next,
           activeTicketCount: Math.max(0, counts.active - (counts.remote_active ?? 0)),
           countsPartial: partialSourcesByProject.value[item.id] ?? false,

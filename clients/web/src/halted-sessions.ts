@@ -1,6 +1,6 @@
 import { conversationError, type ConversationState } from './ai-conversation';
 import type { TerminalQuestion, ToolConnection } from './api';
-import type { TerminalDashboardGroup } from './components/terminal-dashboard';
+import type { TerminalDashboardGroup, TerminalDashboardSession } from './components/terminal-dashboard';
 import type { Project } from './interactions/types';
 import type { DrawerAIChat } from './project-drive';
 
@@ -76,6 +76,23 @@ export function projectHaltedSessions(
   ]);
 }
 
+/**
+ * The project tab's attention label, naming each terminal session that is halted or waiting on an
+ * AI question (HS2-BM4Y6J). Undefined when no session needs the user, which clears the tab's icon.
+ */
+export function projectAttentionLabel(
+  sessions: readonly Pick<TerminalDashboardSession, 'id' | 'title' | 'halt' | 'question'>[],
+): string | undefined {
+  const waiting = sessions.filter((session) => session.halt || session.question);
+  if (waiting.length === 0) return undefined;
+  if (waiting.length === 1) {
+    const [session] = waiting,
+      name = session.title ?? session.id;
+    return session.halt ? `${name} halted` : `${name} is waiting for your answer`;
+  }
+  return `${waiting.length} AI sessions need your attention: ${waiting.map((session) => session.title ?? session.id).join(', ')}`;
+}
+
 export const HALTED_SESSION_SEEN_KEY = 'hotsheet.halted-session-seen';
 export const HISTORICAL_SEEN_LIMIT = 256;
 type SeenStorage = Pick<Storage, 'getItem' | 'setItem'>;
@@ -94,6 +111,8 @@ export class HaltedSessionInbox {
   private episodes: HaltedSessionEpisode[] = [];
   private seen: Set<string>;
   private currentKey: string | undefined;
+  /** The user asked for this episode from its project's attention icon; it shows even when seen or paused (HS2-BM4Y6J). */
+  private revealedKey: string | undefined;
   private unresolvedProjects = new Set<string>();
   private restoring = false;
 
@@ -110,10 +129,27 @@ export class HaltedSessionInbox {
     this.unresolvedProjects = new Set(unresolvedProjects);
     this.episodes = [...new Map(episodes.map((episode) => [episode.key, episode])).values()];
     if (!this.episodes.some((episode) => episode.key === this.currentKey)) this.currentKey = undefined;
+    if (this.revealedKey !== this.currentKey) this.revealedKey = undefined;
     this.prune();
   }
 
+  /**
+   * Present the project's first halted or questioning terminal episode again, even after it was seen,
+   * because the user clicked that project's attention icon (HS2-BM4Y6J). Returns whether one exists.
+   */
+  reveal(projectId: string): boolean {
+    const episode = this.episodes.find((item) => item.projectId === projectId && item.kind !== 'chat');
+    if (!episode) return false;
+    this.currentKey = episode.key;
+    this.revealedKey = episode.key;
+    return true;
+  }
+
   visible(paused: boolean, permissionVisible: boolean): HaltedSessionEpisode | undefined {
+    if (this.revealedKey && this.revealedKey === this.currentKey) {
+      const revealed = this.episodes.find((episode) => episode.key === this.revealedKey);
+      if (revealed) return revealed;
+    }
     if (paused) {
       this.currentKey = undefined;
       return;
@@ -136,6 +172,7 @@ export class HaltedSessionInbox {
 
   dismiss(key: string): void {
     if (this.currentKey === key) this.currentKey = undefined;
+    if (this.revealedKey === key) this.revealedKey = undefined;
   }
 
   find(key: string): HaltedSessionEpisode | undefined {

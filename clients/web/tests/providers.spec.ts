@@ -1819,7 +1819,8 @@ test('alerts for a terminal question and opens its originating session (HS2-KP9K
   const popup = page.getByRole('dialog', { name: 'AI waiting for your answer' });
   await expect(popup).toBeVisible();
   await expect(popup).toContainText('Which direction should I take?');
-  await expect(page.getByRole('tab', { name: /demo An AI session needs your attention/ })).toBeVisible();
+  // HS2-BM4Y6J: the attention icon names the waiting session.
+  await expect(page.getByRole('tab', { name: /demo .+ is waiting for your answer/ })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('hs2-kp9k85-question-alert.png') });
   await popup.getByRole('button', { name: 'Open session' }).click();
   await expect(
@@ -11045,7 +11046,7 @@ test('marks a terminal whose AI session halted on an API error and clears it on 
     const picker = page.locator('kui-select[name="mobile-project"]'),
       selectedAttention = picker.locator('.project-tab-bar__selected-project [data-lucide="circle-alert"]');
     await expect(selectedAttention).toBeVisible();
-    await expect(selectedAttention).toHaveAttribute('aria-label', 'An AI session needs your attention');
+    await expect(selectedAttention).toHaveAttribute('aria-label', /^.+ halted$/);
     await picker.locator('.kui-select__trigger').click();
     await expect(picker.getByRole('option', { name: /Needs attention/ })).toBeVisible();
     await settledAnimations(picker);
