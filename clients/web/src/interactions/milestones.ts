@@ -29,7 +29,6 @@ export function wireMilestones(
   root: HTMLElement,
   bindings: {
     workspace: MilestoneWorkspace;
-    enter: () => void;
     inspect: (id: string, trigger: HTMLElement) => void;
     showTickets: (id: string) => void;
     /** Open an inspector row's ticket by its source-qualified identity (HS2-Q4BW16). */
@@ -51,9 +50,6 @@ export function wireMilestones(
   const commandId = (target: HTMLElement) =>
     target.closest<HTMLElement>('[data-milestone-command-id]')?.dataset.milestoneCommandId;
   for (const dispose of [
-    delegate<HTMLElement>(root, 'click', MILESTONE_ACTIONS.openView.selector, () => {
-      bindings.enter();
-    }),
     delegate<HTMLElement>(root, 'click', MILESTONE_ACTIONS.create.selector, () => {
       workspace.open('new');
     }),

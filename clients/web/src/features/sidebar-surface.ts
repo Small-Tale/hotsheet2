@@ -311,7 +311,6 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
         repositoryError: Boolean(repositoryError.value),
         views,
         selectedViewId: statsSelected || viewMode.value === 'milestones' ? '' : searchScope(),
-        milestonesSelected: !statsSelected && viewMode.value === 'milestones',
         dropTargetViewId: views.find((view) => isTicketDropTarget(viewTicketDropKey(view.id)))?.id,
         statsSelected,
         commandGroupLabel: 'Project commands',

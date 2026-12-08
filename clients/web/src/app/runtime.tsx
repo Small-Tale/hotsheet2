@@ -1091,7 +1091,10 @@ export async function startHotSheetWebClient() {
     bulkUpdateProgress = signal<BulkUpdateProgress | undefined>(undefined),
     error = signal(''),
     refreshError = signal(''),
-    viewMode = signal<WorkspaceViewMode>(storedWorkspacePreferences.viewMode),
+    // The standalone Milestones view has no sidebar entry; a saved one opens Settings › Milestones (HS2-5528EM).
+    viewMode = signal<WorkspaceViewMode>(
+      storedWorkspacePreferences.viewMode === 'milestones' ? 'settings' : storedWorkspacePreferences.viewMode,
+    ),
     // The list/columns view the user last had open, so Notifications or Settings can hand back to it (HS2-42T028).
     ticketViewMode = signal<TicketWorkspaceViewMode>(storedWorkspacePreferences.ticketViewMode),
     // HS2-BRRSYM: the view orchestration projects last showed, kept apart from the ticket view.
@@ -1247,7 +1250,9 @@ export async function startHotSheetWebClient() {
   });
   // The selected settings view is shared across projects: switching project keeps the same
   // settings view rather than resetting per-project (HS2-4J50K3).
-  const selectedSettingsCategory = signal<SettingsCategory>('sources');
+  const selectedSettingsCategory = signal<SettingsCategory>(
+    storedWorkspacePreferences.viewMode === 'milestones' ? 'milestones' : 'sources',
+  );
   const appleShortcutPlatform = isAppleShortcutPlatform();
   const keyboardShortcutOverrides = signal<Record<string, ShortcutChord>>(loadShortcutOverrides(localStorage));
   const capturingShortcutId = signal<string | undefined>(undefined);
@@ -6925,6 +6930,8 @@ export async function startHotSheetWebClient() {
       summaries: milestoneRegistry.listing(current.id)?.milestones,
       selectedId: milestoneWorkspace.selectedMilestone(current.id)?.id,
       closedExpanded: milestoneWorkspace.closedExpanded.value,
+      publication: milestoneRegistry.listing(current.id)?.registrySync,
+      operationError: milestoneWorkspace.operationError.value,
     }),
     automation: (current) => ({
       ...automationRules.view(current.id),
@@ -8509,10 +8516,6 @@ export async function startHotSheetWebClient() {
   });
   const disposeMilestones = wireMilestones(document.body, {
     workspace: milestoneWorkspace,
-    enter: () => {
-      switchWorkspaceView('milestones');
-      if (viewportMobile.peek()) setSidebarVisible(false);
-    },
     inspect: (id) => {
       milestoneWorkspace.select(id);
       setInspectorVisible(true);

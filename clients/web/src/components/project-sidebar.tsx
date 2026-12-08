@@ -4,15 +4,13 @@ import './project-sidebar.css';
 import { Badge } from '@kerfjs/ui/badge';
 import { Button } from '@kerfjs/ui/button';
 import { List } from '@kerfjs/ui/list';
-import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PagedView } from '@kerfjs/ui/paged-view';
 import { Text } from '@kerfjs/ui/text';
-import { Flag, MessageSquare } from 'lucide';
+import { MessageSquare } from 'lucide';
 
 import { featureOn } from '../feature-areas';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
-import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
 import type { AiAllowanceSummaryProps } from './ai-allowance-summary';
 import { CommandNavigation, type CommandNavigationItem } from './command-navigation';
 import { DriveControl } from './drive-control';
@@ -38,7 +36,6 @@ export interface ProjectSidebarProps {
   repositoryError?: boolean;
   views: ViewNavigationItem[];
   selectedViewId: string;
-  milestonesSelected?: boolean;
   /** The view row a dragged ticket is over (HS2-G8EK08). */
   dropTargetViewId?: string;
   commandGroupLabel: string;
@@ -203,15 +200,6 @@ export function projectSidebarPanel(props: ProjectSidebarProps): SidebarPanelPar
           uncommitted={props.uncommitted}
           conflicted={props.conflicted}
           error={props.repositoryError}
-        />
-      )}
-      {props.milestonesSelected !== undefined && (
-        <ListItem
-          label="Milestones"
-          action={MILESTONE_ACTIONS.openView.value}
-          selected={props.milestonesSelected}
-          pressed={props.milestonesSelected}
-          icon={<LucideIcon icon={Flag} name="flag" />}
         />
       )}
       <ViewNavigation

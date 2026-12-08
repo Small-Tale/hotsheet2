@@ -67,6 +67,11 @@ describe('MilestoneSettings', () => {
     ]);
   });
 
+  it('HS2-5528EM appends a registry milestone the order listing has not caught up with', () => {
+    const html = render({ projectKey: 'demo', listing, summaries: [...summaries, summary('new', 'Stable Release')] });
+    expect(cardIds(html)).toEqual(['docs', 'beta', 'new']);
+  });
+
   it('HS2-0QGM8S waits for the registry summaries before drawing cards', () => {
     const html = render({ projectKey: 'demo', listing });
     expect(cardIds(html)).toEqual([]);

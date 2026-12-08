@@ -112,7 +112,7 @@ overlay has no milestone counterpart: a pulled milestone file is read when the u
 brings it, and the checkout watcher announces it. When a recorded publication state changes,
 the server emits one replayable `milestone_registry_sync` event (HS2-BXKWB4). The event uses
 the checkout id as `store` and `id`, and the new state or `none` as `slug`.
-The Milestones view rereads its listing on that event and warns while publication is blocked
+Settings → Milestones rereads its listing on that event and warns while publication is blocked
 or failed. The warning clears when the source reports another state.
 
 Registry writes are committed and pushed by Hot Sheet the same way as the group registry
@@ -507,8 +507,9 @@ lease updates and unrelated checkouts stay quiet.
 
 The Milestones view follows the Design v3 references attached to HS2-NSVKGE in the existing project shell.
 
-- **Milestones view** (HS2-NSVKGE). The project sidebar's branch area is followed by a **Milestones**
-  entry with a Lucide flag icon. The workspace lists open milestones by due date, with undated
+- **Milestones view** (HS2-NSVKGE; retired from navigation by HS2-5528EM). The project sidebar no
+  longer has a **Milestones** entry; **Project Settings → Milestones** is the milestone surface, and a
+  saved Milestones view opens there. The view listed open milestones by due date, with undated
   milestones last. Each framed row shows its title, date, progress, health, and risk and clarity
   counts. Conflicted and unknown records are labeled. **Closed Milestones** expands the closed rows.
   The workspace header's **New Milestone…** action opens a dialog with Title, Due Date, Description,
@@ -588,7 +589,7 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
 - **Project Settings → General** gains the **Time Zone** select (§38.3, HS2-SZF152).
 - **Rows.** No new row element in v1: the shared summary-row contract stays as it is;
   `milestone:` search and the filtered list cover finding members.
-- **Phone.** The Milestones view is a list; the inspector opens as the overlay rail.
+- **Phone.** Settings → Milestones is a list; the inspector opens as the overlay rail (HS2-5528EM).
 
 ## 38.8 Orchestration
 

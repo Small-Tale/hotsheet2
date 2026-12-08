@@ -8,11 +8,13 @@ import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu } from '@kerfjs/ui/popup-menu';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
-import { ArrowDown, ArrowUp, Pencil, Pin, PinOff, Trash2 } from 'lucide';
+import { ArrowDown, ArrowUp, CloudAlert, Pencil, Pin, PinOff, Trash2 } from 'lucide';
 
 import type { MilestoneSettingsListing, MilestoneSummary } from '../api';
 import { MILESTONE_SETTINGS_ACTIONS } from '../interaction-attrs/milestone-settings';
 import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
+import { registrySyncNeedsAttention, registrySyncSentence } from '../registry-sync-display';
+import type { RegistrySyncStatus } from '../server-response-parsers';
 import { milestoneCard } from './milestone-list';
 
 export interface MilestoneSettingsProps {
@@ -23,6 +25,10 @@ export interface MilestoneSettingsProps {
   /** The card the right sidebar inspects. */
   selectedId?: string;
   closedExpanded?: boolean;
+  /** The registry's publication state, which the Milestones view used to show (HS2-BXKWB4, HS2-5528EM). */
+  publication?: RegistrySyncStatus;
+  /** A failed milestone change from the inspector or a dialog (HS2-5528EM). */
+  operationError?: string;
   problem?: string;
   announcement?: string;
 }
@@ -104,12 +110,20 @@ export function MilestoneSettings({
   summaries = [],
   selectedId,
   closedExpanded = false,
+  publication,
+  operationError,
   problem,
   announcement,
 }: MilestoneSettingsProps) {
   const pins = new Set(listing?.pinned_ids),
     byId = new Map(summaries.map((summary) => [summary.id, summary])),
-    ordered = (listing?.milestones ?? []).flatMap(({ id }) => byId.get(id) ?? []),
+    listed = new Set(listing?.milestones.map(({ id }) => id)),
+    // A milestone the registry has but the order listing has not caught up with yet comes last, where the
+    // server ranks unordered milestones (HS2-5528EM).
+    ordered = [
+      ...(listing?.milestones ?? []).flatMap(({ id }) => byId.get(id) ?? []),
+      ...(listing ? summaries.filter(({ id }) => !listed.has(id)) : []),
+    ],
     open = ordered.filter((item) => item.state !== 'closed'),
     closed = ordered.filter((item) => item.state === 'closed'),
     loaded = listing !== undefined && (listing.milestones.length === 0 || summaries.length > 0);
@@ -150,6 +164,25 @@ export function MilestoneSettings({
                 Retry
               </Button>
             }
+          />
+        )}
+        {Boolean(operationError) && (
+          <StateBanner title="Milestone Change Failed" copyLayout="stacked" detail={operationError} tone="danger" />
+        )}
+        {registrySyncNeedsAttention(publication) && (
+          <StateBanner
+            title="Milestone Publication Needs Attention"
+            copyLayout="stacked"
+            detail={[
+              registrySyncSentence(publication.detail),
+              'Local milestone changes become visible to other clones after publishing.',
+              publication.state === 'failed' ? 'Hot Sheet retries on its next sync.' : undefined,
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            tone="warning"
+            icon={<LucideIcon icon={CloudAlert} name="cloud-alert" />}
+            rootAttributes={{ 'data-milestone-registry-sync': publication.state }}
           />
         )}
         {loaded && open.length > 0 && (

@@ -7,6 +7,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { FullTicket, MilestoneWrite, PollResponse } from '../src/api';
+import { openMilestoneSettings } from './milestone-settings-entry';
 import { openMockedProject } from './open-mocked-project';
 import {
   proxyFetch,
@@ -90,8 +91,8 @@ async function openInspector(page: Page, server: Server, longPoll: boolean) {
   await openMockedProject(page);
   await expect(page.locator(`[data-ticket-slug="${member.slug}"]`).first()).toBeVisible();
   await expect(page.locator('#app-loading-indicator')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Milestones', exact: true }).click();
-  const card = page.locator(`[data-milestone-id="${milestone.id}"]`);
+  await openMilestoneSettings(page);
+  const card = page.locator(`[data-settings-card-id="${milestone.id}"]`);
   await card.click();
   const heading = page.getByRole('heading', { name: milestoneTitle, exact: true });
   await expect(heading).toBeVisible();
@@ -114,8 +115,9 @@ test('HS2-ZAF8AV refreshes an open milestone after HTTP, CLI and Git settings mu
   try {
     await page.emulateMedia({ colorScheme: browserName === 'webkit' ? 'dark' : 'light' });
     const { card, heading, stale, reads } = await openInspector(page, server, browserName === 'webkit');
-    await page.getByRole('button', { name: 'Hide Project Sidebar', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Show Project Sidebar', exact: true })).toBeVisible();
+    // Settings › Milestones carries the Settings sidebar (HS2-5528EM).
+    await page.getByRole('button', { name: 'Hide Settings Sidebar', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Show Settings Sidebar', exact: true })).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath('milestone-thresholds-on-track-wide.png'),
       animations: 'disabled',

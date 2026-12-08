@@ -2,7 +2,6 @@ import { attr } from 'kerfjs';
 import { action } from 'kerfjs/actions';
 
 export const MILESTONE_ACTIONS = {
-  openView: action('open-milestones'),
   create: action('new-milestone'),
   select: action('select-milestone'),
   showTickets: action('show-milestone-tickets'),

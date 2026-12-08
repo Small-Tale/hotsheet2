@@ -125,13 +125,13 @@ const CORE = {
   drawerNewItems: ['Terminal', 'AI shell'],
   // HS2-0F8V45: project sidebar sections, by the component (or Kerf ListItem label / Button action)
   // projectSidebarPanel renders. The Views section is core; only its Add view control is gated.
-  sidebarSections: ['ProjectSummary', 'ListItem Milestones', 'ViewNavigation'],
+  // HS2-5528EM removed the Milestones row; Settings › Milestones is the milestone surface.
+  sidebarSections: ['ProjectSummary', 'ViewNavigation'],
 } as const;
 
 /** Project sidebar sections (HS2-0F8V45): each gated one names its feature; every one names a marker. */
 const SIDEBAR_SECTIONS: Readonly<Record<string, { feature?: FeatureId; marker: string }>> = {
   ProjectSummary: { marker: 'data-component="project-summary"' },
-  'ListItem Milestones': { marker: 'data-action="open-milestones"' },
   ViewNavigation: { marker: 'data-component="view-navigation"' },
   HostResourceSummary: { feature: 'live-activity', marker: 'data-host-resource-summary=' },
   ProjectLiveSection: { feature: 'live-activity', marker: 'data-component="project-live-section"' },
@@ -225,7 +225,6 @@ const SIDEBAR_PROPS: ProjectSidebarProps = {
   uncommitted: 1,
   views: [{ id: 'all', label: 'All Tickets', icon: 'all' }],
   selectedViewId: 'all',
-  milestonesSelected: false,
   commandGroupLabel: 'Commands',
   commands: [{ id: 'test', label: 'Test', color: '#3b82f6', icon: 'test' }],
   commandGroupExpanded: true,

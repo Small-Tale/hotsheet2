@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { PollResponse } from '../src/api';
+import { openMilestoneSettings } from './milestone-settings-entry';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, type RealTicketFixtureContext, realTicketServer } from './real-ticket-server';
 
@@ -70,7 +71,7 @@ test('the real Milestones workspace follows publication failure and recovery (HS
     });
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await openMockedProject(page);
-    await page.getByRole('button', { name: 'Milestones', exact: true }).click();
+    await openMilestoneSettings(page);
     const warning = page.locator('[data-milestone-registry-sync="failed"]');
     await expect(warning).toContainText(/synthetic registry commit refused/i);
     await streamOpened;

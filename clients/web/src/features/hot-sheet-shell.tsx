@@ -841,8 +841,10 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
           : viewportMobile.value && !mobileView
             ? secondaryPageHeader
             : undefined;
-    const milestoneInspectorOnPhone =
-      viewMode.value === 'milestones' && viewportMobile.value && !inspectorCollapsed.value;
+    // Settings › Milestones inspects milestones like the Milestones view did (HS2-0QGM8S, HS2-5528EM).
+    const milestoneSurface =
+      viewMode.value === 'milestones' || (viewMode.value === 'settings' && settingsCategory() === 'milestones');
+    const milestoneInspectorOnPhone = milestoneSurface && viewportMobile.value && !inspectorCollapsed.value;
     const drawerViewAllowed = !milestoneInspectorOnPhone && !['settings', 'notifications'].includes(viewMode.value);
     const inspectorContent = (() => {
       switch (viewMode.value) {
@@ -1051,7 +1053,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
           drawerViewAllowed
         }
         sidePanelSeparator={magnifiedTerminalKey.value ? 'hidden' : 'auto'}
-        workAreaFocusRing={!magnifiedTerminalKey.value && viewMode.value !== 'milestones'}
+        workAreaFocusRing={!magnifiedTerminalKey.value && !milestoneSurface}
         inspector={inspectorContent}
         inspectorVisible={!inspectorCollapsed.value}
         inspectorSize={inspectorSize.value}
@@ -1066,9 +1068,9 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
         )}
         // HS2-9WXBGF: the Milestones view's only ticket menu opens on an inspector card, which a phone
         // pushes as its own page; the viewport slot keeps that menu and its close dialog visible there.
-        overlay={viewMode.value === 'milestones' ? undefined : ticketContextMenuSurface()}
+        overlay={milestoneSurface ? undefined : ticketContextMenuSurface()}
         viewportOverlay={
-          viewMode.value === 'milestones' ? (
+          milestoneSurface ? (
             <>
               {popup}
               {ticketContextMenuSurface()}

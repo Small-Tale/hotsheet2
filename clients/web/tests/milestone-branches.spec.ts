@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { FullTicket } from '../src/api';
+import { openMilestoneSettings } from './milestone-settings-entry';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
@@ -80,8 +81,8 @@ test('HS2-6E0H3X searches reachable branch work and displays milestone integrati
     await expect(row(unrelated.slug)).toHaveCount(0);
     await page.getByRole('button', { name: 'Clear search' }).click();
 
-    await page.getByRole('button', { name: 'Milestones', exact: true }).click();
-    await page.locator(`[data-milestone-id="${milestone.milestone.id}"]`).click();
+    await openMilestoneSettings(page);
+    await page.locator(`[data-settings-card-id="${milestone.milestone.id}"]`).click();
     await expect(page.getByText('Integration branch: release/stable')).toBeVisible();
     await page.getByRole('button', { name: 'Edit Milestone…', exact: true }).click();
     const editor = page.getByRole('dialog', { name: 'Edit Milestone' });
@@ -91,6 +92,8 @@ test('HS2-6E0H3X searches reachable branch work and displays milestone integrati
     await editor.getByRole('button', { name: 'Save Changes' }).click();
     await expect(page.getByText('Integration branch: release/candidate')).toBeVisible();
 
+    // The repository summary is in the project sidebar, which Settings replaces (HS2-5528EM).
+    await page.getByRole('button', { name: 'List View', exact: true }).click();
     await page.getByRole('button', { name: /^Repository status for/ }).click();
     const repository = page.locator('#repository-status-popover');
     await repository.getByRole('button', { name: /^Commits/ }).click();

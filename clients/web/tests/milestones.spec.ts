@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import type { FullTicket, MilestoneListing, MilestoneSummary, MilestoneWrite } from '../src/api';
+import { openMilestoneSettings } from './milestone-settings-entry';
 import { openMockedProject } from './open-mocked-project';
 import { orchestrateSelf, scheduler, TARGET } from './orchestration-real-fixtures';
 import { phoneTopView } from './phone-stack';
@@ -71,8 +72,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.locator(`[data-ticket-slug="${untouched.slug}"]`).first()).toBeVisible();
       await expect(page.locator('#app-loading-indicator')).toHaveCount(0);
 
-      const enter = () => page.getByRole('button', { name: 'Milestones', exact: true }).click(),
-        card = (id: string) => page.locator(`[data-milestone-id="${id}"]`),
+      const enter = () => openMilestoneSettings(page),
+        card = (id: string) => page.locator(`[data-settings-card-id="${id}"]`),
         capture = (name: string) =>
           page.screenshot({
             path: testInfo.outputPath(`milestones-${name}-${colorScheme}.png`),
@@ -82,8 +83,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(card(beta.id)).toContainText('1 of 2 finished');
       expect(
         await page
-          .locator('[data-milestone-id]')
-          .evaluateAll((cards) => cards.map((item) => item.getAttribute('data-milestone-id'))),
+          .locator('[data-settings-card-id]')
+          .evaluateAll((cards) => cards.map((item) => item.getAttribute('data-settings-card-id'))),
       ).toEqual([beta.id, stable.id, expect.any(String)]);
       await card(beta.id).click();
       await expect(page.getByRole('heading', { name: beta.title, exact: true })).toBeVisible();
@@ -122,7 +123,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       await card(beta.id).click();
       await card(beta.id).click({ button: 'right' });
-      await page.getByRole('menu', { name: 'Milestone Actions' }).getByRole('menuitem', { name: 'Edit…' }).click();
+      await page
+        .getByRole('menu', { name: 'Actions for Preview Release' })
+        .getByRole('menuitem', { name: 'Edit…' })
+        .click();
       dialog = page.getByRole('dialog', { name: 'Edit Milestone' });
       await expect(dialog.getByLabel('Title')).toHaveValue('Preview Release');
       await capture('edit-1440');
@@ -147,14 +151,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
         .toEqual([open.id]);
       await expect(card(beta.id)).toHaveCount(0);
 
+      // Settings › Milestones reopens and shows tickets from the inspector (HS2-5528EM).
       await page.getByRole('button', { name: /Closed Milestones/u }).click();
-      await card(beta.id).click({ button: 'right' });
-      await page
-        .getByRole('menu', { name: 'Milestone Actions' })
-        .getByRole('menuitem', { name: 'Reopen Milestone' })
-        .click();
+      await card(beta.id).click();
+      await page.getByRole('button', { name: 'More Milestone Actions' }).click();
+      await page.getByRole('menuitem', { name: 'Reopen Milestone' }).click();
       await expect.poll(async () => (await findMilestone(beta.id))?.state).toBe('open');
-      await card(beta.id).dblclick();
+      await page.getByRole('button', { name: 'Show Tickets', exact: true }).click();
       await expect(page.locator(`[data-ticket-slug="${done.slug}"]`).first()).toBeVisible();
       await expect(page.locator(`[data-ticket-slug="${untouched.slug}"]`)).toHaveCount(0);
 
@@ -210,8 +213,8 @@ test('refreshes an open milestone when a direct run gate becomes red and clears 
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await connectProject(page, browserName, server);
-    await page.getByRole('button', { name: 'Milestones', exact: true }).click();
-    const card = page.locator(`[data-milestone-id="${milestone.id}"]`);
+    await openMilestoneSettings(page);
+    const card = page.locator(`[data-settings-card-id="${milestone.id}"]`);
     const heading = page.getByRole('heading', { name: milestone.title, exact: true });
     const risk = page.getByText("Its latest orchestration run's gates failed", { exact: true });
     await card.click();
@@ -292,8 +295,8 @@ test('keeps an open milestone red on a refused dispatch and clears it on admissi
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await connectProject(page, browserName, server);
-    await page.getByRole('button', { name: 'Milestones', exact: true }).click();
-    const card = page.locator(`[data-milestone-id="${milestone.id}"]`);
+    await openMilestoneSettings(page);
+    const card = page.locator(`[data-settings-card-id="${milestone.id}"]`);
     const heading = page.getByRole('heading', { name: milestone.title, exact: true });
     const risk = page.getByText("Its latest orchestration run's gates failed", { exact: true });
     await card.click();
@@ -372,8 +375,8 @@ test('opens tickets activated in the milestone inspector (HS2-Q4BW16)', async ({
     });
     await page.setViewportSize({ width: 1440, height: 900 });
     await connectProject(page, browserName, server);
-    await page.getByRole('button', { name: 'Milestones', exact: true }).click();
-    const card = page.locator(`[data-milestone-id="${milestone.id}"]`);
+    await openMilestoneSettings(page);
+    const card = page.locator(`[data-settings-card-id="${milestone.id}"]`);
     await card.click();
     // Signals render as the shared ticket cards once the member rows load (HS2-TB9YAR).
     const row = (ticket: FullTicket) =>
@@ -459,9 +462,9 @@ test('re-selecting the current project tab from Milestones returns to its ticket
     await page.getByLabel('Columns View').click();
     await expect(board).toBeVisible();
     for (const activation of ['click', 'keyboard'] as const) {
-      await page.getByRole('button', { name: 'Milestones', exact: true }).click();
+      await openMilestoneSettings(page);
       await expect(milestonesView).toBeVisible();
-      await page.locator(`[data-milestone-id="${milestone.id}"]`).click();
+      await page.locator(`[data-settings-card-id="${milestone.id}"]`).click();
       await expect(inspected).toBeVisible();
       if (activation === 'click') await tab.click();
       else {
@@ -504,8 +507,8 @@ test('shows inspector signal tickets as the shared ticket cards and opens them (
     });
     await page.setViewportSize({ width: 1440, height: 900 });
     await connectProject(page, browserName, server);
-    await page.getByRole('button', { name: 'Milestones', exact: true }).click();
-    const milestoneCard = page.locator(`[data-milestone-id="${milestone.id}"]`);
+    await openMilestoneSettings(page);
+    const milestoneCard = page.locator(`[data-settings-card-id="${milestone.id}"]`);
     await milestoneCard.click();
     const signals = page.getByRole('listbox', { name: 'Blocked Tickets' });
     const card = signals.getByRole('option', { name: `${blocked.slug}: ${blocked.title}` });
@@ -608,8 +611,8 @@ test('a phone tap on an inspector card reaches the ticket actions through the re
     await connectProject(page, browserName, server);
     // Enter Milestones where its rail entry is shown, then narrow to the phone layout, as the other
     // inspector-card tests do; at 390 px the inspector opens from the milestone card.
-    await page.getByRole('button', { name: 'Milestones', exact: true }).tap();
-    const milestoneCard = page.locator(`[data-milestone-id="${milestone.id}"]`);
+    await openMilestoneSettings(page, { tap: true });
+    const milestoneCard = page.locator(`[data-settings-card-id="${milestone.id}"]`);
     await milestoneCard.tap();
     await page.setViewportSize({ width: 390, height: 844 });
     const card = page
@@ -673,8 +676,8 @@ test('offers the ticket context menu on inspector cards for that ticket alone (H
     const blockerRow = page.locator(`[data-component="summary-row"][data-ticket-slug="${blocker.slug}"]`);
     await blockerRow.click();
     await expect(blockerRow).toHaveAttribute('data-selected', 'true');
-    await page.getByRole('button', { name: 'Milestones', exact: true }).click();
-    const milestoneCard = page.locator(`[data-milestone-id="${milestone.id}"]`);
+    await openMilestoneSettings(page);
+    const milestoneCard = page.locator(`[data-settings-card-id="${milestone.id}"]`);
     await milestoneCard.click();
     const card = page
       .getByRole('listbox', { name: 'Blocked Tickets' })

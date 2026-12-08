@@ -34,7 +34,6 @@ describe('milestone inspector ticket activation (HS2-Q4BW16)', () => {
         listing: () => undefined,
         refresh: () => undefined,
       } as never),
-      enter: () => undefined,
       inspect: () => undefined,
       showTickets: () => undefined,
       openTicket,
@@ -54,7 +53,6 @@ describe('milestone inspector ticket activation (HS2-Q4BW16)', () => {
     const { root, row } = inspectorRow({ connection_id: '', id: '01A', slug: 'HS-1', title: 'T' });
     const dispose = wireMilestones(root, {
       workspace: createMilestoneWorkspace({} as never),
-      enter: () => undefined,
       inspect: () => undefined,
       showTickets: () => undefined,
       openTicket,
@@ -87,7 +85,6 @@ function signalCard(qualified: string, slug: string, label: string) {
 function wire(root: HTMLElement, openTicket: (member: MilestoneMember, trigger: HTMLElement) => void) {
   return wireMilestones(root, {
     workspace: createMilestoneWorkspace({} as never),
-    enter: () => undefined,
     inspect: () => undefined,
     showTickets: () => undefined,
     openTicket,
@@ -136,7 +133,6 @@ describe('milestone inspector card context menu (HS2-9WXBGF)', () => {
     const openTicketMenu = vi.fn<(member: MilestoneMember, x: number, y: number) => void>();
     const dispose = wireMilestones(root, {
       workspace: createMilestoneWorkspace({} as never),
-      enter: () => undefined,
       inspect: () => undefined,
       showTickets: () => undefined,
       openTicket: () => undefined,

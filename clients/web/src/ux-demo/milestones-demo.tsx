@@ -214,7 +214,6 @@ export const demoModule: DemoModule = {
   wire: (root) =>
     wireMilestones(root, {
       workspace,
-      enter: reset,
       inspect: (id) => {
         workspace.select(id);
       },
