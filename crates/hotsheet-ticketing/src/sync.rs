@@ -49,8 +49,9 @@
 
 use std::io::Write as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
+use crate::git::{GitError, GitOutput};
 use crate::store::{lock_git_transaction, lock_history_sync};
 use crate::sync_health::{
     CycleDetail, OVERSIZED_OBJECT_BYTES, OversizedObject, integration_in_progress,
@@ -178,33 +179,33 @@ pub(crate) enum ReplayMode {
     LiveRebase,
 }
 
-/// Run one sync cycle for the store at `store_path`, recording its outcome in the store's
+/// Run one sync cycle for the store at `root`, recording its outcome in the store's
 /// durable sync health.
-pub fn sync_once(store_path: &Path) -> SyncReport {
-    sync_once_with(store_path, SyncLimits::default())
+pub fn sync_once(root: &Path) -> SyncReport {
+    sync_once_with(root, SyncLimits::default())
 }
 
-pub(crate) fn sync_once_with(store_path: &Path, limits: SyncLimits) -> SyncReport {
+pub(crate) fn sync_once_with(root: &Path, limits: SyncLimits) -> SyncReport {
     // HS2-V6JEBR: a designated root's remotes and branch belong to the enclosing code
     // repository. Hot Sheet never commits its other paths, rebases it, or pushes it.
-    if !publishes_to_remote(store_path) {
+    if !publishes_to_remote(root) {
         return SyncReport::NoRemote;
     }
-    record_attempt_start(store_path);
-    let (report, detail, moved) = cycle(store_path, limits);
-    record_outcome(store_path, report, detail);
+    record_attempt_start(root);
+    let (report, detail, moved) = cycle(root, limits);
+    record_outcome(root, report, detail);
     if matches!(report, SyncReport::Synced { pulled: true, .. }) {
-        reconcile_claims(store_path);
+        reconcile_claims(root);
     }
-    crate::sync_health::record_stale_lock_recovery(store_path, moved);
+    crate::sync_health::record_stale_lock_recovery(root, moved);
     report
 }
 
 /// HS2-WJF0D8: a pull may have merged another machine's claim over one this host holds.
 /// For a store bound to a claim backend, check this host's live claims against it now,
 /// so the losing session's ticket names the real holder and the conflict is recorded.
-fn reconcile_claims(store_path: &Path) {
-    let Ok(store) = crate::FsStore::open_without_maintenance(store_path) else {
+fn reconcile_claims(root: &Path) {
+    let Ok(store) = crate::FsStore::open_without_maintenance(root) else {
         return;
     };
     let now = hotsheet_model::Timestamp::from_datetime(time::OffsetDateTime::now_utc());
@@ -214,10 +215,10 @@ fn reconcile_claims(store_path: &Path) {
 /// Whether the store publishes to a Git remote of its own: it has a remote and is not a
 /// designated root inside a code repository (HS2-V6JEBR).
 #[must_use]
-pub fn publishes_to_remote(store_path: &Path) -> bool {
-    has_remote(store_path)
+pub fn publishes_to_remote(root: &Path) -> bool {
+    has_remote(root)
         && !matches!(
-            crate::FsStore::git_owner_at(store_path),
+            crate::FsStore::git_owner_at(root),
             crate::store_git::StoreGitOwner::Designated { .. }
         )
 }
@@ -239,7 +240,7 @@ pub const STALLED_INTEGRATION_REASON: &str = "a rebase or merge is in progress o
 /// One cycle, with the stale Git locks its pre-check moved aside (HS2-T0V269), which the
 /// reason names after whatever the cycle reports, so a failure still leads its reason.
 fn cycle(
-    store_path: &Path,
+    root: &Path,
     limits: SyncLimits,
 ) -> (
     SyncReport,
@@ -247,7 +248,7 @@ fn cycle(
     Vec<crate::sync_stale_locks::MovedLock>,
 ) {
     let mut moved = Vec::new();
-    let (report, mut detail) = cycle_steps(store_path, limits, &mut moved);
+    let (report, mut detail) = cycle_steps(root, limits, &mut moved);
     if !moved.is_empty() {
         let line = crate::sync_stale_locks::moved_line(&moved);
         detail.reason = Some(match detail.reason.take() {
@@ -259,12 +260,12 @@ fn cycle(
 }
 
 fn cycle_steps(
-    store_path: &Path,
+    root: &Path,
     limits: SyncLimits,
     moved: &mut Vec<crate::sync_stale_locks::MovedLock>,
 ) -> (SyncReport, CycleDetail) {
     // HS2-RFJ1GN: never replay an old local branch after compaction replaced origin.
-    if crate::repository_compaction::recovery_required(store_path) {
+    if crate::repository_compaction::recovery_required(root) {
         return failed(
             SyncReport::HistoryRecoveryRequired,
             "a history rewrite replaced the remote; recover this checkout before syncing",
@@ -272,10 +273,10 @@ fn cycle_steps(
     }
     // A sync that already passed its entry check must finish before a rewrite
     // starts; one waiting behind a rewrite must see its recovery guard (HS2-RFJ1GN).
-    let Ok(_history) = lock_history_sync(store_path) else {
+    let Ok(_history) = lock_history_sync(root) else {
         return failed(SyncReport::Offline, "could not lock the store for sync");
     };
-    if crate::repository_compaction::recovery_required(store_path) {
+    if crate::repository_compaction::recovery_required(root) {
         return failed(
             SyncReport::HistoryRecoveryRequired,
             "a history rewrite replaced the remote; recover this checkout before syncing",
@@ -287,41 +288,41 @@ fn cycle_steps(
     // concurrent path-scoped autocommit never collides on `index.lock`; the network
     // steps (fetch/push) run unlocked so a slow remote never blocks local writes.
     {
-        let Ok(_lock) = lock_git_transaction(store_path) else {
+        let Ok(_lock) = lock_git_transaction(root) else {
             return failed(SyncReport::Offline, "could not lock the store for sync");
         };
         // HS2-6ACT5Y: a stale Git lock fails every local step; say so before one starts,
         // so a rebase never stops half-way on it and nothing reads as a merge conflict.
         // HS2-T0V269: a provably stale one is moved aside first, under this lock.
-        if let Some(blocked) = held_lock_failure(store_path, moved) {
+        if let Some(blocked) = held_lock_failure(root, moved) {
             return blocked;
         }
         // HS2-9TV6A2: every replay and continue below goes through the semantic merge
         // driver, whatever the merged trees' `.gitattributes` say.
-        let driver = crate::merge_driver::ensure_registered(store_path, None);
-        crate::sync_health::record_merge_driver(store_path, driver);
+        let driver = crate::merge_driver::ensure_registered(root, None);
+        crate::sync_health::record_merge_driver(root, driver);
         // HS2-WNPX98: and every checkout below carries the store's bytes unchanged,
         // whatever the user's `core.autocrlf` says. The first pin also turns CRLF copies
         // an older checkout left back into the committed LF bytes, before the pending
         // commit below could record them.
-        crate::line_endings::ensure_pinned(store_path);
+        crate::line_endings::ensure_pinned(root);
         // HS2-ADHFKZ: never commit into, or stack a replay on top of, an unfinished
         // rebase or merge. HS2-QR1K8R: one that needs no judgment is continued first.
-        match integration_in_progress(store_path) {
+        match integration_in_progress(root) {
             Some(kind) => {
-                if crate::sync_managed::requires_guarded_sync(store_path) {
+                if crate::sync_managed::requires_guarded_sync(root) {
                     return failed(
                         SyncReport::RebaseInProgress,
                         "review the unfinished managed Git replay before continuing or aborting it",
                     );
                 }
-                if let Continued::Stalled { reason } = continue_unfinished(store_path, kind) {
+                if let Continued::Stalled { reason } = continue_unfinished(root, kind) {
                     return failed(SyncReport::RebaseInProgress, reason);
                 }
             }
-            None => crate::sync_health::clear_continue_attempts(store_path),
+            None => crate::sync_health::clear_continue_attempts(root),
         }
-        if let Err(blocked) = commit_pending_checked(store_path) {
+        if let Err(blocked) = commit_pending_checked(root) {
             return blocked;
         }
     }
@@ -331,7 +332,7 @@ fn cycle_steps(
     let mut pulled = false;
     let mut attempt = 0;
     loop {
-        match exchange(store_path, limits) {
+        match exchange(root, limits) {
             Exchange::Finished(report, detail) => {
                 let report = match report {
                     SyncReport::Synced {
@@ -381,70 +382,69 @@ enum Exchange {
 }
 
 /// Fetch, integrate incoming commits, and push local ones once.
-fn exchange(store_path: &Path, limits: SyncLimits) -> Exchange {
+fn exchange(root: &Path, limits: SyncLimits) -> Exchange {
     let finished = |(report, detail)| Exchange::Finished(report, detail);
     // Fetch; an unreachable remote is not an error — stay offline-tolerant.
-    let fetch = git_run(store_path, &["fetch", "--quiet"]);
-    if !fetch.ok {
+    if let Err(failure) = git_run(root, &["fetch", "--quiet"]) {
+        let stderr = failure_text(&failure);
         // HS2-ZJQYZH: the remote answered; a local Git process won the ref update.
-        if fetch_ref_raced(&fetch.stderr) {
+        if fetch_ref_raced(&stderr) {
             return Exchange::Raced {
                 pulled: false,
                 reason: FETCH_RACE_REASON,
             };
         }
         // HS2-8BSDBA: a lock another local Git process held for a moment is a race too.
-        if transient_lock_raced(store_path, &fetch.stderr, limits) {
+        if transient_lock_raced(root, &stderr, limits) {
             return Exchange::Raced {
                 pulled: false,
                 reason: LOCK_RACE_REASON,
             };
         }
-        if let Some(blocked) = lock_failure(store_path, "fetch", &fetch.stderr) {
+        if let Some(blocked) = lock_failure(root, "fetch", &stderr) {
             return finished(blocked);
         }
         return finished(failed(
             SyncReport::Offline,
-            transport_reason("fetch", &fetch.stderr),
+            transport_reason("fetch", &stderr),
         ));
     }
 
     // Without an upstream tracking branch we can't compare/rebase; try to publish instead.
     // A raced first publish is reported as such: without an upstream, a retry cannot
     // integrate what the other pusher published.
-    if !git_ok(store_path, &["rev-parse", "--verify", "--quiet", "@{u}"]) {
-        if crate::sync_managed::requires_guarded_sync(store_path) {
+    if !git_ok(root, &["rev-parse", "--verify", "--quiet", "@{u}"]) {
+        if crate::sync_managed::requires_guarded_sync(root) {
             return finished(failed(
                 SyncReport::Rejected,
                 "managed Git sync requires an established canonical origin branch",
             ));
         }
-        let push = git_run(store_path, &["push", "--quiet", "-u", "origin", "HEAD"]);
-        return finished(if push.ok {
-            (
+        let push = git_run(root, &["push", "--quiet", "-u", "origin", "HEAD"]);
+        return finished(match push {
+            Ok(_) => (
                 SyncReport::Synced {
                     pulled: false,
                     pushed: true,
                 },
                 CycleDetail::default(),
-            )
-        } else {
-            classify_push_failure(store_path, &push.stderr, limits)
+            ),
+            Err(failure) => classify_push_failure(root, &failure_text(&failure), limits),
         });
     }
 
-    let (ahead, behind) = ahead_behind(store_path);
+    let (ahead, behind) = ahead_behind(root);
     // Integrate incoming commits by replaying local ones onto the upstream (through the
     // merge driver).
     let mut pulled = false;
     if behind > 0 {
-        let Ok(_lock) = lock_git_transaction(store_path) else {
+        let Ok(_lock) = lock_git_transaction(root) else {
             return finished(failed(
                 SyncReport::Offline,
                 "could not lock the store for sync",
             ));
         };
-        if let Err(stopped) = integrate(store_path, limits) {
+        if let Err(stopped) = integrate(root, limits) {
             return finished(stopped);
         }
         pulled = true;
@@ -453,17 +453,15 @@ fn exchange(store_path: &Path, limits: SyncLimits) -> Exchange {
     // Push local commits (recompute ahead after a rebase may have replayed them).
     let mut pushed = false;
     if ahead > 0 || pulled {
-        let (ahead_now, _) = ahead_behind(store_path);
+        let (ahead_now, _) = ahead_behind(root);
         if ahead_now > 0 {
-            let push = match crate::sync_managed::prepare_push(store_path) {
-                Ok(Some(candidate)) => candidate.push(store_path),
-                Ok(None) => git_run(store_path, &["push", "--quiet"]),
+            let push = match crate::sync_managed::prepare_push(root) {
+                Ok(Some(candidate)) => candidate.push(root),
+                Ok(None) => git_run(root, &["push", "--quiet"]),
                 Err(error) => return finished(failed(SyncReport::Rejected, error.to_string())),
             };
-            if push.ok {
-                pushed = true;
-            } else {
-                let (report, detail) = classify_push_failure(store_path, &push.stderr, limits);
+            if let Err(failure) = push {
+                let (report, detail) = classify_push_failure(root, &failure_text(&failure), limits);
                 if report == SyncReport::PushRaced {
                     let reason = if detail.reason.as_deref() == Some(LOCK_RACE_REASON) {
                         LOCK_RACE_REASON
@@ -475,6 +473,7 @@ fn exchange(store_path: &Path, limits: SyncLimits) -> Exchange {
                 // A refusal or an outage is reported as such; the next cycle re-fetches.
                 return finished((report, detail));
             }
+            pushed = true;
         }
     }
 
@@ -490,31 +489,31 @@ fn exchange(store_path: &Path, limits: SyncLimits) -> Exchange {
 
 /// Replay local commits onto the fetched upstream and move the branch there. The caller
 /// holds the Git transaction lock.
-fn integrate(store_path: &Path, limits: SyncLimits) -> Result<(), (SyncReport, CycleDetail)> {
+fn integrate(root: &Path, limits: SyncLimits) -> Result<(), (SyncReport, CycleDetail)> {
     let isolated = limits.replay == ReplayMode::Auto && isolated_replay_supported();
     for _ in 0..MAX_REPLAY_ATTEMPTS {
         // A Hot Sheet write that landed its file while fetch ran (or while an earlier
         // replay of this cycle ran) commits only once it takes the lock; commit it here
         // so the replay includes it.
-        commit_pending_checked(store_path)?;
-        crate::sync_managed::check_replay(store_path)
+        commit_pending_checked(root)?;
+        crate::sync_managed::check_replay(root)
             .map_err(|error| failed(SyncReport::Rejected, error.to_string()))?;
-        let heads = current_heads(store_path);
+        let heads = current_heads(root);
         // HS2-ADHFKZ: the same divergence already failed to merge; replaying thousands
         // of local commits again cannot change the answer.
-        if heads.is_some() && recorded_conflict(store_path) == heads {
+        if heads.is_some() && recorded_conflict(root) == heads {
             return Err(conflict(heads));
         }
         if !isolated {
-            return live_rebase(store_path, heads);
+            return live_rebase(root, heads);
         }
-        match replay_onto_upstream(store_path) {
+        match replay_onto_upstream(root) {
             Ok(tip) => {
                 let head = heads.as_ref().map_or("", |(head, _)| head.as_str());
-                match move_branch_to(store_path, head, &tip) {
+                match move_branch_to(root, head, &tip) {
                     BranchMove::Moved => return Ok(()),
                     BranchMove::Locked(locks) => {
-                        return Err(blocked(store_path, "the branch update", &locks));
+                        return Err(blocked(root, "the branch update", &locks));
                     }
                     // A write touched a path the incoming commits change. Nothing moved:
                     // commit it and replay again.
@@ -522,7 +521,7 @@ fn integrate(store_path: &Path, limits: SyncLimits) -> Result<(), (SyncReport, C
                 }
             }
             Err(ReplayError::Conflict) => return Err(conflict(heads)),
-            Err(ReplayError::Unsupported(_)) => return live_rebase(store_path, heads),
+            Err(ReplayError::Unsupported(_)) => return live_rebase(root, heads),
         }
     }
     Err(failed(
@@ -539,17 +538,21 @@ const MAX_LOCAL_ONLY_RESOLUTIONS: usize = 8;
 /// lands during it can make Git refuse and reschedule a pick; that is continued here
 /// rather than aborted, because the abort would discard the write (HS2-QR1K8R).
 fn live_rebase(
-    store_path: &Path,
+    root: &Path,
     heads: Option<(String, String)>,
 ) -> Result<(), (SyncReport, CycleDetail)> {
-    let mut rebase = git_run(store_path, &["rebase", "--quiet", "@{u}"]);
+    let mut rebase = git_run(root, &["rebase", "--quiet", "@{u}"]);
     // HS2-1M8E9D: an older client's commit changed a machine-local root file a local
     // commit untracks. Keep it untracked and continue; any other conflict stops below.
     for _ in 0..MAX_LOCAL_ONLY_RESOLUTIONS {
-        if rebase.ok || lock_failure(store_path, "the rebase", &rebase.stderr).is_some() {
-            break;
+        match &rebase {
+            Ok(_) => break,
+            Err(failure) if lock_failure(root, "the rebase", &failure_text(failure)).is_some() => {
+                break;
+            }
+            Err(_) => {}
         }
-        let unmerged = unmerged_paths(store_path);
+        let unmerged = unmerged_paths(root);
         if unmerged.is_empty()
             || !unmerged
                 .iter()
@@ -559,26 +562,23 @@ fn live_rebase(
         }
         let mut untrack = vec!["rm", "-q", "-f", "--cached", "--ignore-unmatch", "--"];
         untrack.extend(unmerged.iter().map(String::as_str));
-        if !git_run(store_path, &untrack).ok {
+        if git_run(root, &untrack).is_err() {
             break;
         }
-        rebase = git_run(
-            store_path,
-            &["-c", "core.editor=true", "rebase", "--continue"],
-        );
+        rebase = git_run(root, &["-c", "core.editor=true", "rebase", "--continue"]);
     }
-    if rebase.ok {
+    let Err(failure) = rebase else {
         return Ok(());
-    }
+    };
     // HS2-6ACT5Y: a lock another Git process took after the pre-check. Never abort here: an
     // abort that cannot lock the branch leaves `HEAD` detached. A rebase Git started is
     // continued by a later cycle once the lock is gone.
-    if let Some(blocked) = lock_failure(store_path, "the rebase", &rebase.stderr) {
+    if let Some(blocked) = lock_failure(root, "the rebase", &failure_text(&failure)) {
         return Err(blocked);
     }
-    if unmerged_paths(store_path).is_empty() {
-        return match integration_in_progress(store_path) {
-            Some(kind) => match continue_unfinished(store_path, kind) {
+    if unmerged_paths(root).is_empty() {
+        return match integration_in_progress(root) {
+            Some(kind) => match continue_unfinished(root, kind) {
                 Continued::Finished { .. } => Ok(()),
                 Continued::Stalled { reason } => Err(failed(SyncReport::RebaseInProgress, reason)),
             },
@@ -590,8 +590,8 @@ fn live_rebase(
         };
     }
     // Unresolved conflict → abort so the tree stays clean, surface it to the user.
-    git_ok(store_path, &["rebase", "--abort"]);
-    if integration_in_progress(store_path).is_some() {
+    git_ok(root, &["rebase", "--abort"]);
+    if integration_in_progress(root).is_some() {
         return Err(failed(
             SyncReport::RebaseInProgress,
             "a conflicting rebase could not be aborted; sync will not start another until it \
@@ -616,9 +616,9 @@ fn conflict(heads: Option<(String, String)>) -> (SyncReport, CycleDetail) {
 }
 
 /// `(HEAD, upstream)` commit ids.
-fn current_heads(store_path: &Path) -> Option<(String, String)> {
-    let head = git_stdout(store_path, &["rev-parse", "HEAD"])?;
-    let upstream = git_stdout(store_path, &["rev-parse", "@{u}"])?;
+fn current_heads(root: &Path) -> Option<(String, String)> {
+    let head = git_stdout(root, &["rev-parse", "HEAD"])?;
+    let upstream = git_stdout(root, &["rev-parse", "@{u}"])?;
     Some((head.trim().to_string(), upstream.trim().to_string()))
 }
 
@@ -656,12 +656,12 @@ pub const LOCK_RACE_REASON: &str = "another Git process in this checkout briefly
 /// write's background `git push` holds the remote-tracking ref's lock this way. A lock
 /// that stays is not a race: [`lock_failure`] reports it as [`SyncReport::Blocked`], and
 /// the next cycle's pre-check recovers it when it is provably stale (HS2-T0V269).
-fn transient_lock_raced(store_path: &Path, stderr: &str, limits: SyncLimits) -> bool {
+fn transient_lock_raced(root: &Path, stderr: &str, limits: SyncLimits) -> bool {
     let locks: Vec<std::path::PathBuf> = crate::sync_locks::locks_in_output(stderr)
         .into_iter()
         .map(|lock| {
             if lock.is_relative() {
-                store_path.join(lock)
+                root.join(lock)
             } else {
                 lock
             }
@@ -713,15 +713,15 @@ fn push_raced(lower: &str) -> bool {
 }
 
 fn classify_push_failure(
-    store_path: &Path,
+    root: &Path,
     stderr: &str,
     limits: SyncLimits,
 ) -> (SyncReport, CycleDetail) {
     // HS2-8BSDBA: a lock another local Git process held for a moment is a race.
-    if transient_lock_raced(store_path, stderr, limits) {
+    if transient_lock_raced(root, stderr, limits) {
         return failed(SyncReport::PushRaced, LOCK_RACE_REASON);
     }
-    if let Some(blocked) = lock_failure(store_path, "push", stderr) {
+    if let Some(blocked) = lock_failure(root, "push", stderr) {
         return blocked;
     }
     // HS2-R2BC3N: a lost race is not an outage; a re-fetch and retry fixes it.
@@ -731,7 +731,7 @@ fn classify_push_failure(
     if !push_was_refused(stderr) {
         return failed(SyncReport::Offline, transport_reason("push", stderr));
     }
-    let oversized = oversized_unpublished_objects(store_path, limits.oversized_bytes);
+    let oversized = oversized_unpublished_objects(root, limits.oversized_bytes);
     let reason = rejection_lines(stderr);
     (
         SyncReport::Rejected,
@@ -787,9 +787,9 @@ fn transport_reason(step: &str, stderr: &str) -> String {
 /// `limit` bytes, with the path that introduced each. Runs only after a refused push, so
 /// the walk cost is paid once per rejection rather than per cycle.
 #[must_use]
-pub fn oversized_unpublished_objects(store_path: &Path, limit: u64) -> Vec<OversizedObject> {
+pub fn oversized_unpublished_objects(root: &Path, limit: u64) -> Vec<OversizedObject> {
     let Some(listing) = git_stdout(
-        store_path,
+        root,
         &["rev-list", "--objects", "HEAD", "--not", "--remotes"],
     ) else {
         return Vec::new();
@@ -812,7 +812,7 @@ pub fn oversized_unpublished_objects(store_path: &Path, limit: u64) -> Vec<Overs
     }
     let Ok(mut child) = crate::git::command()
         .arg("-C")
-        .arg(store_path)
+        .arg(root)
         .args([
             "cat-file",
             "--batch-check=%(objecttype) %(objectname) %(objectsize)",
@@ -854,23 +854,20 @@ pub fn oversized_unpublished_objects(store_path: &Path, limit: u64) -> Vec<Overs
 /// `(upstream name, ahead, behind)` against the last *fetched* upstream — no network. A
 /// branch without an upstream counts commits no remote-tracking ref contains.
 #[must_use]
-pub fn local_divergence(store_path: &Path) -> (Option<String>, u32, u32) {
+pub fn local_divergence(root: &Path) -> (Option<String>, u32, u32) {
     let upstream = git_stdout(
-        store_path,
+        root,
         &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
     )
     .map(|name| name.trim().to_string())
     .filter(|name| !name.is_empty());
     if upstream.is_some() {
-        let (ahead, behind) = ahead_behind(store_path);
+        let (ahead, behind) = ahead_behind(root);
         return (upstream, ahead, behind);
     }
-    let ahead = git_stdout(
-        store_path,
-        &["rev-list", "--count", "HEAD", "--not", "--remotes"],
-    )
-    .and_then(|count| count.trim().parse().ok())
-    .unwrap_or(0);
+    let ahead = git_stdout(root, &["rev-list", "--count", "HEAD", "--not", "--remotes"])
+        .and_then(|count| count.trim().parse().ok())
+        .unwrap_or(0);
     (None, ahead, 0)
 }
 
@@ -916,15 +913,15 @@ pub enum StalledIntegrationError {
 /// branch after the abort. The rebase's own staged or conflicted content is discarded,
 /// as an abort should.
 pub fn abort_stalled_integration(
-    store_path: &Path,
+    root: &Path,
 ) -> Result<StalledIntegrationAbort, StalledIntegrationError> {
-    let _history = lock_history_sync(store_path)?;
-    let _git = lock_git_transaction(store_path)?;
-    let Some(kind) = integration_in_progress(store_path) else {
+    let _history = lock_history_sync(root)?;
+    let _git = lock_git_transaction(root)?;
+    let Some(kind) = integration_in_progress(root) else {
         return Err(StalledIntegrationError::NothingInProgress);
     };
-    let (_head, backup_ref) = record_backup_ref(store_path)?;
-    let saved = crate::sync_saved_writes::save(store_path)?;
+    let (_head, backup_ref) = record_backup_ref(root)?;
+    let saved = crate::sync_saved_writes::save(root)?;
     if let Some(saved) = &saved
         && let Err(error) = crate::sync_saved_writes::set_aside(saved)
     {
@@ -943,12 +940,12 @@ pub fn abort_stalled_integration(
         crate::sync_health::IntegrationInProgress::Rebase => &["rebase", "--abort"],
         crate::sync_health::IntegrationInProgress::Merge => &["merge", "--abort"],
     };
-    let abort = git_run(store_path, args);
+    let abort = git_run(root, args);
     let restored = saved.as_ref().map(crate::sync_saved_writes::restore);
-    if !abort.ok || integration_in_progress(store_path).is_some() {
+    if abort.is_err() || integration_in_progress(root).is_some() {
         return Err(StalledIntegrationError::Git {
             step: "abort",
-            detail: abort.stderr.trim().to_string(),
+            detail: step_text(&abort).trim().to_string(),
         });
     }
     if let (Some(saved), Some(Err(error))) = (&saved, restored) {
@@ -960,7 +957,7 @@ pub fn abort_stalled_integration(
     let saved_writes_committed = saved
         .as_ref()
         .is_some_and(|saved| crate::sync_saved_writes::commit(saved).unwrap_or(false));
-    let after = git_stdout(store_path, &["rev-parse", "HEAD"])
+    let after = git_stdout(root, &["rev-parse", "HEAD"])
         .map(|value| value.trim().to_string())
         .unwrap_or_default();
     Ok(StalledIntegrationAbort {
@@ -981,12 +978,12 @@ pub fn abort_stalled_integration(
 /// commit touched, are left alone. Refuses while a rebase or merge is unfinished, since
 /// the commit would land on it. Never pushes.
 pub fn restore_saved_writes(
-    store_path: &Path,
+    root: &Path,
     backup_ref: &str,
 ) -> Result<crate::sync_saved_writes::RestoredSavedWrites, StalledIntegrationError> {
-    let _history = lock_history_sync(store_path)?;
-    let _git = lock_git_transaction(store_path)?;
-    if integration_in_progress(store_path).is_some() {
+    let _history = lock_history_sync(root)?;
+    let _git = lock_git_transaction(root)?;
+    if integration_in_progress(root).is_some() {
         return Err(StalledIntegrationError::Git {
             step: "restore saved writes",
             detail: "a rebase or merge is unfinished in the store; finish it or run \
@@ -994,15 +991,13 @@ pub fn restore_saved_writes(
                 .to_string(),
         });
     }
-    crate::sync_saved_writes::restore_stranded(store_path, backup_ref)
+    crate::sync_saved_writes::restore_stranded(root, backup_ref)
 }
 
 /// Record `refs/hotsheet/sync-backup/<timestamp>` at the current `HEAD`, so no commit is
 /// unreachable after a recovery step. Returns `(HEAD, ref name)`.
-pub(crate) fn record_backup_ref(
-    store_path: &Path,
-) -> Result<(String, String), StalledIntegrationError> {
-    let head = git_stdout(store_path, &["rev-parse", "HEAD"])
+pub(crate) fn record_backup_ref(root: &Path) -> Result<(String, String), StalledIntegrationError> {
+    let head = git_stdout(root, &["rev-parse", "HEAD"])
         .map(|value| value.trim().to_string())
         .ok_or_else(|| StalledIntegrationError::Git {
             step: "rev-parse",
@@ -1010,11 +1005,10 @@ pub(crate) fn record_backup_ref(
         })?;
     let stamp = time::OffsetDateTime::now_utc().unix_timestamp_nanos();
     let backup_ref = format!("refs/hotsheet/sync-backup/{stamp}");
-    let update = git_run(store_path, &["update-ref", &backup_ref, &head]);
-    if !update.ok {
+    if let Err(failure) = git_run(root, &["update-ref", &backup_ref, &head]) {
         return Err(StalledIntegrationError::Git {
             step: "update-ref",
-            detail: update.stderr.trim().to_string(),
+            detail: failure_text(&failure).trim().to_string(),
         });
     }
     Ok((head, backup_ref))
@@ -1067,15 +1061,15 @@ pub enum AdoptError {
 /// identity a rebase keeps) or has `HEAD` as an ancestor, and has no conflict markers.
 /// Records a backup ref first and moves the branch with the checked two-tree update, so
 /// uncommitted ticket writes are never discarded. Never pushes.
-pub fn adopt_resolved_history(store_path: &Path, commit: &str) -> Result<Adopted, AdoptError> {
-    let _history = lock_history_sync(store_path)?;
-    let _git = lock_git_transaction(store_path)?;
-    if integration_in_progress(store_path).is_some() {
+pub fn adopt_resolved_history(root: &Path, commit: &str) -> Result<Adopted, AdoptError> {
+    let _history = lock_history_sync(root)?;
+    let _git = lock_git_transaction(root)?;
+    if integration_in_progress(root).is_some() {
         return Err(AdoptError::InProgress);
     }
     let resolve = |name: &str| {
         git_stdout(
-            store_path,
+            root,
             &[
                 "rev-parse",
                 "--verify",
@@ -1089,13 +1083,10 @@ pub fn adopt_resolved_history(store_path: &Path, commit: &str) -> Result<Adopted
     let target = resolve(commit).ok_or_else(|| AdoptError::NotACommit(commit.to_string()))?;
     let upstream = resolve("@{u}").ok_or(AdoptError::NoUpstream)?;
     let head = resolve("HEAD").ok_or_else(|| AdoptError::NotACommit("HEAD".to_string()))?;
-    if !git_ok(
-        store_path,
-        &["merge-base", "--is-ancestor", &upstream, &target],
-    ) {
+    if !git_ok(root, &["merge-base", "--is-ancestor", &upstream, &target]) {
         return Err(AdoptError::NotOnUpstream(commit.to_string()));
     }
-    if !git_ok(store_path, &["merge-base", "--is-ancestor", &head, &target]) {
+    if !git_ok(root, &["merge-base", "--is-ancestor", &head, &target]) {
         let identities = |range: &str, extra: &[&str]| {
             let mut args = vec![
                 "log",
@@ -1105,7 +1096,7 @@ pub fn adopt_resolved_history(store_path: &Path, commit: &str) -> Result<Adopted
             ];
             args.extend_from_slice(extra);
             args.push(range);
-            git_stdout(store_path, &args)
+            git_stdout(root, &args)
                 .unwrap_or_default()
                 .lines()
                 .map(str::to_string)
@@ -1134,7 +1125,7 @@ pub fn adopt_resolved_history(store_path: &Path, commit: &str) -> Result<Adopted
         }
     }
     let markers = git_stdout(
-        store_path,
+        root,
         &["grep", "-l", "-E", "^(<<<<<<<|>>>>>>>)( |$)", &target, "--"],
     )
     .unwrap_or_default();
@@ -1152,13 +1143,13 @@ pub fn adopt_resolved_history(store_path: &Path, commit: &str) -> Result<Adopted
             paths,
         });
     }
-    let (_, backup_ref) = record_backup_ref(store_path)?;
-    match move_branch_to(store_path, &head, &target) {
+    let (_, backup_ref) = record_backup_ref(root)?;
+    match move_branch_to(root, &head, &target) {
         BranchMove::Moved => {}
         BranchMove::Refused => return Err(AdoptError::Busy),
         BranchMove::Locked(locks) => {
             return Err(AdoptError::Locked(crate::sync_locks::blocked_reason(
-                store_path,
+                root,
                 "the branch update",
                 &locks,
             )));
@@ -1171,56 +1162,52 @@ pub fn adopt_resolved_history(store_path: &Path, commit: &str) -> Result<Adopted
 }
 
 /// Whether the store's git repo has any remote configured.
-fn has_remote(store_path: &Path) -> bool {
-    git_stdout(store_path, &["remote"])
+fn has_remote(root: &Path) -> bool {
+    git_stdout(root, &["remote"])
         .map(|s| !s.trim().is_empty())
         .unwrap_or(false)
 }
 
 /// Auto-commit any pending working-tree changes (no-op when the tree is clean).
-pub(crate) fn commit_pending(store_path: &Path) {
-    let _ = commit_pending_checked(store_path);
+pub(crate) fn commit_pending(root: &Path) {
+    let _ = commit_pending_checked(root);
 }
 
 /// [`commit_pending`], stopping with [`SyncReport::Blocked`] when a Git lock refused the
 /// stage or the commit (HS2-6ACT5Y). Other failures stay best-effort, as before.
-fn commit_pending_checked(store_path: &Path) -> Result<(), (SyncReport, CycleDetail)> {
+fn commit_pending_checked(root: &Path) -> Result<(), (SyncReport, CycleDetail)> {
     // HS2-457FGS: an older client may have committed a lasting machine-local lock. Drop
     // it from the index only; the working file stays, so a holder keeps its inode, and
     // the managed `.gitignore` keeps `add -A` from staging it again. A store last
     // opened by an older client gets the current list before anything is staged.
-    if let Ok(store) = crate::FsStore::open_without_maintenance(store_path)
+    if let Ok(store) = crate::FsStore::open_without_maintenance(root)
         && let Err(error) = store.ensure_managed_gitignore()
     {
         eprintln!("warning: could not maintain store .gitignore: {error}");
     }
     // HS2-1M8E9D: keep this machine's copy of a legacy store-root provider
     // configuration before that file leaves the index.
-    crate::provider::seed_before_untrack(store_path);
+    crate::provider::seed_before_untrack(root);
     let mut untrack = vec!["rm", "-q", "-f", "--cached", "--ignore-unmatch", "--"];
     untrack.extend(crate::store::LOCAL_ONLY_ROOT_FILES);
-    let untracked = git_run(store_path, &untrack);
-    if !untracked.ok
-        && let Some(blocked) = lock_failure(store_path, "the local commit", &untracked.stderr)
+    if let Err(failure) = git_run(root, &untrack)
+        && let Some(blocked) = lock_failure(root, "the local commit", &failure_text(&failure))
     {
         return Err(blocked);
     }
-    let add = git_run(store_path, &["add", "-A"]);
-    if !add.ok
-        && let Some(blocked) = lock_failure(store_path, "the local commit", &add.stderr)
+    if let Err(failure) = git_run(root, &["add", "-A"])
+        && let Some(blocked) = lock_failure(root, "the local commit", &failure_text(&failure))
     {
         return Err(blocked);
     }
-    if !git_ok(store_path, &["diff", "--cached", "--quiet"]) {
-        let commit = git_run(
-            store_path,
+    if !git_ok(root, &["diff", "--cached", "--quiet"])
+        && let Err(failure) = git_run(
+            root,
             &["commit", "--quiet", "-m", "Hot Sheet: sync local changes"],
-        );
-        if !commit.ok
-            && let Some(blocked) = lock_failure(store_path, "the local commit", &commit.stderr)
-        {
-            return Err(blocked);
-        }
+        )
+        && let Some(blocked) = lock_failure(root, "the local commit", &failure_text(&failure))
+    {
+        return Err(blocked);
     }
     Ok(())
 }
@@ -1232,14 +1219,14 @@ const HELD_LOCK_CHECKS: u32 = 4;
 const HELD_LOCK_RECHECK: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The locks the cycle needs that are held now and stay held across a few brief re-checks.
-fn settled_held_locks(store_path: &Path) -> Vec<std::path::PathBuf> {
-    let mut locks = crate::sync_locks::held_locks(store_path);
+fn settled_held_locks(root: &Path) -> Vec<std::path::PathBuf> {
+    let mut locks = crate::sync_locks::held_locks(root);
     for _ in 1..HELD_LOCK_CHECKS {
         if locks.is_empty() {
             break;
         }
         std::thread::sleep(HELD_LOCK_RECHECK);
-        locks = crate::sync_locks::held_locks(store_path);
+        locks = crate::sync_locks::held_locks(root);
     }
     locks
 }
@@ -1249,21 +1236,20 @@ fn settled_held_locks(store_path: &Path) -> Vec<std::path::PathBuf> {
 /// after that (one never proven stale, or one another process took again) blocks the pass
 /// with the reason it was kept. The caller holds the Git transaction lock.
 fn held_lock_failure(
-    store_path: &Path,
+    root: &Path,
     moved: &mut Vec<crate::sync_stale_locks::MovedLock>,
 ) -> Option<(SyncReport, CycleDetail)> {
-    let locks = settled_held_locks(store_path);
+    let locks = settled_held_locks(root);
     if locks.is_empty() {
         return None;
     }
-    let recovery = crate::sync_stale_locks::recover(store_path, &locks);
+    let recovery = crate::sync_stale_locks::recover(root, &locks);
     moved.extend(recovery.moved.iter().cloned());
-    let remaining = crate::sync_locks::held_locks(store_path);
+    let remaining = crate::sync_locks::held_locks(root);
     if remaining.is_empty() {
         return None;
     }
-    let mut reason =
-        crate::sync_locks::blocked_reason(store_path, "the pre-sync check", &remaining);
+    let mut reason = crate::sync_locks::blocked_reason(root, "the pre-sync check", &remaining);
     for line in recovery.kept_lines() {
         reason.push('\n');
         reason.push_str(&line);
@@ -1284,50 +1270,46 @@ pub struct StaleLockPass {
 /// Move aside the provably stale locks a sync cycle needs, with the cycle's own checks and
 /// under the same store locks, without fetching, committing, or pushing (HS2-T0V269). The
 /// headless twin of the automatic recovery a sync pass runs first.
-pub fn recover_stale_locks(store_path: &Path) -> Result<StaleLockPass, crate::StoreError> {
-    let _history = lock_history_sync(store_path)?;
-    let _git = lock_git_transaction(store_path)?;
+pub fn recover_stale_locks(root: &Path) -> Result<StaleLockPass, crate::StoreError> {
+    let _history = lock_history_sync(root)?;
+    let _git = lock_git_transaction(root)?;
     let shown = |locks: &[std::path::PathBuf]| {
         locks
             .iter()
-            .map(|lock| crate::sync_locks::display_path(store_path, lock))
+            .map(|lock| crate::sync_locks::display_path(root, lock))
             .collect::<Vec<_>>()
     };
-    let locks = settled_held_locks(store_path);
+    let locks = settled_held_locks(root);
     if locks.is_empty() {
         return Ok(StaleLockPass::default());
     }
-    let recovery = crate::sync_stale_locks::recover(store_path, &locks);
-    crate::sync_health::record_stale_lock_recovery(store_path, recovery.moved.clone());
+    let recovery = crate::sync_stale_locks::recover(root, &locks);
+    crate::sync_health::record_stale_lock_recovery(root, recovery.moved.clone());
     Ok(StaleLockPass {
         held: shown(&locks),
-        remaining: shown(&crate::sync_locks::held_locks(store_path)),
+        remaining: shown(&crate::sync_locks::held_locks(root)),
         recovery,
     })
 }
 
 /// [`SyncReport::Blocked`] when a failed Git step's output names a local lock file.
-fn lock_failure(store_path: &Path, step: &str, stderr: &str) -> Option<(SyncReport, CycleDetail)> {
+fn lock_failure(root: &Path, step: &str, stderr: &str) -> Option<(SyncReport, CycleDetail)> {
     let locks = crate::sync_locks::locks_in_output(stderr);
-    (!locks.is_empty()).then(|| blocked(store_path, step, &locks))
+    (!locks.is_empty()).then(|| blocked(root, step, &locks))
 }
 
-fn blocked(
-    store_path: &Path,
-    step: &str,
-    locks: &[std::path::PathBuf],
-) -> (SyncReport, CycleDetail) {
+fn blocked(root: &Path, step: &str, locks: &[std::path::PathBuf]) -> (SyncReport, CycleDetail) {
     failed(
         SyncReport::Blocked,
-        crate::sync_locks::blocked_reason(store_path, step, locks),
+        crate::sync_locks::blocked_reason(root, step, locks),
     )
 }
 
 /// `(ahead, behind)` relative to the upstream — how many commits local has that the remote
 /// doesn't, and vice-versa. `(0, 0)` if it can't be determined.
-fn ahead_behind(store_path: &Path) -> (u32, u32) {
+fn ahead_behind(root: &Path) -> (u32, u32) {
     let out = git_stdout(
-        store_path,
+        root,
         &["rev-list", "--left-right", "--count", "HEAD...@{u}"],
     );
     out.and_then(|s| {
@@ -1339,35 +1321,37 @@ fn ahead_behind(store_path: &Path) -> (u32, u32) {
     .unwrap_or((0, 0))
 }
 
-pub(crate) struct GitRun {
-    pub(crate) ok: bool,
-    pub(crate) stderr: String,
+/// One sync Git step, `git -C root <args>` run in `root` (HS2-XH61WC).
+pub(crate) fn git_run(root: &Path, args: &[&str]) -> Result<GitOutput, GitError> {
+    crate::git::run(crate::git::command_in(root).args(args))
 }
 
-pub(crate) fn git_run(root: &Path, args: &[&str]) -> GitRun {
-    git_run_command(crate::git::command_in(root).args(args))
+/// The text sync's failure classifiers ([`lock_failure`], [`transport_reason`],
+/// [`classify_push_failure`], [`fetch_ref_raced`]) and recorded reasons read for a failed
+/// step: the raw, untrimmed stderr of a run that exited non-zero, or `error: {io error}`
+/// when Git could not be started, so a spawn failure reads like Git's own error line
+/// (HS2-XH61WC, pinned in `sync/failure_text_tests.rs`).
+pub(crate) fn failure_text(failure: &GitError) -> String {
+    match failure {
+        GitError::Spawn { source, .. } => format!("error: {source}"),
+        GitError::Exit { output, .. } => output.stderr_lossy(),
+    }
 }
 
-pub(crate) fn git_run_command(command: &mut Command) -> GitRun {
-    match crate::git::run(command) {
-        Ok(out) => GitRun {
-            ok: true,
-            stderr: out.stderr_lossy(),
-        },
-        Err(crate::git::GitError::Spawn { source, .. }) => GitRun {
-            ok: false,
-            stderr: format!("error: {source}"),
-        },
-        Err(error) => GitRun {
-            ok: false,
-            stderr: error.stderr(),
-        },
+/// A finished step's stderr, or its [`failure_text`]: for a step whose success alone does
+/// not settle the outcome (an abort that left the integration in progress).
+pub(crate) fn step_text(result: &Result<GitOutput, GitError>) -> String {
+    match result {
+        Ok(output) => output.stderr_lossy(),
+        Err(failure) => failure_text(failure),
     }
 }
 
 // HS2-BZD7Q4: one `git -C root <args>` exit-status and stdout query for the whole crate.
 pub(crate) use crate::git::{stdout_at as git_stdout, succeeds_at as git_ok};
 
+#[cfg(test)]
+mod failure_text_tests;
 #[cfg(test)]
 mod line_endings_tests;
 #[cfg(test)]
@@ -1398,19 +1382,20 @@ mod stall_tests;
 pub(crate) mod tests {
     use super::*;
 
-    /// HS2-BZD7Q4: `GitRun` keeps a failed run's raw stderr, and a spawn failure's error.
+    /// HS2-BZD7Q4: a sync step keeps a failed run's raw stderr, and a spawn failure's error.
     #[test]
     fn hs2_bzd7q4_git_run_keeps_stderr_and_the_spawn_error() {
         let dir = tempfile::tempdir().unwrap();
         let failed = git_run(dir.path(), &["-c", "alias.f=!echo why >&2; exit 2", "f"]);
-        assert!(!failed.ok);
-        assert_eq!(failed.stderr, "why\n");
+        assert_eq!(failure_text(failed.as_ref().unwrap_err()), "why\n");
+        assert_eq!(step_text(&failed), "why\n");
         let passed = git_run(dir.path(), &["-c", "alias.p=!echo note >&2", "p"]);
-        assert!(passed.ok);
-        assert_eq!(passed.stderr, "note\n");
+        assert_eq!(step_text(&passed), "note\n");
+        assert_eq!(passed.unwrap().stderr_lossy(), "note\n");
         let missing = git_run(&dir.path().join("missing"), &["status"]);
-        assert!(!missing.ok);
-        assert!(missing.stderr.starts_with("error: "), "{}", missing.stderr);
+        let text = failure_text(missing.as_ref().unwrap_err());
+        assert!(text.starts_with("error: "), "{text}");
+        assert_eq!(step_text(&missing), text);
     }
 
     #[test]

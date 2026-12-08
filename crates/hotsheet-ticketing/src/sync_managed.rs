@@ -6,8 +6,9 @@ use std::path::Path;
 use hotsheet_model::{Status, Ticket, Ulid, parse_file};
 use serde::Deserialize;
 
+use crate::git::{GitError, GitOutput};
 use crate::ops::is_open;
-use crate::sync::{GitRun, git_run, git_run_command, git_stdout};
+use crate::sync::{git_run, git_stdout};
 use crate::{ManagedCompletionMode, STORE_METADATA_FILE};
 
 #[derive(Debug, thiserror::Error)]
@@ -43,23 +44,23 @@ struct Branches {
     managed: bool,
 }
 
-fn branches(store: &Path) -> Result<Branches, ManagedSyncError> {
+fn branches(root: &Path) -> Result<Branches, ManagedSyncError> {
     let revision = |name| {
         git_stdout(
-            store,
+            root,
             &["--no-replace-objects", "rev-parse", "--verify", name],
         )
         .map(|oid| oid.trim().to_owned())
     };
     let head = revision("HEAD^{commit}");
     let upstream = revision("@{u}^{commit}");
-    let local = match std::fs::read_to_string(store.join(STORE_METADATA_FILE)) {
+    let local = match std::fs::read_to_string(root.join(STORE_METADATA_FILE)) {
         Ok(text) => Some(parse_policy(&text)?),
         Err(error) if error.kind() == ErrorKind::NotFound => None,
         Err(_) => return Err(ManagedSyncError::Evidence),
     };
-    let committed = policy_at(store, head.as_deref())?;
-    let canonical = policy_at(store, upstream.as_deref())?;
+    let committed = policy_at(root, head.as_deref())?;
+    let canonical = policy_at(root, upstream.as_deref())?;
     let managed = [local, committed, canonical]
         .iter()
         .flatten()
@@ -73,8 +74,8 @@ fn branches(store: &Path) -> Result<Branches, ManagedSyncError> {
 
 /// Keep publication with the guarded sync cycle when local policy or the last
 /// fetched upstream opts in. An unreadable policy leaves the commit local.
-pub(crate) fn requires_guarded_sync(store: &Path) -> bool {
-    branches(store).map_or(true, |branches| branches.managed)
+pub(crate) fn requires_guarded_sync(root: &Path) -> bool {
+    branches(root).map_or(true, |branches| branches.managed)
 }
 
 pub(crate) struct ReviewedManagedPush {
@@ -85,10 +86,10 @@ pub(crate) struct ReviewedManagedPush {
 }
 
 impl ReviewedManagedPush {
-    pub(crate) fn push(self, store: &Path) -> GitRun {
+    pub(crate) fn push(self, root: &Path) -> Result<GitOutput, GitError> {
         let lease = format!("--force-with-lease={}:{}", self.branch, self.upstream);
         let update = format!("{}:{}", self.head, self.branch);
-        git_run_command(self.remote.command(store).args([
+        crate::git::run(self.remote.command(root).args([
             "--no-replace-objects",
             "push",
             "--quiet",
@@ -101,12 +102,12 @@ impl ReviewedManagedPush {
     }
 }
 
-fn managed_branch_ids(store: &Path) -> Result<Option<(String, String)>, ManagedSyncError> {
-    let branches = branches(store)?;
+fn managed_branch_ids(root: &Path) -> Result<Option<(String, String)>, ManagedSyncError> {
+    let branches = branches(root)?;
     if !branches.managed {
         return Ok(None);
     }
-    crate::git::managed_history_directory(store).ok_or(ManagedSyncError::Graph)?;
+    crate::git::managed_history_directory(root).ok_or(ManagedSyncError::Graph)?;
     let head = branches.head.ok_or(ManagedSyncError::Evidence)?;
     let upstream = branches.upstream.ok_or(ManagedSyncError::Evidence)?;
     Ok(Some((head, upstream)))
@@ -114,20 +115,20 @@ fn managed_branch_ids(store: &Path) -> Result<Option<(String, String)>, ManagedS
 
 /// Check the exact outgoing commits before replay. A pull-only clone needs no
 /// push configuration to receive a canonical receipt.
-pub(crate) fn check_replay(store: &Path) -> Result<(), ManagedSyncError> {
-    if let Some((head, upstream)) = managed_branch_ids(store)? {
-        check_outgoing(store, &head, &upstream)?;
+pub(crate) fn check_replay(root: &Path) -> Result<(), ManagedSyncError> {
+    if let Some((head, upstream)) = managed_branch_ids(root)? {
+        check_outgoing(root, &head, &upstream)?;
     }
     Ok(())
 }
 
 /// Prepare the exact protected fast-forward after any required replay.
-pub(crate) fn prepare_push(store: &Path) -> Result<Option<ReviewedManagedPush>, ManagedSyncError> {
-    let Some((head, upstream)) = managed_branch_ids(store)? else {
+pub(crate) fn prepare_push(root: &Path) -> Result<Option<ReviewedManagedPush>, ManagedSyncError> {
+    let Some((head, upstream)) = managed_branch_ids(root)? else {
         return Ok(None);
     };
-    if !git_run(
-        store,
+    if git_run(
+        root,
         &[
             "--no-replace-objects",
             "merge-base",
@@ -136,14 +137,14 @@ pub(crate) fn prepare_push(store: &Path) -> Result<Option<ReviewedManagedPush>, 
             &head,
         ],
     )
-    .ok
+    .is_err()
     {
         return Err(ManagedSyncError::Evidence);
     }
-    let local_ref = read_git(store, &["symbolic-ref", "--quiet", "HEAD"])?;
+    let local_ref = read_git(root, &["symbolic-ref", "--quiet", "HEAD"])?;
     let local_ref = local_ref.trim();
     let upstream_config = read_git(
-        store,
+        root,
         &[
             "for-each-ref",
             "--format=%(refname)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)",
@@ -157,13 +158,13 @@ pub(crate) fn prepare_push(store: &Path) -> Result<Option<ReviewedManagedPush>, 
     if *resolved != local_ref || !branch.starts_with("refs/heads/") {
         return Err(ManagedSyncError::Evidence);
     }
-    let tracked = read_git(store, &["rev-parse", "--verify", tracking_ref])?;
-    let local = read_git(store, &["rev-parse", "--verify", local_ref])?;
+    let tracked = read_git(root, &["rev-parse", "--verify", tracking_ref])?;
+    let local = read_git(root, &["rev-parse", "--verify", local_ref])?;
     if tracked.trim() != upstream || local.trim() != head {
         return Err(ManagedSyncError::Evidence);
     }
-    let remote = remote_snapshot(store)?;
-    check_outgoing(store, &head, &upstream)?;
+    let remote = remote_snapshot(root)?;
+    check_outgoing(root, &head, &upstream)?;
     Ok(Some(ReviewedManagedPush {
         head,
         upstream,
@@ -172,9 +173,9 @@ pub(crate) fn prepare_push(store: &Path) -> Result<Option<ReviewedManagedPush>, 
     }))
 }
 
-fn check_outgoing(store: &Path, head: &str, upstream: &str) -> Result<(), ManagedSyncError> {
+fn check_outgoing(root: &Path, head: &str, upstream: &str) -> Result<(), ManagedSyncError> {
     let commits = read_git(
-        store,
+        root,
         &[
             "rev-list",
             "--topo-order",
@@ -184,7 +185,7 @@ fn check_outgoing(store: &Path, head: &str, upstream: &str) -> Result<(), Manage
         ],
     )?;
     for commit in commits.lines() {
-        check_commit(store, commit, upstream)?;
+        check_commit(root, commit, upstream)?;
     }
     Ok(())
 }
@@ -224,9 +225,9 @@ impl RemoteSnapshot {
     }
 }
 
-pub(crate) fn remote_snapshot(store: &Path) -> Result<RemoteSnapshot, ManagedSyncError> {
-    let fetch = read_git(store, &["remote", "get-url", "--all", "origin"])?;
-    let push = read_git(store, &["remote", "get-url", "--push", "--all", "origin"])?;
+pub(crate) fn remote_snapshot(root: &Path) -> Result<RemoteSnapshot, ManagedSyncError> {
+    let fetch = read_git(root, &["remote", "get-url", "--all", "origin"])?;
+    let push = read_git(root, &["remote", "get-url", "--push", "--all", "origin"])?;
     if fetch.lines().count() != 1 || fetch != push {
         return Err(ManagedSyncError::Evidence);
     }
@@ -244,7 +245,7 @@ pub(crate) fn remote_snapshot(store: &Path) -> Result<RemoteSnapshot, ManagedSyn
         "proxyauthmethod",
         "serveroption",
     ] {
-        let values = remote_config(store, key)?;
+        let values = remote_config(root, key)?;
         if (key == "url" && values.len() != 1) || (key == "pushurl" && values.len() > 1) {
             return Err(ManagedSyncError::Evidence);
         }
@@ -252,15 +253,15 @@ pub(crate) fn remote_snapshot(store: &Path) -> Result<RemoteSnapshot, ManagedSyn
             settings.push((format!("remote.{name}.{key}"), value));
         }
     }
-    let current = read_git(store, &["remote", "get-url", "--push", "--all", "origin"])?;
+    let current = read_git(root, &["remote", "get-url", "--push", "--all", "origin"])?;
     if current != push {
         return Err(ManagedSyncError::Evidence);
     }
     Ok(RemoteSnapshot { name, settings })
 }
 
-fn remote_config(store: &Path, key: &str) -> Result<Vec<String>, ManagedSyncError> {
-    let result = crate::git::completed(crate::git::run(crate::git::command_in(store).args([
+fn remote_config(root: &Path, key: &str) -> Result<Vec<String>, ManagedSyncError> {
+    let result = crate::git::completed(crate::git::run(crate::git::command_in(root).args([
         "config",
         "--null",
         "--get-all",
@@ -280,8 +281,8 @@ fn remote_config(store: &Path, key: &str) -> Result<Vec<String>, ManagedSyncErro
     Ok(raw.split_terminator('\0').map(str::to_owned).collect())
 }
 
-fn check_commit(store: &Path, commit: &str, upstream: &str) -> Result<(), ManagedSyncError> {
-    let parents = read_git(store, &["show", "-s", "--format=%P", commit])?;
+fn check_commit(root: &Path, commit: &str, upstream: &str) -> Result<(), ManagedSyncError> {
+    let parents = read_git(root, &["show", "-s", "--format=%P", commit])?;
     let mut parents = parents.split_whitespace();
     let parent = parents.next();
     let is_merge = parents.next().is_some();
@@ -300,14 +301,14 @@ fn check_commit(store: &Path, commit: &str, upstream: &str) -> Result<(), Manage
         STORE_METADATA_FILE,
         "tickets/",
     ]);
-    let paths = read_git(store, &args)?;
+    let paths = read_git(root, &args)?;
     for path in paths.split_terminator('\0') {
         if path != STORE_METADATA_FILE && !path.ends_with(".md") {
             continue;
         }
-        let before = blob_at(store, parent, path)?;
-        let after = blob_at(store, Some(commit), path)?;
-        if before == after || (is_merge && after == blob_at(store, Some(upstream), path)?) {
+        let before = blob_at(root, parent, path)?;
+        let after = blob_at(root, Some(commit), path)?;
+        if before == after || (is_merge && after == blob_at(root, Some(upstream), path)?) {
             continue;
         }
         if path == STORE_METADATA_FILE {
@@ -363,8 +364,8 @@ fn finished_ticket(ticket: &Ticket) -> bool {
     matches!(ticket.status, Status::Completed | Status::Verified)
 }
 
-fn policy_at(store: &Path, commit: Option<&str>) -> Result<Option<Policy>, ManagedSyncError> {
-    blob_at(store, commit, STORE_METADATA_FILE)?
+fn policy_at(root: &Path, commit: Option<&str>) -> Result<Option<Policy>, ManagedSyncError> {
+    blob_at(root, commit, STORE_METADATA_FILE)?
         .as_deref()
         .map(parse_policy)
         .transpose()
@@ -375,7 +376,7 @@ fn parse_policy(text: &str) -> Result<Policy, ManagedSyncError> {
 }
 
 fn blob_at(
-    store: &Path,
+    root: &Path,
     commit: Option<&str>,
     path: &str,
 ) -> Result<Option<String>, ManagedSyncError> {
@@ -383,19 +384,19 @@ fn blob_at(
         return Ok(None);
     };
     if let Some(text) = git_stdout(
-        store,
+        root,
         &["--no-replace-objects", "show", &format!("{commit}:{path}")],
     ) {
         return Ok(Some(text));
     }
-    if read_git(store, &["ls-tree", "-z", commit, "--", path])?.is_empty() {
+    if read_git(root, &["ls-tree", "-z", commit, "--", path])?.is_empty() {
         return Ok(None);
     }
     Err(ManagedSyncError::Evidence)
 }
 
-fn read_git(store: &Path, args: &[&str]) -> Result<String, ManagedSyncError> {
+fn read_git(root: &Path, args: &[&str]) -> Result<String, ManagedSyncError> {
     let mut immutable = vec!["--no-replace-objects"];
     immutable.extend_from_slice(args);
-    git_stdout(store, &immutable).ok_or(ManagedSyncError::Evidence)
+    git_stdout(root, &immutable).ok_or(ManagedSyncError::Evidence)
 }

@@ -374,6 +374,26 @@ mod tests {
         assert!(!missing.0 && missing.1.is_empty() && !missing.2.is_empty());
     }
 
+    /// HS2-XH61WC: a spawn failure's message is the bare io error, which neither reject
+    /// detection nor the release's missing-ref check matches (pinned before the adapter
+    /// returned `Result<GitOutput, GitError>`).
+    #[test]
+    fn hs2_xh61wc_a_spawn_failure_message_is_the_bare_io_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing");
+        let io = crate::git::command()
+            .current_dir(&missing)
+            .output()
+            .expect_err("no directory to start in");
+        let (ok, out, err) = triple(crate::git::run(
+            crate::git::command_in(&missing).arg("status"),
+        ));
+        assert!(!ok && out.is_empty());
+        assert_eq!(err, io.to_string());
+        assert!(!looks_like_reject(&err));
+        assert!(!err.contains("remote ref does not exist"));
+    }
+
     fn ts(s: &str) -> Timestamp {
         Timestamp::new(format!("2026-08-22T00:00:{s}Z"))
     }

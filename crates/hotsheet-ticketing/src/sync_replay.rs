@@ -22,7 +22,7 @@
 use std::path::Path;
 use std::process::Stdio;
 
-use crate::sync::{git_ok, git_run, git_stdout};
+use crate::sync::{failure_text, git_ok, git_run, git_stdout, step_text};
 use crate::sync_health::{IntegrationInProgress, integration_in_progress};
 
 /// Automatic continues of one unfinished rebase (one `orig-head`) before the cycle
@@ -69,11 +69,11 @@ pub(crate) enum ReplayError {
 /// new tip commit, without touching the working tree, the index, or any ref. The commit
 /// selection matches `git rebase @{u}`: no merge commits, no commits whose patch the
 /// upstream already has, and commits that become empty are dropped.
-pub(crate) fn replay_onto_upstream(store_path: &Path) -> Result<String, ReplayError> {
+pub(crate) fn replay_onto_upstream(root: &Path) -> Result<String, ReplayError> {
     let unsupported = |what: &str| ReplayError::Unsupported(what.to_string());
-    let upstream = rev_parse(store_path, "@{u}").ok_or_else(|| unsupported("no upstream"))?;
+    let upstream = rev_parse(root, "@{u}").ok_or_else(|| unsupported("no upstream"))?;
     let listing = git_stdout(
-        store_path,
+        root,
         &[
             "rev-list",
             "--reverse",
@@ -86,10 +86,10 @@ pub(crate) fn replay_onto_upstream(store_path: &Path) -> Result<String, ReplayEr
         ],
     )
     .ok_or_else(|| unsupported("could not list local commits"))?;
-    let mut tip_tree = rev_parse(store_path, &format!("{upstream}^{{tree}}"))
+    let mut tip_tree = rev_parse(root, &format!("{upstream}^{{tree}}"))
         .ok_or_else(|| unsupported("the upstream has no tree"))?;
     let mut tip = upstream;
-    let identity = committer_identity(store_path);
+    let identity = committer_identity(root);
     for line in listing.lines() {
         let mut ids = line.split(' ');
         let commit = ids.next().unwrap_or_default();
@@ -99,7 +99,7 @@ pub(crate) fn replay_onto_upstream(store_path: &Path) -> Result<String, ReplayEr
         let merged = crate::git::completed(crate::git::run(
             crate::git::command()
                 .arg("-C")
-                .arg(store_path)
+                .arg(root)
                 .args(["merge-tree", "--write-tree", "--no-messages"])
                 .arg(format!("--merge-base={parent}"))
                 .args([tip.as_str(), commit])
@@ -116,7 +116,7 @@ pub(crate) fn replay_onto_upstream(store_path: &Path) -> Result<String, ReplayEr
             // HS2-1M8E9D: an older client changed a machine-local root file this replay
             // untracks. Keep it untracked; anything else is a real conflict.
             Some(1) => match local_only_conflicts(&output) {
-                Some(paths) if !tree.is_empty() => without_root_entries(store_path, &tree, &paths)
+                Some(paths) if !tree.is_empty() => without_root_entries(root, &tree, &paths)
                     .ok_or_else(|| unsupported("could not drop a machine-local file"))?,
                 _ => return Err(ReplayError::Conflict),
             },
@@ -130,7 +130,7 @@ pub(crate) fn replay_onto_upstream(store_path: &Path) -> Result<String, ReplayEr
             // The upstream already has this change; `git rebase` drops it too.
             continue;
         }
-        tip = commit_replayed(store_path, commit, &tree, &tip, identity)?;
+        tip = commit_replayed(root, commit, &tree, &tip, identity)?;
         tip_tree = tree;
     }
     Ok(tip)
@@ -160,8 +160,8 @@ pub(crate) fn local_only_conflicts(merge_tree_output: &str) -> Option<Vec<String
 }
 
 /// `tree` without the named top-level entries.
-fn without_root_entries(store_path: &Path, tree: &str, names: &[String]) -> Option<String> {
-    let listing = git_stdout(store_path, &["ls-tree", tree])?;
+fn without_root_entries(root: &Path, tree: &str, names: &[String]) -> Option<String> {
+    let listing = git_stdout(root, &["ls-tree", tree])?;
     let kept: String = listing
         .lines()
         .filter(|line| {
@@ -171,10 +171,7 @@ fn without_root_entries(store_path: &Path, tree: &str, names: &[String]) -> Opti
         .map(|line| format!("{line}\n"))
         .collect();
     let out = crate::git::run_with_stdin(
-        crate::git::command()
-            .arg("-C")
-            .arg(store_path)
-            .arg("mktree"),
+        crate::git::command().arg("-C").arg(root).arg("mktree"),
         kept.as_bytes(),
     )
     .ok()?;
@@ -184,9 +181,9 @@ fn without_root_entries(store_path: &Path, tree: &str, names: &[String]) -> Opti
 
 /// The fallback committer identity [`crate::FsStore::autocommit`] uses when the
 /// repository has none.
-pub(crate) fn committer_identity(store_path: &Path) -> &'static [&'static str] {
-    let configured = git_stdout(store_path, &["config", "user.email"])
-        .is_some_and(|email| !email.trim().is_empty());
+pub(crate) fn committer_identity(root: &Path) -> &'static [&'static str] {
+    let configured =
+        git_stdout(root, &["config", "user.email"]).is_some_and(|email| !email.trim().is_empty());
     if configured {
         &[]
     } else {
@@ -201,14 +198,14 @@ pub(crate) fn committer_identity(store_path: &Path) -> &'static [&'static str] {
 
 /// Write `commit`'s message and author onto `tree` with parent `tip`.
 fn commit_replayed(
-    store_path: &Path,
+    root: &Path,
     commit: &str,
     tree: &str,
     tip: &str,
     identity: &[&str],
 ) -> Result<String, ReplayError> {
     let failed = |detail: String| ReplayError::Unsupported(detail);
-    let raw = match crate::git::run_at(store_path, &["cat-file", "commit", commit]) {
+    let raw = match crate::git::run_at(root, &["cat-file", "commit", commit]) {
         Ok(raw) => raw,
         Err(crate::git::GitError::Spawn { source, .. }) => return Err(failed(source.to_string())),
         Err(_) => return Err(failed(format!("could not read commit {commit}"))),
@@ -219,7 +216,7 @@ fn commit_replayed(
     let out = crate::git::completed(crate::git::run_with_stdin(
         crate::git::command()
             .arg("-C")
-            .arg(store_path)
+            .arg(root)
             .args(identity)
             .args(["commit-tree", tree, "-p", tip])
             .env("GIT_AUTHOR_NAME", &author.name)
@@ -265,8 +262,8 @@ fn split_commit(raw: &[u8]) -> Option<(Author, &[u8])> {
     })
 }
 
-fn rev_parse(store_path: &Path, name: &str) -> Option<String> {
-    git_stdout(store_path, &["rev-parse", "--verify", "--quiet", name])
+fn rev_parse(root: &Path, name: &str) -> Option<String> {
+    git_stdout(root, &["rev-parse", "--verify", "--quiet", name])
         .map(|id| id.trim().to_string())
         .filter(|id| !id.is_empty())
 }
@@ -293,7 +290,7 @@ pub(crate) enum BranchMove {
 /// Move the checked-out branch from `expected_head` to `tip` and update only the working
 /// tree files that differ between them. Git checks every such path first and refuses,
 /// changing nothing, when one has an uncommitted change.
-pub(crate) fn move_branch_to(store_path: &Path, expected_head: &str, tip: &str) -> BranchMove {
+pub(crate) fn move_branch_to(root: &Path, expected_head: &str, tip: &str) -> BranchMove {
     #[cfg(test)]
     BEFORE_BRANCH_MOVE.with(|hook| {
         if let Some(hook) = hook.borrow_mut().as_mut() {
@@ -301,14 +298,13 @@ pub(crate) fn move_branch_to(store_path: &Path, expected_head: &str, tip: &str) 
         }
     });
     // Only lock holders move `HEAD`, so this holds unless a foreign Git process ran.
-    if rev_parse(store_path, "HEAD").as_deref() != Some(expected_head) {
+    if rev_parse(root, "HEAD").as_deref() != Some(expected_head) {
         return BranchMove::Refused;
     }
-    let reset = git_run(store_path, &["reset", "--quiet", "--keep", tip]);
-    if reset.ok {
+    let Err(failure) = git_run(root, &["reset", "--quiet", "--keep", tip]) else {
         return BranchMove::Moved;
-    }
-    let locks = crate::sync_locks::locks_in_output(&reset.stderr);
+    };
+    let locks = crate::sync_locks::locks_in_output(&failure_text(&failure));
     if locks.is_empty() {
         BranchMove::Refused
     } else {
@@ -332,8 +328,8 @@ fn stalled(reason: impl Into<String>) -> Continued {
 }
 
 /// Paths with unmerged index entries.
-pub(crate) fn unmerged_paths(store_path: &Path) -> Vec<String> {
-    git_stdout(store_path, &["diff", "--name-only", "--diff-filter=U"])
+pub(crate) fn unmerged_paths(root: &Path) -> Vec<String> {
+    git_stdout(root, &["diff", "--name-only", "--diff-filter=U"])
         .unwrap_or_default()
         .lines()
         .map(str::to_string)
@@ -350,12 +346,12 @@ pub(crate) fn unmerged_paths(store_path: &Path) -> Vec<String> {
 /// Git refuse the pick) are committed first so the pick can apply through the merge
 /// driver. A backup ref records `HEAD` before anything changes. Attempts are counted per
 /// replay in the sync record and capped at [`MAX_CONTINUE_ATTEMPTS`].
-pub(crate) fn continue_unfinished(store_path: &Path, kind: IntegrationInProgress) -> Continued {
+pub(crate) fn continue_unfinished(root: &Path, kind: IntegrationInProgress) -> Continued {
     let default_reason = crate::sync::STALLED_INTEGRATION_REASON;
     if kind != IntegrationInProgress::Rebase {
         return stalled(default_reason);
     }
-    let Some(git_dir) = git_stdout(store_path, &["rev-parse", "--absolute-git-dir"]) else {
+    let Some(git_dir) = git_stdout(root, &["rev-parse", "--absolute-git-dir"]) else {
         return stalled(default_reason);
     };
     let state = Path::new(git_dir.trim_end_matches(['\n', '\r'])).join("rebase-merge");
@@ -364,7 +360,7 @@ pub(crate) fn continue_unfinished(store_path: &Path, kind: IntegrationInProgress
         return stalled(default_reason);
     };
     let orig_head = orig_head.trim().to_string();
-    let paths = unmerged_paths(store_path);
+    let paths = unmerged_paths(root);
     if !paths.is_empty() {
         return stalled(format!(
             "a rebase in the store stopped at a conflict in {} file{} that could not be merged \
@@ -379,13 +375,13 @@ pub(crate) fn continue_unfinished(store_path: &Path, kind: IntegrationInProgress
     // theirs to finish (HS2-QR1K8R).
     let stopped = state.join("stopped-sha").exists();
     if stopped {
-        let ours = crate::sync_health::read_record(store_path)
+        let ours = crate::sync_health::read_record(root)
             .and_then(|record| record.continue_attempts)
             .is_some_and(|(head, _)| head == orig_head);
         if !ours {
             return stalled(default_reason);
         }
-        let marked = staged_conflict_markers(store_path);
+        let marked = staged_conflict_markers(root);
         if !marked.is_empty() {
             return stalled(format!(
                 "a rebase in the store stopped with conflict markers still staged in {} file{}; \
@@ -395,7 +391,7 @@ pub(crate) fn continue_unfinished(store_path: &Path, kind: IntegrationInProgress
             ));
         }
     }
-    let attempt = crate::sync_health::note_continue_attempt(store_path, &orig_head);
+    let attempt = crate::sync_health::note_continue_attempt(root, &orig_head);
     if attempt > MAX_CONTINUE_ATTEMPTS {
         return stalled(format!(
             "the unfinished rebase could not be continued automatically after \
@@ -403,7 +399,7 @@ pub(crate) fn continue_unfinished(store_path: &Path, kind: IntegrationInProgress
              finished or aborted"
         ));
     }
-    let backup_ref = match crate::sync::record_backup_ref(store_path) {
+    let backup_ref = match crate::sync::record_backup_ref(root) {
         Ok((_head, backup_ref)) => backup_ref,
         Err(error) => {
             return stalled(format!(
@@ -415,24 +411,22 @@ pub(crate) fn continue_unfinished(store_path: &Path, kind: IntegrationInProgress
     if stopped {
         // Stage writes made during the stop; `--continue` commits them with the stopped
         // pick under its own message, where a separate commit would replace that message.
-        let _ = git_ok(store_path, &["add", "-A"]);
+        let _ = git_ok(root, &["add", "-A"]);
     } else {
-        crate::sync::commit_pending(store_path);
+        crate::sync::commit_pending(root);
     }
-    let run = git_run(
-        store_path,
-        &["-c", "core.editor=true", "rebase", "--continue"],
-    );
-    if run.ok && integration_in_progress(store_path).is_none() {
+    let run = git_run(root, &["-c", "core.editor=true", "rebase", "--continue"]);
+    if run.is_ok() && integration_in_progress(root).is_none() {
         eprintln!(
             "hotsheet sync: continued an unfinished rebase in {} (attempt {attempt} of \
              {MAX_CONTINUE_ATTEMPTS}); backup ref {backup_ref}",
-            store_path.display()
+            root.display()
         );
         return Continued::Finished { backup_ref };
     }
-    let detail = run
-        .stderr
+    // A continue that exited 0 but left the rebase unfinished explains itself on stderr.
+    let text = step_text(&run);
+    let detail = text
         .lines()
         .map(str::trim)
         .find(|line| line.starts_with("error:") || line.starts_with("fatal:"))
@@ -440,7 +434,7 @@ pub(crate) fn continue_unfinished(store_path: &Path, kind: IntegrationInProgress
     eprintln!(
         "hotsheet sync: could not continue the unfinished rebase in {} (attempt {attempt} of \
          {MAX_CONTINUE_ATTEMPTS}): {detail}; backup ref {backup_ref}",
-        store_path.display()
+        root.display()
     );
     stalled(format!(
         "the unfinished rebase could not be continued automatically ({detail}); a backup ref \
@@ -449,15 +443,15 @@ pub(crate) fn continue_unfinished(store_path: &Path, kind: IntegrationInProgress
 }
 
 /// Staged paths whose index content still holds a Git conflict marker line (HS2-Z2AT6H).
-fn staged_conflict_markers(store_path: &Path) -> Vec<String> {
-    let Some(names) = git_stdout(store_path, &["diff", "--cached", "--name-only", "-z"]) else {
+fn staged_conflict_markers(root: &Path) -> Vec<String> {
+    let Some(names) = git_stdout(root, &["diff", "--cached", "--name-only", "-z"]) else {
         return Vec::new();
     };
     names
         .split('\0')
         .filter(|name| !name.is_empty())
         .filter(|name| {
-            git_stdout(store_path, &["show", &format!(":{name}")]).is_some_and(|body| {
+            git_stdout(root, &["show", &format!(":{name}")]).is_some_and(|body| {
                 body.lines()
                     .any(|line| line.starts_with("<<<<<<< ") || line.starts_with(">>>>>>> "))
             })

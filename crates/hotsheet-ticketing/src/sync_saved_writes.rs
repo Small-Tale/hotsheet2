@@ -17,7 +17,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use crate::sync::{StalledIntegrationError, git_run, git_stdout};
+use crate::sync::{StalledIntegrationError, failure_text, git_run, git_stdout};
 
 /// Deferred ticket writes recorded before an abort, and where they live.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,13 +47,13 @@ impl SavedWrites {
 
 /// The uncommitted writes waiting in the store: `(top level, tracked, untracked)`, with
 /// tracked and untracked paths relative to the top level. Unmerged paths are excluded.
-fn find(store_path: &Path) -> Option<(PathBuf, Vec<String>, Vec<String>)> {
+fn find(root: &Path) -> Option<(PathBuf, Vec<String>, Vec<String>)> {
     let top = PathBuf::from(
-        git_stdout(store_path, &["rev-parse", "--show-toplevel"])?
+        git_stdout(root, &["rev-parse", "--show-toplevel"])?
             .trim_end_matches(['\n', '\r'])
             .to_string(),
     );
-    let prefix = git_stdout(store_path, &["rev-parse", "--show-prefix"])?
+    let prefix = git_stdout(root, &["rev-parse", "--show-prefix"])?
         .trim_end_matches(['\n', '\r'])
         .to_string();
     let scope = if prefix.is_empty() { "." } else { &prefix };
@@ -79,8 +79,8 @@ fn find(store_path: &Path) -> Option<(PathBuf, Vec<String>, Vec<String>)> {
 /// this while a rebase or merge is unfinished: those are the writes whose commits were
 /// deferred.
 #[must_use]
-pub fn pending_count(store_path: &Path) -> usize {
-    find(store_path).map_or(0, |(_, tracked, untracked)| tracked.len() + untracked.len())
+pub fn pending_count(root: &Path) -> usize {
+    find(root).map_or(0, |(_, tracked, untracked)| tracked.len() + untracked.len())
 }
 
 fn error(step: &'static str, detail: impl Into<String>) -> StalledIntegrationError {
@@ -92,8 +92,8 @@ fn error(step: &'static str, detail: impl Into<String>) -> StalledIntegrationErr
 
 /// Record the deferred writes as a backup commit on a temporary index, without touching
 /// the store's index or working tree. `None` when there are none.
-pub(crate) fn save(store_path: &Path) -> Result<Option<SavedWrites>, StalledIntegrationError> {
-    let Some((top, tracked, untracked)) = find(store_path) else {
+pub(crate) fn save(root: &Path) -> Result<Option<SavedWrites>, StalledIntegrationError> {
+    let Some((top, tracked, untracked)) = find(root) else {
         return Err(error(
             "status",
             "the store's working tree could not be read",
@@ -144,9 +144,8 @@ pub(crate) fn save(store_path: &Path) -> Result<Option<SavedWrites>, StalledInte
     let commit = saved?;
     let stamp = time::OffsetDateTime::now_utc().unix_timestamp_nanos();
     let backup_ref = format!("refs/hotsheet/sync-backup/{stamp}-saved-writes");
-    let update = git_run(&top, &["update-ref", &backup_ref, &commit]);
-    if !update.ok {
-        return Err(error("update-ref", update.stderr.trim()));
+    if let Err(failure) = git_run(&top, &["update-ref", &backup_ref, &commit]) {
+        return Err(error("update-ref", failure_text(&failure).trim()));
     }
     Ok(Some(SavedWrites {
         top,
@@ -163,9 +162,8 @@ pub(crate) fn set_aside(saved: &SavedWrites) -> Result<(), StalledIntegrationErr
     if !saved.tracked.is_empty() {
         let mut args = vec!["--literal-pathspecs", "checkout", "-q", "--"];
         args.extend(saved.tracked.iter().map(String::as_str));
-        let run = git_run(&saved.top, &args);
-        if !run.ok {
-            return Err(error("set aside", run.stderr.trim()));
+        if let Err(failure) = git_run(&saved.top, &args) {
+            return Err(error("set aside", failure_text(&failure).trim()));
         }
     }
     for path in &saved.untracked {
@@ -227,9 +225,8 @@ pub(crate) fn commit(saved: &SavedWrites) -> Result<bool, StalledIntegrationErro
     let paths: Vec<&str> = saved.paths().map(String::as_str).collect();
     let mut add = vec!["--literal-pathspecs", "add", "-A", "--"];
     add.extend(&paths);
-    let staged = git_run(&saved.top, &add);
-    if !staged.ok {
-        return Err(error("add", staged.stderr.trim()));
+    if let Err(failure) = git_run(&saved.top, &add) {
+        return Err(error("add", failure_text(&failure).trim()));
     }
     let mut quiet = vec!["--literal-pathspecs", "diff", "--cached", "--quiet", "--"];
     quiet.extend(&paths);
@@ -247,9 +244,8 @@ pub(crate) fn commit(saved: &SavedWrites) -> Result<bool, StalledIntegrationErro
         "--",
     ]);
     args.extend(&paths);
-    let run = git_run(&saved.top, &args);
-    if !run.ok {
-        return Err(error("commit", run.stderr.trim()));
+    if let Err(failure) = git_run(&saved.top, &args) {
+        return Err(error("commit", failure_text(&failure).trim()));
     }
     Ok(true)
 }
@@ -280,8 +276,8 @@ pub struct StrandedSavedWrites {
 /// same ticket supersedes them, so neither is reported.
 /// Read-only: a few local `git` calls per saved-writes ref, none when there are none.
 #[must_use]
-pub fn stranded(store_path: &Path) -> Vec<StrandedSavedWrites> {
-    let Some(top) = git_stdout(store_path, &["rev-parse", "--show-toplevel"])
+pub fn stranded(root: &Path) -> Vec<StrandedSavedWrites> {
+    let Some(top) = git_stdout(root, &["rev-parse", "--show-toplevel"])
         .map(|top| PathBuf::from(top.trim_end_matches(['\n', '\r'])))
     else {
         return Vec::new();
@@ -403,7 +399,7 @@ pub struct RestoredSavedWrites {
 /// alone, so running it again changes nothing. The caller holds the sync locks and has
 /// checked that no rebase or merge is unfinished.
 pub(crate) fn restore_stranded(
-    store_path: &Path,
+    root: &Path,
     backup_ref: &str,
 ) -> Result<RestoredSavedWrites, StalledIntegrationError> {
     if !backup_ref.starts_with("refs/hotsheet/sync-backup/")
@@ -414,7 +410,7 @@ pub(crate) fn restore_stranded(
             format!("{backup_ref} is not a saved-writes backup"),
         ));
     }
-    let top = git_stdout(store_path, &["rev-parse", "--show-toplevel"])
+    let top = git_stdout(root, &["rev-parse", "--show-toplevel"])
         .map(|top| PathBuf::from(top.trim_end_matches(['\n', '\r'])))
         .ok_or_else(|| error("rev-parse", "the store has no Git working tree"))?;
     let backup_commit = object(&top, &format!("{backup_ref}^{{commit}}")).ok_or_else(|| {

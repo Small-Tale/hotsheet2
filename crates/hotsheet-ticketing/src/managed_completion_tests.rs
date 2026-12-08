@@ -925,7 +925,7 @@ fn hs2_mrcxpx_sync_pulls_a_canonical_receipt_and_keeps_stale_completion_local() 
     write_fixture(canonical, "synthetic-setting.txt", "ordinary peer update\n");
     let advanced = commit(canonical, "Ordinary peer update");
     command(canonical, &["push", "-q", "origin", "HEAD:main"]);
-    assert!(!reviewed.push(&fresh).ok);
+    assert!(reviewed.push(&fresh).is_err());
     assert_eq!(command(&fixture.remote, &["rev-parse", BRANCH]), advanced);
     assert_eq!(command(&decoy, &["rev-parse", BRANCH]), reviewed_base);
     assert_eq!(
