@@ -675,11 +675,12 @@ test('HS2-MS8V19 draws per-core bars by core type: narrower efficiency columns a
       for (const [step, width] of WIDTHS.entries()) {
         await showProjectSidebarAt(page, width);
         await settled(page, host);
-        const drawn = await columns();
-        expect(
-          drawn.map((column) => column.kind),
-          `${scheme} ${width}`,
-        ).toEqual([...kinds]);
+        // HS2-H6J9YA: crossing into the mobile drawer hides the sidebar, which stops and forgets its CPU feed;
+        // reopening starts a new one after a paint, so the meter draws once that first frame answers.
+        let drawn = await columns();
+        await expect
+          .poll(async () => (drawn = await columns()).map((column) => column.kind), { message: `${scheme} ${width}` })
+          .toEqual([...kinds]);
         const [e1, e2, p1, p2] = drawn;
         // Efficiency columns are half a performance column, and the cluster gap is three ordinary gaps.
         expect(e1.width / p1.width, `${scheme} ${width}`).toBeCloseTo(0.5, 1);
