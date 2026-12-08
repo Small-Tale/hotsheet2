@@ -641,6 +641,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/text-merge.ts        #   Three-way text merge (by line, then word within a region both changed) and tag set merge (HS2-A4XCXE, HS2-R8TYCG)
     src/focused-draft-sync.ts #  Writes a merged draft into the focused text control without moving the caret (HS2-A4XCXE)
     src/ticket-scroll-state.ts # In-session project/mode/view scroll snapshots, deferred restoration, and content-bound clamping
+    src/ticket-scroll-clamp.ts # Puts back a scroll owner's offset after a transient range shrink clamps it without input (HS2-0267SC)
     src/saved-views.ts       #   Readable collision-free shared-view ids and case-insensitive name validation
     src/ai-provider-defaults.ts # Per-provider AI default model/effort/permission-mode resolution, save and default-switch helpers (HS2-EK24KF, HS2-NHRDMW)
     src/components/shell-banner.tsx # Shared application banner: Kerf StateBanner (info/success/warning) inset by a Kerf List (8 px sides, top, and gap; HS2-GXJTSE) on the header surface, used by the setup, Codex hooks, source-stale, update, size, pause, and HS1 banners; the connection banner uses the same inset (HS2-BF8C76, HS2-YCB15Z)

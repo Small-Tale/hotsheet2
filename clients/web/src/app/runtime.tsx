@@ -451,6 +451,7 @@ import {
   type TicketReaderFrame,
 } from '../ticket-reader-stack';
 import { defersContainedListScrollRestore } from '../ticket-row-containment';
+import { browserClampGuardHost, TicketScrollClampGuard, wireTicketScrollClampGuard } from '../ticket-scroll-clamp';
 import { TicketScrollMemory } from '../ticket-scroll-state';
 import { replaceTicketSearch } from '../ticket-search-model';
 import type { TicketTitleEditSurface } from '../ticket-title-editing';
@@ -633,7 +634,9 @@ export async function startHotSheetWebClient() {
     showToast,
     linkedReader: (frameId) => linkedReaderSubject(frameId),
   });
-  const ticketScrollMemory = new TicketScrollMemory();
+  // A render must not move a list under the person, even when it shrinks a scroller for a frame (HS2-0267SC).
+  const ticketScrollClamps = new TicketScrollClampGuard(browserClampGuardHost());
+  const ticketScrollMemory = new TicketScrollMemory(ticketScrollClamps);
   const shellMode = signal<ProjectTabBarMode>('project'),
     statsProjectId = signal<string | undefined>(undefined),
     // Per-project completion-confidence calibration shown in the stats view (HS2-Q1WCCY).
@@ -8400,6 +8403,7 @@ export async function startHotSheetWebClient() {
     minimizedProjectIds: () => minimizedProjectIds.value,
   });
   mount(appRoot, withControlledOpen(appRoot, HotSheetApp));
+  const disposeTicketScrollClamps = wireTicketScrollClampGuard(appRoot, ticketScrollClamps);
   const disposeStandby = standby.wire();
   toastHost.className = 'app-toast-stack';
   (toastHost as HTMLElement & { placement: string }).placement = 'bottom-end';
@@ -9941,6 +9945,8 @@ export async function startHotSheetWebClient() {
       liveClockTimer.stop();
       ciChipClockTimer.stop();
       disposeStandby();
+      disposeTicketScrollClamps();
+      ticketScrollClamps.forget();
       announcerController.dispose();
       terminalDashboardController.dispose();
     },

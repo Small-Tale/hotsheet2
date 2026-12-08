@@ -1417,6 +1417,78 @@ test('HS2-52JZA3 anchors the group menu below its overflow button, above it only
   }, page);
 });
 
+test('HS2-0267SC keeps the phone list still when a render lands as the group menu opens', async ({ page }) => {
+  test.setTimeout(120_000);
+  await withServer(async (server) => {
+    await open(page, server);
+    const overflow = group(list(page), BOARD).getByRole('button', { name: `${BOARD} Group Actions` }),
+      menu = page.locator('[data-ticket-group-menu="true"]').getByRole('menu'),
+      workspace = page.locator('[data-ticket-scroll-owner="workspace"]');
+    await page.setViewportSize({ width: 390, height: 900 });
+    await settle(page);
+    // Scrolled so the restore corner's clearance at the list's end is part of the scroll range.
+    await overflow.evaluate((node) => {
+      node.scrollIntoView({ block: 'start' });
+    });
+    await settle(page);
+    for (const attempt of [1, 2]) {
+      const before = await workspace.evaluate((node) => node.scrollTop);
+      expect(before, `attempt ${attempt}: the list is scrolled`).toBeGreaterThan(0);
+      // A render that re-diffs the Workbench, such as a live update, drops the runtime clearance Kerf
+      // publishes on its main region until the next frame (KF-DS79PK). Land one in the opening click's
+      // render and lay out at once, as the menu's focus does: the browser clamps the list's offset.
+      await page.evaluate(() => {
+        document.addEventListener(
+          'click',
+          () => {
+            queueMicrotask(() => {
+              const main = document.querySelector<HTMLElement>('[data-workbench-main]'),
+                owner = document.querySelector<HTMLElement>('[data-ticket-scroll-owner="workspace"]');
+              main?.removeAttribute('style');
+              void owner?.scrollHeight;
+            });
+          },
+          { capture: true, once: true },
+        );
+      });
+      const opener = (await overflow.boundingBox())!;
+      await page.mouse.click(opener.x + opener.width / 2, opener.y + opener.height / 2);
+      await expect(menu).toBeVisible();
+      await settle(page);
+      // The list did not move under the person, and the menu still meets its button.
+      expect(await workspace.evaluate((node) => node.scrollTop), `attempt ${attempt}: list offset`).toBe(before);
+      const button = (await overflow.boundingBox())!,
+        box = (await menu.boundingBox())!;
+      expect(Math.abs(button.y - opener.y), `attempt ${attempt}: the button stayed`).toBeLessThanOrEqual(1);
+      expect(Math.abs(box.y - (button.y + button.height)), `attempt ${attempt}: below the button`).toBeLessThanOrEqual(
+        2,
+      );
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+      // Back to the scrolled position. In WebKit, the morph's focus restore after the menu closes can
+      // scroll the list (KF-VFJ5FZ, HS2-M8K44J); this test does not cover that.
+      await overflow.evaluate((node) => {
+        node.scrollIntoView({ block: 'start' });
+      });
+      await settle(page);
+      // The person's own scroll still wins: the guard never pulls the list back after input.
+      const placed = await workspace.evaluate((node) => node.scrollTop);
+      await workspace.hover();
+      await page.mouse.wheel(0, -40);
+      await expect.poll(() => workspace.evaluate((node) => node.scrollTop)).toBeLessThan(placed);
+      const scrolled = await workspace.evaluate((node) => node.scrollTop);
+      await settle(page);
+      expect(await workspace.evaluate((node) => node.scrollTop), `attempt ${attempt}: the wheel scroll stays`).toBe(
+        scrolled,
+      );
+      await overflow.evaluate((node) => {
+        node.scrollIntoView({ block: 'start' });
+      });
+      await settle(page);
+    }
+  }, page);
+});
+
 test('HS2-44W3TP searches by group and keeps results grouped', async ({ page }) => {
   test.setTimeout(120_000);
   await withServer(async (server, tickets) => {

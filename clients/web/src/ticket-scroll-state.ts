@@ -1,3 +1,5 @@
+import type { TicketScrollClampGuard } from './ticket-scroll-clamp';
+
 export interface TicketScrollPosition {
   top: number;
   left: number;
@@ -139,8 +141,13 @@ export class TicketScrollMemory {
   private awaitingAfterRender = false;
   private readonly watch = new ScrollOwnerWatch();
 
+  /** `clamps` puts back offsets a render clamped transiently; it learns each restore applied here (HS2-0267SC). */
+  constructor(private readonly clamps?: TicketScrollClampGuard<HTMLElement>) {}
+
   beforeRender(scope: TicketScrollScope, root: ParentNode): number {
     const key = JSON.stringify([scope.project, scope.mode, scope.view]);
+    // Another scope's offsets must never come back as a clamp recovery.
+    if (key !== this.renderedKey) this.clamps?.forget();
     // Two renders can coalesce before the first restore callback. A morph between them may
     // transiently reset a WebKit scroller without changing its observed DOM structure; that
     // zero is not user input and must not replace the saved destination (HS2-KTXBK2).
@@ -206,6 +213,10 @@ export class TicketScrollMemory {
     const applied = captureTicketScrollState(root),
       state = this.pending.state;
     this.pending.applied = applied;
+    for (const owner of owners) {
+      const position = applied.get(owner.dataset.ticketScrollOwner ?? '');
+      if (position) this.clamps?.applied(owner, position);
+    }
     this.watch.note(owners, root);
     this.watch.reset();
     this.pending.reached = owners.every((owner) => {

@@ -2092,6 +2092,13 @@ commands`, and the server's command saves). Switching between Archive and Delete
   If consecutive renders coalesce before the first restore callback, an intervening
   WebKit list reset remains a temporary layout effect rather than a user scroll; the
   latest callback restores the saved destination (HS2-KTXBK2).
+  A render must not move a list under the person either. When a scroller's range shrinks
+  for a frame without anyone scrolling, the browser clamps its offset. Kerf's morph
+  dropping the Workbench's runtime restore clearance (KF-DS79PK) is one such case. The
+  client puts the previous offset back as soon as the range regrows within a few frames,
+  so a list stays still under a menu that is opening. Wheel, touch, key or pointer input,
+  another scroll, a scope change, or an applied scroll-memory restore ends the recovery. A
+  range that stays short keeps the clamp (HS2-0267SC).
 
 - **Real local web entry point (initial implementation, HS2-0P1MDG).** `/` renders the
   production AppShell over checkout-scoped server APIs; `/ux-demo` remains the isolated
