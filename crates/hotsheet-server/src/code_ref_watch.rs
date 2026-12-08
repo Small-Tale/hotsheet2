@@ -917,31 +917,117 @@ mod tests {
         assert!(remote_tracking_lines("").is_empty());
     }
 
+    /// HS2-JC9E7W (the HS2-3N936X / HS2-6PCZ7V pattern): how long this module's real-stream
+    /// smoke test waits for all of its stages together. Each stage ends at the event it needs,
+    /// so a healthy stream ends them in seconds; under an `fseventsd` backlog the test fails
+    /// naming the stalled stage well inside the runner's limit instead of stacking one
+    /// [`hotsheet_jobs::watch::REAL_STREAM_TEST_BOUND`] (five minutes) per wait.
+    const REAL_STREAM_SMOKE_BOUND: Duration = Duration::from_secs(150);
+
+    /// The smoke test's shared deadline and the paths its real stream reported, for the
+    /// diagnostic a stalled stage fails with (HS2-JC9E7W).
+    struct Smoke {
+        started: Instant,
+        deadline: Instant,
+        seen: Arc<Mutex<Vec<PathBuf>>>,
+    }
+
+    impl Smoke {
+        fn new() -> Self {
+            let started = Instant::now();
+            Self {
+                started,
+                deadline: started + REAL_STREAM_SMOKE_BOUND,
+                seen: Arc::default(),
+            }
+        }
+
+        /// The platform stream ([`PathWatcher::start`], as [`CodeRefWatches::follow`] uses),
+        /// noting every path it reports before the watch's own handler reads it.
+        fn start_stream(&self) -> StartStream {
+            let seen = self.seen.clone();
+            Box::new(move |paths, mut handler| {
+                let seen = seen.clone();
+                PathWatcher::start(paths, move |delivery: Delivery| {
+                    if let Ok(event) = &delivery {
+                        seen.lock_or_recover().extend(event.paths.iter().cloned());
+                    }
+                    handler(delivery);
+                })
+            })
+        }
+
+        /// Wait for `done` within the shared deadline. Every second without it `nudge` runs
+        /// (a rewrite that changes nothing the watch counts), so a write made before a late
+        /// stream start is still followed by one the stream reports. A stalled stage fails
+        /// with its name, the time spent and the last paths the stream reported.
+        fn until(&self, stage: &str, mut done: impl FnMut() -> bool, mut nudge: impl FnMut()) {
+            let mut nudged = Instant::now();
+            while !done() {
+                let now = Instant::now();
+                if now >= self.deadline {
+                    let seen = self.seen.lock_or_recover();
+                    panic!(
+                        "{stage}: not done after {:?}; the stream reported {} paths, last {:?}",
+                        self.started.elapsed(),
+                        seen.len(),
+                        &seen[seen.len().saturating_sub(5)..]
+                    );
+                }
+                if now.duration_since(nudged) >= Duration::from_secs(1) {
+                    nudge();
+                    nudged = now;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
     /// HS2-BN9MMJ: this module's real-stream smoke test. Once the watch is live (and has
     /// read the refs), a push is recorded only if the platform's own stream reports it.
-    /// The bound fails only a delivery that never comes; a backlogged `fseventsd`
-    /// delivered minutes late. HS2-YRFW31: the wait ends at the first record and only
-    /// then asserts there is one, so a push recorded twice fails at once with its count
-    /// instead of never matching and running out the bound.
+    /// HS2-YRFW31: the wait ends at the first record and only then asserts there is one, so
+    /// a push recorded twice fails at once with its count instead of never matching.
+    ///
+    /// HS2-JC9E7W: under an `fseventsd` backlog this ran into the runner's limit. All stages
+    /// now share one [`REAL_STREAM_SMOKE_BOUND`]. Before the push the stream is proven to
+    /// deliver: a pool state written after the watch went live (rewritten unchanged every
+    /// second) must be recorded, and once the watch is live only its stream reads. While the
+    /// push is awaited a lock file beside the pushed ref is rewritten every second: an event
+    /// under the remote-tracking refs that makes the stream read them, while the fingerprint
+    /// skips lock files (HS2-YRFW31), so a nudge is never a push of its own.
     #[test]
     fn hs2_bn9mmj_smoke_a_real_stream_records_a_push() {
+        let smoke = Smoke::new();
         let dir = tempfile::tempdir().unwrap();
         let clone = repository(dir.path());
         git(&clone, &["push", "-q", "origin", "main"]);
+        let common = canonical(&clone.join(".git"));
+        let pool = common.join(POOL_DIRECTORY);
+        std::fs::create_dir_all(&pool).unwrap();
         let log = Arc::new(Mutex::new(EventLog::default()));
         let (events, _keep) = broadcast::channel(64);
         let watches = CodeRefWatches::default();
-        watches.follow("checkout", &clone, &log, &events);
-        wait_within(
-            hotsheet_jobs::watch::REAL_STREAM_TEST_BOUND,
+        watches.follow_with("checkout", &clone, &log, &events, smoke.start_stream());
+        smoke.until(
             "the real stream to go live",
             || watches.live("checkout"),
+            || {},
         );
+        let marker = pool.join("state.json");
+        let state = br#"{"marker":"hs2-jc9e7w"}"#;
+        std::fs::write(&marker, state).unwrap();
+        smoke.until(
+            "the real stream to report the pool marker",
+            || pool_changes(&log) >= 1,
+            || std::fs::write(&marker, state).unwrap(),
+        );
+        assert_eq!(recorded(&log), 0, "the marker is no push");
         git(&clone, &["push", "-q", "origin", "main:refs/heads/handoff"]);
-        wait_within(
-            hotsheet_jobs::watch::REAL_STREAM_TEST_BOUND,
+        let nudge = common.join("refs/remotes/origin/hs2-jc9e7w-nudge.lock");
+        smoke.until(
             "the real stream to report the push",
             || recorded(&log) >= 1,
+            || std::fs::write(&nudge, b"nudge").unwrap(),
         );
         assert_eq!(recorded(&log), 1, "one push is recorded once");
     }

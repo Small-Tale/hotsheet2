@@ -7287,7 +7287,11 @@ service; their absence checks read every event up to a marker written afterwards
 300–500 ms quiet window, and their waits share the same bound. HS2-70RN33: the store watcher's
 behaviour tests in `freshness_tests` and `store_root_scope_tests` run on the in-process stream
 wherever a root watch is supported; only its smoke test keeps the real stream, with one shared
-300 s bound.
+300 s bound. HS2-JC9E7W: `code_ref_watch.rs # hs2_bn9mmj_smoke_a_real_stream_records_a_push`
+shares one 150 s deadline for all of its stages, proves the stream delivers with a pool-state
+marker before the push, rewrites a lock file beside the pushed ref every second while the push is
+awaited (lock files are not counted), and fails naming the stage, the time spent and the last
+paths the stream reported.
 
 HS2-3N936X: the `hs2_2hzn2c_*` exclusion tests are one real-stream smoke test
 (`hs2_2hzn2c_smoke_exclusions_hold_on_the_platform_and_across_a_change`) plus the macOS
