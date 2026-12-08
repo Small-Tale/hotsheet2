@@ -4,7 +4,7 @@ import type { FullTicket, MilestoneListing, MilestoneSummary, MilestoneWrite } f
 import { openMilestoneSettings } from './milestone-settings-entry';
 import { openMockedProject } from './open-mocked-project';
 import { orchestrateSelf, scheduler, TARGET } from './orchestration-real-fixtures';
-import { phoneTopView } from './phone-stack';
+import { expectPhoneLayoutSettled } from './phone-stack';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -541,8 +541,9 @@ test('shows inspector signal tickets as the shared ticket cards and opens them (
             // HS2-R2XQ47: right after the resize the desktop inspector can still be laid out, so a
             // one-shot visibility check skipped the tap and the phone stack then showed the list.
             // Decide only once the compact stack's settled top view exists, and retry the tap if
-            // the stack replaces the view while it lands.
-            await expect(phoneTopView(page)).toBeVisible();
+            // the stack replaces the view while it lands. The settled phone layout, not the stack's
+            // root view alone, which exists at every width (HS2-N9Z0HR).
+            await expectPhoneLayoutSettled(page);
             await expect(async () => {
               // Sub-budget action cap (HS2-4DCFMG): bounds one toPass attempt so a tap the stack
               // replaced is retried instead of waiting out the test budget (HS2-R2XQ47).
@@ -695,7 +696,18 @@ test('offers the ticket context menu on inspector cards for that ticket alone (H
     ] as const) {
       await test.step(label, async () => {
         await page.setViewportSize({ width, height });
-        if (!(await card.isVisible())) await milestoneCard.click();
+        if (width < 600) {
+          // HS2-N9Z0HR: right after the resize the desktop inspector can still be laid out, so a
+          // one-shot visibility check skipped the tap and the phone stack then showed the list. Wait
+          // for the settled phone layout, then tap while the card is hidden (HS2-R2XQ47).
+          await expectPhoneLayoutSettled(page);
+          await expect(async () => {
+            // Sub-budget action cap (HS2-4DCFMG): bounds one toPass attempt so a tap the stack
+            // replaced is retried instead of waiting out the test budget (HS2-N9Z0HR).
+            if (!(await card.isVisible())) await milestoneCard.click({ timeout: 2_000 });
+            await expect(card).toBeVisible({ timeout: 2_000 });
+          }).toPass();
+        } else if (!(await card.isVisible())) await milestoneCard.click();
         await expect(card).toBeVisible();
         await card.click({ button: 'right' });
         await expect(menuList).toBeVisible();
@@ -907,9 +919,10 @@ test('shows milestone signals as swipeable columns on the inspector surface (HS2
           await page.setViewportSize({ width, height });
           const phone = width < 600;
           if (phone) {
-            // As the other inspector specs do: wait for the settled compact stack, then open the
-            // inspector from the milestone card, retrying a tap the stack replaced (HS2-R2XQ47).
-            await expect(phoneTopView(page)).toBeVisible();
+            // As the other inspector specs do: wait until the phone layout has settled (HS2-N9Z0HR:
+            // WebKit closes the desktop inspector after the resize returns), then open the inspector
+            // from the milestone card, retrying a tap the stack replaced (HS2-R2XQ47).
+            await expectPhoneLayoutSettled(page);
             await expect(async () => {
               // Sub-budget action cap (HS2-4DCFMG): bounds one toPass attempt so a replaced tap retries.
               if (!(await board.isVisible())) await milestoneCard.click({ timeout: 2_000 });

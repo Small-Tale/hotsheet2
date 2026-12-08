@@ -14,6 +14,18 @@ const settled = ':not([data-nav-exiting]):not([data-nav-chrome-copy])';
 export const phoneTopView = (page: Page): Locator =>
   phoneStack(page).locator(`[data-nav-key][data-nav-active="true"]${settled}`);
 
+/**
+ * Wait until the phone layout has settled after a resize through the breakpoint (HS2-N9Z0HR). The
+ * stack's root view exists at every width, so its top view alone does not prove the phone layout: the
+ * app's own `data-mobile` is set by the resize handler that also collapses the desktop inspector, and
+ * Kerf marks the workbench once its compact navigation is active.
+ */
+export async function expectPhoneLayoutSettled(page: Page): Promise<void> {
+  await expect(page.locator('.app-shell[data-mobile="true"]')).toHaveCount(1);
+  await expect(page.locator('section#app')).toHaveAttribute('data-compact-navigation-active', 'true');
+  await expect(phoneTopView(page)).toBeVisible();
+}
+
 /** Every pushed reader view, oldest first. */
 export const phoneReaderViews = (page: Page): Locator =>
   phoneStack(page).locator(`[data-nav-key^="reader:"]${settled}`);
