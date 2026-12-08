@@ -287,6 +287,40 @@ test('keeps the app and both readers when Escape races the phone-to-wide switch 
   expect(page.url()).toBe(startUrl);
 });
 
+test('returns focus to the opening link after a slow linked open shows the loading reader (HS2-5P2WK0)', async ({
+  page,
+}) => {
+  await mockLayeredProjects(page);
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await openProjects(page);
+  await page.locator('#app-right-rail').getByRole('link', { name: '@target-project/HS2-LINK01' }).click();
+  const first = page.getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Hot Sheet 2' });
+  const link = first.getByRole('link', { name: '@third-project/HS2-LINK01' });
+  await expect(link).toBeVisible();
+  // Hold qualified ticket reads past the loading reader's delay, as a slow host does.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => /\/tickets\/[^/]+(?:%3A|:)/.test(url.pathname),
+    async (route) => {
+      await held;
+      await route.fallback();
+    },
+  );
+  await link.click();
+  const loading = page.locator('dialog[data-reader-loading]');
+  await expect(loading).toBeVisible();
+  release();
+  const third = ticketReader(page, 'Read and edit HS2-LINK01 in Deep Work');
+  await expect(third).toBeVisible();
+  await expect(loading).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(third).toHaveCount(0);
+  await expect(link).toBeFocused();
+});
+
 test('layers links above an existing reader and closes one level at a time', async ({ page }) => {
   await mockLayeredProjects(page);
   await openProjects(page);

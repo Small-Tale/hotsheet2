@@ -1315,6 +1315,12 @@ export async function startHotSheetWebClient() {
     pendingTicketReader = signal<PendingTicketReader | undefined>(undefined),
     pendingTicketReaderControl = createPendingTicketReader({
       publish: (pending) => {
+        // The loading layer re-renders the readers beneath it, replacing an opening link inside one, so
+        // the link is remembered while it is still in place; a cancelled open forgets it (HS2-5P2WK0).
+        ticketLinkPendingOpener =
+          pending && ticketLinkReturnFocus
+            ? { element: ticketLinkReturnFocus, opener: rememberTicketReaderOpener(ticketLinkReturnFocus) }
+            : undefined;
         pendingTicketReader.value = pending;
       },
     }),
@@ -1327,6 +1333,7 @@ export async function startHotSheetWebClient() {
   const readerClosing = new Set<string>(),
     readerApprovedClose = new Set<string>();
   let ticketLinkReturnFocus: HTMLElement | undefined;
+  let ticketLinkPendingOpener: { element: HTMLElement; opener: TicketReaderFocusOpener } | undefined;
   function attachmentContext(ticket: FullTicket, current = project()) {
     return ticketAttachmentContext(ticket, current);
   }
@@ -4903,7 +4910,10 @@ export async function startHotSheetWebClient() {
     onOpen: () => void,
     afterOpen?: () => void,
   ) {
-    if (trigger) readerReturnFocus.set(id, rememberTicketReaderOpener(trigger));
+    const remembered =
+      trigger && ticketLinkPendingOpener?.element === trigger ? ticketLinkPendingOpener.opener : undefined;
+    ticketLinkPendingOpener = undefined;
+    if (trigger) readerReturnFocus.set(id, remembered ?? rememberTicketReaderOpener(trigger));
     if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     onOpen();
     requestAnimationFrame(() =>
