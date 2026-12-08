@@ -3966,11 +3966,16 @@ async fn hs2_ssmdq1_claude_usage_records_per_response_mid_turn_and_resumes_after
     let dir = tempfile::tempdir().unwrap();
     let store = FsStore::init_git(dir.path().join("store.hs2"), &StoreMetadata::new("HS")).unwrap();
     let machine_home = dir.path().join("machine-home");
+    // HS2-4915EX: the follows run on an in-process stream and each append reports itself; a
+    // backlogged `fseventsd` held a real delivery past this test's wait under full-gate
+    // load. The transcript watch's real-stream smoke tests live in `hotsheet-aitools`.
+    let stream = hotsheet_jobs::watch::InProcessStream::default();
     let server = || {
         AppState::new(store.clone(), SECRET.into())
             .unwrap()
             .with_default_codex_home(dir.path().join("no-codex-home"))
             .with_machine_home(&machine_home)
+            .with_transcript_stream(stream.clone())
     };
     let transcripts = dir.path().join("claude").join("projects").join("p");
     std::fs::create_dir_all(&transcripts).unwrap();
@@ -3990,6 +3995,8 @@ async fn hs2_ssmdq1_claude_usage_records_per_response_mid_turn_and_resumes_after
             .open(&transcript)
             .unwrap();
         writeln!(file, "{row}").unwrap();
+        drop(file);
+        stream.changed(&transcript);
     };
     let recorded = || {
         hotsheet_ticketing::metrics::read_raw(&store)
@@ -4001,8 +4008,10 @@ async fn hs2_ssmdq1_claude_usage_records_per_response_mid_turn_and_resumes_after
     let until = |want: usize| {
         let recorded = &recorded;
         async move {
-            // HS2-AY33TG: leave time for transcript watcher startup under load.
-            for _ in 0..600 {
+            // HS2-AY33TG, HS2-4915EX: a wall-clock bound (not an iteration count) for the
+            // follower thread's reads under load.
+            let deadline = std::time::Instant::now() + WATCHER_WAIT;
+            while std::time::Instant::now() < deadline {
                 if recorded().len() >= want {
                     return;
                 }
@@ -4026,7 +4035,8 @@ async fn hs2_ssmdq1_claude_usage_records_per_response_mid_turn_and_resumes_after
     let terminal = r#"{"command":"cat","id":"follow"}"#.to_owned();
     let endpoint = "/terminals/follow/claude-turn";
 
-    let first = app(server());
+    let first_state = server();
+    let first = app(first_state.clone());
     call(first.clone(), "POST", "/terminals", terminal.clone()).await;
     call(
         first.clone(),
@@ -4064,7 +4074,14 @@ async fn hs2_ssmdq1_claude_usage_records_per_response_mid_turn_and_resumes_after
         !record.contains("output_tokens"),
         "no transcript content persists"
     );
+    // HS2-4915EX: the first server exits. Its follow's watcher holds the server state, so in
+    // this process it would outlive the router, keep recording, and write the record back
+    // after the restarted server's DELETE removed it (as HS2-2XHKMZ found in the subagent
+    // test); a real exit ends it with the process.
+    hotsheet_server::stop_claude_usage_follows(&first_state);
     drop(first);
+    drop(first_state);
+    assert!(persisted.is_file(), "a stopped follow keeps its record");
 
     // A restarted server resumes the follow of a terminal that is still alive.
     let restarted = server();
@@ -4109,7 +4126,7 @@ async fn hs2_jw6n67_claude_subagent_usage_is_recorded_once_and_resumes_after_res
     let machine_home = dir.path().join("machine-home");
     // HS2-WJCHVF: the follows run on an in-process stream and each append reports itself, so
     // a backlogged `fseventsd` (seen holding a delivery past 90 s on a loaded Mac) cannot fail
-    // the test. HS2-SSMDQ1's test keeps a real-stream transcript follow.
+    // the test. The transcript watch's real-stream smoke tests live in `hotsheet-aitools`.
     let stream = hotsheet_jobs::watch::InProcessStream::default();
     let server = || {
         AppState::new(store.clone(), SECRET.into())
