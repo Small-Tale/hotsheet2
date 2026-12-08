@@ -854,6 +854,37 @@ describe('application shell components', () => {
     for (const tab of [terminal, project, chat]) expect(tab).not.toContain('Hand Back');
   });
 
+  it('offers Show Waiting Session on a project tab whose AI session waits (HS2-QEWM8K)', () => {
+    const waiting = String(
+      AppTabContextMenu({
+        kind: 'project',
+        id: 'one',
+        x: 10,
+        y: 20,
+        waitingSession: 'Claude is waiting for your answer',
+      }),
+    );
+    const item = waiting.match(/<[^>]*data-tab-action="show-waiting-session"[^>]*>/)?.[0] ?? '';
+    // Its own action reaches the halted-session reveal; it is not a close command.
+    expect(item).toContain('data-action="show-waiting-session"');
+    expect(item).toContain('data-project-id="one"');
+    expect(waiting).toContain('Show Waiting Session');
+    expect(waiting).toContain('Claude is waiting for your answer');
+    expect(waiting).toContain('data-lucide="circle-alert"');
+    // First command, set apart from the tab commands by a divider.
+    expect(waiting.indexOf('Show Waiting Session')).toBeLessThan(waiting.indexOf('Minimize Tab'));
+    expect(waiting.match(/role="separator"/g)?.length).toBe(
+      String(AppTabContextMenu({ kind: 'project', id: 'one', x: 10, y: 20 })).match(/role="separator"/g)!.length + 1,
+    );
+    for (const menu of [
+      AppTabContextMenu({ kind: 'project', id: 'one', x: 10, y: 20 }),
+      AppTabContextMenu({ kind: 'project', id: 'one', x: 10, y: 20, waitingSession: '' }),
+      AppTabContextMenu({ kind: 'project', id: 'f', x: 10, y: 20, restoreFailure: true, waitingSession: 'X halted' }),
+      AppTabContextMenu({ kind: 'terminal', id: 'term', x: 10, y: 20, waitingSession: 'X halted' }),
+    ])
+      expect(String(menu)).not.toContain('Show Waiting Session');
+  });
+
   it('offers a terminal tab its feedback-primary command (HS2-H3S7YQ)', () => {
     const menu = (
       feedback: Parameters<typeof AppTabContextMenu>[0]['feedback'],

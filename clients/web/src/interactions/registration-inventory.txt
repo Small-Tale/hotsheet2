@@ -168,6 +168,7 @@ terminals	delegate	document.body	'click'	'[data-action="close-all-project-resour
 terminals	delegate	document.body	'click'	'[data-action="close-terminal-tab"]'
 terminals	delegate	document.body	'click'	'[data-action="close-ai-chat-tab"]'
 terminals	delegate	document.body	'contextmenu'	'[data-tab-kind]'
+terminals	delegate	document.body	'keydown'	'[data-tab-kind]'
 terminals	delegate	document.body	'click'	'[data-action="project-tab-context-action"], [data-action="terminal-tab-context-action"]'
 terminals	wireTerminalRenameDialog	document.body
 ticket-selection	wireTicketCollection	document.body

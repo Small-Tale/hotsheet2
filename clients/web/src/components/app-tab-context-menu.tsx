@@ -3,6 +3,7 @@ import { PopupMenu, type PopupMenuEntry } from '@kerfjs/ui/popup-menu';
 import {
   ArrowLeft,
   ArrowRight,
+  CircleAlert,
   CircleX,
   Hand,
   HandHelping,
@@ -18,6 +19,7 @@ import {
 
 import type { TerminalOrchestrator } from '../api';
 import { contextMenuAnchor } from '../context-menu-position';
+import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import type { FeedbackPrimaryMenuItem } from '../terminal-feedback-primary';
 import type { AppTabKind } from './project-tab-context-menu';
 
@@ -31,6 +33,7 @@ export function AppTabContextMenu({
   restoreFailure = false,
   feedback,
   lockedReason,
+  waitingSession,
 }: {
   kind: AppTabKind;
   id: string;
@@ -41,6 +44,7 @@ export function AppTabContextMenu({
   restoreFailure?: boolean;
   feedback?: FeedbackPrimaryMenuItem;
   lockedReason?: string;
+  waitingSession?: string;
 }) {
   const directional =
     direction === 'left'
@@ -54,7 +58,22 @@ export function AppTabContextMenu({
     danger?: boolean;
     description?: string;
     disabledReason?: string;
+    action?: string;
   }> = [
+    // HS2-QEWM8K: the keyboard and pointer route back to a dismissed halted-session or question prompt.
+    // It is the attention icon's command, so it carries that icon and the icon's label.
+    ...(kind === 'project' && !restoreFailure && waitingSession
+      ? [
+          {
+            id: 'show-waiting-session',
+            label: 'Show Waiting Session',
+            icon: CircleAlert,
+            iconName: 'circle-alert',
+            description: waitingSession,
+            action: NOTIFICATIONS_AND_LINKS_ACTIONS.showWaitingSession.value,
+          },
+        ]
+      : []),
     ...(kind === 'terminal' ? [{ id: 'rename', label: 'Rename…', icon: Pencil, iconName: 'pencil' }] : []),
     // HS2-H3S7YQ: choose this AI session as the project's feedback-primary, or clear the choice.
     ...(kind === 'terminal' && feedback
@@ -133,12 +152,14 @@ export function AppTabContextMenu({
       label={`${label} Tab Actions`}
       rootAttributes={{ 'data-context-menu': 'app-tab', 'data-tab-kind': kind, 'data-tab-id': id, ...legacyId }}
       items={shown.flatMap((item): PopupMenuEntry[] => [
-        ...(item.id === 'close-all' || (kind === 'project' && !restoreFailure && item.id === 'close')
+        ...(item.id === 'close-all' ||
+        (kind === 'project' && !restoreFailure && item.id === 'close') ||
+        (item.id === 'minimize' && waitingSession)
           ? [{ kind: 'divider' } as const]
           : []),
         {
           label: item.label,
-          action,
+          action: item.action ?? action,
           tone: item.danger ? 'danger' : 'default',
           icon: <LucideIcon icon={item.icon} name={item.iconName} />,
           ...(item.description && !item.disabledReason ? { description: item.description } : {}),

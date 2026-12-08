@@ -1,4 +1,5 @@
 import type { TerminalOrchestrator } from '../api';
+import type { MenuTrigger } from '../context-menu-position';
 import type { FeedbackPrimaryMenuItem } from '../terminal-feedback-primary';
 import { AppTabContextMenu } from './app-tab-context-menu';
 
@@ -21,6 +22,13 @@ export interface AppTabMenuState {
    * Every command on the terminal's tab is disabled with it, since each one changes the remote server.
    */
   lockedReason?: string;
+  /**
+   * HS2-QEWM8K: the project's attention label while one of its AI sessions is halted or waiting on the
+   * user; the menu then offers Show Waiting Session, described by this label.
+   */
+  waitingSession?: string;
+  /** HS2-QEWM8K: the focused tab a keyboard-opened menu anchors to and returns focus to. */
+  trigger?: MenuTrigger;
 }
 
 export function ProjectTabContextMenu({
@@ -29,12 +37,15 @@ export function ProjectTabContextMenu({
   y,
   direction = 'right',
   restoreFailure = false,
+  waitingSession,
 }: {
   projectId: string;
   x: number;
   y: number;
   direction?: 'left' | 'right';
   restoreFailure?: boolean;
+  /** HS2-QEWM8K: the project's attention label; offers Show Waiting Session. */
+  waitingSession?: string;
 }) {
   return (
     <AppTabContextMenu
@@ -44,6 +55,7 @@ export function ProjectTabContextMenu({
       y={y}
       direction={direction}
       restoreFailure={restoreFailure}
+      waitingSession={waitingSession}
     />
   );
 }

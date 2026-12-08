@@ -103,6 +103,14 @@ export function createHaltedSessionsController(dependencies: {
       update();
     }),
   );
+  // The same reveal from the project tab menu's Show Waiting Session (the keyboard route, HS2-QEWM8K).
+  lifetime.add(
+    delegate(document.body, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.showWaitingSession.selector, (_event, target) => {
+      if (target.getAttribute('aria-disabled') === 'true') return;
+      const projectId = (target as HTMLElement).dataset.projectId;
+      if (projectId && inbox.reveal(projectId)) update();
+    }),
+  );
   lifetime.add(
     delegate(
       document.body,

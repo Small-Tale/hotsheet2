@@ -781,6 +781,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   Project tabs can be minimized without closing or unregistering their projects (HS2-4Q9DVS).
   Desktop offers Minimize Tab above the close commands in a tab's context menu; the phone
   project row offers Minimize Tab and Close Tab in the actions menu beside the picker.
+  The context-menu key or Shift+F10 on a focused project, terminal, or AI chat tab opens the
+  same context menu a right-click opens, anchored below the tab, with focus on its first
+  command; Escape returns focus to the tab (HS2-QEWM8K).
   Minimized Projects appears immediately before Add Project while any project is hidden.
   Its restore menu lists projects in their original tab order, adds a host or path when
   names collide, and restores a chosen project to its original slot and activates it.
@@ -4993,8 +4996,12 @@ tooltip name each waiting session (HS2-BM4Y6J): "<session> halted", "<session> i
 your answer", or "N AI sessions need your attention: A, B" when several halted or questioning
 sessions share the project. Clicking the icon selects the project and presents that project's
 halted-session or question prompt again, even after it was dismissed or while notifications
-are paused, so the waiting session stays reachable. The icon and its label clear as soon as the
-halt clears or the question is answered, including in the terminal itself.
+are paused, so the waiting session stays reachable. The icon is dormant tab decoration, so the
+keyboard route is the project tab's context menu (HS2-QEWM8K): while a session waits, its first
+command is Show Waiting Session (the attention icon, described by the icon's label), which
+presents the same prompt. The icon and its label clear as soon as the
+halt clears or the question is answered, including in the terminal itself, and the menu then no
+longer offers Show Waiting Session.
 The phone project picker shows the same labelled danger icon for the selected
 project and marks attention-bearing options with the icon and “Needs attention” (HS2-34VG07).
 The selected icon names the full reason.

@@ -704,12 +704,15 @@ function wireAppShellDemo(root: HTMLElement): () => void {
   demoListeners.add(
     delegate(root, 'contextmenu', DEMO_MARKERS.tabKindProject.selector, (event, target) => {
       event.preventDefault();
-      const pointer = event as MouseEvent;
+      const pointer = event as MouseEvent,
+        // HS2-QEWM8K: a tab whose AI session waits offers Show Waiting Session, described by the icon's label.
+        waitingSession = target.querySelector('[data-project-attention]')?.getAttribute('aria-label') ?? undefined;
       tabContextMenu.value = {
         x: pointer.clientX,
         y: pointer.clientY,
         projectId: (target as HTMLElement).dataset.projectId!,
         restoreFailure: (target as HTMLElement).dataset.restoreFailure === 'true',
+        ...(waitingSession ? { waitingSession } : {}),
       };
     }),
   );

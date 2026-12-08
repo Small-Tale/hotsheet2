@@ -23,9 +23,15 @@ import { type TerminalEditMenuState } from '../components/terminal-edit-menu';
 import { type TerminalPasteState } from '../components/terminal-paste-dialog';
 import { type TerminalRenameTarget } from '../components/terminal-rename-dialog';
 import { type TerminalVisibilityNamePrompt } from '../components/terminal-visibility-name-dialog';
-import { revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';
+import {
+  type MenuTrigger,
+  menuTriggerAnchor,
+  revealContextPopupMenu,
+  viewportSafePointerPosition,
+} from '../context-menu-position';
 import { copyWithSelection } from '../copy-text';
 import { type DrawerTabCloseAction, drawerTabCloseIds } from '../drawer-tab-order';
+import { projectAttentionLabel } from '../halted-sessions';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
 import { isAppleShortcutPlatform } from '../keyboard-shortcuts';
 import { type MobileTerminalFocusState } from '../mobile-terminal-focus';
@@ -1245,39 +1251,69 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
       closeDrawerAIChat(data(target.closest<HTMLElement>('[data-tab-kind="ai-chat"]')!).chatId!);
     }),
   );
+  // The tab context menu, from a right-click or (HS2-QEWM8K) the context-menu key or Shift+F10 on the
+  // focused tab. A keyboard-opened menu anchors to that tab and returns focus to it on dismissal.
+  const openAppTabMenu = (
+    target: Element,
+    anchor: { x: number; y: number; trigger?: MenuTrigger },
+    direction: 'left' | 'right',
+  ) => {
+    const kind = data(target).tabKind as AppTabKind,
+      id =
+        kind === 'project'
+          ? data(target).projectId!
+          : kind === 'ai-chat'
+            ? data(target).chatId!
+            : data(target).terminalId!;
+    const terminal =
+      kind === 'terminal'
+        ? terminalGroups.value
+            .find((group) => group.projectId === project()?.id)
+            ?.sessions.find((session) => session.id === id)
+        : undefined;
+    // HS2-6MNMVB: an orchestrator-started terminal offers a person's takeover.
+    const orchestrator = terminal?.orchestrator;
+    // HS2-H3S7YQ: a terminal tab offers choosing its session for feedback notifications.
+    const feedback = kind === 'terminal' && terminal ? feedbackPrimaryMenuItem(terminal) : undefined;
+    // HS2-X8E1M2: a read-only remote terminal's commands are disabled with the drawer's reason.
+    const locked = kind === 'terminal' ? terminalsLocked?.(project()?.id ?? '') : undefined;
+    // HS2-QEWM8K: a project whose AI session is halted or waiting offers Show Waiting Session.
+    const waitingSession =
+      kind === 'project'
+        ? projectAttentionLabel(terminalGroups.value.flatMap((group) => (group.projectId === id ? group.sessions : [])))
+        : undefined;
+    appTabContextMenu.value = {
+      kind,
+      id,
+      direction,
+      ...(kind === 'project' ? { restoreFailure: data(target).restoreFailure === 'true' } : {}),
+      ...(orchestrator ? { orchestrator: { owner: orchestrator.owner } } : {}),
+      ...(feedback ? { feedback } : {}),
+      ...(locked ? { lockedReason: locked } : {}),
+      ...(waitingSession ? { waitingSession } : {}),
+      ...anchor,
+    };
+  };
   lifetime.add(
     delegate(document.body, 'contextmenu', '[data-tab-kind]', (event, target) => {
       event.preventDefault();
-      const pointer = event as MouseEvent,
-        kind = data(target).tabKind as AppTabKind,
-        id =
-          kind === 'project'
-            ? data(target).projectId!
-            : kind === 'ai-chat'
-              ? data(target).chatId!
-              : data(target).terminalId!;
-      const terminal =
-        kind === 'terminal'
-          ? terminalGroups.value
-              .find((group) => group.projectId === project()?.id)
-              ?.sessions.find((session) => session.id === id)
-          : undefined;
-      // HS2-6MNMVB: an orchestrator-started terminal offers a person's takeover.
-      const orchestrator = terminal?.orchestrator;
-      // HS2-H3S7YQ: a terminal tab offers choosing its session for feedback notifications.
-      const feedback = kind === 'terminal' && terminal ? feedbackPrimaryMenuItem(terminal) : undefined;
-      // HS2-X8E1M2: a read-only remote terminal's commands are disabled with the drawer's reason.
-      const locked = kind === 'terminal' ? terminalsLocked?.(project()?.id ?? '') : undefined;
-      appTabContextMenu.value = {
-        kind,
-        id,
-        direction: pointer.altKey ? 'left' : 'right',
-        ...(kind === 'project' ? { restoreFailure: data(target).restoreFailure === 'true' } : {}),
-        ...(orchestrator ? { orchestrator: { owner: orchestrator.owner } } : {}),
-        ...(feedback ? { feedback } : {}),
-        ...(locked ? { lockedReason: locked } : {}),
-        ...viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
-      };
+      const pointer = event as MouseEvent;
+      openAppTabMenu(
+        target,
+        viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
+        pointer.altKey ? 'left' : 'right',
+      );
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'keydown', '[data-tab-kind]', (event, target) => {
+      const keyboard = event as KeyboardEvent;
+      if (keyboard.key !== 'ContextMenu' && !(keyboard.shiftKey && keyboard.key === 'F10')) return;
+      // Only the focused tab itself, not a control nested in a tab (its close button keeps its own keys).
+      const tab = (event.target as HTMLElement).closest<HTMLElement>('[role="tab"]');
+      if (!tab || !target.contains(tab)) return;
+      event.preventDefault();
+      openAppTabMenu(target, menuTriggerAnchor(tab, 'start'), 'right');
     }),
   );
   lifetime.add(
