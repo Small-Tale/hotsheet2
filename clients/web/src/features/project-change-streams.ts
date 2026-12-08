@@ -538,7 +538,12 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           onError: () => {
             onStreamHealth?.(current.id, false);
             // A stream that stops after it was live may have lost its session; retries do not re-read.
-            if (streamLive) remoteSession?.(current.id);
+            // That covers this page's own remote-mode session too: one that expired while open sends
+            // no event, so the drop re-reads it once and an ended session shows its screen (HS2-HFEZ96).
+            if (streamLive) {
+              remoteSession?.(current.id);
+              void browserGrants?.resync();
+            }
             streamLive = false;
           },
           onEvents: contained(async (response) => {

@@ -408,7 +408,10 @@ and a desktop's remote server binding: the binding stores the session token as `
   server does not answer. A restarting host therefore never looks like a lost approval.
 
 - **How each client shows them.** A browser shows a renewal, revocation, pairing or "not
-  answering" screen. A desktop remote tab shows:
+  answering" screen. An open page reaches that screen without a reload by the user. A revocation
+  arrives as a `browser_grants` event. An approval that expires while the page is open sends no
+  event, so when a live change stream drops, the page re-reads its own `/remote-auth/me` once
+  (HS2-HFEZ96). A desktop remote tab shows:
   - Renew for an expired approval, which is never retried in a loop;
   - Pair Again for a revoked one;
   - the reconnecting backoff for an unreachable host;

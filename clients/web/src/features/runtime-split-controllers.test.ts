@@ -786,6 +786,17 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(browserGrants.resync).toHaveBeenCalledTimes(3);
     expect(browserGrants.applyEvents).toHaveBeenCalledTimes(1);
+    // HS2-HFEZ96: a session that expires while open sends no event. A live stream that drops re-reads
+    // this page's session once; retries that keep failing read nothing more until it is live again.
+    streams.onError.get('/api/a')!(new Error('401'));
+    streams.onError.get('/api/a')!(new Error('401'));
+    expect(browserGrants.resync).toHaveBeenCalledTimes(4);
+    await streams.onResync.get('/api/a')!('reconnect');
+    expect(browserGrants.resync).toHaveBeenCalledTimes(5);
+    streams.onError.get('/api/a')!(new Error('offline'));
+    expect(browserGrants.resync).toHaveBeenCalledTimes(6);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(browserGrants.resync).toHaveBeenCalledTimes(6);
     owner.dispose();
   });
 
