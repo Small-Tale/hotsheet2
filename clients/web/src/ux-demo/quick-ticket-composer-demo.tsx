@@ -14,6 +14,7 @@ import {
   composerAttachments,
   composerBacklog,
   composerCategory,
+  composerClosing,
   composerDemoMilestones,
   composerDetails,
   composerExpanded,
@@ -64,6 +65,7 @@ export function QuickTicketComposerDemo() {
         <QuickTicketLauncher />
         <QuickTicketComposer
           expanded={composerExpanded.value}
+          closing={composerClosing.value}
           title={composerTitle.value}
           details={composerDetails.value}
           category={composerCategory.value}

@@ -458,7 +458,7 @@ test('opens remembered projects concurrently, wires original order, and restores
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('tab', { name: /^alpha/ }).click();
   await expect(page.getByText('alpha restored work', { exact: true })).toBeVisible();
-  await expect(page.locator('[data-component="quick-ticket-composer"]')).toBeVisible();
+  await expect(page.locator('[data-dialog-component="quick-ticket-composer"]')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Ticket Title' })).toHaveValue('alpha preserved draft');
 });
 
@@ -590,7 +590,7 @@ test('keeps each failed root and recovery identity, then recovers the selected t
     JSON.stringify(['/work/alpha', '/work/beta']),
   );
   await page.keyboard.press('Escape');
-  await expect(page.locator('[data-component="quick-ticket-composer"]')).toBeHidden();
+  await expect(page.locator('[data-dialog-component="quick-ticket-composer"]')).toBeHidden();
   await projectTab(page, 'alpha').click();
   await expect(failure).toContainText('111');
   await page.screenshot({ path: 'target/visual-captures/hs2-v9zvw0-partial-recovery-wide.png', fullPage: true });
@@ -652,7 +652,7 @@ test('HS2-H0QGK7 keeps the sidebars, toolbar, and drawer for an unavailable tab,
   expect(await geometry()).toEqual(ready);
   // Clicking a disabled New Ticket opens no composer.
   await newTicket.click({ force: true });
-  await expect(page.locator('[data-component="quick-ticket-composer"][data-expanded="true"]')).toHaveCount(0);
+  await expect(page.locator('[data-dialog-component="quick-ticket-composer"][data-expanded="true"]')).toHaveCount(0);
 
   // Wide, medium, phone, and back to wide in both schemes: the unavailable shell follows the same
   // breakpoints. HS2_H0QGK7_CAPTURE_DIR saves each state for visual review.
@@ -732,7 +732,7 @@ test('defers inactive setup and migration prompts until their tab is activated',
   await loadedTab('alpha').click();
   await expect(setup).toHaveJSProperty('open', true);
   await expect(setup.getByRole('button', { name: 'Connect GitHub Issues' })).toBeVisible();
-  await expect(page.locator('[data-component="quick-ticket-composer"]')).not.toHaveAttribute('open', '');
+  await expect(page.locator('[data-dialog-component="quick-ticket-composer"]')).not.toHaveAttribute('open', '');
   await expect(migration).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(setup).toBeHidden();
@@ -873,7 +873,7 @@ test('activates a passive tab after closing the active project, then opens again
   await expect(page.getByText('gamma restored work', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Ticket Title' })).toHaveValue('gamma preserved draft');
   await page.keyboard.press('Escape');
-  await expect(page.locator('[data-component="quick-ticket-composer"]')).toBeHidden();
+  await expect(page.locator('[data-dialog-component="quick-ticket-composer"]')).toBeHidden();
   for (const name of ['gamma', 'alpha']) {
     await page.getByRole('tab', { name: new RegExp(`^${name}`) }).hover();
     await page.getByRole('button', { name: `Close ${name}`, exact: true }).click();
@@ -885,7 +885,7 @@ test('activates a passive tab after closing the active project, then opens again
     if (name === 'gamma') {
       await expect(page.getByRole('textbox', { name: 'Ticket Title' })).toHaveValue('alpha preserved draft');
       await page.keyboard.press('Escape');
-      await expect(page.locator('[data-component="quick-ticket-composer"]')).toBeHidden();
+      await expect(page.locator('[data-dialog-component="quick-ticket-composer"]')).toBeHidden();
     }
   }
   // The closed Open project dialog must not inherit the just-closed confirmation dialog's open element.

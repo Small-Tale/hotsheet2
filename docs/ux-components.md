@@ -2727,9 +2727,11 @@ Beta.106 (HS2-BH7NZ4) removed Hot Sheet's remaining dependence on Web Awesome in
   as `rootAttributes`; the surface's own `data-component` is protected, so app targets use
   `data-dialog-component`. `controlled-open.ts` opens and closes them with `openDialog`/`closeDialog`,
   and close handlers listen for `kui-request-close` (or `close` after the exit motion). The dialog
-  takes initial focus on its panel unless an element has `autofocus`. Raw Web Awesome dialogs
-  (quick ticket composer, ticket reader, Not Working, ticket source setup, terminal rename, HS1
-  migration) are unchanged.
+  takes initial focus on its panel unless an element has `autofocus`. The quick ticket composer is
+  one of them (HS2-CR912H): an accepted close request clears its open state at once and keeps the
+  draft on screen through the exit motion, and its native `close` then resets the draft unless it
+  reopened. Raw Web Awesome dialogs (ticket reader, Not Working, ticket source setup, terminal
+  rename, HS1 migration) are unchanged.
 - **`PopupMenu` and `Select` are Kerf popovers.** Code reads a menu's state from its opener
   (`src/popup-menu-state.ts`), opens one with `openPopupMenu`, and follows its close through the
   panel `toggle` event; a Select is a `kui-select` whose `value` and bubbling `change` are unchanged.
@@ -2980,17 +2982,16 @@ disconnected colors through the public `--kui-tab-bar-item-*` tokens.
 The web package checks in a workspace-scoped `.kerf-ui-profile.json` and
 `.kerf-ui-doctor.json`. The profile's exact file-and-rule `exceptions` are a shrinking
 budget (HS2-AF1Q16): an analyzer run without them showed only 17 of the former 48 still
-suppressed a finding, so the 31 stale entries were removed. One `KUI-L011` entry remains for
-the quick ticket composer's raw `wa-dialog` parts, owned by its DialogSurface adoption
-(`HS2-CR912H`). Kerf beta.139 shipped `KF-A9H745` (independent inset surfaces) and
+suppressed a finding, so the 31 stale entries were removed. Kerf beta.139 shipped `KF-A9H745` (independent inset surfaces) and
 `KF-R55A9X` (literal-union class modifiers), which retired 13 more entries (HS2-23GC8C).
 HS2-5FFT4J retired the `TicketInspectorPanel` `KUI-L008` entry. Its root class is now one
 finite template, and the forwarded panel class is a literal union. `SidebarPane` types its
 forwarded class as a literal union too. Kerf beta.140 classifies that bare typed
 `className={className}` forward (`KF-7MBEBY`) and starts a new inset chain at an absolutely
 positioned child (`KF-F24ZM8`), so the `SidebarPane` `KUI-L008` entry and the chat preview card's
-`KUI-L004` entry suppressed nothing and were removed (HS2-KPZY3Y). Only the `HS2-CR912H` entry
-remains.
+`KUI-L004` entry suppressed nothing and were removed (HS2-KPZY3Y). The last, a `KUI-L011` entry
+for the quick ticket composer's raw `wa-dialog` parts, went when HS2-CR912H moved the composer onto
+Kerf `DialogSurface`, so the profile holds no exceptions.
 `src/kerf-ui-profile.test.ts`
 pins the exact ids. It requires every target to exist and still contain the flagged
 construct (`::part(`, the named classes, the quoted expressions), and requires every

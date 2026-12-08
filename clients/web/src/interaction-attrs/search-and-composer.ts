@@ -28,7 +28,8 @@ export const SEARCH_AND_COMPOSER_ACTIONS = {
  * Markup spreads `.attrs` where it renders a literal; handlers use `.selector`.
  */
 export const SEARCH_AND_COMPOSER_TARGETS = {
-  quickTicketComposer: attr('data-component', 'quick-ticket-composer'),
+  /** The composer's Kerf DialogSurface, which protects its own `data-component` (HS2-CR912H). */
+  quickTicketComposer: attr('data-dialog-component', 'quick-ticket-composer'),
   newTicketTitleField: attr('name', 'new-ticket-title'),
   newTicketDetailsField: attr('name', 'new-ticket-details'),
   newTicketCategoryField: attr('name', 'new-ticket-category'),

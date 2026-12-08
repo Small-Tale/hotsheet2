@@ -5,12 +5,37 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   focusQuickTicketComposerTitle,
   QuickTicketComposer,
-  quickTicketComposerHidden,
+  quickTicketComposerClosing,
   quickTicketComposerPanel,
   showQuickTicketComposer,
   strandedNewTicketAttachments,
 } from './quick-ticket-composer';
 import { QuickTicketLauncher } from './quick-ticket-launcher';
+
+const opened = vi.hoisted(() => [] as unknown[]);
+vi.mock('@kerfjs/ui/surface-scaffold', async (original) => ({
+  ...(await original<typeof import('@kerfjs/ui/surface-scaffold')>()),
+  openDialog: (dialog: unknown) => {
+    opened.push(dialog);
+  },
+}));
+
+/** A stand-in for the composer's native dialog, with listeners the test can fire. */
+function fakeComposerDialog(state: { open: boolean; modal?: boolean; controlled: 'true' | 'false' }) {
+  const listeners = new Map<string, () => void>();
+  const dialog = {
+    get open() {
+      return state.open;
+    },
+    isConnected: true,
+    matches: (selector: string) => selector === ':modal' && state.modal === true,
+    getAttribute: (name: string) => (name === 'data-controlled-open' ? state.controlled : null),
+    addEventListener: vi.fn((type: string, listener: () => void) => listeners.set(type, listener)),
+    removeEventListener: vi.fn((type: string) => listeners.delete(type)),
+    fire: (type: string) => listeners.get(type)?.(),
+  };
+  return { dialog, root: { querySelector: () => dialog } as unknown as ParentNode };
+}
 
 describe('QuickTicketComposer', () => {
   it('HS2-Y32T8A disables the Up Next star, unpressed, for a source without Up Next', () => {
@@ -76,35 +101,29 @@ describe('QuickTicketComposer', () => {
   });
   it('HS2-3JR0ZH offers Minimize beside Close only while open, and not while creating', () => {
     const open = String(QuickTicketComposer({ expanded: true }));
-    expect(open).toContain('slot="header-actions"');
-    expect(open).toContain('data-action="minimize-ticket-composer"');
+    // HS2-CR912H: DialogSurface's header actions hold Minimize just before its own Close.
+    expect(open).toMatch(
+      /kui-dialog-surface__header-actions"><button[^>]*data-action="minimize-ticket-composer"[\s\S]*?<button[^>]*kui-dialog-surface__close/,
+    );
     expect(open).toContain('aria-label="Minimize New Ticket"');
     expect(open).toContain('data-lucide="minus"');
     expect(String(QuickTicketComposer({ expanded: false }))).not.toContain('minimize-ticket-composer');
     const creating = String(QuickTicketComposer({ expanded: true, submitting: true }));
     expect(creating.slice(creating.indexOf('minimize-ticket-composer') - 300)).toMatch(/disabled/);
   });
-  it('HS2-3JR0ZH finds the open composer panel and waits only for a closing composer', async () => {
-    const panel = { open: true },
-      host = { open: false, shadowRoot: { querySelector: () => panel }, addEventListener: vi.fn() },
-      root = { querySelector: () => host } as unknown as ParentNode;
-    expect(quickTicketComposerPanel(root)).toBe(panel);
+  it('HS2-3JR0ZH finds the open composer panel and knows when it is closing', () => {
+    // HS2-CR912H: the panel is the DialogSurface's own native dialog.
+    const state = { open: true, controlled: 'false' as 'true' | 'false' },
+      { dialog, root } = fakeComposerDialog(state);
+    expect(quickTicketComposerPanel(root)).toBe(dialog);
     expect(quickTicketComposerPanel({ querySelector: () => null } as unknown as ParentNode)).toBeNull();
-    let settled = false;
-    void quickTicketComposerHidden(root).then(() => {
-      settled = true;
-    });
-    expect(host.addEventListener).toHaveBeenCalledWith('wa-after-hide', expect.any(Function), { once: true });
-    await Promise.resolve();
-    expect(settled).toBe(false);
-    (host.addEventListener.mock.calls[0][1] as () => void)();
-    await Promise.resolve();
-    expect(settled).toBe(true);
-    host.open = true;
-    await expect(quickTicketComposerHidden(root)).resolves.toBeUndefined();
-    await expect(
-      quickTicketComposerHidden({ querySelector: () => null } as unknown as ParentNode),
-    ).resolves.toBeUndefined();
+    // Still open while the app says closed: Kerf is running the exit motion.
+    expect(quickTicketComposerClosing(root)).toBe(dialog);
+    state.controlled = 'true';
+    expect(quickTicketComposerClosing(root)).toBeNull();
+    state.open = false;
+    expect(quickTicketComposerPanel(root)).toBeNull();
+    expect(quickTicketComposerClosing(root)).toBeNull();
   });
   it('HS2-Y4Y7V6 renders a follow-up with the standard new-ticket form and only a different title', () => {
     const form = (markup: string) =>
@@ -158,9 +177,12 @@ describe('QuickTicketComposer', () => {
     expect(css).toMatch(
       /__attachment \{[^}]*padding: var\(--kui-space-2xs\) var\(--kui-space-xs\)[^}]*gap: var\(--kui-space-xs\)/,
     );
-    expect(css).toMatchSource(
-      /\.quick-ticket-dialog \{[^}]*--width:min\(remify\(928px\), calc\(100vw - remify\(32px\)\)\)/,
-    );
+    // HS2-CR912H: DialogSurface owns the panel's width and viewport cap through public props.
+    expect(css).not.toMatch(/quick-ticket-dialog|::part\(/);
+    const shell = String(QuickTicketComposer({ expanded: true }));
+    expect(shell).toContain('data-component="dialog-surface"');
+    expect(shell).toMatch(/data-preferred-width=""[^>]*data-body-inset="none"[^>]*data-viewport-gutter=""/);
+    expect(shell).toContain('data-body-inset="none"');
     expect(css).toContain('grid-template-columns: minmax(0, 1fr) minmax(remify(192px), remify(240px))');
     expect(css).toMatchSource(
       /@media \(max-width: remify\(608px\)\)[^{]*\{[^}]*\.quick-ticket-composer \{ grid-template-columns: 1fr/,
@@ -197,12 +219,19 @@ describe('QuickTicketComposer', () => {
     const launcherCss = readFileSync(new URL('./quick-ticket-composer.css', import.meta.url), 'utf8');
     expect(launcherCss).toMatch(/\.quick-ticket-composer__launcher:is\([^)]*data-dragging/);
     expect(launcherCss).not.toMatch(/\.kui-button|quick-ticket-composer__launcher[^\n]*button/);
+    // HS2-CR912H: a closed native DialogSurface is already hidden and inert; it renders no form.
     const collapsedComposer = String(QuickTicketComposer({ expanded: false }));
-    expect(collapsedComposer).toContain('data-component="quick-ticket-composer"');
-    expect(collapsedComposer).toContain('aria-hidden="true"');
-    expect(collapsedComposer).toContain(' inert');
-    expect(collapsedComposer).not.toContain(' open');
+    expect(collapsedComposer).toMatch(/^<dialog data-dialog-component="quick-ticket-composer"/);
+    expect(collapsedComposer).toContain('data-controlled-open="false"');
+    expect(collapsedComposer).not.toMatch(/<dialog[^>]* open[ >=]/);
     expect(collapsedComposer).not.toContain('data-action="create-ticket-form"');
+    expect(collapsedComposer).not.toContain('minimize-ticket-composer');
+    // Closing after a close request keeps the draft on screen through the exit motion, still closed.
+    const closing = String(QuickTicketComposer({ expanded: false, closing: true, title: 'Kept draft' }));
+    expect(closing).toContain('data-controlled-open="false"');
+    expect(closing).toContain('data-action="create-ticket-form"');
+    expect(closing).toContain('value="Kept draft"');
+    expect(closing).toContain('data-action="minimize-ticket-composer"');
     const expanded = String(
       QuickTicketComposer({
         expanded: true,
@@ -214,13 +243,13 @@ describe('QuickTicketComposer', () => {
       }),
     );
     expect(expanded).toContain('data-ticket-drop-action="duplicate"');
-    expect(expanded).toContain('<wa-dialog');
-    expect(expanded).toContain('label="Create ticket"');
-    expect(expanded).toContain('role="dialog"');
-    expect(expanded).toContain('aria-modal="true"');
+    // HS2-CR912H: a native modal DialogSurface named by its title; the controlled-open pass opens it.
+    expect(expanded).toMatch(/^<dialog data-dialog-component="quick-ticket-composer" data-key="quick-ticket-composer"/);
+    expect(expanded).toContain('data-controlled-open="true"');
     expect(expanded).toContain('aria-label="Create ticket"');
-    expect(expanded).toContain(' open');
-    expect(expanded).not.toContain('light-dismiss');
+    expect(expanded).toContain('<h2 class="kui-dialog-surface__title">Create ticket</h2>');
+    expect(expanded).not.toMatch(/<dialog[^>]* open[ >=]/);
+    expect(expanded).not.toContain('data-light-dismiss');
     expect(expanded).toContain('data-action="create-ticket-form"');
     expect(expanded).toContain('value="New work"');
     expect(expanded).toContain('data-lucide="bug"');
@@ -239,8 +268,10 @@ describe('QuickTicketComposer', () => {
     );
     expect(expanded).toContain('aria-label="Remove proof.png"');
     expect(expanded).toContain('data-component="file-picker-trigger"');
-    expect(expanded).not.toContain('data-lucide="x"');
-    expect(expanded).toContain('data-dialog="close"');
+    // The attachment rows remove with a trash icon; the only X is DialogSurface's own Close.
+    expect(expanded.match(/data-lucide="x"/g)).toHaveLength(1);
+    expect(expanded).toMatch(/kui-dialog-surface__close[^>]*>\s*<svg data-lucide="x"/);
+    expect(expanded).toContain('data-dialog-close=""');
     const disabled = String(
       QuickTicketComposer({
         expanded: true,
@@ -255,37 +286,27 @@ describe('QuickTicketComposer', () => {
     expect(disabled).toContain('disabled');
   });
 
-  it('opens the persistent live Web Awesome dialog so it can remember its trigger', () => {
-    const calls: string[] = [];
-    const attributes = new Map([['aria-labelledby', 'title']]);
-    const nativeDialog = {
-      open: false,
-      getAttribute: (name: string) => attributes.get(name) ?? null,
-      hasAttribute: (name: string) => attributes.has(name),
-      removeAttribute: (name: string) => attributes.delete(name),
-      setAttribute: (name: string, value: string) => {
-        attributes.set(name, value);
-        calls.push(`${name}:${value}`);
-      },
-    };
-    const dialog = {
-      open: false,
-      shadowRoot: { querySelector: () => nativeDialog },
-      show: () => {
-        calls.push('show');
-        return Promise.resolve();
-      },
-    };
-    const root = { querySelector: () => dialog } as unknown as ParentNode;
-    expect(showQuickTicketComposer(root)).toBe(true);
-    expect(calls).toEqual(['role:presentation', 'show']);
-    // Web Awesome 3.14 labels the shadow dialog by its header; the host stays the one named dialog.
-    expect(attributes.has('aria-labelledby')).toBe(false);
-    dialog.open = true;
-    nativeDialog.open = true;
+  it('HS2-CR912H opens the wanted-open DialogSurface modally once, so the browser remembers its trigger', () => {
+    opened.length = 0;
+    const state = { open: false, modal: false, controlled: 'false' as 'true' | 'false' },
+      { dialog, root } = fakeComposerDialog(state);
+    // Not wanted open yet (the render has not landed): leave it to the controlled-open pass.
     expect(showQuickTicketComposer(root)).toBe(false);
-    // Already presentational: a repeat open does not rewrite the role.
-    expect(calls).toEqual(['role:presentation', 'show']);
+    state.controlled = 'true';
+    expect(showQuickTicketComposer(root)).toBe(true);
+    expect(opened).toEqual([dialog]);
+    state.open = true;
+    state.modal = true;
+    expect(showQuickTicketComposer(root)).toBe(false);
+    // Open without modality (a DOM move): openDialog restores the top layer.
+    state.modal = false;
+    expect(showQuickTicketComposer(root)).toBe(true);
+    expect(opened).toEqual([dialog, dialog]);
+    expect(showQuickTicketComposer({ querySelector: () => null } as unknown as ParentNode)).toBe(false);
+    // Cancel asks Kerf to close through the shared close attribute.
+    expect(String(QuickTicketComposer({ expanded: true }))).toMatch(
+      /<button data-dialog-close=""[^>]*data-action="cancel-ticket-composer"/,
+    );
   });
 
   it('keeps one-line details vertically resizable (auto-growing on touch) and places Up Next after category', () => {

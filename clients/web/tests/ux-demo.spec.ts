@@ -2738,7 +2738,7 @@ test('resets the TicketInspector, AIConversation, QuickTicketComposer, and Conte
     // QuickTicketComposer: one source → reset to several (source Select) → edit again.
     settings = await openSettings('quick-ticket-composer', 'QuickTicketComposer');
     const sourceCount = settings.locator('kui-select[name="composer-source-count"]'),
-      source = page.locator('[data-component="quick-ticket-composer"] kui-select[name="new-ticket-source"]');
+      source = page.locator('[data-dialog-component="quick-ticket-composer"] kui-select[name="new-ticket-source"]');
     const expectSourceSelect = async (count: number) => {
       await setDemoSettingsOpen(page, false);
       await page.getByRole('button', { name: /New ticket/ }).click();
@@ -5760,7 +5760,7 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
   );
 });
 
-test('keeps QuickTicketComposer modal focus and dismissal in Web Awesome lifecycle order', async ({
+test('keeps QuickTicketComposer modal focus and dismissal in Kerf DialogSurface order (HS2-CR912H)', async ({
   page,
   browserName,
 }) => {
@@ -5777,7 +5777,7 @@ test('keeps QuickTicketComposer modal focus and dismissal in Web Awesome lifecyc
   await openFromLauncher();
   await expect(dialog).toHaveJSProperty('open', true);
   await expect(dialog.getByRole('textbox', { name: 'Ticket Title' })).toBeFocused();
-  expect(await dialog.evaluate((node) => node.shadowRoot?.querySelector('dialog')?.matches(':modal'))).toBe(true);
+  expect(await dialog.evaluate((node) => node.matches(':modal'))).toBe(true);
 
   await page.evaluate(() => {
     const target = document.querySelector<HTMLElement>('.kui-workbench__rail--left')!;
@@ -5821,11 +5821,8 @@ test('keeps QuickTicketComposer modal focus and dismissal in Web Awesome lifecyc
   await expect
     .poll(() =>
       dialog.evaluate((node) => ({
-        nativeOpen: node.shadowRoot?.querySelector('dialog')?.open,
-        runningAnimations: node.shadowRoot
-          ?.querySelector('dialog')
-          ?.getAnimations()
-          .filter((animation) => animation.playState === 'running').length,
+        nativeOpen: (node as HTMLDialogElement).open,
+        runningAnimations: node.getAnimations().filter((animation) => animation.playState === 'running').length,
       })),
     )
     .toEqual({ nativeOpen: true, runningAnimations: 0 });
@@ -8829,7 +8826,7 @@ test('exercises the application-shell responsive composition', async ({ page }) 
   await shell.getByRole('button', { name: 'Settings View' }).click();
   await expect(shell.getByRole('region', { name: 'Project Settings' })).toBeVisible();
   await expect(shell.locator('[data-component="ticket-list"]')).toHaveCount(0);
-  await expect(shell.locator('[data-component="quick-ticket-composer"]')).toHaveCount(0);
+  await expect(shell.locator('[data-dialog-component="quick-ticket-composer"]')).toHaveCount(0);
   await expect(shell.locator('#app-right-rail [data-ticket-inspector-placeholder="true"]')).toBeVisible();
   for (const name of ['Sort Tickets', 'Favorite View', 'More workspace actions', 'Search tickets']) {
     const control = shell.getByRole('button', { name });
@@ -8858,7 +8855,7 @@ test('exercises the application-shell responsive composition', async ({ page }) 
   await expect(shell.locator('#app-right-rail')).toHaveAttribute('aria-label', 'Tickets rail');
   await expect(shell.locator('#app-right-rail')).toBeVisible();
   await expect(shell.locator('[data-component="ticket-inspector-header"]')).toBeVisible();
-  await expect(shell.locator('[data-component="quick-ticket-composer"]')).toHaveCount(0);
+  await expect(shell.locator('[data-dialog-component="quick-ticket-composer"]')).toHaveCount(0);
   await expect(shell.locator('.workspace-header__identity').getByText('Workspace Grid', { exact: true })).toBeVisible();
   await expect(shell.getByRole('region', { name: 'Workspace Grid Workspace' })).toBeVisible();
   await expect(shell.locator('.view-mode-switcher')).toHaveCount(0);

@@ -74,6 +74,7 @@ import { collectionTickets } from './ticket-collections-demo';
 import { DemoWorkerColumns } from './worker-columns-demo';
 import {
   composerCategory,
+  composerClosing,
   composerDetails,
   composerExpanded,
   composerTitle,
@@ -625,6 +626,7 @@ export function AppShellDemo() {
       />
       <QuickTicketComposer
         expanded={composerExpanded.value}
+        closing={composerClosing.value}
         title={composerTitle.value}
         details={composerDetails.value}
         category={composerCategory.value}

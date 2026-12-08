@@ -25,7 +25,16 @@ export interface QuickTicketComposerBindings {
   readonly minimize?: () => void;
   /** False while a submission is in flight, so the popup refuses to hide. */
   readonly canHide: () => boolean;
-  /** The composer popup finished hiding while expanded: reset the draft. */
+  /**
+   * A close request was accepted: clear the open state at once, keeping the draft so the form stays
+   * on screen through Kerf's exit motion, and mark the composer closing (HS2-CR912H).
+   */
+  readonly closeRequested: () => void;
+  /** Whether an accepted close request is still running; reopening clears it. */
+  readonly closing: () => boolean;
+  /** The closing composer finished closing. */
+  readonly closed: () => void;
+  /** The composer closed after a close request and was not reopened: reset the draft. */
   readonly dismissed: () => void;
   readonly setTitle: (title: string) => void;
   readonly setDetails: (details: string) => void;
@@ -67,26 +76,26 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
       bindings.minimize?.();
     }),
   );
-  let dismissAfterHide = false;
+  // Close, Cancel (`data-dialog-close`), and Escape ask Kerf's DialogSurface to close (HS2-CR912H). A
+  // submit in flight refuses, so the panel pulses. Otherwise the open state clears in this turn, since
+  // the controlled-open pass would reopen a dialog whose state still says open, and the draft resets
+  // once the native dialog has closed. A reopen meanwhile clears `closing`, so a previous project's
+  // closing composer never discards a later draft (HS2-791W19).
   lifetime.add(
-    delegateCapture(root, 'wa-show', COMPOSER, (event, target) => {
-      if (event.target === target) dismissAfterHide = false;
+    delegateCapture(root, 'kui-request-close', COMPOSER, (event, target) => {
+      if (event.target !== target) return;
+      if (!bindings.canHide()) {
+        event.preventDefault();
+        return;
+      }
+      if (bindings.expanded()) bindings.closeRequested();
     }),
   );
   lifetime.add(
-    delegateCapture(root, 'wa-hide', COMPOSER, (event, target) => {
-      if (event.target !== target) return;
-      dismissAfterHide = bindings.expanded() && bindings.canHide();
-      if (!bindings.canHide()) event.preventDefault();
-    }),
-  );
-  lifetime.add(
-    delegateCapture(root, 'wa-after-hide', COMPOSER, (event, target) => {
-      if (event.target !== target) return;
-      // A previous project's closing animation must not discard a later draft (HS2-791W19).
-      const dismiss = dismissAfterHide;
-      dismissAfterHide = false;
-      if (dismiss && bindings.expanded()) bindings.dismissed();
+    delegateCapture(root, 'close', COMPOSER, (event, target) => {
+      if (event.target !== target || !bindings.closing()) return;
+      bindings.closed();
+      if (!bindings.expanded()) bindings.dismissed();
     }),
   );
   lifetime.add(

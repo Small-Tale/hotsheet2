@@ -17791,7 +17791,7 @@ test('does not resurrect a dismissed ticket composer after another modal closes'
   await conversation.getByRole('textbox', { name: 'Message Codex' }).press('Enter');
   await expect(conversation.getByText('The referenced proof is ready.', { exact: true })).toBeVisible();
   await expect(createViewDialog).toBeHidden();
-  const composerHost = page.locator('[data-component="quick-ticket-composer"]');
+  const composerHost = page.locator('[data-dialog-component="quick-ticket-composer"]');
   await page.getByRole('button', { name: 'New ticket…' }).click();
   await page.getByRole('textbox', { name: 'Ticket Title' }).fill('Temporary ticket draft');
   await page.keyboard.press('Escape');
@@ -17858,7 +17858,7 @@ test('restores a saved composer draft without painting the dialog during remembe
       localStorage.setItem('hotsheet.workspace.project-session.v1.demo-checkout', JSON.stringify(session));
       Object.defineProperty(window, '__composerStartupPainted', { configurable: true, writable: true, value: false });
       new MutationObserver(() => {
-        const dialog = document.querySelector('[data-component="quick-ticket-composer"]');
+        const dialog = document.querySelector('[data-dialog-component="quick-ticket-composer"]');
         if (dialog?.hasAttribute('open') || dialog?.querySelector('[data-action="create-ticket-form"]'))
           (window as typeof window & { __composerStartupPainted: boolean }).__composerStartupPainted = true;
       }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
@@ -17867,7 +17867,7 @@ test('restores a saved composer draft without painting the dialog during remembe
   );
   await page.goto('/');
   await expect(page.getByRole('tab', { name: /demo/ })).toBeVisible();
-  const dialog = page.locator('[data-component="quick-ticket-composer"]');
+  const dialog = page.locator('[data-dialog-component="quick-ticket-composer"]');
   await expect(dialog).not.toHaveAttribute('open', '');
   await expect(dialog).toBeHidden();
   await expect(dialog.locator('[data-action="create-ticket-form"]')).toHaveCount(0);
@@ -21052,7 +21052,7 @@ for (const width of [1280, 390]) {
     await page.goto('/');
     await openMockedProject(page);
     await page.locator('[data-component="quick-ticket-composer-launcher"]:visible').first().click();
-    const composer = page.locator('[data-component="quick-ticket-composer"]'),
+    const composer = page.locator('[data-dialog-component="quick-ticket-composer"]'),
       title = composer.locator('input[name="new-ticket-title"]'),
       popup = page.locator('[data-component="permission-request-popup"][data-layer="top"]');
     await title.fill('Writing a ticket');
@@ -23937,7 +23937,7 @@ for (const viewport of [
     // The popup sits over the launcher at both widths, so dispatch the launcher's click directly.
     const launcher = page.locator('[data-component="quick-ticket-composer-launcher"]:visible').first();
     await launcher.dispatchEvent('click');
-    const composer = page.locator('[data-component="quick-ticket-composer"]'),
+    const composer = page.locator('[data-dialog-component="quick-ticket-composer"]'),
       title = composer.locator('input[name="new-ticket-title"]');
     // HS2-4EJ8GD: the dialog's open animation can move focus back to the title, so blur it (or
     // capture) only once the composer has finished opening.
@@ -31004,7 +31004,7 @@ test('keeps a composer cancelled during the first activation refresh closed when
         sessionKey,
       );
   const launcher = page.getByRole('button', { name: 'New ticket…' }),
-    composer = page.locator('[data-component="quick-ticket-composer"]');
+    composer = page.locator('[data-dialog-component="quick-ticket-composer"]');
   await launcher.click();
   await expect(page.locator('input[name="new-ticket-title"]')).toBeFocused();
   // The open composer persists itself; this is the first session the project has.
@@ -31046,7 +31046,7 @@ test('keeps a composer cancelled while the selected project reopens closed when 
         sessionKey,
       );
   const launcher = page.getByRole('button', { name: 'New ticket…' }),
-    composer = page.locator('[data-component="quick-ticket-composer"]');
+    composer = page.locator('[data-dialog-component="quick-ticket-composer"]');
   // A saved session lets the startup activation restore and finish its parked composer intent, so
   // nothing is pending when the selected project is opened again.
   await launcher.click();
@@ -31637,7 +31637,7 @@ test('restores project-scoped ticket creation and staged files after reload', as
   await expect(dialog.getByText('restored-proof.txt')).toBeVisible();
   await page.waitForTimeout(900);
   await page.reload();
-  const host = page.locator('[data-component="quick-ticket-composer"]');
+  const host = page.locator('[data-dialog-component="quick-ticket-composer"]');
   await expect(host).toBeHidden();
   await page.getByRole('button', { name: 'New ticket…' }).click();
   const restoredForm = page.locator('[data-action="create-ticket-form"]');
@@ -33797,7 +33797,7 @@ test('keeps backlog and archived tickets out of the active Queue', async ({ page
   // Soft-deleted tickets live in Trash, not Archive (HS2-MWDR19).
   await expect(page.locator('[data-ticket-slug="HS2-DEL001"]')).toHaveCount(0);
   await expect(page.getByText('Deferred backlog ticket')).toHaveCount(0);
-  const persistentComposer = page.locator('[data-component="quick-ticket-composer"]');
+  const persistentComposer = page.locator('[data-dialog-component="quick-ticket-composer"]');
   await expect(persistentComposer).not.toHaveAttribute('open', '');
   await expect(persistentComposer.locator('[data-action="create-ticket-form"]')).toHaveCount(0);
 });
@@ -41728,7 +41728,7 @@ test('keeps the open new-ticket composer and its draft through a background tick
   await page.goto('/');
   await openMockedProject(page);
   await page.getByRole('button', { name: /New ticket/ }).click();
-  const dialog = page.locator('[data-component="quick-ticket-composer"]');
+  const dialog = page.locator('[data-dialog-component="quick-ticket-composer"]');
   await expect(dialog).toHaveAttribute('open', '');
   await dialog.getByLabel('Ticket Title').fill('Draft title I do not want to lose');
   await dialog.locator('[name="new-ticket-details"]').fill('Detailed notes typed before a background refresh.');
@@ -41758,13 +41758,13 @@ test('recovers the open new-ticket composer and its draft after a reload/restart
   await page.goto('/');
   await openMockedProject(page);
   await page.getByRole('button', { name: /New ticket/ }).click();
-  const dialog = page.locator('[data-component="quick-ticket-composer"]');
+  const dialog = page.locator('[data-dialog-component="quick-ticket-composer"]');
   await expect(dialog).toHaveAttribute('open', '');
   await dialog.getByLabel('Ticket Title').fill('Draft that must survive a restart');
   await dialog.locator('[name="new-ticket-details"]').fill('Notes that must survive a restart.');
   // Reload immediately, before the 700ms persistence debounce — only the pagehide flush can save the draft.
   await page.reload();
-  const restored = page.locator('[data-component="quick-ticket-composer"]');
+  const restored = page.locator('[data-dialog-component="quick-ticket-composer"]');
   // Per design the composer is not auto-painted on startup, but the flushed draft is recovered on reopen.
   await expect(restored).toBeHidden();
   await page.getByRole('button', { name: 'New ticket…' }).click();
@@ -41978,11 +41978,10 @@ test('creates and reviews a durable follow-up through the real app (HS2-2Z11A5)'
     // HS2-Y4Y7V6: the follow-up uses the standard composer layout, so the title leads the first
     // row beside the category and no "Follow-up to …" line pushes it aside.
     await expect(dialog.getByText(`Follow-up to ${source.slug}`, { exact: true })).toHaveCount(0);
-    // HS2-NWFZ7J: Web Awesome scales the panel from 0.8 while its `show` class animates, so three
-    // separate boundingBox reads under load sampled different scales. Wait for Web Awesome to
-    // remove that class at animationend, then read every box in one frame.
-    await expect(dialog.locator('[part="dialog"]')).toBeVisible();
-    await expect(dialog.locator('[part="dialog"]')).not.toHaveClass(/(^|\s)show(\s|$)/);
+    // HS2-NWFZ7J: the panel scales in while it opens, so three separate boundingBox reads under load
+    // sampled different scales. Wait for Kerf DialogSurface to finish its enter motion (HS2-CR912H),
+    // then read every box in one frame.
+    await expect(dialog).not.toHaveAttribute('data-kui-dialog-motion');
     const { titleBox, categoryBox, formBox } = await dialog.evaluate((host) => {
       const box = (selector: string) => host.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect;
       return {

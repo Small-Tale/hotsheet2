@@ -1482,7 +1482,7 @@ test('touch textareas grow with their content instead of offering a resize grip 
 
   // New ticket details start at one comfortable line and grow line by line as the user types.
   await page.getByRole('button', { name: /New ticket/ }).tap();
-  const dialog = page.locator('[data-component="quick-ticket-composer"]');
+  const dialog = page.locator('[data-dialog-component="quick-ticket-composer"]');
   await expect(dialog).toHaveJSProperty('open', true);
   const details = dialog.locator('[name="new-ticket-details"]');
   const empty = await textareaSizing(details);
@@ -1544,7 +1544,7 @@ test('fine-pointer textareas keep the vertical resize grip and fixed sizing (HS2
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(false);
   await openDemoProject(page);
   await page.getByRole('button', { name: /New ticket/ }).click();
-  const details = page.locator('[data-component="quick-ticket-composer"] [name="new-ticket-details"]');
+  const details = page.locator('[data-dialog-component="quick-ticket-composer"] [name="new-ticket-details"]');
   const before = await textareaSizing(details);
   expect(before).toMatchObject({ resize: 'vertical', fieldSizing: 'fixed' });
   await details.fill(textLines(8));

@@ -1,7 +1,7 @@
 import { readSearchField } from '@kerfjs/ui/search-field';
 import type { SearchFieldModel } from '@kerfjs/ui/search-field-model';
 import { wireSearchFields } from '@kerfjs/ui/wire-search-fields';
-import { attr, delegate, delegateCapture, type Signal } from 'kerfjs';
+import { attr, batch, delegate, delegateCapture, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { type TicketRow as WireTicketRow } from '../api';
@@ -81,6 +81,8 @@ export interface SearchAndComposerInteractionsDependencies {
   readonly openTicketComposer: (trigger?: HTMLElement) => void;
   readonly composerSubmitting: Signal<boolean>;
   readonly composerExpanded: Signal<boolean>;
+  /** An accepted close request is running the composer's exit motion (HS2-CR912H). */
+  readonly composerClosing: Signal<boolean>;
   readonly resetTicketComposer: (clearStored?: boolean) => void;
   /** Minimize the open composer into the Minimized Tickets control (HS2-3JR0ZH). */
   readonly minimizeTicketComposer: () => void;
@@ -141,6 +143,7 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
     openTicketComposer,
     composerSubmitting,
     composerExpanded,
+    composerClosing,
     resetTicketComposer,
     minimizeTicketComposer,
     composerTitle,
@@ -395,6 +398,17 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
       expand: openTicketComposer,
       expanded: () => composerExpanded.value,
       canHide: () => !composerSubmitting.value,
+      closeRequested: () => {
+        batch(() => {
+          composerClosing.value = true;
+          composerExpanded.value = false;
+        });
+        scheduleProjectSessionPersistence();
+      },
+      closing: () => composerClosing.value,
+      closed: () => {
+        composerClosing.value = false;
+      },
       dismissed: resetTicketComposer,
       minimize: minimizeTicketComposer,
       setTitle: (title) => {

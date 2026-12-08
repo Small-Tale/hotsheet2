@@ -39,14 +39,24 @@ const cancelable = (extra: Record<string, unknown> = {}) => ({
 
 describe('wireQuickTicketComposer (HS2-NRW5ZR)', () => {
   let expanded = false,
+    closing = false,
     submitting = false,
     ticketDrag = false;
   const bindings = {
     expand: vi.fn(() => {
       expanded = true;
+      closing = false;
     }),
     expanded: () => expanded,
     canHide: () => !submitting,
+    closeRequested: vi.fn(() => {
+      closing = true;
+      expanded = false;
+    }),
+    closing: () => closing,
+    closed: vi.fn(() => {
+      closing = false;
+    }),
     dismissed: vi.fn(),
     setTitle: vi.fn(),
     setDetails: vi.fn(),
@@ -94,47 +104,67 @@ describe('wireQuickTicketComposer (HS2-NRW5ZR)', () => {
     expect(bindings.submit).toHaveBeenCalledTimes(1);
   });
 
-  it('HS2-3JR0ZH minimizes from its control without taking focus, and its later hide is no dismissal', () => {
+  it('HS2-3JR0ZH minimizes from its control without taking focus, and its later close is no dismissal', () => {
     const press = cancelable();
     handler('mousedown', 'minimize-ticket-composer')(press, {});
     expect(press.preventDefault).toHaveBeenCalledTimes(1);
     handler('click', 'minimize-ticket-composer')({}, {});
     expect(bindings.minimize).toHaveBeenCalledTimes(1);
-    // Minimizing collapses the composer before Web Awesome hides it, so the draft is kept.
+    // Minimizing collapses the composer without a close request, so its native close keeps the draft.
     const popup = {};
     expanded = false;
-    handler('capture:wa-hide', 'quick-ticket-composer')(cancelable({ target: popup }), popup);
-    handler('capture:wa-after-hide', 'quick-ticket-composer')({ target: popup }, popup);
+    handler('capture:close', 'quick-ticket-composer')({ target: popup }, popup);
+    expect(bindings.closed).not.toHaveBeenCalled();
     expect(bindings.dismissed).not.toHaveBeenCalled();
   });
 
-  it('refuses to hide while submitting and resets a user-dismissed expanded composer', () => {
+  it('HS2-CR912H refuses a close request while submitting and resets the draft once the dialog has closed', () => {
     const popup = {};
     expanded = true;
     submitting = true;
-    const hide = cancelable({ target: popup });
-    handler('capture:wa-hide', 'quick-ticket-composer')(hide, popup);
-    expect(hide.preventDefault).toHaveBeenCalledTimes(1);
-    handler('capture:wa-after-hide', 'quick-ticket-composer')({ target: popup }, popup);
-    expect(bindings.dismissed).not.toHaveBeenCalled();
+    const refused = cancelable({ target: popup });
+    handler('capture:kui-request-close', 'quick-ticket-composer')(refused, popup);
+    expect(refused.preventDefault).toHaveBeenCalledTimes(1);
+    expect(bindings.closeRequested).not.toHaveBeenCalled();
+    expect(expanded).toBe(true);
     submitting = false;
-    handler('capture:wa-hide', 'quick-ticket-composer')(cancelable({ target: popup }), popup);
-    handler('capture:wa-after-hide', 'quick-ticket-composer')({ target: {} }, popup);
-    handler('capture:wa-after-hide', 'quick-ticket-composer')({ target: popup }, popup);
+    // A nested control's close request is not the composer's.
+    handler('capture:kui-request-close', 'quick-ticket-composer')(cancelable({ target: {} }), popup);
+    expect(bindings.closeRequested).not.toHaveBeenCalled();
+    const accepted = cancelable({ target: popup });
+    handler('capture:kui-request-close', 'quick-ticket-composer')(accepted, popup);
+    expect(accepted.preventDefault).not.toHaveBeenCalled();
+    // The open state clears at once so the controlled-open pass cannot reopen it; the draft stays.
+    expect(bindings.closeRequested).toHaveBeenCalledTimes(1);
+    expect(expanded).toBe(false);
+    expect(bindings.dismissed).not.toHaveBeenCalled();
+    handler('capture:close', 'quick-ticket-composer')({ target: {} }, popup);
+    expect(bindings.dismissed).not.toHaveBeenCalled();
+    handler('capture:close', 'quick-ticket-composer')({ target: popup }, popup);
+    expect(bindings.closed).toHaveBeenCalledTimes(1);
+    expect(bindings.dismissed).toHaveBeenCalledTimes(1);
+    // A second close without a new request changes nothing.
+    handler('capture:close', 'quick-ticket-composer')({ target: popup }, popup);
     expect(bindings.dismissed).toHaveBeenCalledTimes(1);
   });
 
-  it('HS2-791W19 ignores an older programmatic hide or a hide followed by a new show', () => {
+  it('HS2-791W19 keeps a draft reopened during the exit motion, and ignores a request while collapsed', () => {
     bindings.dismissed.mockClear();
+    bindings.closeRequested.mockClear();
     const popup = {};
     expanded = false;
-    handler('capture:wa-hide', 'quick-ticket-composer')(cancelable({ target: popup }), popup);
+    handler('capture:kui-request-close', 'quick-ticket-composer')(cancelable({ target: popup }), popup);
+    expect(bindings.closeRequested).not.toHaveBeenCalled();
     expanded = true;
-    handler('capture:wa-after-hide', 'quick-ticket-composer')({ target: popup }, popup);
+    handler('capture:kui-request-close', 'quick-ticket-composer')(cancelable({ target: popup }), popup);
+    expect(closing).toBe(true);
+    // Reopening reverses Kerf's exit, and the host forgets the request.
+    bindings.expand();
+    handler('capture:close', 'quick-ticket-composer')({ target: popup }, popup);
     expect(bindings.dismissed).not.toHaveBeenCalled();
-    handler('capture:wa-hide', 'quick-ticket-composer')(cancelable({ target: popup }), popup);
-    handler('capture:wa-show', 'quick-ticket-composer')({ target: popup }, popup);
-    handler('capture:wa-after-hide', 'quick-ticket-composer')({ target: popup }, popup);
+    // A request then a reopen then a later minimize's close still keeps the draft.
+    expanded = false;
+    handler('capture:close', 'quick-ticket-composer')({ target: popup }, popup);
     expect(bindings.dismissed).not.toHaveBeenCalled();
   });
 

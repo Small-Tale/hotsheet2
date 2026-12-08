@@ -140,6 +140,8 @@ export interface HotSheetAppDependencies {
   composerCategory: Signal<string>;
   composerDetails: Signal<string>;
   composerExpanded: Signal<boolean>;
+  /** An accepted close request is running the composer's exit motion (HS2-CR912H). */
+  composerClosing: Signal<boolean>;
   composerScreening: Signal<boolean>;
   composerSubmitting: Signal<boolean>;
   composerTitle: Signal<string>;
@@ -307,6 +309,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
     composerCategory,
     composerDetails,
     composerExpanded,
+    composerClosing,
     composerScreening,
     composerSubmitting,
     composerTitle,
@@ -656,6 +659,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
         <ConfirmationDialog request={confirmation.current.value} activeReaderId={activeReaderId} />
         <QuickTicketComposer
           expanded={composerExpanded.value}
+          closing={composerClosing.value}
           title={composerTitle.value}
           followUpSource={followUpSource()}
           details={composerDetails.value}

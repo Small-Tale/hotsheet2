@@ -1,15 +1,15 @@
-import '@awesome.me/webawesome/dist/components/dialog/dialog.js';
 import '@awesome.me/webawesome/dist/styles/utilities/visually-hidden.css';
 import './quick-ticket-composer.css';
 
 import { Button } from '@kerfjs/ui/button';
-import { foregroundColorVar } from '@kerfjs/ui/css-values';
+import { foregroundColorVar, remify } from '@kerfjs/ui/css-values';
 import { FileDropZone, FilePickerTrigger } from '@kerfjs/ui/file-picker';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu } from '@kerfjs/ui/popup-menu';
 import { Row } from '@kerfjs/ui/row';
 import { Select } from '@kerfjs/ui/select';
 import { StateBanner } from '@kerfjs/ui/state-banner';
+import { DialogSurface, openDialog } from '@kerfjs/ui/surface-scaffold';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
 import { ChevronDown, Clock3, Minus, Paperclip, Plus, Star, Trash2, TriangleAlert, Upload } from 'lucide';
@@ -17,7 +17,6 @@ import { ChevronDown, Clock3, Minus, Paperclip, Plus, Star, Trash2, TriangleAler
 import { SEARCH_AND_COMPOSER_ACTIONS, SEARCH_AND_COMPOSER_TARGETS } from '../interaction-attrs/search-and-composer';
 import { SHELL_AND_GLOBAL_TARGETS } from '../interaction-attrs/shell-and-global';
 import { NEW_TICKET_COMPOSER_DROP_KEY } from '../ticket-drop-target';
-import { quietWebAwesomeNativeDialog } from '../wa-dialog-semantics';
 import {
   type NewTicketDestination,
   newTicketDestinationActive,
@@ -31,6 +30,11 @@ import { TicketPrioritySelect } from './ticket-priority-select';
 const WARNING_TEXT = foregroundColorVar('--wa-color-warning-on-quiet');
 export interface QuickTicketComposerProps {
   expanded?: boolean;
+  /**
+   * An accepted close request is running Kerf's exit motion: the dialog is closing but keeps showing
+   * the draft until it has closed (HS2-CR912H).
+   */
+  closing?: boolean;
   title?: string;
   followUpSource?: string;
   details?: string;
@@ -74,11 +78,6 @@ export interface QuickTicketComposerProps {
   dropTarget?: boolean;
 }
 
-export interface QuickTicketDialogElement extends HTMLElement {
-  open: boolean;
-  show(): Promise<void>;
-}
-
 /**
  * Whether staged new-ticket files are stranded: the selected source cannot take attachments, so
  * creation is blocked until the user removes them or picks a source that can (HS2-8HHHK3).
@@ -94,49 +93,61 @@ export function strandedNewTicketAttachments(attachmentCount: number, attachment
   return !attachmentsEnabled && attachmentCount > 0;
 }
 
+/** The composer's Kerf DialogSurface, a native `<dialog>` (HS2-CR912H). */
+function composerDialog(root: ParentNode): HTMLDialogElement | null {
+  return root.querySelector<HTMLDialogElement>(SEARCH_AND_COMPOSER_TARGETS.quickTicketComposer.selector);
+}
+
+/**
+ * Open the expanded composer as a modal. The controlled-open pass opens it after each render too;
+ * this covers a caller that wants it open before that pass runs. Returns false when it already is.
+ */
 export function showQuickTicketComposer(root: ParentNode): boolean {
-  const dialog = root.querySelector<QuickTicketDialogElement>('[data-component="quick-ticket-composer"]');
-  if (!dialog) return false;
-  if (dialog.childElementCount === 0) {
-    requestAnimationFrame(() => showQuickTicketComposer(root));
-    return false;
-  }
-  // The host is the one exposed dialog; Web Awesome 3.14 would also label the shadow dialog.
-  const nativeDialog = quietWebAwesomeNativeDialog(dialog);
-  if (dialog.open && (!nativeDialog || nativeDialog.open)) return false;
-  void dialog.show();
+  const dialog = composerDialog(root);
+  if (!dialog?.isConnected || dialog.getAttribute('data-controlled-open') !== 'true') return false;
+  if (dialog.open && dialog.matches(':modal')) return false;
+  openDialog(dialog);
   return true;
 }
 
 /** The open composer's visible panel, which minimize and restore motion fly from and to (HS2-3JR0ZH). */
 export function quickTicketComposerPanel(root: ParentNode): Element | null {
-  const dialog = root.querySelector('[data-component="quick-ticket-composer"]');
-  return dialog?.shadowRoot?.querySelector('dialog') ?? null;
+  const dialog = composerDialog(root);
+  return dialog?.open ? dialog : null;
+}
+
+/** The composer while it runs its exit motion after the app closed it, else null. */
+export function quickTicketComposerClosing(root: ParentNode): HTMLDialogElement | null {
+  const dialog = composerDialog(root);
+  return dialog?.open && dialog.getAttribute('data-controlled-open') === 'false' ? dialog : null;
 }
 
 /**
- * Settles once the composer has finished closing, so a restore right after a minimize does not ask
- * Web Awesome to show a dialog that is still running its hide (HS2-3JR0ZH).
+ * Settles once the composer has finished closing, so a restore right after a minimize does not fly
+ * into a dialog that is still running its exit motion (HS2-3JR0ZH). Kerf closes the native dialog when
+ * that motion ends, which fires `close`; a reopen meanwhile reverses the exit, so it settles too.
  */
 export function quickTicketComposerHidden(root: ParentNode): Promise<void> {
-  const host = root.querySelector('[data-component="quick-ticket-composer"]'),
-    closing = host?.shadowRoot?.querySelector('dialog')?.open === true && !(host as { open?: boolean }).open;
-  if (!host || !closing) return Promise.resolve();
+  const dialog = quickTicketComposerClosing(root);
+  if (!dialog) return Promise.resolve();
   return new Promise((resolve) => {
-    host.addEventListener(
-      'wa-after-hide',
-      () => {
-        resolve();
-      },
-      { once: true },
-    );
+    const observer = new MutationObserver(() => {
+      if (dialog.getAttribute('data-controlled-open') === 'true') done();
+    });
+    function done() {
+      observer.disconnect();
+      dialog?.removeEventListener('close', done);
+      resolve();
+    }
+    dialog.addEventListener('close', done, { once: true });
+    observer.observe(dialog, { attributes: true, attributeFilter: ['data-controlled-open'] });
   });
 }
 
 export function focusQuickTicketComposerTitle(root: ParentNode): boolean {
   const input = root.querySelector<HTMLElement>('[name="new-ticket-title"]');
   if (!input) return false;
-  const composer = input.closest('[data-component="quick-ticket-composer"]'),
+  const composer = input.closest(SEARCH_AND_COMPOSER_TARGETS.quickTicketComposer.selector),
     active = input.ownerDocument.activeElement;
   // Deferred open/restore/staging frames must not override a newer field choice (HS2-2QR67T).
   if (active && active !== input && composer?.contains(active)) return false;
@@ -210,6 +221,7 @@ function NewTicketDestinationControl({
 
 export function QuickTicketComposer({
   expanded = false,
+  closing = false,
   title = '',
   followUpSource,
   details = '',
@@ -243,35 +255,35 @@ export function QuickTicketComposer({
   // A source without Up Next never shows the star pressed, even when the draft chose it elsewhere.
   const upNext = requestedUpNext && !upNextDisabledReason;
   return (
-    <wa-dialog
-      class="quick-ticket-dialog"
-      {...SEARCH_AND_COMPOSER_TARGETS.quickTicketComposer.attrs}
-      data-key="quick-ticket-composer"
+    // Kerf DialogSurface owns the modal panel, title, Close, width, and viewport cap (HS2-CR912H); the
+    // controlled-open pass opens and closes it from `expanded`. A close request clears that state in
+    // the same turn (quick-ticket-composer-interactions.ts).
+    <DialogSurface
       label={followUpSource ? `Create follow-up to ${followUpSource}` : 'Create ticket'}
-      role="dialog"
-      aria-modal={expanded ? 'true' : 'false'}
-      aria-label={followUpSource ? `Create follow-up to ${followUpSource}` : 'Create ticket'}
-      // Kerf 5.0.0-beta.56 leaves a custom element's role/aria-* alone when the template omits it, so
-      // every state renders an explicit value rather than relying on the morph to remove it.
-      aria-hidden={expanded ? 'false' : 'true'}
-      inert={expanded ? undefined : true}
-      open={expanded || undefined}
-      data-controlled-open={String(expanded)}
+      preferredWidth={remify(928)}
+      viewportGutter={remify(16)}
+      bodyInset="none"
+      rootAttributes={{
+        ...SEARCH_AND_COMPOSER_TARGETS.quickTicketComposer.attrs,
+        'data-key': 'quick-ticket-composer',
+        'data-controlled-open': String(expanded),
+      }}
+      headerActions={
+        // Minimize keeps the draft and lists it in the Minimized Tickets control, with the reader's
+        // Minimize icon beside the dialog's Close (HS2-3JR0ZH).
+        expanded || closing ? (
+          <Button
+            emphasis="plain"
+            action={SEARCH_AND_COMPOSER_ACTIONS.minimizeTicketComposer.value}
+            disabled={submitting}
+            ariaLabel="Minimize New Ticket"
+            title="Minimize"
+            icon={<LucideIcon icon={Minus} name="minus" />}
+          />
+        ) : undefined
+      }
     >
-      {/* Minimize keeps the draft and lists it in the Minimized Tickets control, with the reader's
-          Minimize icon beside the dialog's Close (HS2-3JR0ZH). */}
-      {expanded && (
-        <Button
-          slot="header-actions"
-          emphasis="plain"
-          action={SEARCH_AND_COMPOSER_ACTIONS.minimizeTicketComposer.value}
-          disabled={submitting}
-          ariaLabel="Minimize New Ticket"
-          title="Minimize"
-          icon={<LucideIcon icon={Minus} name="minus" />}
-        />
-      )}
-      {expanded && (
+      {(expanded || closing) && (
         <form
           class="quick-ticket-composer"
           {...SEARCH_AND_COMPOSER_ACTIONS.createTicketForm.attrs}
@@ -449,7 +461,7 @@ export function QuickTicketComposer({
                 emphasis="plain"
                 action={'cancel-ticket-composer'}
                 disabled={submitting}
-                rootAttributes={{ 'data-dialog': 'close' }}
+                rootAttributes={{ 'data-dialog-close': '' }}
               >
                 Cancel
               </Button>
@@ -469,6 +481,6 @@ export function QuickTicketComposer({
           )}
         </form>
       )}
-    </wa-dialog>
+    </DialogSurface>
   );
 }

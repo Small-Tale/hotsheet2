@@ -16,8 +16,9 @@ interface KerfProfile {
  * so only these 4 remained (HS2-23GC8C). HS2-5FFT4J retired the ticket inspector panel's KUI-L008 entry
  * with a literal-union root class, leaving 3. Kerf beta.140 (KF-F24ZM8, KF-7MBEBY) made the
  * terminal-dashboard KUI-L004 and sidebar-panel KUI-L008 entries suppress nothing, leaving 1 (HS2-KPZY3Y).
+ * HS2-CR912H moved the quick ticket composer onto Kerf DialogSurface and retired the last one.
  */
-const PROFILE_EXCEPTION_IDS = ['web-awesome-quick-ticket-parts'];
+const PROFILE_EXCEPTION_IDS: string[] = [];
 
 /**
  * HS2-AF1Q16: open Kerf tickets (kerf.hs2) whose capability retires an exception. Tests cannot
@@ -34,9 +35,7 @@ const OPEN_KERF_OWNERS: Record<string, string> = {};
  * there is no upstream gap. The rationale names the ticket as `Pending adoption HS2-XXXXXX:`, after
  * any rule-required `Reviewed HS2-XXXXXX:` prefix.
  */
-const ADOPTION_OWNERS: Record<string, string> = {
-  'HS2-CR912H': 'Move the quick ticket composer shell to Kerf DialogSurface',
-};
+const ADOPTION_OWNERS: Record<string, string> = {};
 
 interface KerfDoctorConfig {
   mode: string;
@@ -197,6 +196,20 @@ describe('Kerf application UI profile', () => {
       }))
       .filter(({ count }) => count > 0);
     expect(usages).toEqual([]);
+  });
+
+  it('HS2-CR912H keeps the remaining raw Web Awesome dialogs to a shrinking list', () => {
+    // Each move onto Kerf DialogSurface removes its file here; a new raw wa-dialog fails.
+    const raw = sourceFiles(new URL('./', import.meta.url))
+      .filter((url) => /<wa-dialog\b/.test(readFileSync(url, 'utf8')))
+      .map((url) => url.pathname.split('/src/')[1])
+      .sort();
+    expect(raw).toEqual([
+      'components/hs1-migration.tsx',
+      'components/not-working-dialog.tsx',
+      'components/terminal-rename-dialog.tsx',
+      'components/ticket-source-setup-dialog.tsx',
+    ]);
   });
 
   it('HS2-GPAHY2 highlights matched spans with Kerf Mark, never a raw or app-styled mark element', () => {

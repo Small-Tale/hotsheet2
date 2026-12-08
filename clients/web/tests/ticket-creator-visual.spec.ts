@@ -123,11 +123,11 @@ test('captures the wide Create ticket modal opaque over the inspector once its f
     .getByRole('button', { name: /New ticket/ })
     .first()
     .click();
-  const host = page.locator('wa-dialog.quick-ticket-dialog');
+  const host = page.locator('[data-dialog-component="quick-ticket-composer"]');
   await expect(page.getByRole('dialog', { name: 'Create ticket' })).toBeVisible();
   const panel = () =>
     host.evaluate((node) => {
-      const dialog = node.shadowRoot!.querySelector('dialog')!,
+      const dialog = node as HTMLDialogElement,
         style = getComputedStyle(dialog),
         canvas = document.createElement('canvas');
       canvas.width = canvas.height = 1;
@@ -142,22 +142,91 @@ test('captures the wide Create ticket modal opaque over the inspector once its f
         animating: dialog.getAnimations().some((animation) => animation.playState === 'running'),
       };
     });
-  for (const [label, width] of [
-    ['wide', 1280],
-    ['medium', 900],
-    ['narrow', 390],
-    ['wide-again', 1280],
-  ] as const) {
-    await page.setViewportSize({ width, height: 900 });
-    await waitForSettledMotion(page);
-    const settled = await panel();
-    // The shared settle wait sees the shadow-root fade-in: the panel is fully opaque when captured.
-    expect(settled).toMatchObject({ opacity: '1', alpha: 255, animating: false });
-    if (width === 1280) {
-      // The wide panel overlaps the inspector's empty state, which it hides rather than shows through.
-      const text = (await empty.boundingBox())!;
-      expect(settled.right).toBeGreaterThan(text.x);
+  // HS2-CR912H: the Kerf DialogSurface panel in both color schemes, wide to narrow and back.
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [label, width] of [
+      ['wide', 1280],
+      ['medium', 900],
+      ['narrow', 390],
+      ['wide-again', 1280],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await waitForSettledMotion(page);
+      const settled = await panel();
+      // The shared settle wait sees the fade-in: the panel is fully opaque when captured.
+      expect(settled).toMatchObject({ opacity: '1', alpha: 255, animating: false });
+      // The panel keeps a 16px viewport gutter and never exceeds its 928px preferred width.
+      const box = (await host.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(15.5);
+      expect(box.x + box.width).toBeLessThanOrEqual(width - 15.5);
+      expect(box.width).toBeLessThanOrEqual(928.5);
+      expect(await host.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      if (width === 1280) {
+        // The wide panel overlaps the inspector's empty state, which it hides rather than shows through.
+        const text = (await empty.boundingBox())!;
+        expect(settled.right).toBeGreaterThan(text.x);
+      }
+      const name =
+        scheme === 'light'
+          ? `hs2-d7qm9d-create-ticket-${label}-${String(width)}`
+          : `hs2-cr912h-create-ticket-dark-${label}-${String(width)}`;
+      await page.screenshot({ path: `target/visual-captures/${name}.png` });
     }
-    await page.screenshot({ path: `target/visual-captures/hs2-d7qm9d-create-ticket-${label}-${String(width)}.png` });
   }
+  await page.emulateMedia({ colorScheme: 'light' });
+});
+
+// HS2-CR912H: Kerf DialogSurface close requests. Escape keeps the draft on screen through the exit
+// motion, then resets it and returns focus to the launcher; Minimize keeps the draft.
+test('closes the Kerf DialogSurface composer by Escape or Cancel and resets its draft only after closing (HS2-CR912H)', async ({
+  page,
+}) => {
+  await mockLayeredProjects(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const launcher = page.getByRole('button', { name: /New ticket/ }).first(),
+    dialog = page.getByRole('dialog', { name: 'Create ticket' }),
+    title = dialog.getByRole('textbox', { name: 'Ticket Title' });
+  await launcher.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveJSProperty('open', true);
+  expect(await dialog.evaluate((node) => node.matches(':modal')), 'modal').toBe(true);
+  await expect(title).toBeFocused();
+  await title.fill('A draft to dismiss');
+  // Record whether the form was still there, with its draft, when the native dialog closed: a window
+  // capture listener runs before the app's own close handler resets the draft.
+  await dialog.evaluate((node) => {
+    window.addEventListener(
+      'close',
+      (event) => {
+        if (event.target !== node) return;
+        (window as typeof window & { __formAtClose?: boolean }).__formAtClose =
+          node.querySelector<HTMLInputElement>('[name="new-ticket-title"]')?.value === 'A draft to dismiss';
+      },
+      { capture: true, once: true },
+    );
+  });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  expect(
+    await page.evaluate(() => (window as typeof window & { __formAtClose?: boolean }).__formAtClose),
+    'form at close',
+  ).toBe(true);
+  await expect(page.locator('[data-dialog-component="quick-ticket-composer"] form')).toHaveCount(0);
+  await expect(launcher).toBeFocused();
+  await launcher.click();
+  await expect(title).toHaveValue('');
+  await title.fill('Cancelled draft');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await launcher.click();
+  await expect(title).toHaveValue('');
+  // Kerf's own Close button closes it the same way.
+  await title.fill('Closed draft');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await launcher.click();
+  await expect(title).toHaveValue('');
 });

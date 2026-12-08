@@ -118,6 +118,8 @@ export const workspaceSortDirection = signal<WorkspaceSortDirection>(
   defaultWorkspaceSortDirection(workspaceSort.value),
 );
 export const composerExpanded = signal(false);
+/** The demo composer runs its exit motion after an accepted close request (HS2-CR912H). */
+export const composerClosing = signal(false);
 export const composerTitle = signal('');
 export const composerDetails = signal('');
 export const composerCategory = signal('task');
@@ -329,6 +331,7 @@ export function createDemoTicket(): boolean {
     ...collectionTickets.value.map((ticket) => ({ ...ticket, selected: false })),
   ];
   composerExpanded.value = false;
+  composerClosing.value = false;
   composerTitle.value = '';
   composerDetails.value = '';
   composerUpNext.value = false;
@@ -770,10 +773,20 @@ function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
       expand: (trigger) => {
         if (document.activeElement !== trigger) trigger.focus({ preventScroll: true });
         composerExpanded.value = true;
+        // Reopening during the exit motion reverses it, so its close never fires.
+        composerClosing.value = false;
         requestAnimationFrame(() => requestAnimationFrame(() => showQuickTicketComposer(root)));
       },
       expanded: () => composerExpanded.value,
       canHide: () => true,
+      closeRequested: () => {
+        composerClosing.value = true;
+        composerExpanded.value = false;
+      },
+      closing: () => composerClosing.value,
+      closed: () => {
+        composerClosing.value = false;
+      },
       dismissed: () => {
         composerExpanded.value = false;
         composerTitle.value = '';

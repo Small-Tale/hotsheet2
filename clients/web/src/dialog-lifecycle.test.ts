@@ -59,17 +59,21 @@ describe('dialog lifecycle event contracts', () => {
     // HS2-NRW5ZR moved the composer gestures into the shared wireQuickTicketComposer helper.
     const helper = readFileSync(new URL('./components/quick-ticket-composer-interactions.ts', import.meta.url), 'utf8');
     expect(source).toMatchSource(
-      /wireQuickTicketComposer\(document\.body,\{expand:openTicketComposer,expanded:\(\)=>composerExpanded\.value,canHide:\(\)=>!composerSubmitting\.value,dismissed:resetTicketComposer/,
+      /wireQuickTicketComposer\(document\.body,\{expand:openTicketComposer,expanded:\(\)=>composerExpanded\.value,canHide:\(\)=>!composerSubmitting\.value,closeRequested:/,
     );
+    expect(source).toMatchSource(/closing:\(\)=>composerClosing\.value,[^\n]*dismissed:resetTicketComposer/);
     expect(helper).toMatchSource(
       /SEARCH_AND_COMPOSER_ACTIONS\.expandTicketComposer\.selector,\(_event,target\)=>\{bindings\.expand\(/,
     );
+    // HS2-CR912H: Kerf DialogSurface's close request refuses while submitting and otherwise clears the
+    // open state at once; the native close then resets the draft unless the composer reopened.
     expect(helper).toMatchSource(
-      /delegateCapture\(root,'wa-hide',COMPOSER,[^\n]*!bindings\.canHide\(\)\)event\.preventDefault\(\)/,
+      /delegateCapture\(root,'kui-request-close',COMPOSER,[^\n]*!bindings\.canHide\(\)\)\{event\.preventDefault\(\);return;\}if\(bindings\.expanded\(\)\)bindings\.closeRequested\(\)/,
     );
     expect(helper).toMatchSource(
-      /delegateCapture\(root,'wa-after-hide',COMPOSER,[^\n]*bindings\.expanded\(\)\)bindings\.dismissed\(\)/,
+      /delegateCapture\(root,'close',COMPOSER,[^\n]*!bindings\.closing\(\)\)return;bindings\.closed\(\);if\(!bindings\.expanded\(\)\)bindings\.dismissed\(\)/,
     );
+    expect(helper).not.toMatch(/wa-(?:show|hide|after-hide)/);
     expect(source).not.toMatch(/if\(composerExpanded\.value\)resetTicketComposer\(\).*ticketContextMenu/);
     expect(source).toMatchSource(/function closeProjectIds\([^\n]*resetTicketComposer\(\)/);
     expect(source).toMatchSource(/function activateOpenProject\([^\n]*resetTicketComposer\(false\)/);

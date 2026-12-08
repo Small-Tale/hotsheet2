@@ -35,12 +35,5 @@
       "rationale": "Kerf ProgressRing owns the live-claim ETA indicator after HS2-SKD293."
     }
   },
-  "exceptions": [
-    {
-      "id": "web-awesome-quick-ticket-parts",
-      "rules": ["KUI-L011"],
-      "target": "src/components/quick-ticket-composer.css",
-      "rationale": "Pending adoption HS2-CR912H: QuickTicketComposer still renders a raw wa-dialog and sets its ::part(dialog) viewport height and pointer events and its ::part(body) padding. Kerf DialogSurface already exposes preferred width, viewport maximum, and content layout, so this is app adoption work rather than a Kerf gap; the exception goes when HS2-CR912H moves the shell to DialogSurface."
-    }
-  ]
+  "exceptions": []
 }

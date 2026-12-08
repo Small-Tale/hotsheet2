@@ -23,6 +23,7 @@ import type { BulkTicketDialogState } from '../components/bulk-ticket-dialog';
 import type { MarkdownEditorMode } from '../components/markdown-editor';
 import {
   focusQuickTicketComposerTitle,
+  quickTicketComposerClosing,
   showQuickTicketComposer,
   STRANDED_ATTACHMENTS_MESSAGE,
   strandedNewTicketAttachments,
@@ -54,7 +55,6 @@ import {
 } from '../feedback-needed';
 import type { InlineFeedbackReply } from '../feedback-replies';
 import { syncFocusedDraftControl } from '../focused-draft-sync';
-import { SEARCH_AND_COMPOSER_TARGETS } from '../interaction-attrs/search-and-composer';
 import { beginInteractionTiming } from '../interaction-performance';
 import { data } from '../interactions/dom';
 import type { Control, NotWorkingTarget, PendingEvidence, Project } from '../interactions/types';
@@ -2881,22 +2881,21 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     openTicketComposer();
   }
   /**
-   * Run `focus` once the closing composer dialog has handed focus back to its launcher. Web Awesome
-   * restores that focus in a task after its hide animation ends, so a fixed delay raced it on a busy
-   * main thread: the editor took focus first, the restore moved it to the launcher, and the blur
-   * closed the new ticket's details editor (HS2-8YHY6V).
+   * Run `focus` once the closing composer dialog has handed focus back to its launcher. The native
+   * dialog restores that focus when Kerf closes it at the end of its exit motion, so a fixed delay
+   * raced it on a busy main thread: the editor took focus first, the restore moved it to the
+   * launcher, and the blur closed the new ticket's details editor (HS2-8YHY6V, HS2-CR912H).
    */
   function afterComposerFocusRestore(focus: () => void) {
-    const dialog = document.querySelector<HTMLElement>(SEARCH_AND_COMPOSER_TARGETS.quickTicketComposer.selector),
-      closing = dialog?.shadowRoot?.querySelector('dialog')?.open;
-    if (!dialog || !closing) {
+    const closing = quickTicketComposerClosing(document);
+    if (!closing) {
       window.setTimeout(focus, 0);
       return;
     }
-    dialog.addEventListener(
-      'wa-after-hide',
+    closing.addEventListener(
+      'close',
       () => {
-        // The restore is queued just before this event; focus in the task after it.
+        // The restore runs as the dialog closes, just before this event; focus in the task after it.
         window.setTimeout(focus, 0);
       },
       { once: true },

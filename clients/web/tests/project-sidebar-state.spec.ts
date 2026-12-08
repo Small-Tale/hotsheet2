@@ -181,7 +181,7 @@ test('never renders one project sidebar with another Project Statistics', async 
   await expect(summary).toHaveAccessibleName('Open project statistics: 2 completed today, 4 in progress');
   await page.getByRole('button', { name: 'New ticket…' }).click();
   await page.getByRole('dialog', { name: 'Create ticket' }).getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.locator('[data-component="quick-ticket-composer"]')).toBeHidden();
+  await expect(page.locator('[data-dialog-component="quick-ticket-composer"]')).toBeHidden();
   await expect(summary).toHaveAccessibleName('Open project statistics: 2 completed today, 4 in progress');
   await page.waitForTimeout(350);
   await page.screenshot({ path: 'target/visual-captures/hs2-brdmbb-project-stats-wide.png', fullPage: true });

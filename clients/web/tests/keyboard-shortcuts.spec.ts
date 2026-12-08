@@ -150,7 +150,7 @@ test('drives views, panels, tab cycling, and the composer from the keyboard (HS2
   const appShell = page.locator('[data-component="app-shell"]');
   const inspectorRegion = appShell.locator('#app-right-rail');
   const drawer = page.locator('[data-component="terminal-drawer"]');
-  const composer = page.locator('[data-component="quick-ticket-composer"]');
+  const composer = page.locator('[data-dialog-component="quick-ticket-composer"]');
   await expect(list).toBeVisible();
   // Anchor focus on a stable, non-editable toolbar control (no-op: already the list view) so the first
   // keydown dispatches from an attached node and reaches the document-level dispatcher.
@@ -313,7 +313,7 @@ test('every editable default command shortcut reaches its handler from a macOS k
   const appShell = page.locator('[data-component="app-shell"]');
   const inspectorRegion = appShell.locator('#app-right-rail');
   const drawer = page.locator('[data-component="terminal-drawer"]');
-  const composer = page.locator('[data-component="quick-ticket-composer"]');
+  const composer = page.locator('[data-dialog-component="quick-ticket-composer"]');
   const workspaceGrid = page.getByRole('button', { name: 'Workspace Grid', exact: true });
   const allStats = page.getByRole('button', { name: 'Cross-Project Stats' });
   const search = page.getByRole('searchbox', { name: 'Search tickets' });

@@ -1,8 +1,8 @@
-/* QuickTicketComposer: Kerf Row and Text own the source cluster, footer copy, and attachment messages
-   and notices (HS2-PZB8T3). These rules lay out the composer's own dialog (Web Awesome dialog parts
-   under the existing L011 exception), form grid, priority/milestone placement row, auto-growing details textarea,
-   staged-attachment rows, drop zone, and mobile stacking, which no Kerf component
-   expresses. */
+/* QuickTicketComposer: Kerf DialogSurface owns the modal panel, title, Close, width, and viewport cap
+   (HS2-CR912H); Kerf Row and Text own the source cluster, footer copy, and attachment messages and
+   notices (HS2-PZB8T3). These rules lay out the composer's form grid, priority/milestone placement row,
+   auto-growing details textarea, staged-attachment rows, drop zone, and mobile stacking, which no Kerf
+   component expresses. */
 /* This app-owned drop shell surrounds a Kerf Button; the shell alone draws drag feedback. */
 .quick-ticket-composer__launcher {
   display: inline-flex;
@@ -12,21 +12,8 @@
 .quick-ticket-composer__launcher:is([data-dragging='true'], [data-dragging-ticket='true']) {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--wa-color-focus) 40%, transparent);
 }
-.quick-ticket-dialog {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  --width: min(remify(928px), calc(100vw - remify(32px)));
-}
-.quick-ticket-dialog::part(dialog) {
-  max-height: calc(100vh - remify(32px));
-  pointer-events: auto;
-}
-.quick-ticket-dialog::part(body) {
-  padding: 0;
-}
-/* The form always renders inside the wa-dialog panel, which already provides the container
-   chrome, so it carries no border/shadow of its own (that inner brand-colored rounded border
+/* The form always renders inside the DialogSurface panel, which already provides the container
+   chrome and surface, so it carries no border, shadow, or fill of its own (that inner brand-colored rounded border
    read as a stray "focus outline" below the dialog title — HS2-Q7WJ6T). The radius is kept so
    the drag drop-target highlight below stays rounded. */
 .quick-ticket-composer {
@@ -36,7 +23,6 @@
   width: 100%;
   padding: var(--kui-space-m);
   border-radius: remify(11.2px);
-  background: var(--wa-color-surface-default);
   grid-template-columns: minmax(0, 1fr) minmax(remify(192px), remify(240px));
   gap: var(--kui-space-m);
 }

@@ -1279,7 +1279,13 @@ export async function startHotSheetWebClient() {
     composerAttachmentMessage = signal(''),
     composerAttachmentError = signal(false),
     composerScreening = signal(false),
-    composerSubmitting = signal(false);
+    composerSubmitting = signal(false),
+    // An accepted close request keeps the draft on screen through the exit motion (HS2-CR912H).
+    composerClosing = signal(false);
+  // Reopening during that motion reverses it, so the superseded close never fires: forget it.
+  effect(() => {
+    if (composerExpanded.value) composerClosing.value = false;
+  });
   let projectSessionTimer: number | undefined,
     restoringProjectSession = false,
     projectSessionDirtyDuringRestore = false,
@@ -8153,6 +8159,7 @@ export async function startHotSheetWebClient() {
     composerCategory,
     composerDetails,
     composerExpanded,
+    composerClosing,
     composerScreening,
     composerSubmitting,
     composerTitle,
@@ -9300,6 +9307,7 @@ export async function startHotSheetWebClient() {
     openTicketComposer,
     composerSubmitting,
     composerExpanded,
+    composerClosing,
     resetTicketComposer,
     minimizeTicketComposer: () => {
       void minimizedComposerControls.minimize();
