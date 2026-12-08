@@ -386,7 +386,9 @@ by the follower's own requests, never by a timer:
   nothing is repaired. A writer never fails or waits: a missing channel has no waiters, a full
   socket already holds a wake, and a socket that refuses (its waiter was killed) is removed.
   Starting to listen also removes sockets whose process has exited and channels left empty; a
-  dropped listener removes its socket and an emptied channel.
+  dropped listener removes its socket and an emptied channel. A channel is empty until its new
+  waiter's socket is bound, so a waiter whose channel is removed that way while it binds
+  recreates it and retries (bounded), rather than waiting without that channel (HS2-PDQFW9).
 - Ticket-store writes wake the same waiters (HS2-WMTD66). Claims, releases and edits go through
   `hotsheet-ticketing`, not the pool, so each durable ticket write (`FsStore` ticket writes and
   the ticket-with-attachments commit) also notifies a second channel. That channel is keyed by

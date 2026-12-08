@@ -7235,8 +7235,10 @@ Consumer tests on it (no `fseventsd` timing):
   dropping one removes its socket but keeps the others; repeated writes each wake and invalid
   names or raw datagrams are dropped; base and channel are 0700 and sockets 0600; an unsafe base
   (0755) or a symlinked channel is refused and never notified; listening prunes sockets of exited
-  processes and emptied channels but keeps live waiters. `hotsheet-jobs/tests/wake.rs` re-runs its
-  own binary as the writer process (cross-process).
+  processes and emptied channels but keeps live waiters. `hotsheet-sync/src/wake.rs # hs2_pdqfw9_*`
+  (HS2-PDQFW9): 2000 listens each recreate a channel while another thread keeps pruning the base,
+  and none fails (before the fix over half failed as an unsafe directory or a bind error).
+  `hotsheet-jobs/tests/wake.rs` re-runs its own binary as the writer process (cross-process).
   `hotsheet-coordination worker_view::tests::hs2_6ygpf9_a_stream_that_lags_after_proof_is_woken_by_the_writer`:
   the stream is proven live and then held (the HS2-GE6B3K gap), and a registration from another
   coordinator wakes the view at once with a single rescan.

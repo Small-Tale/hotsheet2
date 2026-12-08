@@ -115,9 +115,11 @@ mod unix {
 
     /// A real directory, owned by the effective user, that no one else can enter.
     fn private_directory(path: &Path) -> bool {
-        fs::symlink_metadata(path).is_ok_and(|metadata| {
-            metadata.is_dir() && metadata.uid() == user_id() && metadata.mode() & 0o777 == 0o700
-        })
+        fs::symlink_metadata(path).is_ok_and(|metadata| private(&metadata))
+    }
+
+    fn private(metadata: &fs::Metadata) -> bool {
+        metadata.is_dir() && metadata.uid() == user_id() && metadata.mode() & 0o777 == 0o700
     }
 
     fn ensure_private_directory(path: &Path) -> io::Result<()> {
@@ -126,7 +128,10 @@ mod unix {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
-        if private_directory(path) {
+        // HS2-PDQFW9: another waiter's prune or departure removes an empty channel, so the
+        // directory can vanish right after it was created or found. Report that as
+        // `NotFound`, which the caller retries, rather than as an unsafe directory.
+        if private(&fs::symlink_metadata(path)?) {
             Ok(())
         } else {
             Err(io::Error::new(
@@ -198,16 +203,20 @@ mod unix {
             prune_departed(&self.base);
             let mut attempts = 0;
             let (socket, path) = loop {
-                ensure_private_directory(&self.directory)?;
-                let path = self.directory.join(format!(
-                    "{}-{}.sock",
-                    std::process::id(),
-                    ulid::Ulid::new().to_string().to_ascii_lowercase()
-                ));
-                match UnixDatagram::bind(&path) {
-                    Ok(socket) => break (socket, path),
-                    // Another waiter removed the empty channel between our check and bind.
-                    Err(error) if error.kind() == io::ErrorKind::NotFound && attempts < 8 => {
+                // HS2-PDQFW9: until this waiter's socket is in it, the channel is empty, and
+                // any other waiter starting up (`prune_departed`) or leaving removes it. That
+                // race is retried; failing left the waiter without this channel's wakes.
+                let bound = ensure_private_directory(&self.directory).and_then(|()| {
+                    let path = self.directory.join(format!(
+                        "{}-{}.sock",
+                        std::process::id(),
+                        ulid::Ulid::new().to_string().to_ascii_lowercase()
+                    ));
+                    UnixDatagram::bind(&path).map(|socket| (socket, path))
+                });
+                match bound {
+                    Ok(bound) => break bound,
+                    Err(error) if channel_vanished(&error) && attempts < CHANNEL_ATTEMPTS => {
                         attempts += 1;
                     }
                     Err(error) => return Err(error),
@@ -236,6 +245,17 @@ mod unix {
                 }
             }
         }
+    }
+
+    /// How often [`WakeChannel::listen`] recreates a channel removed while it was binding.
+    /// Each retry needs another waiter to empty the channel in that instant, so the bound
+    /// is reached only if something keeps removing it.
+    const CHANNEL_ATTEMPTS: u32 = 64;
+
+    /// The channel directory was removed while a waiter was binding in it: `ENOENT`, or
+    /// `EINVAL` on macOS when the directory goes during the bind itself.
+    fn channel_vanished(error: &io::Error) -> bool {
+        error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(libc::EINVAL)
     }
 
     /// Whether a process with this id exists (possibly another user's).
@@ -577,6 +597,39 @@ mod tests {
         assert!(live.path().exists(), "a live waiter is kept");
         assert_eq!(live_channel.notify("state.json").delivered, 1);
         assert_eq!(received.recv_timeout(BOUND).unwrap(), "state.json");
+    }
+
+    /// HS2-PDQFW9: another waiter starting up prunes empty channels, so a channel this
+    /// waiter just created can vanish before it binds. Listening retries instead of failing,
+    /// which had left a waiter without its ticket channel (Linux CI, 1 of 2 listeners).
+    #[test]
+    fn hs2_pdqfw9_listening_survives_a_concurrent_prune_of_its_new_channel() {
+        let (_root, base, identity) = base();
+        let channel = WakeChannel::in_base(&base, &identity);
+        // Create the base so the pruner has something to sweep from the start.
+        drop(listening(&channel));
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let pruner = {
+            let (base, stop) = (base.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    unix::prune_departed(&base);
+                }
+            })
+        };
+        let mut failures = Vec::new();
+        for _ in 0..2_000 {
+            // Each drop removes the emptied channel, so every listen recreates it.
+            match channel.listen(|_| {}) {
+                Ok(listener) => drop(listener),
+                Err(error) => failures.push(error.to_string()),
+            }
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        pruner.join().unwrap();
+        failures.sort();
+        failures.dedup();
+        assert!(failures.is_empty(), "failed: {failures:?}");
     }
 
     #[test]
