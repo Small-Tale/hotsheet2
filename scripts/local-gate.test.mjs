@@ -3103,3 +3103,15 @@ test('HS2-5XX64Y every lifecycle binding names real paths and markers that resol
       assert.ok(markedTitles(spec, marker).length > 0, `${marker} names a test in ${binding.spec}`);
   }
 });
+
+test('HS2-N6QQYX browser witnesses never select a quarantined title Playwright grep-inverts', () => {
+  const quarantined = 'keeps primary 138-ticket interactions within the painted UI budget @quarantine HS2-WGZMQE';
+  const exercised = { specs: [], providerTitles: [quarantined, 'records a launch'] };
+  const stages = browserStages(['clients/web/src/state.ts'], false, [quarantined], {}, exercised, true);
+  const commands = stages.map((stage) => stage.command).join('\n');
+  assert.ok(!commands.includes('@quarantine'), commands);
+  assert.ok(commands.includes('records a launch'), commands);
+  const onlyQuarantined = { specs: [], providerTitles: [quarantined] };
+  const only = browserStages(['clients/web/src/state.ts'], false, [quarantined], {}, onlyQuarantined, true);
+  assert.ok(!only.map((stage) => stage.command).join('\n').includes('@quarantine'));
+});

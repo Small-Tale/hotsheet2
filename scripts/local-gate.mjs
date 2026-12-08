@@ -457,7 +457,10 @@ export function browserStages(
           'HS2-1DF5PQ: catalog-walking tests render every ux-demo entry, including a changed or new one',
         ]),
       );
-  patterns.push(...ranked(providerTitles.map(escapeTitle), BROWSER_RANK.changed));
+  // HS2-N6QQYX: a quarantined title is grep-inverted by the Playwright config, so selecting it
+  // alone would fail the stage with "No tests found"; docs/test-quarantine.md tracks those tests.
+  const runnable = (titles) => titles.filter((title) => !/@quarantine\b/.test(title));
+  patterns.push(...ranked(runnable(providerTitles).map(escapeTitle), BROWSER_RANK.changed));
   if (changes.includes('clients/web/tests/providers.spec.ts') && !providerTitles.length) {
     files.add('tests/providers.spec.ts', BROWSER_RANK.changed);
     reasons.push('shared or unclassified provider fixture change requires the full affected file');
@@ -476,7 +479,7 @@ export function browserStages(
     reasons.push('shared application infrastructure without a narrower feature boundary requires the provider suite');
   }
   // HS2-R1D0S5: provider tests that render or exercise a changed module through its shipped parent.
-  patterns.push(...ranked((exercised?.providerTitles ?? []).map(escapeTitle), BROWSER_RANK.exercised));
+  patterns.push(...ranked(runnable(exercised?.providerTitles ?? []).map(escapeTitle), BROWSER_RANK.exercised));
   // Whole-file timing can defer Providers even when a shipped-parent witness is known.
   if (bestEffort && files.has('tests/providers.spec.ts')) {
     const exactPatterns = patterns.filter(
