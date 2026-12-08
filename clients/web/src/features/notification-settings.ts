@@ -87,7 +87,11 @@ export function createNotificationSettings(dependencies: {
     ruleEditor = signal<RuleEditorState | undefined>(undefined),
     busyChannels = signal<readonly string[]>([]),
     viewChoices = signal<readonly SavedViewChoice[]>([]);
-  let generation = 0;
+  let generation = 0,
+    // Each open or close of a dialog starts a new session, so a save that finishes after the person
+    // dismissed or replaced its dialog never closes or reopens the one now shown (HS2-YAME3D).
+    channelEditorSession = 0,
+    ruleEditorSession = 0;
 
   async function refresh() {
     const api = dependencies.api();
@@ -142,9 +146,25 @@ export function createNotificationSettings(dependencies: {
     }
   }
 
+  /**
+   * A save failed (HS2-YAME3D). The dialog that sent it shows the reason; when the person dismissed it
+   * or opened another one while the save was in flight, the reason is announced instead, and the
+   * dialog now open is left alone.
+   */
+  function failedEditor<T extends { busy: boolean; error?: string }>(
+    open: T | undefined,
+    stillOpen: boolean,
+    reason: unknown,
+  ): T | undefined {
+    if (stillOpen && open) return { ...open, busy: false, error: messageOf(reason) };
+    dependencies.notify?.(messageOf(reason));
+    return open;
+  }
+
   function openChannelEditor(id?: string) {
     const existing = id ? config.value?.channels.find((channel) => channel.id === id) : undefined;
     const notifier = existing?.notifier ?? notifiers.value?.notifiers[0]?.id ?? '';
+    channelEditorSession += 1;
     channelEditor.value = { id: existing?.id, notifier, busy: false };
   }
 
@@ -160,6 +180,7 @@ export function createNotificationSettings(dependencies: {
   }
 
   function closeChannelEditor() {
+    channelEditorSession += 1;
     channelEditor.value = undefined;
   }
 
@@ -167,7 +188,8 @@ export function createNotificationSettings(dependencies: {
     const editor = channelEditor.value,
       api = dependencies.api(),
       descriptor = notifiers.value?.notifiers.find((item) => item.id === editor?.notifier);
-    if (!editor || !api || !descriptor) return;
+    // A second Save while the first is in flight sends nothing (HS2-YAME3D).
+    if (!editor || editor.busy || !api || !descriptor) return;
     const existing = editor.id ? config.value?.channels.find((channel) => channel.id === editor.id) : undefined;
     const draft = channelDraftFromForm(descriptor, values, existing);
     if ('error' in draft) {
@@ -175,6 +197,7 @@ export function createNotificationSettings(dependencies: {
       return;
     }
     channelEditor.value = { ...editor, busy: true, error: undefined };
+    const session = channelEditorSession;
     const taken = config.value?.channels.map((channel) => channel.id) ?? [];
     const id = editor.id ?? channelIdFrom(draft.label ?? descriptor.display_name, taken);
     try {
@@ -188,10 +211,10 @@ export function createNotificationSettings(dependencies: {
       });
       for (const [field, value] of Object.entries(draft.secrets))
         await api.saveNotificationChannelSecret(id, field, value);
-      channelEditor.value = undefined;
+      if (session === channelEditorSession) closeChannelEditor();
       succeeded(editor.id ? 'Channel saved.' : 'Channel added.');
     } catch (reason) {
-      channelEditor.value = { ...editor, busy: false, error: messageOf(reason) };
+      channelEditor.value = failedEditor(channelEditor.value, session === channelEditorSession, reason);
     }
     await refresh();
   }
@@ -201,7 +224,9 @@ export function createNotificationSettings(dependencies: {
     try {
       return await change(work);
     } finally {
-      busyChannels.value = busyChannels.value.filter((busy) => busy !== id);
+      // One entry per operation: a channel with a second operation still in flight stays busy (HS2-YAME3D).
+      const index = busyChannels.value.indexOf(id);
+      busyChannels.value = busyChannels.value.filter((_busy, at) => at !== index);
     }
   }
 
@@ -242,10 +267,12 @@ export function createNotificationSettings(dependencies: {
     });
 
   function openRuleEditor(id?: string) {
+    ruleEditorSession += 1;
     ruleEditor.value = { id, busy: false };
   }
 
   function closeRuleEditor() {
+    ruleEditorSession += 1;
     ruleEditor.value = undefined;
   }
 
@@ -258,7 +285,7 @@ export function createNotificationSettings(dependencies: {
   ) {
     const editor = ruleEditor.value,
       api = dependencies.api();
-    if (!editor || !api) return;
+    if (!editor || editor.busy || !api) return;
     const kept = editor.id ? config.value?.rules.find((item) => item.id === editor.id)?.filter : undefined;
     const rule = ruleFromForm(values, events, channels, kept, views);
     if ('error' in rule) {
@@ -266,16 +293,17 @@ export function createNotificationSettings(dependencies: {
       return;
     }
     ruleEditor.value = { ...editor, busy: true, error: undefined };
+    const session = ruleEditorSession;
     const taken = config.value?.rules.map((item) => item.id) ?? [];
     const named = values[RULE_FIELD.label],
       label = typeof named === 'string' ? named.trim() : '';
     const id = editor.id ?? channelIdFrom(label || 'rule', taken);
     try {
       await api.saveNotificationRule(id, rule);
-      ruleEditor.value = undefined;
+      if (session === ruleEditorSession) closeRuleEditor();
       succeeded(editor.id ? 'Rule saved.' : 'Rule added.');
     } catch (reason) {
-      ruleEditor.value = { ...editor, busy: false, error: messageOf(reason) };
+      ruleEditor.value = failedEditor(ruleEditor.value, session === ruleEditorSession, reason);
     }
     await refresh();
   }

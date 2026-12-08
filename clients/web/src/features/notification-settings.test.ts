@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import type { NotificationChannel, NotificationConfig, NotificationDelivery, NotifierDescriptor } from '../api';
+import type {
+  NotificationChannel,
+  NotificationConfig,
+  NotificationDelivery,
+  NotificationRule,
+  NotifierDescriptor,
+} from '../api';
 import { CHANNEL_FIELD, RULE_FIELD } from '../notification-settings-model';
 import { createNotificationSettings, type NotificationSettingsApi } from './notification-settings';
 
@@ -264,5 +270,220 @@ describe('notification settings controller (HS2-DPBJJA)', () => {
     await settings.refresh();
     expect(await settings.saveOption('idle', '5')).toBe(false);
     expect(settings.config.value).toBeUndefined();
+  });
+});
+
+describe('HS2-YAME3D notification settings save and refresh races', () => {
+  /** A promise the test settles by hand, to hold one request in flight. */
+  function gate<T>() {
+    let release: (value: T) => void = () => undefined,
+      fail: (reason: Error) => void = () => undefined;
+    const promise = new Promise<T>((resolve, reject) => {
+      release = resolve;
+      fail = reject;
+    });
+    return { promise, release, fail };
+  }
+  const configWith = (label: string, enabled = true): NotificationConfig => ({
+    version: 1,
+    channels: [{ id: 'phone', notifier: 'ntfy', label, enabled, settings: { topic: 'hs' } }],
+    rules: [],
+  });
+  const values = { [CHANNEL_FIELD.label]: 'Phone', [CHANNEL_FIELD.setting('topic')]: 'hs' };
+
+  it('an older refresh that resolves after a newer one never replaces the newer configuration', async () => {
+    const fake = fakeApi();
+    const reads = [gate<NotificationConfig>(), gate<NotificationConfig>()];
+    let read = 0;
+    fake.api.notificationConfig = () => reads[read++].promise;
+    const settings = createNotificationSettings({ api: () => fake.api });
+    const older = settings.refresh(),
+      newer = settings.refresh();
+    reads[1].release(configWith('Newer'));
+    await newer;
+    expect(settings.config.value?.channels[0]?.label).toBe('Newer');
+    reads[0].release(configWith('Older'));
+    await older;
+    expect(settings.config.value?.channels[0]?.label).toBe('Newer');
+    // An older refresh that fails after a newer one succeeded reports nothing.
+    reads.push(gate<NotificationConfig>(), gate<NotificationConfig>());
+    const failing = settings.refresh(),
+      latest = settings.refresh();
+    reads[3].release(configWith('Latest'));
+    await latest;
+    reads[2].fail(new Error('connection reset'));
+    await failing;
+    expect(settings.message.value).toBe('');
+    expect(settings.config.value?.channels[0]?.label).toBe('Latest');
+  });
+
+  it('a refresh racing a save keeps what the save stored', async () => {
+    const fake = fakeApi();
+    const settings = createNotificationSettings({ api: () => fake.api });
+    await settings.refresh();
+    await addPhone(settings);
+    const stale = gate<NotificationConfig>(),
+      read = fake.api.notificationConfig.bind(fake.api);
+    // The category reopens and its refresh reads the old configuration, slowly.
+    fake.api.notificationConfig = () => stale.promise;
+    const opening = settings.refresh();
+    fake.api.notificationConfig = read;
+    await settings.setChannelEnabled('phone', false);
+    expect(settings.config.value?.channels[0]?.enabled).toBe(false);
+    stale.release(configWith('Phone', true));
+    await opening;
+    expect(settings.config.value?.channels[0]?.enabled).toBe(false);
+  });
+
+  it('rapid edit, save, edit, save of one option sends both in order and ends on the last outcome', async () => {
+    const fake = fakeApi();
+    const writes: { release: (value: unknown) => void }[] = [];
+    fake.api.saveNotificationProjectTiming = (timing) => {
+      fake.calls.push(`PUT timing ${JSON.stringify(timing)}`);
+      const write = gate<unknown>();
+      writes.push(write);
+      return write.promise;
+    };
+    const notify = vi.fn();
+    const settings = createNotificationSettings({ api: () => fake.api, notify });
+    const first = settings.saveOption('grace', '5'),
+      second = settings.saveOption('grace', '7');
+    // Both writes are in flight, in the order typed.
+    expect(fake.calls).toEqual(['PUT timing {"grace_seconds":5}', 'PUT timing {"grace_seconds":7}']);
+    // The later write answers first; the earlier one still reports when it lands.
+    writes[1].release(undefined);
+    expect(await second).toBe(true);
+    writes[0].release(undefined);
+    expect(await first).toBe(true);
+    expect(settings.status.value).toBe('Project timing saved.');
+    expect(settings.message.value).toBe('');
+    // An invalid edit, then a valid one: the next change clears the earlier failure.
+    expect(await settings.saveOption('grace', '-1')).toBe(false);
+    expect(settings.message.value).toBe('Enter a whole number.');
+    const third = settings.saveOption('grace', '9');
+    expect(settings.message.value).toBe('');
+    writes[2].release(undefined);
+    expect(await third).toBe(true);
+    expect(notify.mock.calls.map(([text]) => text as string)).toEqual([
+      'Project timing saved.',
+      'Project timing saved.',
+      'Enter a whole number.',
+      'Project timing saved.',
+    ]);
+  });
+
+  it('keeps a channel busy until its last overlapping operation finishes, in either order', async () => {
+    const fake = fakeApi();
+    const settings = createNotificationSettings({ api: () => fake.api });
+    await settings.refresh();
+    await addPhone(settings);
+    for (const [firstDone, lastDone] of [
+      [0, 1],
+      [1, 0],
+    ]) {
+      const delivered = gate<NotificationDelivery>(),
+        trusted = gate<NotificationChannel>();
+      fake.api.testNotificationChannel = () => delivered.promise;
+      fake.api.trustNotificationChannel = () => trusted.promise;
+      const settle = [
+        () => {
+          delivered.release({ outcome: 'delivered' } as NotificationDelivery);
+        },
+        () => {
+          trusted.release({} as NotificationChannel);
+        },
+      ];
+      const runs = [settings.testChannel('phone'), settings.trustChannel('phone')];
+      expect(settings.busyChannels.value).toEqual(['phone', 'phone']);
+      settle[firstDone]();
+      await runs[firstDone];
+      expect(settings.busyChannels.value).toEqual(['phone']);
+      settle[lastDone]();
+      await runs[lastDone];
+      expect(settings.busyChannels.value).toEqual([]);
+    }
+  });
+
+  it('a second Save while the first is in flight sends nothing', async () => {
+    const fake = fakeApi();
+    const write = gate<NotificationChannel>(),
+      save = fake.api.saveNotificationChannel.bind(fake.api);
+    fake.api.saveNotificationChannel = (id, body) => {
+      void save(id, body);
+      return write.promise;
+    };
+    const settings = createNotificationSettings({ api: () => fake.api });
+    await settings.refresh();
+    settings.openChannelEditor();
+    const first = settings.saveChannel(values);
+    await settings.saveChannel(values);
+    expect(fake.calls).toEqual(['PUT channel phone {"topic":"hs"} enabled=true']);
+    write.release({} as NotificationChannel);
+    await first;
+    expect(settings.channelEditor.value).toBeUndefined();
+    // The rule dialog ignores a double Save the same way.
+    const ruleWrite = gate<NotificationRule>(),
+      saveRule = fake.api.saveNotificationRule.bind(fake.api);
+    fake.api.saveNotificationRule = (id, rule) => {
+      void saveRule(id, rule);
+      return ruleWrite.promise;
+    };
+    settings.openRuleEditor();
+    const rule = settings.saveRule({ [RULE_FIELD.label]: 'Stopped' }, ['project.stopped'], ['phone']);
+    await settings.saveRule({ [RULE_FIELD.label]: 'Stopped' }, ['project.stopped'], ['phone']);
+    expect(fake.calls.filter((call) => call.startsWith('PUT rule'))).toEqual(['PUT rule stopped project.stopped']);
+    ruleWrite.release({} as NotificationRule);
+    await rule;
+    expect(settings.ruleEditor.value).toBeUndefined();
+  });
+
+  it('a save that lands after its dialog was dismissed or replaced leaves the open dialog alone', async () => {
+    const fake = fakeApi();
+    const notify = vi.fn();
+    const settings = createNotificationSettings({ api: () => fake.api, notify });
+    await settings.refresh();
+    await addPhone(settings);
+    for (const outcome of ['fail', 'succeed'] as const) {
+      const write = gate<NotificationChannel>();
+      fake.api.saveNotificationChannel = () => write.promise;
+      settings.openChannelEditor('phone');
+      const saving = settings.saveChannel(values);
+      // Escape dismisses the busy dialog, then the person starts adding a different channel.
+      settings.closeChannelEditor();
+      settings.openChannelEditor();
+      settings.chooseChannelField('priority', 'high');
+      const opened = settings.channelEditor.value;
+      if (outcome === 'fail') write.fail(new Error('ntfy is unreachable'));
+      else write.release({} as NotificationChannel);
+      await saving;
+      expect(settings.channelEditor.value).toBe(opened);
+      expect(settings.channelEditor.value).toMatchObject({ busy: false, fields: { priority: 'high' } });
+      expect(settings.channelEditor.value?.error).toBeUndefined();
+      settings.closeChannelEditor();
+    }
+    // The failure that no dialog could show is announced instead of being lost.
+    expect(notify).toHaveBeenCalledWith('ntfy is unreachable');
+    // A failure while the same dialog stays open shows in it, keeping choices made while saving.
+    const write = gate<NotificationChannel>();
+    fake.api.saveNotificationChannel = () => write.promise;
+    settings.openChannelEditor('phone');
+    const saving = settings.saveChannel(values);
+    settings.chooseChannelField('priority', 'low');
+    write.fail(new Error('ntfy is unreachable'));
+    await saving;
+    expect(settings.channelEditor.value).toMatchObject({
+      id: 'phone',
+      busy: false,
+      error: 'ntfy is unreachable',
+      fields: { priority: 'low' },
+    });
+    // A rule dialog dismissed during its failing save stays closed.
+    fake.api.saveNotificationRule = () => Promise.reject(new Error('rule store is locked'));
+    settings.openRuleEditor();
+    const rule = settings.saveRule({ [RULE_FIELD.label]: 'Stopped' }, ['project.stopped'], ['phone']);
+    settings.closeRuleEditor();
+    await rule;
+    expect(settings.ruleEditor.value).toBeUndefined();
+    expect(notify).toHaveBeenCalledWith('rule store is locked');
   });
 });

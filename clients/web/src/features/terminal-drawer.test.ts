@@ -806,4 +806,113 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
     expect(views).toEqual(['ai-chat:c', 't2']);
     dispose();
   });
+
+  describe('HS2-YAME3D closing tabs while a terminal create is pending', () => {
+    /** Answer the create from `created`, and each delete at once with 204. */
+    function routeRequests(created: Promise<Response>) {
+      fetchMock.mockImplementation((_url, init) =>
+        init?.method === 'DELETE' ? Promise.resolve(new Response(null, { status: 204 })) : created,
+      );
+    }
+
+    it('closing the tab the create started from keeps the placeholder, and success selects the new terminal', async () => {
+      let order = ['t1', 't2'];
+      const { drawer, bindings, calls } = owner(() => order);
+      bindings.terminalGroups.value = sessions('t1', 't2');
+      bindings.terminalDrawerSelected.value = 't1';
+      const created = gate<Response>();
+      routeRequests(created.promise);
+      calls.refreshTerminalDashboard.mockImplementation(async () => {
+        bindings.terminalGroups.value = sessions(...order);
+      });
+      const { views, dispose } = recordViews(bindings);
+      const run = drawer.createProjectTerminal();
+      const pendingId = bindings.terminalDrawerSelected.value;
+      const closing = drawer.closeDrawerTabIds(['t1']);
+      order = ['t2'];
+      await closing;
+      expect(bindings.terminalGroups.value[0].sessions.map((session) => session.id)).toEqual(['t2']);
+      // Not the selected tab: the placeholder stays selected while the create is in flight.
+      expect(bindings.terminalDrawerSelected.value).toBe(pendingId);
+      expect(bindings.terminalDrawerPendingByProject.value.a).toHaveLength(1);
+      order = ['t2', 't3'];
+      created.release(
+        new Response(JSON.stringify({ id: 't3', alive: true, busy: false, cwd: '/work/a' }), { status: 201 }),
+      );
+      await run;
+      expect(bindings.terminalDrawerSelected.value).toBe('t3');
+      expect(bindings.terminalDrawerPendingByProject.value.a).toEqual([]);
+      expect(views).toEqual(['t1', 'pending:Terminal', 't3']);
+      dispose();
+    });
+
+    it('closing a failed placeholder whose earlier tab was closed meanwhile selects a live neighbor', async () => {
+      let order = ['t1', 't2'];
+      const { drawer, bindings, calls } = owner(() => order);
+      bindings.terminalGroups.value = sessions('t1', 't2');
+      bindings.terminalDrawerSelected.value = 't2';
+      const created = gate<Response>();
+      routeRequests(created.promise);
+      calls.refreshTerminalDashboard.mockImplementation(async () => {
+        bindings.terminalGroups.value = sessions(...order);
+      });
+      const run = drawer.createProjectTerminal();
+      const closing = drawer.closeDrawerTabIds(['t2']);
+      order = ['t1'];
+      await closing;
+      expect(bindings.terminalGroups.value[0].sessions.map((session) => session.id)).toEqual(['t1']);
+      created.release(new Response('no pty', { status: 500 }));
+      await run;
+      const failed = bindings.terminalDrawerPendingByProject.value.a[0];
+      expect(failed.failure).toBe('a: 500');
+      drawer.closeFailedDrawerTab(failed.id);
+      // t2, the tab selected before the create, is gone: the drawer moves to the remaining tab.
+      expect(bindings.terminalDrawerSelected.value).toBe('t1');
+      expect(stored.get('hotsheet.project.a.terminal-drawer-selection')).toBe('t1');
+      expect(bindings.terminalDrawerPendingByProject.value.a).toEqual([]);
+    });
+
+    it('closing every live tab while the create fails leaves the Project grid after the failed tab closes', async () => {
+      let order = ['t1'];
+      const { drawer, bindings, calls } = owner(() => order);
+      bindings.terminalGroups.value = sessions('t1');
+      bindings.terminalDrawerSelected.value = 't1';
+      const created = gate<Response>();
+      routeRequests(created.promise);
+      calls.refreshTerminalDashboard.mockImplementation(async () => {
+        bindings.terminalGroups.value = sessions(...order);
+      });
+      const { views, dispose } = recordViews(bindings);
+      const run = drawer.createProjectTerminal();
+      const closing = drawer.closeDrawerTabIds(['t1']);
+      order = [];
+      await closing;
+      expect(bindings.terminalGroups.value[0].sessions).toEqual([]);
+      created.release(new Response('no pty', { status: 500 }));
+      await run;
+      drawer.closeFailedDrawerTab(bindings.terminalDrawerPendingByProject.value.a[0].id);
+      expect(bindings.terminalDrawerSelected.value).toBe('grid');
+      expect(views).toEqual(['t1', 'pending:Terminal', 'grid']);
+      dispose();
+    });
+
+    it('two pending creates: closing the first failed tab returns to the live tab, not the second placeholder', async () => {
+      const { drawer, bindings } = owner(() => ['t1']);
+      bindings.terminalGroups.value = sessions('t1');
+      bindings.terminalDrawerSelected.value = 't1';
+      fetchMock.mockImplementation(() => Promise.resolve(new Response('unavailable', { status: 503 })));
+      const first = drawer.createProjectTerminal(),
+        second = drawer.createProjectTerminal();
+      await Promise.all([first, second]);
+      const [one, two] = bindings.terminalDrawerPendingByProject.value.a;
+      expect(bindings.terminalDrawerSelected.value).toBe(two.id);
+      // Closing the unselected failed tab leaves the selected one alone.
+      drawer.closeFailedDrawerTab(one.id);
+      expect(bindings.terminalDrawerSelected.value).toBe(two.id);
+      // The second placeholder began on the first, which is gone; it falls back to the live tab.
+      drawer.closeFailedDrawerTab(two.id);
+      expect(bindings.terminalDrawerSelected.value).toBe('t1');
+      expect(bindings.terminalDrawerPendingByProject.value.a).toEqual([]);
+    });
+  });
 });

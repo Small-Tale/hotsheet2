@@ -13,6 +13,7 @@ import {
 } from '../api';
 import type { BoardColumnPage } from '../board-pagination';
 import { corruptTicketKey } from '../components/corrupt-ticket-row';
+import { pruneTicketSelection } from '../components/ticket-selection';
 import type { Project } from '../interactions/types';
 import type { ProjectTicketSources } from '../new-ticket-source';
 import { mergeRetainedCreatedRows, type PendingCreatedTickets } from '../pending-created-tickets';
@@ -278,16 +279,18 @@ export function createProjectRefresh(dependencies: ProjectRefreshDependencies) {
           ticketNextCursor.value = index.nextCursor;
           ticketPageQuery.value = query;
           ticketRowsByProject.value = { ...ticketRowsByProject.value, [current.id]: finalTickets };
-          const live = new Set(finalTickets.map((ticket) => ticket.slug)),
-            selected = selectedTicketSlugs.value.filter((slug) => live.has(slug));
-          if (selected.length !== selectedTicketSlugs.value.length) {
-            selectedTicketSlugs.value = selected;
-            if (selected.length !== 1) selectedTicket.value = null;
+          // A toggled-off anchor clears whenever its row leaves, not only when a selected row
+          // vanished (HS2-QW3PGE); the pure rule and its transitions are pinned in HS2-YAME3D.
+          const anchor = dependencies.ticketSelectionAnchor.get(),
+            pruned = pruneTicketSelection(new Set(finalTickets.map((ticket) => ticket.slug)), {
+              anchor,
+              selected: selectedTicketSlugs.value,
+            });
+          if (pruned.selected.length !== selectedTicketSlugs.value.length) {
+            selectedTicketSlugs.value = pruned.selected;
+            if (pruned.selected.length !== 1) selectedTicket.value = null;
           }
-          // An anchor that was toggled off is no longer selected but still anchors a shift-click range;
-          // it clears whenever its row leaves, not only when a selected row vanished (HS2-QW3PGE).
-          const anchor = dependencies.ticketSelectionAnchor.get();
-          if (anchor && !live.has(anchor)) dependencies.ticketSelectionAnchor.set(undefined);
+          if (pruned.anchor !== anchor) dependencies.ticketSelectionAnchor.set(pruned.anchor);
         }
         scheduleClaimLeaseExpiry();
       }

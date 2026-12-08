@@ -829,8 +829,12 @@ one set from the CLI for a closed project, stays listed by its `checkout/view` i
 keeps or removes it deliberately. The rule summary lists categories, priorities, and views.
 
 **Saving and refresh.** Both dialogs submit explicitly, because the server validates the
-whole channel or rule. A refusal stays in the dialog with its reason. The category
-re-reads from the server when it opens and after each change, and nothing polls.
+whole channel or rule. A refusal stays in the dialog with its reason. A second Save while
+one is in flight sends nothing. When the person dismissed the dialog, or opened another one,
+before its save answered, the answer leaves the dialog now shown alone and a refusal is
+announced as a toast instead (HS2-YAME3D). The category re-reads from the server when it
+opens and after each change, and nothing polls; an older read that answers after a newer one
+is ignored. A channel stays busy until every action started on it has finished (HS2-YAME3D).
 
 ## 32.10 Built-in notifiers
 

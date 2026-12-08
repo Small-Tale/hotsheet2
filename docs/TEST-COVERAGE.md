@@ -1185,6 +1185,15 @@ while holding the batch response. The test then reopens Details and types, and
 releases the batch. It asserts exactly one details PATCH to the archived ticket, the
 row leaving the open view, and no leftover recovery draft.
 
+HS2-YAME3D covers the lower-priority transitions left from the HS2-7D3MPP audit at
+the pure-module and controller layers:
+
+- Selection: `clients/web/src/components/ticket-selection.test.ts # HS2-YAME3D selection anchor pruning across live refreshes and filter changes` enumerates `pruneTicketSelection` over a live, gone, or toggled-off anchor against kept, partly gone, or all gone selected rows, and walks prune then Shift click (plain re-anchor, or a range from a live anchor), repeated refreshes, a reorder, empty then refill, and a filter that narrows, hides the anchor, and clears in the middle of a range. `clients/web/src/features/project-refresh.test.ts # HS2-YAME3D keeps a live anchor, then empties and refills without restoring the selection` runs the same rule through the refresh owner.
+- Settings: `clients/web/src/features/notification-settings.test.ts # HS2-YAME3D notification settings save and refresh races` covers an older refresh landing after a newer one (success and failure), a refresh racing a save, rapid edit, save, edit, save of one option answered out of order, overlapping operations on one channel in both orders (the channel stays busy until the last finishes), a double Save, and a save that lands after its dialog was dismissed or replaced (the open dialog is left alone and a failure is announced). `clients/web/src/project-settings-state.test.ts` covers interleaved, repeated, reset and refilled per-project edits.
+- Drawer: `clients/web/src/features/terminal-drawer.test.ts # HS2-YAME3D closing tabs while a terminal create is pending` closes the starting tab, every live tab, or an earlier failed placeholder while a create is pending, then succeeds or fails; closing the failed tab selects a tab that is still open, or the Project grid, never a closed one.
+
+The shipped-parent browser walk of these sequences is HS2-98K3F2.
+
 HS2-7D3MPP walks the ticket-editor autosave transitions through the shipped
 inspector in `clients/web/tests/ticket-editor-autosave-transitions.spec.ts`:
 

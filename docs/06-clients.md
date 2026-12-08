@@ -5252,7 +5252,8 @@ server-busy indication clears (HS2-S2T4VJ). Once a terminal is accepted, its tab
 seconds for the authoritative dashboard state to include it; a change-stream update may complete
 that wait without polling. A rejected or timed-out create keeps its tab with the project-specific
 error and **Retry** and **Close** actions. Closing the failed tab returns to the prior selection;
-Retry starts a new attempt. A terminal failure also shows a toast when its failed tab is out of view and keeps the drawer message,
+when that tab or placeholder was closed while the create was pending, it selects the last open tab, or the Project grid
+when none is left (HS2-YAME3D). Retry starts a new attempt. A terminal failure also shows a toast when its failed tab is out of view and keeps the drawer message,
 while an AI chat failure keeps the app error. Closing a live selected tab selects its neighbor before the delete request, and returns
 to the tab if the delete fails. Only closing the last tab shows the grid.
 Double-clicking non-interactive space in the drawer rail toggles that measured maximum

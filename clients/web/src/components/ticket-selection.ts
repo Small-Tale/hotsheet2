@@ -43,6 +43,23 @@ export function updateTicketSelection(
 }
 
 /**
+ * Keep a selection consistent with the rows a live refresh left (HS2-QW3PGE, HS2-YAME3D). Selected
+ * rows that left are dropped in their order. The range anchor clears whenever its own row left, even
+ * when it was toggled off and so is no longer selected; an anchor whose row stayed is kept even when
+ * every selected row left, so a later Shift click still ranges from it. A later range without an
+ * anchor is a plain selection (`updateTicketSelection`).
+ */
+export function pruneTicketSelection(
+  liveSlugs: ReadonlySet<string>,
+  state: { readonly anchor?: string; readonly selected: readonly string[] },
+): { anchor?: string; selected: string[] } {
+  return {
+    anchor: state.anchor !== undefined && liveSlugs.has(state.anchor) ? state.anchor : undefined,
+    selected: state.selected.filter((slug) => liveSlugs.has(slug)),
+  };
+}
+
+/**
  * Select a ticket group's members from a click on its frame (HS2-3GHMPB). `members` are the group's
  * tickets in one container, collapsed members included; `orderedSlugs` is that container in drawn
  * order with collapsed groups' members where they sit, as a column Select All reads it.

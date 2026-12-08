@@ -458,6 +458,28 @@ describe('a refresh that prunes the selected ticket with an open edit (HS2-QW3PG
     expect(anchor()).toBeUndefined();
   });
 
+  it('HS2-YAME3D keeps a live anchor, then empties and refills without restoring the selection', async () => {
+    const { refresh, bindings, anchor } = owner();
+    // A leaves while the anchor's row stays: the anchor keeps ranging from GONE.
+    load.mockResolvedValue({ tickets: [row('GONE'), row('B')], ticketCounts: counts });
+    await refresh.refreshProject();
+    expect(bindings.selectedTicketSlugs.value).toEqual(['GONE']);
+    expect(anchor()).toBe('GONE');
+    // A repeated refresh with the same rows changes nothing.
+    await refresh.refreshProject();
+    expect(bindings.selectedTicketSlugs.value).toEqual(['GONE']);
+    expect(anchor()).toBe('GONE');
+    // An empty refresh clears both, and a refill never brings them back.
+    load.mockResolvedValue({ tickets: [], ticketCounts: counts });
+    await refresh.refreshProject();
+    expect(bindings.selectedTicketSlugs.value).toEqual([]);
+    expect(anchor()).toBeUndefined();
+    load.mockResolvedValue({ tickets: [row('A'), row('GONE')], ticketCounts: counts });
+    await refresh.refreshProject();
+    expect(bindings.selectedTicketSlugs.value).toEqual([]);
+    expect(anchor()).toBeUndefined();
+  });
+
   it('decides a prune only for an authoritative, non-search page without the selected row', () => {
     const selected = { id: 'A' };
     expect(refreshPrunesSelectedTicket(selected, [{ id: 'B' }], false)).toBe(true);

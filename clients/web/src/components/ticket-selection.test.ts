@@ -7,6 +7,7 @@ import {
   type DrawnTicketEntry,
   encodeHiddenTicketSlugs,
   isPlainTicketReselection,
+  pruneTicketSelection,
   selectAllTickets,
   updateGroupSelection,
   updateTicketSelection,
@@ -192,5 +193,129 @@ describe('HS2-XX6HHA a range across a collapsed group takes its hidden members',
     const ordered = order([{ slug: 'a' }, { hiddenSlugs: ['g1', 'g2'] }, { slug: 'b' }, { slug: 'c' }]);
     expect(range(ordered, 'g2', 'c')).toEqual(['g2', 'b', 'c']);
     expect(range(ordered, 'g1', 'a')).toEqual(['a', 'g1']);
+  });
+});
+
+describe('HS2-YAME3D selection anchor pruning across live refreshes and filter changes', () => {
+  type State = { anchor?: string; selected: string[] };
+  const live = (...slugs: string[]) => new Set(slugs);
+  /** A Shift click on `slug` in `order`, from a pruned state, as the row handler runs it. */
+  const shift = (order: string[], state: State, slug: string, toggle = false): State => {
+    const next = updateTicketSelection(order, { anchor: state.anchor, selected: new Set(state.selected) }, slug, {
+      range: true,
+      toggle,
+    });
+    return { anchor: next.anchor, selected: [...next.selected] };
+  };
+  const click = (order: string[], state: State, slug: string, toggle = false): State => {
+    const next = updateTicketSelection(order, { anchor: state.anchor, selected: new Set(state.selected) }, slug, {
+      toggle,
+    });
+    return { anchor: next.anchor, selected: [...next.selected] };
+  };
+
+  it('prunes every combination of anchor and selected rows leaving', () => {
+    const rows = live('a', 'b', 'c');
+    // anchor live, selected live: unchanged.
+    expect(pruneTicketSelection(rows, { anchor: 'a', selected: ['a', 'b'] })).toEqual({
+      anchor: 'a',
+      selected: ['a', 'b'],
+    });
+    // anchor live, some selected rows gone: they drop in order, the anchor stays.
+    expect(pruneTicketSelection(rows, { anchor: 'b', selected: ['x', 'b', 'y', 'c'] })).toEqual({
+      anchor: 'b',
+      selected: ['b', 'c'],
+    });
+    // anchor live and toggled off, every selected row gone: the anchor still ranges.
+    expect(pruneTicketSelection(rows, { anchor: 'c', selected: ['x'] })).toEqual({ anchor: 'c', selected: [] });
+    // anchor gone while selected: both drop.
+    expect(pruneTicketSelection(rows, { anchor: 'x', selected: ['x', 'a'] })).toEqual({
+      anchor: undefined,
+      selected: ['a'],
+    });
+    // anchor gone after it was toggled off: the selection is untouched but the anchor clears.
+    expect(pruneTicketSelection(rows, { anchor: 'x', selected: ['a', 'b'] })).toEqual({
+      anchor: undefined,
+      selected: ['a', 'b'],
+    });
+    // no anchor, nothing selected, and an empty refresh: nothing to keep.
+    expect(pruneTicketSelection(rows, { selected: [] })).toEqual({ anchor: undefined, selected: [] });
+    expect(pruneTicketSelection(live(), { anchor: 'a', selected: ['a', 'b'] })).toEqual({
+      anchor: undefined,
+      selected: [],
+    });
+  });
+
+  it('is idempotent across repeated refreshes with the same rows', () => {
+    const rows = live('a', 'c');
+    const once = pruneTicketSelection(rows, { anchor: 'b', selected: ['a', 'b', 'c'] });
+    expect(pruneTicketSelection(rows, once)).toEqual(once);
+    expect(pruneTicketSelection(rows, pruneTicketSelection(rows, once))).toEqual({
+      anchor: undefined,
+      selected: ['a', 'c'],
+    });
+  });
+
+  it('a Shift click after the refresh removed the anchor is a plain selection that re-anchors', () => {
+    let state: State = { anchor: 'b', selected: ['b', 'c', 'd'] };
+    state = pruneTicketSelection(live('a', 'c', 'd', 'e'), state);
+    expect(state).toEqual({ anchor: undefined, selected: ['c', 'd'] });
+    state = shift(['a', 'c', 'd', 'e'], state, 'e');
+    expect(state).toEqual({ anchor: 'e', selected: ['e'] });
+    // The new anchor ranges normally on the next Shift click.
+    expect(shift(['a', 'c', 'd', 'e'], state, 'c').selected).toEqual(['c', 'd', 'e']);
+  });
+
+  it('a Shift click after the refresh removed the selected rows still ranges from a live anchor', () => {
+    let state: State = { anchor: 'b', selected: ['b', 'c'] };
+    // b stays, c leaves; a new row arrives between them.
+    state = pruneTicketSelection(live('a', 'b', 'n', 'd'), state);
+    expect(state).toEqual({ anchor: 'b', selected: ['b'] });
+    expect(shift(['a', 'b', 'n', 'd'], state, 'd').selected).toEqual(['b', 'n', 'd']);
+    // A toggled-off anchor whose selected rows all left still ranges after the refresh.
+    let toggled: State = click(['a', 'b', 'c'], { anchor: 'a', selected: ['a', 'c'] }, 'a', true);
+    expect(toggled).toEqual({ anchor: 'a', selected: ['c'] });
+    toggled = pruneTicketSelection(live('a', 'b'), toggled);
+    expect(toggled).toEqual({ anchor: 'a', selected: [] });
+    expect(shift(['a', 'b'], toggled, 'b').selected).toEqual(['a', 'b']);
+  });
+
+  it('ranges in the refreshed order when rows were reordered out of their earlier order', () => {
+    let state: State = shift(['a', 'b', 'c', 'd'], { anchor: 'a', selected: ['a'] }, 'b');
+    expect(state.selected).toEqual(['a', 'b']);
+    // A sort change by another writer moves a to the end; nothing left, so nothing prunes.
+    state = pruneTicketSelection(live('b', 'c', 'd', 'a'), state);
+    expect(state).toEqual({ anchor: 'a', selected: ['a', 'b'] });
+    expect(shift(['b', 'c', 'd', 'a'], state, 'c').selected).toEqual(['c', 'd', 'a']);
+  });
+
+  it('empties, then refills: the first Shift click after the refill selects one row', () => {
+    let state: State = { anchor: 'a', selected: ['a', 'b'] };
+    state = pruneTicketSelection(live(), state);
+    expect(state).toEqual({ anchor: undefined, selected: [] });
+    // The anchor never comes back with its row: a refill is a fresh collection.
+    state = pruneTicketSelection(live('a', 'b', 'c'), state);
+    expect(state).toEqual({ anchor: undefined, selected: [] });
+    state = shift(['a', 'b', 'c'], state, 'c');
+    expect(state).toEqual({ anchor: 'c', selected: ['c'] });
+    expect(shift(['a', 'b', 'c'], state, 'a').selected).toEqual(['a', 'b', 'c']);
+  });
+
+  it('a filter that changes in the middle of a range selection ranges only over the filtered rows', () => {
+    const all = ['a', 'b', 'c', 'd', 'e'];
+    let state = shift(all, { anchor: 'b', selected: ['b'] }, 'c');
+    expect(state.selected).toEqual(['b', 'c']);
+    // The filter narrows to a, b, d: the search keeps the selection, the drawn order is narrower.
+    const narrow = ['a', 'b', 'd'];
+    state = shift(narrow, state, 'd');
+    expect(state).toEqual({ anchor: 'b', selected: ['b', 'd'] });
+    // Shift with the toggle modifier adds the range to an earlier selection instead of replacing it.
+    state = shift(all, { anchor: 'b', selected: ['e'] }, 'd', true);
+    expect(state.selected).toEqual(['e', 'b', 'c', 'd']);
+    // A filter that hides the anchor: Shift falls back to a plain selection in the filtered rows.
+    const hidden = shift(['a', 'd', 'e'], { anchor: 'b', selected: ['b', 'c'] }, 'e');
+    expect(hidden).toEqual({ anchor: 'e', selected: ['e'] });
+    // Clearing the filter again ranges from the new anchor across every row.
+    expect(shift(all, hidden, 'c').selected).toEqual(['c', 'd', 'e']);
   });
 });

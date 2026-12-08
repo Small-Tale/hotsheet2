@@ -249,10 +249,34 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
     if (!current) return;
     const tab = (terminalDrawerPendingByProject.value[current.id] ?? []).find((item) => item.id === id);
     if (!tab?.failure) return;
-    if (terminalDrawerSelected.value === id) selectDrawerItem(pendingPrevious.get(id) ?? 'grid', false);
+    const previous = pendingPrevious.get(id) ?? 'grid';
+    // Select before the placeholder leaves, so the drawer never shows the Project grid in between.
+    if (terminalDrawerSelected.value === id) selectDrawerItem(openDrawerItemOr(current.id, previous, id), false);
     updatePendingTab(current.id, id, undefined);
     pendingRetries.delete(id);
     pendingPrevious.delete(id);
+    // A placeholder that began on this one now returns to where this one began (HS2-YAME3D).
+    for (const [other, from] of pendingPrevious) if (from === id) pendingPrevious.set(other, previous);
+  }
+  /**
+   * `id` when the drawer still holds it; otherwise the last open tab, the closing placeholder's
+   * neighbor, or the Project grid. A tab closed while a create was pending is never restored
+   * (HS2-YAME3D).
+   */
+  function openDrawerItemOr(projectId: string, id: string, closing: string) {
+    const live = new Set([
+      ...(terminalGroups.value.find((group) => group.projectId === projectId)?.sessions ?? []).map(
+        (session) => session.id,
+      ),
+      ...(terminalDrawerChatsByProject.value[projectId] ?? []).map((chat) => chat.id),
+    ]);
+    const pending = (terminalDrawerPendingByProject.value[projectId] ?? []).filter((tab) => tab.id !== closing);
+    if (id === 'grid' || live.has(id) || pending.some((tab) => tab.id === id)) return id;
+    return (
+      currentDrawerTabIds(projectId)
+        .filter((tab) => live.has(tab))
+        .at(-1) ?? 'grid'
+    );
   }
   function retryFailedDrawerTab(id: string) {
     const retry = pendingRetries.get(id);
