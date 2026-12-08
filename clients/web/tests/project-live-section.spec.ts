@@ -280,7 +280,13 @@ test('HS2-CYA9RD lines the Live chips up with the resource box border at every w
         expect(Math.abs(left - box), `${label}: chip ${left} vs box ${box}`).toBeLessThanOrEqual(1);
     };
     await aligned('1440 stalled');
-    await live.screenshot({ path: testInfo.outputPath('hs2-cya9rd-stalled-1440.png') });
+    // HS2-6T5SGT: a clipped page capture, as below. The sidebar replaces its compact resource box while
+    // host samples arrive, so an element capture can lose its node mid-stability-wait under two WebKit
+    // workers ("Element is not attached to the DOM", seen on the box in HS2-7TCXXW's sibling test).
+    await page.screenshot({
+      path: testInfo.outputPath('hs2-cya9rd-stalled-1440.png'),
+      clip: { x: 0, y: 0, width: 300, height: 320 },
+    });
     scenario = 'attention';
     await page.reload();
     await aligned('1440 attention');
