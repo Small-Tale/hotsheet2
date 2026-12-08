@@ -108,17 +108,15 @@ fn violation(code: &'static str, message: String) -> RuleViolation {
 }
 
 fn git(repo: &Path, args: &[&str]) -> Option<String> {
-    let output = crate::git::command()
-        .arg("-C")
-        .arg(repo)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .args(args)
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    crate::git::run(
+        crate::git::command()
+            .arg("-C")
+            .arg(repo)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args(args),
+    )
+    .ok()
+    .map(|output| output.stdout_lossy())
 }
 
 /// The top level of the Git checkout containing `dir`, if any.

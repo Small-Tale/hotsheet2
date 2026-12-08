@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::process::Stdio;
 
 use serde::Serialize;
 use thiserror::Error;
@@ -135,15 +134,13 @@ fn default_branch_reachability(
     let Some(tip) = tip else {
         return DefaultBranchReachability::Unknown;
     };
-    let code = crate::git::command()
-        .arg("-C")
-        .arg(root)
-        .args(["merge-base", "--is-ancestor", "--", commit, &tip.commit])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .ok()
-        .and_then(|status| status.code());
+    let code = match crate::git::run_at(
+        root,
+        &["merge-base", "--is-ancestor", "--", commit, &tip.commit],
+    ) {
+        Ok(_) => Some(0),
+        Err(error) => error.exit_code(),
+    };
     match code {
         Some(0) => DefaultBranchReachability::Merged,
         Some(1) if !shallow => DefaultBranchReachability::Unmerged,
@@ -267,27 +264,15 @@ pub fn milestone_commit_page(
 }
 
 fn git_output(root: &Path, args: &[&str]) -> Result<String, MilestoneGitError> {
-    let output = crate::git::command()
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()
-        .map_err(|error| MilestoneGitError::Git(error.to_string()))?;
-    if !output.status.success() {
-        return Err(MilestoneGitError::Git(
-            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-        ));
+    match crate::git::run_at(root, args) {
+        Ok(output) => Ok(output.stdout_lossy()),
+        Err(crate::git::GitError::Spawn { source, .. }) => {
+            Err(MilestoneGitError::Git(source.to_string()))
+        }
+        Err(error) => Err(MilestoneGitError::Git(error.stderr().trim().to_owned())),
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn git_success(root: &Path, args: &[&str]) -> bool {
-    crate::git::command()
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+    crate::git::succeeds_at(root, args)
 }

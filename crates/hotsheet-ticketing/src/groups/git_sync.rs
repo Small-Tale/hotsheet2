@@ -49,7 +49,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
@@ -57,6 +57,9 @@ use std::time::{Duration, Instant, SystemTime};
 use hotsheet_model::is_group_id;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+// HS2-BZD7Q4: every run goes through the crate's one Git runner.
+use crate::git::GitOutput as Output;
 
 use super::registry::GROUP_REGISTRY_DIR;
 
@@ -715,7 +718,15 @@ fn git(root: &Path) -> std::process::Command {
 }
 
 fn run(root: &Path, args: &[&str]) -> Option<Output> {
-    git(root).args(args).output().ok()
+    completed(git(root).args(args))
+}
+
+/// The output of a run that started, whatever its exit status; `None` when Git could not
+/// be run at all.
+fn completed(command: &mut std::process::Command) -> Option<Output> {
+    crate::git::run(command)
+        .or_else(|error| error.into_output().ok_or(()))
+        .ok()
 }
 
 fn stdout(root: &Path, args: &[&str]) -> Option<String> {

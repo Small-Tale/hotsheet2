@@ -147,27 +147,20 @@ pub fn recover_store(root: &Path) -> Result<(), CompactionError> {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String, CompactionError> {
-    let output = crate::git::command_in(root).args(args).output()?;
-    if !output.status.success() {
-        return Err(CompactionError::Invalid(format!(
+    match crate::git::run(crate::git::command_in(root).args(args)) {
+        Ok(output) => Ok(output.stdout_lossy().trim().to_owned()),
+        Err(crate::git::GitError::Spawn { source, .. }) => Err(source.into()),
+        Err(error) => Err(CompactionError::Invalid(format!(
             "git {} failed: {}",
             args.first().copied().unwrap_or(""),
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+            error.stderr().trim()
+        ))),
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
+/// [`git`] with the directory last (HS2-BZD7Q4: was a byte-identical second runner).
 fn run_git(args: &[&str], cwd: &Path) -> Result<String, CompactionError> {
-    let output = crate::git::command_in(cwd).args(args).output()?;
-    if !output.status.success() {
-        return Err(CompactionError::Invalid(format!(
-            "git {} failed: {}",
-            args.first().copied().unwrap_or(""),
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    git(cwd, args)
 }
 
 fn ensure_dedicated_clean_store(root: &Path) -> Result<(String, String), CompactionError> {
@@ -704,12 +697,8 @@ fn execute_store_locked(
         )));
     }
     let root = store.root();
-    if !crate::git::command_in(root)
-        .args(["filter-repo", "--version"])
-        .current_dir(root)
-        .output()
-        .is_ok_and(|output| output.status.success())
-    {
+    // `command_in` already runs Git in `root`.
+    if crate::git::run(crate::git::command_in(root).args(["filter-repo", "--version"])).is_err() {
         return Err(CompactionError::Invalid(
             "git-filter-repo is required for history rewrite. Install it from the official git-filter-repo project, then rerun the preview and execution command".into(),
         ));

@@ -92,16 +92,7 @@ struct Layout {
 /// for an owned store; `tickets/` lives under it for a designated root). Shared with
 /// [`crate::line_endings`], which pins the store's line endings in the same file.
 pub(crate) fn info_attributes(store: &Path) -> Option<(PathBuf, String)> {
-    let out = crate::git::command()
-        .arg("-C")
-        .arg(store)
-        .args(["rev-parse", "--absolute-git-dir", "--show-prefix"])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
+    let text = crate::git::stdout_at(store, &["rev-parse", "--absolute-git-dir", "--show-prefix"])?;
     let mut lines = text.lines();
     let git_dir = PathBuf::from(lines.next()?.trim_end_matches('\r'));
     let prefix = lines
@@ -128,14 +119,11 @@ fn has_attribute(layout: &Layout) -> bool {
 }
 
 fn configured_driver(store: &Path) -> Option<String> {
-    let out = crate::git::command()
-        .arg("-C")
-        .arg(store)
-        .args(["config", "--get", &format!("merge.{DRIVER_NAME}.driver")])
-        .output()
-        .ok()?;
-    let value = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (out.status.success() && !value.is_empty()).then_some(value)
+    let key = format!("merge.{DRIVER_NAME}.driver");
+    let value = crate::git::stdout_at(store, &["config", "--get", &key])?
+        .trim()
+        .to_string();
+    (!value.is_empty()).then_some(value)
 }
 
 /// Check the configured program by name and path. Resolve bare names at merge time.
@@ -216,12 +204,7 @@ pub fn ensure_registered(store: &Path, program_override: Option<&Path>) -> Merge
 }
 
 fn git_config(store: &Path, key: &str, value: &str) -> bool {
-    crate::git::command()
-        .arg("-C")
-        .arg(store)
-        .args(["config", key, value])
-        .status()
-        .is_ok_and(|status| status.success())
+    crate::git::succeeds_at(store, &["config", key, value])
 }
 
 fn append_attribute(layout: &Layout) -> bool {

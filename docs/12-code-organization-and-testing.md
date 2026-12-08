@@ -8,7 +8,7 @@
 
 1. **Ports & adapters (hexagonal).** The core is pure domain logic that reaches the
    outside world only through **injected trait objects** (`Clock`, `FileSystem`,
-   `GitLocal`, `GitRemote`, `ProcessSpawner`, …). Applications compose real
+   `ProcessSpawner`, …). Git is the exception: see §12.4. Applications compose real
    implementations from shared adapter libraries. Fakes live in tests. This is how the docs' "policy-free, I/O via
    injected adapters" ([04](04-core-server-cli.md) §4.1) becomes concrete, and it is
    the backbone of testability.
@@ -125,10 +125,18 @@ a fact you rely on when laying out `hotsheet-ticketing`. Decision + rationale:
 
 ## 12.4 Git access — gix local, git CLI network
 
-A `GitLocal`/`GitRemote` **adapter split**: `gix` (pure Rust) for local
-commit/diff/history; shell out to `git` for fetch/push/claim-CAS (uses the user's real
-config/credentials/SSH). Both adapters are **injected**, so tests fake them. Decision +
-rationale: [09](09-technology-decisions.md) §9.13.
+Hot Sheet shells out to the `git` binary, which uses the user's real
+config/credentials/SSH. `hotsheet-ticketing/src/git.rs` owns every Git subprocess:
+`command()`/`command_in()` build it with the repository-locating environment removed,
+and `run()` (with `run_with_stdin`, `run_at`, `succeeds_at`, `stdout_at`) executes it,
+always capturing output and returning `GitError` with the exit status, stdout, stderr
+or spawn io error intact. Tests run real Git in temporary repositories rather than
+faking it.
+
+**Amended (maintainer, 2026-11-26, HS2-BZD7Q4):** the injected `GitLocal`/`GitRemote`
+port split planned here was never built and is dropped in favour of the one runner
+above; local operations did not move to `gix`. Original decision:
+[09](09-technology-decisions.md) §9.13.
 
 ## 12.5 Terminal process topology — separable crate, split deferred
 

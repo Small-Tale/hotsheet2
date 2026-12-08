@@ -480,14 +480,14 @@ fn build_commit(
         .map_err(|error| failed(error.to_string()))?;
     let alternate = |args: &[&str]| {
         checked(
-            git(worktree)
-                .env("GIT_DIR", temporary.path())
-                .env("GIT_COMMON_DIR", common.trim())
-                .env("GIT_WORK_TREE", worktree)
-                .env("GIT_INDEX_FILE", &index)
-                .args(args)
-                .output()
-                .ok(),
+            completed(
+                git(worktree)
+                    .env("GIT_DIR", temporary.path())
+                    .env("GIT_COMMON_DIR", common.trim())
+                    .env("GIT_WORK_TREE", worktree)
+                    .env("GIT_INDEX_FILE", &index)
+                    .args(args),
+            ),
             "could not build the group-only commit",
         )
     };

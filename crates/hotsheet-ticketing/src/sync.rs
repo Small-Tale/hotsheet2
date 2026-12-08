@@ -1349,39 +1349,24 @@ pub(crate) fn git_run(root: &Path, args: &[&str]) -> GitRun {
 }
 
 pub(crate) fn git_run_command(command: &mut Command) -> GitRun {
-    match command.output() {
+    match crate::git::run(command) {
         Ok(out) => GitRun {
-            ok: out.status.success(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            ok: true,
+            stderr: out.stderr_lossy(),
+        },
+        Err(crate::git::GitError::Spawn { source, .. }) => GitRun {
+            ok: false,
+            stderr: format!("error: {source}"),
         },
         Err(error) => GitRun {
             ok: false,
-            stderr: format!("error: {error}"),
+            stderr: error.stderr(),
         },
     }
 }
 
-pub(crate) fn git_ok(root: &Path, args: &[&str]) -> bool {
-    crate::git::command()
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
-pub(crate) fn git_stdout(root: &Path, args: &[&str]) -> Option<String> {
-    let out = crate::git::command()
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-}
+// HS2-BZD7Q4: one `git -C root <args>` exit-status and stdout query for the whole crate.
+pub(crate) use crate::git::{stdout_at as git_stdout, succeeds_at as git_ok};
 
 #[cfg(test)]
 mod line_endings_tests;
@@ -1412,6 +1397,21 @@ mod stall_tests;
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// HS2-BZD7Q4: `GitRun` keeps a failed run's raw stderr, and a spawn failure's error.
+    #[test]
+    fn hs2_bzd7q4_git_run_keeps_stderr_and_the_spawn_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let failed = git_run(dir.path(), &["-c", "alias.f=!echo why >&2; exit 2", "f"]);
+        assert!(!failed.ok);
+        assert_eq!(failed.stderr, "why\n");
+        let passed = git_run(dir.path(), &["-c", "alias.p=!echo note >&2", "p"]);
+        assert!(passed.ok);
+        assert_eq!(passed.stderr, "note\n");
+        let missing = git_run(&dir.path().join("missing"), &["status"]);
+        assert!(!missing.ok);
+        assert!(missing.stderr.starts_with("error: "), "{}", missing.stderr);
+    }
 
     #[test]
     fn a_store_without_a_remote_reports_no_remote() {

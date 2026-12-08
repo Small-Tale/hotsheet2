@@ -319,53 +319,60 @@ pub(crate) fn looks_like_reject(stderr: &str) -> bool {
 
 /// Run `git -C store_path <args>`, capturing (success, stdout, stderr).
 pub(crate) fn git(store_path: &Path, args: &[&str]) -> (bool, String, String) {
-    match crate::git::command()
-        .arg("-C")
-        .arg(store_path)
-        .args(args)
-        .output()
-    {
-        Ok(o) => (
-            o.status.success(),
-            String::from_utf8_lossy(&o.stdout).into_owned(),
-            String::from_utf8_lossy(&o.stderr).into_owned(),
-        ),
-        Err(e) => (false, String::new(), e.to_string()),
-    }
+    triple(crate::git::run_at(store_path, args))
 }
 
 /// Like [`git`] but feeds `stdin` to the command.
 pub(crate) fn git_stdin(store_path: &Path, args: &[&str], stdin: &str) -> (bool, String, String) {
-    use std::io::Write;
-    use std::process::Stdio;
-    let mut child = match crate::git::command()
-        .arg("-C")
-        .arg(store_path)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => return (false, String::new(), e.to_string()),
-    };
-    if let Some(mut si) = child.stdin.take() {
-        let _ = si.write_all(stdin.as_bytes());
-    }
-    match child.wait_with_output() {
-        Ok(o) => (
-            o.status.success(),
-            String::from_utf8_lossy(&o.stdout).into_owned(),
-            String::from_utf8_lossy(&o.stderr).into_owned(),
-        ),
-        Err(e) => (false, String::new(), e.to_string()),
+    triple(crate::git::run_with_stdin(
+        crate::git::command().arg("-C").arg(store_path).args(args),
+        stdin.as_bytes(),
+    ))
+}
+
+/// (success, stdout, stderr) of a run; a failed run keeps what it printed, and a spawn
+/// failure reports its error as stderr.
+fn triple(result: Result<crate::git::GitOutput, crate::git::GitError>) -> (bool, String, String) {
+    match result {
+        Ok(output) => (true, output.stdout_lossy(), output.stderr_lossy()),
+        Err(crate::git::GitError::Spawn { source, .. }) => {
+            (false, String::new(), source.to_string())
+        }
+        Err(crate::git::GitError::Exit { output, .. }) => {
+            (false, output.stdout_lossy(), output.stderr_lossy())
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// HS2-BZD7Q4: a failed run keeps what it printed on both streams (reject detection
+    /// reads stderr), and a spawn failure reports its io error as stderr.
+    #[test]
+    fn hs2_bzd7q4_git_keeps_a_failures_output_and_the_spawn_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ok, out, err) = git(
+            dir.path(),
+            &[
+                "-c",
+                "alias.r=!echo partial; echo ' ! [rejected]' >&2; exit 1",
+                "r",
+            ],
+        );
+        assert!(!ok);
+        assert_eq!(out, "partial\n");
+        assert!(looks_like_reject(&err), "{err}");
+        let (ok, out, err) = git_stdin(dir.path(), &["-c", "alias.c=!cat", "c"], "fed");
+        assert!(ok);
+        assert_eq!(out, "fed");
+        assert!(err.is_empty());
+        let missing = triple(crate::git::run(
+            crate::git::command_in(dir.path().join("missing")).arg("status"),
+        ));
+        assert!(!missing.0 && missing.1.is_empty() && !missing.2.is_empty());
+    }
 
     fn ts(s: &str) -> Timestamp {
         Timestamp::new(format!("2026-08-22T00:00:{s}Z"))

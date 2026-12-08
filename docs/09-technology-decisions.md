@@ -321,6 +321,11 @@ Per-op fallback to the CLI for any local op thin in gix.
 subprocess overhead on hot local paths without a native C dependency. Detail:
 [12](12-code-organization-and-testing.md) §12.4.
 
+**Amended (maintainer, 2026-11-26, HS2-BZD7Q4).** The `GitLocal`/`GitRemote` split and
+the `gix` local backend were not built. Every operation uses the `git` CLI through one
+error-preserving runner in `hotsheet-ticketing/src/git.rs`; see
+[12](12-code-organization-and-testing.md) §12.4.
+
 ## 9.14 Terminal process topology: **separable crate, split deferred** — **Decided** (maintainer, 2026-08-19)
 
 **Decision.** Terminals are their own crate (`hotsheet-terminals`) so a full process

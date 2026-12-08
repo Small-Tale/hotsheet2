@@ -457,15 +457,9 @@ fn committed_configuration(store_root: &Path) -> Option<Vec<u8>> {
 }
 
 fn git_output(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let output = crate::git::command()
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    output.status.success().then_some(output.stdout)
+    crate::git::run_at(root, args)
+        .ok()
+        .map(|output| output.stdout)
 }
 
 /// Best-effort merge used by sync before it removes the store-root file from the index,

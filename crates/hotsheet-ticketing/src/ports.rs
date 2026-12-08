@@ -16,6 +16,6 @@ pub trait Rng {
 }
 
 // Further ports land with their implementations:
-//   FileSystem / GitLocal (gix) / GitRemote (git CLI)  — store + reindex (HS2-4/HS2-5)
-//   ProcessSpawner                                      — terminals + drives (HS2-9/HS2-10)
-// See docs/09 §9.13 (git access) and docs/12 §12.4.
+//   FileSystem      — store + reindex (HS2-4/HS2-5)
+//   ProcessSpawner  — terminals + drives (HS2-9/HS2-10)
+// Git is not a port: `crate::git::run` is the one runner (HS2-BZD7Q4, docs/12 §12.4).

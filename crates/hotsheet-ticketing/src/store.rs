@@ -1,7 +1,7 @@
 //! A concrete filesystem-backed git store: read/write/list ticket files on disk
 //! (`docs/02-ticket-storage.md` §2.3). This is the direct implementation the CLI
-//! uses today; the injected `FileSystem`/`GitLocal` ports (see [`crate::ports`]) will
-//! wrap it once the server needs fakeable I/O (HS2-4).
+//! uses today; an injected `FileSystem` port (see [`crate::ports`]) may wrap it once the
+//! server needs fakeable I/O (HS2-4). Git runs through [`crate::git::run`] (HS2-BZD7Q4).
 //!
 //! Layout:
 //! ```text
@@ -23,6 +23,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use sha2::{Digest, Sha256};
 
 use crate::file_lock::FileLock;
+// HS2-BZD7Q4: `git -C root <args>` exit-status and stdout queries share the one runner.
+use crate::git::{stdout_at as git_stdout, succeeds_at as git_ok};
 
 /// The store metadata file at a store root.
 pub const STORE_METADATA_FILE: &str = "hotsheet-store.json";
@@ -2673,34 +2675,23 @@ fn git_path_output(root: &Path, args: &[&str], paths: &[PathBuf]) -> Result<Vec<
         .iter()
         .map(|path| path.strip_prefix(root).unwrap_or(path))
         .collect::<Vec<_>>();
-    let output = crate::git::command()
+    let mut command = crate::git::command();
+    command
         .env("LC_ALL", "C")
         .arg("-C")
         .arg(root)
         .args(args)
-        .args(&relative)
-        .output()?;
-    if output.status.success() {
-        Ok(output.stdout)
-    } else {
-        Err(StoreError::Git(format!(
+        .args(&relative);
+    match crate::git::run(&mut command) {
+        Ok(output) => Ok(output.stdout),
+        Err(crate::git::GitError::Spawn { source, .. }) => Err(StoreError::Io(source)),
+        Err(error) => Err(StoreError::Git(format!(
             "`git {}` failed for {} path(s): {}",
             args.join(" "),
             paths.len(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        )))
+            error.stderr().trim()
+        ))),
     }
-}
-
-/// True when `git -C root <args>` exits 0 (used for `diff --cached --quiet`).
-fn git_ok(root: &Path, args: &[&str]) -> bool {
-    crate::git::command()
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
 }
 
 fn git_ok_paths(root: &Path, args: &[&str], paths: &[PathBuf]) -> bool {
@@ -2708,27 +2699,14 @@ fn git_ok_paths(root: &Path, args: &[&str], paths: &[PathBuf]) -> bool {
         .iter()
         .map(|path| path.strip_prefix(root).unwrap_or(path))
         .collect::<Vec<_>>();
-    crate::git::command()
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .args(relative)
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
-
-/// Captured stdout of `git -C root <args>`, or `None` if it failed to run.
-fn git_stdout(root: &Path, args: &[&str]) -> Option<String> {
-    let out = crate::git::command()
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    crate::git::run(
+        crate::git::command()
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .args(relative),
+    )
+    .is_ok()
 }
 
 #[path = "store_attachment_name_repair.rs"]

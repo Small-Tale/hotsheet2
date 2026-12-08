@@ -997,13 +997,12 @@ impl<'a> CompletionStore<'a> {
         if self.first_origin.is_none() {
             return authority_git(self.repository, args);
         }
-        match self.authority_command().args(args).output() {
-            Ok(output) => (
-                output.status.success(),
-                String::from_utf8_lossy(&output.stdout).into_owned(),
-                String::from_utf8_lossy(&output.stderr).into_owned(),
-            ),
-            Err(_) => (false, String::new(), String::new()),
+        match crate::git::run(self.authority_command().args(args)) {
+            Ok(output) => (true, output.stdout_lossy(), output.stderr_lossy()),
+            Err(crate::git::GitError::Exit { output, .. }) => {
+                (false, output.stdout_lossy(), output.stderr_lossy())
+            }
+            Err(crate::git::GitError::Spawn { .. }) => (false, String::new(), String::new()),
         }
     }
 

@@ -416,11 +416,6 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
         Verdict::Resolved,
     ),
     (
-        "hotsheet-ticketing/src/repository_compaction.rs",
-        "cwd=1",
-        Verdict::Safe("git::command_in(): bare `git` without a PATH change"),
-    ),
-    (
         // HS2-MRCXPX: only Git config indices vary. The two prefixes are fixed.
         "hotsheet-ticketing/src/sync_managed.rs",
         "env_dynamic=2",
@@ -578,4 +573,110 @@ fn hs2_e5b0k0_every_fork_trigger_is_resolved_safe_or_a_tracked_fork() {
             "HS2-Y4VDBK: the macOS detached launch lost `{needle}`"
         );
     }
+}
+
+/// HS2-BZD7Q4: `hotsheet-ticketing` production files that still execute a `git::command()`
+/// or `git::command_in()` chain directly (`.output()`, `.status()` or `.spawn()` before
+/// the statement ends) instead of handing it to `git::run`, `git::run_with_stdin`,
+/// `git::run_at`, `git::succeeds_at` or `git::stdout_at`, which keep the exit status,
+/// stderr and spawn error. Each count only decreases: a migrated site lowers its entry,
+/// and a file at zero is removed. HS2-6T6J82 tracks the remaining sites.
+const DIRECT_GIT_EXECUTIONS: &[(&str, usize)] = &[
+    ("claim_release.rs", 1),
+    // `patch-id` streams a diff through stdin and reads stdout whatever the status.
+    ("completion_remote.rs", 1),
+    ("identity.rs", 1),
+    ("line_endings.rs", 3),
+    ("managed_completion_serial.rs", 1),
+    ("managed_publication.rs", 3),
+    ("metrics.rs", 1),
+    ("project_gitignore.rs", 1),
+    // The bounded history inventory streams stdout and stops past its byte limit.
+    ("repository_compaction.rs", 1),
+    ("repository_size.rs", 3),
+    ("repository_status.rs", 1),
+    // The fire-and-forget background push.
+    ("store.rs", 1),
+    ("store_git.rs", 3),
+    // `cat-file --batch-check` feeds stdin from a writer thread.
+    ("sync.rs", 1),
+    ("sync_managed.rs", 1),
+    ("sync_replay.rs", 5),
+    ("sync_saved_writes.rs", 2),
+    ("worklist.rs", 1),
+];
+
+/// The ceiling on [`DIRECT_GIT_EXECUTIONS`]' total; it only decreases (HS2-BZD7Q4).
+const DIRECT_GIT_EXECUTION_CEILING: usize = 31;
+
+/// Direct git executions in compacted production `compact` code (HS2-BZD7Q4).
+fn direct_git_executions(compact: &str) -> usize {
+    compact
+        .match_indices("git::command(")
+        .chain(compact.match_indices("git::command_in("))
+        .map(|(at, needle)| at + needle.len())
+        .filter(|&start| {
+            let end = compact[start..]
+                .find(';')
+                .map_or(compact.len(), |i| start + i);
+            let chain = &compact[start..end];
+            [".output()", ".status()", ".spawn()"]
+                .iter()
+                .any(|call| chain.contains(call))
+        })
+        .count()
+}
+
+#[test]
+fn hs2_bzd7q4_direct_git_execution_counting_sees_each_form() {
+    let compact = "letx=crate::git::command().arg(a).output();\
+                   lety=git::command_in(r).args(b).status().ok();\
+                   letz=crate::git::run(crate::git::command_in(r).args(c));\
+                   letc=crate::git::command().arg(d).stdin(p).spawn()?;";
+    assert_eq!(direct_git_executions(compact), 3);
+    assert_eq!(direct_git_executions("crate::git::run_at(r,&a)"), 0);
+}
+
+#[test]
+fn hs2_bzd7q4_git_runners_go_through_the_one_error_preserving_helper() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rust_sources(&src, &mut files);
+    let mut found = std::collections::BTreeMap::new();
+    for file in files {
+        let rel = file
+            .strip_prefix(&src)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let name = rel.rsplit('/').next().unwrap_or("");
+        if rel == "git.rs" || name == "tests.rs" || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).unwrap();
+        let code: String = without_test_modules(&text)
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+        let count = direct_git_executions(&compact);
+        if count > 0 {
+            found.insert(rel, count);
+        }
+    }
+    let expected: std::collections::BTreeMap<String, usize> = DIRECT_GIT_EXECUTIONS
+        .iter()
+        .map(|(file, count)| ((*file).to_owned(), *count))
+        .collect();
+    assert_eq!(
+        found, expected,
+        "HS2-BZD7Q4: run Git through git::run (or run_at, succeeds_at, stdout_at), and lower \
+         DIRECT_GIT_EXECUTIONS when a site moves; counts only decrease"
+    );
+    let total: usize = expected.values().sum();
+    assert!(
+        total <= DIRECT_GIT_EXECUTION_CEILING,
+        "HS2-BZD7Q4: direct Git executions only decrease ({total} > {DIRECT_GIT_EXECUTION_CEILING})"
+    );
 }

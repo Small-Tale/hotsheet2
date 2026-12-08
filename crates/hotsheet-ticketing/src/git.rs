@@ -25,6 +25,13 @@
 //! (repository status, the checkout watcher, code review) and of a store never need that
 //! refresh; every write still takes Git's mandatory locks.
 //!
+//! [`run`] (with [`run_with_stdin`], [`run_at`], [`succeeds_at`] and [`stdout_at`]) is the
+//! one runner that executes such a command (HS2-BZD7Q4). It always captures Git's output,
+//! never inheriting this process's stdout (JSON-RPC in `hotsheet-mcp`), and a failure is a
+//! [`GitError`] that keeps the spawn's io error or the run's exit status, stdout and
+//! stderr, so a caller that only wants a yes/no answer still loses nothing a caller that
+//! reports the failure needs.
+//!
 //! [`command`] gives Git an empty stdin (HS2-GN4X0B). Hot Sheet never feeds Git through an
 //! inherited stdin, and a caller that pipes data sets its own. On Windows a child that
 //! inherits a pipe this process has a read pending on blocks during startup: Git for
@@ -35,7 +42,7 @@
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 
 /// Environment variables removed from every git subprocess.
 ///
@@ -273,6 +280,173 @@ pub fn command_in(dir: impl AsRef<Path>) -> Command {
     cmd
 }
 
+/// What a finished `git` run printed, and how it exited (HS2-BZD7Q4).
+#[derive(Debug, Clone)]
+pub struct GitOutput {
+    pub status: ExitStatus,
+    pub stdout: Vec<u8>,
+    /// Raw, untrimmed stderr: lock-contention and push-reject detection read it verbatim.
+    pub stderr: Vec<u8>,
+}
+
+impl GitOutput {
+    /// stdout as text, invalid UTF-8 replaced.
+    #[must_use]
+    pub fn stdout_lossy(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).into_owned()
+    }
+
+    /// stderr as text, invalid UTF-8 replaced.
+    #[must_use]
+    pub fn stderr_lossy(&self) -> String {
+        String::from_utf8_lossy(&self.stderr).into_owned()
+    }
+}
+
+/// Why a `git` run did not succeed, with nothing dropped (HS2-BZD7Q4): a spawn failure
+/// keeps its [`std::io::Error`] (and so its kind), and a non-zero exit keeps the exit
+/// status, stdout and stderr of the run.
+#[derive(Debug, thiserror::Error)]
+pub enum GitError {
+    /// Git could not be started or waited on (not installed, bad directory, ...).
+    #[error("could not run `git {args}`: {source}")]
+    Spawn {
+        args: String,
+        #[source]
+        source: std::io::Error,
+    },
+    /// Git ran and exited unsuccessfully.
+    #[error("`git {args}` failed ({}): {}", output.status, String::from_utf8_lossy(&output.stderr).trim())]
+    Exit { args: String, output: GitOutput },
+}
+
+impl GitError {
+    /// The spawn failure's [`std::io::ErrorKind`]; `None` when Git ran.
+    #[must_use]
+    pub fn io_kind(&self) -> Option<std::io::ErrorKind> {
+        match self {
+            Self::Spawn { source, .. } => Some(source.kind()),
+            Self::Exit { .. } => None,
+        }
+    }
+
+    /// Git's exit code; `None` for a spawn failure or a run ended by a signal.
+    #[must_use]
+    pub fn exit_code(&self) -> Option<i32> {
+        self.output().and_then(|output| output.status.code())
+    }
+
+    /// The failed run's output; `None` for a spawn failure.
+    #[must_use]
+    pub fn output(&self) -> Option<&GitOutput> {
+        match self {
+            Self::Spawn { .. } => None,
+            Self::Exit { output, .. } => Some(output),
+        }
+    }
+
+    /// The failed run's output by value; `None` for a spawn failure.
+    #[must_use]
+    pub fn into_output(self) -> Option<GitOutput> {
+        match self {
+            Self::Spawn { .. } => None,
+            Self::Exit { output, .. } => Some(output),
+        }
+    }
+
+    /// The failed run's stderr, untrimmed; empty for a spawn failure.
+    #[must_use]
+    pub fn stderr(&self) -> String {
+        self.output()
+            .map(GitOutput::stderr_lossy)
+            .unwrap_or_default()
+    }
+}
+
+/// The arguments of `command` for messages, without a leading `-C <dir>`.
+fn describe(command: &Command) -> String {
+    let mut args: Vec<_> = command.get_args().collect();
+    if args.first().is_some_and(|arg| *arg == "-C") {
+        args.drain(..args.len().min(2));
+    }
+    args.iter()
+        .map(|arg| arg.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Run a prepared git `command` (from [`command`] or [`command_in`]) to completion,
+/// capturing stdout and stderr: the one place a Hot Sheet git runner executes Git
+/// (HS2-BZD7Q4). The command's own environment, directory and stdin are left as built,
+/// so every runner keeps its settings; output is always captured, never inherited.
+pub fn run(command: &mut Command) -> Result<GitOutput, GitError> {
+    let result = command.output();
+    finish(command, result)
+}
+
+/// [`run`] that writes `input` to Git's stdin first. A write error is ignored, as Git
+/// reports a short read itself; the exit status decides the result.
+pub fn run_with_stdin(command: &mut Command, input: &[u8]) -> Result<GitOutput, GitError> {
+    use std::io::Write;
+    let child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let result = child.and_then(|mut child| {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(input);
+        }
+        child.wait_with_output()
+    });
+    finish(command, result)
+}
+
+fn finish(
+    command: &Command,
+    result: std::io::Result<std::process::Output>,
+) -> Result<GitOutput, GitError> {
+    match result {
+        Err(source) => Err(GitError::Spawn {
+            args: describe(command),
+            source,
+        }),
+        Ok(output) => {
+            let output = GitOutput {
+                status: output.status,
+                stdout: output.stdout,
+                stderr: output.stderr,
+            };
+            if output.status.success() {
+                Ok(output)
+            } else {
+                Err(GitError::Exit {
+                    args: describe(command),
+                    output,
+                })
+            }
+        }
+    }
+}
+
+/// [`run`] for `git -C root <args>` built on [`command`] (no working-directory change).
+pub fn run_at(root: &Path, args: &[&str]) -> Result<GitOutput, GitError> {
+    run(command().arg("-C").arg(root).args(args))
+}
+
+/// Whether `git -C root <args>` exits 0, for predicates such as `diff --quiet` where the
+/// exit status is the answer. Not `#[must_use]`: some callers run a best-effort step
+/// (`rebase --abort`) whose failure the next step reports.
+pub fn succeeds_at(root: &Path, args: &[&str]) -> bool {
+    run_at(root, args).is_ok()
+}
+
+/// stdout of `git -C root <args>` when it exits 0.
+#[must_use]
+pub fn stdout_at(root: &Path, args: &[&str]) -> Option<String> {
+    run_at(root, args).ok().map(|output| output.stdout_lossy())
+}
+
 /// HS2-556ABR: resolve the shared directory for managed ancestry checks. Git's
 /// replacement-object flag leaves on-disk grafts and shallow boundaries in effect.
 pub(crate) fn managed_history_directory(repository: &Path) -> Option<PathBuf> {
@@ -413,6 +587,110 @@ mod tests {
         let outside = root.path().join("plain");
         std::fs::create_dir(&outside).unwrap();
         assert_eq!(absolute_git_dir(&outside).unwrap(), None);
+    }
+
+    /// HS2-BZD7Q4: a non-zero exit keeps its code, stdout and untrimmed stderr, and its
+    /// message names the arguments without the `-C` directory.
+    #[test]
+    fn hs2_bzd7q4_a_failed_run_keeps_exit_code_stdout_and_stderr() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = run_at(
+            dir.path(),
+            &["-c", "alias.fail=!echo out; echo err >&2; exit 3", "fail"],
+        )
+        .unwrap_err();
+        assert_eq!(error.exit_code(), Some(3));
+        assert_eq!(error.io_kind(), None);
+        assert_eq!(error.stderr(), "err\n");
+        let output = error.output().unwrap();
+        assert_eq!(output.stdout_lossy(), "out\n");
+        assert!(!output.status.success());
+        let message = error.to_string();
+        assert!(message.starts_with("`git -c alias.fail="), "{message}");
+        assert!(message.ends_with(": err"), "{message}");
+        assert!(
+            !message.contains(&dir.path().display().to_string()),
+            "{message}"
+        );
+        assert_eq!(error.into_output().unwrap().stderr, b"err\n");
+    }
+
+    /// HS2-BZD7Q4: a Git that cannot start keeps its io error and kind, with no output.
+    #[test]
+    fn hs2_bzd7q4_a_spawn_failure_keeps_the_io_error_kind() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing");
+        let error = run(command_in(&missing).arg("status")).unwrap_err();
+        let GitError::Spawn { source, .. } = &error else {
+            panic!("expected a spawn failure, got {error:?}");
+        };
+        if cfg!(unix) {
+            assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
+        }
+        assert_eq!(error.io_kind(), Some(source.kind()));
+        assert_eq!(error.exit_code(), None);
+        assert!(error.output().is_none());
+        assert_eq!(error.stderr(), "");
+        assert!(
+            error
+                .to_string()
+                .starts_with("could not run `git status`: "),
+            "{error}"
+        );
+        assert!(std::error::Error::source(&error).is_some());
+        assert!(error.into_output().is_none());
+    }
+
+    /// HS2-BZD7Q4: success keeps stdout and stderr; the predicates answer from the status.
+    #[test]
+    fn hs2_bzd7q4_success_keeps_output_and_the_predicates_follow_the_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = run_at(
+            dir.path(),
+            &["-c", "alias.both=!echo out; echo warn >&2", "both"],
+        )
+        .unwrap();
+        assert_eq!(output.stdout_lossy(), "out\n");
+        assert_eq!(output.stderr_lossy(), "warn\n");
+        assert!(succeeds_at(dir.path(), &["-c", "alias.t=!true", "t"]));
+        assert!(!succeeds_at(dir.path(), &["-c", "alias.f=!false", "f"]));
+        assert_eq!(
+            stdout_at(dir.path(), &["-c", "alias.o=!echo hi", "o"]).as_deref(),
+            Some("hi\n")
+        );
+        assert_eq!(
+            stdout_at(dir.path(), &["-c", "alias.o=!echo hi; false", "o"]),
+            None
+        );
+    }
+
+    /// HS2-BZD7Q4: `run_with_stdin` feeds the input and keeps a failure's output.
+    #[test]
+    fn hs2_bzd7q4_run_with_stdin_feeds_input_and_keeps_failures() {
+        let dir = tempfile::tempdir().unwrap();
+        let copied = run_with_stdin(
+            command()
+                .arg("-C")
+                .arg(dir.path())
+                .args(["-c", "alias.copy=!cat", "copy"]),
+            b"fed bytes",
+        )
+        .unwrap();
+        assert_eq!(copied.stdout, b"fed bytes");
+        let error = run_with_stdin(
+            command().arg("-C").arg(dir.path()).args([
+                "-c",
+                "alias.reject=!cat >&2; exit 4",
+                "reject",
+            ]),
+            b"rejected",
+        )
+        .unwrap_err();
+        assert_eq!(error.exit_code(), Some(4));
+        assert_eq!(error.stderr(), "rejected");
+        let missing = dir.path().join("missing");
+        let error = run_with_stdin(command_in(&missing).arg("status"), b"x").unwrap_err();
+        assert!(error.io_kind().is_some(), "{error:?}");
     }
 
     #[test]
