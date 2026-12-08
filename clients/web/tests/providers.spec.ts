@@ -28327,7 +28327,9 @@ async function expectConversationEndClearsComposer(page: Page, host: Locator, sh
   }
 }
 
-test("keeps the default-height drawer chat's last message clear of its composer after a turn (HS2-4J9QFX)", async ({
+// HS2-3KQVNM: WebKit has no scroll anchoring, so a late drawer reflow after the resize once unpinned the
+// following transcript; the WebKit route keeps that end-following honest.
+test("keeps the default-height drawer chat's last message clear of its composer after a turn (HS2-4J9QFX) @ci-webkit", async ({
   page,
 }) => {
   await page.clock.install({ time: XV1VCR_T0 });

@@ -437,6 +437,19 @@ describe('web ESLint policy', () => {
     expect(spec.match(/@ci-webkit/g)).toHaveLength(2);
   });
 
+  it('HS2-3KQVNM runs the drawer chat end-following resize regression in the required WebKit route', () => {
+    // WebKit has no scroll anchoring, so a late drawer reflow after a narrow-to-wide resize left a stale
+    // position that once unpinned a transcript following its end; only WebKit catches that.
+    const packageSource = readFileSync(new URL('../package.json', import.meta.url), 'utf8');
+    const script = packageSource.match(/"test:ci:webkit": "([^"]+)"/)?.[1];
+    expect(script).toContain('tests/providers.spec.ts');
+    const spec = readFileSync(new URL('../tests/providers.spec.ts', import.meta.url), 'utf8');
+    expect(
+      spec.match(/drawer chat's last message clear of its composer after a turn \(HS2-4J9QFX\) @ci-webkit"/g),
+    ).toHaveLength(1);
+    expect(spec.match(/@ci-webkit/g)).toHaveLength(7);
+  });
+
   it('HS2-6MSJ4Q runs the terminal tab status-icon alignment regression in the required WebKit route', () => {
     // WebKit has no scroll anchoring, so a growing demo above the tab states moved them between box
     // reads; the WebKit route keeps the settled, one-frame alignment check honest.

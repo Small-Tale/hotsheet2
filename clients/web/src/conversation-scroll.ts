@@ -102,8 +102,12 @@ function syncTranscript(transcript: HTMLElement, force: boolean): void {
     reflowed = width !== state.width,
     chromeMoved = !reflowed && Math.abs(offset - state.offset) > 0.5;
   // Adopt a reader scroll whose event is still pending, and after a reflow the position the browser
-  // anchored. Only a selection-bar move leaves the old position as the one to compensate from.
-  if (!force && !chromeMoved && !clampedBelow(transcript, state)) observeReaderScroll(transcript, state);
+  // anchored. Only a selection-bar move leaves the old position as the one to compensate from. A reflow
+  // never unpins a transcript that follows its end: WebKit has no scroll anchoring, so after a late
+  // layout narrows the scroller its `scrollTop` can be a stale, shorter position that is no reader's
+  // choice (HS2-3KQVNM).
+  if (!force && !chromeMoved && !(reflowed && state.pinned) && !clampedBelow(transcript, state))
+    observeReaderScroll(transcript, state);
   if (!force && !state.pinned) {
     // The selection bar is a row above the scroller. Offset its movement so the
     // message under the reader's eye stays at the same screen position.

@@ -3021,7 +3021,10 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   re-render drops it, so a completed turn's final message and a growing pill or banner never leave
   the end beneath the composer at the default drawer height or across a wide-narrow-wide resize; a
   reader who scrolled back is never moved or pinned by a clearance change, even when a selection
-  re-render briefly shortens the end (HS2-4J9QFX). Sending a message follows the new turn to the
+  re-render briefly shortens the end (HS2-4J9QFX). A reflow that changes the transcript's width (a
+  resize, or the drawer's late layout after one) never unpins a following transcript, so in WebKit,
+  which has no scroll anchoring, a stale shorter scroll position after the reflow is not read as the
+  reader scrolling back (HS2-3KQVNM). Sending a message follows the new turn to the
   end at the next frame, but a reader who scrolls back before that frame runs (or on a slow host
   where it is delayed) stays where they scrolled (HS2-M3QF19). A short drawer chat (the default drawer
   gives it about 262 px at 390x844 and at 1280x800) compacts that floating form so the transcript

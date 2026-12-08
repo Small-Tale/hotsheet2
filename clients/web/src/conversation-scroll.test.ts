@@ -301,6 +301,34 @@ describe('conversation scroll', () => {
     expect(view.scrollTop).toBe(1_500);
   });
 
+  it('keeps a following transcript at its end when a late reflow leaves a stale shorter position (HS2-3KQVNM)', () => {
+    // The traced WebKit sequence: a 390 to 1280px resize pinned the end, then the drawer's late
+    // layout narrowed the scroller to 656px and WebKit, without scroll anchoring, reported an older
+    // position well short of the new end.
+    const view = transcript(262, 711),
+      root = rootOf(view);
+    view.clientWidth = 1_280;
+    syncConversationScroll(root);
+    expect(view.scrollTop).toBe(711);
+    view.clientWidth = 656;
+    view.scrollHeight = 669;
+    view.scrollTop = 339;
+    syncConversationScroll(root);
+    expect(view.scrollTop).toBe(669);
+    // The re-render's restored composer clearance lengthens the end; the transcript still follows it.
+    view.scrollHeight = 779;
+    followConversationEnd(root);
+    expect(view.scrollTop).toBe(779);
+    // Scrolling back afterwards still unpins, and a later reflow keeps that reader where it is.
+    view.scroll(100);
+    view.clientWidth = 400;
+    view.scrollHeight = 900;
+    syncConversationScroll(root);
+    expect(view.scrollTop).toBe(100);
+    followConversationEnd(root);
+    expect(view.scrollTop).toBe(100);
+  });
+
   describe('the deferred pin after a send (HS2-M3QF19)', () => {
     /** Holds frame callbacks, as a slow host or a held requestAnimationFrame does. */
     function heldFrames() {
