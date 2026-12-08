@@ -80,14 +80,12 @@ impl StoreRegistry {
                 return Ok(Some((store, t)));
             }
             // A tombstone: follow the redirect to the live instance if we can.
-            if let Some(dest) = t.moved_to_store.as_deref() {
-                if let Some(dest_store) = self.store_by_ref(dest) {
-                    if let Some(live) = read_opt(dest_store, id)? {
-                        if live.status != Status::Moved {
-                            return Ok(Some((dest_store, live)));
-                        }
-                    }
-                }
+            if let Some(dest) = t.moved_to_store.as_deref()
+                && let Some(dest_store) = self.store_by_ref(dest)
+                && let Some(live) = read_opt(dest_store, id)?
+                && live.status != Status::Moved
+            {
+                return Ok(Some((dest_store, live)));
             }
             // Tombstone with an unregistered/also-moved destination — keep scanning; the
             // live copy may be in a later store.

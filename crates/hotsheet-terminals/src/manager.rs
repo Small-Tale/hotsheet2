@@ -45,10 +45,10 @@ impl TerminalManager {
         spec: TermSpec,
     ) -> Result<(Arc<Terminal>, bool), TermError> {
         let mut map = self.terminals.lock_or_recover();
-        if let Some(t) = map.get(&key) {
-            if t.is_alive() {
-                return Ok((t.clone(), false));
-            }
+        if let Some(t) = map.get(&key)
+            && t.is_alive()
+        {
+            return Ok((t.clone(), false));
         }
         let term = Arc::new(Terminal::spawn(spec)?);
         self.exited_ai_at.lock_or_recover().remove(&key);

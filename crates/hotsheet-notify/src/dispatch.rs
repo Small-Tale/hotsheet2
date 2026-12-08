@@ -522,13 +522,13 @@ impl Dispatcher {
     }
 
     fn finish(&self, record: DeliveryRecord) -> DeliveryRecord {
-        if let Some(path) = &self.log_path {
-            if let Err(error) = delivery_log::append_record(path, &record) {
-                eprintln!(
-                    "hotsheet-notify: could not write {}: {error}",
-                    path.display()
-                );
-            }
+        if let Some(path) = &self.log_path
+            && let Err(error) = delivery_log::append_record(path, &record)
+        {
+            eprintln!(
+                "hotsheet-notify: could not write {}: {error}",
+                path.display()
+            );
         }
         record
     }

@@ -396,10 +396,10 @@ async fn terminal_attach_loop(
     // The size channel only reports changes, so a viewer of a stable-size terminal would never
     // learn the PTY grid. Report the applied size right after the replay (HS2-7Y1BQ2); the size
     // receiver is already subscribed, so a concurrent change still arrives after this frame.
-    if let Some(current) = term.current_size() {
-        if socket.send(terminal_size_message(&current)).await.is_err() {
-            return;
-        }
+    if let Some(current) = term.current_size()
+        && socket.send(terminal_size_message(&current)).await.is_err()
+    {
+        return;
     }
 
     // The liveness hello follows the attach preamble (replay, then size), so viewers that read

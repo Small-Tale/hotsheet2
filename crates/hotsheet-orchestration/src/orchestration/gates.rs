@@ -251,10 +251,10 @@ impl GateProvider for GithubActionsGates {
             Ci::Unknown => GateReading::new(GateState::Unknown).reason("not_watched"),
         };
         // A verdict that repeats the recorded evidence keeps the time it was first seen.
-        if let (Some(new), Some(old)) = (&mut answer.evidence, &gate.evidence) {
-            if (new.order, new.attempt, &new.commit) == (old.order, old.attempt, &old.commit) {
-                new.at_ms = old.at_ms;
-            }
+        if let (Some(new), Some(old)) = (&mut answer.evidence, &gate.evidence)
+            && (new.order, new.attempt, &new.commit) == (old.order, old.attempt, &old.commit)
+        {
+            new.at_ms = old.at_ms;
         }
         answer.watch_ref = reading.job_id;
         Ok(answer)
@@ -1014,10 +1014,9 @@ impl OrchestrationRuntime {
                                 Some(*cursor),
                                 wait_ms,
                                 tx,
-                            ) {
-                                if done.changed {
-                                    changed.push(done.gate.gate_id);
-                                }
+                            ) && done.changed
+                            {
+                                changed.push(done.gate.gate_id);
                             }
                         }
                         true
@@ -1266,10 +1265,10 @@ impl OrchestrationRuntime {
             }
             let mut observed: Vec<Arc<dyn GateProvider>> = Vec::new();
             for gate in local {
-                if let Some(provider) = self.gate_provider(&gate.provider, gate.kind) {
-                    if !observed.iter().any(|other| Arc::ptr_eq(other, provider)) {
-                        observed.push(provider.clone());
-                    }
+                if let Some(provider) = self.gate_provider(&gate.provider, gate.kind)
+                    && !observed.iter().any(|other| Arc::ptr_eq(other, provider))
+                {
+                    observed.push(provider.clone());
                 }
                 let Ok((mut gate, changed)) = self.gate_refresh(gate, tx) else {
                     continue;
@@ -1313,10 +1312,10 @@ impl OrchestrationRuntime {
                     (step.watching == Some(false)).then_some((delay, now_ms.saturating_add(delay)));
             }
             // HS2-WDQZ37: what the hosting machines said about their own observers.
-            if round == 0 {
-                if let Some(there) = hosted_watching {
-                    step.watching = Some(step.watching.unwrap_or(true) && there);
-                }
+            if round == 0
+                && let Some(there) = hosted_watching
+            {
+                step.watching = Some(step.watching.unwrap_or(true) && there);
             }
             if round == 1 || !step.changed.is_empty() || wait_ms == 0 {
                 // HS2-CB5YEQ: a host first refused in this second read (it became

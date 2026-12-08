@@ -703,16 +703,15 @@ impl Coordinator {
                         .any(|d| ops::is_open(d) && d.blocked_by.contains(&t.id))
             }) {
                 if let Some(commit) = hotsheet_ticketing::provisional::ci_gate_commit(prerequisite)
+                    && probe.reachable(&commit) == Some(true)
                 {
-                    if probe.reachable(&commit) == Some(true) {
-                        follow(
-                            &commit,
-                            TicketRef {
-                                connection_id: connection.clone(),
-                                native_id: prerequisite.id.to_string(),
-                            },
-                        );
-                    }
+                    follow(
+                        &commit,
+                        TicketRef {
+                            connection_id: connection.clone(),
+                            native_id: prerequisite.id.to_string(),
+                        },
+                    );
                 }
             }
         }

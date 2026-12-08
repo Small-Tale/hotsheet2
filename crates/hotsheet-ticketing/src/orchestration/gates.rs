@@ -398,10 +398,10 @@ impl Gate {
         // and commit) keeps the time it was first seen. Decided here, under the registry
         // lock: two readers that read the same verdict at once each stamp their own
         // time, and the later one must not record (and publish) it a second time.
-        if let (Some(new), Some(old)) = (&mut evidence, &self.evidence) {
-            if (new.order, new.attempt, &new.commit) == (old.order, old.attempt, &old.commit) {
-                new.at_ms = old.at_ms;
-            }
+        if let (Some(new), Some(old)) = (&mut evidence, &self.evidence)
+            && (new.order, new.attempt, &new.commit) == (old.order, old.attempt, &old.commit)
+        {
+            new.at_ms = old.at_ms;
         }
         // HS2-507DGZ: a gate whose automatic re-links were spent stays `watch_gone`
         // while its adapter still reads the same ended watch; a new watch clears it.
@@ -413,10 +413,10 @@ impl Gate {
         {
             return GateOutcome::Unchanged;
         }
-        if let (Some(current), Some(new)) = (&self.evidence, &evidence) {
-            if new.rank() < current.rank() {
-                return GateOutcome::Ignored("stale_reading");
-            }
+        if let (Some(current), Some(new)) = (&self.evidence, &evidence)
+            && new.rank() < current.rank()
+        {
+            return GateOutcome::Ignored("stale_reading");
         }
         if state == self.state {
             let same = reason == self.reason && (evidence.is_none() || evidence == self.evidence);
@@ -773,27 +773,27 @@ impl GateRegistry {
         let _lock = self.storage.lock()?;
         let mut file = self.read_file()?;
         let owned = |other: &&Gate| other.owner_checkout_id == owner_checkout_id;
-        if let Some(operation_id) = gate.deployment.as_ref().map(|scope| &scope.operation_id) {
-            if let Some(existing) = file.gates.iter().filter(owned).find(|other| {
+        if let Some(operation_id) = gate.deployment.as_ref().map(|scope| &scope.operation_id)
+            && let Some(existing) = file.gates.iter().filter(owned).find(|other| {
                 other
                     .deployment
                     .as_ref()
                     .is_some_and(|scope| &scope.operation_id == operation_id)
-            }) {
-                let same = existing.run_id == gate.run_id
-                    && existing.commit == gate.commit
-                    && existing.provider == gate.provider
-                    && existing.deployment == gate.deployment;
-                return if same {
-                    Ok(Linked {
-                        gate: existing.clone(),
-                        created: false,
-                        superseded: Vec::new(),
-                    })
-                } else {
-                    Err(OrchestrationError::Conflict)
-                };
-            }
+            })
+        {
+            let same = existing.run_id == gate.run_id
+                && existing.commit == gate.commit
+                && existing.provider == gate.provider
+                && existing.deployment == gate.deployment;
+            return if same {
+                Ok(Linked {
+                    gate: existing.clone(),
+                    created: false,
+                    superseded: Vec::new(),
+                })
+            } else {
+                Err(OrchestrationError::Conflict)
+            };
         }
         let standing = |other: &&Gate| {
             other.owner_checkout_id == owner_checkout_id

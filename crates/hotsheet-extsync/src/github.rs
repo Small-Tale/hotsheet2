@@ -570,12 +570,13 @@ impl GitHubProvider {
             response,
         ) {
             Ok(response) => {
-                if method != "GET" && !url.ends_with("/graphql") {
-                    if let Some(cache) = &self.issues_cache {
-                        {
-                            let mut cached = cache.lock_or_recover();
-                            *cached = None;
-                        }
+                if method != "GET"
+                    && !url.ends_with("/graphql")
+                    && let Some(cache) = &self.issues_cache
+                {
+                    {
+                        let mut cached = cache.lock_or_recover();
+                        *cached = None;
                     }
                 }
                 Ok(response)
@@ -883,11 +884,11 @@ impl GitHubProvider {
         };
         // HS2-6QJ59C: a UTC bound never carries a `+` the query string would decode as a
         // space; one that cannot be read is left to the exact post-filter.
-        if let Some(since) = updated_after.and_then(crate::native_time::utc_lower_bound) {
-            if cursor.is_none() {
-                url.push_str("&since=");
-                url.push_str(&since);
-            }
+        if let Some(since) = updated_after.and_then(crate::native_time::utc_lower_bound)
+            && cursor.is_none()
+        {
+            url.push_str("&since=");
+            url.push_str(&since);
         }
         let url = crate::github_pagination::target(&self.config.api_base, &url)
             .map_err(|error| self.pagination_error(error))?;
@@ -954,41 +955,38 @@ impl GitHubProvider {
     }
 
     fn list_issues(&self, updated_after: Option<&str>) -> Result<Vec<GitHubIssue>, ProviderError> {
-        if updated_after.is_none() {
-            if let Some(cache) = &self.issues_cache {
+        if updated_after.is_none()
+            && let Some(cache) = &self.issues_cache
+        {
+            {
+                let mut cached = cache.lock_or_recover();
+                if let Some(snapshot) = cached.as_ref()
+                    && snapshot.checked_at.elapsed() < ISSUE_LIST_CACHE_TTL
                 {
-                    let mut cached = cache.lock_or_recover();
-                    if let Some(snapshot) = cached.as_ref() {
-                        if snapshot.checked_at.elapsed() < ISSUE_LIST_CACHE_TTL {
-                            return Ok(snapshot.issues.clone());
-                        }
-                    }
-                    // Keep this per-provider lock through the refresh: parallel board columns
-                    // share one GitHub walk instead of all consuming the remaining API budget.
-                    if let Some(snapshot) = cached.as_mut() {
-                        if snapshot.full_scan_at.elapsed() < ISSUE_LIST_FULL_REFRESH_INTERVAL {
-                            if let Some(since) =
-                                incremental_since(snapshot.server_watermark, &snapshot.issues)
-                            {
-                                let (changed, server_time) = self.fetch_issues(Some(&since))?;
-                                merge_issue_changes(&mut snapshot.issues, changed);
-                                snapshot.checked_at = Instant::now();
-                                snapshot.server_watermark =
-                                    server_time.or(snapshot.server_watermark);
-                                return Ok(snapshot.issues.clone());
-                            }
-                        }
-                    }
-                    let (issues, server_watermark) = self.fetch_issues(None)?;
-                    let now = Instant::now();
-                    *cached = Some(IssueSnapshot {
-                        checked_at: now,
-                        full_scan_at: now,
-                        server_watermark,
-                        issues: issues.clone(),
-                    });
-                    return Ok(issues);
+                    return Ok(snapshot.issues.clone());
                 }
+                // Keep this per-provider lock through the refresh: parallel board columns
+                // share one GitHub walk instead of all consuming the remaining API budget.
+                if let Some(snapshot) = cached.as_mut()
+                    && snapshot.full_scan_at.elapsed() < ISSUE_LIST_FULL_REFRESH_INTERVAL
+                    && let Some(since) =
+                        incremental_since(snapshot.server_watermark, &snapshot.issues)
+                {
+                    let (changed, server_time) = self.fetch_issues(Some(&since))?;
+                    merge_issue_changes(&mut snapshot.issues, changed);
+                    snapshot.checked_at = Instant::now();
+                    snapshot.server_watermark = server_time.or(snapshot.server_watermark);
+                    return Ok(snapshot.issues.clone());
+                }
+                let (issues, server_watermark) = self.fetch_issues(None)?;
+                let now = Instant::now();
+                *cached = Some(IssueSnapshot {
+                    checked_at: now,
+                    full_scan_at: now,
+                    server_watermark,
+                    issues: issues.clone(),
+                });
+                return Ok(issues);
             }
         }
         self.fetch_issues(updated_after).map(|(issues, _)| issues)
@@ -2016,23 +2014,23 @@ impl GitHubProvider {
             });
         }
         let manifest = self.attachment_manifest(assets, attachment_id)?;
-        if let Some((saved, _)) = &manifest {
-            if comment.body != saved.body {
-                if attachment_comment_revision(&comment.body) != saved.base_comment_revision {
-                    return Err(ProviderError::Conflict {
-                        ticket: format!("{}:{native_id}", self.config.connection_id),
-                        message: "attachment comment changed outside the revision manifest".into(),
-                    });
-                }
-                let saved_marker = self.manifest_marker(assets, attachment_id, saved)?;
-                self.request(
-                    "PATCH",
-                    &self.endpoint(&format!("issues/comments/{}", comment.id)),
-                    Some(&json!({ "body": saved.body })),
-                )?;
-                comment.body = saved.body.clone();
-                marker = saved_marker;
+        if let Some((saved, _)) = &manifest
+            && comment.body != saved.body
+        {
+            if attachment_comment_revision(&comment.body) != saved.base_comment_revision {
+                return Err(ProviderError::Conflict {
+                    ticket: format!("{}:{native_id}", self.config.connection_id),
+                    message: "attachment comment changed outside the revision manifest".into(),
+                });
             }
+            let saved_marker = self.manifest_marker(assets, attachment_id, saved)?;
+            self.request(
+                "PATCH",
+                &self.endpoint(&format!("issues/comments/{}", comment.id)),
+                Some(&json!({ "body": saved.body })),
+            )?;
+            comment.body = saved.body.clone();
+            marker = saved_marker;
         }
         let current_revision = attachment_comment_revision(&comment.body);
         if expected_revision != Some(current_revision.as_str()) {

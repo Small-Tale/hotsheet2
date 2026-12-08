@@ -19572,10 +19572,11 @@ async fn watcher_regenerates_the_worklist() {
         .path()
         .join(hotsheet_ticketing::worklist::CHECKOUT_WORKLIST);
     for _ in 0..40 {
-        if let Ok(body) = std::fs::read_to_string(&worklist) {
-            if body.contains("worklist me") && body.contains("## Workflow") {
-                return;
-            }
+        if let Ok(body) = std::fs::read_to_string(&worklist)
+            && body.contains("worklist me")
+            && body.contains("## Workflow")
+        {
+            return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }

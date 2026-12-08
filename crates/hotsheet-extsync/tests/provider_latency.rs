@@ -34,7 +34,10 @@ impl GitHubTransport for ControlledTransport {
         });
         if method == "GET"
             && self.rate_limit_every > 0
-            && self.reads.fetch_add(1, Ordering::SeqCst) % self.rate_limit_every == 0
+            && self
+                .reads
+                .fetch_add(1, Ordering::SeqCst)
+                .is_multiple_of(self.rate_limit_every)
         {
             return Ok(HttpResponse {
                 status: 429,

@@ -312,11 +312,11 @@ impl Note {
                 }
                 continue;
             }
-            if indent < 4 {
-                if let Some(c) = ['`', '~'].into_iter().find(|&c| run(c) >= 3) {
-                    fence = Some((c, run(c)));
-                    continue;
-                }
+            if indent < 4
+                && let Some(c) = ['`', '~'].into_iter().find(|&c| run(c) >= 3)
+            {
+                fence = Some((c, run(c)));
+                continue;
             }
             // Indented code, tab-indented text and quotes never carry the marker.
             if indent >= 4 || body.starts_with('\t') || body.starts_with('>') {
@@ -468,13 +468,13 @@ impl Note {
                 unquoted.push('\n');
                 continue;
             }
-            if indent < 4 {
-                if let Some(c) = ['`', '~'].into_iter().find(|&c| run(c) >= 3) {
-                    fence = Some((c, run(c)));
-                    unquoted.push_str(line);
-                    unquoted.push('\n');
-                    continue;
-                }
+            if indent < 4
+                && let Some(c) = ['`', '~'].into_iter().find(|&c| run(c) >= 3)
+            {
+                fence = Some((c, run(c)));
+                unquoted.push_str(line);
+                unquoted.push('\n');
+                continue;
             }
             if body.starts_with('>') {
                 continue;

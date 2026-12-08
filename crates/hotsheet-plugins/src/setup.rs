@@ -1327,8 +1327,8 @@ fn collect_findings(
         add(ArtifactKind::Mcp, &plugin.manifest.mcp.target, false);
         if let Some(hooks) = &plugin.manifest.hooks { add(ArtifactKind::Hooks, &hooks.target, false); }
         }
-        if enabled_tool {
-            if let Some(finding) = artifacts.iter_mut().find(|finding| finding.kind == ArtifactKind::Mcp) {
+        if enabled_tool
+            && let Some(finding) = artifacts.iter_mut().find(|finding| finding.kind == ArtifactKind::Mcp) {
                 let store_abs = hotsheet_sync::paths::canonicalize(store_path).unwrap_or_else(|_| store_path.to_path_buf());
                 let (expected_command, expected_args, _) = mcp_entry(
                     &original,
@@ -1352,7 +1352,6 @@ fn collect_findings(
                     _ => {}
                 }
             }
-        }
         ToolSetupFindings {
             tool: plugin.id().to_string(), enabled: enabled_tool,
             detected,
@@ -1467,13 +1466,12 @@ fn remove_disabled_tool_artifacts(
                 );
             }
         }
-        if let Some((rel, _)) = plugin.skill() {
-            if crate::is_safe_rel_path(rel)
-                && !claimed.contains(rel)
-                && !unreadable_file(fs, &project.join(rel))
-            {
-                report.record(rel, remove_managed_file(fs, project, rel, false)?);
-            }
+        if let Some((rel, _)) = plugin.skill()
+            && crate::is_safe_rel_path(rel)
+            && !claimed.contains(rel)
+            && !unreadable_file(fs, &project.join(rel))
+        {
+            report.record(rel, remove_managed_file(fs, project, rel, false)?);
         }
     }
     for (rel, bundled) in plugin.additional_skills() {
@@ -1502,13 +1500,14 @@ fn remove_disabled_tool_artifacts(
             }
         }
     }
-    if let Some(spec) = &plugin.manifest.hooks {
-        if crate::is_safe_rel_path(&spec.target) && !claimed.contains(&spec.target) {
-            report.record(
-                &spec.target,
-                remove_hotsheet_hooks(fs, project, &spec.target)?,
-            );
-        }
+    if let Some(spec) = &plugin.manifest.hooks
+        && crate::is_safe_rel_path(&spec.target)
+        && !claimed.contains(&spec.target)
+    {
+        report.record(
+            &spec.target,
+            remove_hotsheet_hooks(fs, project, &spec.target)?,
+        );
     }
     Ok(report)
 }
@@ -2501,8 +2500,8 @@ fn render_selected_guidance(
         return existing.to_owned();
     }
     let mut rendered = existing.to_owned();
-    if active {
-        if let Some((source, workflow)) = config.sources.iter().find_map(|source| {
+    if active
+        && let Some((source, workflow)) = config.sources.iter().find_map(|source| {
             source
                 .rules
                 .iter()
@@ -2510,93 +2509,92 @@ fn render_selected_guidance(
                     rule.name == "hotsheet-workflow" && source.selected_rules.contains(&rule.name)
                 })
                 .map(|rule| (source, rule))
-        }) {
-            let chosen = crate::guidance_sources::chosen_rule(source, workflow);
-            let plugins = all_plugins(&default_dirs());
-            // HS2-VV9B85: setup installs the bundled workflow rendered with the project's push
-            // policy (a version bump and the policy span), so that rendering is a known body too.
-            let rendered_plugins = plugins
+        })
+    {
+        let chosen = crate::guidance_sources::chosen_rule(source, workflow);
+        let plugins = all_plugins(&default_dirs());
+        // HS2-VV9B85: setup installs the bundled workflow rendered with the project's push
+        // policy (a version bump and the policy span), so that rendering is a known body too.
+        let rendered_plugins = plugins
+            .iter()
+            .map(|plugin| {
+                plugin
+                    .clone()
+                    .with_push_policy(&policy.skill_wording(), policy.wording())
+            })
+            .collect::<Vec<_>>();
+        let bundled_body = |body: &str| {
+            plugins
                 .iter()
-                .map(|plugin| {
-                    plugin
-                        .clone()
-                        .with_push_policy(&policy.skill_wording(), policy.wording())
-                })
-                .collect::<Vec<_>>();
-            let bundled_body = |body: &str| {
-                plugins
+                .chain(&rendered_plugins)
+                .any(|plugin| body == plugin.instructions_body().trim())
+        };
+        if let Some(shared) = parse_shared_section(&rendered, "agents-md") {
+            let bundled = plugins.iter().any(|plugin| {
+                (plugin.manifest.instructions.target == "AGENTS.md"
+                    || plugin
+                        .manifest
+                        .instructions
+                        .canonical
+                        .as_ref()
+                        .is_some_and(|canonical| canonical.target == "AGENTS.md"))
+                    && bundled_body(shared.body.trim())
+            });
+            let known = bundled
+                || shared.body.trim() == chosen.body.trim()
+                || workflow
+                    .known_bodies
                     .iter()
-                    .chain(&rendered_plugins)
-                    .any(|plugin| body == plugin.instructions_body().trim())
-            };
-            if let Some(shared) = parse_shared_section(&rendered, "agents-md") {
-                let bundled = plugins.iter().any(|plugin| {
-                    (plugin.manifest.instructions.target == "AGENTS.md"
-                        || plugin
-                            .manifest
-                            .instructions
-                            .canonical
-                            .as_ref()
-                            .is_some_and(|canonical| canonical.target == "AGENTS.md"))
-                        && bundled_body(shared.body.trim())
-                });
-                let known = bundled
-                    || shared.body.trim() == chosen.body.trim()
-                    || workflow
-                        .known_bodies
-                        .iter()
-                        .any(|body| shared.body.trim() == body.trim());
-                let installed =
-                    marked_version(&shared.body, INSTRUCTIONS_VERSION_PREFIX).unwrap_or(0);
+                    .any(|body| shared.body.trim() == body.trim());
+            let installed = marked_version(&shared.body, INSTRUCTIONS_VERSION_PREFIX).unwrap_or(0);
+            if known
+                && (installed <= chosen.version || workflow.selected_sha256.is_some())
+                && shared.body.trim() != chosen.body.trim()
+            {
+                let members = shared.tools.into_iter().collect();
+                rendered.replace_range(
+                    shared.start..shared.end,
+                    &shared_block("agents-md", &members, chosen.body),
+                );
+            }
+        } else {
+            let mut served = false;
+            for plugin in &plugins {
+                if plugin.manifest.instructions.target != "AGENTS.md"
+                    && !plugin
+                        .manifest
+                        .instructions
+                        .canonical
+                        .as_ref()
+                        .is_some_and(|canonical| canonical.target == "AGENTS.md")
+                {
+                    continue;
+                }
+                let (begin, end) = (begin_marker(plugin.id()), end_marker(plugin.id()));
+                let Some((start, finish)) = find_block(&rendered, &begin, &end) else {
+                    continue;
+                };
+                served = true;
+                let body = rendered[start + begin.len()..finish - end.len()].trim();
+                let known = bundled_body(body)
+                    || body == chosen.body.trim()
+                    || workflow.known_bodies.iter().any(|old| body == old.trim());
+                let installed = marked_version(body, INSTRUCTIONS_VERSION_PREFIX).unwrap_or(0);
                 if known
                     && (installed <= chosen.version || workflow.selected_sha256.is_some())
-                    && shared.body.trim() != chosen.body.trim()
+                    && body != chosen.body.trim()
                 {
-                    let members = shared.tools.into_iter().collect();
                     rendered.replace_range(
-                        shared.start..shared.end,
-                        &shared_block("agents-md", &members, chosen.body),
+                        start..finish,
+                        &format!("{begin}\n{}\n{end}", chosen.body.trim_end()),
                     );
                 }
-            } else {
-                let mut served = false;
-                for plugin in &plugins {
-                    if plugin.manifest.instructions.target != "AGENTS.md"
-                        && !plugin
-                            .manifest
-                            .instructions
-                            .canonical
-                            .as_ref()
-                            .is_some_and(|canonical| canonical.target == "AGENTS.md")
-                    {
-                        continue;
-                    }
-                    let (begin, end) = (begin_marker(plugin.id()), end_marker(plugin.id()));
-                    let Some((start, finish)) = find_block(&rendered, &begin, &end) else {
-                        continue;
-                    };
-                    served = true;
-                    let body = rendered[start + begin.len()..finish - end.len()].trim();
-                    let known = bundled_body(body)
-                        || body == chosen.body.trim()
-                        || workflow.known_bodies.iter().any(|old| body == old.trim());
-                    let installed = marked_version(body, INSTRUCTIONS_VERSION_PREFIX).unwrap_or(0);
-                    if known
-                        && (installed <= chosen.version || workflow.selected_sha256.is_some())
-                        && body != chosen.body.trim()
-                    {
-                        rendered.replace_range(
-                            start..finish,
-                            &format!("{begin}\n{}\n{end}", chosen.body.trim_end()),
-                        );
-                    }
-                }
-                if !served {
-                    rendered = append_block(
-                        &rendered,
-                        &shared_block("agents-md", &std::collections::BTreeSet::new(), chosen.body),
-                    );
-                }
+            }
+            if !served {
+                rendered = append_block(
+                    &rendered,
+                    &shared_block("agents-md", &std::collections::BTreeSet::new(), chosen.body),
+                );
             }
         }
     }
@@ -2768,14 +2766,14 @@ fn marked_skill_requires_preservation(
 }
 
 fn installed_workflow_requires_preservation(fs: &PlanFs, project: &Path, plugin: &Plugin) -> bool {
-    if let Some(canonical) = &plugin.manifest.instructions.canonical {
-        if canonical.target != plugin.manifest.instructions.target {
-            let mut source_plugin = plugin.clone();
-            source_plugin.manifest.instructions.target = canonical.target.clone();
-            source_plugin.manifest.instructions.canonical = None;
-            if installed_workflow_requires_preservation(fs, project, &source_plugin) {
-                return true;
-            }
+    if let Some(canonical) = &plugin.manifest.instructions.canonical
+        && canonical.target != plugin.manifest.instructions.target
+    {
+        let mut source_plugin = plugin.clone();
+        source_plugin.manifest.instructions.target = canonical.target.clone();
+        source_plugin.manifest.instructions.canonical = None;
+        if installed_workflow_requires_preservation(fs, project, &source_plugin) {
+            return true;
         }
     }
     let bundled_instruction_version =

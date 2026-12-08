@@ -1602,14 +1602,13 @@ pub(crate) async fn resolve_permission(
         continuations.retain(|_, (_, created)| {
             now.duration_since(*created) < std::time::Duration::from_secs(3600)
         });
-        if continuations.len() >= 64 {
-            if let Some(oldest) = continuations
+        if continuations.len() >= 64
+            && let Some(oldest) = continuations
                 .iter()
                 .min_by_key(|(_, (_, created))| *created)
                 .map(|(id, _)| *id)
-            {
-                continuations.remove(&oldest);
-            }
+        {
+            continuations.remove(&oldest);
         }
         continuations.insert(id, (request, now));
     }
@@ -1699,15 +1698,14 @@ pub(crate) async fn remember_permission_after_allow(
             "permission-rule store still loading",
         ));
     }
-    if let Some(description) = body.description.as_deref() {
-        if !request.tool.eq_ignore_ascii_case("bash")
-            || !hotsheet_aitools::valid_user_bash_description(description)
-        {
-            return Err(ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "choose a recognized Bash description for a remembered answer",
-            ));
-        }
+    if let Some(description) = body.description.as_deref()
+        && (!request.tool.eq_ignore_ascii_case("bash")
+            || !hotsheet_aitools::valid_user_bash_description(description))
+    {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "choose a recognized Bash description for a remembered answer",
+        ));
     }
     let path = state
         .permission_rule_paths

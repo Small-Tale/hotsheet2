@@ -110,13 +110,12 @@ pub(crate) async fn start_github_device_auth(
                         &bundle,
                         OffsetDateTime::now_utc().unix_timestamp(),
                     );
-                    if result.is_ok() {
-                        if let Some(login) = login {
-                            // The credential itself is stored; only the display login is lost.
-                            if let Err(error) = keys.record_identity(&credential_reference, &login)
-                            {
-                                tracing::warn!(%error, "recording the GitHub login failed");
-                            }
+                    if result.is_ok()
+                        && let Some(login) = login
+                    {
+                        // The credential itself is stored; only the display login is lost.
+                        if let Err(error) = keys.record_identity(&credential_reference, &login) {
+                            tracing::warn!(%error, "recording the GitHub login failed");
                         }
                     }
                     let next = match result {

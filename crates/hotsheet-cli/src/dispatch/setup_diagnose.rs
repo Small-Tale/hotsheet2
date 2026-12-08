@@ -17,10 +17,10 @@ pub(super) fn run(
     as_json: bool,
 ) -> Result<()> {
     let plan = hotsheet_cli::setup::plan_refresh_setup(store, project)?;
-    if let Some(id) = selected {
-        if !plan.tools.iter().any(|tool| tool.tool == id) {
-            bail!("unknown tool '{id}' (no such plugin)");
-        }
+    if let Some(id) = selected
+        && !plan.tools.iter().any(|tool| tool.tool == id)
+    {
+        bail!("unknown tool '{id}' (no such plugin)");
     }
     let registry = registry_status(store, project);
     let live = live_status(store, project);
@@ -43,10 +43,10 @@ pub(super) fn run(
         }),
     };
     let mut would_change = serde_json::to_value(&plan.changes)?;
-    if registry["status"] != "registered" {
-        if let Some(changes) = would_change.as_array_mut() {
-            changes.push(json!({"path": registry["path"], "action": "write"}));
-        }
+    if registry["status"] != "registered"
+        && let Some(changes) = would_change.as_array_mut()
+    {
+        changes.push(json!({"path": registry["path"], "action": "write"}));
     }
     if let Some(changes) = would_change.as_array_mut() {
         changes.extend(additional_refresh_changes(store, project)?);

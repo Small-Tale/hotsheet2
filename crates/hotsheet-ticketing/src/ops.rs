@@ -3542,10 +3542,10 @@ fn claim_next_candidate(
             return Ok(None);
         };
         apply_next_claim(&mut t, now, lease_expires, worker, label, eta);
-        if let Some(gate) = gate {
-            if !gated_next_claim(store, &gate, &t, worker, now)? {
-                return Ok(None);
-            }
+        if let Some(gate) = gate
+            && !gated_next_claim(store, &gate, &t, worker, now)?
+        {
+            return Ok(None);
         }
         store.write_ticket_committing(&t)?;
         Ok(Some(t))

@@ -82,10 +82,10 @@ fn token_path(args: &Value, action: &str) -> Result<String, String> {
     let named = parse_renewal_token(required(args, "renewal_token")?)
         .map_err(claim_error)?
         .target;
-    if let Some(target) = optional(args, "target")? {
-        if ResourceRef::parse(target).map_err(claim_error)? != named {
-            return Err(claim_error(ClaimError::TokenInvalid));
-        }
+    if let Some(target) = optional(args, "target")?
+        && ResourceRef::parse(target).map_err(claim_error)? != named
+    {
+        return Err(claim_error(ClaimError::TokenInvalid));
     }
     Ok(format!("{ROUTE_PREFIX}/{named}/{action}"))
 }

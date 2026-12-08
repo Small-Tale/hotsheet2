@@ -1140,10 +1140,10 @@ impl PolicyBody {
         if !scope.allows(session.model.as_deref()) {
             return PolicyVerdict::Denied(D::ModelNotPermitted);
         }
-        if session.starting {
-            if let Err(denial) = self.check_caps(&target, &session.tool, question.load) {
-                return PolicyVerdict::Denied(denial);
-            }
+        if session.starting
+            && let Err(denial) = self.check_caps(&target, &session.tool, question.load)
+        {
+            return PolicyVerdict::Denied(denial);
         }
         PolicyVerdict::Allowed
     }

@@ -92,10 +92,10 @@ impl PendingOutput {
                 Err(TrySendError::Full(())) => {}
             }
         }
-        if self.replace {
-            if let Some(end) = &mut self.replace_end {
-                end.end_offset += chunk.len() as u64;
-            }
+        if self.replace
+            && let Some(end) = &mut self.replace_end
+        {
+            end.end_offset += chunk.len() as u64;
         }
         self.bytes.extend_from_slice(&chunk);
         Ok(())

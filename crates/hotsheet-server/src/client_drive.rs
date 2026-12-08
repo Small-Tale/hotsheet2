@@ -532,14 +532,14 @@ impl ClientDriveManager {
         }) {
             tracing::warn!(drive = %connection.id, %error, "recording drive failed");
         }
-        if let Some(session_id) = session_id {
-            if let Err(error) = self.record_session(&connection, session_id, None) {
-                {
-                    let mut connections = self.connections.lock_or_recover();
-                    connections.remove(&connection.id);
-                }
-                return Err(error);
+        if let Some(session_id) = session_id
+            && let Err(error) = self.record_session(&connection, session_id, None)
+        {
+            {
+                let mut connections = self.connections.lock_or_recover();
+                connections.remove(&connection.id);
             }
+            return Err(error);
         }
         Ok((connection_info(&connection), true))
     }
@@ -733,10 +733,10 @@ impl ClientDriveManager {
         let session_id = state.session_id.clone();
         drop(state);
         let session_cost_usd = result.as_ref().ok().and_then(|done| done.session_cost_usd);
-        if let Some(session_id) = session_id {
-            if let Err(error) = self.record_session(connection, session_id, session_cost_usd) {
-                connection.state.lock_or_recover().last_error = Some(error.to_string());
-            }
+        if let Some(session_id) = session_id
+            && let Err(error) = self.record_session(connection, session_id, session_cost_usd)
+        {
+            connection.state.lock_or_recover().last_error = Some(error.to_string());
         }
         if retire {
             // Never remove a replacement connection with the same caller-chosen id.

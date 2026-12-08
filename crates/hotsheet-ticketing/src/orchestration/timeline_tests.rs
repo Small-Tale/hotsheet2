@@ -19,7 +19,7 @@ fn id(value: u128) -> String {
 
 fn target(n: u128) -> RunTarget {
     RunTarget {
-        target_id: if n % 2 == 0 {
+        target_id: if n.is_multiple_of(2) {
             "api".into()
         } else {
             "web".into()

@@ -1207,16 +1207,14 @@ fn delivery_connection(state: &AppState, target: DeliverySession<'_>) -> (String
         if target.provider.model.is_none()
             && target.provider.effort.is_none()
             && target.provider.permission_mode.is_none()
-        {
-            if let Some(session) = state
+            && let Some(session) = state
                 .client_drives
                 .sessions(target.project)
                 .into_iter()
                 .filter(|session| session.tool == target.provider.tool)
                 .max_by_key(|session| session.updated_at_ms)
-            {
-                return (own_id, Some(session.session_id));
-            }
+        {
+            return (own_id, Some(session.session_id));
         }
     }
     (own_id, None)
@@ -1712,10 +1710,8 @@ fn reconcile_interrupted_checkout(state: &AppState, reference: &str) -> Result<(
                         item.delivery_failure = Some(DeliveryFailure::uncertain().diagnostic());
                     }
                     item.delivery_retry = None;
-                    if !completed {
-                        if let Some(id) = &item.ticket_id {
-                            uncertain.push(id.clone());
-                        }
+                    if !completed && let Some(id) = &item.ticket_id {
+                        uncertain.push(id.clone());
                     }
                     changed_commands.push(record.schedule.command_id.clone());
                 }
@@ -2021,12 +2017,11 @@ impl AppState {
                     let mut checkouts = Vec::new();
                     let mut recovery_failed = false;
                     for checkout in work.checkout_registry.list().map_err(invalid)? {
-                        if startup {
-                            if let Err(error) = reconcile_interrupted_checkout(&work, &checkout.id) {
+                        if startup
+                            && let Err(error) = reconcile_interrupted_checkout(&work, &checkout.id) {
                                 tracing::warn!(checkout = %checkout.id, error = %error.message, "scheduled AI recovery failed");
                                 recovery_failed = true;
                             }
-                        }
                         match process_checkout(&work, &checkout.id, Timestamp::now()) {
                             Ok(Some(instant)) => next = Some(next.map_or(instant, |old: Timestamp| old.min(instant))),
                             Ok(None) => {},

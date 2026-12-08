@@ -1040,16 +1040,15 @@ fn linked_source<'a>(
     id: &str,
 ) -> Result<Option<&'a TicketSource>, CheckoutError> {
     let source = checkout.source(id);
-    if let Some(source) = source {
-        if checkout
+    if let Some(source) = source
+        && checkout
             .sources
             .iter()
             .any(|other| other.connection_id == id && other.provider != source.provider)
-        {
-            return Err(CheckoutError::Invalid(
-                "ticket source id is linked to conflicting provider kinds".into(),
-            ));
-        }
+    {
+        return Err(CheckoutError::Invalid(
+            "ticket source id is linked to conflicting provider kinds".into(),
+        ));
     }
     Ok(source)
 }
@@ -1066,15 +1065,15 @@ fn ordinary_link_targets(
     if let Some(selected) = selected {
         targets.insert(selected.id.as_str(), selected);
     }
-    if let Some(old) = displaced {
-        if let Some(actual) = records.iter().find(|row| row.id == old.connection_id) {
-            if actual.provider != old.provider {
-                return Err(CheckoutError::Invalid(
-                    "previous default source belongs to another provider kind".into(),
-                ));
-            }
-            targets.insert(actual.id.as_str(), actual);
+    if let Some(old) = displaced
+        && let Some(actual) = records.iter().find(|row| row.id == old.connection_id)
+    {
+        if actual.provider != old.provider {
+            return Err(CheckoutError::Invalid(
+                "previous default source belongs to another provider kind".into(),
+            ));
         }
+        targets.insert(actual.id.as_str(), actual);
     }
     if let Some(expected) = expected {
         let actual = selected

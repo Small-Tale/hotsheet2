@@ -678,10 +678,10 @@ impl<S: SecretStore> SecretStore for MachineSecrets<S> {
             self.locked_root(&directory, Lock::acquire(&directory)?, false)?;
         let root = self.require_root(&directory, value, true)?;
         let path = Self::envelope_path(&directory, account);
-        if let Some(existing) = Self::read_account(&path, account)? {
-            if !existing.deleted {
-                Self::decrypt_current(&directory, &root, &existing)?;
-            }
+        if let Some(existing) = Self::read_account(&path, account)?
+            && !existing.deleted
+        {
+            Self::decrypt_current(&directory, &root, &existing)?;
         }
         Self::write_envelope(&path, &Self::encrypt(&root, account, secret)?)?;
         let saved = Self::read_account(&path, account)?.expect("just wrote envelope");

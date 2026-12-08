@@ -235,12 +235,11 @@ fn validate_file(file: &RegistryFile) -> Result<(), RemoteError> {
         {
             return Err(RemoteError::Corrupt);
         }
-        if let Some(reference) = &server.credential_ref {
-            if reference != &format!("remote-{}-{}", server.id, server.revision)
-                || !references.insert(reference)
-            {
-                return Err(RemoteError::Corrupt);
-            }
+        if let Some(reference) = &server.credential_ref
+            && (reference != &format!("remote-{}-{}", server.id, server.revision)
+                || !references.insert(reference))
+        {
+            return Err(RemoteError::Corrupt);
         }
         let mut last_revision = 0;
         for review in &server.history {

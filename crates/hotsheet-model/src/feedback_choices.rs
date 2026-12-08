@@ -475,13 +475,13 @@ fn scan_list(lines: &[Line<'_>], first: usize) -> ScannedGroup {
             blank_before = true;
             continue;
         }
-        if let (Some(indent), Some(current)) = (current_indent, choices.last_mut()) {
-            if indent_of(text) >= indent + 2 {
-                current.last_line = index;
-                last_line = index;
-                blank_before = false;
-                continue;
-            }
+        if let (Some(indent), Some(current)) = (current_indent, choices.last_mut())
+            && indent_of(text) >= indent + 2
+        {
+            current.last_line = index;
+            last_line = index;
+            blank_before = false;
+            continue;
         }
         if let Some(item) = list_item(text) {
             if item.ordered != ordered {
@@ -499,15 +499,14 @@ fn scan_list(lines: &[Line<'_>], first: usize) -> ScannedGroup {
             blank_before = false;
             continue;
         }
-        if let Some(current) = choices.last_mut() {
-            if !blank_before
-                && !interrupts_paragraph(text)
-                && numbered_group_header(lines, index).is_none()
-            {
-                current.last_line = index;
-                last_line = index;
-                continue;
-            }
+        if let Some(current) = choices.last_mut()
+            && !blank_before
+            && !interrupts_paragraph(text)
+            && numbered_group_header(lines, index).is_none()
+        {
+            current.last_line = index;
+            last_line = index;
+            continue;
         }
         break;
     }
@@ -603,15 +602,15 @@ fn scan_lettered(lines: &[Line<'_>], first: usize) -> ScannedGroup {
         }
         // A last block written as a bare header takes the next paragraph as its details when an
         // earlier block in the run has details; one-line runs keep trailing prose as prose.
-        if !found_next && header_only && current.last_line == current.line {
-            if let Some(end) = first_unit_end {
-                if choices
-                    .iter()
-                    .any(|choice| choice.last_line > choice.line || choice.first_details.is_some())
-                {
-                    current.last_line = end;
-                }
-            }
+        if !found_next
+            && header_only
+            && current.last_line == current.line
+            && let Some(end) = first_unit_end
+            && choices
+                .iter()
+                .any(|choice| choice.last_line > choice.line || choice.first_details.is_some())
+        {
+            current.last_line = end;
         }
         choices.push(current);
         index = if found_next { probe } else { lines.len() };

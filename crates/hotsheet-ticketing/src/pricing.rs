@@ -108,10 +108,10 @@ pub fn default_prices() -> Prices {
 pub fn load_prices(store: &FsStore) -> Prices {
     let mut prices = default_prices();
     let path = store.root().join("metrics").join("prices.json");
-    if let Ok(text) = std::fs::read_to_string(path) {
-        if let Ok(over) = serde_json::from_str::<Prices>(&text) {
-            prices.extend(over);
-        }
+    if let Ok(text) = std::fs::read_to_string(path)
+        && let Ok(over) = serde_json::from_str::<Prices>(&text)
+    {
+        prices.extend(over);
     }
     prices
 }

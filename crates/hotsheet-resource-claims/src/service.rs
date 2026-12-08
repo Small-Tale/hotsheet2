@@ -66,10 +66,9 @@ pub fn held_namespaces(home: &Path, project: Option<&Path>) -> Result<Vec<Namesp
         if enumerated.insert((
             backend,
             resolved.binding_scope.map(|scope| format!("{scope:?}")),
-        )) {
-            if let Ok(more) = resolved.backend.namespaces() {
-                names.extend(more);
-            }
+        )) && let Ok(more) = resolved.backend.namespaces()
+        {
+            names.extend(more);
         }
     }
     Ok(names.into_iter().collect())

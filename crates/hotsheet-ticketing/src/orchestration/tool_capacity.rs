@@ -639,15 +639,15 @@ pub fn select(
     };
     let mut candidates = Vec::new();
     let mut excluded = Vec::new();
-    if let Some(tool) = request.tool {
-        if !scopes.iter().any(|scope| scope.tool == tool) {
-            excluded.push(Excluded {
-                tool: tool.into(),
-                account: None,
-                excluded: ExclusionReason::ToolNotPermitted,
-                status: None,
-            });
-        }
+    if let Some(tool) = request.tool
+        && !scopes.iter().any(|scope| scope.tool == tool)
+    {
+        excluded.push(Excluded {
+            tool: tool.into(),
+            account: None,
+            excluded: ExclusionReason::ToolNotPermitted,
+            status: None,
+        });
     }
     for scope in &scopes {
         let mut exclude = |account: Option<&str>, reason, status| {

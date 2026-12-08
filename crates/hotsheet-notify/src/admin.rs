@@ -87,12 +87,13 @@ pub fn put_channel(
         // Re-adding keeps the approval; only an explicit trust re-approves changed code.
         channel.plugin_digest = existing.plugin_digest.clone();
         for field in &notifier.descriptor().settings {
-            if field.kind == SettingKind::Secret && !channel.settings.contains_key(&field.key) {
-                if let Some(reference) = existing.settings.get(&field.key) {
-                    channel
-                        .settings
-                        .insert(field.key.clone(), reference.clone());
-                }
+            if field.kind == SettingKind::Secret
+                && !channel.settings.contains_key(&field.key)
+                && let Some(reference) = existing.settings.get(&field.key)
+            {
+                channel
+                    .settings
+                    .insert(field.key.clone(), reference.clone());
             }
         }
     }

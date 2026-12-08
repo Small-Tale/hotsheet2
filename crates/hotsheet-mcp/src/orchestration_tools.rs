@@ -258,16 +258,15 @@ pub(crate) fn dispatch(args: &Value, backend: &dyn Backend) -> Result<Value, Str
     {
         return Err("registered checkout id required".into());
     }
-    if let Some(id) = id {
-        if id
+    if let Some(id) = id
+        && id
             .parse::<hotsheet_model::Ulid>()
             .ok()
             .map(|id| id.to_string())
             .as_deref()
             != Some(id)
-        {
-            return Err("canonical target ULID required".into());
-        }
+    {
+        return Err("canonical target ULID required".into());
     }
     // HS2-W27N1D: the project type, through the same workflow as Settings → General.
     match action {

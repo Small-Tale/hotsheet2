@@ -761,19 +761,20 @@ fn tail(output: &Output) -> String {
 
 impl Checkout {
     fn commit_and_push(&self, message: &str, fetched: Option<bool>) -> RegistrySyncStatus {
-        if self.kind == RegistryKind::Groups {
-            if let Some(result) = projection::publish(self, message, fetched, false) {
-                return result;
-            }
+        if self.kind == RegistryKind::Groups
+            && let Some(result) = projection::publish(self, message, fetched, false)
+        {
+            return result;
         }
         match self.commit(message) {
             Err(status) => status,
             Ok(committed) => {
                 let mut status = self.push();
-                if self.kind == RegistryKind::Groups && status.state == RegistrySyncState::Blocked {
-                    if let Some(projected) = projection::publish(self, message, None, true) {
-                        status = projected;
-                    }
+                if self.kind == RegistryKind::Groups
+                    && status.state == RegistrySyncState::Blocked
+                    && let Some(projected) = projection::publish(self, message, None, true)
+                {
+                    status = projected;
                 }
                 status.committed |= committed;
                 status

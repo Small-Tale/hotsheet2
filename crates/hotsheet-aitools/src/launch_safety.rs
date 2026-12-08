@@ -60,13 +60,12 @@ fn resolve_hotsheet_cli(current: &Path, path: Option<&std::ffi::OsStr>) -> Resul
             return Ok(candidate);
         }
     }
-    if let Some(path) = path {
-        if let Some(candidate) = std::env::split_paths(path)
+    if let Some(path) = path
+        && let Some(candidate) = std::env::split_paths(path)
             .map(|dir| dir.join(&binary))
             .find(|candidate| is_executable_file(candidate))
-        {
-            return Ok(candidate);
-        }
+    {
+        return Ok(candidate);
     }
     bail!(
         "hotsheet-cli is not installed beside {} or on PATH",

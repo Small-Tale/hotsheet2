@@ -667,10 +667,10 @@ fn call_tool(
     if let (Some(checkout), Some(object)) = (
         checkout.filter(|_| !matches!(name, "hotsheet_remotes" | "hotsheet_provider_usage")),
         args.as_object_mut(),
-    ) {
-        if !object.contains_key("checkout") && !object.contains_key("connection") {
-            object.insert("checkout".to_owned(), Value::String(checkout.to_owned()));
-        }
+    ) && !object.contains_key("checkout")
+        && !object.contains_key("connection")
+    {
+        object.insert("checkout".to_owned(), Value::String(checkout.to_owned()));
     }
 
     // HS2-1D5NM4: a lease tool needs the caller's own identity. A launched session's MCP
@@ -679,14 +679,12 @@ fn call_tool(
     if matches!(
         name,
         "hotsheet_claim" | "hotsheet_claim_next" | "hotsheet_release" | "hotsheet_renew"
-    ) {
-        if let (Some(object), Ok(worker)) =
-            (args.as_object_mut(), std::env::var("HOTSHEET_WORKER_ID"))
-        {
-            if !worker.trim().is_empty() && !object.contains_key("worker") {
-                object.insert("worker".to_owned(), Value::String(worker));
-            }
-        }
+    ) && let (Some(object), Ok(worker)) =
+        (args.as_object_mut(), std::env::var("HOTSHEET_WORKER_ID"))
+        && !worker.trim().is_empty()
+        && !object.contains_key("worker")
+    {
+        object.insert("worker".to_owned(), Value::String(worker));
     }
 
     // Tool-level failures are reported as an `isError` result, not an RPC error.
@@ -1203,13 +1201,12 @@ fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Valu
                 query.push(("wait_ms".to_owned(), wait_ms.to_string()));
             }
             // HS2-7R945V: the headless `--include-past` and the route's `include_past=true`.
-            if let Some(value) = args.get("include_past") {
-                if value
+            if let Some(value) = args.get("include_past")
+                && value
                     .as_bool()
                     .ok_or_else(|| "include_past must be a boolean".to_owned())?
-                {
-                    query.push(("include_past".to_owned(), "true".to_owned()));
-                }
+            {
+                query.push(("include_past".to_owned(), "true".to_owned()));
             }
             backend
                 .get(
@@ -1887,10 +1884,10 @@ mod core_backend {
                 Ulid::from_string(value).map_err(|error| bad_request(error.to_string()))
             })
             .transpose()?;
-        if let Some(id) = note_id {
-            if !ticket.notes.iter().any(|note| note.id == id) {
-                return Err(not_found(&id.to_string()));
-            }
+        if let Some(id) = note_id
+            && !ticket.notes.iter().any(|note| note.id == id)
+        {
+            return Err(not_found(&id.to_string()));
         }
         Ok(to_value(&hotsheet_model::note_doctor::diagnose_notes(
             ticket, note_id,
@@ -4702,15 +4699,15 @@ mod core_backend {
                     let force = body.get("force").and_then(Value::as_bool).unwrap_or(false);
                     let released = ops::release(&self.store, &t.id, (self.now)(), &worker, force)
                         .map_err(op_err)?;
-                    if !force && t.claimed_by.as_deref() == Some(worker.as_str()) {
-                        if let Err(error) =
+                    if !force
+                        && t.claimed_by.as_deref() == Some(worker.as_str())
+                        && let Err(error) =
                             hotsheet_ticketing::metrics::codex_work::capture_current_session(
                                 &self.store,
                                 &worker,
                             )
-                        {
-                            eprintln!("Codex Work usage capture failed: {error}");
-                        }
+                    {
+                        eprintln!("Codex Work usage capture failed: {error}");
                     }
                     self.api(&released)
                 }

@@ -53,10 +53,10 @@ impl DeliveryState {
                 .is_none_or(|at| at != recorded || now.duration_since(*at) >= DELIVERY_TTL)
                 || recent.order.len() >= MAX_DELIVERIES
         }) {
-            if let Some((oldest, recorded)) = recent.order.pop_front() {
-                if recent.seen.get(&oldest) == Some(&recorded) {
-                    recent.seen.remove(&oldest);
-                }
+            if let Some((oldest, recorded)) = recent.order.pop_front()
+                && recent.seen.get(&oldest) == Some(&recorded)
+            {
+                recent.seen.remove(&oldest);
             }
         }
         if recent.seen.contains_key(key) {

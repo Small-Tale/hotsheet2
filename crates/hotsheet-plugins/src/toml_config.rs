@@ -81,10 +81,10 @@ pub(crate) fn remove_table(text: &str, parent: &str, name: &str) -> Result<Optio
     if let Some(removed) = servers.remove(name) {
         kept.extend(header_comments(&removed));
     }
-    if servers.is_empty() {
-        if let Some(removed) = root.remove(parent) {
-            kept.extend(header_comments(&removed));
-        }
+    if servers.is_empty()
+        && let Some(removed) = root.remove(parent)
+    {
+        kept.extend(header_comments(&removed));
     }
     // Latest first, so two prefixes moving to the same place keep their order.
     kept.sort_by_key(|(position, _)| std::cmp::Reverse(*position));
@@ -199,12 +199,12 @@ fn next_header(root: &mut Table, after: usize) -> Option<&mut Table> {
                 _ => Vec::new(),
             };
             for nested in tables {
-                if !nested.is_implicit() && !nested.is_dotted() {
-                    if let Some(position) = nested.position().filter(|p| *p > after) {
-                        if best.is_none_or(|best| position < best) {
-                            *best = Some(position);
-                        }
-                    }
+                if !nested.is_implicit()
+                    && !nested.is_dotted()
+                    && let Some(position) = nested.position().filter(|p| *p > after)
+                    && best.is_none_or(|best| position < best)
+                {
+                    *best = Some(position);
                 }
                 earliest(nested, after, best);
             }

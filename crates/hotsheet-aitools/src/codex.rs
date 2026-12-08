@@ -181,14 +181,14 @@ impl Inner {
             let mut notes = self.notes.lock_or_recover();
             notes.push(v);
             self.cvar.notify_all();
-        } else if let Some(id) = v.get("id").and_then(Value::as_i64) {
-            if let Some(tx) = self.pending.lock_or_recover().remove(&id) {
-                let _ = tx.send(RpcReply {
-                    body: v,
-                    allowance_sequence: self.next_allowance_sequence(),
-                    allowance_observed_at_ms: allowance::now_ms(),
-                });
-            }
+        } else if let Some(id) = v.get("id").and_then(Value::as_i64)
+            && let Some(tx) = self.pending.lock_or_recover().remove(&id)
+        {
+            let _ = tx.send(RpcReply {
+                body: v,
+                allowance_sequence: self.next_allowance_sequence(),
+                allowance_observed_at_ms: allowance::now_ms(),
+            });
         }
     }
 
@@ -204,10 +204,10 @@ impl Inner {
         let policy = self.permission.lock_or_recover().clone();
         let result = decide_approval_with_pending(policy.as_ref(), method, &params, |id| {
             self.active_approval.store(id, Ordering::Release);
-            if self.closed.load(Ordering::Acquire) {
-                if let Some(policy) = policy.as_ref() {
-                    policy.bridge.cancel(id);
-                }
+            if self.closed.load(Ordering::Acquire)
+                && let Some(policy) = policy.as_ref()
+            {
+                policy.bridge.cancel(id);
             }
         });
         self.active_approval.store(0, Ordering::Release);
@@ -225,10 +225,10 @@ impl Inner {
 
     fn cancel_active_approval(&self) {
         let id = self.active_approval.load(Ordering::Acquire);
-        if id != 0 {
-            if let Some(policy) = self.permission.lock_or_recover().as_ref() {
-                policy.bridge.cancel(id);
-            }
+        if id != 0
+            && let Some(policy) = self.permission.lock_or_recover().as_ref()
+        {
+            policy.bridge.cancel(id);
         }
     }
 
@@ -691,10 +691,10 @@ fn completed_outcome(
         return None;
     }
     let turn = p.get("turn")?;
-    if let Some(want) = turn_id {
-        if turn.get("id").and_then(Value::as_str) != Some(want) {
-            return None; // a different turn on the same thread
-        }
+    if let Some(want) = turn_id
+        && turn.get("id").and_then(Value::as_str) != Some(want)
+    {
+        return None; // a different turn on the same thread
     }
     Some(match turn.get("status").and_then(Value::as_str) {
         Some("completed") => AppServerOutcome::Completed,

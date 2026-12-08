@@ -1496,19 +1496,17 @@ impl FsStore {
                 .attachments
                 .iter()
                 .find(|item| item.id == attachment_id)
-            {
-                if existing.filename != name
+                && (existing.filename != name
                     || existing.created_at != created_at
                     || existing.batch_id != metadata.batch_id
                     || existing.batch_label != metadata.batch_label
                     || existing.actor != metadata.actor
-                    || existing.purpose != metadata.purpose
-                {
-                    return Err(StoreError::Io(std::io::Error::new(
-                        std::io::ErrorKind::AlreadyExists,
-                        format!("attachment id {attachment_id} has different metadata"),
-                    )));
-                }
+                    || existing.purpose != metadata.purpose)
+            {
+                return Err(StoreError::Io(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    format!("attachment id {attachment_id} has different metadata"),
+                )));
             }
             let dir = self
                 .attachment_dir(ticket_id)

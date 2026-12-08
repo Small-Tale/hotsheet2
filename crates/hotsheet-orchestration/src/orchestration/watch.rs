@@ -385,21 +385,20 @@ impl OrchestrationRuntime {
         // HS2-FJ6MDW: a changed setting of the target's own project changes what the
         // provisional rule answers. It is stored and wakes the owner's scheduler, and
         // nothing is read or stored while the owner's policy does not opt in.
-        if let Some(reported) = page.speculation {
-            if self.speculating(owner_id).is_some()
-                && self
-                    .provisional_targets_seen(
-                        owner_id,
-                        &[(target_id.to_owned(), Some(reported.setting()))],
-                        now_ms,
-                    )
-                    .unwrap_or(false)
-            {
-                self.readiness_reevaluate(owner_id, now_ms);
-                self.scheduler_wake(owner_id);
-                step.woke_scheduler = true;
-                step.speculation_changed = true;
-            }
+        if let Some(reported) = page.speculation
+            && self.speculating(owner_id).is_some()
+            && self
+                .provisional_targets_seen(
+                    owner_id,
+                    &[(target_id.to_owned(), Some(reported.setting()))],
+                    now_ms,
+                )
+                .unwrap_or(false)
+        {
+            self.readiness_reevaluate(owner_id, now_ms);
+            self.scheduler_wake(owner_id);
+            step.woke_scheduler = true;
+            step.speculation_changed = true;
         }
         let home_handoff = (caught_up || !page.handoffs.is_empty())
             && other_runs.iter().any(released_site_run)

@@ -1196,11 +1196,11 @@ impl Index {
         };
         let mut deleted = 0;
         for id in existing {
-            if !seen.contains(&id) {
-                if let Ok(u) = Ulid::from_string(&id) {
-                    self.delete(&u)?;
-                    deleted += 1;
-                }
+            if !seen.contains(&id)
+                && let Ok(u) = Ulid::from_string(&id)
+            {
+                self.delete(&u)?;
+                deleted += 1;
             }
         }
         Ok((upserted, deleted))

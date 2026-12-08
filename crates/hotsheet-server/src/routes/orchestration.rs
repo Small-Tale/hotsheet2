@@ -462,10 +462,10 @@ fn log_join_failure<T>(joined: Result<T, tokio::task::JoinError>) {
 /// HS2-536K1P: a follower thread that could not start is reported. A refusal while the
 /// server is stopping is expected and stays quiet.
 fn log_spawn_failure(state: &AppState, task: &'static str, spawned: std::io::Result<()>) {
-    if let Err(error) = spawned {
-        if !state.is_stopping() {
-            tracing::warn!(task, %error, "orchestration follower thread did not start");
-        }
+    if let Err(error) = spawned
+        && !state.is_stopping()
+    {
+        tracing::warn!(task, %error, "orchestration follower thread did not start");
     }
 }
 

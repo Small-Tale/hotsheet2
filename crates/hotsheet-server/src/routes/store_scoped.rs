@@ -459,12 +459,11 @@ async fn ws_loop(
     loop {
         tokio::select! {
             _ = recheck.tick(), if remote.is_some() => {
-                if let Some((state, headers)) = &remote {
-                    if crate::routes::remote_auth::session(state, headers, false, true).is_err() {
+                if let Some((state, headers)) = &remote
+                    && crate::routes::remote_auth::session(state, headers, false, true).is_err() {
                         let _ = socket.send(Message::Close(None)).await;
                         break;
                     }
-                }
             }
             event = rx.recv() => {
                 let event = match event {
@@ -480,11 +479,10 @@ async fn ws_loop(
                     Err(broadcast::error::RecvError::Closed) => break,
                 };
                 // Pairing-request events reach only device managers (HS2-BZHMEV).
-                if let Some((state, headers)) = &remote {
-                    if !crate::routes::remote_auth::event_visible(state, headers, false, true, &event) {
+                if let Some((state, headers)) = &remote
+                    && !crate::routes::remote_auth::event_visible(state, headers, false, true, &event) {
                         continue;
                     }
-                }
                 let Ok(text) = serde_json::to_string(&event) else { continue; };
                 if socket.send(Message::Text(text.into())).await.is_err() { break; }
             }

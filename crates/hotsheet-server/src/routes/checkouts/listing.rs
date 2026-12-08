@@ -206,10 +206,10 @@ fn merge_checkout_page(
     let contexts = auto_context::effective(&checkout.settings())
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let entries = checkout_entries(state, reference)?;
-    if let Some(source) = params.source.as_deref() {
-        if source != "git" {
-            return Err(ApiError::new(StatusCode::BAD_REQUEST, "source must be git"));
-        }
+    if let Some(source) = params.source.as_deref()
+        && source != "git"
+    {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "source must be git"));
     }
     // A disabled source is left out of the merged view rather than failing it (HS2-SF6W34).
     let external_sources =
@@ -540,13 +540,13 @@ fn merge_checkout_page(
     // A provider can succeed at summary but fail while fetching its page. Its counts are
     // incomplete in that case too, so only add sources whose entire read succeeded.
     for (index, summary) in provider_summaries.into_iter().enumerate() {
-        if failed_sources[index].is_none() {
-            if let Some(summary) = summary {
-                counts.add_source(
-                    format!("connection:{}", external_sources[index].connection_id),
-                    summary,
-                );
-            }
+        if failed_sources[index].is_none()
+            && let Some(summary) = summary
+        {
+            counts.add_source(
+                format!("connection:{}", external_sources[index].connection_id),
+                summary,
+            );
         }
     }
     Ok((

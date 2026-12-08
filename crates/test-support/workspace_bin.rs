@@ -139,12 +139,6 @@ const LOCK_WAIT_LIMIT: Duration = Duration::from_secs(10 * 60);
 /// Take an exclusive cross-process lock on `path`, held until the returned file drops. The
 /// blocking `lock` runs on a helper thread, so the wait ends when the holder releases it and
 /// is bounded only by [`LOCK_WAIT_LIMIT`].
-// HS2-4TCTEW: std's File::lock is stable since 1.89 and the pinned toolchain is 1.97; the
-// workspace MSRV (1.85) covers the published crates, not this test-only helper.
-#[allow(
-    clippy::incompatible_msrv,
-    reason = "HS2-4TCTEW: test helper built only with the pinned toolchain"
-)]
 fn exclusive_lock(path: &Path) -> std::fs::File {
     let file = std::fs::OpenOptions::new()
         .create(true)

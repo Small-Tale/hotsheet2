@@ -112,10 +112,10 @@ fn duration_prefix(text: &str) -> Option<Duration> {
     let mut parts = 0;
     loop {
         rest = rest.trim_start_matches([' ', ',']);
-        if parts > 0 {
-            if let Some(after) = rest.strip_prefix("and ") {
-                rest = after.trim_start();
-            }
+        if parts > 0
+            && let Some(after) = rest.strip_prefix("and ")
+        {
+            rest = after.trim_start();
         }
         let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
         if digits == 0 || digits > 4 {

@@ -917,11 +917,11 @@ pub(crate) fn cmd_doctor(path: &PathBuf, project: &Path) -> Result<()> {
                 issues += 1;
             }
         }
-        if let Some(d) = &t.duplicate_of {
-            if Ulid::from_string(d).is_ok_and(|id| !ids.contains(&id)) {
-                println!("  ! {} duplicate_of unknown id {d}", t.slug);
-                issues += 1;
-            }
+        if let Some(d) = &t.duplicate_of
+            && Ulid::from_string(d).is_ok_and(|id| !ids.contains(&id))
+        {
+            println!("  ! {} duplicate_of unknown id {d}", t.slug);
+            issues += 1;
         }
         if t.close_reason == Some(CloseReason::Duplicate) && t.duplicate_of.is_none() {
             println!("  ! {} close_reason=duplicate but no duplicate_of", t.slug);

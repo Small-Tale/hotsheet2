@@ -153,11 +153,11 @@ fn item_end(bytes: &[u8], start: usize, comment: &[bool]) -> usize {
             i += 1;
             continue;
         }
-        if !inside_identifier(bytes, i) {
-            if let Some(next) = skip_literal(bytes, i) {
-                i = next;
-                continue;
-            }
+        if !inside_identifier(bytes, i)
+            && let Some(next) = skip_literal(bytes, i)
+        {
+            i = next;
+            continue;
         }
         match bytes[i] {
             b'(' | b'[' | b'{' => depth += 1,
@@ -181,11 +181,12 @@ fn attribute_end(bytes: &[u8], open: usize, comment: &[bool]) -> usize {
     let mut depth = 0usize;
     let mut i = open;
     while i < bytes.len() {
-        if !comment[i] && !inside_identifier(bytes, i) {
-            if let Some(next) = skip_literal(bytes, i) {
-                i = next;
-                continue;
-            }
+        if !comment[i]
+            && !inside_identifier(bytes, i)
+            && let Some(next) = skip_literal(bytes, i)
+        {
+            i = next;
+            continue;
         }
         if !comment[i] {
             match bytes[i] {
@@ -210,11 +211,11 @@ fn scan(text: &str) -> Scan {
     // First pass: comments, skipping literals so `//` inside a string is not a comment.
     let mut i = 0;
     while i < bytes.len() {
-        if !inside_identifier(bytes, i) {
-            if let Some(next) = skip_literal(bytes, i) {
-                i = next;
-                continue;
-            }
+        if !inside_identifier(bytes, i)
+            && let Some(next) = skip_literal(bytes, i)
+        {
+            i = next;
+            continue;
         }
         if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
             let end = text[i..].find('\n').map_or(bytes.len(), |n| i + n);
@@ -236,11 +237,11 @@ fn scan(text: &str) -> Scan {
             i += 1;
             continue;
         }
-        if !inside_identifier(bytes, i) {
-            if let Some(next) = skip_literal(bytes, i) {
-                i = next;
-                continue;
-            }
+        if !inside_identifier(bytes, i)
+            && let Some(next) = skip_literal(bytes, i)
+        {
+            i = next;
+            continue;
         }
         if bytes[i] == b'#' && bytes.get(i + 1) == Some(&b'[') {
             let attribute_end = attribute_end(bytes, i + 1, &comment);

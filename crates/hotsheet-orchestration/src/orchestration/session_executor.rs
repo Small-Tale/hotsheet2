@@ -194,18 +194,18 @@ impl OrchestrationRuntime {
             match session.state {
                 SessionState::Running => {}
                 SessionState::Requested => {
-                    if let (Some(actor), Some(_)) = (&reader, &safe_point) {
-                        if now_ms.saturating_sub(session.created_at_ms) >= UNCONFIRMED_START_MS {
-                            // Its host answered and has not started it. Nothing runs,
-                            // so the stop interrupts nothing; the host decides again.
-                            let _ = self.session_stop(
-                                owner_id,
-                                &session.session_id,
-                                StopSession { force: false },
-                                Some(actor),
-                                tx,
-                            );
-                        }
+                    if let (Some(actor), Some(_)) = (&reader, &safe_point)
+                        && now_ms.saturating_sub(session.created_at_ms) >= UNCONFIRMED_START_MS
+                    {
+                        // Its host answered and has not started it. Nothing runs,
+                        // so the stop interrupts nothing; the host decides again.
+                        let _ = self.session_stop(
+                            owner_id,
+                            &session.session_id,
+                            StopSession { force: false },
+                            Some(actor),
+                            tx,
+                        );
                     }
                     continue;
                 }

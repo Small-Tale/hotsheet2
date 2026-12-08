@@ -385,10 +385,10 @@ pub(super) fn key_for(path: &Path) -> io::Result<ActionKey> {
 /// terminal launches. The process cache serves the locked re-read without a prompt; a
 /// missing credential is re-read under the lock because only creation needs it.
 fn prefetch_credentials(path: &Path, secrets: &dyn SecretStore) {
-    if matches!(file_version(path), Ok(Some(LEGACY_VERSION))) {
-        if let Ok(account) = account(path) {
-            let _ = secrets.get(&account);
-        }
+    if matches!(file_version(path), Ok(Some(LEGACY_VERSION)))
+        && let Ok(account) = account(path)
+    {
+        let _ = secrets.get(&account);
     }
     if let Ok(account) = master_account(path) {
         let _ = secrets.get(&account);

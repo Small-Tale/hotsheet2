@@ -265,17 +265,16 @@ impl CheckoutProjection {
                     "available source needs verified identity and capabilities",
                 ));
             }
-            if let Some(capabilities) = &source.capabilities {
-                if capabilities.query_fields.len() > 32
+            if let Some(capabilities) = &source.capabilities
+                && (capabilities.query_fields.len() > 32
                     || capabilities
                         .query_fields
                         .iter()
-                        .any(|field| !bounded_text(field, 80))
-                {
-                    return Err(OrchestrationError::Invalid(
-                        "capability field bounds exceeded",
-                    ));
-                }
+                        .any(|field| !bounded_text(field, 80)))
+            {
+                return Err(OrchestrationError::Invalid(
+                    "capability field bounds exceeded",
+                ));
             }
         }
         let bytes = serde_json::to_vec(self).map_err(|_| OrchestrationError::Corrupt)?;

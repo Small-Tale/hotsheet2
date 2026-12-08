@@ -46,14 +46,14 @@ fn recorded(out: &Path, id: &str) -> Vec<String> {
     let path = out.join(id);
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            if text.ends_with("--end--\n") {
-                return text
-                    .lines()
-                    .take_while(|line| *line != "--end--")
-                    .map(str::to_owned)
-                    .collect();
-            }
+        if let Ok(text) = std::fs::read_to_string(&path)
+            && text.ends_with("--end--\n")
+        {
+            return text
+                .lines()
+                .take_while(|line| *line != "--end--")
+                .map(str::to_owned)
+                .collect();
         }
         assert!(Instant::now() < deadline, "codex never started for {id}");
         std::thread::sleep(Duration::from_millis(10));

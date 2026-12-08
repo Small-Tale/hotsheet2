@@ -176,10 +176,9 @@ impl OrchestrationRuntime {
             && run.cancel_requested
             && run.paused.is_none()
             && !run.state.is_terminal()
+            && let Ok(cancelled) = self.run_cancel(owner_id, run_id, lead.as_ref(), tx)
         {
-            if let Ok(cancelled) = self.run_cancel(owner_id, run_id, lead.as_ref(), tx) {
-                run = cancelled.run;
-            }
+            run = cancelled.run;
         }
         if run.state.is_terminal() {
             // HS2-75Q254: the run's sessions have nothing left to do for it.

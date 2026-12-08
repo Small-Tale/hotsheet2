@@ -141,10 +141,10 @@ const WEEKDAY_NAMES: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun
 
 fn weekday_number(raw: &str) -> Result<u8> {
     let text = raw.trim().to_ascii_lowercase();
-    if let Ok(number) = text.parse::<u8>() {
-        if (1..=7).contains(&number) {
-            return Ok(number);
-        }
+    if let Ok(number) = text.parse::<u8>()
+        && (1..=7).contains(&number)
+    {
+        return Ok(number);
     }
     WEEKDAY_NAMES
         .iter()

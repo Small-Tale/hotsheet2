@@ -206,10 +206,11 @@ pub fn markdown_to_plain(markdown: &str, audio: bool) -> String {
             Event::HardBreak => out.push('\n'),
             Event::Start(Tag::Link { dest_url, .. }) => link = Some(dest_url.to_string()),
             Event::End(TagEnd::Link) => {
-                if let Some(url) = link.take() {
-                    if !audio && !out.ends_with(url.as_str()) {
-                        out.push_str(&format!(" ({url})"));
-                    }
+                if let Some(url) = link.take()
+                    && !audio
+                    && !out.ends_with(url.as_str())
+                {
+                    out.push_str(&format!(" ({url})"));
                 }
             }
             Event::Start(Tag::List(_)) => list_depth += 1,

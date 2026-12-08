@@ -65,8 +65,8 @@ impl BillingQuery {
             return Err(QueryError::Workspace);
         }
         let latest_end = now.div_ceil(DAY) * DAY;
-        if start_time % DAY != 0
-            || end_time % DAY != 0
+        if !start_time.is_multiple_of(DAY)
+            || !end_time.is_multiple_of(DAY)
             || end_time <= start_time
             || end_time - start_time > MAX_DAYS * DAY
             || start_time < EARLIEST_START

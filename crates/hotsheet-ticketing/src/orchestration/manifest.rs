@@ -448,12 +448,12 @@ fn validate_targets(targets: &[TargetDeclaration]) -> Result<(), OrchestrationEr
         if !bounded_text(&target.label, 256) {
             return Err(OrchestrationError::Invalid("bounded target label required"));
         }
-        if let Some(hint) = &target.expected_repository_identity {
-            if normalize_repository_hint(hint)? != *hint {
-                return Err(OrchestrationError::Invalid(
-                    "repository hint must be normalized",
-                ));
-            }
+        if let Some(hint) = &target.expected_repository_identity
+            && normalize_repository_hint(hint)? != *hint
+        {
+            return Err(OrchestrationError::Invalid(
+                "repository hint must be normalized",
+            ));
         }
         if let Some(project) = &target.site_of {
             valid_token(project)?;

@@ -57,14 +57,13 @@ impl NotificationHub {
 
     fn publish_with_status(&self, n: NewNotification) -> (Notification, bool) {
         let mut items = self.items.lock_or_recover();
-        if let Some(key) = &n.dedupe_key {
-            if let Some(old) = items
+        if let Some(key) = &n.dedupe_key
+            && let Some(old) = items
                 .iter()
                 .rev()
                 .find(|v| v.dedupe_key.as_ref() == Some(key) && !v.acknowledged)
-            {
-                return (old.clone(), false);
-            }
+        {
+            return (old.clone(), false);
         }
         let v = Notification {
             id: ulid::Ulid::new().to_string(),

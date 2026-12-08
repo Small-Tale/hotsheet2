@@ -1614,28 +1614,28 @@ async fn send_drive_turn_inner(
             .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?;
         }
     }
-    if let Some(mode) = request.permission_mode {
-        if connection.permission_mode.as_deref() != Some(mode.as_str()) {
-            let tools = discovered_ai_tools_off_runtime(&state, false).await;
-            if let Some(descriptor) = tools.iter().find(|tool| tool.id == connection.tool) {
-                if !descriptor
-                    .actions
-                    .iter()
-                    .any(|action| action == "change_permission_mode")
-                {
-                    return Err(ApiError::new(
-                        StatusCode::BAD_REQUEST,
-                        "this AI tool cannot change permission mode within a session",
-                    ));
-                }
-                hotsheet_plugins::validate_permission_mode(descriptor, &mode)
-                    .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?;
+    if let Some(mode) = request.permission_mode
+        && connection.permission_mode.as_deref() != Some(mode.as_str())
+    {
+        let tools = discovered_ai_tools_off_runtime(&state, false).await;
+        if let Some(descriptor) = tools.iter().find(|tool| tool.id == connection.tool) {
+            if !descriptor
+                .actions
+                .iter()
+                .any(|action| action == "change_permission_mode")
+            {
+                return Err(ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "this AI tool cannot change permission mode within a session",
+                ));
             }
-            state
-                .client_drives
-                .set_permission_mode(&id, mode)
-                .map_err(client_drive_api_error)?;
+            hotsheet_plugins::validate_permission_mode(descriptor, &mode)
+                .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?;
         }
+        state
+            .client_drives
+            .set_permission_mode(&id, mode)
+            .map_err(client_drive_api_error)?;
     }
     let job = state
         .client_drives

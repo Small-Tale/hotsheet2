@@ -145,10 +145,10 @@ impl Inner {
         } else if has_method {
             self.notes.lock_or_recover().push(v);
             self.cvar.notify_all();
-        } else if let Some(id) = v.get("id").and_then(Value::as_i64) {
-            if let Some(tx) = self.pending.lock_or_recover().remove(&id) {
-                let _ = tx.send(v); // the receiver may be gone; nothing to tell
-            }
+        } else if let Some(id) = v.get("id").and_then(Value::as_i64)
+            && let Some(tx) = self.pending.lock_or_recover().remove(&id)
+        {
+            let _ = tx.send(v); // the receiver may be gone; nothing to tell
         }
     }
     fn answer_request(self: &Arc<Self>, v: Value) {

@@ -157,13 +157,12 @@ impl Decision {
             return Err(EndpointError::Invalid);
         }
         self.endpoint().validate()?;
-        if let Self::Inferred { origin, .. } = self {
-            if crate::github_origin::normalize_web_base(origin)
+        if let Self::Inferred { origin, .. } = self
+            && crate::github_origin::normalize_web_base(origin)
                 .map_err(|_| EndpointError::Invalid)?
                 != *origin
-            {
-                return Err(EndpointError::Invalid);
-            }
+        {
+            return Err(EndpointError::Invalid);
         }
         // Persisted decisions bind a fixed endpoint: never re-derive a different route on read.
         Ok(())
@@ -318,13 +317,12 @@ impl Choice {
                     return Err(EndpointError::Invalid);
                 }
                 endpoint.validate()?;
-                if let Self::InferSite { origin, .. } = self {
-                    if crate::github_origin::normalize_web_base(origin)
+                if let Self::InferSite { origin, .. } = self
+                    && crate::github_origin::normalize_web_base(origin)
                         .map_err(|_| EndpointError::Invalid)?
                         != *origin
-                    {
-                        return Err(EndpointError::Invalid);
-                    }
+                {
+                    return Err(EndpointError::Invalid);
                 }
             }
             Self::Copy {
@@ -500,10 +498,10 @@ impl State {
                 {
                     return Err(EndpointError::Invalid);
                 }
-                if let Some(previous) = Self::load(before)? {
-                    if previous.operation.is_some() {
-                        return Err(EndpointError::Invalid);
-                    }
+                if let Some(previous) = Self::load(before)?
+                    && previous.operation.is_some()
+                {
+                    return Err(EndpointError::Invalid);
                 }
                 if operation.before_sha256.as_deref() != Some(hash(before)?.as_str()) {
                     return Err(EndpointError::Invalid);
@@ -644,10 +642,10 @@ pub fn guard_ordinary(
     if state.as_ref().is_some_and(State::is_pending) {
         return Err(EndpointError::Pending);
     }
-    if let Some(supplied) = incoming.settings.get(RESERVED) {
-        if Some(supplied) != before.settings.get(RESERVED) {
-            return Err(EndpointError::Invalid);
-        }
+    if let Some(supplied) = incoming.settings.get(RESERVED)
+        && Some(supplied) != before.settings.get(RESERVED)
+    {
+        return Err(EndpointError::Invalid);
     }
     // Unmarked legacy nonmaterial edits retain existing bytes, even invalid historical
     // endpoint data. Only a new material decision is validated/stamped here.

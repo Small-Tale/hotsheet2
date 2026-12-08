@@ -138,24 +138,23 @@ fn project_signals(project: &Path) -> Vec<ProjectSignal> {
             .and_then(|file| file.take(MAX_MANIFEST_BYTES + 1).read_to_end(&mut bytes))
             .is_ok()
             && bytes.len() as u64 <= MAX_MANIFEST_BYTES
+            && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes)
         {
-            if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                for (dependency, key) in [
-                    ("react", "react"),
-                    ("vue", "vue"),
-                    ("svelte", "svelte"),
-                    ("next", "nextjs"),
-                    ("@kerfjs/ui", "kerf"),
-                ] {
-                    if ["dependencies", "devDependencies"]
-                        .iter()
-                        .any(|section| value[*section].get(dependency).is_some())
-                    {
-                        signals.push(ProjectSignal {
-                            key: key.into(),
-                            evidence: format!("package.json: {dependency}"),
-                        });
-                    }
+            for (dependency, key) in [
+                ("react", "react"),
+                ("vue", "vue"),
+                ("svelte", "svelte"),
+                ("next", "nextjs"),
+                ("@kerfjs/ui", "kerf"),
+            ] {
+                if ["dependencies", "devDependencies"]
+                    .iter()
+                    .any(|section| value[*section].get(dependency).is_some())
+                {
+                    signals.push(ProjectSignal {
+                        key: key.into(),
+                        evidence: format!("package.json: {dependency}"),
+                    });
                 }
             }
         }

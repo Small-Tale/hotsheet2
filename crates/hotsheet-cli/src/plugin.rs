@@ -38,11 +38,11 @@ pub fn install(src: &Path, dest_root: &Path) -> Result<String> {
     std::fs::create_dir_all(&dest).with_context(|| format!("creating {}", dest.display()))?;
     for entry in std::fs::read_dir(src)? {
         let path = entry?.path();
-        if path.is_file() {
-            if let Some(name) = path.file_name() {
-                std::fs::copy(&path, dest.join(name))
-                    .with_context(|| format!("copying {}", path.display()))?;
-            }
+        if path.is_file()
+            && let Some(name) = path.file_name()
+        {
+            std::fs::copy(&path, dest.join(name))
+                .with_context(|| format!("copying {}", path.display()))?;
         }
     }
     // Re-validate from the installed location so a bad copy fails loudly.

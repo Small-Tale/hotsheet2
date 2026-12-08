@@ -118,13 +118,12 @@ impl SpeculationPolicy {
                 return Err(SpeculationPolicyError::Branch);
             }
         }
-        if let Some(workflow) = &self.ci_workflow {
-            if workflow.trim().is_empty()
+        if let Some(workflow) = &self.ci_workflow
+            && (workflow.trim().is_empty()
                 || workflow.len() > 200
-                || workflow.chars().any(char::is_control)
-            {
-                return Err(SpeculationPolicyError::Workflow);
-            }
+                || workflow.chars().any(char::is_control))
+        {
+            return Err(SpeculationPolicyError::Workflow);
         }
         Ok(())
     }

@@ -224,10 +224,10 @@ fn parse_file_checked(text: &str, check_attachment_names: bool) -> Result<Ticket
     // `legacy_number` is a known field (the retained HS1 ticket number, HS2-4H2ZR1), so it is
     // deserialized into the struct above and excluded here by KNOWN_KEYS.
     for (k, v) in &mapping {
-        if let Some(key) = k.as_str() {
-            if !KNOWN_KEYS.contains(&key) {
-                ticket.extra.insert(key.to_string(), v.clone());
-            }
+        if let Some(key) = k.as_str()
+            && !KNOWN_KEYS.contains(&key)
+        {
+            ticket.extra.insert(key.to_string(), v.clone());
         }
     }
 
@@ -593,7 +593,7 @@ fn encode_note_summary(summary: &str) -> String {
 }
 
 fn decode_note_summary(encoded: &str) -> Option<String> {
-    if encoded.len() % 2 != 0 {
+    if !encoded.len().is_multiple_of(2) {
         return None;
     }
     let bytes = (0..encoded.len())
@@ -645,11 +645,11 @@ fn parse_bounded_notes(section: &str) -> Vec<Note> {
         let Some((block, after_end)) = split_once_marker_line(content, NOTE_END) else {
             break;
         };
-        if let Some(metadata) = parse_bounded_note_metadata(metadata.trim()) {
-            if let Some(mut note) = build_note(metadata, block.trim()) {
-                note.text = unescape_content(&note.text);
-                notes.push(note);
-            }
+        if let Some(metadata) = parse_bounded_note_metadata(metadata.trim())
+            && let Some(mut note) = build_note(metadata, block.trim())
+        {
+            note.text = unescape_content(&note.text);
+            notes.push(note);
         }
         rest = after_end;
     }

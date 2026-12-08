@@ -131,12 +131,11 @@ pub fn connect_github_source(
             } else {
                 connections.iter().find(|row| row.id == connection.id)
             };
-            if let Some(row) = match_row {
-                if row.provider != "github"
-                    || !row.locator.eq_ignore_ascii_case(&connection.locator)
-                {
-                    return Err(EndpointError::Conflict.into());
-                }
+            if let Some(row) = match_row
+                && (row.provider != "github"
+                    || !row.locator.eq_ignore_ascii_case(&connection.locator))
+            {
+                return Err(EndpointError::Conflict.into());
             }
             match_row.cloned()
         }

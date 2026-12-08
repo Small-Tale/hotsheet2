@@ -412,10 +412,10 @@ impl NotificationConfig {
                 )));
             }
         }
-        if let Some(base) = &self.link_base {
-            if !(base.starts_with("http://") || base.starts_with("https://")) {
-                return Err(invalid("link_base must be an http(s) origin"));
-            }
+        if let Some(base) = &self.link_base
+            && !(base.starts_with("http://") || base.starts_with("https://"))
+        {
+            return Err(invalid("link_base must be an http(s) origin"));
         }
         if let Some(timing) = &self.project_activity {
             if timing.grace_seconds.is_some_and(|g| g == 0 || g > 86_400) {

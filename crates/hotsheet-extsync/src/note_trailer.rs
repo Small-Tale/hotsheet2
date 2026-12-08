@@ -154,7 +154,7 @@ fn valid_actor_id(id: &str) -> bool {
 }
 
 fn decode_hex(encoded: &str) -> Option<String> {
-    if encoded.len() % 2 != 0 {
+    if !encoded.len().is_multiple_of(2) {
         return None;
     }
     let bytes = (0..encoded.len())

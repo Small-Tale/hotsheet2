@@ -556,10 +556,10 @@ fn history_intervals(run: &Run, until: u64) -> (Intervals, Intervals) {
                 intervened.push((from, entry.at_ms));
             }
             // A finished run is no longer paused.
-            if entry.to.is_terminal() {
-                if let Some(from) = pause_from.take() {
-                    paused.push((from, entry.at_ms));
-                }
+            if entry.to.is_terminal()
+                && let Some(from) = pause_from.take()
+            {
+                paused.push((from, entry.at_ms));
             }
         }
     }

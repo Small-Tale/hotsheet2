@@ -175,23 +175,22 @@ pub fn discover_launch_sources(
         Err(hotsheet_ticketing::checkouts::CheckoutError::NotFound(_)) => None,
         Err(error) => return Err(error.into()),
     };
-    if let Some(checkout) = registered.as_ref() {
-        if let Some(default) = checkout.default_source.as_deref()
-            && let Some(source) = checkout.source(default)
-        {
-            if source.provider != "git" {
-                bail!(
-                    "checkout default source '{default}' is {}; interactive launch currently requires a git source",
-                    source.provider
-                );
-            }
-            let path = PathBuf::from(&source.locator);
-            if FsStore::open(&path).is_ok() {
-                return Ok(LaunchSourceDiscovery {
-                    selected: Some(path),
-                    candidates: Vec::new(),
-                });
-            }
+    if let Some(checkout) = registered.as_ref()
+        && let Some(default) = checkout.default_source.as_deref()
+        && let Some(source) = checkout.source(default)
+    {
+        if source.provider != "git" {
+            bail!(
+                "checkout default source '{default}' is {}; interactive launch currently requires a git source",
+                source.provider
+            );
+        }
+        let path = PathBuf::from(&source.locator);
+        if FsStore::open(&path).is_ok() {
+            return Ok(LaunchSourceDiscovery {
+                selected: Some(path),
+                candidates: Vec::new(),
+            });
         }
     }
     let linked = resolve_store_path(PathBuf::from("."), &project);
@@ -451,11 +450,11 @@ pub fn resolve_migrator(explicit: Option<PathBuf>) -> Result<PathBuf> {
         }
     }
     let mut candidates = vec![PathBuf::from("migrator/src/export.mjs")];
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("../../migrator/src/export.mjs"));
-            candidates.push(dir.join("../../../migrator/src/export.mjs"));
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join("../../migrator/src/export.mjs"));
+        candidates.push(dir.join("../../../migrator/src/export.mjs"));
     }
     candidates
         .into_iter()

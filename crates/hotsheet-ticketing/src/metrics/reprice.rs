@@ -294,10 +294,10 @@ fn candidates(
         if !ids.insert(id.clone()) {
             return Err(invalid(format!("duplicate raw event identity: {id}")));
         }
-        if let Some(previous) = ledger.entries.get(&id) {
-            if previous.raw_sha256 != raw.hash {
-                return Err(invalid(format!("raw evidence changed for event {id}")));
-            }
+        if let Some(previous) = ledger.entries.get(&id)
+            && previous.raw_sha256 != raw.hash
+        {
+            return Err(invalid(format!("raw evidence changed for event {id}")));
         }
         let Some(categories) = raw.categories else {
             continue;

@@ -14,8 +14,9 @@ use hotsheet_plugin_protocol::{
     Message, PROTOCOL_VERSION, Payload, PluginError, SHUTDOWN_METHOD, Transport, code, v1,
 };
 
-/// The write end of an in-process byte pipe; dropping it ends the reader's input.
-/// (`std::io::pipe` needs Rust 1.87; the workspace MSRV is 1.85.)
+/// The write end of an in-process byte pipe; dropping it ends the reader's input. Unlike
+/// `std::io::pipe` it never blocks a writer on a full OS buffer, so a test can queue
+/// requests before it reads any answer.
 struct PipeWriter(Sender<Vec<u8>>);
 
 impl Write for PipeWriter {

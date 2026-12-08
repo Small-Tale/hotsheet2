@@ -79,11 +79,11 @@ fn spawn(
         record,
         stderr,
     };
-    if let (Some(data), Some(mut si)) = (&spec.stdin, process.child.stdin.take()) {
-        if let Err(error) = si.write_all(data.as_bytes()) {
-            process.kill();
-            return Err(error);
-        }
+    if let (Some(data), Some(mut si)) = (&spec.stdin, process.child.stdin.take())
+        && let Err(error) = si.write_all(data.as_bytes())
+    {
+        process.kill();
+        return Err(error);
     }
     Ok(Box::new(process))
 }
@@ -148,13 +148,13 @@ impl StderrTail {
 
 impl SystemProcess {
     fn record_exit(&mut self, reason: ExitReason) {
-        if let Some((journal, launch_id)) = self.record.take() {
-            if let Err(error) = journal.finish(&launch_id, reason) {
-                eprintln!(
-                    "Hot Sheet drive process journal could not record the exit of {}: {error}",
-                    launch_id
-                );
-            }
+        if let Some((journal, launch_id)) = self.record.take()
+            && let Err(error) = journal.finish(&launch_id, reason)
+        {
+            eprintln!(
+                "Hot Sheet drive process journal could not record the exit of {}: {error}",
+                launch_id
+            );
         }
     }
 }

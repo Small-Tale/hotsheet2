@@ -446,10 +446,10 @@ pub fn timeline(store: &FsStore, filter: &TimelineFilter) -> io::Result<Vec<Acti
         })
         .collect();
     // Already in recording order from read_recent; cap keeps the most RECENT N (the tail).
-    if let Some(n) = filter.limit {
-        if events.len() > n {
-            events.drain(..events.len() - n);
-        }
+    if let Some(n) = filter.limit
+        && events.len() > n
+    {
+        events.drain(..events.len() - n);
     }
     Ok(events)
 }

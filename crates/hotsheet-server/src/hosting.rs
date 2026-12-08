@@ -175,17 +175,17 @@ impl AppState {
                 .map(|directory| directory.join(format!("{id}.json")))
         };
         if let Some(path) = rule_path {
-            if !defer_permission_rules {
-                if let Ok((key, rules)) = hotsheet_aitools::load_permission_rules_with_key(&path) {
-                    let rules = rules
-                        .into_iter()
-                        .map(|mut rule| {
-                            rule.project = project.clone();
-                            rule
-                        })
-                        .collect();
-                    self.permissions.add_project_rules(&project, key, rules);
-                }
+            if !defer_permission_rules
+                && let Ok((key, rules)) = hotsheet_aitools::load_permission_rules_with_key(&path)
+            {
+                let rules = rules
+                    .into_iter()
+                    .map(|mut rule| {
+                        rule.project = project.clone();
+                        rule
+                    })
+                    .collect();
+                self.permissions.add_project_rules(&project, key, rules);
             }
             self.permission_rule_paths
                 .lock_or_recover()

@@ -757,27 +757,23 @@ pub(crate) fn cmd_permission_hook(installed_agent: Option<&str>) -> Result<()> {
             }
             if report_terminal_session(&url, &secret, &terminal, &session, agent, session_id)
                 .is_ok()
-            {
-                if let hotsheet_cli::permission_hook::SessionHookEvent::QuestionAsked {
+                && let hotsheet_cli::permission_hook::SessionHookEvent::QuestionAsked {
                     tool_use_id,
                     ..
                 } = &session
-                {
-                    if let Some(answers) = wait_for_terminal_question_answer(
-                        &url,
-                        &secret,
-                        &terminal,
-                        tool_use_id,
-                        session_id,
-                    ) {
-                        if let Some(output) = hotsheet_cli::permission_hook::question_answer_json(
-                            &input["tool_input"],
-                            &answers,
-                        ) {
-                            println!("{output}");
-                        }
-                    }
-                }
+                && let Some(answers) = wait_for_terminal_question_answer(
+                    &url,
+                    &secret,
+                    &terminal,
+                    tool_use_id,
+                    session_id,
+                )
+                && let Some(output) = hotsheet_cli::permission_hook::question_answer_json(
+                    &input["tool_input"],
+                    &answers,
+                )
+            {
+                println!("{output}");
             }
         }
         return Ok(());
@@ -1820,21 +1816,14 @@ pub(crate) fn cmd_settings(store: &Path, cwd: &Path, cmd: SettingsCmd) -> Result
                 key.as_str(),
                 hotsheet_ticketing::terminal_limits::HISTORY_LINES_SETTING
                     | hotsheet_ticketing::terminal_limits::REPLAY_BYTES_SETTING
-            ) {
-                if let Err(error) = notify_running_servers("terminal-limits/reconcile") {
-                    eprintln!(
-                        "warning: saved {key}, but running terminals were not resized: {error}"
-                    );
-                }
+            ) && let Err(error) = notify_running_servers("terminal-limits/reconcile")
+            {
+                eprintln!("warning: saved {key}, but running terminals were not resized: {error}");
             }
             // Running clients re-read standby settings on the event this announcement pushes
             // (HS2-A5BTTK), so a headless change reaches them without a reload.
-            if standby {
-                if let Err(error) = notify_running_servers("standby-settings/changed") {
-                    eprintln!(
-                        "warning: saved {key}, but open clients were not told about it: {error}"
-                    );
-                }
+            if standby && let Err(error) = notify_running_servers("standby-settings/changed") {
+                eprintln!("warning: saved {key}, but open clients were not told about it: {error}");
             }
             let where_ = match scope {
                 Scope::Global => "global (machine-wide)",

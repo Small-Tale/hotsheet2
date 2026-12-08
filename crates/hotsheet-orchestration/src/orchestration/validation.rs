@@ -1462,17 +1462,18 @@ impl OrchestrationRuntime {
             .find(|result| result.operation_id == request.operation_id)
             .cloned();
         // A finished request is a fact: it is answered without the gate or the target.
-        if let Some(previous) = &previous {
-            if previous.state.is_final() && !may_retry(step, previous) {
-                return self.validation_view(
-                    owner_id,
-                    &ticket,
-                    &request.step_id,
-                    previous.clone(),
-                    Vec::new(),
-                    tx,
-                );
-            }
+        if let Some(previous) = &previous
+            && previous.state.is_final()
+            && !may_retry(step, previous)
+        {
+            return self.validation_view(
+                owner_id,
+                &ticket,
+                &request.step_id,
+                previous.clone(),
+                Vec::new(),
+                tx,
+            );
         }
         // HS2-4F1SWS: a step run for a paused run is refused with `run_paused` before
         // anyone is asked or anything runs; a finished request is still answered above.

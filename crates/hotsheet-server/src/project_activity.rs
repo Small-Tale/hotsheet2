@@ -874,15 +874,15 @@ impl ProjectActivity {
             stalled.push((claim.slug.clone(), claim.worker.clone()));
             stall_at = stall_at.max(Some(claim.expires));
         }
-        if stalled.is_empty() && activity.active_since.is_none() {
-            if let Some(outcome) = activity
+        if stalled.is_empty()
+            && activity.active_since.is_none()
+            && let Some(outcome) = activity
                 .outcome
                 .as_ref()
                 .filter(|o| o.reason == StopReason::Stalled)
-            {
-                stalled = outcome.stalled.clone();
-                stall_at = Some(outcome.stalled_at.unwrap_or(outcome.at));
-            }
+        {
+            stalled = outcome.stalled.clone();
+            stall_at = Some(outcome.stalled_at.unwrap_or(outcome.at));
         }
         // HS2-PPZQX9: progress after the stall shows work goes on, so the store no longer
         // reads Stalled; the word and the last progress it is shown with always agree.

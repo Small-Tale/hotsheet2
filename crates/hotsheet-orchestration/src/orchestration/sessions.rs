@@ -2091,41 +2091,41 @@ impl OrchestrationRuntime {
             // so its start, exit and takeover wake the scheduler through its marker.
             Self::scheduler_wake_at(&self.home);
         }
-        if let (Some(run_id), Some(entry)) = (&after.run_id, after.history.last()) {
-            if changed {
-                self.run_event(
-                    owner_id,
-                    RunEvent {
-                        at_ms: after.updated_at_ms,
-                        run_id: Some(run_id.clone()),
-                        step_id: None,
-                        kind: RunEventKind::Session,
-                        source: if from_target {
-                            RunEventSource::Target
-                        } else {
-                            RunEventSource::Orchestrator
-                        },
-                        state: None,
-                        // A control act is published as what it was, a plain change
-                        // as the state the session entered.
-                        reason: Some(match entry.control {
-                            Some(control) if entry.from == Some(entry.to) => {
-                                format!("session_{}", control.code())
-                            }
-                            _ => format!("session_{}", entry.to.code()),
-                        }),
-                        actor_id: actor_id.clone(),
-                        dedupe: Some(format!(
-                            "session-{}-{}-{}",
-                            after.session_id,
-                            after.history.len(),
-                            after.updated_at_ms
-                        )),
-                        gate_id: None,
-                        gate_state: None,
+        if let (Some(run_id), Some(entry)) = (&after.run_id, after.history.last())
+            && changed
+        {
+            self.run_event(
+                owner_id,
+                RunEvent {
+                    at_ms: after.updated_at_ms,
+                    run_id: Some(run_id.clone()),
+                    step_id: None,
+                    kind: RunEventKind::Session,
+                    source: if from_target {
+                        RunEventSource::Target
+                    } else {
+                        RunEventSource::Orchestrator
                     },
-                );
-            }
+                    state: None,
+                    // A control act is published as what it was, a plain change
+                    // as the state the session entered.
+                    reason: Some(match entry.control {
+                        Some(control) if entry.from == Some(entry.to) => {
+                            format!("session_{}", control.code())
+                        }
+                        _ => format!("session_{}", entry.to.code()),
+                    }),
+                    actor_id: actor_id.clone(),
+                    dedupe: Some(format!(
+                        "session-{}-{}-{}",
+                        after.session_id,
+                        after.history.len(),
+                        after.updated_at_ms
+                    )),
+                    gate_id: None,
+                    gate_state: None,
+                },
+            );
         }
         if let Some(run_id) = after
             .run_id

@@ -57,16 +57,16 @@ pub fn suggest_secret_spans(tool: &str, action: &str) -> Vec<SecretSuggestion> {
         let (inner_start, inner_end) = strip_quotes(action, word.start, word.end);
         let value = &action[inner_start..inner_end];
         if bash {
-            if let Some((key, _)) = value.split_once('=') {
-                if secret_key(key) {
-                    let value_start = inner_start + key.len() + 1;
-                    let (start, end) = strip_quotes(action, value_start, inner_end);
-                    candidates.push(Candidate {
-                        start,
-                        end,
-                        label: "Secret assignment",
-                    });
-                }
+            if let Some((key, _)) = value.split_once('=')
+                && secret_key(key)
+            {
+                let value_start = inner_start + key.len() + 1;
+                let (start, end) = strip_quotes(action, value_start, inner_end);
+                candidates.push(Candidate {
+                    start,
+                    end,
+                    label: "Secret assignment",
+                });
             }
             if secret_key(value) && index + 1 < words.len() {
                 let next = words[index + 1];
@@ -240,14 +240,14 @@ fn url_candidates(action: &str, start: usize, end: usize, candidates: &mut Vec<C
         .find(['/', '?', '#'])
         .map_or(lower.len(), |offset| authority_start + offset);
     let authority = &text[authority_start..authority_end];
-    if let Some(at) = authority.find('@') {
-        if let Some(colon) = authority[..at].find(':') {
-            candidates.push(Candidate {
-                start: start + authority_start + colon + 1,
-                end: start + authority_start + at,
-                label: "URL credential",
-            });
-        }
+    if let Some(at) = authority.find('@')
+        && let Some(colon) = authority[..at].find(':')
+    {
+        candidates.push(Candidate {
+            start: start + authority_start + colon + 1,
+            end: start + authority_start + at,
+            label: "URL credential",
+        });
     }
     let mut cursor = authority_end;
     while cursor < text.len() {
@@ -258,14 +258,14 @@ fn url_candidates(action: &str, start: usize, end: usize, candidates: &mut Vec<C
         let next = text[cursor..]
             .find(['&', '#'])
             .map_or(text.len(), |offset| cursor + offset);
-        if let Some(equal) = text[cursor..next].find('=') {
-            if secret_key(&text[cursor..cursor + equal]) {
-                candidates.push(Candidate {
-                    start: start + cursor + equal + 1,
-                    end: start + next,
-                    label: "URL query secret",
-                });
-            }
+        if let Some(equal) = text[cursor..next].find('=')
+            && secret_key(&text[cursor..cursor + equal])
+        {
+            candidates.push(Candidate {
+                start: start + cursor + equal + 1,
+                end: start + next,
+                label: "URL query secret",
+            });
         }
         cursor = next;
     }

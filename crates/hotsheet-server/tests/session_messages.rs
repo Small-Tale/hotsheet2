@@ -134,15 +134,15 @@ async fn launch_in(
             .as_str()
             .unwrap_or_default()
             .replace(['\r', '\n'], "");
-        if let Some(start) = scrollback.find("wired:") {
-            if let Some(end) = scrollback[start..].find(":end") {
-                let fields: Vec<&str> = scrollback[start + 6..start + end].split(':').collect();
-                return (
-                    fields[0].to_string(),
-                    fields[1].to_string(),
-                    fields[2].to_string(),
-                );
-            }
+        if let Some(start) = scrollback.find("wired:")
+            && let Some(end) = scrollback[start..].find(":end")
+        {
+            let fields: Vec<&str> = scrollback[start + 6..start + end].split(':').collect();
+            return (
+                fields[0].to_string(),
+                fields[1].to_string(),
+                fields[2].to_string(),
+            );
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }

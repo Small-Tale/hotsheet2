@@ -42,10 +42,10 @@ impl Provider {
                     if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
                         break;
                     }
-                    if let Some((name, value)) = header.split_once(':') {
-                        if name.trim().eq_ignore_ascii_case("if-none-match") {
-                            matched_etag = Some(value.trim().to_owned());
-                        }
+                    if let Some((name, value)) = header.split_once(':')
+                        && name.trim().eq_ignore_ascii_case("if-none-match")
+                    {
+                        matched_etag = Some(value.trim().to_owned());
                     }
                 }
                 let path = line.split_whitespace().nth(1).unwrap_or("").to_owned();

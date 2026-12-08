@@ -273,10 +273,10 @@ pub(super) fn execute(
                 stopped_at = Some(Instant::now());
             }
         }
-        if let Some(stopped) = stopped_at {
-            if ended == 2 || stopped.elapsed() >= Duration::from_secs(2) {
-                break;
-            }
+        if let Some(stopped) = stopped_at
+            && (ended == 2 || stopped.elapsed() >= Duration::from_secs(2))
+        {
+            break;
         }
         waiter.wait(Duration::from_millis(50));
     }

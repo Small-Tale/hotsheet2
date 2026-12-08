@@ -87,10 +87,10 @@ fn reply_object(reply: &str) -> Result<Value, AutoGroupReplyError> {
         _ => None,
     };
     for candidate in [Some(text), fenced, span].into_iter().flatten() {
-        if let Ok(value) = serde_json::from_str::<Value>(candidate.trim()) {
-            if value.is_object() {
-                return Ok(value);
-            }
+        if let Ok(value) = serde_json::from_str::<Value>(candidate.trim())
+            && value.is_object()
+        {
+            return Ok(value);
         }
     }
     Err(AutoGroupReplyError(

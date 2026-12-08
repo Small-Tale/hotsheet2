@@ -144,10 +144,10 @@ pub(crate) async fn time_request(request: Request, next: Next) -> Response {
     let elapsed = started.elapsed();
     // Expose the handler time so the web client's dev latency monitor can tell server time
     // from browser/proxy queueing (HS2-ZGBQ5Q). Streams are never timed.
-    if classify(&route).budget().is_some() {
-        if let Ok(value) = HeaderValue::from_str(&server_timing(elapsed)) {
-            response.headers_mut().append(SERVER_TIMING, value);
-        }
+    if classify(&route).budget().is_some()
+        && let Ok(value) = HeaderValue::from_str(&server_timing(elapsed))
+    {
+        response.headers_mut().append(SERVER_TIMING, value);
     }
     if let Some(wait) = response.extensions().get::<SlotWait>().copied() {
         if let Ok(value) = HeaderValue::from_str(&queue_timing(wait.waited)) {

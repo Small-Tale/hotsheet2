@@ -71,14 +71,14 @@ fn windows(ticket: &Ticket, worker: &str) -> Vec<ClaimWindow> {
             continue;
         };
         if event.worker != worker {
-            if event.kind == ClaimEventKind::Claim {
-                if let Some((start, end)) = active.take() {
-                    result.push(ClaimWindow {
-                        ticket: ticket.id.to_string(),
-                        start,
-                        end: end.min(at),
-                    });
-                }
+            if event.kind == ClaimEventKind::Claim
+                && let Some((start, end)) = active.take()
+            {
+                result.push(ClaimWindow {
+                    ticket: ticket.id.to_string(),
+                    start,
+                    end: end.min(at),
+                });
             }
             continue;
         }
@@ -100,16 +100,14 @@ fn windows(ticket: &Ticket, worker: &str) -> Vec<ClaimWindow> {
                 }
             }
             ClaimEventKind::Renew => {
-                if let Some((_, end)) = &mut active {
-                    if at < *end {
-                        if let Some(new_end) = event
-                            .lease_expires_at
-                            .as_ref()
-                            .and_then(|value| timestamp(value.as_str()))
-                        {
-                            *end = new_end;
-                        }
-                    }
+                if let Some((_, end)) = &mut active
+                    && at < *end
+                    && let Some(new_end) = event
+                        .lease_expires_at
+                        .as_ref()
+                        .and_then(|value| timestamp(value.as_str()))
+                {
+                    *end = new_end;
                 }
             }
             ClaimEventKind::Release => {
@@ -259,16 +257,15 @@ pub fn capture_session(
                 }
             }
             "turn_context" if verified => {
-                if let Ok(context) = serde_json::from_str::<Record<TurnContext>>(&line) {
-                    if context.payload.model.len() <= 128
-                        && context
-                            .payload
-                            .model
-                            .bytes()
-                            .all(|byte| byte.is_ascii_alphanumeric() || b"-._/".contains(&byte))
-                    {
-                        models.insert(context.payload.root_turn_id, context.payload.model);
-                    }
+                if let Ok(context) = serde_json::from_str::<Record<TurnContext>>(&line)
+                    && context.payload.model.len() <= 128
+                    && context
+                        .payload
+                        .model
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"-._/".contains(&byte))
+                {
+                    models.insert(context.payload.root_turn_id, context.payload.model);
                 }
             }
             "token_usage_record" if verified => {

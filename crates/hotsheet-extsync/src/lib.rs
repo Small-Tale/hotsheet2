@@ -134,21 +134,21 @@ pub fn updated_connections(
                 .ok_or_else(|| ProviderError::UnknownConnection(id.into()))?;
             // The dedicated key-reference workflow owns webhook setup. A stale
             // ordinary connection edit or headless reconnect must retain it.
-            if connection.provider == "github" {
-                if let Some(settings) = connection.settings.as_object_mut() {
-                    settings.remove("webhook");
-                    if let Some(webhook) = slot.settings.get("webhook") {
-                        settings.insert("webhook".into(), webhook.clone());
-                    }
+            if connection.provider == "github"
+                && let Some(settings) = connection.settings.as_object_mut()
+            {
+                settings.remove("webhook");
+                if let Some(webhook) = slot.settings.get("webhook") {
+                    settings.insert("webhook".into(), webhook.clone());
                 }
             }
             *slot = connection;
         }
         None => {
-            if connection.provider == "github" {
-                if let Some(settings) = connection.settings.as_object_mut() {
-                    settings.remove("webhook");
-                }
+            if connection.provider == "github"
+                && let Some(settings) = connection.settings.as_object_mut()
+            {
+                settings.remove("webhook");
             }
             if connections
                 .iter()

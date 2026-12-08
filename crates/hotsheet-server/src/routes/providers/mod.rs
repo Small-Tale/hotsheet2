@@ -1473,12 +1473,12 @@ pub(crate) fn provider_read_query(
     query: &TicketQuery,
 ) -> Result<Vec<ApiTicket>, ApiError> {
     let provider = provider_for_collection(state, connection_id)?;
-    if provider.descriptor().capabilities.write_behind {
-        if let Some(outbox) = &state.jira_outbox {
-            let guard = outbox.lock_or_recover();
-            return provider_overlay::query(provider.as_ref(), &guard, connection_id, query)
-                .map_err(provider_transfer_error);
-        }
+    if provider.descriptor().capabilities.write_behind
+        && let Some(outbox) = &state.jira_outbox
+    {
+        let guard = outbox.lock_or_recover();
+        return provider_overlay::query(provider.as_ref(), &guard, connection_id, query)
+            .map_err(provider_transfer_error);
     }
     provider.query(query).map_err(provider_transfer_error)
 }
@@ -1492,20 +1492,20 @@ pub(crate) fn provider_read_query_after(
     limit: usize,
 ) -> Result<hotsheet_ticketing::ProviderKeysetPage, ApiError> {
     let provider = resolve_provider(state, connection_id, ProviderRoute::CheckoutKeyset)?;
-    if provider.descriptor().capabilities.write_behind {
-        if let Some(outbox) = &state.jira_outbox {
-            let guard = outbox.lock_or_recover();
-            return provider_overlay::query_after(
-                provider.as_ref(),
-                &guard,
-                connection_id,
-                query,
-                after,
-                resume,
-                limit,
-            )
-            .map_err(provider_transfer_error);
-        }
+    if provider.descriptor().capabilities.write_behind
+        && let Some(outbox) = &state.jira_outbox
+    {
+        let guard = outbox.lock_or_recover();
+        return provider_overlay::query_after(
+            provider.as_ref(),
+            &guard,
+            connection_id,
+            query,
+            after,
+            resume,
+            limit,
+        )
+        .map_err(provider_transfer_error);
     }
     provider
         .query_after(query, after, resume, limit)

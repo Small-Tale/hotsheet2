@@ -712,16 +712,14 @@ pub(crate) async fn message_connection(
         .map_err(push_error)?;
     if let (true, Some(broker), Some(session_id)) =
         (launch_wired, &state.terminal_broker, &receipt.session_id)
-    {
-        if let Err(error) = broker
+        && let Err(error) = broker
             .call(hotsheet_terminals::BrokerRequest::SetPushSession {
                 id: id.clone(),
                 session_id: session_id.clone(),
             })
             .await
-        {
-            tracing::warn!(%error, terminal = %id, "could not retain resolved push session in broker");
-        }
+    {
+        tracing::warn!(%error, terminal = %id, "could not retain resolved push session in broker");
     }
     Ok(Json(MessageConnectionResp {
         delivered: true,

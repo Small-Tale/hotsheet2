@@ -234,12 +234,10 @@ pub fn sweep_expired(store_path: &Path, now: &Timestamp) -> Result<usize, DistEr
             && !m
                 .metadata
                 .contains_key(crate::gitref_cas::COMPLETION_RESERVATION_KEY)
+            && let Some(id) = m.id
+            && release(store_path, &id, &m.oid)?
         {
-            if let Some(id) = m.id {
-                if release(store_path, &id, &m.oid)? {
-                    reaped += 1;
-                }
-            }
+            reaped += 1;
         }
     }
     Ok(reaped)

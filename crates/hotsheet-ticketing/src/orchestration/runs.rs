@@ -711,14 +711,13 @@ impl RunRegistry {
         if let Some(cancel) = update.cancel_requested {
             run.cancel_requested = cancel && !run.state.is_terminal();
         }
-        if let Some(observed) = update.observed {
-            if run
+        if let Some(observed) = update.observed
+            && run
                 .observed
                 .as_ref()
                 .is_none_or(|current| observed.at_ms >= current.at_ms)
-            {
-                run.observed = Some(observed);
-            }
+        {
+            run.observed = Some(observed);
         }
         if let Some(unreachable) = update.unreachable {
             // Keep when the outage began; a repeated failure does not restart it.
@@ -734,14 +733,13 @@ impl RunRegistry {
                 (next, _) => next,
             };
         }
-        if let Some(found) = update.reconciliation {
-            if run
+        if let Some(found) = update.reconciliation
+            && run
                 .reconciliation
                 .as_ref()
                 .is_none_or(|current| !current.same_facts(&found))
-            {
-                run.reconciliation = Some(found);
-            }
+        {
+            run.reconciliation = Some(found);
         }
         // HS2-WBREDM: a control action that changed the worker or the pause without
         // changing the state is still its own history entry.

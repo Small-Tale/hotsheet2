@@ -694,10 +694,10 @@ pub fn ask_for_help(store: &Path, context: &AskContext, reach: &dyn AiReach) -> 
             && previous.outcome == AiHelpOutcome::Failed
             && previous.usage_limited
         {
-            if previous.attempted_tools.is_empty() {
-                if let Some(tool) = &previous.tool {
-                    previous.attempted_tools.push(tool.clone());
-                }
+            if previous.attempted_tools.is_empty()
+                && let Some(tool) = &previous.tool
+            {
+                previous.attempted_tools.push(tool.clone());
             }
             let prompt = build_prompt(
                 context,

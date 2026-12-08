@@ -349,10 +349,10 @@ pub(crate) fn note_doctor_report(
         .map(Ulid::from_string)
         .transpose()
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
-    if let Some(id) = note_id {
-        if !ticket.notes.iter().any(|candidate| candidate.id == id) {
-            return Err(ApiError::not_found(&id.to_string()));
-        }
+    if let Some(id) = note_id
+        && !ticket.notes.iter().any(|candidate| candidate.id == id)
+    {
+        return Err(ApiError::not_found(&id.to_string()));
     }
     Ok(diagnose_notes(ticket, note_id))
 }

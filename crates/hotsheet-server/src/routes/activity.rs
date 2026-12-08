@@ -195,10 +195,10 @@ pub(crate) async fn checkout_activity(
                 .then_with(|| left.event.id.cmp(&right.event.id))
                 .then_with(|| left.store_id.cmp(&right.store_id))
         });
-        if let Some(limit) = params.limit {
-            if events.len() > limit {
-                events.drain(..events.len() - limit);
-            }
+        if let Some(limit) = params.limit
+            && events.len() > limit
+        {
+            events.drain(..events.len() - limit);
         }
         Ok(Json(events))
     })

@@ -202,10 +202,8 @@ pub fn apply_to_file(path: &Path, edits: &[LocalMcpEdit]) -> std::io::Result<boo
             LocalMcpOutcome::Unchanged | LocalMcpOutcome::Blocked(_) => {}
         }
     }
-    if changed {
-        if let Some(contents) = contents {
-            write_atomically(path, contents.as_bytes())?;
-        }
+    if changed && let Some(contents) = contents {
+        write_atomically(path, contents.as_bytes())?;
     }
     Ok(changed)
 }

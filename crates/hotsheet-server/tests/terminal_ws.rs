@@ -657,16 +657,15 @@ type TestWs =
 async fn next_size_frame(ws: &mut TestWs) -> Option<(u64, u64, String)> {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         while let Some(Ok(msg)) = ws.next().await {
-            if let WsMessage::Text(t) = msg {
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) {
-                    if let Some(size) = v.get("pty_size") {
-                        return Some((
-                            size["cols"].as_u64().unwrap(),
-                            size["rows"].as_u64().unwrap(),
-                            v["driven_by"].as_str().unwrap_or("").to_string(),
-                        ));
-                    }
-                }
+            if let WsMessage::Text(t) = msg
+                && let Ok(v) = serde_json::from_str::<serde_json::Value>(&t)
+                && let Some(size) = v.get("pty_size")
+            {
+                return Some((
+                    size["cols"].as_u64().unwrap(),
+                    size["rows"].as_u64().unwrap(),
+                    v["driven_by"].as_str().unwrap_or("").to_string(),
+                ));
             }
         }
         None
@@ -887,11 +886,11 @@ async fn broker_mode_attach_streams_through_the_broker() {
             match msg {
                 WsMessage::Binary(b) => seen_output.push_str(&String::from_utf8_lossy(&b)),
                 WsMessage::Text(t) => {
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) {
-                        if v.get("pty_size").is_some() {
-                            saw_size = v["pty_size"]["cols"].as_u64() == Some(90)
-                                && v["driven_by"].as_str() == Some("v1");
-                        }
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&t)
+                        && v.get("pty_size").is_some()
+                    {
+                        saw_size = v["pty_size"]["cols"].as_u64() == Some(90)
+                            && v["driven_by"].as_str() == Some("v1");
                     }
                 }
                 WsMessage::Close(_) => break,
@@ -1497,10 +1496,10 @@ async fn read_until_closed(ws: &mut TestWs) -> (String, Vec<u64>, Option<u16>) {
             match message {
                 Ok(WsMessage::Binary(bytes)) => output.push_str(&String::from_utf8_lossy(&bytes)),
                 Ok(WsMessage::Text(text)) => {
-                    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
-                        if let Some(cols) = value["pty_size"]["cols"].as_u64() {
-                            sizes.push(cols);
-                        }
+                    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
+                        && let Some(cols) = value["pty_size"]["cols"].as_u64()
+                    {
+                        sizes.push(cols);
                     }
                 }
                 Ok(WsMessage::Close(frame)) => return frame.map(|frame| u16::from(frame.code)),

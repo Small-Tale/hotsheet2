@@ -337,33 +337,33 @@ impl<'a> EndpointRegistry<'a> {
             let digest = request_digest(request, &choice)?;
             if let Some(current) = &previous {
                 let state = State::load(current)?;
-                if let Some(operation) = state.as_ref().and_then(|state| state.operation.as_ref()) {
-                    if operation.id == request.operation_id {
-                        if operation.request_sha256 != digest {
-                            return Err(EndpointError::Conflict);
-                        }
-                        if operation.state == OperationState::AwaitingLink {
-                            return Err(EndpointError::Pending);
-                        }
-                        if operation.result_sha256 != record_hash(current)? {
-                            return Err(EndpointError::Conflict);
-                        }
-                        if operation.link.as_ref() != request.link.as_ref() {
-                            return Err(EndpointError::Conflict);
-                        }
-                        if let Some(link) = operation.link.as_ref() {
-                            if !links.is_linked(&current.id, link)? {
-                                return Err(EndpointError::Conflict);
-                            }
-                        }
-                        // A replay also observes known inference drift before returning success.
-                        admit_read(current, observation)?;
-                        return Ok(Mutation {
-                            connection: current.clone(),
-                            replayed: true,
-                            recovery: None,
-                        });
+                if let Some(operation) = state.as_ref().and_then(|state| state.operation.as_ref())
+                    && operation.id == request.operation_id
+                {
+                    if operation.request_sha256 != digest {
+                        return Err(EndpointError::Conflict);
                     }
+                    if operation.state == OperationState::AwaitingLink {
+                        return Err(EndpointError::Pending);
+                    }
+                    if operation.result_sha256 != record_hash(current)? {
+                        return Err(EndpointError::Conflict);
+                    }
+                    if operation.link.as_ref() != request.link.as_ref() {
+                        return Err(EndpointError::Conflict);
+                    }
+                    if let Some(link) = operation.link.as_ref()
+                        && !links.is_linked(&current.id, link)?
+                    {
+                        return Err(EndpointError::Conflict);
+                    }
+                    // A replay also observes known inference drift before returning success.
+                    admit_read(current, observation)?;
+                    return Ok(Mutation {
+                        connection: current.clone(),
+                        replayed: true,
+                        recovery: None,
+                    });
                 }
                 if state.as_ref().is_some_and(State::is_pending) {
                     return Err(EndpointError::Pending);
@@ -488,20 +488,19 @@ impl<'a> EndpointRegistry<'a> {
         self.registry.update_domain(|records| {
             let mut saved = find(records, &proof.connection_id)?.clone();
             let mut state = State::load(&saved)?.ok_or(EndpointError::Conflict)?;
-            if let Some(operation) = &state.operation {
-                if operation.state == OperationState::Completed
-                    && operation.id == proof.operation_id
-                    && operation.request_sha256 == proof.request_sha256
-                    && Expected::capture(&saved)?.identity == proof.identity
-                    && operation.result_sha256 == record_hash(&saved)?
+            if let Some(operation) = &state.operation
+                && operation.state == OperationState::Completed
+                && operation.id == proof.operation_id
+                && operation.request_sha256 == proof.request_sha256
+                && Expected::capture(&saved)?.identity == proof.identity
+                && operation.result_sha256 == record_hash(&saved)?
+            {
+                if let Some(link) = operation.link.as_ref()
+                    && !links.is_linked(&saved.id, link)?
                 {
-                    if let Some(link) = operation.link.as_ref() {
-                        if !links.is_linked(&saved.id, link)? {
-                            return Err(EndpointError::Conflict);
-                        }
-                    }
-                    return Ok(saved);
+                    return Err(EndpointError::Conflict);
                 }
+                return Ok(saved);
             }
             exact_candidate(&saved, proof)?;
             let operation = matching_operation(&state, proof.operation_id, &proof.request_sha256)?;
@@ -577,12 +576,12 @@ impl<'a> EndpointRegistry<'a> {
         let account = credential(record)?.to_owned();
         match &request.intent {
             Intent::Legacy => {
-                if let Some(previous) = previous {
-                    if State::load(previous)?.is_some_and(|state| {
+                if let Some(previous) = previous
+                    && State::load(previous)?.is_some_and(|state| {
                         !matches!(state.decision, Decision::LegacyUnknown { .. })
-                    }) {
-                        return Err(EndpointError::Conflict);
-                    }
+                    })
+                {
+                    return Err(EndpointError::Conflict);
                 }
                 Ok(Decision::LegacyUnknown {
                     credential_ref: account,
@@ -717,10 +716,10 @@ fn reject_reserved_input(
     previous: Option<&ProviderConnection>,
     incoming: &ProviderConnection,
 ) -> Result<(), EndpointError> {
-    if let Some(value) = incoming.settings.get(RESERVED) {
-        if previous.and_then(|record| record.settings.get(RESERVED)) != Some(value) {
-            return Err(EndpointError::Invalid);
-        }
+    if let Some(value) = incoming.settings.get(RESERVED)
+        && previous.and_then(|record| record.settings.get(RESERVED)) != Some(value)
+    {
+        return Err(EndpointError::Invalid);
     }
     Ok(())
 }

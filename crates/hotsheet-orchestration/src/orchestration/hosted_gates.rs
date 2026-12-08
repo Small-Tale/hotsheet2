@@ -491,10 +491,10 @@ impl OrchestrationRuntime {
         reading.reason.clone_from(&hosted.reason);
         reading.evidence.clone_from(&hosted.evidence);
         reading.watch_ref.clone_from(&hosted.watch_ref);
-        if let (Some(new), Some(old)) = (&mut reading.evidence, &gate.evidence) {
-            if (new.order, new.attempt, &new.commit) == (old.order, old.attempt, &old.commit) {
-                new.at_ms = old.at_ms;
-            }
+        if let (Some(new), Some(old)) = (&mut reading.evidence, &gate.evidence)
+            && (new.order, new.attempt, &new.commit) == (old.order, old.attempt, &old.commit)
+        {
+            new.at_ms = old.at_ms;
         }
         self.gate_record(gate, reading, tx)
     }
