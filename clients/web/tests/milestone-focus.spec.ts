@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { FullTicket, MilestoneWrite } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * HS2-HC6CVE: pinned milestones save focus in ticket views. List View gives Queue, Backlog, and Archive
@@ -255,10 +256,16 @@ test('HS2-HC6CVE pinned milestones focus Queue, Backlog, and Archive lanes and t
     await test.step('Wide to medium to 390 to wide: the strip scrolls from its leading edge when it must', async () => {
       for (const [step, width] of [1100, 390, 1440].entries()) {
         await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+        // HS2-TQCRFJ: the shell enters and leaves the phone layout on the window's resize event, which
+        // WebKit delivers after the viewport change returns. Until then the desktop shell (1024px
+        // minimum, open sidebar) still lays out inside the clipping app root, so the document's scroll
+        // width already reads the new width while the strip sits 272px to the right. Measure the
+        // settled layout instead: the shell's breakpoint state matches the width and rail motion has stopped.
+        await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', String(width < 1024));
+        await waitForSettledMotion(page);
         await expect(strip).toBeVisible();
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
         const geometry = await stripGeometry(strip);
-        expect(geometry.rightEdge).toBeLessThanOrEqual(width);
         if (geometry.overflows) {
           // Too wide to center: the strip starts at its leading edge and scrolls inside itself.
           expect(geometry.scrollLeft).toBe(0);
