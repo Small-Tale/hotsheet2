@@ -1268,6 +1268,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   keeps the remote text without a write. Apply Merged Value saves the merge once to that
   frame's own ticket. Either choice settles the field's local recovery copy, Apply only
   after its save commits (HS2-JT2AFG).
+  Pressing either choice leaves focus where it is until the click, so the edit's focus loss
+  cannot re-render the frame and move the card out from under the pointer mid-press. WebKit
+  never focuses a pressed button, so the press used to land beside the card. The click then
+  moves focus to the choice, exactly as a focusing press would, before resolving (HS2-MC83G8).
   Because focus moving into a card keeps its editor open without saving, text typed in that
   editor just before the choice is still queued. Resolving any card (the inspector's, the
   workspace reader's, or a linked reader frame's) drops that queued text through one shared

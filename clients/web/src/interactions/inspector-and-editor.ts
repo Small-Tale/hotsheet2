@@ -523,14 +523,29 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
       conflictResolutionInput.flush();
     }),
   );
+  // Pressing a conflict card's resolution keeps focus in the field being edited, so the press does not
+  // end that edit and shift the card before the click lands. WebKit never focuses a pressed button, so
+  // the edit's re-render moved the card out from under the pointer (HS2-MC83G8, as HS2-628K80). The
+  // click then moves focus to the button itself before resolving, as a focusing press would have.
+  lifetime.add(
+    delegate(document.body, 'mousedown', '[data-component="ticket-field-conflict"] button', (event) => {
+      event.preventDefault();
+    }),
+  );
+  /** Focus the pressed conflict resolution, ending the edit it kept focused, then return its frame, if any. */
+  function endEditBeforeResolving(target: Element) {
+    const frameId = conflictFrame(target)?.id;
+    (target as HTMLElement).focus({ preventScroll: true });
+    return frameId ? linkedReaderStack.value.find((item) => item.id === frameId && item.fieldConflict) : undefined;
+  }
   lifetime.add(
     delegate(
       document.body,
       'click',
       INSPECTOR_AND_EDITOR_ACTIONS.acceptRemoteTicketField.selector,
       (_event, target) => {
+        const frame = endEditBeforeResolving(target);
         conflictResolutionInput.cancel();
-        const frame = conflictFrame(target);
         if (frame) {
           void resolveLinkedReaderConflict(frame.id, 'theirs');
           return;
@@ -547,8 +562,8 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   );
   lifetime.add(
     delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.applyTicketFieldMerge.selector, (_event, target) => {
+      const frame = endEditBeforeResolving(target);
       conflictResolutionInput.flush();
-      const frame = conflictFrame(target);
       if (frame) {
         void resolveLinkedReaderConflict(frame.id, 'merged');
         return;

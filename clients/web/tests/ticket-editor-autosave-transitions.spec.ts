@@ -333,6 +333,38 @@ test('Use Theirs on a reload conflict clears the recovery copy so reopening is c
   await expect(card).toHaveCount(0);
 });
 
+// HS2-MC83G8: a person's press on a conflict resolution lasts long enough for the edit's focus loss to
+// re-render the reader. The press keeps focus in the editor, so the button stays put and the click lands.
+test('HS2-MC83G8 a slow press on Use Theirs while editing lands on the button @ci-webkit', async ({ page }) => {
+  const server = await mockProject(page);
+  await openProject(page);
+  await ticketRow(page, 'HS2-EDIT').click();
+  const editor = await editDetails(page);
+  await editor.fill('Intro, mine');
+  server.details['01'] = 'Intro, theirs';
+  server.tokens['01'] = 'T-remote';
+  await editor.blur();
+  const card = conflictCard(page);
+  await expect(card).toBeVisible();
+  await editor.focus();
+  const button = card.getByRole('button', { name: 'Use Theirs' });
+  await button.scrollIntoViewIfNeeded();
+  await expect(editor).toBeFocused();
+  const before = (await button.boundingBox())!;
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(150);
+  // Mid-press the edit is still open and nothing moved.
+  await expect(editor).toBeFocused();
+  const during = (await button.boundingBox())!;
+  // Within the button's own pressed style; the shift this guards against was a whole line (21 px).
+  expect(Math.abs(during.x - before.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(during.y - before.y)).toBeLessThanOrEqual(2);
+  await page.mouse.up();
+  await expect(card).toHaveCount(0);
+  await expect.poll(() => server.details['01']).toBe('Intro, theirs');
+});
+
 // HS2-3TSEAX: the reload-conflict card appears on the first click into Details. It sits beneath the
 // field, so the clicked control does not move and a habitual double-click lands in the editor instead
 // of on a control the card pushed down (the section tabs).
