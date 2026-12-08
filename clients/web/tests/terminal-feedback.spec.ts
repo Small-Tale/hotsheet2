@@ -5,7 +5,10 @@ import { installTerminalFixture, project } from './terminal-feedback-fixture';
 
 test.use({ deviceScaleFactor: 2 });
 
-test('ellipsizes the project tab before scrolling at medium width with the drawer grid open (HS2-A7QPW4)', async ({
+// HS2-MDJCV9 supersedes HS2-A7QPW4's shrink-then-scroll: a local project tab keeps its full width and the
+// strip scrolls. At 1024px with the drawer grid open the strip is narrower than this one tab, so the
+// ellipsis below is Kerf's interim strip-width fallback (KF-NC70QT, KF-0M3ZPT), not a shrink.
+test('fits a project tab wider than its strip to the strip at medium width with the drawer grid open (HS2-A7QPW4)', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -81,7 +84,7 @@ test('never ellipsizes a remote project tab name (HS2-08P0V5)', async ({ page })
     });
   await expect.poll(geometry).toMatchObject({ ellipsized: false, fullName: remoteName, nameInsideStrip: true });
   await page.screenshot({ path: 'target/visual-captures/hs2-08p0v5-wide.png', animations: 'disabled' });
-  // The local tab ellipsizes at this width (HS2-A7QPW4). The one remote tab is wider than Kerf's whole strip
+  // Every project tab keeps its full width (HS2-MDJCV9). The one remote tab is wider than Kerf's whole strip
   // here, so Kerf (KF-0M3ZPT, beta.131) fits it to the strip, ellipsizes it there, and titles it with the full
   // name: the tab is never clipped by the strip, and the whole name stays one hover away.
   await page.setViewportSize({ width: 1024, height: 900 });

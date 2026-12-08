@@ -249,12 +249,12 @@ export function ProjectTab({
       closable={closable && !pending}
       draggable={draggable && !pending}
       pending={pending}
-      // Kerf ellipsizes a local name before the strip scrolls (HS2-A7QPW4). A remote name
-      // (`<host> · <project>`) keeps its full width and the strip scrolls instead; only a remote tab
-      // wider than the whole strip fits the strip with an ellipsis and a full-name title (HS2-08P0V5,
-      // KF-0M3ZPT). Kerf also paints the drop-target state the drag handler marks
-      // (HS2-T67Z3N); no app class on the root.
-      nameOverflow={location === 'remote' ? 'visible' : 'ellipsis'}
+      // Project tabs never ellipsize: every tab, local or remote, keeps the width its name and icons
+      // need and the strip scrolls instead (HS2-MDJCV9, superseding HS2-A7QPW4's shrink-then-scroll;
+      // HS2-08P0V5). Kerf still fits a tab wider than the whole strip to the strip with a full-name
+      // title (KF-0M3ZPT). Kerf also paints the drop-target state the drag handler marks (HS2-T67Z3N);
+      // no app class on the root.
+      nameOverflow="visible"
       selectAction="select-project-tab"
       closeAction="close-project-tab"
       closeIcon={<LucideIcon icon={X} name="x" />}

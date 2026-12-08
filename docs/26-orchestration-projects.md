@@ -3552,16 +3552,19 @@ characters of the run id>`, or `<orchestration project>: <role>` when the sessio
 serves no single run. The label is the saved tab name every client of that server
 already shows ([06](06-clients.md), HS2-89FPV1), so the drawer needs no new component. A Playwright
 test reads it in the real drawer at wide and narrow widths, in both color schemes
-(HS2-KTHJN2). A capped drawer tab of an orchestrator-started session ellipsizes the
-middle of its label and keeps everything after the last `: ` (the role, or for a run
-suffix only its run tail, which still fits a phone-width caption; HS2-M4YJM4)
-visible, so two sessions of one project stay distinguishable; the full label is the tab's
-accessible name and its title while truncated (HS2-8KZF59, Kerf `nameTruncate="middle"`). The
-Project grid tile's `project › label` caption does the same through Kerf `Text`
-`truncate="middle"` with the same kept suffix (HS2-3RBYJK). When the tab or caption is too
+(HS2-KTHJN2). A drawer tab of an orchestrator-started session, like every drawer tab, is never
+capped or ellipsized: it shows its whole label, run tail or role included, and the tab strip
+scrolls instead (HS2-MDJCV9, superseding the drawer tab's middle truncation from HS2-8KZF59).
+Interim: when the drawer's strip is narrower than the one tab (a phone-width drawer), Kerf fits
+the tab to the strip with an end ellipsis and keeps the full label as its accessible name and
+title (Kerf KF-0M3ZPT) until Kerf ships content-sized tabs (KF-NC70QT). The
+Project grid tile's `project › label` caption ellipsizes the middle of its label and keeps
+everything after the last `: ` (the role, or for a run suffix only its run tail, which still fits
+a phone-width caption; HS2-M4YJM4), through Kerf `Text`
+`truncate="middle"` with the same kept suffix (HS2-3RBYJK). When the caption is too
 narrow for the suffix plus a sliver of the head, the suffix still stays whole and the head
-collapses to an ellipsis or disappears (HS2-4BY5TT, Kerf `nameTruncatePriority` and
-`truncatePriority` set to `suffix`), so a longer role suffix stays readable too. The
+collapses to an ellipsis or disappears (HS2-4BY5TT, Kerf `truncatePriority` set to `suffix`),
+so a longer role suffix stays readable too. The
 link from the orchestration workspace is HS2-HSMH2Q.
 
 **Roles.** A session joins the target's existing role model

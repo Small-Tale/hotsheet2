@@ -741,12 +741,13 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   Notifications, Settings or Milestones view is open returns to the ticket view the user last had
   open, list or columns, remembered in the workspace preferences across reloads; on a ticket view
   that click is a no-op (HS2-42T028, HS2-QZZ4JB). Orchestration projects remember their own view apart
-  from the software projects' ticket view, Orchestration by default (HS2-BRRSYM, §26.26). Project names ellipsize as tabs shrink at medium widths,
-  including with the terminal drawer open, before the strip scrolls (HS2-A7QPW4).
-  A remote project's `<host> · <project>` name never ellipsizes to make room: it keeps its full
-  width and the strip scrolls instead. Only a remote tab wider than the whole strip (one remote
-  tab at 1024px with the drawer grid open) takes the strip's width, ellipsizes there, and shows
-  its full name as the tab's title on hover (HS2-08P0V5, Kerf KF-0M3ZPT).
+  from the software projects' ticket view, Orchestration by default (HS2-BRRSYM, §26.26). No project
+  tab ellipsizes to make room, local or remote: each keeps the width its name and icons need and
+  the strip scrolls instead (HS2-MDJCV9, Kerf `nameOverflow="visible"`, superseding HS2-A7QPW4's
+  shrink-then-scroll; HS2-08P0V5 for remote `<host> · <project>` names). Interim: a tab wider than
+  the whole strip (for example one tab at 1024px with the drawer grid open) still takes the strip's
+  width, ellipsizes there, and shows its full name as the tab's title on hover (Kerf KF-0M3ZPT)
+  until Kerf ships content-sized tabs (KF-NC70QT).
   Add project stays immediately after the last project tab;
   only when the tabs overflow and the strip shrinks and scrolls does it end up beside the
   ticket-view action (HS2-NE8JBS). While the project tabs overflow the strip, the strip first folds

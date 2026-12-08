@@ -254,6 +254,34 @@ describe('Kerf application UI profile', () => {
     expect(inlineComputed).toEqual([]);
   });
 
+  it('HS2-MDJCV9 never ellipsizes a project tab or terminal drawer tab', () => {
+    // Maintainer decision: each project and drawer tab takes the width its name and icons need and the
+    // strip scrolls. Every TabBarItem in those two strips sets nameOverflow="visible" and no label cap or
+    // truncation policy (Kerf's remaining strip-width fallback is KF-NC70QT).
+    const offenders = ['components/project-tab.tsx', 'components/terminal-drawer.tsx'].flatMap((file) => {
+      const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
+      const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      const found: string[] = [];
+      const visit = (node: ts.Node): void => {
+        if (
+          (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
+          node.tagName.getText(tree) === 'TabBarItem'
+        ) {
+          const line = tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1;
+          const overflow = jsxAttribute(node, 'nameOverflow')?.initializer;
+          if (overflow === undefined || constantString(overflow) !== 'visible')
+            found.push(`${file}:${line} nameOverflow`);
+          for (const name of ['labelMaxWidth', 'nameTruncate', 'nameTruncateKeep', 'nameTruncatePriority'])
+            if (jsxAttribute(node, name)) found.push(`${file}:${line} ${name}`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(tree);
+      return found;
+    });
+    expect(offenders).toEqual([]);
+  });
+
   it('HS2-QCVKZ5 passes StateBanner data attributes through rootAttributes, never as bare props', () => {
     // TypeScript does not check hyphenated JSX attributes, and StateBanner renders only its named props,
     // so a bare data-key silently disappears and conditional sibling banners lose their diff identity.

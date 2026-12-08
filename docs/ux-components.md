@@ -2941,7 +2941,8 @@ extension point (HS2-06GDW3).
 
 The beta.49 forced-geometry review was also checked case by case. Supported recurring
 geometry now comes from component configuration: terminal tabs use `size`,
-`presentation`, and `labelMaxWidth`; inspector tabs use `presentation` and
+`presentation`, and `nameOverflow="visible"` (no label cap since HS2-MDJCV9; it replaced
+`labelMaxWidth`); inspector tabs use `presentation` and
 `allocation`; the workspace sort uses `selectedPresentation`; comparison controls use
 the compact toolbar-control size; and the project strip uses adjacent trailing-action
 placement. Spinner and empty-state sizing is attached to product-owned classes rather

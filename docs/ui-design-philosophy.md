@@ -136,6 +136,14 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   default inline layout stays for constant short details. `kerf-ui-profile.test.ts`
   pins the rule.
 
+- Project tabs and terminal drawer tabs never ellipsize to make room (HS2-MDJCV9, maintainer
+  decision). Each tab takes the width its name and icons need through Kerf's public
+  `TabBarItem nameOverflow="visible"` with no `labelMaxWidth` or `nameTruncate`, and the strip
+  scrolls with its edge marks and snap (a selected final tab left partly clipped by a short
+  snap is HS2-R7ATJS). Kerf still fits a single tab wider than its whole strip
+  to the strip with an ellipsis (KF-0M3ZPT); content-sized tabs are requested as KF-NC70QT.
+  `kerf-ui-profile.test.ts # HS2-MDJCV9` pins the rule.
+
 - App Settings → General offers a **Theme** choice (HS2-EFTHS6): Auto (the default,
   following `prefers-color-scheme`), Light, or Dark, per browser in
   `localStorage hotsheet.theme`. This is a maintainer-requested departure from

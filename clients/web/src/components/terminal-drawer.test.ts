@@ -79,7 +79,7 @@ describe('TerminalDrawer', () => {
     expect(markup).toContain('data-terminal-id="failed-ai"');
     expect(markup).toContain('data-component="terminal-viewport"');
   });
-  it('HS2-8KZF59 keeps the run suffix of an orchestrator session tab and ellipsizes its middle', () => {
+  it('HS2-MDJCV9 never ellipsizes a drawer tab: every tab keeps its full name with no label cap', () => {
     const orchestrator = {
       checkout_id: 'c',
       operation_id: 'op',
@@ -103,18 +103,36 @@ describe('TerminalDrawer', () => {
     const tab = (markup: string, id: string) => markup.split(`data-terminal-id="${id}"`)[1].split('</button>')[1];
     const run = { ...sessions[0], id: 'run', title: 'Release train: run Q69G5FB0', orchestrator };
     const renamed = { ...run, id: 'renamed', title: 'Build watcher', named: true };
-    const markup = drawer([run, renamed, sessions[1]]);
-    expect(tab(markup, 'run')).toContain(
-      '<span class="kui-tab-bar-item__name-head-content">Release train: run </span>',
-    );
-    expect(tab(markup, 'run')).toContain('<span class="kui-tab-bar-item__name-tail">Q69G5FB0</span>');
-    // HS2-4BY5TT: a tab too narrow for both parts keeps the run tail whole and collapses the head
-    // (Kerf KF-0VGEKH suffix priority); only the orchestrator's tab asks for it.
-    expect(markup).toMatch(/data-terminal-id="run"[^>]*data-name-truncate-priority="suffix"/);
-    expect(markup.match(/data-name-truncate-priority=/g)).toHaveLength(1);
-    // A rename with no `: ` suffix and an ordinary terminal keep Kerf's default end ellipsis.
-    expect(tab(markup, 'renamed')).not.toContain('kui-tab-bar-item__name-tail');
-    expect(tab(markup, 'two')).not.toContain('kui-tab-bar-item__name-tail');
+    for (const width of [900, 390]) {
+      const markup = String(
+        TerminalDrawer({
+          projectId: 'project',
+          projectName: 'Project',
+          sessions: [run, renamed, sessions[1]],
+          chatTabs: [
+            { id: 'chat:one', name: 'A deliberately long Codex chat name', tool: 'codex', content: '' as never },
+          ],
+          pendingTabs: [{ id: 'pending:one', kind: 'terminal', name: 'A deliberately long opening terminal' }],
+          width,
+          height: 320,
+          fitAcross: 2,
+          fitHigh: 2,
+          selectedId: 'grid',
+        }),
+      );
+      const items = markup.match(/<div [^>]*class="kui-tab-bar-item[^"]*"[^>]*>/g) ?? [];
+      // Two terminals, the renamed terminal, the chat and the pending tab, at every drawer width.
+      expect(items, `drawer at ${width}`).toHaveLength(5);
+      for (const item of items) expect(item).toContain('data-name-overflow="visible"');
+      // No label cap (the old 112/144 px `labelMaxWidth`) and no truncation policy on any drawer tab.
+      for (const item of items) expect(item).not.toContain('style=');
+      expect(markup).not.toMatch(/data-name-truncate(-priority)?=/);
+      // An orchestrator session's whole name, run suffix included, is one visible name: no middle
+      // truncation into a head and a kept tail (retires HS2-8KZF59/HS2-4BY5TT for drawer tabs).
+      expect(tab(markup, 'run')).toContain('>Release train: run Q69G5FB0</span>');
+      expect(tab(markup, 'run')).not.toContain('kui-tab-bar-item__name-tail');
+    }
+    expect(drawer([run])).toContain('data-name-overflow="visible"');
   });
 
   it('HS2-AQ40G7 shows a selected pending tab with a busy placeholder instead of the Project grid', () => {
@@ -241,7 +259,9 @@ describe('TerminalDrawer', () => {
   it('sizes terminal names from their content instead of reserving icon-width name space', () => {
     const markup = render();
     expect(markup).toContain('class="kui-tab-bar-item terminal-tab"');
-    expect(markup).toMatch(/class="kui-tab-bar-item terminal-tab"[^>]*style="[^"]*144px"/);
+    // HS2-MDJCV9: the name takes the width it needs; no 144px label cap on the tab.
+    expect(markup).toMatch(/class="kui-tab-bar-item terminal-tab"[^>]*data-name-overflow="visible"/);
+    expect(markup).not.toMatch(/class="kui-tab-bar-item terminal-tab"[^>]*style="[^"]*px"/);
     expect(markup).toContain('data-size="compact"');
   });
   it('renders a manual Kerf tab bar with adjacent creation and a far-edge hide action', () => {

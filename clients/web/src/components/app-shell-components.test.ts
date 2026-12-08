@@ -604,9 +604,10 @@ describe('application shell components', () => {
   it('draws tab-selection focus around the complete compound pill', () => {
     const projectCss = readFileSync(new URL('./project-tab.css', import.meta.url), 'utf8'),
       barCss = readFileSync(new URL('./project-tab-bar.css', import.meta.url), 'utf8');
-    // HS2-A7QPW4: project tabs use Kerf's shrinkable ellipsis before the strip scrolls.
+    // HS2-MDJCV9 (superseding HS2-A7QPW4): no project tab ellipsizes; local tabs keep their full width
+    // and the strip scrolls instead.
     expect(String(ProjectTab({ id: 'focus', name: 'Focus', location: 'local' }))).toMatch(
-      /class="kui-tab-bar-item" data-component="tab-bar-item"[^>]*data-name-overflow="ellipsis"/,
+      /class="kui-tab-bar-item" data-component="tab-bar-item"[^>]*data-name-overflow="visible"/,
     );
     // HS2-08P0V5: a remote `<host> · <project>` name never collapses; the strip scrolls instead.
     expect(

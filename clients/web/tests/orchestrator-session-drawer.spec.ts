@@ -69,24 +69,27 @@ test('labels an orchestrator-started session in the real drawer (HS2-KTHJN2)', a
         // At every width the tab names the orchestration project and the run.
         await expect(tab).toBeVisible();
         await expect(tab).toContainText(label);
-        // HS2-8KZF59: a capped tab ellipsizes the middle, so the run tail that tells two sessions of
-        // one project apart stays wholly visible (HS2-M4YJM4: the tail alone, without `run `).
+        // HS2-MDJCV9 (superseding HS2-8KZF59's middle truncation for drawer tabs): the tab never
+        // ellipsizes, so the whole label, run tail included, shows and the strip scrolls instead.
         await expect
-          .poll(() =>
-            tab.evaluate((element) => {
-              const name = element.querySelector<HTMLElement>('.kui-tab-bar-item__name')!;
-              const tail = element.querySelector<HTMLElement>('.kui-tab-bar-item__name-tail');
-              if (!tail) return { tail: null };
-              const nameRect = name.getBoundingClientRect(),
-                tailRect = tail.getBoundingClientRect();
-              return {
-                tail: tail.textContent,
-                tailClipped: tail.scrollWidth > tail.clientWidth + 1,
-                tailInside: tailRect.left >= nameRect.left - 1 && tailRect.right <= nameRect.right + 1,
-              };
-            }),
+          .poll(
+            () =>
+              tab.evaluate((element) => {
+                const name = element.querySelector<HTMLElement>('.kui-tab-bar-item__name')!;
+                const strip = element.closest<HTMLElement>('.kui-tab-bar__tabs')!;
+                return {
+                  name: name.textContent,
+                  truncated: name.scrollWidth > name.clientWidth,
+                  tab: Math.round(element.getBoundingClientRect().width),
+                  strip: strip.clientWidth,
+                };
+              }),
+            `${scheme} ${width}px orchestrator drawer tab`,
           )
-          .toEqual({ tail: RUN.slice(-8), tailClipped: false, tailInside: true });
+          // Interim (KF-NC70QT): the phone drawer's strip is narrower than this one tab, and Kerf fits a
+          // tab wider than its whole strip to the strip with an end ellipsis (KF-0M3ZPT); the full label
+          // stays the tab's title and accessible name. Flip to untruncated when Kerf ships the gap.
+          .toMatchObject({ name: label, truncated: mobile });
         // HS2-3RBYJK: the Project Grid tile's `project › terminal` caption keeps the same suffix whole.
         await expect(caption).toBeVisible();
         await expect

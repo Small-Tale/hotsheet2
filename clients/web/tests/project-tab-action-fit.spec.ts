@@ -203,7 +203,7 @@ test('HS2-3PKQM2 never clips a project tab at the strip start after selecting a 
 test('HS2-19VRFW marks each strip edge that hides project tabs and clears the marks when they fit', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.setViewportSize({ width: 2560, height: 900 });
   await openDemoProject(page, false, 1, DEFAULT_TERMINALS);
   const strip = page.locator('.project-tab-bar:not(.project-tab-bar--mobile)'),
     bar = strip.locator('.kui-tab-bar'),
@@ -235,7 +235,8 @@ test('HS2-19VRFW marks each strip edge that hides project tabs and clears the ma
     tabStrip.evaluate((element, position) => {
       element.scrollLeft = position === 'start' ? 0 : element.scrollWidth;
     }, where);
-  // Wide: every tab fits, so neither edge is marked.
+  // Wide: every full-width tab fits (tabs keep their natural width since HS2-MDJCV9, so this needs a wider
+  // window than the shrinking tabs did), so neither edge is marked.
   await expect(tabStrip).not.toHaveAttribute('data-scroll-overflow', /./);
   expect(await divider('::before')).toBe(transparent);
   expect(await divider('::after')).toBe(transparent);
@@ -254,10 +255,10 @@ test('HS2-19VRFW marks each strip edge that hides project tabs and clears the ma
     if (pass === 'first')
       await strip.screenshot({ path: 'target/visual-captures/hs2-19vrfw-strip-overflow-start.png' });
     // Wide again: the marks leave once every tab fits.
-    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.setViewportSize({ width: 2560, height: 900 });
     await expect(tabStrip, pass).not.toHaveAttribute('data-scroll-overflow', /./);
     await expect.poll(() => divider('::before'), pass).toBe(transparent);
     expect(await divider('::after'), pass).toBe(transparent);
   }
-  await strip.screenshot({ path: 'target/visual-captures/hs2-19vrfw-strip-fits-1600.png' });
+  await strip.screenshot({ path: 'target/visual-captures/hs2-19vrfw-strip-fits-2560.png' });
 });

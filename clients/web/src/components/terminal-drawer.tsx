@@ -60,7 +60,6 @@ import {
   toolWaiting,
 } from '../terminal-ai-connection';
 import { TERMINAL_GRID_PHONE_BREAKPOINT, terminalGridContentSize } from '../terminal-grid-layout';
-import { orchestratorTabNameKeep } from '../terminal-names';
 import { TERMINAL_SEARCH_FIELD_ID } from '../terminal-search';
 import {
   type MobileMagnifiedTerminal,
@@ -289,23 +288,18 @@ export function TerminalDrawer({
         const session = sessionsById.get(id);
         if (session) {
           const name = session.title ?? session.id;
-          // An orchestrator's sessions of one project differ only in their run suffix, so a capped tab
-          // keeps that suffix and ellipsizes the middle instead (HS2-8KZF59, Kerf KF-SDNA0Z). A tab too
-          // narrow for both keeps the suffix whole and collapses the head (HS2-4BY5TT, Kerf KF-0VGEKH).
-          const keep = session.orchestrator ? orchestratorTabNameKeep(name) : undefined;
           return (
             <TabBarItem
               id={session.id}
               name={name}
-              nameTruncate={keep === undefined ? 'end' : 'middle'}
-              nameTruncateKeep={keep}
-              nameTruncatePriority={keep === undefined ? undefined : 'suffix'}
+              // Drawer tabs never ellipsize: each keeps the width its name and icons need and the strip
+              // scrolls instead (HS2-MDJCV9). An orchestrator session's full name, run suffix included,
+              // always shows, so the drawer tab no longer middle-truncates (HS2-8KZF59, HS2-4BY5TT).
+              nameOverflow="visible"
               selected={selected === session.id}
               draggable
               className="terminal-tab"
               size="compact"
-              // Narrow drawers (phones) truncate terminal names sooner.
-              labelMaxWidth={width <= 768 ? 112 : 144}
               selectAction="select-drawer-item"
               // HS2-X8E1M2: the server would refuse to end a read-only remote terminal, so its close
               // stays in place but unavailable, with the drawer's reason (Kerf KF-M6YVD5, HS2-JQASYR).
@@ -411,7 +405,8 @@ export function TerminalDrawer({
             draggable
             className="ai-chat-tab"
             size="compact"
-            labelMaxWidth={144}
+            // The full name and its halted or permission indicator; the strip scrolls instead (HS2-MDJCV9).
+            nameOverflow="visible"
             selectAction="select-drawer-item"
             closeAction="close-ai-chat-tab"
             closeIcon={<LucideIcon icon={X} name="x" />}
@@ -462,7 +457,7 @@ export function TerminalDrawer({
           closable={false}
           draggable={false}
           size="compact"
-          labelMaxWidth={width <= 768 ? 112 : 144}
+          nameOverflow="visible"
           selectAction="select-drawer-item"
           rootAttributes={{ 'data-pending-tab-id': tab.id }}
           leading={
