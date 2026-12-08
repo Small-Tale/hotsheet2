@@ -18622,7 +18622,14 @@ test('aligns project sidebar highlights, content, and icon hit targets to shared
       .filter({ has: page.getByRole('button', { name: 'Hide Project Sidebar' }) }),
     chat = sidebar.getByRole('button', { name: 'Open Codex Conversation' }),
     command = sidebar.getByRole('button', { name: 'Run checks' }),
-    drive = sidebar.locator('[data-action="toggle-drive"]');
+    drive = sidebar.locator('[data-action="toggle-drive"]'),
+    // HS2-5528EM: Run checks ends the rail's scroll range now that the Milestones row is gone, and the
+    // pane's fractional scrollport leaves scroll-into-view a pixel short; scroll to the end as a person does.
+    revealCommand = () =>
+      command.evaluate((node) => {
+        const scroller = node.closest<HTMLElement>('.kui-pane__content');
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      });
   const boxes = await Promise.all(
     [sidebar, queue, queueIcon, queueLabel, viewsTitle, viewActionLayer, hideLayer, chat].map((locator) =>
       locator.boundingBox(),
@@ -18663,7 +18670,7 @@ test('aligns project sidebar highlights, content, and icon hit targets to shared
   expect(chatBox.width).toBeCloseTo(44, 0);
   expect(hideBox.width).toBeCloseTo(44, 0);
   expect(viewActionBox.width).toBeCloseTo(36, 0);
-  await command.scrollIntoViewIfNeeded();
+  await revealCommand();
   await expect(command).toBeInViewport({ ratio: 1 });
   await command.click({ trial: true });
   await sidebar.screenshot({ path: 'target/visual-captures/hs2-2p8n8d-sidebar-rails-wide.png' });
@@ -18675,7 +18682,7 @@ test('aligns project sidebar highlights, content, and icon hit targets to shared
   await expect(summary).toBeInViewport({ ratio: 1 });
   await sidebar.screenshot({ path: testInfo.outputPath('hs2-eqfkm2-sidebar-rails-narrow-top.png') });
   // HS2-EQFKM2: the short rail scrolls its content while the Drive footer stays anchored.
-  await command.scrollIntoViewIfNeeded();
+  await revealCommand();
   await expect(command).toBeInViewport({ ratio: 1 });
   await command.click({ trial: true });
   const [narrowRail, narrowRow] = await Promise.all([sidebar.boundingBox(), queue.boundingBox()]);
