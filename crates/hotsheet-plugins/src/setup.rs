@@ -4302,7 +4302,7 @@ fn write_file(project: &Path, path: &Path, contents: &str) -> Result<(), SetupEr
         hotsheet_sync::files::replace(&staged, path)
     })();
     if result.is_err() {
-        let _ = std::fs::remove_file(&staged);
+        let _ = std::fs::remove_file(&staged); // best-effort cleanup
     }
     result.map_err(|source| SetupError::Io {
         path: path.display().to_string(),

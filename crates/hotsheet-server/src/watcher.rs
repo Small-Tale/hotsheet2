@@ -103,7 +103,7 @@ impl RepositoryCatchUp {
 
 impl Drop for RepositoryWatchHandle {
     fn drop(&mut self) {
-        let _ = self.stop.send(());
+        let _ = self.stop.send(()); // the receiver may be gone; nothing to tell
     }
 }
 
@@ -286,7 +286,7 @@ impl StreamProof {
         if let Some(written) = written {
             written(&path);
         }
-        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&path); // best-effort cleanup
         let state = self.state.lock_or_recover();
         let (state, _) = self
             .changed
@@ -336,7 +336,10 @@ fn prove_native_stream<W: notify::Watcher + ?Sized>(
             let Some(watcher) = slot.live_watcher() else {
                 return ProofOutcome::Stopped;
             };
-            let _ = watcher.unwatch(dir);
+            // HS2-536K1P: unwatching a path no longer watched fails harmlessly.
+            if let Err(error) = watcher.unwatch(dir) {
+                tracing::debug!(%error, "store watcher could not unwatch a directory");
+            }
             if watcher
                 .watch(dir, notify::RecursiveMode::Recursive)
                 .is_err()
@@ -969,11 +972,17 @@ fn spawn_watcher_in_scope_with_startup_hooks(
                         return;
                     };
                     if watched_dir {
-                        let _ = watcher.unwatch(&watch_dir);
+                        // HS2-536K1P: unwatching a path no longer watched fails harmlessly.
+                        if let Err(error) = watcher.unwatch(&watch_dir) {
+                            tracing::debug!(%error, "store watcher could not unwatch a directory");
+                        }
                         watched_dir = false;
                     }
                     if root_watched && watch_dir != store_root {
-                        let _ = watcher.unwatch(&store_root);
+                        // HS2-536K1P: unwatching a path no longer watched fails harmlessly.
+                        if let Err(error) = watcher.unwatch(&store_root) {
+                            tracing::debug!(%error, "store watcher could not unwatch a directory");
+                        }
                         root_watched = false;
                     }
                     if store_root.is_dir() && watch_dir != store_root {
@@ -1060,18 +1069,27 @@ fn spawn_watcher_in_scope_with_startup_hooks(
                     };
                     if signal.root_removed || !store_root.is_dir() {
                         if watched_dir {
-                            let _ = watcher.unwatch(&watch_dir);
+                            // HS2-536K1P: unwatching a path no longer watched fails harmlessly.
+                            if let Err(error) = watcher.unwatch(&watch_dir) {
+                                tracing::debug!(%error, "store watcher could not unwatch a directory");
+                            }
                             watched_dir = false;
                             if watch_dir == store_root {
                                 root_watched = false;
                             }
                         }
                         if root_watched && watch_dir != store_root {
-                            let _ = watcher.unwatch(&store_root);
+                            // HS2-536K1P: unwatching a path no longer watched fails harmlessly.
+                            if let Err(error) = watcher.unwatch(&store_root) {
+                                tracing::debug!(%error, "store watcher could not unwatch a directory");
+                            }
                             root_watched = false;
                         }
                     } else if (signal.tickets_removed || !watch_dir.is_dir()) && watched_dir {
-                        let _ = watcher.unwatch(&watch_dir);
+                        // HS2-536K1P: unwatching a path no longer watched fails harmlessly.
+                        if let Err(error) = watcher.unwatch(&watch_dir) {
+                            tracing::debug!(%error, "store watcher could not unwatch a directory");
+                        }
                         watched_dir = false;
                     }
                     if store_root.is_dir() && !root_watched && watch_dir != store_root {
@@ -1633,11 +1651,11 @@ fn run_folder_milestone_settings_monitor(
         &paths,
         move |delivery| {
             if incoming.touches(&delivery) {
-                let _ = wake.send(());
+                let _ = wake.send(()); // the receiver may be gone; nothing to tell
             }
         },
         move |_| {
-            let _ = status.send(());
+            let _ = status.send(()); // the receiver may be gone; nothing to tell
         },
     );
     // While the platform watcher is starting or recovering, recheck local settings at the
@@ -2070,7 +2088,7 @@ fn pattern_ignored_entries(root: &FsPath, listing: &[u8]) -> Option<Vec<u8>> {
     // Written from its own thread so a large answer cannot fill the pipe while we write.
     let writer = std::thread::spawn(move || stdin.write_all(&input));
     let output = child.wait_with_output().ok()?;
-    let _ = writer.join();
+    let _ = writer.join(); // a panicked worker has nothing left to undo
     // Exit status 1 means that nothing matched; anything else but 0 is an error.
     match output.status.code() {
         Some(0 | 1) => Some(output.stdout),
@@ -2110,7 +2128,7 @@ fn start_repository_stream(
     let handler = || {
         let tx = tx.clone();
         move |result| {
-            let _ = tx.send(result);
+            let _ = tx.send(result); // the receiver may be gone; nothing to tell
         }
     };
     let error = match PathWatcher::start_excluding(&paths, &excluded_refs, handler()) {
@@ -2212,7 +2230,7 @@ pub(crate) fn run_native_repository_monitor_with(
                     .map(|watcher| (watcher, Vec::new())),
                 None => start_repository_stream(&watch_root, &git_dirs, &excluded, &tx),
             };
-            let _ = ready_tx.send(started);
+            let _ = ready_tx.send(started); // the receiver may be gone; nothing to tell
         });
         ready_rx
     };

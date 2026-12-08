@@ -155,7 +155,7 @@ impl RuntimeTasks {
             .partition(JoinHandle::is_finished);
         state.handles = running;
         for handle in ended {
-            let _ = handle.join();
+            let _ = handle.join(); // a panicked worker has nothing left to undo
         }
         let owner = self.clone();
         state.live += 1;
@@ -194,7 +194,7 @@ impl RuntimeTasks {
         let stopped = send.clone();
         // Runs at once when already stopping.
         let _hook = self.on_stop(move || {
-            let _ = stopped.send(None);
+            let _ = stopped.send(None); // the receiver may be gone; nothing to tell
         });
         if self.is_stopping() {
             return None;
@@ -202,7 +202,7 @@ impl RuntimeTasks {
         std::thread::Builder::new()
             .name(name.to_owned())
             .spawn(move || {
-                let _ = send.send(Some(work()));
+                let _ = send.send(Some(work())); // the receiver may be gone; nothing to tell
             })
             .ok()?;
         receive.recv().ok().flatten()
@@ -234,7 +234,7 @@ impl RuntimeTasks {
         drop(state);
         let joined = ended.len();
         for handle in ended {
-            let _ = handle.join();
+            let _ = handle.join(); // a panicked worker has nothing left to undo
         }
         TasksShutdown {
             joined,

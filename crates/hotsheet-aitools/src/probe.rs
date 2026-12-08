@@ -275,7 +275,12 @@ fn finish(
             Some(_) => ExitReason::Failed,
             None => ExitReason::Unknown,
         };
-        let _ = journal.finish(&launch_id, reason);
+        if let Err(error) = journal.finish(&launch_id, reason) {
+            eprintln!(
+                "Hot Sheet probe process journal could not record the exit of {}: {error}",
+                launch_id
+            );
+        }
     }
     *finished = Some(reaped);
     reaped
@@ -421,7 +426,7 @@ pub(crate) fn run_probe_typed(
             }
             child.wait()
         };
-        let _ = done_tx.send(());
+        let _ = done_tx.send(()); // the receiver may be gone; nothing to tell
         status
     });
     let timed_out = done_rx.recv_timeout(timeout).is_err();
@@ -439,7 +444,12 @@ pub(crate) fn run_probe_typed(
                 _ => ExitReason::Unknown,
             }
         };
-        let _ = journal.finish(&launch_id, reason);
+        if let Err(error) = journal.finish(&launch_id, reason) {
+            eprintln!(
+                "Hot Sheet probe process journal could not record the exit of {}: {error}",
+                launch_id
+            );
+        }
     }
     let status = status.map_err(|_| ProbeError {
         failure: ProbeFailure::Wait,

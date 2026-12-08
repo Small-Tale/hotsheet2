@@ -473,7 +473,7 @@ pub struct TranscriptWatch {
 
 impl Drop for TranscriptWatch {
     fn drop(&mut self) {
-        let _ = self.wake.send(false);
+        let _ = self.wake.send(false); // the receiver may be gone; nothing to tell
     }
 }
 
@@ -593,13 +593,13 @@ pub fn watch_transcript_with(
             !matches!(event.kind, EventKind::Access(_))
                 && (event.paths.is_empty() || event.paths.iter().any(|path| wanted(path)))
         }) {
-            let _ = notify_wake.send(true);
+            let _ = notify_wake.send(true); // the receiver may be gone; nothing to tell
         }
     };
     // Going live, and each refused start while it is retried, is a read of its own.
     let status_wake = wake.clone();
     let status = move |_| {
-        let _ = status_wake.send(true);
+        let _ = status_wake.send(true); // the receiver may be gone; nothing to tell
     };
     let mut session_watched = recursive_from_start || session.is_dir();
     let mut paths = vec![(

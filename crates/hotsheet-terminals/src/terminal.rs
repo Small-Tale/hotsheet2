@@ -394,7 +394,7 @@ impl OutputReplay {
         // lock before subscribing, which makes the handoff sequence-exact. Output after the end
         // (a killed child's last bytes) is kept in the replay only.
         if let Some(tx) = &*self.tx.lock_or_recover() {
-            let _ = tx.send(bytes.to_vec());
+            let _ = tx.send(bytes.to_vec()); // the receiver may be gone; nothing to tell
         }
         drop(ring);
     }
@@ -419,7 +419,7 @@ impl OutputReplay {
         self.stream
             .store(stream, std::sync::atomic::Ordering::Relaxed);
         if let Some(tx) = &*self.tx.lock_or_recover() {
-            let _ = tx.send(Vec::new());
+            let _ = tx.send(Vec::new()); // the receiver may be gone; nothing to tell
         }
         StreamPosition {
             stream,
@@ -568,7 +568,7 @@ fn apply_decided(
         // Same size, new driver or answerer: every viewer learns who drives and who answers
         // queries now (HS2-0GZZHV, HS2-G1ADYV).
         Decided::Notice(d) => {
-            let _ = size_tx.send(d);
+            let _ = size_tx.send(d); // the receiver may be gone; nothing to tell
             None
         }
         Decided::Nothing => None,
@@ -778,7 +778,13 @@ impl Terminal {
                                     } else {
                                         ExitReason::Failed
                                     };
-                                    let _ = journal.finish(&record.launch_id, reason);
+                                    if let Err(error) = journal.finish(&record.launch_id, reason) {
+                                        eprintln!(
+                                            "Hot Sheet terminal process journal could not \
+                                             record the exit of {}: {error}",
+                                            record.launch_id
+                                        );
+                                    }
                                     break;
                                 }
                                 Ok(None) => {
@@ -1150,12 +1156,12 @@ impl Terminal {
                     // Reaping a local child process: no request is sent while it runs.
                     while matches!(helper.try_wait(), Ok(None)) {
                         if std::time::Instant::now() >= deadline {
-                            let _ = helper.kill();
+                            let _ = helper.kill(); // best-effort: it may already have exited
                             break;
                         }
                         std::thread::sleep(std::time::Duration::from_millis(10));
                     }
-                    let _ = helper.wait();
+                    let _ = helper.wait(); // best-effort reap after the kill
                     drop(hold);
                 });
             }

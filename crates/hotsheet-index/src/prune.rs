@@ -121,7 +121,7 @@ fn remove_with_sidecars(path: &Path) -> std::io::Result<bool> {
         Err(error) => return Err(error),
     }
     for suffix in ["-wal", "-shm", "-journal", crate::OPEN_LOCK_SUFFIX] {
-        let _ = std::fs::remove_file(sidecar(path, suffix));
+        let _ = std::fs::remove_file(sidecar(path, suffix)); // best-effort cleanup
     }
     Ok(true)
 }

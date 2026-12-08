@@ -6,6 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { BASELINE_PATH, isProductionRustSource, swallowedResults, unreasonedCounts } from './swallowed-results.mjs';
 
 const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 
@@ -520,4 +521,49 @@ test('HS2-FW64Z1 no Rust caller matches broker reply text or returns an untyped 
     if (untyped.test(text)) found.push(`${file}: untyped broker 500`);
   }
   assert.deepEqual(found, [], 'use Response::is_unsupported_request and ApiError::terminal_broker');
+});
+
+// HS2-536K1P: a production `let _ = ...;` or `expr.ok();` that throws a failure away logs it or
+// carries a reason comment (docs/04 Diagnostics, HS2-PD8NJ6). Files keep at most their baseline
+// count of unreasoned discards; a file below its entry must lower it, so the cap only decreases.
+test('HS2-536K1P unreasoned discarded results stay at or below the per-file baseline', () => {
+  const baseline = JSON.parse(read(BASELINE_PATH)).files;
+  const counts = unreasonedCounts();
+  const raised = [];
+  const stale = [];
+  for (const [file, count] of Object.entries(counts)) {
+    if (count > (baseline[file] ?? 0)) raised.push(`${file}: ${baseline[file] ?? 0} -> ${count}`);
+  }
+  for (const [file, cap] of Object.entries(baseline)) {
+    if ((counts[file] ?? 0) < cap) stale.push(`${file}: ${cap} -> ${counts[file] ?? 0}`);
+  }
+  assert.deepEqual(raised, [], 'log the error or add a same-line `// reason` to each new discard');
+  assert.deepEqual(stale, [], 'lower the cap: run `node scripts/swallowed-results.mjs --write`');
+});
+
+test('HS2-536K1P the discard scan reads reasons, bindings and test scopes', () => {
+  const reasoned = (source) => swallowedResults(source).map((entry) => entry.reasoned);
+  const d = ['let', '_ ='].join(' ');
+  assert.deepEqual(reasoned(`fn a() { ${d} tx.send(1); }`), [false]);
+  assert.deepEqual(reasoned(`fn a() { ${d} tx.send(1); // receiver may be gone\n}`), [true]);
+  assert.deepEqual(reasoned(`fn a() {\n    // best-effort cleanup\n    ${d} fs::remove_file(p);\n}`), [true]);
+  assert.deepEqual(reasoned(`fn a() {\n    ${d} thread_start(move || {\n        x();\n    }); // why\n}`), [true]);
+  assert.deepEqual(reasoned(`fn a() {\n    ${d} thread_start(move || {\n        x();\n    });\n}`), [false]);
+  assert.deepEqual(reasoned(`fn a() -> R { ${d} step()?; Ok(()) }`), []);
+  assert.deepEqual(reasoned(`fn a() { ${d} f().inspect_err(|e| tracing::warn!(%e, "x")); }`), [true]);
+  assert.deepEqual(reasoned('fn a() { fs::remove_file(p).ok(); }'), [false]);
+  assert.deepEqual(reasoned('fn a() {\n    child\n        .kill()\n        .ok();\n}'), [false]);
+  assert.deepEqual(reasoned('fn a() { let v = f().ok(); x = g().ok(); return h().ok(); }'), []);
+  assert.deepEqual(reasoned(`fn a() {}\n#[cfg(test)]\nmod tests {\n    fn b() { ${d} c(); }\n}`), []);
+  assert.deepEqual(reasoned(`#[cfg(not(test))]\nmod live {\n    fn b() { ${d} c(); }\n}`), [false]);
+  assert.equal(isProductionRustSource('crates/hotsheet-server/src/watcher.rs'), true);
+  for (const path of [
+    'crates/hotsheet-server/src/watcher_tests.rs',
+    'crates/hotsheet-server/src/routes/tests.rs',
+    'crates/hotsheet-server/tests/api.rs',
+    'crates/hotsheet-terminals/src/bin/fake_agent.rs',
+    'crates/test-support/src/lib.rs',
+  ]) {
+    assert.equal(isProductionRustSource(path), false, path);
+  }
 });

@@ -293,13 +293,13 @@ fn check_selected_ref(source: &GuidanceSource) -> SourceUpdate {
                 std::thread::sleep(Duration::from_millis(50))
             }
             Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                let _ = child.kill(); // best-effort: it may already have exited
+                let _ = child.wait(); // best-effort reap after the kill
                 return SourceUpdate::failed(source, "Source check timed out");
             }
             Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                let _ = child.kill(); // best-effort: it may already have exited
+                let _ = child.wait(); // best-effort reap after the kill
                 return SourceUpdate::failed(source, "Git could not finish the source check");
             }
         }
@@ -387,13 +387,13 @@ fn discover_other_refs(source: &GuidanceSource) -> Result<(Vec<AvailableRef>, bo
                 std::thread::sleep(Duration::from_millis(50));
             }
             Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                let _ = child.kill(); // best-effort: it may already have exited
+                let _ = child.wait(); // best-effort reap after the kill
                 return Err("Other ref check timed out");
             }
             Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                let _ = child.kill(); // best-effort: it may already have exited
+                let _ = child.wait(); // best-effort reap after the kill
                 return Err("Git could not finish ref discovery");
             }
         }

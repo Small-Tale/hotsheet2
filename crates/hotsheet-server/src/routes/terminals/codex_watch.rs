@@ -317,7 +317,7 @@ fn start_watch(state: &AppState, record: WatchRecord) -> bool {
             _watch: watch,
         },
     );
-    let _ = registered.send(());
+    let _ = registered.send(()); // the receiver may be gone; nothing to tell
     true
 }
 
@@ -411,7 +411,7 @@ pub fn resume_codex_session_watches(state: &AppState, alive: &[String]) {
                     && alive.contains(&record.terminal)
             });
         let Some(record) = record else {
-            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(&path); // best-effort cleanup
             continue;
         };
         // A report since startup already started this terminal's watch.
@@ -419,7 +419,7 @@ pub fn resume_codex_session_watches(state: &AppState, alive: &[String]) {
             continue;
         }
         if !start_watch(state, record) {
-            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(&path); // best-effort cleanup
         }
     }
 }
@@ -440,7 +440,7 @@ pub(crate) fn stop_codex_session_watch(state: &AppState, id: &str) {
     }
     drop(removed);
     if let Some(path) = record_path(state, id) {
-        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(path); // best-effort cleanup
     }
 }
 

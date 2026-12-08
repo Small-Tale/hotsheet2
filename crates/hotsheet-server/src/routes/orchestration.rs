@@ -451,6 +451,24 @@ async fn until_stopping<T>(
     }
 }
 
+/// HS2-536K1P: a blocking orchestration step that panicked or was cancelled is reported,
+/// not dropped. Its own failures are recorded by the step itself.
+fn log_join_failure<T>(joined: Result<T, tokio::task::JoinError>) {
+    if let Err(error) = joined {
+        tracing::warn!(%error, "orchestration blocking step did not finish");
+    }
+}
+
+/// HS2-536K1P: a follower thread that could not start is reported. A refusal while the
+/// server is stopping is expected and stays quiet.
+fn log_spawn_failure(state: &AppState, task: &'static str, spawned: std::io::Result<()>) {
+    if let Err(error) = spawned {
+        if !state.is_stopping() {
+            tracing::warn!(task, %error, "orchestration follower thread did not start");
+        }
+    }
+}
+
 /// Cancel a queued step on stop. A running blocking step cannot be interrupted,
 /// so keep it in its tracked outer loop until it ends, without using its result.
 pub(super) async fn blocking_step<T: Send + 'static>(
@@ -466,7 +484,7 @@ pub(super) async fn blocking_step<T: Send + 'static>(
         biased;
         () = state.stopping() => {
             handle.abort();
-            let _ = handle.await;
+            let _ = handle.await; // the abort makes a cancelled join the expected outcome
             return None;
         }
         done = &mut handle => done,
@@ -750,10 +768,13 @@ fn ensure_scheduler(state: &AppState, owner: &str) {
                     note_orchestration_change(&state, &owner);
                 }
                 let (task_state, task_owner) = (state.clone(), owner.clone());
-                let _ = blocking_step(&state, move || {
+                let joined = blocking_step(&state, move || {
                     ensure_watchers_blocking(&task_state, &task_owner)
                 })
                 .await;
+                if let Some(joined) = joined {
+                    log_join_failure(joined);
+                }
             }
             if !step.active {
                 break;
@@ -814,59 +835,62 @@ impl AppState {
     pub fn spawn_run_recovery(&self) {
         let state = self.clone();
         self.orchestration_tasks().spawn_loop(async move {
-            let _ = tokio::task::spawn_blocking(move || {
-                let Ok(handle) = tokio::runtime::Handle::try_current() else {
-                    record_best_effort_failure(
-                        "run_recovery_runtime",
-                        None,
-                        None,
-                        "runtime_handle_unavailable",
-                    );
-                    return;
-                };
-                let Some(shared) =
-                    best_effort("run_recovery_runtime", None, None, runtime(&state, handle))
-                else {
-                    return;
-                };
-                let owners = best_effort("run_recovery_owners", None, None, shared.run_owners())
-                    .unwrap_or_default();
-                for owner in owners {
-                    ensure_watchers_blocking(&state, &owner);
-                }
-                // HS2-VVHVF0: and every owner with a gate that still waits on a
-                // provider, whether or not its run is finished. The follower's first
-                // step makes sure the Job monitor observes the watch.
-                for owner in shared.gate_owners() {
-                    ensure_watchers_blocking(&state, &owner);
-                }
-                // HS2-TMA4YA: and every owner whose plan names target tickets.
-                for owner in shared.plan_owners() {
-                    ensure_watchers_blocking(&state, &owner);
-                }
-                // HS2-KXKA7X: and every owner with triggers (their ticket followers
-                // and branch watches).
-                for owner in shared.trigger_owners() {
-                    ensure_watchers_blocking(&state, &owner);
-                }
-                // HS2-ECWG50: and the scheduling loop of every owner whose policy
-                // enables automatic placement. With none, nothing is started.
-                for owner in shared.scheduler_owners() {
-                    ensure_scheduler_blocking(&state, &owner);
-                    // HS2-04WW8B: and its targets while the default goal is re-planned
-                    // automatically, so tickets created while this server was down are
-                    // caught up at start-up, not at some later request.
-                    if !shared.replan_targets(&owner).is_empty() {
+            log_join_failure(
+                tokio::task::spawn_blocking(move || {
+                    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+                        record_best_effort_failure(
+                            "run_recovery_runtime",
+                            None,
+                            None,
+                            "runtime_handle_unavailable",
+                        );
+                        return;
+                    };
+                    let Some(shared) =
+                        best_effort("run_recovery_runtime", None, None, runtime(&state, handle))
+                    else {
+                        return;
+                    };
+                    let owners =
+                        best_effort("run_recovery_owners", None, None, shared.run_owners())
+                            .unwrap_or_default();
+                    for owner in owners {
                         ensure_watchers_blocking(&state, &owner);
                     }
-                }
-                // HS2-HTS89S: validation steps a previous host process left running
-                // are stopped.
-                shared.reap_orphaned_validations();
-                // HS2-XHQ1EH: permission requests still waiting show again.
-                shared.show_waiting_permissions(crate::routes::permissions::now_ms());
-            })
-            .await;
+                    // HS2-VVHVF0: and every owner with a gate that still waits on a
+                    // provider, whether or not its run is finished. The follower's first
+                    // step makes sure the Job monitor observes the watch.
+                    for owner in shared.gate_owners() {
+                        ensure_watchers_blocking(&state, &owner);
+                    }
+                    // HS2-TMA4YA: and every owner whose plan names target tickets.
+                    for owner in shared.plan_owners() {
+                        ensure_watchers_blocking(&state, &owner);
+                    }
+                    // HS2-KXKA7X: and every owner with triggers (their ticket followers
+                    // and branch watches).
+                    for owner in shared.trigger_owners() {
+                        ensure_watchers_blocking(&state, &owner);
+                    }
+                    // HS2-ECWG50: and the scheduling loop of every owner whose policy
+                    // enables automatic placement. With none, nothing is started.
+                    for owner in shared.scheduler_owners() {
+                        ensure_scheduler_blocking(&state, &owner);
+                        // HS2-04WW8B: and its targets while the default goal is re-planned
+                        // automatically, so tickets created while this server was down are
+                        // caught up at start-up, not at some later request.
+                        if !shared.replan_targets(&owner).is_empty() {
+                            ensure_watchers_blocking(&state, &owner);
+                        }
+                    }
+                    // HS2-HTS89S: validation steps a previous host process left running
+                    // are stopped.
+                    shared.reap_orphaned_validations();
+                    // HS2-XHQ1EH: permission requests still waiting show again.
+                    shared.show_waiting_permissions(crate::routes::permissions::now_ms());
+                })
+                .await,
+            );
         });
     }
 }
@@ -1062,7 +1086,9 @@ async fn execute(
     let watched = watched_owner(&method, &path);
     if let (Some(owner), "GET") = (&watched, method.as_str()) {
         let (state, owner) = (state.clone(), owner.clone());
-        let _ = tokio::task::spawn_blocking(move || ensure_watchers_blocking(&state, &owner)).await;
+        log_join_failure(
+            tokio::task::spawn_blocking(move || ensure_watchers_blocking(&state, &owner)).await,
+        );
     }
     let follow = watched.map(|owner| (state.clone(), owner));
     let scheduled = scheduled_owner(&method, &path).map(|owner| (state.clone(), owner));
@@ -1090,17 +1116,21 @@ async fn execute(
         super::orchestration_settings_watch::change_failed(state, owner);
     }
     if let (Ok(_), Some((state, owner))) = (&result, settings) {
-        let _ = tokio::task::spawn_blocking(move || {
-            super::orchestration_settings_watch::ensure_settings_watcher(&state, &owner);
-        })
-        .await;
+        log_join_failure(
+            tokio::task::spawn_blocking(move || {
+                super::orchestration_settings_watch::ensure_settings_watcher(&state, &owner);
+            })
+            .await,
+        );
     }
     if let (Ok(_), Some((state, owner))) = (&result, changed) {
         let (seen_state, seen_owner) = (state.clone(), owner.clone());
-        let _ = tokio::task::spawn_blocking(move || {
-            super::orchestration_settings_watch::seen_after_change(&seen_state, &seen_owner);
-        })
-        .await;
+        log_join_failure(
+            tokio::task::spawn_blocking(move || {
+                super::orchestration_settings_watch::seen_after_change(&seen_state, &seen_owner);
+            })
+            .await,
+        );
         note_orchestration_change(&state, &owner);
     }
     // HS2-KXKA7X: changed triggers are read again by clients and get their followers.
@@ -1108,19 +1138,24 @@ async fn execute(
     if let Some(owner) = triggered_owner(&method_for_triggers, &path_for_triggers) {
         note_orchestration_change(&state_for_triggers, &owner);
         let state = state_for_triggers.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            ensure_watchers_blocking(&state, &owner);
-        })
-        .await;
+        log_join_failure(
+            tokio::task::spawn_blocking(move || {
+                ensure_watchers_blocking(&state, &owner);
+            })
+            .await,
+        );
     }
     // HS2-ECWG50: a policy that now enables automatic placement gets its loop.
     if let (Ok(_), Some((state, owner))) = (&result, scheduled) {
-        let _ =
-            tokio::task::spawn_blocking(move || ensure_scheduler_blocking(&state, &owner)).await;
+        log_join_failure(
+            tokio::task::spawn_blocking(move || ensure_scheduler_blocking(&state, &owner)).await,
+        );
     }
     // A new run gets a follower once it exists.
     if let (Ok(_), Some((state, owner))) = (&result, follow) {
-        let _ = tokio::task::spawn_blocking(move || ensure_watchers_blocking(&state, &owner)).await;
+        log_join_failure(
+            tokio::task::spawn_blocking(move || ensure_watchers_blocking(&state, &owner)).await,
+        );
     }
     result
 }
@@ -1147,7 +1182,7 @@ impl AppState {
         let seen = hotsheet_orchestration::signal_token(&directory);
         let tasks = self.orchestration_tasks().threads().clone();
         // HS2-H1CSSN: kept by this server's orchestration tasks and joined at shutdown.
-        let _ = self.orchestration_tasks().threads().spawn(
+        let spawned = self.orchestration_tasks().threads().spawn(
             "orchestration-hosted-session-signal",
             move || {
                 let Ok(mut waiter) = hotsheet_orchestration::SignalWaiter::since(&directory, seen)
@@ -1162,6 +1197,7 @@ impl AppState {
                 }
             },
         );
+        log_spawn_failure(self, "orchestration-hosted-session-signal", spawned);
     }
 }
 
@@ -1178,57 +1214,58 @@ impl AppState {
         let state = self.clone();
         let tasks = self.orchestration_tasks().threads().clone();
         // HS2-H1CSSN: kept by this server's orchestration tasks and joined at shutdown.
-        let _ = self
-            .orchestration_tasks()
-            .threads()
-            .spawn("orchestration-line-push", move || {
-                let Some(shared) = best_effort(
-                    "target_line_push_runtime",
-                    None,
-                    None,
-                    runtime(&state, handle),
-                ) else {
-                    return;
-                };
-                let home = state.machine_home();
-                let journals = (
-                    hotsheet_ticketing::orchestration::RunEventJournal::new(home, "line-push"),
-                    hotsheet_ticketing::orchestration::DecisionJournal::new(home, "line-push"),
-                );
-                let wake = home.join(hotsheet_orchestration::SCHEDULER_WAKE_DIRECTORY);
-                let waiter = match &journals {
-                    // HS2-6RQVFY: each pass reads first, so the stream starts in the
-                    // background and the first pass is not held for its start.
-                    (Ok(runs), Ok(decisions)) => hotsheet_jobs::ChangeWaiter::starting(&[
-                        runs.directory(),
-                        decisions.directory(),
-                        wake.as_path(),
-                    ])
-                    .ok(),
-                    _ => None,
-                };
-                let _stop = waiter
-                    .as_ref()
-                    .map(|waiter| tasks.on_stop(waiter.cancel_handle()));
-                let mut pushed = hotsheet_orchestration::LinePushState::default();
-                let mut remembered = false;
-                while !state.is_stopping() {
-                    // Destinations pushed before stay in the pass until withdrawn.
-                    if remembered || shared.has_remote_targets() {
-                        remembered = shared
-                            .push_target_lines_now(&mut pushed)
-                            .is_ok_and(|report| !report.destinations.is_empty());
-                    }
-                    match &waiter {
-                        Some(waiter) => {
-                            let _ = waiter.wait(FOLLOWER_RECHECK);
+        let spawned =
+            self.orchestration_tasks()
+                .threads()
+                .spawn("orchestration-line-push", move || {
+                    let Some(shared) = best_effort(
+                        "target_line_push_runtime",
+                        None,
+                        None,
+                        runtime(&state, handle),
+                    ) else {
+                        return;
+                    };
+                    let home = state.machine_home();
+                    let journals = (
+                        hotsheet_ticketing::orchestration::RunEventJournal::new(home, "line-push"),
+                        hotsheet_ticketing::orchestration::DecisionJournal::new(home, "line-push"),
+                    );
+                    let wake = home.join(hotsheet_orchestration::SCHEDULER_WAKE_DIRECTORY);
+                    let waiter = match &journals {
+                        // HS2-6RQVFY: each pass reads first, so the stream starts in the
+                        // background and the first pass is not held for its start.
+                        (Ok(runs), Ok(decisions)) => hotsheet_jobs::ChangeWaiter::starting(&[
+                            runs.directory(),
+                            decisions.directory(),
+                            wake.as_path(),
+                        ])
+                        .ok(),
+                        _ => None,
+                    };
+                    let _stop = waiter
+                        .as_ref()
+                        .map(|waiter| tasks.on_stop(waiter.cancel_handle()));
+                    let mut pushed = hotsheet_orchestration::LinePushState::default();
+                    let mut remembered = false;
+                    while !state.is_stopping() {
+                        // Destinations pushed before stay in the pass until withdrawn.
+                        if remembered || shared.has_remote_targets() {
+                            remembered = shared
+                                .push_target_lines_now(&mut pushed)
+                                .is_ok_and(|report| !report.destinations.is_empty());
                         }
-                        None => {
-                            tasks.wait_stop(FOLLOWER_RECHECK);
+                        match &waiter {
+                            Some(waiter) => {
+                                let _ = waiter.wait(FOLLOWER_RECHECK);
+                            }
+                            None => {
+                                tasks.wait_stop(FOLLOWER_RECHECK);
+                            }
                         }
                     }
-                }
-            });
+                });
+        log_spawn_failure(self, "orchestration-line-push", spawned);
     }
 }
 
@@ -1255,7 +1292,7 @@ impl AppState {
         let mut seen = std::fs::read_to_string(&token).ok();
         let tasks = self.orchestration_tasks().threads().clone();
         // HS2-H1CSSN: kept by this server's orchestration tasks and joined at shutdown.
-        let _ =
+        let spawned =
             self.orchestration_tasks()
                 .threads()
                 .spawn("orchestration-scheduler-wake", move || {
@@ -1294,6 +1331,7 @@ impl AppState {
                         }
                     }
                 });
+        log_spawn_failure(self, "orchestration-scheduler-wake", spawned);
     }
 }
 

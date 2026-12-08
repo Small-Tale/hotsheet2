@@ -70,7 +70,7 @@ impl ProcessTree {
             job.terminate();
             // Already failing; the kill and reap results add nothing to the report.
             let _ = child.kill();
-            let _ = child.wait();
+            let _ = child.wait(); // best-effort reap after the kill
             return Err("the plugin process could not be resumed".to_owned());
         }
         Ok(ProcessTree {

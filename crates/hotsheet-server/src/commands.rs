@@ -44,7 +44,7 @@ fn await_readers(
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         if reader.is_finished() {
-            let _ = reader.join();
+            let _ = reader.join(); // a panicked worker has nothing left to undo
         } else {
             outcome = DrainOutcome::GraceElapsed;
         }

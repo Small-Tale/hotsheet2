@@ -147,7 +147,7 @@ impl Inner {
             self.cvar.notify_all();
         } else if let Some(id) = v.get("id").and_then(Value::as_i64) {
             if let Some(tx) = self.pending.lock_or_recover().remove(&id) {
-                let _ = tx.send(v);
+                let _ = tx.send(v); // the receiver may be gone; nothing to tell
             }
         }
     }

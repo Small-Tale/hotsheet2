@@ -128,7 +128,7 @@ fn park_for(
 
 impl Drop for Waiter {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_file(&self.path); // best-effort cleanup
     }
 }
 
@@ -151,11 +151,11 @@ pub(crate) fn wake_all(dir: &Path, now_ms: u64) -> io::Result<()> {
             fields.next().and_then(|port| port.parse::<u16>().ok()),
             fields.next().and_then(|at| at.parse::<u64>().ok()),
         ) else {
-            let _ = fs::remove_file(&path);
+            let _ = fs::remove_file(&path); // best-effort cleanup
             continue;
         };
         if deadline_ms.saturating_add(STALE_GRACE_MS) < now_ms {
-            let _ = fs::remove_file(&path);
+            let _ = fs::remove_file(&path); // best-effort cleanup
             continue;
         }
         if sender.is_none() {

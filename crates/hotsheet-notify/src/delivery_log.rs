@@ -439,7 +439,7 @@ impl<'a> Journal<'a> {
             sync_parent(self.path)
         };
         if let Err(error) = write() {
-            let _ = std::fs::remove_file(&temporary);
+            let _ = std::fs::remove_file(&temporary); // best-effort cleanup
             return Err(error);
         }
         self.entries = entries;

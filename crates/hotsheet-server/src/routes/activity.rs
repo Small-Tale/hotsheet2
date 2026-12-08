@@ -294,7 +294,7 @@ fn read_current_diff(root: &FsPath, requested: &str) -> Result<CurrentDiffRespon
         .read_to_end(&mut bytes);
     let truncated = bytes.len() as u64 > MAX_CURRENT_DIFF_BYTES;
     if truncated || read.is_err() {
-        let _ = child.kill();
+        let _ = child.kill(); // best-effort: it may already have exited
     }
     let status = child.wait();
     if read.is_err() || (!truncated && !status.is_ok_and(|status| status.success())) {

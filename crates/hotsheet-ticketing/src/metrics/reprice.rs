@@ -198,7 +198,7 @@ pub(super) fn atomic_write(path: &std::path::Path, bytes: &[u8]) -> io::Result<(
         hotsheet_sync::files::replace(&staged, path)
     })();
     if result.is_err() {
-        let _ = fs::remove_file(staged);
+        let _ = fs::remove_file(staged); // best-effort cleanup
     }
     result
 }

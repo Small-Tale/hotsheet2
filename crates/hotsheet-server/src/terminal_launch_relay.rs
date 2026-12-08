@@ -154,7 +154,7 @@ impl BrokerLauncher for RelayBrokerLauncher {
         // The relay is the broker's parent: reap it so an exited broker never stays a zombie,
         // and record the observed exit in the journal.
         std::thread::spawn(move || {
-            let _ = child.wait();
+            let _ = child.wait(); // best-effort reap after the kill
         });
         Ok(pid)
     }

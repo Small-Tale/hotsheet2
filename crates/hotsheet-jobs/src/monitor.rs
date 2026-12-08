@@ -336,7 +336,8 @@ impl Monitor {
                 }
             };
             self.pipeline_retry.remove(&key);
-            let _ = pipelines.record(&key.0, &key.1, recorded.as_deref(), now);
+            let recorded = pipelines.record(&key.0, &key.1, recorded.as_deref(), now);
+            log_failure(recorded, "record pipeline", &key.0, &key.1);
         }
         next
     }
@@ -347,7 +348,8 @@ impl Monitor {
         let keys: Vec<Key> = self.watched.keys().cloned().collect();
         for key in keys {
             if let Some(watched) = self.watched.get(&key) {
-                let _ = self.store.release(&key.0, &key.1, &watched.token);
+                let released = self.store.release(&key.0, &key.1, &watched.token);
+                log_failure(released, "release the lease on", &key.0, &key.1);
             }
             self.drop_job(&key);
         }
@@ -403,7 +405,9 @@ impl Monitor {
         for checkout in self.store.checkouts()? {
             // Expired producers become lost here, which is also what makes a dead
             // monitor's Jobs available again. One unreadable checkout must not stop the rest.
-            let _ = self.store.reconcile(&checkout, probe);
+            if let Err(error) = self.store.reconcile(&checkout, probe) {
+                eprintln!("hotsheet-jobs: could not reconcile checkout {checkout}: {error}");
+            }
             let Ok(listing) = self.store.list(&checkout) else {
                 continue;
             };
@@ -473,9 +477,10 @@ impl Monitor {
             return false;
         };
         if job.stop_watching_requested_ms.is_some() {
-            let _ = self
-                .store
-                .confirm_cancel(checkout, id, &token, stopped_watching_outcome());
+            let confirmed =
+                self.store
+                    .confirm_cancel(checkout, id, &token, stopped_watching_outcome());
+            log_failure(confirmed, "confirm the cancel of", checkout, id);
             return false;
         }
         let now = self.store.now_ms();
@@ -576,9 +581,10 @@ impl Monitor {
                     summary: Some("The watched operation no longer exists".into()),
                     refs: BTreeMap::from([(WATCH_STATE_KEY.to_owned(), "gone".to_owned())]),
                 };
-                let _ = self
+                let finished = self
                     .store
                     .finish(checkout, id, token, FinalStatus::Failed, outcome);
+                log_failure(finished, "finish", checkout, id);
                 return false;
             }
             Err(WatchError::Transient { retry_after_ms }) => {
@@ -642,19 +648,22 @@ impl Monitor {
         match observation.state {
             Observed::Waiting | Observed::Running => true,
             Observed::Succeeded(outcome) => {
-                let _ = self
-                    .store
-                    .finish(checkout, id, token, FinalStatus::Succeeded, outcome);
+                let finished =
+                    self.store
+                        .finish(checkout, id, token, FinalStatus::Succeeded, outcome);
+                log_failure(finished, "finish", checkout, id);
                 false
             }
             Observed::Failed(outcome) => {
-                let _ = self
+                let finished = self
                     .store
                     .finish(checkout, id, token, FinalStatus::Failed, outcome);
+                log_failure(finished, "finish", checkout, id);
                 false
             }
             Observed::Cancelled(outcome) => {
-                let _ = self.store.confirm_cancel(checkout, id, token, outcome);
+                let confirmed = self.store.confirm_cancel(checkout, id, token, outcome);
+                log_failure(confirmed, "confirm the cancel of", checkout, id);
                 false
             }
         }
@@ -673,5 +682,14 @@ fn bounded(reason: &str) -> String {
         "The provider refused the cancel".to_owned()
     } else {
         line.to_owned()
+    }
+}
+
+/// Report a lease, outcome or pipeline write the monitor could not make (HS2-536K1P). The
+/// monitor keeps going: the Job later reads as stalled and its lease runs out, but the reason
+/// is no longer silent.
+fn log_failure<T, E: std::fmt::Display>(result: Result<T, E>, action: &str, scope: &str, id: &str) {
+    if let Err(error) = result {
+        eprintln!("hotsheet-jobs: could not {action} {scope}/{id}: {error}");
     }
 }

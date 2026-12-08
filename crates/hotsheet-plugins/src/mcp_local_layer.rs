@@ -231,7 +231,7 @@ fn write_atomically(path: &Path, contents: &[u8]) -> std::io::Result<()> {
         hotsheet_sync::files::replace(&staged, path)
     })();
     if result.is_err() {
-        let _ = std::fs::remove_file(&staged);
+        let _ = std::fs::remove_file(&staged); // best-effort cleanup
     }
     result
 }

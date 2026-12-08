@@ -216,8 +216,8 @@ fn git_output_bounded(root: &Path, args: &[&str]) -> Result<Vec<u8>, CompactionE
         .take(MAX_HISTORY_BYTES + 1)
         .read_to_end(&mut output);
     if read.is_err() || output.len() as u64 > MAX_HISTORY_BYTES {
-        let _ = child.kill();
-        let _ = child.wait();
+        let _ = child.kill(); // best-effort: it may already have exited
+        let _ = child.wait(); // best-effort reap after the kill
         return Err(CompactionError::Invalid(
             "attachment history exceeds the bounded inventory; narrow the repository first".into(),
         ));

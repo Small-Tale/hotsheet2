@@ -151,10 +151,10 @@ pub(super) fn ensure_settings_watcher(state: &AppState, owner: &str) {
     let watcher = BackgroundWatcher::start(
         &initial,
         move |event| {
-            let _ = tx.send(event);
+            let _ = tx.send(event); // the receiver may be gone; nothing to tell
         },
         move |_| {
-            let _ = status.send(Ok(rescan_event()));
+            let _ = status.send(Ok(rescan_event())); // the receiver may be gone; nothing to tell
         },
     );
     watched.extend(initial.iter().map(|(target, _)| target.to_path_buf()));

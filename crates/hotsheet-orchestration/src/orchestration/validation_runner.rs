@@ -215,9 +215,9 @@ impl RunnerJob {
 
     /// Record how the step ended, by codes and numbers.
     fn finish(mut self, outcome: &ExecutionOutcome) {
-        let _ = self.stop.send(());
+        let _ = self.stop.send(()); // the receiver may be gone; nothing to tell
         if let Some(heartbeat) = self.heartbeat.take() {
-            let _ = heartbeat.join();
+            let _ = heartbeat.join(); // a panicked worker has nothing left to undo
         }
         let end = serde_json::to_value(outcome.end)
             .ok()
@@ -313,7 +313,7 @@ impl Worktree {
             "--force".as_ref(),
             self.path.as_os_str(),
         ]);
-        let _ = fs::remove_dir_all(&self.path);
+        let _ = fs::remove_dir_all(&self.path); // best-effort cleanup
         let _ = self.git(&["worktree".as_ref(), "prune".as_ref()]);
     }
 }
@@ -428,7 +428,7 @@ pub(super) fn launch(home: &Path, spec: &StepSpec) -> std::io::Result<Launched> 
     let reaped = exited.clone();
     // HS2-H1CSSN: not a runtime task: it only reaps the runner, and ends with it.
     std::thread::spawn(move || {
-        let _ = child.wait();
+        let _ = child.wait(); // best-effort reap after the kill
         reaped.store(true, Ordering::SeqCst);
     });
     Ok(Launched {
@@ -513,7 +513,7 @@ pub fn run_validation_step(
     });
     // Removing the claim is the change a waiting host wakes on.
     let _ = fs::remove_file(file(home, checkout_id, execution_id, "cancel"));
-    let _ = fs::remove_file(&taken);
+    let _ = fs::remove_file(&taken); // best-effort cleanup
     result
 }
 
@@ -616,7 +616,7 @@ fn run_claimed(home: &Path, registry: &HostedValidationRegistry, spec: &StepSpec
         spec.started_at_ms + outcome.duration_ms,
         outcome,
     );
-    let _ = watcher.join();
+    let _ = watcher.join(); // a panicked worker has nothing left to undo
 }
 
 /// Keep the caller's existing terminal and cleanup behavior, with evidence when

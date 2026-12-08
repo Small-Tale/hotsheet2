@@ -370,7 +370,7 @@ fn publish_lock(path: &Path, pid: u32) -> std::io::Result<()> {
     let tmp = path.with_extension(format!("lock.{pid}.{}.tmp", ulid::Ulid::new()));
     std::fs::write(&tmp, pid.to_string())?;
     hotsheet_sync::files::replace(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(&tmp); // best-effort cleanup
     })
 }
 
@@ -420,7 +420,7 @@ impl Drop for InstanceGuard {
             .and_then(|text| serde_json::from_str::<InstanceInfo>(&text).ok())
             .is_some_and(|current| current == self.registration);
         if still_ours {
-            let _ = std::fs::remove_file(&self.path);
+            let _ = std::fs::remove_file(&self.path); // best-effort cleanup
         }
     }
 }
@@ -531,7 +531,7 @@ impl Drop for WriterLock {
         // reclaimed it, deleting the file would hand the store to a third server.
         let _mutex = open_locked_mutex(&self.mutex);
         if read_lock_holder(&self.path) == LockHolder::Pid(self.pid) {
-            let _ = std::fs::remove_file(&self.path);
+            let _ = std::fs::remove_file(&self.path); // best-effort cleanup
         }
     }
 }

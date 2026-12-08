@@ -231,7 +231,7 @@ mod unix {
                     thread: Some(thread),
                 }),
                 Err(error) => {
-                    let _ = fs::remove_file(&path);
+                    let _ = fs::remove_file(&path); // best-effort cleanup
                     Err(error)
                 }
             }
@@ -274,7 +274,7 @@ mod unix {
                         .and_then(|(pid, _)| pid.parse::<u32>().ok())
                         .is_some_and(|pid| !process_exists(pid));
                 if departed {
-                    let _ = fs::remove_file(socket.path());
+                    let _ = fs::remove_file(socket.path()); // best-effort cleanup
                 }
             }
             // Fails while any waiter's socket remains.
@@ -349,14 +349,14 @@ mod unix {
             });
             if let Some(thread) = self.thread.take() {
                 if woken {
-                    let _ = thread.join();
+                    let _ = thread.join(); // a panicked worker has nothing left to undo
                 } else {
                     // Never hang a waiter's exit: end the receive, and leave the thread.
                     // SAFETY: the descriptor is open and owned by `self.socket`.
                     unsafe { libc::shutdown(self.socket.as_raw_fd(), libc::SHUT_RDWR) };
                 }
             }
-            let _ = fs::remove_file(&self.path);
+            let _ = fs::remove_file(&self.path); // best-effort cleanup
             // Fails while another waiter's socket is still there, as it should.
             let _ = fs::remove_dir(&self.channel);
         }

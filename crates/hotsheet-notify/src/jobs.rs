@@ -192,7 +192,7 @@ pub fn forget_claims(home: &Path, checkout: &str, present: &HashSet<&str>) {
         let name = entry.file_name();
         let job = name.to_str().and_then(|name| name.split('.').next());
         if job.is_some_and(|job| !present.contains(job)) {
-            let _ = std::fs::remove_file(entry.path());
+            let _ = std::fs::remove_file(entry.path()); // best-effort cleanup
         }
     }
 }

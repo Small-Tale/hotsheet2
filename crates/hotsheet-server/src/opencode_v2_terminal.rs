@@ -23,8 +23,8 @@ struct ServerChild(Child);
 
 impl Drop for ServerChild {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.0.kill(); // best-effort: it may already have exited
+        let _ = self.0.wait(); // best-effort reap after the kill
     }
 }
 

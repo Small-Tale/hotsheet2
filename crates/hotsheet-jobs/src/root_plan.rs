@@ -393,7 +393,7 @@ impl ThreadedRootWatch {
             .name("hotsheet-root-watch".into())
             .spawn(move || {
                 run(&mut backend, &root, &mut *handler, move || {
-                    let _ = ready_tx.send(());
+                    let _ = ready_tx.send(()); // the receiver may be gone; nothing to tell
                 });
             })?;
         let _ = ready_rx.recv();
@@ -411,7 +411,7 @@ impl Drop for ThreadedRootWatch {
             return;
         }
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            let _ = thread.join(); // a panicked worker has nothing left to undo
         }
     }
 }

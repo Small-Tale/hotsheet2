@@ -154,7 +154,7 @@ impl Coordinator {
         let watcher = self.proven_watcher(
             &watched,
             move |event: Delivery| {
-                let _ = sender.send(event);
+                let _ = sender.send(event); // the receiver may be gone; nothing to tell
             },
             move |_| {
                 let _ = status.send(Ok(rescan_event()));
@@ -163,7 +163,7 @@ impl Coordinator {
         // HS2-6YGPF9: a pool writer also wakes this wait directly, so a stream that falls
         // behind after it was proven cannot hold a coordination change back.
         let _producer = self.producer_wake(move |event| {
-            let _ = written.send(event);
+            let _ = written.send(event); // the receiver may be gone; nothing to tell
         });
         let mut renew_at = now() + request.lease_seconds / 2;
         // HS2-TWZW7X: a dispatcher may start before dispatcher authority exists. It then

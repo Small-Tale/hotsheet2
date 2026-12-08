@@ -122,13 +122,13 @@ impl GuardedChild {
                 .spawn()
                 .context("could not start guarded command helper")?;
             if let Err(error) = job.assign(&child) {
-                let _ = child.kill();
-                let _ = child.wait();
+                let _ = child.kill(); // best-effort: it may already have exited
+                let _ = child.wait(); // best-effort reap after the kill
                 return Err(error).context("could not assign helper to its process job");
             }
             if let Err(error) = gate.release() {
                 let _ = job.terminate();
-                let _ = child.wait();
+                let _ = child.wait(); // best-effort reap after the kill
                 return Err(error).context("could not release guarded command helper");
             }
             Ok(Self {
@@ -169,15 +169,15 @@ impl GuardedChild {
             if result != 0 {
                 let error = io::Error::last_os_error();
                 if error.raw_os_error() != Some(libc::ESRCH) {
-                    let _ = self.child.kill();
-                    let _ = self.child.wait();
+                    let _ = self.child.kill(); // best-effort: it may already have exited
+                    let _ = self.child.wait(); // best-effort reap after the kill
                     return Err(error);
                 }
             }
         }
         #[cfg(windows)]
         self.job.terminate()?;
-        let _ = self.child.wait();
+        let _ = self.child.wait(); // best-effort reap after the kill
         self.stopped = true;
         Ok(())
     }

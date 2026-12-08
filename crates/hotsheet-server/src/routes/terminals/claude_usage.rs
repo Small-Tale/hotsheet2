@@ -662,7 +662,7 @@ pub(crate) fn forget_claude_turn(state: &AppState, terminal: &str) {
         stop_follow(follow);
     }
     if let Some(path) = record_path(state, terminal) {
-        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(path); // best-effort cleanup
     }
 }
 
@@ -703,7 +703,7 @@ pub fn resume_claude_usage_follows(state: &AppState, alive: &[String]) {
                     .is_ok()
             });
         let Some(record) = record.filter(|record| alive.contains(&record.terminal)) else {
-            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(&path); // best-effort cleanup
             continue;
         };
         let terminal = record.terminal.clone();

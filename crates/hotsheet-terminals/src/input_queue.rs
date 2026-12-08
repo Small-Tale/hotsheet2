@@ -37,10 +37,10 @@ impl Ack {
         match self {
             Ack::None => {}
             Ack::Async(tx) => {
-                let _ = tx.send(result);
+                let _ = tx.send(result); // the receiver may be gone; nothing to tell
             }
             Ack::Sync(tx) => {
-                let _ = tx.send(result);
+                let _ = tx.send(result); // the receiver may be gone; nothing to tell
             }
         }
     }

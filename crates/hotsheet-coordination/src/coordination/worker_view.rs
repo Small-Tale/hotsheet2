@@ -544,13 +544,13 @@ impl Coordinator {
                 let _ = sender.send(Wake::Event(event));
             },
             move |_| {
-                let _ = status.send(Wake::Status);
+                let _ = status.send(Wake::Status); // the receiver may be gone; nothing to tell
             },
         );
         // HS2-6YGPF9: pool writers also wake this view directly, so a stream that falls
         // behind after it was proven cannot hold a coordination change back.
         let _producer = self.producer_wake(move |event| {
-            let _ = written.send(Wake::Event(event));
+            let _ = written.send(Wake::Event(event)); // the receiver may be gone; nothing to tell
         });
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let mut snapshot = self.snapshot(now)?;

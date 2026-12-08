@@ -399,9 +399,9 @@ impl Index {
             // Only genuine corruption is disposable. Any other failure (a busy lock, a
             // concurrent opener) must not delete a file another process is using.
             Err(error) if is_corruption(&error) => {
-                let _ = std::fs::remove_file(db_path);
-                let _ = std::fs::remove_file(sidecar(db_path, "-wal"));
-                let _ = std::fs::remove_file(sidecar(db_path, "-shm"));
+                let _ = std::fs::remove_file(db_path); // a leftover fails the reopen
+                let _ = std::fs::remove_file(sidecar(db_path, "-wal")); // a leftover fails the reopen
+                let _ = std::fs::remove_file(sidecar(db_path, "-shm")); // a leftover fails the reopen
                 Self::open_locked(db_path, store_id)?
             }
             Err(error) => return Err(error),

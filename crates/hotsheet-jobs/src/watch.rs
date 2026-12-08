@@ -449,7 +449,7 @@ impl StreamProbe {
         if let Some(written) = &self.written {
             written(&path);
         }
-        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&path); // best-effort cleanup
         true
     }
 }
@@ -884,7 +884,7 @@ impl Drop for BackgroundWatcher {
         // Closing the channel ends the thread, which stops the stream itself. A proven
         // watcher's stream holds a sender too (HS2-HQJTR6), so say so as well.
         if let Some(commands) = self.commands.take() {
-            let _ = commands.send(Command::Stop);
+            let _ = commands.send(Command::Stop); // the receiver may be gone; nothing to tell
         }
     }
 }

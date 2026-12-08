@@ -86,7 +86,7 @@ fn capture(
                 text: String::from_utf8_lossy(&line).into_owned(),
             }));
         }
-        let _ = sender.send(OutputEvent::End);
+        let _ = sender.send(OutputEvent::End); // the receiver may be gone; nothing to tell
     });
 }
 

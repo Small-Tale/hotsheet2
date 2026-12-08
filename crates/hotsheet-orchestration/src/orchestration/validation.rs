@@ -303,7 +303,7 @@ fn stop(child: &mut std::process::Child, job: Option<&StepJobHandle>) {
             libc::killpg(group, libc::SIGKILL);
         }
     }
-    let _ = child.kill();
+    let _ = child.kill(); // best-effort: it may already have exited
 }
 
 /// HS2-W02PTA: the host variables a step sees, by exact name. Enough for a build to
@@ -460,8 +460,8 @@ pub(super) fn execute_reporting(
         if !super::step_job::resume(child.id()) {
             // A step that cannot be resumed would only wait for its timeout.
             job.terminate();
-            let _ = child.kill();
-            let _ = child.wait();
+            let _ = child.kill(); // best-effort: it may already have exited
+            let _ = child.wait(); // best-effort reap after the kill
             return Some(Err(()));
         }
         held.then_some(Ok(job))

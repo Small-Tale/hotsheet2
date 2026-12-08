@@ -457,7 +457,7 @@ pub(crate) fn run_private_turn(
             }
         },
     );
-    let _ = finished.send(());
+    let _ = finished.send(()); // the receiver may be gone; nothing to tell
     if control.interrupt_requested() {
         return Err("the AI did not answer in time".into());
     }

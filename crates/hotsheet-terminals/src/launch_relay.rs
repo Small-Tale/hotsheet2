@@ -150,7 +150,9 @@ pub async fn serve_relay(listener: UnixListener, launcher: Arc<dyn BrokerLaunche
         }
         let launcher = Arc::clone(&launcher);
         tokio::spawn(async move {
-            let _ = handle_connection(stream, launcher).await;
+            if let Err(error) = handle_connection(stream, launcher).await {
+                eprintln!("Hot Sheet terminal launch relay connection failed: {error}");
+            }
         });
     }
 }

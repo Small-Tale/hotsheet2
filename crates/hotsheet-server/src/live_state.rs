@@ -400,10 +400,14 @@ pub(crate) fn touch(state: &AppState, store: &str) {
     let store = store.to_string();
     runtime.spawn(async move {
         tokio::time::sleep(COALESCE).await;
-        let _ = tokio::task::spawn_blocking(move || {
+        let refreshed = tokio::task::spawn_blocking(move || {
             refresh(&state, &store);
         })
         .await;
+        // HS2-536K1P: a refresh that panicked leaves the snapshot stale; report it.
+        if let Err(error) = refreshed {
+            tracing::warn!(%error, "live state refresh did not finish");
+        }
     });
 }
 

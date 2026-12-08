@@ -151,14 +151,14 @@ fn run_process(
             // the process within one step and adds no wake-up of its own.
             Ok(false) if cancelled() => {
                 tree.stop(&mut child);
-                let _ = child.wait();
+                let _ = child.wait(); // best-effort reap after the kill
                 return Err(RunError::Cancelled {
                     program: program.to_owned(),
                 });
             }
             Ok(false) if started.elapsed() >= timeout => {
                 tree.stop(&mut child);
-                let _ = child.wait();
+                let _ = child.wait(); // best-effort reap after the kill
                 return Err(RunError::Timeout {
                     program: program.to_owned(),
                     seconds: timeout.as_secs(),
@@ -168,7 +168,7 @@ fn run_process(
             Ok(false) => std::thread::sleep(Duration::from_millis(10)),
             Err(e) => {
                 tree.stop(&mut child);
-                let _ = child.wait();
+                let _ = child.wait(); // best-effort reap after the kill
                 return Err(RunError::Wait {
                     program: program.to_owned(),
                     message: e.to_string(),
@@ -226,7 +226,7 @@ fn read_stream<R: Read + Send + 'static>(
                 }
             }
         }
-        let _ = closed.send(());
+        let _ = closed.send(()); // the receiver may be gone; nothing to tell
     });
     buffer
 }
@@ -297,8 +297,8 @@ impl ProcessTree {
         let held = job.assign(child);
         if !hotsheet_process_journal::tree_job::resume(child.id()) {
             job.terminate();
-            let _ = child.kill();
-            let _ = child.wait();
+            let _ = child.kill(); // best-effort: it may already have exited
+            let _ = child.wait(); // best-effort reap after the kill
             return Err("the process could not be resumed".to_owned());
         }
         Ok(Self {
@@ -362,7 +362,7 @@ impl ProcessTree {
         }
         #[cfg(unix)]
         kill_group(child);
-        let _ = child.kill();
+        let _ = child.kill(); // best-effort: it may already have exited
     }
 }
 

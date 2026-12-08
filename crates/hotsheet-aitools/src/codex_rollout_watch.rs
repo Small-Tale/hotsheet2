@@ -532,7 +532,7 @@ impl Drop for RolloutWatch {
     fn drop(&mut self) {
         // The flag stops a read already in progress from reporting after the drop.
         self.stopped.store(true, Ordering::SeqCst);
-        let _ = self.wake.send(Wake::Stop);
+        let _ = self.wake.send(Wake::Stop); // the receiver may be gone; nothing to tell
     }
 }
 
@@ -578,7 +578,7 @@ pub fn watch_rollout(
     let handler = move |event: Delivery| {
         // Our own reads must not wake us again.
         if event.is_ok_and(|event| !matches!(event.kind, EventKind::Access(_))) {
-            let _ = notify_wake.send(Wake::Changed);
+            let _ = notify_wake.send(Wake::Changed); // the receiver may be gone; nothing to tell
         }
     };
     let mut handler = Some(handler);
@@ -586,7 +586,7 @@ pub fn watch_rollout(
     // of its own, since changes made before it were not reported.
     let status_wake = wake.clone();
     let status = move |_| {
-        let _ = status_wake.send(Wake::Changed);
+        let _ = status_wake.send(Wake::Changed); // the receiver may be gone; nothing to tell
     };
     let mut status = Some(status);
     // FSEvents reports resolved paths (`/private/var/...`); a symlinked home would otherwise

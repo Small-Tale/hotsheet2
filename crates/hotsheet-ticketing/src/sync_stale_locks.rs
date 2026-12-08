@@ -247,7 +247,7 @@ fn recover_with(store_path: &Path, locks: &[PathBuf], now: SystemTime, scan: &Sc
         }
     }
     if records.is_empty() {
-        let _ = std::fs::remove_dir(&stash);
+        let _ = std::fs::remove_dir(&stash); // best-effort cleanup
     } else {
         write_recovery_file(&stash, &records, now);
     }

@@ -126,7 +126,7 @@ impl Drop for VnodeWatch {
             );
         }
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            let _ = thread.join(); // a panicked worker has nothing left to undo
         }
     }
 }

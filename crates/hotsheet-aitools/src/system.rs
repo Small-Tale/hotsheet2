@@ -128,7 +128,7 @@ impl StderrTail {
                     }
                 }
             }
-            let _ = done.send(());
+            let _ = done.send(()); // the receiver may be gone; nothing to tell
         });
         Self { kept, closed }
     }
@@ -149,7 +149,12 @@ impl StderrTail {
 impl SystemProcess {
     fn record_exit(&mut self, reason: ExitReason) {
         if let Some((journal, launch_id)) = self.record.take() {
-            let _ = journal.finish(&launch_id, reason);
+            if let Err(error) = journal.finish(&launch_id, reason) {
+                eprintln!(
+                    "Hot Sheet drive process journal could not record the exit of {}: {error}",
+                    launch_id
+                );
+            }
         }
     }
 }
@@ -185,8 +190,8 @@ impl SpawnedProcess for SystemProcess {
     }
 
     fn kill(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let _ = self.child.kill(); // best-effort: it may already have exited
+        let _ = self.child.wait(); // best-effort reap after the kill
         self.record_exit(ExitReason::Killed);
     }
 

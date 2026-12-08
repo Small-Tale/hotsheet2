@@ -546,7 +546,10 @@ pub async fn serve_broker_with_idle(
                     (manager.clone(), project.clone(), clients.clone(), pushes.clone());
                 let retire = idle_grace.is_some().then(|| retire_tx.clone());
                 tokio::spawn(async move {
-                    let _ = handle_connection(stream, &project, &manager, &pushes, retire).await;
+                    let handled = handle_connection(stream, &project, &manager, &pushes, retire);
+                    if let Err(error) = handled.await {
+                        eprintln!("Hot Sheet terminal broker connection failed: {error}");
+                    }
                     clients.fetch_sub(1, Ordering::SeqCst);
                 });
             }

@@ -221,8 +221,8 @@ fn run_bounded(mut cmd: Command, timeout: Duration) -> Result<BoundedOutput, Bou
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
+                let _ = child.kill(); // best-effort: it may already have exited
+                let _ = child.wait(); // best-effort reap after the kill
                 return Err(Bounded::Timeout);
             }
             // A local child-process wait, not a network poll.

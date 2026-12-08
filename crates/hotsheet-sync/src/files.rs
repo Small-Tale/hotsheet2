@@ -54,7 +54,7 @@ pub fn persist(file: tempfile::NamedTempFile, to: impl AsRef<Path>) -> io::Resul
     // `keep` clears Windows' temporary-file attribute and disarms deletion on drop.
     let (handle, staged) = file.keep().map_err(|error| error.error)?;
     if let Err(error) = replace(&staged, to.as_ref()) {
-        let _ = std::fs::remove_file(&staged);
+        let _ = std::fs::remove_file(&staged); // best-effort cleanup
         return Err(error);
     }
     Ok(handle)

@@ -215,7 +215,12 @@ impl Inner {
             return;
         }
         let reply = json!({ "jsonrpc": "2.0", "id": id, "result": result });
-        let _ = self.send_raw(&reply.to_string());
+        // A lost reply leaves Codex waiting on the approval; say so instead of hiding it.
+        if let Err(error) = self.send_raw(&reply.to_string()) {
+            eprintln!(
+                "Hot Sheet could not send the Codex approval reply for request {id}: {error}"
+            );
+        }
     }
 
     fn cancel_active_approval(&self) {
@@ -1220,7 +1225,7 @@ impl UdsWsTransport {
             {
                 Ok(rt) => rt,
                 Err(e) => {
-                    let _ = ready_tx.send(Err(e));
+                    let _ = ready_tx.send(Err(e)); // the receiver may be gone; nothing to tell
                     return;
                 }
             };
@@ -1240,7 +1245,7 @@ impl UdsWsTransport {
                 {
                     Ok(Ok(ws)) => ws,
                     Ok(Err(e)) => {
-                        let _ = ready_tx.send(Err(e));
+                        let _ = ready_tx.send(Err(e)); // the receiver may be gone; nothing to tell
                         return;
                     }
                     Err(e) => {
@@ -1249,7 +1254,7 @@ impl UdsWsTransport {
                         return;
                     }
                 };
-                let _ = ready_tx.send(Ok(()));
+                let _ = ready_tx.send(Ok(())); // the receiver may be gone; nothing to tell
 
                 let (mut write, mut read) = ws.split();
                 loop {

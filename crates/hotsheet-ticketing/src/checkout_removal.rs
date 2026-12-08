@@ -341,9 +341,9 @@ pub fn clear_abandoned_skeleton(root: &Path) {
         return;
     }
     let dir = root.join(".hotsheet2");
-    let _ = std::fs::remove_file(dir.join("worklist.md"));
-    let _ = std::fs::remove_dir(&dir);
-    let _ = std::fs::remove_dir(root);
+    let _ = std::fs::remove_file(dir.join("worklist.md")); // best-effort cleanup
+    let _ = std::fs::remove_dir(&dir); // best-effort cleanup
+    let _ = std::fs::remove_dir(root); // best-effort cleanup
 }
 
 #[cfg(test)]

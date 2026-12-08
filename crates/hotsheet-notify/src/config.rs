@@ -375,7 +375,7 @@ impl NotificationConfig {
         let text = serde_json::to_string_pretty(self).expect("serializable") + "\n";
         std::fs::write(&tmp, text).map_err(io)?;
         hotsheet_sync::files::replace(&tmp, &path).map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
+            let _ = std::fs::remove_file(&tmp); // best-effort cleanup
             io(e)
         })
     }

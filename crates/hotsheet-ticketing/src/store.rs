@@ -934,7 +934,7 @@ impl FsStore {
                     source: source_error,
                 })?;
                 if let Some(parent) = source.parent() {
-                    let _ = fs::remove_dir(parent);
+                    let _ = fs::remove_dir(parent); // best-effort cleanup
                 }
             }
         }
@@ -1272,7 +1272,7 @@ impl FsStore {
                     observer.spawned.wait();
                 }
                 std::thread::spawn(move || {
-                    let _ = child.wait();
+                    let _ = child.wait(); // reap only; the exit status is not needed
                     #[cfg(test)]
                     if let Some(observer) = observer {
                         observer.finished.wait();
@@ -1682,11 +1682,11 @@ impl FsStore {
             self.announce_ticket_write(&ticket_path);
             Ok::<(), std::io::Error>(())
         })();
-        let _ = fs::remove_dir_all(&stage_root);
-        let _ = fs::remove_file(&staged_ticket);
+        let _ = fs::remove_dir_all(&stage_root); // best-effort cleanup
+        let _ = fs::remove_file(&staged_ticket); // best-effort cleanup
         if let Err(error) = result {
             for path in published {
-                let _ = fs::remove_dir_all(path);
+                let _ = fs::remove_dir_all(path); // best-effort cleanup
             }
             return Err(StoreError::Io(error));
         }
@@ -2309,7 +2309,7 @@ pub(crate) fn write_file_atomically(path: &Path, bytes: &[u8]) -> std::io::Resul
     let result =
         fs::write(&staged, bytes).and_then(|()| hotsheet_sync::files::replace(&staged, path));
     if result.is_err() {
-        let _ = fs::remove_file(&staged);
+        let _ = fs::remove_file(&staged); // best-effort cleanup
     }
     result
 }

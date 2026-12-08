@@ -298,7 +298,7 @@ fn run(
     let Some((mut registration, mut moved)) = reregister(kq, root, None) else {
         return;
     };
-    let _ = ready.send(());
+    let _ = ready.send(()); // the receiver may be gone; nothing to tell
     loop {
         let now = identity(root);
         if moved || now != last {
@@ -410,7 +410,7 @@ impl Drop for KqueueRootWatch {
             return;
         }
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            let _ = thread.join(); // a panicked worker has nothing left to undo
         }
         // SAFETY: the thread has returned, so nothing else uses the queue.
         unsafe { libc::close(self.kq) };

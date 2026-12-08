@@ -148,8 +148,8 @@ fn run(
             break status;
         }
         if started.elapsed() >= timeout {
-            let _ = child.kill();
-            let _ = child.wait();
+            let _ = child.kill(); // best-effort: it may already have exited
+            let _ = child.wait(); // best-effort reap after the kill
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
                 "Rulesync timed out",

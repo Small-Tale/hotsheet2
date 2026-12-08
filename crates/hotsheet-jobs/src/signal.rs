@@ -128,7 +128,7 @@ impl ChangeWaiter {
             move |_: WatchStatus| {
                 status.wake();
                 if let Some(first) = first.take() {
-                    let _ = first.send(());
+                    let _ = first.send(()); // the receiver may be gone; nothing to tell
                 }
             },
             start_stream,

@@ -201,7 +201,7 @@ impl Drop for ExcludingStream {
                 std::thread::yield_now();
             }
             runloop.stop();
-            let _ = thread.join();
+            let _ = thread.join(); // a panicked worker has nothing left to undo
         }
     }
 }

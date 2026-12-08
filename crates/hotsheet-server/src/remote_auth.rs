@@ -1120,7 +1120,7 @@ fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
         Ok(())
     })();
     if result.is_err() {
-        let _ = fs::remove_file(&temp);
+        let _ = fs::remove_file(&temp); // best-effort cleanup
     }
     result
 }

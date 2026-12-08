@@ -180,7 +180,13 @@ impl Workflow<'_> {
         let change = Registry::update(self.home, |r| r.remove_connection(id))?;
         // The credential goes with the connection it belonged to.
         if change == Change::Removed {
-            let _ = self.secrets.delete(&Connection::default_credential(id));
+            // The registry change stands; an orphaned credential is reported, not fatal.
+            if let Err(error) = self.secrets.delete(&Connection::default_credential(id)) {
+                eprintln!(
+                    "hotsheet-notify: removed connection {id} but could not delete its \
+                     credential: {error}"
+                );
+            }
         }
         Ok(change)
     }

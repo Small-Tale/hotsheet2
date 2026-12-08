@@ -106,7 +106,7 @@ pub(crate) fn save(root: &Path) -> Result<Option<SavedWrites>, StalledIntegratio
         .map(|dir| PathBuf::from(dir.trim_end_matches(['\n', '\r'])))
         .ok_or_else(|| error("rev-parse", "the store has no Git directory"))?;
     let index = git_dir.join("hotsheet-saved-writes.index");
-    let _ = std::fs::remove_file(&index);
+    let _ = std::fs::remove_file(&index); // best-effort cleanup
     let run = |args: &[&str]| -> Result<String, StalledIntegrationError> {
         match crate::git::run(
             crate::git::command()
@@ -140,7 +140,7 @@ pub(crate) fn save(root: &Path) -> Result<Option<SavedWrites>, StalledIntegratio
             "Hot Sheet: changes saved while a rebase or merge was unfinished",
         ])
     })();
-    let _ = std::fs::remove_file(&index);
+    let _ = std::fs::remove_file(&index); // best-effort cleanup
     let commit = saved?;
     let stamp = time::OffsetDateTime::now_utc().unix_timestamp_nanos();
     let backup_ref = format!("refs/hotsheet/sync-backup/{stamp}-saved-writes");

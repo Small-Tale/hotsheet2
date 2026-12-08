@@ -152,7 +152,14 @@ impl StreamChild {
                                     _ if status.success() => ExitReason::Completed,
                                     _ => ExitReason::Failed,
                                 };
-                                let _ = context.journal.finish(&record.launch_id, reason);
+                                if let Err(error) =
+                                    context.journal.finish(&record.launch_id, reason)
+                                {
+                                    eprintln!(
+                                        "Hot Sheet stream process journal could not record the exit of {}: {error}",
+                                        record.launch_id
+                                    );
+                                }
                                 break;
                             }
                             Ok(None) => std::thread::sleep(Duration::from_millis(100)),
@@ -236,7 +243,7 @@ impl ProcessSignals for ChildSignals {
                 libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
             }
             #[cfg(not(unix))]
-            let _ = child.kill();
+            let _ = child.kill(); // best-effort: it may already have exited
         }
     }
 
@@ -252,8 +259,8 @@ impl ProcessSignals for ChildSignals {
             let cleanup_complete = kill_descendants(child.id());
             #[cfg(not(unix))]
             let cleanup_complete = true;
-            let _ = child.kill();
-            let _ = child.wait();
+            let _ = child.kill(); // best-effort: it may already have exited
+            let _ = child.wait(); // best-effort reap after the kill
             cleanup_complete
         } else {
             true

@@ -257,7 +257,7 @@ fn watch_scoped_tickets(
             return;
         }
         if event.paths.iter().any(|path| path.is_dir()) {
-            let _ = shard_created.send(());
+            let _ = shard_created.send(()); // the receiver may be gone; nothing to tell
         }
         // HS2-BN9MMJ: each write is recorded once, whether this event or a read (a
         // re-check or a request's reconcile) finds it first.

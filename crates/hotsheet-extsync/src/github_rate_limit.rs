@@ -69,7 +69,7 @@ impl GitHubRateLimitState {
         let _file_guard = lock(&self.path).ok()?;
         let ledger = read(&self.path)?;
         if ledger.limited_until_unix_seconds <= now_unix_seconds {
-            let _ = fs::remove_file(&self.path);
+            let _ = fs::remove_file(&self.path); // best-effort cleanup
             None
         } else {
             Some(ledger.limited_until_unix_seconds - now_unix_seconds)

@@ -258,7 +258,7 @@ impl Drop for Watch {
             self.snapshot.wake.notify_all();
         }
         if let Some(timer) = self.timer.take() {
-            let _ = timer.join();
+            let _ = timer.join(); // a panicked worker has nothing left to undo
         }
     }
 }

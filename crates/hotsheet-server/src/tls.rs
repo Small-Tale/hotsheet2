@@ -164,7 +164,7 @@ pub async fn serve_tls_with_acl(
     }
     // Stop accepting, ask each open connection to finish its in-flight request, and wait.
     drop(listener);
-    let _ = stop_tx.send(true);
+    let _ = stop_tx.send(true); // the receiver may be gone; nothing to tell
     drop(live_tx);
     let _ = live_rx.recv().await;
     Ok(())

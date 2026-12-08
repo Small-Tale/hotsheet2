@@ -1847,7 +1847,7 @@ async fn send_drive_turn_inner(
                 },
                 Err(_) => DrivenTurnCompletion::Uncertain,
             };
-            let _ = completed.sender.send(outcome);
+            let _ = completed.sender.send(outcome); // the receiver may be gone; nothing to tell
         }
     });
     Ok((StatusCode::ACCEPTED, Json(info)))

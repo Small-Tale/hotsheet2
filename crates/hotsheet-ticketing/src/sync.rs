@@ -830,7 +830,7 @@ pub fn oversized_unpublished_objects(root: &Path, limit: u64) -> Vec<OversizedOb
         let Ok(output) = child.wait_with_output() else {
             return Vec::new();
         };
-        let _ = writer.join();
+        let _ = writer.join(); // a panicked worker has nothing left to undo
         let mut found: Vec<OversizedObject> = String::from_utf8_lossy(&output.stdout)
             .lines()
             .filter_map(|line| {

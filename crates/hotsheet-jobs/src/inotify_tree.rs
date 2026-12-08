@@ -149,7 +149,7 @@ impl Drop for TreeWatcher {
         // The manager stops before its next change; the inotify watcher goes with the
         // last reference to the state, and its handler with it.
         self.stopping.store(true, Ordering::SeqCst);
-        let _ = self.messages.send(Message::Stop);
+        let _ = self.messages.send(Message::Stop); // the receiver may be gone; nothing to tell
     }
 }
 

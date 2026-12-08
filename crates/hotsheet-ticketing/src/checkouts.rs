@@ -1690,7 +1690,7 @@ impl CheckoutRegistry {
             hotsheet_sync::files::replace(&tmp, &self.path)
         })();
         if result.is_err() {
-            let _ = std::fs::remove_file(&tmp);
+            let _ = std::fs::remove_file(&tmp); // best-effort cleanup
         }
         result.map_err(CheckoutError::Io)
     }

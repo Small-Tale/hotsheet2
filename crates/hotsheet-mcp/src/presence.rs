@@ -189,6 +189,8 @@ impl PresenceTransport for HttpPresence {
     }
 
     fn release(&self, target: &PresenceTarget) {
+        // HS2-081PXN: presence is best-effort and keeps the MCP stderr silent; an unreleased
+        // lease expires on its own, so the server only shows it a little longer.
         let _ = request_succeeded(
             self.agent
                 .delete(&format!("{}/mcp-presence/{}", target.base, target.lease_id))
@@ -258,10 +260,10 @@ impl Presence {
 
     fn shutdown(&mut self) {
         if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
+            let _ = stop.send(()); // the receiver may be gone; nothing to tell
         }
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            let _ = thread.join(); // a panicked worker has nothing left to undo
         }
     }
 }

@@ -591,7 +591,7 @@ impl Hub {
         }
         for (name, running) in stopped {
             running.stop.set();
-            let _ = running.handle.join();
+            let _ = running.handle.join(); // a panicked worker has nothing left to undo
             self.shared.publish(&name, Health::Idle);
         }
         for (connection, channels) in start {
@@ -657,10 +657,10 @@ impl Hub {
             running.stop.set();
         }
         for running in running {
-            let _ = running.handle.join();
+            let _ = running.handle.join(); // a panicked worker has nothing left to undo
         }
         if let Some(handle) = self.dispatcher.lock_or_recover().take() {
-            let _ = handle.join();
+            let _ = handle.join(); // a panicked worker has nothing left to undo
         }
     }
 }

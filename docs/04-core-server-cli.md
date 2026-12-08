@@ -895,7 +895,13 @@ set `RUST_LOG` (for example `RUST_LOG=debug` or `RUST_LOG=hotsheet_server=warn`)
 change the filter. Server events use a constant message plus structured fields
 (`store`, `checkout`, `checkout_root`, `worker`, `terminal`, `ticket`, `error`) rather
 than interpolated text, so logs can be filtered and parsed (HS2-79TVFH). Failures that are deliberately ignored carry a reason comment or
-are logged rather than discarded with a bare `let _ =`.
+are logged rather than discarded with a bare `let _ =`. A comment on the discard's line or the
+line above counts as the reason; library crates log with a crate-prefixed `eprintln!` until
+the tracing adoption (HS2-74JG7Z). `scripts/swallowed-results.mjs` counts the production
+`let _ =` / `expr.ok();` discards that carry neither, and
+`scripts/instruction-policy.test.mjs` caps each file at its entry in
+`scripts/swallowed-results-baseline.json`; a lower count must lower the entry, so the cap
+only decreases (HS2-536K1P).
 
 Detached client launches never pass this flag, because they must outlive their
 client. Stdin on `/dev/null` would read EOF immediately, so the flag requires a held

@@ -108,7 +108,7 @@ impl Retaining {
             || file.write_all(bytes).is_err()
         {
             self.file = None;
-            let _ = fs::remove_file(&self.temporary);
+            let _ = fs::remove_file(&self.temporary); // best-effort cleanup
             return;
         }
         self.written += bytes.len() as u64;
@@ -130,7 +130,7 @@ impl Retaining {
             _ => false,
         };
         if !kept {
-            let _ = fs::remove_file(&self.temporary);
+            let _ = fs::remove_file(&self.temporary); // best-effort cleanup
         }
         if let Some(root) = self.directory.parent() {
             prune(root, now);
@@ -174,7 +174,7 @@ pub fn prune(root: &Path, now: SystemTime) {
             .duration_since(*at)
             .is_ok_and(|age| age > RETAINED_OUTPUT_TTL);
         if expired {
-            let _ = fs::remove_file(path);
+            let _ = fs::remove_file(path); // best-effort cleanup
         }
         !expired
     });

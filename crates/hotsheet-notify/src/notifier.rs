@@ -122,8 +122,8 @@ impl CommandRunner for LiveRunner {
             match child.try_wait() {
                 Ok(Some(status)) => break status,
                 Ok(None) if started.elapsed() >= timeout => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    let _ = child.kill(); // best-effort: it may already have exited
+                    let _ = child.wait(); // best-effort reap after the kill
                     return Err(DeliveryError::retryable(format!(
                         "'{program}' did not finish within {}s",
                         timeout.as_secs()

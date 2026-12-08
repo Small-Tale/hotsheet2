@@ -342,6 +342,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
   scripts/browser-engines.mjs # Source-derived browser engines per Playwright command: CI matrix (pinned to docs/12 table), gate plan/receipt `browserCoverage`, and the "Browser engines in this run" job summary from a merged report (HS2-HW6VED; tests: browser-engines.test.mjs)
   scripts/playwright-retries.mjs # browser-full job summary + warnings for Playwright tests that passed only on a retry (HS2-8YHY6V; tests: playwright-retries.test.mjs + fixtures/playwright-retries/)
   scripts/verify-playwright-shards.mjs # browser-full merge step: refuses a merged Playwright report unless every declared shard blob is present (HS2-6CK09C; tests: verify-playwright-shards.test.mjs)
+  scripts/swallowed-results.mjs # Counts production Rust `let _ =` / `.ok();` discards without a reason comment or log; `--write` lowers scripts/swallowed-results-baseline.json, the per-file cap pinned by instruction-policy.test.mjs (HS2-536K1P)
   scripts/check-test-quarantine.mjs # CI check: flaky-test quarantine markers match docs/test-quarantine.md rows (HS2-3PX1E4)
   .config/nextest.toml       # nextest profile: JUnit report at target/nextest/default/junit.xml for test-profile (HS2-3PX1E4)
   .hotsheet2/settings.json   # committed project settings, incl. the Quality AI command group (HS2-11285R)

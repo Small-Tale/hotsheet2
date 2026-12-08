@@ -151,11 +151,15 @@ impl AppState {
         {
             let state = self.clone();
             let hosted = entry.clone();
-            let _ = std::thread::Builder::new()
+            let spawned = std::thread::Builder::new()
                 .name("feedback-journal-reconcile".into())
                 .spawn(move || {
                     crate::routes::feedback_session::reconcile_hosted_store(&state, &hosted);
                 });
+            // HS2-536K1P: the journal stays on disk for the next hosting; say why it waits.
+            if let Err(error) = spawned {
+                tracing::warn!(%error, "feedback journal reconcile thread did not start");
+            }
         }
         let project = store.root().display().to_string();
         let rule_path = {

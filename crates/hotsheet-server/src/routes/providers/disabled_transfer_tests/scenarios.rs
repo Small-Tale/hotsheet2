@@ -22,7 +22,7 @@ impl Drop for OwnedWriter {
     fn drop(&mut self) {
         // Both channel waits are bounded, including early handler refusal/panic.
         if let Some(writer) = self.0.take() {
-            let _ = writer.join();
+            let _ = writer.join(); // a panicked worker has nothing left to undo
         }
     }
 }

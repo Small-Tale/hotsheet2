@@ -294,7 +294,7 @@ impl SocketCleanup {
 impl Drop for SocketCleanup {
     fn drop(&mut self) {
         if self.identity.is_some() && socket_identity(&self.path) == self.identity {
-            let _ = fs::remove_file(&self.path);
+            let _ = fs::remove_file(&self.path); // best-effort cleanup
         }
     }
 }
