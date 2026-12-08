@@ -61,9 +61,8 @@ interval until the stream reports it, rather than assuming one write is delivere
 
 <!-- quarantine:begin -->
 
-| Ticket     | Tier       | File                                  | Test                                                                                                                   | Since      | Reason                                                                                          |
-| ---------- | ---------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------- |
-| HS2-9PDWMK | Playwright | `clients/web/tests/providers.spec.ts` | paints terminal dashboard transitions immediately and progressively mounts only visible previews at scale (HS2-XEGA6V) | 2026-10-16 | 100 ms transition budget exceeded (184 ms) on a 2-vCPU `browser-full` shard in one of two runs  |
-| HS2-WGZMQE | Playwright | `clients/web/tests/providers.spec.ts` | keeps primary 138-ticket interactions within the painted UI budget                                                     | 2026-10-16 | 100 ms painted budget exceeded (107-227 ms) on a 2-vCPU `browser-full` shard in one of two runs |
+| Ticket     | Tier       | File                                  | Test                                                               | Since      | Reason                                                                                          |
+| ---------- | ---------- | ------------------------------------- | ------------------------------------------------------------------ | ---------- | ----------------------------------------------------------------------------------------------- |
+| HS2-WGZMQE | Playwright | `clients/web/tests/providers.spec.ts` | keeps primary 138-ticket interactions within the painted UI budget | 2026-10-16 | 100 ms painted budget exceeded (107-227 ms) on a 2-vCPU `browser-full` shard in one of two runs |
 
 <!-- quarantine:end -->

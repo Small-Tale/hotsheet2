@@ -3644,22 +3644,26 @@ export async function startHotSheetWebClient() {
       window.clearTimeout(terminalPreviewClickTimer);
       terminalPreviewClickTimer = undefined;
     }
-    if (mode !== 'stats') statsProjectId.value = undefined;
-    if (mode !== 'terminals') terminalGridFullscreen.value = false;
-    if (mode === 'terminals' && shellMode.value !== 'terminals') {
-      terminalRailScreen.value = 'root';
-    }
-    shellMode.value = mode;
-    if (mode === 'terminals' || mode === 'stats')
-      for (const current of projects.value)
-        if (current.id !== selectedProjectId.value && !Object.hasOwn(ticketRowsByProject.value, current.id))
-          void projectTabRefresh.request(current);
-    magnifiedTerminalKey.value = undefined;
-    terminalContextMenu.value = undefined;
-    if (mode === 'terminals') {
-      void refreshTerminalDashboard();
-      observeTerminalDashboard();
-    } else terminalDashboardSizeObserver.disconnect();
+    // One render pass per switch: the mode, its reset state and the dashboard refresh's synchronous
+    // loading state land together, not as a render each (HS2-9PDWMK).
+    batch(() => {
+      if (mode !== 'stats') statsProjectId.value = undefined;
+      if (mode !== 'terminals') terminalGridFullscreen.value = false;
+      if (mode === 'terminals' && shellMode.value !== 'terminals') {
+        terminalRailScreen.value = 'root';
+      }
+      shellMode.value = mode;
+      if (mode === 'terminals' || mode === 'stats')
+        for (const current of projects.value)
+          if (current.id !== selectedProjectId.value && !Object.hasOwn(ticketRowsByProject.value, current.id))
+            void projectTabRefresh.request(current);
+      magnifiedTerminalKey.value = undefined;
+      terminalContextMenu.value = undefined;
+      if (mode === 'terminals') {
+        void refreshTerminalDashboard();
+        observeTerminalDashboard();
+      } else terminalDashboardSizeObserver.disconnect();
+    });
   }
   // A view whose feature area is off (the Workers view) falls back to the list (HS2-3GJZGG).
   effect(() => {

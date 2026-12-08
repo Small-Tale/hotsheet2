@@ -7287,9 +7287,13 @@ test('uses Kerf floating toolbars for workspace zoom and collapsed drawer restor
   await page.screenshot({ path: 'target/visual-captures/hs2-w3gphw-drawer-grid-zoom.png', fullPage: true });
 });
 
-test('paints terminal dashboard transitions immediately and progressively mounts only visible previews at scale (HS2-XEGA6V) @quarantine HS2-9PDWMK', async ({
+// Every run pins what does not depend on machine speed: one render pass per transition, and no terminal
+// runtime created or disposed inside the click (mounts and disposals stay queued). The absolute 100 ms
+// budget is a steady-state measure for the dedicated performance profile, after a warm-up round trip
+// (HS2-9PDWMK, following HS2-1FTH54).
+test('paints terminal dashboard transitions immediately and progressively mounts only visible previews at scale (HS2-XEGA6V)', async ({
   page,
-}) => {
+}, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await installFakeTerminalSockets(page, true);
   await mockProject(page, true, false, 0, 0, 0, false, 48);
@@ -7306,30 +7310,61 @@ test('paints terminal dashboard transitions immediately and progressively mounts
     path: 'target/visual-captures/hs2-xega6v-progressive-terminal-dashboard.png',
     fullPage: true,
   });
-  const projectTransition = await page.getByRole('tab', { name: /demo/ }).evaluate((tab) => {
-    const start = performance.now();
-    (tab as HTMLElement).click();
-    return {
-      elapsed: performance.now() - start,
-      projectVisible: Boolean(
-        document.querySelector('[data-component="ticket-list"], [data-component="ticket-board"]'),
-      ),
-      terminalVisible: Boolean(document.querySelector('[data-component="terminal-dashboard"]')),
-    };
-  });
-  expect(projectTransition.projectVisible).toBe(true);
-  expect(projectTransition.terminalVisible).toBe(false);
-  expect(projectTransition.elapsed).toBeLessThan(100);
-  const dashboardTransition = await page.getByRole('button', { name: 'Workspace Grid' }).evaluate(async (button) => {
-    const start = performance.now();
-    (button as HTMLElement).click();
-    return {
-      elapsed: performance.now() - start,
-      dashboardVisible: Boolean(document.querySelector('[data-component="terminal-dashboard"]')),
-    };
-  });
-  expect(dashboardTransition.dashboardVisible).toBe(true);
-  expect(dashboardTransition.elapsed).toBeLessThan(100);
+  const transition = (control: Locator) =>
+    control.evaluate((element) => {
+      const metrics = (window as InstrumentedWindow).__hotsheetRenderMetrics!;
+      const runtimesBefore = new Set(document.querySelectorAll('.xterm'));
+      metrics.reset();
+      const start = performance.now();
+      (element as HTMLElement).click();
+      const elapsed = performance.now() - start,
+        passes = metrics.snapshot().passes;
+      const runtimesAfter = [...document.querySelectorAll('.xterm')];
+      return {
+        elapsed,
+        passes,
+        // A new emulator element means a runtime mounted inside the click; a disposed runtime's
+        // emulator element leaves its viewport, while a tile that left the page keeps its subtree.
+        created: runtimesAfter.filter((runtime) => !runtimesBefore.has(runtime)).length,
+        disposed: [...runtimesBefore].filter((runtime) => !runtime.parentElement).length,
+        projectVisible: Boolean(
+          document.querySelector('[data-component="ticket-list"], [data-component="ticket-board"]'),
+        ),
+        dashboardVisible: Boolean(document.querySelector('[data-component="terminal-dashboard"]')),
+      };
+    });
+  const roundTrips = process.env.HOTSHEET_WEB_PERFORMANCE_GATE === '1' ? 4 : 1,
+    projectTimes: number[] = [],
+    dashboardTimes: number[] = [];
+  for (let round = 0; round < roundTrips; round += 1) {
+    const toProject = await transition(page.getByRole('tab', { name: /demo/ }));
+    expect(toProject).toMatchObject({
+      passes: 1,
+      created: 0,
+      disposed: 0,
+      projectVisible: true,
+      dashboardVisible: false,
+    });
+    await expect(page.locator('[data-component="ticket-list"]')).toBeVisible();
+    const toDashboard = await transition(page.getByRole('button', { name: 'Workspace Grid' }));
+    expect(toDashboard).toMatchObject({ passes: 1, created: 0, disposed: 0, dashboardVisible: true });
+    await expect(dashboard.locator('[data-component="terminal-tile"]')).toHaveCount(48);
+    await expect.poll(() => dashboard.locator('.xterm').count()).toBeGreaterThan(0);
+    // The first round trip is the warm-up; the budget measures the steady state.
+    if (round > 0) {
+      projectTimes.push(toProject.elapsed);
+      dashboardTimes.push(toDashboard.elapsed);
+    }
+  }
+  if (process.env.HOTSHEET_WEB_PERFORMANCE_GATE === '1') {
+    const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+    await testInfo.attach('terminal-dashboard-transition-timings', {
+      body: JSON.stringify({ projectTimes, dashboardTimes }),
+      contentType: 'application/json',
+    });
+    expect(median(projectTimes)).toBeLessThan(100);
+    expect(median(dashboardTimes)).toBeLessThan(100);
+  }
   await expect(dashboard).toBeVisible();
   await expect(dashboard.locator('[data-component="terminal-tile"]')).toHaveCount(48);
   const lastTile = dashboard.locator('[data-terminal-key="demo-checkout:worker-48"]'),

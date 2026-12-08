@@ -4720,6 +4720,10 @@ therefore paints the complete card layout before terminal initialization, and le
 detached runtime disposal in bounded post-paint batches rather than blocking project navigation.
 This progressive boundary supports dozens of sessions without creating dozens of xterms or
 WebSockets at once; dedicated and magnified interactive terminals still mount immediately.
+Entering or leaving the grid renders the app once and creates or disposes no xterm runtime
+inside the click; every browser run pins this with 48 sessions. The warm 100 ms transition
+ceiling (median of three after a warm-up round trip) is enforced by `npm run test:performance`
+on one worker, not by the parallel suite (HS2-9PDWMK).
 **Terminal appearance (HS2-QNSS9C).** Every terminal surface (drawer, dashboard tile, magnified
 view, previews, and the phone key bar backing) follows the app's light/dark appearance automatically;
 there is no per-terminal theme choice yet (generic terminal theming is deferred). The surface colors
