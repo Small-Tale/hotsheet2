@@ -63,8 +63,8 @@ impl LineEndingStatus {
 }
 
 /// The `info/attributes` path and the line that covers every path under the store.
-fn layout(store: &Path) -> Option<(PathBuf, String)> {
-    let (attributes, prefix) = crate::merge_driver::info_attributes(store)?;
+fn layout(root: &Path) -> Option<(PathBuf, String)> {
+    let (attributes, prefix) = crate::merge_driver::info_attributes(root)?;
     let line = if prefix.is_empty() {
         format!("* {ATTRIBUTE}")
     } else {
@@ -80,8 +80,8 @@ fn has_line(attributes: &Path, line: &str) -> bool {
 
 /// The pin's status without changing anything.
 #[must_use]
-pub fn status(store: &Path) -> LineEndingStatus {
-    match layout(store) {
+pub fn status(root: &Path) -> LineEndingStatus {
+    match layout(root) {
         Some((attributes, line)) if has_line(&attributes, &line) => LineEndingStatus::Pinned,
         _ => LineEndingStatus::Missing,
     }
@@ -89,8 +89,8 @@ pub fn status(store: &Path) -> LineEndingStatus {
 
 /// Pin the store's line endings in this checkout, repairing CRLF working copies the
 /// first time (see the module documentation). Idempotent; never commits anything.
-pub fn ensure_pinned(store: &Path) -> LineEndingStatus {
-    let Some((attributes, line)) = layout(store) else {
+pub fn ensure_pinned(root: &Path) -> LineEndingStatus {
+    let Some((attributes, line)) = layout(root) else {
         return LineEndingStatus::Missing;
     };
     if has_line(&attributes, &line) {
@@ -100,7 +100,7 @@ pub fn ensure_pinned(store: &Path) -> LineEndingStatus {
         return LineEndingStatus::Missing;
     }
     LineEndingStatus::Repaired {
-        repaired: repair_working_tree(store),
+        repaired: repair_working_tree(root),
     }
 }
 
@@ -121,20 +121,12 @@ fn append_line(attributes: &Path, line: &str) -> bool {
     crate::store::write_file_atomically(attributes, text.as_bytes()).is_ok()
 }
 
-/// Tracked files under `store` whose index blob has only LF endings and whose working
-/// copy has some CRLF endings, relative to `store`.
-fn converted_copies(store: &Path) -> Vec<PathBuf> {
-    let Ok(out) = crate::git::command()
-        .arg("-C")
-        .arg(store)
-        .args(["ls-files", "--eol", "-z"])
-        .output()
-    else {
+/// Tracked files under `root` whose index blob has only LF endings and whose working
+/// copy has some CRLF endings, relative to `root`.
+fn converted_copies(root: &Path) -> Vec<PathBuf> {
+    let Ok(out) = crate::git::run_at(root, &["ls-files", "--eol", "-z"]) else {
         return Vec::new();
     };
-    if !out.status.success() {
-        return Vec::new();
-    }
     out.stdout
         .split(|byte| *byte == 0)
         .filter_map(|entry| {
@@ -159,67 +151,59 @@ fn converted_copies(store: &Path) -> Vec<PathBuf> {
 /// a file with a pending edit is left unstaged, as it was. Best-effort: an add that
 /// loses `index.lock` to a concurrent commit leaves only stat-dirty entries, which the
 /// next `git add` clears without changing any blob.
-fn repair_working_tree(store: &Path) -> usize {
-    let repaired = normalize_copies(store);
+fn repair_working_tree(root: &Path) -> usize {
+    let repaired = normalize_copies(root);
     if repaired.is_empty() {
         return 0;
     }
     // `git diff` compares content, so it lists only the files that really differ.
-    let edited: Vec<PathBuf> = crate::git::command()
-        .arg("-C")
-        .arg(store)
-        .args(["diff", "--name-only", "--relative", "-z", "--", "."])
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .map(|out| {
-            out.stdout
-                .split(|byte| *byte == 0)
-                .filter(|path| !path.is_empty())
-                .map(|path| PathBuf::from(String::from_utf8_lossy(path).into_owned()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let edited: Vec<PathBuf> = crate::git::run_at(
+        root,
+        &["diff", "--name-only", "--relative", "-z", "--", "."],
+    )
+    .ok()
+    .map(|out| {
+        out.stdout
+            .split(|byte| *byte == 0)
+            .filter(|path| !path.is_empty())
+            .map(|path| PathBuf::from(String::from_utf8_lossy(path).into_owned()))
+            .collect()
+    })
+    .unwrap_or_default();
     let mut pathspecs = Vec::new();
     for path in repaired.iter().filter(|path| !edited.contains(path)) {
         pathspecs.extend_from_slice(path.to_string_lossy().as_bytes());
         pathspecs.push(0);
     }
     if !pathspecs.is_empty() {
-        let _ = add_pathspecs(store, &pathspecs);
+        let _ = add_pathspecs(root, &pathspecs);
     }
     repaired.len()
 }
 
-fn add_pathspecs(store: &Path, pathspecs: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut child = crate::git::command()
-        .arg("-C")
-        .arg(store)
-        .args([
+/// Best-effort: the caller ignores the result, whose output is captured, never shown.
+fn add_pathspecs(
+    root: &Path,
+    pathspecs: &[u8],
+) -> Result<crate::git::GitOutput, crate::git::GitError> {
+    crate::git::run_with_stdin(
+        crate::git::command().arg("-C").arg(root).args([
             "--literal-pathspecs",
             "add",
             "--pathspec-from-file=-",
             "--pathspec-file-nul",
-        ])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(pathspecs)?;
-    }
-    child.wait()?;
-    Ok(())
+        ]),
+        pathspecs,
+    )
 }
 
 /// The [`converted_copies`] files whose CRLF pairs were turned into LF, relative to
-/// `store`.
-fn normalize_copies(store: &Path) -> Vec<PathBuf> {
-    converted_copies(store)
+/// `root`.
+fn normalize_copies(root: &Path) -> Vec<PathBuf> {
+    converted_copies(root)
         .into_iter()
         .filter(|relative| {
-            let path = store.join(relative);
+            let path = root.join(relative);
             let Ok(bytes) = std::fs::read(&path) else {
                 return false;
             };

@@ -143,23 +143,26 @@ fn update_refs(
     let [claim, attempt] = names;
     let [old_claim, old_attempt] = std::array::from_fn(|index| previous[index].unwrap_or_default());
     let [new_claim, new_attempt] = std::array::from_fn(|index| next[index].unwrap_or_default());
-    let output = crate::git::command_in(cas.repository())
-        .env("LC_ALL", "C")
-        .args([
-            "push",
-            "--atomic",
-            "--no-follow-tags",
-            &format!("--force-with-lease={claim}:{old_claim}"),
-            &format!("--force-with-lease={attempt}:{old_attempt}"),
-            remote,
-            &format!("{new_claim}:{claim}"),
-            &format!("{new_attempt}:{attempt}"),
-        ])
-        .output()
-        .map_err(|error| CasError::Unreachable(error.to_string()))?;
-    if output.status.success() {
-        return Ok(PairedUpdate::Applied);
-    }
+    let output = match crate::git::run(
+        crate::git::command_in(cas.repository())
+            .env("LC_ALL", "C")
+            .args([
+                "push",
+                "--atomic",
+                "--no-follow-tags",
+                &format!("--force-with-lease={claim}:{old_claim}"),
+                &format!("--force-with-lease={attempt}:{old_attempt}"),
+                remote,
+                &format!("{new_claim}:{claim}"),
+                &format!("{new_attempt}:{attempt}"),
+            ]),
+    ) {
+        Ok(_) => return Ok(PairedUpdate::Applied),
+        Err(crate::git::GitError::Spawn { source, .. }) => {
+            return Err(CasError::Unreachable(source.to_string()));
+        }
+        Err(crate::git::GitError::Exit { output, .. }) => output,
+    };
     if atomic_capability_refused(output.status.code(), &output.stdout, &output.stderr) {
         return Ok(PairedUpdate::Unsupported);
     }

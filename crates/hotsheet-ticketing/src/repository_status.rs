@@ -65,18 +65,16 @@ pub fn snapshot(root: &Path) -> Result<RepositoryStatus, RepositoryStatusError> 
         )
         .into());
     }
-    let output = crate::git::command()
-        .args([
-            "-C",
-            root.to_str().unwrap_or("."),
-            "-c",
-            "core.quotepath=false",
-            "status",
-            "--porcelain=v2",
-            "--branch",
-            "-z",
-        ])
-        .output()?;
+    let output = crate::git::completed(crate::git::run(crate::git::command().args([
+        "-C",
+        root.to_str().unwrap_or("."),
+        "-c",
+        "core.quotepath=false",
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "-z",
+    ])))?;
     if !output.status.success() {
         // Do not key behavior to Git's localized diagnostic text. A checkout can be a
         // nested directory or a linked worktree (where `.git` is a file), so look for

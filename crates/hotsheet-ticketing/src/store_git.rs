@@ -239,17 +239,16 @@ pub fn ensure_store_repository(root: &Path) -> Result<StoreGitOwner, StoreError>
         StoreGitOwner::Unavailable { .. } => return Err(unsupported(root, owner)),
         StoreGitOwner::NoRepository | StoreGitOwner::Unowned { .. } => {}
     }
-    let output = crate::git::command()
-        .arg("-C")
-        .arg(root)
-        .args(["init", "--quiet"])
-        .output()?;
-    if !output.status.success() {
-        return Err(StoreError::Git(format!(
-            "init {} failed: {}",
-            root.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+    match crate::git::run_at(root, &["init", "--quiet"]) {
+        Ok(_) => {}
+        Err(crate::git::GitError::Spawn { source, .. }) => return Err(source.into()),
+        Err(error) => {
+            return Err(StoreError::Git(format!(
+                "init {} failed: {}",
+                root.display(),
+                error.stderr().trim()
+            )));
+        }
     }
     let owner = FsStore::git_owner_at(root);
     if owner.is_supported() {
@@ -301,10 +300,9 @@ pub(crate) fn store_git_dir(root: &Path) -> Option<PathBuf> {
 /// `NoRepository` is reusable while the path's `.git` entries stay as they are; a probe
 /// that could not describe a working tree is never reused.
 pub(crate) fn probe_owner(root: &Path) -> (OwnerProbe, Reuse) {
-    let output = crate::git::command()
-        .arg("-C")
-        .arg(root)
-        .args([
+    let output = crate::git::completed(crate::git::run_at(
+        root,
+        &[
             "rev-parse",
             "--show-toplevel",
             "--absolute-git-dir",
@@ -312,8 +310,8 @@ pub(crate) fn probe_owner(root: &Path) -> (OwnerProbe, Reuse) {
             "--verify",
             "-q",
             "HEAD",
-        ])
-        .output();
+        ],
+    ));
     let output = match output {
         Ok(output) => output,
         Err(error) => {
@@ -439,12 +437,10 @@ impl FsStore {
 
     /// Whether the enclosing repository's index contains this store's metadata file.
     fn metadata_is_tracked(root: &Path) -> bool {
-        crate::git::command()
-            .arg("-C")
-            .arg(root)
-            .args(["ls-files", "--error-unmatch", "--", STORE_METADATA_FILE])
-            .output()
-            .is_ok_and(|output| output.status.success())
+        crate::git::succeeds_at(
+            root,
+            &["ls-files", "--error-unmatch", "--", STORE_METADATA_FILE],
+        )
     }
 
     /// The baseline an index may trust for incremental reconciliation, or `None` when

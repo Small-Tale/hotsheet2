@@ -632,18 +632,15 @@ impl<'a> SerialCompletion<'a> {
         let temp = tempfile::tempdir().map_err(|_| CompletionError::LocalGit)?;
         let index = temp.path().join("index");
         let run = |args: &[&str]| -> Result<String, CompletionError> {
-            let result = crate::git::command_in(self.store.repository)
-                .args(args)
-                .env("GIT_INDEX_FILE", &index)
-                .env("GIT_AUTHOR_DATE", now.as_str())
-                .env("GIT_COMMITTER_DATE", now.as_str())
-                .output()
-                .map_err(|_| CompletionError::LocalGit)?;
-            result
-                .status
-                .success()
-                .then(|| String::from_utf8_lossy(&result.stdout).trim().to_owned())
-                .ok_or(CompletionError::LocalGit)
+            let result = crate::git::run(
+                crate::git::command_in(self.store.repository)
+                    .args(args)
+                    .env("GIT_INDEX_FILE", &index)
+                    .env("GIT_AUTHOR_DATE", now.as_str())
+                    .env("GIT_COMMITTER_DATE", now.as_str()),
+            )
+            .map_err(|_| CompletionError::LocalGit)?;
+            Ok(result.stdout_lossy().trim().to_owned())
         };
         let (ok, blob, _) = git_stdin(
             self.store.repository,

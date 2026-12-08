@@ -25,8 +25,8 @@
 //! (repository status, the checkout watcher, code review) and of a store never need that
 //! refresh; every write still takes Git's mandatory locks.
 //!
-//! [`run`] (with [`run_with_stdin`], [`run_at`], [`succeeds_at`] and [`stdout_at`]) is the
-//! one runner that executes such a command (HS2-BZD7Q4). It always captures Git's output,
+//! [`run`] (with [`run_with_stdin`], [`run_at`], [`succeeds_at`], [`stdout_at`] and
+//! [`completed`]) is the one runner that executes such a command (HS2-BZD7Q4). It always captures Git's output,
 //! never inheriting this process's stdout (JSON-RPC in `hotsheet-mcp`), and a failure is a
 //! [`GitError`] that keeps the spawn's io error or the run's exit status, stdout and
 //! stderr, so a caller that only wants a yes/no answer still loses nothing a caller that
@@ -447,16 +447,27 @@ pub fn stdout_at(root: &Path, args: &[&str]) -> Option<String> {
     run_at(root, args).ok().map(|output| output.stdout_lossy())
 }
 
+/// A [`run`] or [`run_with_stdin`] result with a non-zero exit turned back into its
+/// output, for a caller that reads the exit status itself: `symbolic-ref --quiet` and
+/// `check-ignore` answer with exit 1, a probe classifies a failure from its stderr, and
+/// a version probe reads stdout whatever the status (HS2-6T6J82). Only a spawn failure
+/// stays an error, as the [`std::io::Error`] `Command::output` would have returned.
+pub fn completed(result: Result<GitOutput, GitError>) -> std::io::Result<GitOutput> {
+    match result {
+        Ok(output) | Err(GitError::Exit { output, .. }) => Ok(output),
+        Err(GitError::Spawn { source, .. }) => Err(source),
+    }
+}
+
 /// HS2-556ABR: resolve the shared directory for managed ancestry checks. Git's
 /// replacement-object flag leaves on-disk grafts and shallow boundaries in effect.
 pub(crate) fn managed_history_directory(repository: &Path) -> Option<PathBuf> {
-    let output = command_in(repository)
-        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
+    let output = run(command_in(repository).args([
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    ]))
+    .ok()?;
     let path = std::str::from_utf8(&output.stdout)
         .ok()?
         .strip_suffix('\n')?;
@@ -691,6 +702,29 @@ mod tests {
         let missing = dir.path().join("missing");
         let error = run_with_stdin(command_in(&missing).arg("status"), b"x").unwrap_err();
         assert!(error.io_kind().is_some(), "{error:?}");
+    }
+
+    /// HS2-6T6J82: `completed` hands back a non-zero exit's output and keeps only a spawn
+    /// failure as an error, with the io error `Command::output` would have returned.
+    #[test]
+    fn hs2_6t6j82_completed_returns_any_exit_and_keeps_spawn_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let failed = completed(run_at(
+            dir.path(),
+            &["-c", "alias.one=!echo out; echo err >&2; exit 1", "one"],
+        ))
+        .unwrap();
+        assert_eq!(failed.status.code(), Some(1));
+        assert_eq!(failed.stdout_lossy(), "out\n");
+        assert_eq!(failed.stderr_lossy(), "err\n");
+        let passed = completed(run_at(dir.path(), &["-c", "alias.o=!echo hi", "o"])).unwrap();
+        assert!(passed.status.success());
+        assert_eq!(passed.stdout_lossy(), "hi\n");
+        let missing = dir.path().join("missing");
+        let direct = command_in(&missing).arg("status").output().unwrap_err();
+        let error = completed(run(command_in(&missing).arg("status"))).unwrap_err();
+        assert_eq!(error.kind(), direct.kind());
+        assert_eq!(error.to_string(), direct.to_string());
     }
 
     #[test]

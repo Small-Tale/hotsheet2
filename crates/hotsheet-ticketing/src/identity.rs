@@ -13,26 +13,18 @@ pub const ME: &str = "me";
 
 /// The store's configured git `user.email`, or `None` if git is unavailable, the value is
 /// unset, or it's empty. Cheap (`git config user.email`); callers may cache per request.
-pub fn current_user_email(store_root: &Path) -> Option<String> {
-    current_git_config(store_root, "user.email")
+pub fn current_user_email(root: &Path) -> Option<String> {
+    current_git_config(root, "user.email")
 }
 
 /// The store's configured git `user.name`, used only for human-readable activity text.
-pub fn current_user_name(store_root: &Path) -> Option<String> {
-    current_git_config(store_root, "user.name")
+pub fn current_user_name(root: &Path) -> Option<String> {
+    current_git_config(root, "user.name")
 }
 
-fn current_git_config(store_root: &Path, key: &str) -> Option<String> {
-    let out = crate::git::command()
-        .arg("-C")
-        .arg(store_root)
-        .args(["config", key])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let value = String::from_utf8_lossy(&out.stdout).trim().to_string();
+fn current_git_config(root: &Path, key: &str) -> Option<String> {
+    let out = crate::git::stdout_at(root, &["config", key])?;
+    let value = out.trim().to_string();
     (!value.is_empty()).then_some(value)
 }
 
@@ -40,9 +32,9 @@ fn current_git_config(store_root: &Path, key: &str) -> Option<String> {
 /// current user's git email (or `None` when it can't be resolved — the caller should then
 /// treat the filter as unsatisfiable rather than matching everyone); any other value passes
 /// through unchanged. Query builders call this before constructing a `TicketQuery`.
-pub fn resolve_me(value: &str, store_root: &Path) -> Option<String> {
+pub fn resolve_me(value: &str, root: &Path) -> Option<String> {
     if value.eq_ignore_ascii_case(ME) {
-        current_user_email(store_root)
+        current_user_email(root)
     } else {
         Some(value.to_string())
     }

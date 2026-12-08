@@ -108,23 +108,21 @@ pub(crate) fn save(store_path: &Path) -> Result<Option<SavedWrites>, StalledInte
     let index = git_dir.join("hotsheet-saved-writes.index");
     let _ = std::fs::remove_file(&index);
     let run = |args: &[&str]| -> Result<String, StalledIntegrationError> {
-        let out = crate::git::command()
-            .arg("-C")
-            .arg(&top)
-            .args(crate::sync_replay::committer_identity(&top))
-            .arg("--literal-pathspecs")
-            .args(args)
-            .env("GIT_INDEX_FILE", &index)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|source| error("save", source.to_string()))?;
-        if out.status.success() {
-            Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-        } else {
-            Err(error(
-                "save",
-                String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            ))
+        match crate::git::run(
+            crate::git::command()
+                .arg("-C")
+                .arg(&top)
+                .args(crate::sync_replay::committer_identity(&top))
+                .arg("--literal-pathspecs")
+                .args(args)
+                .env("GIT_INDEX_FILE", &index)
+                .stdin(Stdio::null()),
+        ) {
+            Ok(out) => Ok(out.stdout_lossy().trim().to_string()),
+            Err(crate::git::GitError::Spawn { source, .. }) => {
+                Err(error("save", source.to_string()))
+            }
+            Err(failure) => Err(error("save", failure.stderr().trim().to_string())),
         }
     };
     let saved = (|| {
@@ -197,19 +195,21 @@ pub(crate) fn restore(saved: &SavedWrites) -> Result<(), StalledIntegrationError
     for path in saved.paths() {
         let target = saved.top.join(path);
         if present.contains(path) {
-            let out = crate::git::command()
-                .arg("-C")
-                .arg(&saved.top)
-                .args(["cat-file", "blob", &format!("{}:{path}", saved.commit)])
-                .stdin(Stdio::null())
-                .output()
-                .map_err(|source| error("restore", source.to_string()))?;
-            if !out.status.success() {
-                return Err(error(
-                    "restore",
-                    String::from_utf8_lossy(&out.stderr).trim().to_string(),
-                ));
-            }
+            let out = match crate::git::run(
+                crate::git::command()
+                    .arg("-C")
+                    .arg(&saved.top)
+                    .args(["cat-file", "blob", &format!("{}:{path}", saved.commit)])
+                    .stdin(Stdio::null()),
+            ) {
+                Ok(out) => out,
+                Err(crate::git::GitError::Spawn { source, .. }) => {
+                    return Err(error("restore", source.to_string()));
+                }
+                Err(failure) => {
+                    return Err(error("restore", failure.stderr().trim().to_string()));
+                }
+            };
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| error("restore", e.to_string()))?;
             }

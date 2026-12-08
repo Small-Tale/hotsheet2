@@ -578,36 +578,22 @@ fn hs2_e5b0k0_every_fork_trigger_is_resolved_safe_or_a_tracked_fork() {
 /// HS2-BZD7Q4: `hotsheet-ticketing` production files that still execute a `git::command()`
 /// or `git::command_in()` chain directly (`.output()`, `.status()` or `.spawn()` before
 /// the statement ends) instead of handing it to `git::run`, `git::run_with_stdin`,
-/// `git::run_at`, `git::succeeds_at` or `git::stdout_at`, which keep the exit status,
-/// stderr and spawn error. Each count only decreases: a migrated site lowers its entry,
-/// and a file at zero is removed. HS2-6T6J82 tracks the remaining sites.
+/// `git::run_at`, `git::succeeds_at` or `git::stdout_at` (with `git::completed` for a
+/// caller that reads the exit status itself), which keep the exit status, stderr and
+/// spawn error. Each count only decreases: a migrated site lowers its entry, and a file
+/// at zero is removed. HS2-6T6J82 moved every other site; the three left stream.
 const DIRECT_GIT_EXECUTIONS: &[(&str, usize)] = &[
-    ("claim_release.rs", 1),
-    // `patch-id` streams a diff through stdin and reads stdout whatever the status.
-    ("completion_remote.rs", 1),
-    ("identity.rs", 1),
-    ("line_endings.rs", 3),
-    ("managed_completion_serial.rs", 1),
-    ("managed_publication.rs", 3),
-    ("metrics.rs", 1),
-    ("project_gitignore.rs", 1),
     // The bounded history inventory streams stdout and stops past its byte limit.
     ("repository_compaction.rs", 1),
-    ("repository_size.rs", 3),
-    ("repository_status.rs", 1),
     // The fire-and-forget background push.
     ("store.rs", 1),
-    ("store_git.rs", 3),
     // `cat-file --batch-check` feeds stdin from a writer thread.
     ("sync.rs", 1),
-    ("sync_managed.rs", 1),
-    ("sync_replay.rs", 5),
-    ("sync_saved_writes.rs", 2),
-    ("worklist.rs", 1),
 ];
 
-/// The ceiling on [`DIRECT_GIT_EXECUTIONS`]' total; it only decreases (HS2-BZD7Q4).
-const DIRECT_GIT_EXECUTION_CEILING: usize = 31;
+/// The ceiling on [`DIRECT_GIT_EXECUTIONS`]' total; it only decreases (HS2-BZD7Q4,
+/// lowered from 31 by HS2-6T6J82).
+const DIRECT_GIT_EXECUTION_CEILING: usize = 3;
 
 /// Direct git executions in compacted production `compact` code (HS2-BZD7Q4).
 fn direct_git_executions(compact: &str) -> usize {

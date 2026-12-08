@@ -371,20 +371,21 @@ fn conflicts(project_root: &Path) -> Option<Vec<GitignoreConflict>> {
 /// `git check-ignore --no-index -v -n` over every probe: each probe with the deciding
 /// rule (`<source>:<line>:<pattern>`), or `None` when no rule matched.
 fn check_ignore(project_root: &Path) -> Option<Vec<(String, Option<String>)>> {
-    let output = crate::git::command()
-        .arg("-C")
-        .arg(project_root)
-        .args([
-            "check-ignore",
-            "--no-index",
-            "--verbose",
-            "--non-matching",
-            "--",
-        ])
-        .args(COMMITTED_PROBES)
-        .args(LOCAL_PROBES)
-        .output()
-        .ok()?;
+    let output = crate::git::completed(crate::git::run(
+        crate::git::command()
+            .arg("-C")
+            .arg(project_root)
+            .args([
+                "check-ignore",
+                "--no-index",
+                "--verbose",
+                "--non-matching",
+                "--",
+            ])
+            .args(COMMITTED_PROBES)
+            .args(LOCAL_PROBES),
+    ))
+    .ok()?;
     // 0: some path ignored; 1: none ignored; anything else is a fatal error.
     if !matches!(output.status.code(), Some(0 | 1)) {
         return None;

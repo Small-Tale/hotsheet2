@@ -83,9 +83,13 @@ impl GithubCodeOrigin {
     ) -> Result<CodeOwnerAcquisition, SerialCompletionError> {
         self.require_managed_origin()?;
         let anchor = format!("{LOCAL_ACQUISITIONS}/{operation}");
-        let symbolic = crate::git::command_in(&self.root)
-            .args(["symbolic-ref", "--quiet", "--no-recurse", &anchor])
-            .output()
+        let symbolic =
+            crate::git::completed(crate::git::run(crate::git::command_in(&self.root).args([
+                "symbolic-ref",
+                "--quiet",
+                "--no-recurse",
+                &anchor,
+            ])))
             .map_err(|_| SerialCompletionError::Evidence)?;
         if symbolic.status.code() != Some(1)
             || !symbolic.stdout.is_empty()
@@ -231,22 +235,23 @@ impl GithubCodeOrigin {
         let update = format!("{}:{CODE_OWNER}", acquisition.oid());
         let authorization = format!("{}:{}", previous.unwrap_or(&zero), acquisition.oid());
         super::require_authority_history(&self.root)?;
-        let result = crate::git::command_in(&self.root)
-            .args([
-                "--no-replace-objects",
-                "push",
-                "--atomic",
-                "--no-follow-tags",
-                &lease,
-                "--",
-                &self.origin,
-                &update,
-            ])
-            .env_remove("HOTSHEET_MAIN_WINDOW_TOKEN")
-            .env("HOTSHEET_PUBLICATION_CLAIM", authorization)
-            .env("HOTSHEET_PAIRED_HANDOVER_ORIGIN", &self.origin)
-            .output();
-        if result.is_ok_and(|output| output.status.success()) {
+        let result = crate::git::run(
+            crate::git::command_in(&self.root)
+                .args([
+                    "--no-replace-objects",
+                    "push",
+                    "--atomic",
+                    "--no-follow-tags",
+                    &lease,
+                    "--",
+                    &self.origin,
+                    &update,
+                ])
+                .env_remove("HOTSHEET_MAIN_WINDOW_TOKEN")
+                .env("HOTSHEET_PUBLICATION_CLAIM", authorization)
+                .env("HOTSHEET_PAIRED_HANDOVER_ORIGIN", &self.origin),
+        );
+        if result.is_ok() {
             return Ok(());
         }
         // A transport failure can arrive after the exact code ref was accepted.
@@ -324,9 +329,13 @@ impl GithubCodeOrigin {
         // An extant conflicting, broken or symbolic anchor is evidence of a
         // different intent and must never be treated as absence.
         let anchor = format!("{LOCAL_ACQUISITIONS}/{}", binding.operation);
-        let symbolic = crate::git::command_in(&self.root)
-            .args(["symbolic-ref", "--quiet", "--no-recurse", &anchor])
-            .output()
+        let symbolic =
+            crate::git::completed(crate::git::run(crate::git::command_in(&self.root).args([
+                "symbolic-ref",
+                "--quiet",
+                "--no-recurse",
+                &anchor,
+            ])))
             .map_err(|_| SerialCompletionError::Evidence)?;
         let (listed, exact, error) = authority_git(
             &self.root,

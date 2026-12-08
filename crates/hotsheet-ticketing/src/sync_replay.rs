@@ -19,7 +19,6 @@
 //! (an older Hot Sheet, an older Git, or a person): when nothing conflicts it is
 //! continued, bounded and logged, instead of being reported forever.
 
-use std::io::Write as _;
 use std::path::Path;
 use std::process::Stdio;
 
@@ -40,9 +39,7 @@ const ISOLATED_REPLAY_MIN_GIT: (u32, u32) = (2, 40);
 pub(crate) fn isolated_replay_supported() -> bool {
     static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *SUPPORTED.get_or_init(|| {
-        crate::git::command()
-            .arg("version")
-            .output()
+        crate::git::completed(crate::git::run(crate::git::command().arg("version")))
             .ok()
             .and_then(|out| parse_git_version(&String::from_utf8_lossy(&out.stdout)))
             .is_some_and(|version| version >= ISOLATED_REPLAY_MIN_GIT)
@@ -99,15 +96,16 @@ pub(crate) fn replay_onto_upstream(store_path: &Path) -> Result<String, ReplayEr
         let Some(parent) = ids.next() else {
             return Err(unsupported("a local root commit"));
         };
-        let merged = crate::git::command()
-            .arg("-C")
-            .arg(store_path)
-            .args(["merge-tree", "--write-tree", "--no-messages"])
-            .arg(format!("--merge-base={parent}"))
-            .args([tip.as_str(), commit])
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| ReplayError::Unsupported(error.to_string()))?;
+        let merged = crate::git::completed(crate::git::run(
+            crate::git::command()
+                .arg("-C")
+                .arg(store_path)
+                .args(["merge-tree", "--write-tree", "--no-messages"])
+                .arg(format!("--merge-base={parent}"))
+                .args([tip.as_str(), commit])
+                .stdin(Stdio::null()),
+        ))
+        .map_err(|error| ReplayError::Unsupported(error.to_string()))?;
         let output = String::from_utf8_lossy(&merged.stdout);
         let tree = output.lines().next().unwrap_or_default().trim().to_string();
         if tree.is_empty() && merged.status.code() == Some(0) {
@@ -172,19 +170,16 @@ fn without_root_entries(store_path: &Path, tree: &str, names: &[String]) -> Opti
         })
         .map(|line| format!("{line}\n"))
         .collect();
-    let mut child = crate::git::command()
-        .arg("-C")
-        .arg(store_path)
-        .arg("mktree")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    child.stdin.take()?.write_all(kept.as_bytes()).ok()?;
-    let out = child.wait_with_output().ok()?;
-    let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (out.status.success() && !id.is_empty()).then_some(id)
+    let out = crate::git::run_with_stdin(
+        crate::git::command()
+            .arg("-C")
+            .arg(store_path)
+            .arg("mktree"),
+        kept.as_bytes(),
+    )
+    .ok()?;
+    let id = out.stdout_lossy().trim().to_string();
+    (!id.is_empty()).then_some(id)
 }
 
 /// The fallback committer identity [`crate::FsStore::autocommit`] uses when the
@@ -213,39 +208,26 @@ fn commit_replayed(
     identity: &[&str],
 ) -> Result<String, ReplayError> {
     let failed = |detail: String| ReplayError::Unsupported(detail);
-    let raw = crate::git::command()
-        .arg("-C")
-        .arg(store_path)
-        .args(["cat-file", "commit", commit])
-        .output()
-        .map_err(|error| failed(error.to_string()))?;
-    if !raw.status.success() {
-        return Err(failed(format!("could not read commit {commit}")));
-    }
+    let raw = match crate::git::run_at(store_path, &["cat-file", "commit", commit]) {
+        Ok(raw) => raw,
+        Err(crate::git::GitError::Spawn { source, .. }) => return Err(failed(source.to_string())),
+        Err(_) => return Err(failed(format!("could not read commit {commit}"))),
+    };
     let (author, message) = split_commit(&raw.stdout)
         .ok_or_else(|| failed(format!("commit {commit} has no author")))?;
-    let mut child = crate::git::command()
-        .arg("-C")
-        .arg(store_path)
-        .args(identity)
-        .args(["commit-tree", tree, "-p", tip])
-        .env("GIT_AUTHOR_NAME", &author.name)
-        .env("GIT_AUTHOR_EMAIL", &author.email)
-        .env("GIT_AUTHOR_DATE", format!("@{}", author.date))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| failed(error.to_string()))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        // A commit message is far below the pipe buffer, so this cannot block.
-        stdin
-            .write_all(message)
-            .map_err(|error| failed(error.to_string()))?;
-    }
-    let out = child
-        .wait_with_output()
-        .map_err(|error| failed(error.to_string()))?;
+    // A commit message is far below the pipe buffer, so writing it first cannot block.
+    let out = crate::git::completed(crate::git::run_with_stdin(
+        crate::git::command()
+            .arg("-C")
+            .arg(store_path)
+            .args(identity)
+            .args(["commit-tree", tree, "-p", tip])
+            .env("GIT_AUTHOR_NAME", &author.name)
+            .env("GIT_AUTHOR_EMAIL", &author.email)
+            .env("GIT_AUTHOR_DATE", format!("@{}", author.date)),
+        message,
+    ))
+    .map_err(|error| failed(error.to_string()))?;
     let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if !out.status.success() || id.is_empty() {
         return Err(failed(

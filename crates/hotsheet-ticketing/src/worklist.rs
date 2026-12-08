@@ -357,30 +357,29 @@ fn enclosing_git_exclude(checkout: &Path) -> Option<(PathBuf, String)> {
 }
 
 pub(crate) fn probe_enclosing_git_exclude(checkout: &Path) -> (Option<(PathBuf, String)>, Reuse) {
-    let Ok(output) = crate::git::command()
-        .arg("-C")
-        .arg(checkout)
-        .args([
+    let output = match crate::git::run_at(
+        checkout,
+        &[
             "rev-parse",
             "--path-format=absolute",
             "--git-common-dir",
             "--show-prefix",
-        ])
-        .output()
-    else {
-        return (None, Reuse::Never);
+        ],
+    ) {
+        Ok(output) => output,
+        Err(crate::git::GitError::Spawn { .. }) => return (None, Reuse::Never),
+        Err(error) => {
+            let outside = error.stderr().contains("not a git repository");
+            return (
+                None,
+                if outside {
+                    Reuse::WhileUnchanged
+                } else {
+                    Reuse::Never
+                },
+            );
+        }
     };
-    if !output.status.success() {
-        let outside = String::from_utf8_lossy(&output.stderr).contains("not a git repository");
-        return (
-            None,
-            if outside {
-                Reuse::WhileUnchanged
-            } else {
-                Reuse::Never
-            },
-        );
-    }
     let parsed = String::from_utf8(output.stdout).ok().and_then(|stdout| {
         let mut lines = stdout.lines();
         let common = PathBuf::from(lines.next()?);

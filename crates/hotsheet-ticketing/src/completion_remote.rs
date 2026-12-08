@@ -17,9 +17,7 @@
 //! same check (HS2-Z0VYZ5): [`provider_code_checkout`] finds the checkout tracking the
 //! provider's project and [`record_provider`] records an opt-out through the provider.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use crate::actor::{MutationActor, RuleViolation};
 
@@ -344,16 +342,15 @@ fn patch_id(repo: &Path, sha: &str) -> Option<String> {
     if diff.trim().is_empty() {
         return None;
     }
-    let mut child = crate::git::command()
-        .arg("-C")
-        .arg(repo)
-        .args(["patch-id", "--stable"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .ok()?;
-    child.stdin.take()?.write_all(diff.as_bytes()).ok()?;
-    let output = child.wait_with_output().ok()?;
+    // stdout is read whatever the exit status, as `patch-id` prints nothing it rejects.
+    let output = crate::git::completed(crate::git::run_with_stdin(
+        crate::git::command()
+            .arg("-C")
+            .arg(repo)
+            .args(["patch-id", "--stable"]),
+        diff.as_bytes(),
+    ))
+    .ok()?;
     String::from_utf8_lossy(&output.stdout)
         .split_whitespace()
         .next()

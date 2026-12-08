@@ -260,15 +260,13 @@ pub(crate) fn remote_snapshot(store: &Path) -> Result<RemoteSnapshot, ManagedSyn
 }
 
 fn remote_config(store: &Path, key: &str) -> Result<Vec<String>, ManagedSyncError> {
-    let result = crate::git::command_in(store)
-        .args([
-            "config",
-            "--null",
-            "--get-all",
-            &format!("remote.origin.{key}"),
-        ])
-        .output()
-        .map_err(|_| ManagedSyncError::Evidence)?;
+    let result = crate::git::completed(crate::git::run(crate::git::command_in(store).args([
+        "config",
+        "--null",
+        "--get-all",
+        &format!("remote.origin.{key}"),
+    ])))
+    .map_err(|_| ManagedSyncError::Evidence)?;
     if result.status.code() == Some(1) && result.stdout.is_empty() && result.stderr.is_empty() {
         return Ok(Vec::new());
     }

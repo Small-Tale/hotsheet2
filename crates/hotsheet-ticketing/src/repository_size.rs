@@ -16,6 +16,7 @@
 //! worker threads.
 
 use crate::checkouts::Checkout;
+use crate::git::GitError;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -186,23 +187,21 @@ fn probe_git(path: &Path) -> GitProbe {
         Ok(_) => return GitProbe::Unavailable("The path is not a directory.".into()),
         Err(error) => return GitProbe::Unavailable(format!("The path is not available: {error}")),
     }
-    let toplevel = match crate::git::command_in(path)
-        .args(["rev-parse", "--show-toplevel"])
-        .output()
-    {
-        Ok(output) if output.status.success() => {
-            let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let toplevel = match crate::git::run(
+        crate::git::command_in(path).args(["rev-parse", "--show-toplevel"]),
+    ) {
+        Ok(output) => {
+            let text = output.stdout_lossy().trim().to_owned();
             let path = PathBuf::from(text);
             hotsheet_sync::paths::canonicalize(&path).unwrap_or(path)
         }
-        Ok(_) => return GitProbe::NotRepository,
-        Err(error) => return GitProbe::Unavailable(format!("Could not run Git: {error}")),
+        Err(GitError::Exit { .. }) => return GitProbe::NotRepository,
+        Err(GitError::Spawn { source, .. }) => {
+            return GitProbe::Unavailable(format!("Could not run Git: {source}"));
+        }
     };
-    match crate::git::command_in(path)
-        .args(["count-objects", "-v"])
-        .output()
-    {
-        Ok(output) if output.status.success() => {
+    match crate::git::run(crate::git::command_in(path).args(["count-objects", "-v"])) {
+        Ok(output) => {
             let mut size = parse_count_objects(&String::from_utf8_lossy(&output.stdout));
             if rounded_to_zero(&size)
                 && let Some(objects) = objects_dir(path)
@@ -211,11 +210,13 @@ fn probe_git(path: &Path) -> GitProbe {
             }
             GitProbe::Measured { toplevel, size }
         }
-        Ok(output) => GitProbe::Unavailable(format!(
+        Err(GitError::Spawn { source, .. }) => {
+            GitProbe::Unavailable(format!("Could not run Git: {source}"))
+        }
+        Err(error) => GitProbe::Unavailable(format!(
             "Git could not count objects: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
+            error.stderr().trim()
         )),
-        Err(error) => GitProbe::Unavailable(format!("Could not run Git: {error}")),
     }
 }
 
@@ -228,17 +229,14 @@ fn rounded_to_zero(size: &GitObjectSize) -> bool {
 
 /// The repository's absolute object directory, or `None` when Git cannot name it.
 fn objects_dir(path: &Path) -> Option<PathBuf> {
-    let output = crate::git::command_in(path)
-        .args([
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-path",
-            "objects",
-        ])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())?;
-    let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let output = crate::git::run(crate::git::command_in(path).args([
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "objects",
+    ]))
+    .ok()?;
+    let text = output.stdout_lossy().trim().to_owned();
     (!text.is_empty()).then(|| PathBuf::from(text))
 }
 

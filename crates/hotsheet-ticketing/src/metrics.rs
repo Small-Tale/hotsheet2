@@ -371,14 +371,8 @@ fn rollups_dir(store: &FsStore) -> std::path::PathBuf {
 /// to `-`), or `"local"` when git has no identity. Rollups shard by this so two people's
 /// files never conflict and a team view sums across them (`docs/14` §14.4).
 pub fn contributor_id(store: &FsStore) -> String {
-    let email = crate::git::command()
-        .arg("-C")
-        .arg(store.root())
-        .args(["config", "user.email"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    let email = crate::git::stdout_at(store.root(), &["config", "user.email"])
+        .map(|email| email.trim().to_string())
         .unwrap_or_default();
     sanitize_contributor(&email)
 }
