@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { openMockedProject } from './open-mocked-project';
+import { phoneBack, phoneReaderViews, phoneTicketView } from './phone-stack';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
@@ -153,6 +154,51 @@ test('HS2-5P2WK0 shows the loading reader for a slow open, replaces it, and drop
     await page.screenshot({ path: testInfo.outputPath('hs2-5p2wk0-loading-phone.png'), animations: 'disabled' });
     proxy.release();
     await expect(page.getByRole('heading', { name: 'Synthetic phone ticket' }).filter({ visible: true })).toBeVisible();
+
+    // HS2-SJ3CAD: a phone link open pushes its loading view at once, and Back cancels the open.
+    await phoneBack(page).click();
+    await expect(phoneReaderViews(page)).toHaveCount(0);
+    await page.locator(`[data-ticket-slug="${source.slug}"]`).first().click();
+    const sourceView = phoneTicketView(page),
+      phoneLink = sourceView.getByRole('link', { name: target.slug }),
+      phoneLoading = page.locator('#app-compact-navigation [data-nav-key="reader-loading"]:not([data-nav-exiting])'),
+      phoneDepth = () =>
+        page.evaluate(() => (history.state as { hotsheetPhoneNavigation?: number } | null)?.hotsheetPhoneNavigation);
+    await expect(phoneLink).toBeVisible();
+    proxy.hold();
+    await phoneLink.click();
+    await expect(phoneLoading).toBeVisible();
+    await expect(phoneLoading.locator('[data-component="ticket-inspector-skeleton-body"]')).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    await expect(phoneBack(page)).toHaveAccessibleName(`Back to ${source.slug}`);
+    await expect.poll(phoneDepth).toBe(2);
+    await page.screenshot({ path: testInfo.outputPath('hs2-sj3cad-loading-phone.png'), animations: 'disabled' });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.screenshot({ path: testInfo.outputPath('hs2-sj3cad-loading-phone-dark.png'), animations: 'disabled' });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await phoneBack(page).click();
+    await expect(phoneLoading).toHaveCount(0);
+    await expect(phoneTicketView(page)).toBeVisible();
+    await expect.poll(phoneDepth).toBe(1);
+    const lateOnPhone = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(record));
+    proxy.release();
+    await lateOnPhone;
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(phoneReaderViews(page)).toHaveCount(1);
+
+    // Opened again, the reader replaces the loading view at the same depth, without a history step.
+    proxy.hold();
+    await phoneLink.click();
+    await expect(phoneLoading).toBeVisible();
+    await expect.poll(phoneDepth).toBe(2);
+    proxy.release();
+    await expect(phoneReaderViews(page)).toHaveCount(2);
+    await expect(phoneLoading).toHaveCount(0);
+    expect(await phoneDepth()).toBe(2);
+    await expect(phoneBack(page)).toHaveAccessibleName(`Back to ${source.slug}`);
+    await page.screenshot({ path: testInfo.outputPath('hs2-sj3cad-reader-phone.png'), animations: 'disabled' });
   } finally {
     await server.stop(page);
   }

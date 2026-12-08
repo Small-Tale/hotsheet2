@@ -2865,7 +2865,10 @@ checkout name>`, where the host is the machine name the peer last reported on th
   `aria-busy`. The real reader replaces it when the ticket arrives. A faster open never shows it.
   Close or Escape cancels the open, so a late result opens nothing. An ambiguous link's choice
   dialog, a missing ticket, or a failed read removes it. A phone pushes the ticket's view at once
-  and draws it from its list row. The open state is `ticket-reader-pending.ts`, and the modal is
+  and draws it from its list row. A phone link or notification open instead pushes a loading view
+  (the inspector skeleton, named by the slug) on the navigation stack after the same 100 ms. Back
+  cancels the open, and the reader replaces the loading view at the same depth, so browser history
+  takes no extra step (HS2-SJ3CAD). The open state is `ticket-reader-pending.ts`, and the modal is
   `components/ticket-reader-loading.tsx`.
   The client commits the complete reader state before presenting the native dialog, preventing an
   empty modal frame during startup or open transitions; the same render-before-show rule applies to

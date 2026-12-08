@@ -2440,4 +2440,6 @@ must appear within about 100 ms, showing the slug, Close, and placeholder fields
 into the ticket without the modal jumping. An instant open must show no flash of the loading state.
 Press Escape or Close while it loads: nothing opens later. With other readers open, a linked open
 stacks above them. In both color schemes, check 1440, 1024, and phone widths, where the phone
-pushes the ticket's view at once.
+pushes the ticket's view at once. On a phone, a slow ticket link pushes a loading view with the
+skeleton. Back from it opens nothing later, and the loaded reader replaces it without a jump or
+an extra browser Back step (HS2-SJ3CAD).

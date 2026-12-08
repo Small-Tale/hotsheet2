@@ -9,15 +9,22 @@
  * - an `inspector` entry while a phone right-rail surface that has content of its own is open
  *   (an orchestration card, the orchestration settings project, a machine, an unreadable ticket);
  * - the workspace reader (the selected ticket) while it is open on a single selection;
- * - every open linked reader frame, in stack order, at any depth.
+ * - every open linked reader frame, in stack order, at any depth;
+ * - a `loading` entry on top while a ticket open is pending, so a slow link open shows at once; Back
+ *   cancels that open (HS2-SJ3CAD).
  *
  * These pure helpers own the derivation and the Back policy so they stay unit-testable. */
 
 /** The frame id of the workspace reader, which shows the selected ticket. */
 export const PHONE_WORKSPACE_READER = 'workspace-reader';
 
+/** The NavStack view key of the pending ticket open's loading view (HS2-SJ3CAD). */
+export const PHONE_READER_LOADING_KEY = 'reader-loading';
+
 export type PhoneNavigationEntry =
-  { kind: 'inspector'; key: 'inspector' } | { kind: 'reader'; key: string; frameId: string };
+  | { kind: 'inspector'; key: 'inspector' }
+  | { kind: 'reader'; key: string; frameId: string }
+  | { kind: 'loading'; key: typeof PHONE_READER_LOADING_KEY; slug: string };
 
 export interface PhoneNavigationInput {
   /** The viewport is below the phone breakpoint. */
@@ -30,6 +37,8 @@ export interface PhoneNavigationInput {
   singleSelection: boolean;
   /** The open linked reader frames, oldest first. */
   linkedFrameIds: readonly string[];
+  /** The ticket a pending open is loading, once its loading view is due (HS2-SJ3CAD). */
+  pendingReaderSlug?: string;
 }
 
 /** The NavStack view key of a reader frame's pushed view. */
@@ -51,6 +60,8 @@ export function phoneNavigationEntries(input: PhoneNavigationInput): PhoneNaviga
     });
   for (const frameId of input.linkedFrameIds)
     entries.push({ kind: 'reader', key: phoneReaderViewKey(frameId), frameId });
+  if (input.pendingReaderSlug !== undefined)
+    entries.push({ kind: 'loading', key: PHONE_READER_LOADING_KEY, slug: input.pendingReaderSlug });
   return entries;
 }
 

@@ -2571,16 +2571,27 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
   async function openTicketReader(slug: string, ordered?: string[], trigger?: HTMLElement) {
     const pending = dependencies.pendingTicketReader,
       token = pending?.begin(slug);
+    const finish = () => {
+      if (token !== undefined) pending?.finish(token);
+    };
     let ticket: Awaited<ReturnType<typeof selectTickets>>;
     try {
       ticket = await selectTickets(slug, {}, ordered, trigger?.dataset.ticketQualifiedId);
-    } finally {
-      if (token !== undefined) pending?.finish(token);
+    } catch (reason) {
+      finish();
+      throw reason;
     }
     // Close (or Escape) on the loading reader cancelled this open: keep the selection, open no reader.
-    if (!ticket || (token !== undefined && !pending?.isCurrent(token))) return;
+    if (!ticket || (token !== undefined && !pending?.isCurrent(token))) {
+      finish();
+      return;
+    }
     presentTicketReaderDialog('workspace-reader', trigger, () => {
-      readerOpen.value = true;
+      // The reader replaces its loading view in one step, so a phone stack keeps its depth (HS2-SJ3CAD).
+      batch(() => {
+        finish();
+        readerOpen.value = true;
+      });
       if (readerTab.value === 'code-review' && !codeReviewLoading.value) void refreshCodeReview();
     });
   }

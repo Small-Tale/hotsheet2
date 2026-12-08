@@ -4418,6 +4418,7 @@ export async function startHotSheetWebClient() {
       workspaceReaderOpen: shellMode.value === 'project' && readerOpen.value,
       singleSelection: selectedTicketSlugs.value.length === 1,
       linkedFrameIds: linkedReaderStack.value.filter((frame) => frame.open).map((frame) => frame.id),
+      pendingReaderSlug: pendingTicketReader.value?.slug,
     }),
   );
   /**
@@ -4979,7 +4980,11 @@ export async function startHotSheetWebClient() {
         edit: ticketReaderEditState(ticket),
       });
       presentTicketReaderDialog(id, trigger, () => {
-        replaceLinkedReaderFrame(id, (frame) => ({ ...frame, open: true }));
+        // The reader replaces its loading view in one step, so a phone stack keeps its depth (HS2-SJ3CAD).
+        batch(() => {
+          pendingTicketReaderControl.finish(open);
+          replaceLinkedReaderFrame(id, (frame) => ({ ...frame, open: true }));
+        });
       });
     } catch (reason) {
       if (pendingTicketReaderControl.isCurrent(open))
@@ -5123,6 +5128,8 @@ export async function startHotSheetWebClient() {
         const top = phoneNavigationBackTarget(entries);
         if (!top) return false;
         if (top.kind === 'inspector') inspectorCollapsed.value = true;
+        // Back on the loading view cancels the open, as Close does on the desktop (HS2-SJ3CAD).
+        else if (top.kind === 'loading') pendingTicketReaderControl.cancel();
         else if (!(await closePhoneReader(top.frameId))) return false;
       }
     };
@@ -8132,9 +8139,11 @@ export async function startHotSheetWebClient() {
     phoneEntryName: (entry) =>
       entry.kind === 'inspector'
         ? 'Details'
-        : entry.frameId === PHONE_WORKSPACE_READER
-          ? (selectedTicket.value?.slug ?? selectedTicketSlugs.value.at(0) ?? 'Ticket')
-          : (linkedReaderStack.value.find((frame) => frame.id === entry.frameId)?.ticket.slug ?? 'Ticket'),
+        : entry.kind === 'loading'
+          ? entry.slug
+          : entry.frameId === PHONE_WORKSPACE_READER
+            ? (selectedTicket.value?.slug ?? selectedTicketSlugs.value.at(0) ?? 'Ticket')
+            : (linkedReaderStack.value.find((frame) => frame.id === entry.frameId)?.ticket.slug ?? 'Ticket'),
     projectTabActionCompact,
     projectDashboardsFolded,
     workspaceSearchModel,

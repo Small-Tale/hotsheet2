@@ -404,6 +404,9 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     const views = entries.flatMap((entry) => {
       if (entry.kind === 'inspector')
         return inspector && !isNavigationPanel(inspector) ? [panelNavigationView(entry.key, inspector)] : [];
+      // A pending open's loading view: the reader skeleton a row open shows before its detail (HS2-SJ3CAD).
+      if (entry.kind === 'loading')
+        return [panelNavigationView(entry.key, inspectorSkeletonPanel({ slug: entry.slug }))];
       const view =
         entry.frameId === PHONE_WORKSPACE_READER && workspaceLoading
           ? panelNavigationView(entry.key, workspaceLoading)
