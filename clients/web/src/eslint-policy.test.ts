@@ -416,7 +416,9 @@ describe('web ESLint policy', () => {
     expect(spec.match(/its own chip @ci-webkit'/g)).toHaveLength(1);
     // HS2-JR5ADM: the CI clock's fixed-row regression also runs in the WebKit route.
     expect(spec.match(/when the CI clock changes format @ci-webkit'/g)).toHaveLength(1);
-    expect(spec.match(/@ci-webkit/g)).toHaveLength(2);
+    // HS2-CZ0NY7: the Live line's "…" menu keyboard route (Tab, open, Clear CI Status, focus) runs in WebKit too.
+    expect(spec.match(/from the Live line "…" menu by keyboard @ci-webkit'/g)).toHaveLength(1);
+    expect(spec.match(/@ci-webkit/g)).toHaveLength(3);
   });
 
   it('HS2-KXDYT0 runs the cross-column ticket drag regressions in the required WebKit route', () => {

@@ -302,11 +302,14 @@ final annotation: the host/update metadata shares the Resources header's left ed
   reads `Clear CI Status`). The app handles the context-menu key and Shift+F10 itself (HS2-VWB4KK). On a
   focused CI chip they offer that chip's run, and in every engine the menu opens below the focused control.
   WebKit sends no event for the key, and Chromium reports one at the control's middle. A CI run without a
-  page has no focusable control on the passive Live line yet (HS2-CZ0NY7). An item asks the project's server to forget that stored run
+  page is a passive badge, so when the line shows one, a small **"…"** menu button (Kerf icon-only
+  `PopupMenu`, Lucide `ellipsis`, named "Live Actions") follows the passive CI badges and lists the same
+  Clear CI Status item for each shown run (HS2-CZ0NY7, maintainer choice; Kerf's "…" menu convention). It
+  is a tab stop; Enter, Space or ArrowDown open it, and choosing an item or Escape returns focus to it. A
+  line whose runs all have pages shows no "…" button. An item asks the project's server to forget that stored run
   (`DELETE /checkouts/{reference}/ci-status` with the run's `reported_at_ms`, `branch` and `workflow`, so
   a newer report is never cleared unseen); the pushed live state then removes its chip and row and leaves
-  the others. Outside presses and Escape close the menu. The Live section has no overflow button; with no
-  CI run shown the browser's own menu stays.
+  the others. Outside presses and Escape close the menu. With no CI run shown the browser's own menu stays.
 - **Remote project tabs (HS2-4R99XY).** A cross-server tab shows the same gauges and chips, from the remote
   server's own live state. The browser's `remote:<binding>:<checkout>` id never equals the remote server's
   checkout id, and the remote server may host a store whose id the local server also uses, so each remote

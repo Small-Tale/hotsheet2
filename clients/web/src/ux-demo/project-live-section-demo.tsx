@@ -140,7 +140,7 @@ export function ProjectLiveSectionDemo() {
     <CatalogExampleStack>
       <CatalogExample
         label="Interactive"
-        note="Settings switch between the compact line and the detail rows; the section itself is passive (HS2-D1QK9S). Hover a gauge or chip for its explanation, which is also its accessible name. Right-click a CI chip or row for Clear CI Status, which forgets that run; right-click elsewhere on the section, or press the context-menu key on it, to list each shown run (HS2-7PSBHQ, HS2-D3JJ49)."
+        note="Settings switch between the compact line and the detail rows; the section itself is passive (HS2-D1QK9S). Hover a gauge or chip for its explanation, which is also its accessible name. Right-click a CI chip or row for Clear CI Status, which forgets that run; right-click elsewhere on the section, or press the context-menu key on it, to list each shown run (HS2-7PSBHQ, HS2-D3JJ49). A CI run without a page is a passive badge, so the line's “…” menu lists the same Clear CI Status items for the keyboard (HS2-CZ0NY7)."
       >
         <div class="demo-sidebar-width">
           {section(

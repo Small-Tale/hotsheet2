@@ -13,6 +13,7 @@ import { fakeGithubActions } from './fake-github-actions';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { expectProjectSidebarLayout, showProjectSidebarAt } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
 
@@ -1179,6 +1180,137 @@ test('HS2-7PSBHQ clears one CI run from the Live section context menu', async ({
     await live.dispatchEvent('contextmenu', { bubbles: true, cancelable: true });
     await expect(menu).toHaveCount(0);
     await page.mouse.move(640, 880);
+    await capture('cleared-1280');
+  } finally {
+    await fixture.stop(page);
+  }
+});
+
+// HS2-CZ0NY7 (maintainer choice): a CI run without a page is a passive badge, so the Live line ends its passive
+// runs with a "…" menu that lists Clear CI Status for each shown run. Keyboard only: Tab reaches it, Enter opens
+// it, choosing an item clears that run and returns focus to the button. Captured wide, medium, narrow and wide
+// again, in light and dark, closed and open.
+test('HS2-CZ0NY7 clears a CI run without a page from the Live line "…" menu by keyboard @ci-webkit', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(150_000);
+  const fixture = await watchedCiFixture();
+  const { server } = fixture;
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openProject(page, server);
+    const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
+    const live = sidebar.locator('[data-component="project-live-section"]');
+    await expect(live).toHaveAttribute('data-mode', 'compact', { timeout: 30_000 });
+    const chips = live.locator('[data-live-chip="ci"]'),
+      trigger = live.getByRole('button', { name: 'Live Actions' }),
+      menu = page.getByRole('menu', { name: 'Live Actions' }),
+      items = menu.getByRole('menuitem');
+    await expect(trigger).toHaveCount(0);
+    // A linked running Platforms run, then a newer failed CI run that reports no page (a passive badge).
+    await fixture.report(2, 'Platforms', 'in_progress', Date.now() - 5 * 60_000);
+    const now = Date.now();
+    await server.request(`/checkouts/${server.checkoutId}/ci-status`, 'POST', {
+      status: 'failure',
+      branch: 'main',
+      sha: '1a2b3c4d5e6f'.padEnd(40, '0'),
+      workflow: 'CI',
+      started_at_ms: now - 10 * 60_000,
+      finished_at_ms: now - 60_000,
+    });
+    await expect(chips).toHaveCount(2, { timeout: 30_000 });
+    const passive = chips.filter({ hasText: 'CI failed' });
+    // The passive badge is no tab stop of its own.
+    expect(
+      await passive.evaluate((node) => node.matches('button, a, [tabindex]') || !!node.querySelector('button')),
+    ).toBe(false);
+    await expect(trigger).toBeVisible();
+    await expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    const capture = async (name: string) => {
+      await waitForSettledMotion(page);
+      await page.screenshot({ path: `target/visual-captures/hs2-cz0ny7-${browserName}-${name}.png` });
+    };
+    // Start at the sidebar's first control and press Tab, as a keyboard user would, until `target` has focus.
+    // WebKit on macOS moves between buttons with Option+Tab, as Safari does without Full Keyboard Access.
+    const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+    const tabTo = async (target: Locator) => {
+      await sidebar.getByRole('button').first().focus();
+      for (let press = 0; press < 40; press += 1) {
+        if (await target.evaluate((node) => node === document.activeElement)) break;
+        await page.keyboard.press(tab);
+      }
+      await expect(target).toBeFocused();
+    };
+    for (const width of [1280, 1024, 390, 1280]) {
+      await showProjectSidebarAt(page, width);
+      await expect(trigger).toBeVisible();
+      // The button sits on the Live line after the passive CI badge, inside the sidebar.
+      const [badgeBox, triggerBox, liveBox] = await Promise.all([
+        passive.boundingBox(),
+        trigger.boundingBox(),
+        live.boundingBox(),
+      ]);
+      expect(triggerBox!.x + triggerBox!.width, `${width}`).toBeLessThanOrEqual(liveBox!.x + liveBox!.width + 1);
+      expect(
+        triggerBox!.y > badgeBox!.y + 1 || triggerBox!.x >= badgeBox!.x + badgeBox!.width - 1,
+        `${width}: after the badge`,
+      ).toBe(true);
+      await page.mouse.move(width - 4, 880);
+      await capture(`line-${width}`);
+      await trigger.focus();
+      await page.keyboard.press('Enter');
+      await expect(items).toHaveText(['Clear main CI Status', 'Clear main Platforms Status']);
+      await expect(items.first()).toBeFocused();
+      for (const each of await items.all()) {
+        await expect(each.locator('[data-lucide="eraser"]')).toBeAttached();
+        const box = await each.boundingBox();
+        expect(box!.x >= 0 && box!.x + box!.width <= width, `${width}: menu inside the viewport`).toBe(true);
+      }
+      await capture(`menu-${width}`);
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+      await expect(trigger).toBeFocused();
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.mouse.move(1276, 880);
+    await capture('line-dark-1280');
+    await page.keyboard.press('Enter');
+    await expect(items).toHaveCount(2);
+    await capture('menu-dark-1280');
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    // Keyboard only: Tab from the top of the sidebar reaches the "…" button.
+    await tabTo(trigger);
+    // Open it and choose the linked Platforms run: the menu closes and focus returns to the button.
+    await page.keyboard.press('Enter');
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(items.nth(1)).toBeFocused();
+    await expect(items.nth(1)).toHaveText('Clear main Platforms Status');
+    await page.keyboard.press('Enter');
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+    // Its chip goes; the passive CI badge and the button stay, and the server keeps the CI run. The pushed
+    // re-render replaces the closed menu whose items changed, which drops focus (KF-DR65MG, HS2-2VASPZ).
+    await expect(chips).toHaveCount(1, { timeout: 30_000 });
+    await expect(chips.first()).toHaveText('CI failed');
+    await expect(trigger).toBeVisible();
+    const state = await server.request<{ stores: { ci_runs: { workflow: string }[] }[] }>('/live-state');
+    expect(state.stores.map((store) => store.ci_runs.map((run) => run.workflow))).toEqual([['CI']]);
+    // One run left: Tab back to the button; its unnamed item clears the passive run and the button leaves.
+    await tabTo(trigger);
+    await page.keyboard.press('Enter');
+    await expect(items).toHaveText(['Clear CI Status']);
+    await page.keyboard.press('Enter');
+    await expect(menu).toBeHidden();
+    await expect(chips).toHaveCount(0, { timeout: 30_000 });
+    await expect(trigger).toHaveCount(0);
+    await page.mouse.move(1276, 880);
     await capture('cleared-1280');
   } finally {
     await fixture.stop(page);

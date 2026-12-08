@@ -193,7 +193,10 @@ each ticking. Turn the network off
 for a few minutes: both chips stay, their titles end `provider unreachable,
 retrying`; turn it back on and the titles return to normal, then each chip
 turns into its verdict. Right-click one chip, choose Clear CI Status, and
-confirm only that chip goes. Also report an active run from a provider Hot Sheet
+confirm only that chip goes. Report a failed run without `--run-url`, press Tab
+until the "…" button after its badge is focused (HS2-CZ0NY7), press Enter,
+choose Clear CI Status, and confirm the badge goes and focus stays on "…" or
+leaves with it when no passive run is left. Also report an active run from a provider Hot Sheet
 cannot query. Confirm there is no chip or row at the next live snapshot. Report
 its finished outcome and confirm the expanded section now shows the result.
 For a provider outage before the first successful read, confirm the run stays

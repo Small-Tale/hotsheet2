@@ -5,11 +5,12 @@ import { Chip } from '@kerfjs/ui/chip';
 import { pct } from '@kerfjs/ui/css-values';
 import { List } from '@kerfjs/ui/list';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
+import { PopupMenu } from '@kerfjs/ui/popup-menu';
 import { Row } from '@kerfjs/ui/row';
 import { Spacer } from '@kerfjs/ui/spacer';
 import { Text } from '@kerfjs/ui/text';
 import type { SafeHtml } from 'kerfjs';
-import { type IconNode, Timer } from 'lucide';
+import { Ellipsis, type IconNode, Timer } from 'lucide';
 
 import {
   CI_PRESENTATION,
@@ -36,6 +37,7 @@ import {
 import { GlanceGauge } from './glance-gauge';
 import { HostCallouts } from './host-callouts';
 import { HostGauges } from './host-gauges';
+import { liveCiClearItems } from './live-ci-context-menu';
 
 export interface ProjectLiveSectionProps {
   /** The project's live numbers; absent until one of its stores reports. */
@@ -243,6 +245,27 @@ function ciRunKey(ci: ProjectLiveSummary['ci']) {
 }
 
 /**
+ * HS2-CZ0NY7: a passive CI run's badge is not focusable, so the line ends its passive runs with a "…" menu listing
+ * Clear CI Status for each shown run, the context menu's items (Kerf's "…" menu convention). Only a line with a
+ * clearable passive run shows it; a linked run's chip already takes focus and the context-menu key.
+ */
+function ciActionsMenu(runs: readonly { ci: ProjectLiveSummary['ci'] }[], naming: CiRunNaming) {
+  const passive = runs.some(({ ci }) => ci.runUrl === undefined && ciClearTarget(ci, naming));
+  if (!passive) return undefined;
+  const targets = runs.flatMap(({ ci }) => ciClearTarget(ci, naming) ?? []);
+  return (
+    <PopupMenu
+      label="Live Actions"
+      icon={<LucideIcon icon={Ellipsis} name="ellipsis" />}
+      caret={false}
+      size="compact"
+      rootAttributes={{ 'data-live-ci-menu': '' }}
+      items={liveCiClearItems(targets)}
+    />
+  );
+}
+
+/**
  * HS2-T1N4H8: the compact pills are one wrapping flow. The gauges, passive badges and passive CI
  * runs, the Needs-you action chip, and each linked CI run sit side by side and wrap only when the
  * sidebar is too narrow (replacing HS2-JR5ADM's line per run).
@@ -265,6 +288,7 @@ function compactContent(summary: ProjectLiveSummary, showGauges: boolean) {
       {showGauges && gauges(summary, false)}
       {badges.map((chip) => compactBadge(chip, summary, naming))}
       {passiveRuns.map(({ chip }) => compactBadge(chip, summary, naming))}
+      {ciActionsMenu(runs, naming)}
       {waiting && waitingChip(waiting, summary)}
       {linkedRuns.map(({ chip, ci }) => linkedCiChip(chip, ci, naming))}
     </Row>

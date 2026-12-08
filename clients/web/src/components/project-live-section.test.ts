@@ -252,6 +252,56 @@ describe('ProjectLiveSection main CI (HS2-57BYEA)', () => {
     expect(String(ProjectLiveSection({ summary: linked, expanded: true }))).not.toContain('open-live-ci-run');
   });
 
+  it('HS2-CZ0NY7 ends the passive CI runs with a "…" menu listing Clear CI Status for each shown run', () => {
+    const url = 'https://github.com/example/repo/actions/runs/42';
+    const menuOf = (markup: string) => markup.slice(markup.indexOf('data-live-ci-menu'));
+    const markup = String(ProjectLiveSection({ summary: failing }));
+    expect(count(markup, /data-live-ci-menu=""/)).toBe(1);
+    // An icon-only Kerf PopupMenu trigger named for the menu, with no caret, after the passive run's badge.
+    expect(markup).toMatch(/<button[^>]*aria-haspopup="menu"/);
+    expect(markup).toContain('data-lucide="ellipsis"');
+    expect(markup).toContain('Live Actions');
+    expect(markup.indexOf('data-live-ci-menu')).toBeGreaterThan(markup.indexOf('data-live-chip="ci"'));
+    // One run: the context menu's unnamed item, its action, icon and clear target.
+    const menu = menuOf(markup);
+    expect(count(menu, /data-action="clear-live-ci"/)).toBe(1);
+    expect(menu).toContain('Clear CI Status');
+    expect(menu).toContain('data-lucide="eraser"');
+    expect(menu).toContain('data-ci-clear-checkout="demo-ab12"');
+    expect(menu).toContain(`data-ci-clear-reported-at-ms="${ci.reported_at_ms}"`);
+
+    // Several shown runs, one with a page: the menu names each, linked runs included.
+    const both = projectLiveSummary(
+      [
+        {
+          ...demoLiveState('quiet'),
+          ci_runs: [
+            { ...ci, status: 'in_progress', finished_at_ms: null },
+            { ...ci, status: 'in_progress', finished_at_ms: null, workflow: 'Platforms', run_url: url },
+          ],
+        },
+      ],
+      DEMO_LIVE_NOW_MS,
+    );
+    const several = menuOf(String(ProjectLiveSection({ summary: both })));
+    expect(count(several, /data-action="clear-live-ci"/)).toBe(2);
+    expect(several).toContain('Clear main CI Status');
+    expect(several).toContain('Clear main Platforms Status');
+
+    // No passive run, nothing shown, or the expanded rows: no "…" menu.
+    const linked = projectLiveSummary([{ ...demoLiveState('quiet'), ci: { ...ci, run_url: url } }], DEMO_LIVE_NOW_MS);
+    expect(String(ProjectLiveSection({ summary: linked }))).not.toContain('data-live-ci-menu');
+    expect(String(ProjectLiveSection({ summary: passing }))).not.toContain('data-live-ci-menu');
+    expect(String(ProjectLiveSection({ summary: quiet }))).not.toContain('data-live-ci-menu');
+    expect(String(ProjectLiveSection({ summary: failing, expanded: true }))).not.toContain('data-live-ci-menu');
+    // A passive run Clear CI Status cannot name (no report time) offers no menu.
+    const unnamed = projectLiveSummary(
+      [{ ...demoLiveState('quiet'), ci: { ...ci, reported_at_ms: null } }],
+      DEMO_LIVE_NOW_MS,
+    );
+    expect(String(ProjectLiveSection({ summary: unnamed }))).not.toContain('data-live-ci-menu');
+  });
+
   it('shows one chip and one row per run in flight, each naming its run (HS2-D3JJ49)', () => {
     const running = (workflow: string, startedAgoMs: number) => ({
       ...ci,
