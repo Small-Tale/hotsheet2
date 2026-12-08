@@ -1279,6 +1279,11 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   workspace reader's, or a linked reader frame's) drops that queued text through one shared
   path, so a later focus loss, ticket switch, or page hide never sends it over the chosen
   value (HS2-A51MNY).
+  A refresh of the ticket while a card is open can derive the same conflict again: the
+  same field, over the same local text. The open card is then left as it is. It keeps
+  the merge the user is writing and the remote text that merge was built against.
+  Apply Merged Value therefore saves that merge, rebased onto any newer remote text, and
+  never the user's local draft (HS2-GDDXDH).
   A recently viewed ticket shown from cache and refreshed after an edit began is
   reconciled like a live refresh, so the blur save uses the refreshed token and an editor
   with nothing typed adopts the refreshed text (HS2-7D3MPP). Sometimes a list refresh would deselect the ticket being edited,

@@ -351,6 +351,17 @@ describe('layered ticket reader stack', () => {
       expect(editReaderFieldConflict(plain, 'ignored')).toBe(plain);
     });
 
+    it('keeps the merge being written when the same conflict is derived again (HS2-GDDXDH)', () => {
+      const edited = editReaderFieldConflict(showReaderFieldConflict(editing(), conflict('details')), 'merged');
+      expect(showReaderFieldConflict(edited, { ...conflict('details'), theirs: 'later' })).toBe(edited);
+      // Newer local text or another field is a new conflict, which opens on the user's text.
+      expect(showReaderFieldConflict(edited, { ...conflict('details'), mine: 'typed again' }).fieldConflict).toEqual({
+        conflict: { ...conflict('details'), mine: 'typed again' },
+        resolution: 'typed again',
+      });
+      expect(showReaderFieldConflict(edited, conflict('blocked_reason')).fieldConflict?.resolution).toBe('mine');
+    });
+
     it('settles only the conflict of a field saved again, then accepts a new one', () => {
       const shown = showReaderFieldConflict(editing(), conflict('note', 'note:note-1'));
       expect(settleReaderFieldConflict(shown, ['details'])).toBe(shown);

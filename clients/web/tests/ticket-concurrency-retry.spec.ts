@@ -246,6 +246,41 @@ test('surfaces a true same-place conflict from a real 409 without a blind retry 
   }
 });
 
+test('a refresh re-deriving the open conflict keeps the merge Apply Merged Value saves (HS2-GDDXDH)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const ticket = await seed(server, 'Refreshed conflict', 'Intro\nMiddle');
+    const attempts = await openRealProject(page, server, async (attempt) => {
+      if (attempt === 0) await server.request(`/tickets/${ticket.id}`, 'PATCH', { details: 'Intro by the AI\nMiddle' });
+    });
+    const editor = await editDetails(page, ticket.slug, 'Intro by me\nMiddle');
+    await editor.blur();
+    const inspector = page.locator('#app-right-rail'),
+      conflict = inspector.locator('[data-component="ticket-field-conflict"]');
+    await expect(conflict).toContainText('Intro by the AI');
+    const merged = conflict.getByRole('textbox', { name: 'Merged details' });
+    await merged.fill('Intro by me and the AI\nMiddle');
+    // The AI retitles the ticket, so the refresh below is observable once it reconciles the inspector.
+    await server.request(`/tickets/${ticket.id}`, 'PATCH', { title: 'Refreshed conflict, retitled' });
+    // Choosing List View again moves focus out of the merge (publishing it) and refreshes the project,
+    // which reads the selected ticket and derives the same details conflict over the open card.
+    await page.getByRole('button', { name: 'List View' }).click();
+    await expect(inspector).toContainText('Refreshed conflict, retitled');
+    await expect(merged).toHaveValue('Intro by me and the AI\nMiddle');
+    await conflict.getByRole('button', { name: 'Apply Merged Value' }).click();
+    await expect(conflict).toHaveCount(0);
+    await expect.poll(async () => (await stored(server, ticket)).details).toBe('Intro by me and the AI\nMiddle');
+    await expect.poll(() => attempts.map((attempt) => attempt.status)).toEqual([409, 200]);
+    await expect(page.locator('.app-error')).toHaveCount(0);
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await server.stop();
+  }
+});
+
 test('bounds real stale-token retries, keeps the failure through refresh, then saves the next edit (HS2-9S8CV1/HS2-4Q44N2)', async ({
   page,
 }, testInfo) => {

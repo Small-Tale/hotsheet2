@@ -1,7 +1,7 @@
 import type { Capabilities, CodeReview, FullTicket } from './api';
 import type { InspectorTab } from './components/ticket-inspector';
 import type { InlineFeedbackReply } from './feedback-replies';
-import type { TicketFieldConflict } from './ticket-field-reconciliation';
+import { rederivesOpenConflict, type TicketFieldConflict } from './ticket-field-reconciliation';
 
 export interface TicketReaderFrame {
   id: string;
@@ -231,6 +231,8 @@ export function clearFrameFeedbackReply(edit: TicketReaderEditState, noteId: str
 
 /** Show `conflict` in the frame's card, its merge starting from the user's own text (HS2-JT2AFG). */
 export function showReaderFieldConflict(frame: TicketReaderFrame, conflict: TicketFieldConflict): TicketReaderFrame {
+  // Re-deriving the open card keeps the merge being written (HS2-GDDXDH).
+  if (rederivesOpenConflict(frame.fieldConflict?.conflict, conflict)) return frame;
   return { ...frame, fieldConflict: { conflict, resolution: conflict.mine } };
 }
 

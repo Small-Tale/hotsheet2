@@ -424,6 +424,7 @@ import {
   mergedEditNotice,
   reconcileActiveDraft,
   reconcileReaderNoteDraft,
+  rederivesOpenConflict,
   type TicketFieldConflict,
 } from '../ticket-field-reconciliation';
 import { followUpLinkAvailability } from '../ticket-follow-up-link';
@@ -5187,9 +5188,12 @@ export async function startHotSheetWebClient() {
   }
 
   function showFieldConflict(conflict: TicketFieldConflict) {
+    error.value = '';
+    // A refresh that re-derives the open card must not reset the merge the user is writing to their
+    // local draft, or Apply Merged Value would save that draft (HS2-GDDXDH).
+    if (rederivesOpenConflict(fieldConflict.peek(), conflict)) return;
     fieldConflict.value = conflict;
     fieldConflictResolution.value = conflict.mine;
-    error.value = '';
   }
   function reconcileRefreshedSelected(previous: FullTicket, refreshed: FullTicket) {
     // A merge must see the text the user typed, not a draft still waiting for a typing pause (HS2-EQTXTJ).

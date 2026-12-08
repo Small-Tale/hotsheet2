@@ -12,6 +12,7 @@ import {
   reconcileActiveDraft,
   reconcileReaderNoteDraft,
   reconcileTicketPatch,
+  rederivesOpenConflict,
   resolvedConflictPatch,
   TICKET_CHANGED_CODE,
   ticketFieldText,
@@ -411,5 +412,32 @@ describe('field-aware ticket reconciliation', () => {
     expect(isTicketConcurrencyConflict(new Error('ticket changed since it was read'))).toBe(false);
     expect(isTicketConcurrencyConflict(new Error('offline'))).toBe(false);
     expect(isTicketConcurrencyConflict('ticket changed since it was read')).toBe(false);
+  });
+});
+
+describe('rederivesOpenConflict (HS2-GDDXDH)', () => {
+  const open = {
+    key: 'details',
+    field: 'details',
+    label: 'Details',
+    base: 'Intro\nMiddle',
+    mine: 'Intro by me\nMiddle',
+    theirs: 'Intro by the AI\nMiddle',
+  };
+
+  it('recognizes the open card derived again by a refresh, even when the remote text moved on', () => {
+    expect(rederivesOpenConflict(open, { ...open })).toBe(true);
+    expect(rederivesOpenConflict(open, { ...open, base: 'Intro by the AI\nMiddle', theirs: 'Later\nMiddle' })).toBe(
+      true,
+    );
+  });
+
+  it('treats no open card, another field or note, or newer local text as a new conflict', () => {
+    expect(rederivesOpenConflict(undefined, open)).toBe(false);
+    expect(rederivesOpenConflict(open, { ...open, key: 'title', field: 'title' })).toBe(false);
+    expect(
+      rederivesOpenConflict({ ...open, key: 'note:one', field: 'note' }, { ...open, key: 'note:two', field: 'note' }),
+    ).toBe(false);
+    expect(rederivesOpenConflict(open, { ...open, mine: 'Intro typed again\nMiddle' })).toBe(false);
   });
 });

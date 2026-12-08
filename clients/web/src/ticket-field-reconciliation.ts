@@ -12,6 +12,17 @@ export interface TicketFieldConflict {
   theirs: string;
 }
 
+/**
+ * Whether `next` is the conflict card already open again: the same field key over the same local
+ * text. A refresh of the selected ticket can re-derive the conflict a save already raised. When that
+ * happens, the open card keeps the merge text the user is writing, and it keeps the `theirs` that
+ * merge text was built against. Apply Merged Value then rebases onto any newer remote text, so a
+ * refresh never swaps the user's merge back to their local draft (HS2-GDDXDH).
+ */
+export function rederivesOpenConflict(open: TicketFieldConflict | undefined, next: TicketFieldConflict): boolean {
+  return open !== undefined && open.key === next.key && open.mine === next.mine;
+}
+
 export type DraftReconciliation =
   | { kind: 'unchanged'; base: string; draft: string }
   | { kind: 'adopt-remote'; base: string; draft: string }
