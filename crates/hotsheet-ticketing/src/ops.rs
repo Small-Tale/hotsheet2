@@ -1123,7 +1123,9 @@ pub fn update_if<E: From<StoreError>>(
         // this patch. Up Next is only meaningful for not_started/started.
         if !t.status.is_active() {
             t.up_next = false;
-            end_claim(&mut t, &now);
+            if !keeps_backlog_claim(before.status, t.status) {
+                end_claim(&mut t, &now);
+            }
         }
         if t == before {
             // Nothing to persist (for example the empty patch of a note-only API update):
@@ -1136,6 +1138,13 @@ pub fn update_if<E: From<StoreError>>(
         store.write_ticket_committing(&t)?;
         Ok(t)
     })
+}
+
+/// HS2-GC7T9C: a claim that kept a Backlog ticket's status (an automation rule's session)
+/// survives edits that leave the ticket in Backlog. Moving work into Backlog still ends its
+/// claim (HS2-K6KG1T): only a ticket that was Backlog before and after the edit keeps it.
+fn keeps_backlog_claim(before: Status, after: Status) -> bool {
+    before == Status::Backlog && after == Status::Backlog
 }
 
 fn apply_status(
@@ -1173,7 +1182,9 @@ fn apply_status(
     // any up_next in this same patch, so a move out of active always wins (HS2-55610S).
     if !s.is_active() {
         t.up_next = false;
-        end_claim(t, now);
+        if !keeps_backlog_claim(previous_status, s) {
+            end_claim(t, now);
+        }
     } else if t.close_reason.is_some() {
         // Reopening — moving back to an active status — clears the close annotation
         // (close_reason/closed_at/duplicate_of), per HS2-61.
@@ -3682,9 +3693,9 @@ pub enum ClaimStart {
     /// A Not Started or Backlog ticket moves to Started at `analyzing` (the default).
     #[default]
     Start,
-    /// Lease the ticket and leave its status, phase and activity notes as they are. Only for
-    /// Not Started and Started tickets: Backlog is inactive, so its claim would end at the
-    /// next edit (HS2-K6KG1T), and it is refused.
+    /// Lease the ticket and leave its status, phase and activity notes as they are. A kept
+    /// Backlog ticket stays Backlog, and its claim survives edits that keep it there
+    /// (HS2-GC7T9C); automatic claim-next still never selects Backlog (HS2-K6Q8TW).
     Keep,
 }
 
@@ -3700,9 +3711,6 @@ impl ClaimStart {
     }
 }
 
-/// HS2-QZVKDV: why a claim that keeps the status refuses a Backlog ticket.
-pub const CLAIM_KEEP_BACKLOG_REASON: &str = "it is Backlog, which is inactive, so a claim that does not start it would end at its next edit; claim it without --no-start (start: true), or move it to Not Started first";
-
 /// [`claim_with_eta`] with an explicit [`ClaimStart`] (HS2-QZVKDV).
 #[allow(clippy::too_many_arguments)] // reason: claim_with_eta's arguments plus the start choice (HS2-QZVKDV)
 pub fn claim_with_options(
@@ -3716,15 +3724,6 @@ pub fn claim_with_options(
     start: ClaimStart,
 ) -> Result<Ticket, OpError> {
     store.with_ticket_transaction(|| {
-        if start == ClaimStart::Keep {
-            let current = store.read_ticket(id)?;
-            if current.status == Status::Backlog {
-                return Err(OpError::ClaimUnavailable {
-                    slug: current.slug,
-                    reason: CLAIM_KEEP_BACKLOG_REASON,
-                });
-            }
-        }
         let (mut t, fresh) = prepare_claim(store, id, now, lease_expires, worker, label, eta)?;
         // HS2-WJF0D8: a store bound to a claim backend takes the claim there first.
         if let Some(gate) = claim_gate::ticket_gate(store)? {

@@ -644,10 +644,11 @@ It records the current kind of work, while a live claim records who is working n
 A claim starts the work it leases: an exact claim on a Not Started or Backlog ticket, or
 claim-next on a Not Started one, moves it to Started at `analyzing` in the claim's own
 write (HS2-K6KG1T). An exact claim may opt out (HS2-QZVKDV: CLI `claim --no-start`, HTTP
-and MCP `start: false`): it leases a Not Started ticket and leaves its status, phase and
-activity notes unchanged, and the claim lasts through ordinary edits and release as any
-other. The opt-out refuses a Backlog ticket, which is inactive, so its claim would end at
-the next edit; claim-next refuses it outright. Automatic claim-next never selects Backlog (HS2-K6Q8TW);
+and MCP `start: false`): it leases a Not Started or Backlog ticket and leaves its status,
+phase and activity notes unchanged, and the claim lasts through ordinary edits and release as
+any other. On Backlog, an edit that leaves the ticket Backlog keeps the claim, while moving
+claimed work into Backlog or closing it still ends the claim (HS2-GC7T9C); claim-next refuses
+the opt-out outright. Automatic claim-next never selects Backlog (HS2-K6Q8TW);
 existing Started tickets retain their phase across release, renewal, and exact reclaim.
 Leaving Started clears it. Legacy Started tickets may have no phase.
 A phase belongs only to Started. Recording a phase alone on a Not Started or Backlog

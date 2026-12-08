@@ -335,16 +335,17 @@ fn hs2_qzvkdv_a_keep_claim_leases_without_starting() {
     assert_eq!(upgraded.claim_count, 1);
 }
 
-/// HS2-QZVKDV: a keep claim refuses Backlog (its claim would end at the next edit), writes
-/// nothing, and leaves an already Started ticket's status and phase alone.
+/// HS2-QZVKDV: a keep claim leaves an already Started ticket's status and phase alone.
+/// HS2-GC7T9C: it keeps a Backlog ticket Backlog, with no transition notes.
 #[test]
-fn hs2_qzvkdv_a_keep_claim_refuses_backlog_and_keeps_started() {
+fn hs2_qzvkdv_a_keep_claim_keeps_backlog_and_started() {
     let (_d, store) = store();
     let backlog = add(&store, 1, Status::Backlog);
-    let error = keep_at(&store, &backlog.id, "2026-11-26T00:01:00Z", "w").unwrap_err();
-    assert!(matches!(error, OpError::ClaimUnavailable { .. }));
-    assert!(error.to_string().contains("Backlog"), "{error}");
-    assert_eq!(store.read_ticket(&backlog.id).unwrap(), backlog);
+    let kept_backlog = keep_at(&store, &backlog.id, "2026-11-26T00:01:00Z", "w").unwrap();
+    assert_eq!(kept_backlog.status, Status::Backlog);
+    assert_eq!(kept_backlog.started_phase, None);
+    assert_eq!(kept_backlog.notes, backlog.notes);
+    assert_eq!(kept_backlog.claimed_by.as_deref(), Some("w"));
     let started = add(&store, 2, Status::Started);
     let phased = set(
         &store,
@@ -488,9 +489,10 @@ fn hs2_k6kg1t_an_edit_that_ends_a_claim_names_it() {
     // Without a prior claim there is nothing to report.
     assert_eq!(ops_notice(&shelved, &shelved), None);
 
-    // A legacy live claim on Backlog is healed by an unrelated edit, with the notice.
-    let legacy = legacy_claim(&store, &t.id, "w2", "2026-11-26T01:00:00Z");
-    let healed = set(
+    // HS2-GC7T9C: a live claim on Backlog (a rule session's kept claim, or a legacy one) survives
+    // an unrelated edit, with no notice; its holder's release or its lease ends it.
+    let legacy = legacy_claim(&store, &t.id, "w2", "2026-11-26T00:04:30Z");
+    let kept = set(
         &store,
         &t.id,
         "2026-11-26T00:04:00Z",
@@ -500,8 +502,8 @@ fn hs2_k6kg1t_an_edit_that_ends_a_claim_names_it() {
         },
     )
     .unwrap();
-    assert!(healed.claimed_by.is_none());
-    assert!(ops_notice(&legacy, &healed).unwrap().contains("w2"));
+    assert_eq!(kept.claimed_by.as_deref(), Some("w2"));
+    assert_eq!(ops_notice(&legacy, &kept), None);
 
     // Claim from Backlog again: started, and a phase edit keeps it.
     let reclaimed = claim_at(&store, &t.id, "2026-11-26T00:05:00Z", "w1").unwrap();
@@ -608,4 +610,78 @@ fn hs2_k6q8tw_auto_selectable_admits_only_open_non_backlog_statuses() {
         };
         assert_eq!(auto_selectable(&t), expected, "{s:?}");
     }
+}
+
+/// HS2-GC7T9C: a kept Backlog claim survives edits that leave the ticket Backlog (a field
+/// edit, a repeated Backlog status, Up Next, which Backlog drops), ends when the ticket closes,
+/// and starting the ticket keeps it. Moving claimed work into Backlog still ends its claim
+/// (HS2-K6KG1T), and a release leaves Backlog alone. The sequence repeats after a reclaim.
+#[test]
+fn hs2_gc7t9c_a_kept_backlog_claim_survives_edits_that_keep_it_backlog() {
+    let (_d, store) = store();
+    let t = add(&store, 1, Status::Backlog);
+    for round in 0..2 {
+        let at = |minute: u32| format!("2026-11-26T0{round}:{minute:02}:00Z");
+        keep_at(&store, &t.id, &at(1), "rule").unwrap();
+        let edits = [
+            TicketPatch {
+                priority: Some(hotsheet_model::Priority::High),
+                ..Default::default()
+            },
+            status(Status::Backlog),
+            TicketPatch {
+                up_next: Some(true),
+                ..Default::default()
+            },
+        ];
+        for (index, patch) in edits.into_iter().enumerate() {
+            let edited = set(&store, &t.id, &at(2 + u32::try_from(index).unwrap()), patch).unwrap();
+            assert_eq!(edited.status, Status::Backlog, "round {round} edit {index}");
+            assert!(!edited.up_next, "Backlog is never Up Next");
+            assert_eq!(
+                edited.claimed_by.as_deref(),
+                Some("rule"),
+                "round {round} edit {index}"
+            );
+        }
+        let released = release(&store, &t.id, ts(&at(9)), "rule", false).unwrap();
+        assert_eq!(released.status, Status::Backlog);
+        assert_eq!(released.claimed_by, None);
+    }
+
+    // Closing a kept Backlog ticket ends its claim.
+    let closing = add(&store, 2, Status::Backlog);
+    keep_at(&store, &closing.id, "2026-11-26T03:00:00Z", "rule").unwrap();
+    let closed = set(
+        &store,
+        &closing.id,
+        "2026-11-26T03:01:00Z",
+        status(Status::Completed),
+    )
+    .unwrap();
+    assert_eq!(closed.claimed_by, None);
+
+    // Starting it (a status or a phase) keeps the claim.
+    for (id, patch) in [
+        (3, status(Status::Started)),
+        (4, phase(StartedPhase::Working)),
+    ] {
+        let started = add(&store, id, Status::Backlog);
+        keep_at(&store, &started.id, "2026-11-26T04:00:00Z", "rule").unwrap();
+        let worked = set(&store, &started.id, "2026-11-26T04:01:00Z", patch).unwrap();
+        assert_eq!(worked.status, Status::Started);
+        assert_eq!(worked.claimed_by.as_deref(), Some("rule"));
+    }
+
+    // Moving claimed active work into Backlog still ends its claim.
+    let shelved = add(&store, 5, Status::NotStarted);
+    keep_at(&store, &shelved.id, "2026-11-26T05:00:00Z", "rule").unwrap();
+    let parked = set(
+        &store,
+        &shelved.id,
+        "2026-11-26T05:01:00Z",
+        status(Status::Backlog),
+    )
+    .unwrap();
+    assert_eq!(parked.claimed_by, None);
 }

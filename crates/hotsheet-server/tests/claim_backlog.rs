@@ -71,8 +71,9 @@ fn create_closed(base: &str, title: &str) -> String {
 }
 
 /// HS2-QZVKDV: over a real server socket, `start: false` leases a Not Started ticket without
-/// starting it (HTTP and MCP through the HTTP backend), Backlog refuses it with 409, claim-next
-/// refuses it with 400, and a phase write under the claim starts the ticket.
+/// starting it (HTTP and MCP through the HTTP backend), claim-next refuses it with 400, and a
+/// phase write under the claim starts the ticket. HS2-GC7T9C: it keeps a Backlog ticket
+/// Backlog, and that claim survives edits that leave it there.
 #[tokio::test]
 async fn hs2_qzvkdv_http_and_mcp_claims_can_keep_the_status() {
     let directory = tempfile::tempdir().unwrap();
@@ -126,18 +127,56 @@ async fn hs2_qzvkdv_http_and_mcp_claims_can_keep_the_status() {
         let (_, unchanged) = request("GET", &format!("{base}/tickets/{slug}"), json!({}));
         assert!(unchanged["claimed_by"].is_null(), "{unchanged}");
 
-        // Backlog refuses it and stays unclaimed.
+        // HS2-GC7T9C: Backlog stays Backlog under the claim, keeps it through edits that leave
+        // it there (an explicit Backlog status included), and is still Backlog on release.
         let parked = create_backlog(&base, "parked");
-        let (status, refused) = request(
+        let (status, kept) = request(
             "POST",
             &format!("{base}/tickets/{parked}/claim"),
             json!({"worker": "rule", "start": false}),
         );
-        assert_eq!(status, 409, "{refused}");
-        assert!(
-            refused["error"].as_str().unwrap().contains("Backlog"),
-            "{refused}"
+        assert_eq!(status, 200, "{kept}");
+        assert_eq!(kept["status"], "backlog");
+        assert!(kept["started_phase"].is_null(), "{kept}");
+        assert_eq!(kept["claimed_by"], "rule");
+        for patch in [json!({"priority": "high"}), json!({"status": "backlog"})] {
+            let (status, edited) = request("PATCH", &format!("{base}/tickets/{parked}"), patch);
+            assert_eq!(status, 200, "{edited}");
+            assert_eq!(edited["status"], "backlog");
+            assert_eq!(edited["claimed_by"], "rule", "{edited}");
+        }
+        let (status, released) = request(
+            "POST",
+            &format!("{base}/tickets/{parked}/release"),
+            json!({"worker": "rule"}),
         );
+        assert_eq!(status, 200, "{released}");
+        assert_eq!(released["status"], "backlog");
+        assert!(released["claimed_by"].is_null(), "{released}");
+        // Leaving Backlog for a closed status still ends a kept claim.
+        let (status, _) = request(
+            "POST",
+            &format!("{base}/tickets/{parked}/claim"),
+            json!({"worker": "rule", "start": false}),
+        );
+        assert_eq!(status, 200);
+        let (status, closed) = request(
+            "PATCH",
+            &format!("{base}/tickets/{parked}"),
+            json!({"status": "completed"}),
+        );
+        assert_eq!(status, 200, "{closed}");
+        assert!(closed["claimed_by"].is_null(), "{closed}");
+        // MCP through the HTTP backend keeps a Backlog ticket too.
+        let other = create_backlog(&base, "parked by mcp");
+        let (failed, mcp_kept) = tool(
+            &HttpBackend::new(&base, SECRET),
+            "hotsheet_claim",
+            json!({"id": other, "worker": "mcp-rule", "start": false}),
+        );
+        assert!(!failed, "{mcp_kept}");
+        assert_eq!(mcp_kept["status"], "backlog");
+        assert_eq!(mcp_kept["claimed_by"], "mcp-rule");
 
         // MCP through the HTTP backend: keep, then a phase write starts it under the claim.
         let backend = HttpBackend::new(&base, SECRET);

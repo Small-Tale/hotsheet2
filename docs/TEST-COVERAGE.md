@@ -1740,10 +1740,14 @@ HS2-QZVKDV covers claims that keep the status: `ops/claim_status_tests.rs` walks
 over Not Started, Started, Backlog and closed tickets, then edits, phase writes, explicit
 starts, release and reclaim, plus phase writes starting open work and refusing closed work.
 `crates/hotsheet-cli/tests/claim_status.rs` runs `claim --no-start` on the real binary.
-`crates/hotsheet-server/tests/claim_backlog.rs` covers HTTP `start: false` (with the 409 for
-Backlog and the 400 for claim-next) and MCP through a real socket, and the serverless MCP
-test does the same in-process. `automation.rs` pins the rule claim matrix and prompt
-sentence, and the terminal rule launch leaves its ticket Not Started.
+`crates/hotsheet-server/tests/claim_backlog.rs` covers HTTP `start: false` (with the 400 for
+claim-next) and MCP through a real socket, and the serverless MCP test does the same
+in-process. `automation.rs` pins the rule claim choice and prompt sentence, and the terminal
+rule launch leaves its ticket Not Started. HS2-GC7T9C: the same files keep a Backlog ticket
+Backlog under a kept claim; `hs2_gc7t9c_a_kept_backlog_claim_survives_edits_that_keep_it_backlog`
+walks field, repeated-Backlog and Up Next edits over two claim rounds, closing (ends the claim),
+starting by status or phase (keeps it), and moving claimed work into Backlog (ends it); the CLI,
+HTTP and MCP tests edit a kept Backlog ticket and release it still Backlog.
 `hotsheet-ticketing` `src/ops/claim_status_tests.rs` walks claim from Not Started and
 Backlog (Started at `analyzing` in one write), from Started (phase kept), and refusal from
 Completed, Verified, Archive and Deleted; repeated phase edits with no release recorded; a

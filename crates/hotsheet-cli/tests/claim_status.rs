@@ -187,13 +187,25 @@ fn hs2_qzvkdv_claim_no_start_leases_without_starting() {
     assert_eq!(field(&shown, "started_phase"), Some("working"));
     assert!(f.claimed().contains(&worked));
 
-    // Backlog refuses the opt-out and is unchanged; --start and --no-start conflict.
+    // HS2-GC7T9C: Backlog stays Backlog under the opt-out, and an edit keeps the claim.
     let backlog = f.new_ticket("someday", Some("backlog"));
-    let backlog_before = f.show(&backlog);
     f.run(&["claim", &backlog, "--worker", "rule", "--no-start"])
-        .failure()
-        .stderr(predicate::str::contains("Backlog"));
-    assert_eq!(f.show(&backlog), backlog_before);
+        .success()
+        .stdout(predicate::str::contains(format!(
+            "Claimed {backlog} for rule"
+        )));
+    f.run(&["edit", &backlog, "--priority", "high"])
+        .success()
+        .stderr(predicate::str::contains("Released").not());
+    let shown = f.show(&backlog);
+    assert_eq!(field(&shown, "status"), Some("backlog"), "{shown}");
+    assert!(
+        f.claimed().contains(&backlog),
+        "an edit keeps the Backlog claim"
+    );
+    f.run(&["release", &backlog, "--worker", "rule"]).success();
+    assert_eq!(field(&f.show(&backlog), "status"), Some("backlog"));
+    // --start and --no-start conflict.
     f.run(&["claim", &slug, "--worker", "rule", "--start", "--no-start"])
         .failure();
 }

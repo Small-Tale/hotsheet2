@@ -683,8 +683,8 @@ pub(crate) fn session_prompt(
     let target = format!(
         "Automation rule \"{}\" matched the new ticket {slug} (qualified id {qualified_id}). Apply \
 this to that exact ticket: read its full details and notes before acting. The ticket is already \
-claimed by this AI session. Hot Sheet claimed it without starting it: if it is Not Started, start \
-it (set its status to started, or record a started phase) before beginning the ticket's actual \
+claimed by this AI session. Hot Sheet claimed it without starting it: if it is Not Started or \
+Backlog, start it (set its status to started, or record a started phase) before beginning the ticket's actual \
 work; a change that only prepares the ticket leaves its status as it is.",
         rule.name.trim().replace('"', "'")
     );
@@ -1906,8 +1906,8 @@ args = ["--synthetic"]
     }
 
     /// HS2-QZVKDV: a rule's session is told it was claimed without starting, and how a
-    /// delivery claims: rules keep a Not Started ticket's status, everything else starts it,
-    /// and Backlog still starts (its claim would otherwise end at the next edit).
+    /// delivery claims: rules keep the ticket's status, Backlog included (HS2-GC7T9C), and
+    /// everything else starts it.
     #[test]
     fn hs2_qzvkdv_rule_sessions_claim_without_starting() {
         use crate::routes::command_schedules::rule_claim_start;
@@ -1923,20 +1923,13 @@ args = ["--synthetic"]
             "{prompt}"
         );
         assert!(prompt.contains("leaves its status as it is"), "{prompt}");
-        for (keep, status, expected) in [
-            (true, Status::NotStarted, ClaimStart::Keep),
-            (true, Status::Started, ClaimStart::Keep),
-            (true, Status::Backlog, ClaimStart::Start),
-            (false, Status::NotStarted, ClaimStart::Start),
-            (false, Status::Backlog, ClaimStart::Start),
-            (false, Status::Started, ClaimStart::Start),
-        ] {
-            assert_eq!(
-                rule_claim_start(keep, status),
-                expected,
-                "{keep} {status:?}"
-            );
-        }
+        // HS2-GC7T9C: a Backlog target is kept too, so the prompt covers it.
+        assert!(
+            prompt.contains("if it is Not Started or Backlog"),
+            "{prompt}"
+        );
+        assert_eq!(rule_claim_start(true), ClaimStart::Keep);
+        assert_eq!(rule_claim_start(false), ClaimStart::Start);
     }
 
     #[test]

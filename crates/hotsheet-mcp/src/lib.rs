@@ -9929,7 +9929,7 @@ mod tests {
     }
 
     /// HS2-QZVKDV: serverless MCP `hotsheet_claim` with `start: false` leases without
-    /// starting; Backlog and claim-next refuse the opt-out.
+    /// starting, Backlog included (HS2-GC7T9C); claim-next refuses the opt-out.
     #[test]
     fn hs2_qzvkdv_corebackend_claim_can_keep_the_status() {
         let (_d, backend) = core();
@@ -9947,14 +9947,22 @@ mod tests {
             "hotsheet_create",
             json!({ "title": "parked", "status": "backlog" }),
         );
-        let refused = call(
+        let parked_kept = call(
             &backend,
             "hotsheet_claim",
             json!({ "id": parked["slug"], "worker": "rule", "start": false }),
         );
-        assert!(
-            refused["error"].as_str().unwrap().contains("Backlog"),
-            "{refused}"
+        assert_eq!(parked_kept["status"], "backlog", "{parked_kept}");
+        assert_eq!(parked_kept["claimed_by"], "rule");
+        let edited = call(
+            &backend,
+            "hotsheet_update",
+            json!({ "id": parked["slug"], "priority": "high" }),
+        );
+        assert_eq!(edited["status"], "backlog", "{edited}");
+        assert_eq!(
+            edited["claimed_by"], "rule",
+            "an edit keeps the Backlog claim"
         );
         let next = call(
             &backend,

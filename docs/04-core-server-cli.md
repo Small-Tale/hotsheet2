@@ -1810,8 +1810,8 @@ flag, and moving a ticket back to Not Started makes it selectable again (HS2-K6Q
 Orchestration project plans name their tickets explicitly and are not automatic queue
 selection. Every claim surface (CLI, MCP, HTTP) starts a Not Started or Backlog ticket in
 the claim's write unless an exact claim opts out with CLI `--no-start` or HTTP/MCP
-`start: false`, which leases a Not Started ticket without starting it and is refused for
-Backlog and for claim-next (HS2-QZVKDV). A started-phase edit starts a Not Started or
+`start: false`, which leases a Not Started or Backlog ticket without starting it and is
+refused for claim-next (HS2-QZVKDV, HS2-GC7T9C). A started-phase edit starts a Not Started or
 Backlog ticket at that phase, and on closed work is refused rather than ignored
 ([02](02-ticket-storage.md) "Started phases", HS2-K6KG1T, HS2-QZVKDV).
 Create requests may also carry an initial `status` of `not_started`, `started`, or

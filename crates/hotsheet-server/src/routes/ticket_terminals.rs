@@ -143,8 +143,9 @@ pub(crate) async fn start_ai_terminal_for_ticket(
             &worker,
             Some(start.claim_note.to_owned()),
             None,
-            // HS2-QZVKDV: only automation rules start these sessions.
-            crate::routes::command_schedules::rule_claim_start(true, ticket.status),
+            // HS2-QZVKDV: only automation rules start these sessions; they keep the status,
+            // Backlog included (HS2-GC7T9C).
+            crate::routes::command_schedules::rule_claim_start(true),
         ) {
             Ok(claimed) => state.changed_in(&entry, "claimed", &claimed),
             Err(ops::OpError::WrongWorker { .. } | ops::OpError::ClaimUnavailable { .. }) => {

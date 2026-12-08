@@ -1243,14 +1243,10 @@ struct DeliveryTarget<'a> {
     keep_status: bool,
 }
 
-/// HS2-QZVKDV: how a delivery claims its ticket. A rule session keeps a Not Started
-/// ticket's status; Backlog still starts, because a claim that left it inactive would end at
-/// its next edit (HS2-K6KG1T).
-pub(crate) fn rule_claim_start(
-    keep_status: bool,
-    status: hotsheet_model::Status,
-) -> ops::ClaimStart {
-    if keep_status && status != hotsheet_model::Status::Backlog {
+/// HS2-QZVKDV: how a delivery claims its ticket. A rule session keeps the ticket's status,
+/// Backlog included (HS2-GC7T9C); every other delivery starts it.
+pub(crate) fn rule_claim_start(keep_status: bool) -> ops::ClaimStart {
+    if keep_status {
         ops::ClaimStart::Keep
     } else {
         ops::ClaimStart::Start
@@ -1319,7 +1315,7 @@ async fn try_command_providers(
                 .into(),
             ),
             None,
-            rule_claim_start(target.keep_status, ticket.status),
+            rule_claim_start(target.keep_status),
         ) {
             Ok(ticket) => {
                 state.changed_in(&entry, "claimed", &ticket);

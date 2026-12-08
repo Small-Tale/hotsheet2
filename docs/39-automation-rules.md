@@ -67,7 +67,7 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   - **Failures.** A rule that cannot start its session, or whose delivery fails, notes why as
     below, and the chain goes on with the next rule.
   - **Prepared, not started.** With HS2-QZVKDV's claims, prepare-only rules leave the ticket Not
-    Started across the whole chain.
+    Started (or Backlog, HS2-GC7T9C) across the whole chain.
   - **No polling.** The chain advances on the ticket's change events (a claim's release) and on
     its claim lease's expiry, never on a timer.
   - **Restart.** The waiting rules are kept in memory only. A server restart drops them, and the
@@ -89,8 +89,8 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   as one that only picks a milestone) releases it still Not Started. Its line says so: start
   the ticket (set its status, or record a started phase) before beginning the ticket's actual
   work, and leave the status alone for a change that only prepares it. A Backlog match is
-  still claimed and started, because a claim that left Backlog work inactive would end at its
-  next edit. Manual AI command runs, schedules and `claim-next` still start the ticket.
+  claimed the same way and stays Backlog: its claim survives the session's edits that leave
+  it there (HS2-GC7T9C). Manual AI command runs, schedules and `claim-next` still start the ticket.
 - **Notes.** A note from `hotsheet-automation` records that the rule started a session, naming
   the AI tool and the command (or "with the rule's instructions"), or that it could not, with the delivery's reason code (no AI tool, the
   ticket already claimed, and so on). Delivery failures after the session started are noted and
