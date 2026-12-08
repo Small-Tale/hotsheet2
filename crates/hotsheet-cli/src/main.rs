@@ -1130,11 +1130,19 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum NoteCmd {
-    /// Diagnose one note or every note on a ticket.
+    /// Diagnose one note or every note on a ticket, or sweep every open ticket with
+    /// `--all` (HS2-AYSFZ1). Read-only; repair each finding with its proposed operation.
     Doctor {
-        id: String,
+        /// Ticket slug or ULID; omit it with --all.
+        id: Option<String>,
         #[arg(long)]
         note: Option<String>,
+        /// Sweep every open ticket in the store and list those with findings.
+        #[arg(long)]
+        all: bool,
+        /// With --all, keep only this finding id (for example unflagged_feedback_prompt).
+        #[arg(long)]
+        finding: Option<String>,
         #[arg(long)]
         json: bool,
     },

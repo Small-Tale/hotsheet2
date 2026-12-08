@@ -11,7 +11,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use hotsheet_model::{
     Ticket, Ulid,
-    note_doctor::{NoteDoctorReport, diagnose_notes},
+    note_doctor::{
+        NoteDoctorReport, NoteDoctorSweep, diagnose_notes, parse_finding_filter, sweep_notes,
+    },
 };
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::{ApiTicket, Settings, auto_context, ops};
@@ -364,6 +366,37 @@ pub(crate) async fn get_ticket_note_doctor(
         .resolve(&id)?
         .ok_or_else(|| ApiError::not_found(&id))?;
     Ok(Json(note_doctor_report(&ticket, query)?))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct NoteDoctorSweepQuery {
+    pub(crate) finding: Option<String>,
+}
+
+/// The read-only store-wide note-doctor sweep (HS2-AYSFZ1): the index lists the open
+/// tickets (its lock is held only for that query), then only those files are read.
+pub(crate) fn note_doctor_sweep(
+    entry: &StoreEntry,
+    finding: Option<&str>,
+) -> Result<NoteDoctorSweep, ApiError> {
+    parse_finding_filter(finding)
+        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
+    let ids = entry.index.lock_or_recover().open_ticket_ids()?;
+    let tickets = hotsheet_index::read_listed_tickets(&entry.store, &ids)?;
+    sweep_notes(&tickets, finding)
+        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))
+}
+
+pub(crate) async fn get_note_doctor_sweep(
+    State(state): State<AppState>,
+    Query(query): Query<NoteDoctorSweepQuery>,
+) -> Result<Json<NoteDoctorSweep>, ApiError> {
+    let entry = state.default_entry();
+    tokio::task::spawn_blocking(move || {
+        note_doctor_sweep(&entry, query.finding.as_deref()).map(Json)
+    })
+    .await
+    .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
 }
 
 pub(crate) fn api_ticket(entry: &StoreEntry, ticket: &Ticket) -> Result<ApiTicket, ApiError> {

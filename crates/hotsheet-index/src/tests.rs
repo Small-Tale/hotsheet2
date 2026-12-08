@@ -3814,3 +3814,32 @@ fn hs2_bzq5v6_index_keeps_ai_for_human_creators_out_of_ai_created() {
         .unwrap();
     assert!(row.created_by.unwrap().ai_for_human());
 }
+
+#[test]
+fn hs2_aysfz1_open_ticket_ids_match_the_open_query_and_read_skips_missing_files() {
+    let (_dir, store, index) = seeded();
+    let open = index.open_ticket_ids().unwrap();
+    let expected = ops_ids(
+        &store,
+        &TicketQuery {
+            open_only: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        open.iter().map(ToString::to_string).collect::<HashSet<_>>(),
+        expected
+    );
+    assert_eq!(open.len(), 2, "the completed ticket is not listed");
+    let mut sorted = open.clone();
+    sorted.sort();
+    assert_eq!(open, sorted, "lowest ULID first");
+    // A listed id whose file is gone (removed after the query) is skipped, not an error.
+    let mut listed = open.clone();
+    listed.insert(1, ulid("01ARZ3NDEKTSV4RRFFQ69G5FZZ"));
+    let tickets = crate::read_listed_tickets(&store, &listed).unwrap();
+    assert_eq!(
+        tickets.iter().map(|ticket| ticket.id).collect::<Vec<_>>(),
+        open
+    );
+}

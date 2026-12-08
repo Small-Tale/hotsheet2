@@ -21609,6 +21609,39 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /note-doctor:
+    get:
+      operationId: get_note_doctor_sweep
+      parameters:
+        - name: finding
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - suppressed_feedback_marker
+              - unflagged_feedback_prompt
+              - feedback_request_cites_note_id
+              - missing_feedback_request
+              - unparsed_choice
+              - orphaned_response
+              - missing_summary
+              - literal_backslash_n
+              - duplicate_details_pointer
+              - possible_unlinked_decision
+      responses:
+        '200':
+          description: Read-only note findings for every open ticket of the primary store that has one (HS2-AYSFZ1).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteDoctorSweep'
+        '400':
+          description: Unknown finding id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:
@@ -21871,6 +21904,52 @@ components:
           type: string
         proposed_operation:
           type: string
+      additionalProperties: false
+    NoteDoctorSweep:
+      type: object
+      required:
+        - finding
+        - tickets_scanned
+        - tickets
+      properties:
+        finding:
+          type:
+            - string
+            - 'null'
+        tickets_scanned:
+          type: integer
+          minimum: 0
+        tickets:
+          type: array
+          items:
+            $ref: '#/components/schemas/NoteDoctorSweepTicket'
+      additionalProperties: false
+    NoteDoctorSweepTicket:
+      type: object
+      required:
+        - ticket_id
+        - slug
+        - title
+        - status
+        - findings
+      properties:
+        ticket_id:
+          type: string
+          pattern: ^[0-7][0-9A-HJKMNP-TV-Z]{25}$
+        slug:
+          type: string
+        title:
+          type: string
+        status:
+          type: string
+          enum:
+            - not_started
+            - started
+            - backlog
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/NoteDoctorFinding'
       additionalProperties: false
     NoteDoctorReport:
       type: object

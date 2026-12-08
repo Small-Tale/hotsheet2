@@ -67,10 +67,7 @@ pub fn diagnose_notes(ticket: &Ticket, note_id: Option<Ulid>) -> NoteDoctorRepor
     let details_pointer = Note::details_request_feedback(&ticket.details);
     // HS2-4ZC8VT: the latest substantive note (one that takes part in a feedback exchange)
     // of an open ticket that is not waiting on feedback.
-    let open = matches!(
-        ticket.status,
-        crate::Status::NotStarted | crate::Status::Started | crate::Status::Backlog
-    );
+    let open = sweep_includes(ticket);
     let unflagged_candidate = ticket
         .notes
         .iter()
@@ -196,6 +193,112 @@ pub fn diagnose_notes(ticket: &Ticket, note_id: Option<Ulid>) -> NoteDoctorRepor
         ticket_id: ticket.id,
         findings,
     }
+}
+
+/// Every finding id [`diagnose_notes`] can report, in check order. A store-wide sweep
+/// validates its `finding` filter against this list (HS2-AYSFZ1).
+pub const FINDING_IDS: &[&str] = &[
+    "suppressed_feedback_marker",
+    "unflagged_feedback_prompt",
+    "feedback_request_cites_note_id",
+    "missing_feedback_request",
+    "unparsed_choice",
+    "orphaned_response",
+    "missing_summary",
+    "literal_backslash_n",
+    "duplicate_details_pointer",
+    "possible_unlinked_decision",
+];
+
+/// One open ticket with at least one (filtered) note finding in a store-wide sweep.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoteDoctorSweepTicket {
+    pub ticket_id: Ulid,
+    pub slug: String,
+    pub title: String,
+    pub status: crate::Status,
+    pub findings: Vec<NoteFinding>,
+}
+
+/// The read-only store-wide note-doctor sweep (HS2-AYSFZ1): every open ticket that has a
+/// finding, optionally only one finding id. `tickets_scanned` counts the open tickets read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoteDoctorSweep {
+    pub finding: Option<String>,
+    pub tickets_scanned: usize,
+    pub tickets: Vec<NoteDoctorSweepTicket>,
+}
+
+/// Error for a sweep `finding` filter that names no known finding id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownFinding(pub String);
+
+impl std::fmt::Display for UnknownFinding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "unknown note finding '{}'; expected one of: {}",
+            self.0,
+            FINDING_IDS.join(", ")
+        )
+    }
+}
+
+impl std::error::Error for UnknownFinding {}
+
+/// Validate a sweep `finding` filter against [`FINDING_IDS`].
+pub fn parse_finding_filter(finding: Option<&str>) -> Result<Option<&'static str>, UnknownFinding> {
+    finding
+        .map(|wanted| {
+            FINDING_IDS
+                .iter()
+                .copied()
+                .find(|id| *id == wanted)
+                .ok_or_else(|| UnknownFinding(wanted.to_owned()))
+        })
+        .transpose()
+}
+
+/// Whether the sweep reads this ticket: the same open statuses the per-ticket
+/// `unflagged_feedback_prompt` check uses.
+pub fn sweep_includes(ticket: &Ticket) -> bool {
+    matches!(
+        ticket.status,
+        crate::Status::NotStarted | crate::Status::Started | crate::Status::Backlog
+    )
+}
+
+/// Run [`diagnose_notes`] over every open ticket in `tickets`, keeping the given order and
+/// only tickets with a finding (after the optional `finding` filter). Callers gather the
+/// tickets in-process, through the store index where they hold one; the sweep never writes.
+pub fn sweep_notes<'a>(
+    tickets: impl IntoIterator<Item = &'a Ticket>,
+    finding: Option<&str>,
+) -> Result<NoteDoctorSweep, UnknownFinding> {
+    let finding = parse_finding_filter(finding)?;
+    let mut tickets_scanned = 0;
+    let mut entries = Vec::new();
+    for ticket in tickets.into_iter().filter(|ticket| sweep_includes(ticket)) {
+        tickets_scanned += 1;
+        let mut findings = diagnose_notes(ticket, None).findings;
+        if let Some(wanted) = finding {
+            findings.retain(|candidate| candidate.id == wanted);
+        }
+        if !findings.is_empty() {
+            entries.push(NoteDoctorSweepTicket {
+                ticket_id: ticket.id,
+                slug: ticket.slug.clone(),
+                title: ticket.title.clone(),
+                status: ticket.status,
+                findings,
+            });
+        }
+    }
+    Ok(NoteDoctorSweep {
+        finding: finding.map(str::to_owned),
+        tickets_scanned,
+        tickets: entries,
+    })
 }
 
 #[cfg(test)]
@@ -339,5 +442,121 @@ mod tests {
         // A request that points at a note id instead of restating the questions.
         ticket.notes[0].text = "Answer the choices from note 01M94BB8BA8WXZAC5235DYZTAV.".into();
         assert_eq!(ids(&ticket), ["feedback_request_cites_note_id"]);
+    }
+
+    fn ai_regular(number: u8, text: &str) -> Note {
+        let mut note = note(number, NoteKind::Regular, text);
+        note.actor = Some(crate::NoteActor {
+            role: crate::AttachmentActorRole::Ai,
+            id: Some("synthetic".into()),
+            on_behalf_of: None,
+        });
+        note
+    }
+
+    fn ticket(number: u8, status: crate::Status, notes: Vec<Note>) -> Ticket {
+        Ticket {
+            id: Ulid::from_string(&format!("01ARZ3NDEKTSV4RRFFQ69G5T{number:02}")).unwrap(),
+            slug: format!("HS2-SWEEP{number}"),
+            title: format!("Synthetic ticket {number}"),
+            status,
+            notes,
+            ..Ticket::default()
+        }
+    }
+
+    #[test]
+    fn hs2_aysfz1_sweep_lists_open_tickets_with_findings_and_filters_by_id() {
+        let question = "CHOICE: Which layout?\n- Wide\n- Narrow";
+        let mut cites = note(
+            3,
+            NoteKind::FeedbackNeeded,
+            "Answer the choices from note 01M94BB8BA8WXZAC5235DYZTAV.",
+        );
+        cites.feedback_request = true;
+        cites.actor = ai_regular(3, "").actor;
+        let tickets = vec![
+            ticket(1, crate::Status::Started, vec![ai_regular(1, question)]),
+            ticket(
+                2,
+                crate::Status::NotStarted,
+                vec![note(2, NoteKind::Regular, "clean")],
+            ),
+            ticket(3, crate::Status::Backlog, vec![cites]),
+            // Closed tickets are never read, whatever their notes hold.
+            ticket(4, crate::Status::Completed, vec![ai_regular(4, question)]),
+            ticket(
+                5,
+                crate::Status::Deleted,
+                vec![note(5, NoteKind::Regular, r"a\nb")],
+            ),
+            ticket(
+                6,
+                crate::Status::Started,
+                vec![note(6, NoteKind::Regular, r"a\nb")],
+            ),
+        ];
+        let all = sweep_notes(&tickets, None).unwrap();
+        assert_eq!(all.tickets_scanned, 4);
+        assert_eq!(all.finding, None);
+        let listed: Vec<_> = all
+            .tickets
+            .iter()
+            .map(|entry| {
+                (
+                    entry.slug.as_str(),
+                    entry.findings.iter().map(|f| f.id).collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("HS2-SWEEP1", vec!["unflagged_feedback_prompt"]),
+                ("HS2-SWEEP3", vec!["feedback_request_cites_note_id"]),
+                ("HS2-SWEEP6", vec!["literal_backslash_n"]),
+            ]
+        );
+        let filtered = sweep_notes(&tickets, Some("unflagged_feedback_prompt")).unwrap();
+        assert_eq!(
+            filtered.finding.as_deref(),
+            Some("unflagged_feedback_prompt")
+        );
+        assert_eq!(filtered.tickets_scanned, 4);
+        assert_eq!(filtered.tickets.len(), 1);
+        assert_eq!(filtered.tickets[0].ticket_id, tickets[0].id);
+        assert_eq!(filtered.tickets[0].status, crate::Status::Started);
+        let cited = sweep_notes(&tickets, Some("feedback_request_cites_note_id")).unwrap();
+        assert_eq!(cited.tickets.len(), 1);
+        assert_eq!(cited.tickets[0].slug, "HS2-SWEEP3");
+        // Empty input and a filter nobody matches are empty, not errors.
+        let none = sweep_notes(&[], None).unwrap();
+        assert_eq!((none.tickets_scanned, none.tickets.len()), (0, 0));
+        assert!(
+            sweep_notes(&tickets, Some("missing_summary"))
+                .unwrap()
+                .tickets
+                .is_empty()
+        );
+        let error = sweep_notes(&tickets, Some("unflagged")).unwrap_err();
+        assert!(
+            error.to_string().contains("unflagged_feedback_prompt"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn hs2_aysfz1_finding_ids_list_every_reported_finding() {
+        let source = include_str!("note_doctor.rs");
+        let body = source.split("#[cfg(test)]").next().unwrap();
+        let pushes = body.matches("current.push(finding(").count();
+        assert_eq!(
+            pushes,
+            FINDING_IDS.len(),
+            "update FINDING_IDS with each new finding"
+        );
+        for id in FINDING_IDS {
+            assert_eq!(body.matches(&format!("\"{id}\"")).count(), 2, "{id}");
+        }
     }
 }

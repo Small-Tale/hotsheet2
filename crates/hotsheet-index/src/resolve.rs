@@ -222,6 +222,21 @@ impl IndexFreshness {
     }
 }
 
+/// Read the ticket files for ids an index query listed, in that order (HS2-AYSFZ1). A file
+/// removed since the query ran is skipped; the caller re-checks each ticket's own fields,
+/// since the files stay the source of truth. Hold the index lock only for the id query.
+pub fn read_listed_tickets(store: &FsStore, ids: &[Ulid]) -> Result<Vec<Ticket>, StoreError> {
+    let mut tickets = Vec::with_capacity(ids.len());
+    for id in ids {
+        match store.read_ticket(id) {
+            Ok(ticket) => tickets.push(ticket),
+            Err(error) if error.is_io_kind(std::io::ErrorKind::NotFound) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(tickets)
+}
+
 /// Resolve `needle` (an exact ULID or an ASCII case-insensitive slug) in `store`.
 ///
 /// `candidates` returns the indexed ULIDs whose slug matches, lowest first; it is a

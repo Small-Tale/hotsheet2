@@ -265,8 +265,8 @@ fn base_tools_list() -> Value {
         },
         {
             "name": "hotsheet_note_doctor",
-            "description": "Read-only deterministic note findings for one ticket or note. Returns the same report as the CLI and server route.",
-            "inputSchema": { "type": "object", "properties": { "id": str_prop("ticket slug or ULID"), "note": str_prop("optional note ULID"), "checkout": str_prop("optional checkout id/alias/path") }, "required": ["id"] }
+            "description": "Read-only deterministic note findings for one ticket or note, or with all=true a sweep of every open ticket in the store that lists only tickets with findings (HS2-AYSFZ1). Returns the same report as the CLI and server route.",
+            "inputSchema": { "type": "object", "properties": { "id": str_prop("ticket slug or ULID (omit with all=true)"), "note": str_prop("optional note ULID"), "all": { "type": "boolean", "description": "sweep every open ticket in the primary store instead of one ticket" }, "finding": str_prop("with all=true, keep only this finding id (e.g. unflagged_feedback_prompt)"), "checkout": str_prop("optional checkout id/alias/path (single-ticket form only)") } }
         },
         {
             "name": "hotsheet_annotate_attachment",
@@ -1006,6 +1006,22 @@ fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Valu
                 &[],
             )
             .map_err(be_msg),
+        "hotsheet_note_doctor" if args.get("all").and_then(Value::as_bool) == Some(true) => {
+            // HS2-AYSFZ1: the store-wide sweep reads the primary store only.
+            for single in ["id", "note", "checkout"] {
+                if args.get(single).is_some_and(|value| !value.is_null()) {
+                    return Err(format!(
+                        "hotsheet_note_doctor: '{single}' cannot be combined with all=true"
+                    ));
+                }
+            }
+            let query = args
+                .get("finding")
+                .and_then(Value::as_str)
+                .map(|finding| vec![("finding".into(), finding.into())])
+                .unwrap_or_default();
+            backend.get("/note-doctor", &query).map_err(be_msg)
+        }
         "hotsheet_note_doctor" => {
             let query = args
                 .get("note")
@@ -3482,6 +3498,24 @@ mod core_backend {
             {
                 let ticket = self.resolve(id)?;
                 return note_doctor_value(&ticket, query);
+            }
+            // HS2-AYSFZ1: the store-wide sweep, read from the store without a server.
+            if path == "/note-doctor" {
+                let finding = query
+                    .iter()
+                    .find(|(key, _)| key == "finding")
+                    .map(|(_, value)| value.as_str());
+                let open = ops::query(
+                    &self.store,
+                    &TicketQuery {
+                        open_only: true,
+                        ..Default::default()
+                    },
+                )
+                .map_err(store_err)?;
+                return hotsheet_model::note_doctor::sweep_notes(&open, finding)
+                    .map(|sweep| to_value(&sweep))
+                    .map_err(|error| bad_request(error.to_string()));
             }
             if let Some(id) = ticket_id(path) {
                 let t = self.resolve(id)?;
@@ -8144,6 +8178,102 @@ mod tests {
             json!({"id":id,"note":question}),
         );
         assert!(human.get("warnings").is_none(), "{human}");
+    }
+
+    /// HS2-AYSFZ1: `hotsheet_note_doctor` with `all: true` sweeps every open ticket of the
+    /// serverless store, lists only tickets with findings, filters by `finding`, skips closed
+    /// tickets, and refuses single-ticket arguments or an unknown finding id.
+    #[test]
+    fn hs2_aysfz1_mcp_note_doctor_all_sweeps_open_tickets() {
+        let (_d, backend) = core();
+        let create = |title: &str| {
+            call(&backend, "hotsheet_create", json!({ "title": title }))["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let ai_note = |id: &str, note: &str| {
+            call(
+                &backend,
+                "hotsheet_update",
+                json!({"id":id,"note":note,"actor_role":"ai","actor_id":"synthetic-worker"}),
+            )
+        };
+        let question = "CHOICE: Which layout?\n- Wide\n- Narrow";
+        let unflagged = create("Synthetic unflagged question");
+        ai_note(&unflagged, question);
+        let cites = create("Synthetic cited note id");
+        ai_note(
+            &cites,
+            "FEEDBACK NEEDED: answer the choices from note 01M94BB8BA8WXZAC5235DYZTAV.",
+        );
+        create("Synthetic clean ticket");
+        let closed = create("Synthetic closed question");
+        ai_note(&closed, question);
+        call(
+            &backend,
+            "hotsheet_update",
+            json!({"id":closed,"status":"completed"}),
+        );
+        let tickets = |sweep: &Value| -> Vec<(String, Vec<String>)> {
+            let mut rows: Vec<_> = sweep["tickets"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{sweep}"))
+                .iter()
+                .map(|ticket| {
+                    (
+                        ticket["ticket_id"].as_str().unwrap().to_owned(),
+                        ticket["findings"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|finding| finding["id"].as_str().unwrap().to_owned())
+                            .collect(),
+                    )
+                })
+                .collect();
+            rows.sort();
+            rows
+        };
+        let all = call(&backend, "hotsheet_note_doctor", json!({"all": true}));
+        assert_eq!(all["tickets_scanned"], 3, "{all}");
+        let mut expected = vec![
+            (
+                unflagged.clone(),
+                vec!["unflagged_feedback_prompt".to_owned()],
+            ),
+            (
+                cites.clone(),
+                vec!["feedback_request_cites_note_id".to_owned()],
+            ),
+        ];
+        expected.sort();
+        assert_eq!(tickets(&all), expected);
+        let filtered = call(
+            &backend,
+            "hotsheet_note_doctor",
+            json!({"all": true, "finding": "unflagged_feedback_prompt"}),
+        );
+        assert_eq!(filtered["finding"], "unflagged_feedback_prompt");
+        assert_eq!(
+            tickets(&filtered),
+            [(
+                unflagged.clone(),
+                vec!["unflagged_feedback_prompt".to_owned()]
+            )]
+        );
+        // The single-ticket form is unchanged and agrees with the sweep.
+        let single = call(&backend, "hotsheet_note_doctor", json!({"id": unflagged}));
+        assert_eq!(single["findings"], filtered["tickets"][0]["findings"]);
+        for refused in [
+            json!({"all": true, "finding": "unflagged"}),
+            json!({"all": true, "id": unflagged}),
+            json!({"all": true, "checkout": "synthetic"}),
+            json!({}),
+        ] {
+            let result = call(&backend, "hotsheet_note_doctor", refused.clone());
+            assert!(result.get("error").is_some(), "{refused} -> {result}");
+        }
     }
 
     /// HS2-J4G9GB: `hotsheet_update` with `note_id` links, relinks, and clears an existing

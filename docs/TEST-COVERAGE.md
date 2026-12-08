@@ -4901,6 +4901,13 @@ discard flow remains covered by its existing real-router test.
 - End to end: `crates/hotsheet-cli/tests/cli.rs # hs2_4zc8vt_cli_ai_question_stored_as_regular_warns_and_doctor_flags_it` writes through the shipped CLI, reads the stored file and runs `note doctor --json`.
 - Manual: none new.
 
+### Store-wide note-doctor sweep (HS2-AYSFZ1)
+
+- Behavior: `note doctor --all [--finding <id>] [--json]`, MCP `hotsheet_note_doctor` with `all: true`, and `GET /note-doctor?finding=` read the index's open ticket ids, read only those files, and list each open ticket with note findings (for example `unflagged_feedback_prompt` and `feedback_request_cites_note_id`). Closed tickets are skipped, an unknown finding id is refused, single-ticket arguments cannot combine with `--all`, and the sweep never writes.
+- Unit: `crates/hotsheet-model/src/note_doctor.rs # hs2_aysfz1_sweep_lists_open_tickets_with_findings_and_filters_by_id, hs2_aysfz1_finding_ids_list_every_reported_finding`; `crates/hotsheet-index/src/tests.rs # hs2_aysfz1_open_ticket_ids_match_the_open_query_and_read_skips_missing_files`; `crates/hotsheet-mcp/src/lib.rs # hs2_aysfz1_mcp_note_doctor_all_sweeps_open_tickets`.
+- End to end: `crates/hotsheet-cli/tests/cli.rs # hs2_aysfz1_cli_note_doctor_all_sweeps_open_tickets_read_only` writes AI notes through the shipped CLI, sweeps, repairs one note kind and sweeps again; `crates/hotsheet-server/tests/http.rs # hs2_aysfz1_note_doctor_sweep_http_lists_open_tickets_with_findings`.
+- Manual: none new.
+
 ### In-app prompt replacements (HS2-WMZ6Z5)
 
 - Behavior: inline attachment filenames save on blur/Enter, cancel with Escape, retain local recovery and failed drafts; command-group creation has explicit submission and validation; AI customization has whole-dialog cancellation and provider defaults for blank model and Provider Default effort, with declared effort choices and unsupported-model disable. Group-error recovery is fenced by operation generation, project identity, and message revision.

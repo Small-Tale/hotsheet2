@@ -81,6 +81,143 @@ async fn hs2_f1qj03_note_doctor_http_reads_one_note_without_mutation() {
     );
 }
 
+/// HS2-AYSFZ1: `GET /note-doctor` sweeps every open ticket through the store index, lists
+/// only tickets with findings, honors `finding`, skips closed tickets, rejects an unknown
+/// finding id with 400, and never writes a ticket file.
+#[tokio::test]
+async fn hs2_aysfz1_note_doctor_sweep_http_lists_open_tickets_with_findings() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init_git(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let ai = Some(hotsheet_model::NoteActor {
+        role: hotsheet_model::AttachmentActorRole::Ai,
+        id: Some("synthetic-worker".into()),
+        on_behalf_of: None,
+    });
+    let write = |title: &str,
+                 status: hotsheet_model::Status,
+                 text: &str,
+                 actor: Option<hotsheet_model::NoteActor>| {
+        let mut ticket = hotsheet_ticketing::ops::create(
+            &store,
+            hotsheet_model::Ulid::new(),
+            "HS",
+            hotsheet_model::Timestamp::new("2026-01-01T00:00:00Z"),
+            hotsheet_ticketing::NewTicket {
+                title: title.into(),
+                category: "issue".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        ticket.status = status;
+        ticket.notes.push(hotsheet_model::Note {
+            id: hotsheet_model::Ulid::new(),
+            kind: hotsheet_model::NoteKind::Regular,
+            kind_explicit: false,
+            created_at: hotsheet_model::Timestamp::new("2026-01-01T00:01:00Z"),
+            edited_at: hotsheet_model::Timestamp::new("2026-01-01T00:01:00Z"),
+            summary: None,
+            confidence: None,
+            feedback_for: None,
+            feedback_request: false,
+            response_to: None,
+            ai_feedback: None,
+            human_edited: false,
+            actor,
+            text: text.into(),
+        });
+        store.write_ticket(&ticket).unwrap();
+        ticket
+    };
+    let question = "CHOICE: Which layout?\n- Wide\n- Narrow";
+    let unflagged = write(
+        "Synthetic unflagged question",
+        hotsheet_model::Status::Started,
+        question,
+        ai.clone(),
+    );
+    let literal = write(
+        "Synthetic literal newline",
+        hotsheet_model::Status::NotStarted,
+        r"one\ntwo",
+        None,
+    );
+    write(
+        "Synthetic clean ticket",
+        hotsheet_model::Status::Backlog,
+        "Plain progress.",
+        None,
+    );
+    write(
+        "Synthetic closed question",
+        hotsheet_model::Status::Completed,
+        question,
+        ai,
+    );
+    let files = || -> Vec<Vec<u8>> {
+        let mut bytes: Vec<_> = store
+            .list_tickets()
+            .unwrap()
+            .iter()
+            .map(|ticket| std::fs::read(store.ticket_path(&ticket.id)).unwrap())
+            .collect();
+        bytes.sort();
+        bytes
+    };
+    let before = files();
+    let state = AppState::new(store.clone(), SECRET.into())
+        .unwrap()
+        .with_machine_home(dir.path().join(".git").join("hotsheet-test-home"))
+        .with_default_codex_home(dir.path().join("no-codex-home"));
+    let get = |uri: &'static str| {
+        let state = state.clone();
+        async move {
+            let response = app(state).oneshot(authed("GET", uri, None)).await.unwrap();
+            let status = response.status();
+            (status, body_json(response).await)
+        }
+    };
+
+    let (status, all) = get("/note-doctor").await;
+    assert_eq!(status, StatusCode::OK, "{all}");
+    assert_eq!(all["tickets_scanned"], 3, "{all}");
+    let mut listed: Vec<(String, String)> = all["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|ticket| {
+            (
+                ticket["slug"].as_str().unwrap().to_owned(),
+                ticket["findings"][0]["id"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    listed.sort();
+    let mut expected = vec![
+        (
+            unflagged.slug.clone(),
+            "unflagged_feedback_prompt".to_owned(),
+        ),
+        (literal.slug.clone(), "literal_backslash_n".to_owned()),
+    ];
+    expected.sort();
+    assert_eq!(listed, expected);
+
+    let (status, filtered) = get("/note-doctor?finding=unflagged_feedback_prompt").await;
+    assert_eq!(status, StatusCode::OK, "{filtered}");
+    assert_eq!(filtered["finding"], "unflagged_feedback_prompt");
+    assert_eq!(filtered["tickets"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        filtered["tickets"][0]["ticket_id"],
+        unflagged.id.to_string()
+    );
+    assert_eq!(filtered["tickets"][0]["status"], "started");
+
+    let (status, error) = get("/note-doctor?finding=unflagged").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(files(), before, "the sweep never writes");
+}
+
 trait TestPermissionRules {
     fn with_test_permission_rules(self, path: impl Into<std::path::PathBuf>) -> Self;
 }

@@ -186,8 +186,8 @@ pub use prune::{PruneReport, prune_stale_index_files};
 
 mod resolve;
 pub use resolve::{
-    FreshnessVerifier, IndexFreshness, MISS_VERIFY_WAIT, VERIFIED_WINDOW, resolve_ticket,
-    resolve_ticket_with_freshness,
+    FreshnessVerifier, IndexFreshness, MISS_VERIFY_WAIT, VERIFIED_WINDOW, read_listed_tickets,
+    resolve_ticket, resolve_ticket_with_freshness,
 };
 
 /// The small projection needed to display a reverse duplicate link.
@@ -642,6 +642,23 @@ impl Index {
         )?;
         let ids = statement
             .query_map(params![self.store_id, slug], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| Ulid::from_string(&id).ok())
+            .collect())
+    }
+
+    /// Ids of every indexed open ticket (not started, started or backlog, with no close
+    /// outcome), lowest ULID first. A store-wide read such as the note-doctor sweep
+    /// (HS2-AYSFZ1) reads only these files instead of walking closed history.
+    pub fn open_ticket_ids(&self) -> Result<Vec<Ulid>, IndexError> {
+        let mut statement = self.conn.prepare(
+            "SELECT id FROM tickets WHERE store_id=?1 AND close_reason IS NULL \
+             AND status IN ('not_started','started','backlog') ORDER BY id",
+        )?;
+        let ids = statement
+            .query_map(params![self.store_id], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(ids
             .into_iter()

@@ -33,8 +33,26 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         Cmd::Ls { filters } => cmd_ls(path, &filters),
         Cmd::Show { id } => cmd_show(path, &id),
         Cmd::Note {
-            command: NoteCmd::Doctor { id, note, json },
-        } => cmd_note_doctor(path, &id, note.as_deref(), json),
+            command:
+                NoteCmd::Doctor {
+                    id,
+                    note,
+                    all,
+                    finding,
+                    json,
+                },
+        } => match (id, all) {
+            (Some(_), true) => bail!("note doctor takes a ticket id or --all, not both"),
+            (None, false) => bail!("note doctor needs a ticket id, or --all to sweep the store"),
+            (Some(id), false) => {
+                anyhow::ensure!(finding.is_none(), "--finding requires --all");
+                cmd_note_doctor(path, &id, note.as_deref(), json)
+            }
+            (None, true) => {
+                anyhow::ensure!(note.is_none(), "--note cannot be combined with --all");
+                cmd_note_doctor_sweep(path, finding.as_deref(), json)
+            }
+        },
         Cmd::Batch { ids, update } => cmd_batch(actor, path, &ids, update),
         Cmd::DeleteNote { id, note_id } => cmd_delete_note(path, &id, &note_id),
         Cmd::Attach(args) => cmd_attach(path, args),
@@ -728,6 +746,42 @@ fn cmd_note_doctor(path: &PathBuf, needle: &str, note: Option<&str>, json: bool)
             );
         }
     }
+    Ok(())
+}
+
+/// The store-wide sweep (HS2-AYSFZ1): read only the open ticket files the index lists.
+fn cmd_note_doctor_sweep(path: &Path, finding: Option<&str>, json: bool) -> Result<()> {
+    // Validate the filter before opening the index so a typo fails fast.
+    hotsheet_model::note_doctor::parse_finding_filter(finding)?;
+    let store = FsStore::open(path)?;
+    let index = hotsheet_index::Index::open_reconciled(&default_index_path(&store)?, &store)?;
+    let tickets = hotsheet_index::read_listed_tickets(&store, &index.open_ticket_ids()?)?;
+    let sweep = hotsheet_model::note_doctor::sweep_notes(&tickets, finding)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&sweep)?);
+        return Ok(());
+    }
+    if sweep.tickets.is_empty() {
+        println!(
+            "No note findings in {} open tickets.",
+            sweep.tickets_scanned
+        );
+        return Ok(());
+    }
+    for ticket in &sweep.tickets {
+        println!("{} {}", ticket.slug, ticket.title);
+        for finding in &ticket.findings {
+            println!(
+                "  {} {}: {} {}",
+                finding.note_id, finding.id, finding.description, finding.proposed_operation
+            );
+        }
+    }
+    println!(
+        "{} of {} open tickets have note findings.",
+        sweep.tickets.len(),
+        sweep.tickets_scanned
+    );
     Ok(())
 }
 

@@ -10308,6 +10308,187 @@ fn hs2_4zc8vt_cli_ai_question_stored_as_regular_warns_and_doctor_flags_it() {
     assert!(doctor(&human).is_empty());
 }
 
+/// HS2-AYSFZ1: `note doctor --all` sweeps every open ticket in one read-only call and lists
+/// those with findings; `--finding` keeps one finding id. Closed tickets are never listed,
+/// a repaired note drops out, and the ticket files are byte-identical after the sweep.
+#[test]
+fn hs2_aysfz1_cli_note_doctor_all_sweeps_open_tickets_read_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    hs(p).args(["init"]).assert().success();
+    let ai_note = |slug: &str, text: &str, kind: Option<&str>| {
+        let mut args = vec!["edit", slug, "--note", text];
+        if let Some(kind) = kind {
+            args.extend(["--note-kind", kind]);
+        }
+        args.extend(["--actor-role", "ai", "--actor-id", "synthetic-worker"]);
+        hs(p).args(&args).assert().success();
+    };
+    let question = "CHOICE: Which layout?\n- Wide\n- Narrow";
+    let unflagged = new_ticket(p, "Synthetic unflagged question");
+    ai_note(&unflagged, question, None);
+    let cites = new_ticket(p, "Synthetic cited note id");
+    ai_note(
+        &cites,
+        "FEEDBACK NEEDED: answer the choices from note 01M94BB8BA8WXZAC5235DYZTAV.",
+        Some("feedback_needed"),
+    );
+    let clean = new_ticket(p, "Synthetic clean ticket");
+    hs(p)
+        .args(["edit", &clean, "--note", "Plain progress."])
+        .assert()
+        .success();
+    let closed = new_ticket(p, "Synthetic closed question");
+    ai_note(&closed, question, None);
+    hs(p)
+        .args(["edit", &closed, "--status", "completed"])
+        .assert()
+        .success();
+
+    let store = hotsheet_ticketing::FsStore::open(p).unwrap();
+    let snapshot = || -> Vec<String> {
+        store
+            .list_tickets()
+            .unwrap()
+            .iter()
+            .map(hotsheet_model::to_file_string)
+            .collect()
+    };
+    let sweep = |extra: &[&str]| -> serde_json::Value {
+        let mut args = vec!["note", "doctor", "--all", "--json"];
+        args.extend(extra);
+        let output = hs(p).args(&args).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let listed = |report: &serde_json::Value| -> Vec<(String, Vec<String>)> {
+        report["tickets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|ticket| {
+                (
+                    ticket["slug"].as_str().unwrap().to_owned(),
+                    ticket["findings"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|finding| finding["id"].as_str().unwrap().to_owned())
+                        .collect(),
+                )
+            })
+            .collect()
+    };
+
+    let before = snapshot();
+    let all = sweep(&[]);
+    assert_eq!(before, snapshot(), "the sweep never writes");
+    assert_eq!(all["tickets_scanned"], 3);
+    assert!(all["finding"].is_null());
+    let mut entries = listed(&all);
+    entries.sort();
+    let mut expected = vec![
+        (
+            unflagged.clone(),
+            vec!["unflagged_feedback_prompt".to_owned()],
+        ),
+        (
+            cites.clone(),
+            vec!["feedback_request_cites_note_id".to_owned()],
+        ),
+    ];
+    expected.sort();
+    assert_eq!(entries, expected);
+
+    let filtered = sweep(&["--finding", "unflagged_feedback_prompt"]);
+    assert_eq!(filtered["finding"], "unflagged_feedback_prompt");
+    assert_eq!(
+        listed(&filtered),
+        [(
+            unflagged.clone(),
+            vec!["unflagged_feedback_prompt".to_owned()]
+        )]
+    );
+    let cited = sweep(&["--finding", "feedback_request_cites_note_id"]);
+    assert_eq!(
+        listed(&cited),
+        [(
+            cites.clone(),
+            vec!["feedback_request_cites_note_id".to_owned()]
+        )]
+    );
+
+    // The text form names each ticket and the totals.
+    hs(p)
+        .args(["note", "doctor", "--all"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(unflagged.as_str()))
+        .stdout(predicate::str::contains(
+            "2 of 3 open tickets have note findings.",
+        ));
+
+    // Repairing the kind (the finding's proposed operation) drops it from the sweep.
+    let note_id = hotsheet_ticketing::ops::resolve(&store, &unflagged)
+        .unwrap()
+        .unwrap()
+        .notes[0]
+        .id
+        .to_string();
+    hs(p)
+        .args([
+            "edit",
+            &unflagged,
+            "--edit-note",
+            &note_id,
+            "--note-kind",
+            "feedback_needed",
+        ])
+        .assert()
+        .success();
+    assert!(listed(&sweep(&["--finding", "unflagged_feedback_prompt"])).is_empty());
+    hs(p)
+        .args([
+            "note",
+            "doctor",
+            "--all",
+            "--finding",
+            "unflagged_feedback_prompt",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "No note findings in 3 open tickets.",
+        ));
+
+    // Invalid shapes fail: an unknown finding, --finding without --all, a ticket id with
+    // --all, and no target at all.
+    hs(p)
+        .args(["note", "doctor", "--all", "--finding", "unflagged"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("unflagged_feedback_prompt"));
+    hs(p)
+        .args([
+            "note",
+            "doctor",
+            &cites,
+            "--finding",
+            "unflagged_feedback_prompt",
+        ])
+        .assert()
+        .failure();
+    hs(p)
+        .args(["note", "doctor", &cites, "--all"])
+        .assert()
+        .failure();
+    hs(p)
+        .args(["note", "doctor", "--all", "--note", &note_id])
+        .assert()
+        .failure();
+    hs(p).args(["note", "doctor"]).assert().failure();
+}
+
 /// HS2-RG6Z9H: the reported shape. A note appended through the shipped CLI without
 /// `--note-kind` that discusses the marker mid-line stays Regular in the stored file and
 /// opens no request; a line-start marker still does. Neither warns.

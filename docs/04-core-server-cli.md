@@ -1593,6 +1593,19 @@ report is available through MCP `hotsheet_note_doctor` and authenticated
 The checkout route reports unsupported external providers explicitly. A finding
 is a repair suggestion; the doctor never edits a note.
 
+`hotsheet note doctor --all [--finding <id>] [--json]` (HS2-AYSFZ1) sweeps the store in
+one read-only call: the index lists the open tickets (Not Started, Started or Backlog,
+with no close outcome), only those files are read, and the same per-ticket report runs on
+each. The result lists only tickets with findings (`ticket_id`, `slug`, `title`, `status`,
+`findings`) plus `tickets_scanned`; `--finding` keeps one finding id, for example
+`unflagged_feedback_prompt` to find tickets that wait on the maintainer without showing
+Feedback Needed. An unknown finding id is an error, and `--all` cannot be combined with
+a ticket id or `--note`. MCP `hotsheet_note_doctor` takes `all: true` and optional
+`finding` (without `id`, `note` or `checkout`), and the server answers authenticated
+`GET /note-doctor?finding=<id>` for the primary store (400 for an unknown id). Repairs
+stay per finding through the existing note edit commands. A checkout-wide sweep across
+linked stores is not offered yet (HS2-ZD72B0).
+
 `--note-confidence <0-100>` (HS2-DWTJ43) records the author's completion confidence on the
 **appended** note, where it requires `--note`/`--note-file`. Anything but a plain integer
 from 0 to 100 is rejected before any write. With `--edit-note <note-ulid>` (HS2-CY4CWC) it
