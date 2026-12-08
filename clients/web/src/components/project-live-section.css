@@ -1,5 +1,0 @@
-/* HS2-15TCAN, HS2-P46CQ5: carries a native hover title for an action Chip until Kerf's Chip takes one
-   (KF-AYF812); it adds no box, so the chip stays the Row's own item. */
-.project-live-section__hint {
-  display: contents;
-}

@@ -1,5 +1,3 @@
-import './project-live-section.css';
-
 import { Badge } from '@kerfjs/ui/badge';
 import { Chip } from '@kerfjs/ui/chip';
 import { pct } from '@kerfjs/ui/css-values';
@@ -9,7 +7,6 @@ import { PopupMenu } from '@kerfjs/ui/popup-menu';
 import { Row } from '@kerfjs/ui/row';
 import { Spacer } from '@kerfjs/ui/spacer';
 import { Text } from '@kerfjs/ui/text';
-import type { SafeHtml } from 'kerfjs';
 import { Ellipsis, type IconNode, Timer } from 'lucide';
 
 import {
@@ -23,7 +20,6 @@ import {
   ciRunNaming,
 } from '../ci-presentation';
 import type { HostGaugeReadings } from '../host-gauges';
-import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { SEARCH_AND_COMPOSER_ACTIONS } from '../interaction-attrs/search-and-composer';
 import { TOKEN_RATE_LABEL } from '../live-state';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
@@ -164,22 +160,22 @@ export function ProjectLiveSection({
   );
 }
 
-/** Kerf Chip does not take a title (KF-AYF812). The existing wrapper carries the hover hint without a box. */
-function actionChipHint(chip: LiveChip, control: SafeHtml) {
-  return (
-    <span class="project-live-section__hint" title={chip.title} data-live-chip-hint={chip.kind}>
-      {control}
-    </span>
-  );
+/**
+ * The run's web page, or `undefined`. Only an http(s) page becomes a link; the server refuses other
+ * schemes, and an older remote server's report is checked here too (HS2-AS98S9).
+ */
+function runPage(ci: ProjectLiveSummary['ci']) {
+  return ci.runUrl !== undefined && /^https?:\/\//u.test(ci.runUrl) ? ci.runUrl : undefined;
 }
 
+// HS2-AS98S9: both chips carry their hover hint as Kerf Chip's native `title` (KF-AYF812).
 function waitingChip(chip: LiveChip, summary: ProjectLiveSummary) {
   const icon = chipIcon(chip, summary);
-  return actionChipHint(
-    chip,
+  return (
     <Chip
       action={SEARCH_AND_COMPOSER_ACTIONS.showNeedsYouTickets.value}
       actionLabel={`Show tickets waiting on you (${chip.text})`}
+      title={chip.title}
       tone={chip.tone}
       appearance="quiet"
       shape="pill"
@@ -187,7 +183,7 @@ function waitingChip(chip: LiveChip, summary: ProjectLiveSummary) {
       rootAttributes={{ 'data-live-chip': 'waiting' }}
     >
       {chip.text}
-    </Chip>,
+    </Chip>
   );
 }
 
@@ -196,11 +192,14 @@ function linkedCiChip(chip: LiveChip, ci: ProjectLiveSummary['ci'], naming: CiRu
     glyph = <LucideIcon icon={icon.icon} name={icon.name} />,
     clear = ciClearTarget(ci, naming),
     label = chip.text ? { children: chip.text, truncate: true as const } : { children: glyph };
-  return actionChipHint(
-    chip,
+  // HS2-AS98S9: the run's page is a native link opened in a new tab; the desktop shell sends it to the
+  // system browser (HS2-0A7FWS). Its name keeps the visible text first, for speech input.
+  return (
     <Chip
-      action={COMMANDS_AND_AI_ACTIONS.openLiveCiRun.value}
-      actionLabel={`${chip.text || chip.title}: open the ${ciRunLabel(ci, naming)} run`}
+      href={runPage(ci)!}
+      external
+      ariaLabel={`${chip.text || chip.title}: open the ${ciRunLabel(ci, naming)} run`}
+      title={chip.title}
       tone={chip.tone}
       appearance="quiet"
       shape="pill"
@@ -208,11 +207,10 @@ function linkedCiChip(chip: LiveChip, ci: ProjectLiveSummary['ci'], naming: CiRu
       rootAttributes={{
         'data-live-chip': 'ci',
         ...ciRunKey(ci),
-        'data-run-url': ci.runUrl,
         ...(clear ? ciClearAttributes(clear) : {}),
       }}
       {...label}
-    />,
+    />
   );
 }
 
@@ -251,7 +249,7 @@ function ciRunKey(ci: ProjectLiveSummary['ci']) {
  * clearable passive run shows it; a linked run's chip already takes focus and the context-menu key.
  */
 function ciActionsMenu(runs: readonly { ci: ProjectLiveSummary['ci'] }[], naming: CiRunNaming) {
-  const passive = runs.some(({ ci }) => ci.runUrl === undefined && ciClearTarget(ci, naming));
+  const passive = runs.some(({ ci }) => runPage(ci) === undefined && ciClearTarget(ci, naming));
   if (!passive) return undefined;
   const targets = runs.flatMap(({ ci }) => ciClearTarget(ci, naming) ?? []);
   return (
@@ -277,8 +275,8 @@ function compactContent(summary: ProjectLiveSummary, showGauges: boolean) {
     badges = chips.filter((chip) => chip.kind !== 'waiting' && chip.kind !== 'ci'),
     runs = chips.flatMap((chip) => (chip.ci ? [{ chip, ci: chip.ci }] : [])),
     naming = ciRunNaming(runs.map(({ ci }) => ci)),
-    passiveRuns = runs.filter(({ ci }) => ci.runUrl === undefined),
-    linkedRuns = runs.filter(({ ci }) => ci.runUrl !== undefined);
+    passiveRuns = runs.filter(({ ci }) => runPage(ci) === undefined),
+    linkedRuns = runs.filter(({ ci }) => runPage(ci) !== undefined);
   // A line with nothing in it renders no row, whose insets would add an empty slot (HS2-CYA9RD).
   const empty = !showGauges && badges.length === 0 && passiveRuns.length === 0;
   if (empty && !waiting && linkedRuns.length === 0) return undefined;

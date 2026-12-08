@@ -263,15 +263,16 @@ final annotation: the host/update metadata shares the Resources header's left ed
   feedback answer in the project's hosted Git stores. Explicit review requests without open feedback
   and tickets from other providers do not count. Its accessible name is "Show tickets waiting on you (N)".
   The expanded variant's Needs you row is not an action.
-- **CI run action (HS2-P46CQ5).** In compact mode a CI chip whose run reports a page (`run_url`, for
-  GitHub the Actions run) is also its own action `Chip`: clicking it, or Enter or
-  Space, opens that page through the app's one window-opening path (`openExternal`, the system browser
-  in the desktop app, a new tab on the web). Its accessible name is
-  the chip text followed by "open the <run> run" (for example "CI · 1:05: open the main CI run"). It
-  keeps its Clear CI Status target for the section's context menu. A run without a page keeps a
-  passive badge. Kerf `Chip` takes no
-  `title` yet (KF-AYF812), so each action chip's hover
-  title rides on an app wrapper that adds no box (`display: contents`).
+- **CI run link (HS2-P46CQ5, HS2-AS98S9).** In compact mode a CI chip whose run reports an http(s)
+  page (`run_url`, for GitHub the Actions run) is a native Kerf link `Chip` (`href`, `external`):
+  clicking it, or pressing Enter on it, opens that page in a new tab on the web, and the desktop shell
+  sends the same new-window request to the system browser (HS2-0A7FWS). Its accessible name (`ariaLabel`)
+  is the chip text followed by "open the <run> run", and Kerf adds "(opens in new tab)" (for example
+  "CI · 1:05: open the main CI run (opens in new tab)"). It
+  keeps its Clear CI Status target for the section's context menu. A run without a page, or with a page
+  that is not http(s), keeps a passive badge.
+- **Hover hints (HS2-AS98S9).** The Needs-you and CI chips carry their hover hint as Kerf `Chip`'s own
+  native `title` (KF-AYF812); the interim app wrapper and its stylesheet are gone.
 - **Disclosure retired (HS2-D1QK9S).** `ProjectLiveSection` has no compact/detail toggle. The
   `toggle-live-section` action, its handler, the persisted `liveSectionExpanded` workspace preference
   (ignored when an older record still has it) and the HS2-6NWFWH **Show live details** fallback label

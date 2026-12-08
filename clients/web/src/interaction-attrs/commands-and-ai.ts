@@ -19,7 +19,6 @@ export const COMMANDS_AND_AI_ACTIONS = {
   /** The Live section context menu's Clear CI Status for a run shown as unknown (HS2-7PSBHQ). */
   clearLiveCi: action('clear-live-ci'),
   /** A compact Live CI chip whose run has a page: open it in the browser (HS2-P46CQ5). */
-  openLiveCiRun: action('open-live-ci-run'),
   toggleDrive: action('toggle-drive'),
   toggleDriveOptions: action('toggle-drive-options'),
   selectDriveDefault: action('select-drive-default'),

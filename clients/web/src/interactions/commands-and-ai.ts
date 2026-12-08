@@ -58,7 +58,6 @@ import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notificati
 import { beginInteractionTiming } from '../interaction-performance';
 import { chordFromEvent, saveShortcutOverrides, type ShortcutChord, shortcutDef } from '../keyboard-shortcuts';
 import { loadLucideCatalog } from '../lucide-catalog';
-import { openExternal } from '../open-external';
 import {
   AUTOMATION_SCOPED_KEYS,
   PROJECT_GENERAL_SCOPED_KEYS,
@@ -465,13 +464,6 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.toggleCommandGroup.selector, () => {
       commandGroupExpanded.value = !commandGroupExpanded.value;
       persistWorkspacePreferences();
-    }),
-  );
-  // HS2-P46CQ5: a compact Live CI chip opens its run's page; the desktop shell routes it to the system browser.
-  lifetime.add(
-    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.openLiveCiRun.selector, (_event, target) => {
-      const url = (target as HTMLElement).dataset.runUrl;
-      if (url && /^https?:\/\//.test(url)) openExternal(url, '_blank', 'noopener');
     }),
   );
   lifetime.add(

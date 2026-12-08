@@ -591,11 +591,7 @@
           "name": "ProjectLiveSection"
         }
       ],
-      "sourceLinks": [
-        "src/components/project-live-section.tsx",
-        "src/components/project-live-section.css",
-        "src/project-live-summary.ts"
-      ],
+      "sourceLinks": ["src/components/project-live-section.tsx", "src/project-live-summary.ts"],
       "composition": {
         "parents": {
           "mode": "any",

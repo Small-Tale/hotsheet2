@@ -811,8 +811,8 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
     const live = sidebar.locator('[data-component="project-live-section"]');
     await expect(live).toHaveAttribute('data-mode', 'compact', { timeout: 30_000 });
     const chip = live.locator('[data-live-chip="ci"]'),
-      // The run has a page, so the chip is an action and its hover title is on its hint (HS2-P46CQ5).
-      hint = live.locator('[data-live-chip-hint="ci"]');
+      // The run has a page, so the chip is a link with its own hover title (HS2-P46CQ5, HS2-AS98S9).
+      hint = chip;
     await expect(chip).toHaveCount(0);
 
     // Queued first: a word, no clock. (A later report only replaces it when it did not start earlier.)
@@ -930,13 +930,13 @@ test('HS2-JR5ADM leaves the branch row fixed when the CI clock changes format @c
     const sidebar = page.getByRole('region', { name: 'Project sidebar' }).first(),
       live = sidebar.locator('[data-component="project-live-section"]'),
       chip = live.locator('[data-live-chip="ci"]').filter({ hasText: /^CI · /u }),
-      linkedChip = live.getByRole('button', { name: /^Platforms · /u }),
+      linkedChip = live.getByRole('link', { name: /^Platforms · /u }),
       waiting = live.locator('[data-live-chip="waiting"]'),
       branch = sidebar.locator('[data-component="repository-summary"]');
     await expect(branch).toContainText('main');
     await expect(waiting).toBeVisible();
     await expect(chip).toHaveText('CI · 1:05');
-    await expect(linkedChip).toHaveAttribute('data-run-url', runUrl);
+    await expect(linkedChip).toHaveAttribute('href', runUrl);
     // HS2-T1N4H8: the runs share the one flow row with Needs you instead of a line each.
     await expect(live.locator('[data-live-ci-line]')).toHaveCount(0);
     await expect(live.locator('[data-live-compact-row] [data-live-chip="ci"]')).toHaveCount(2);
@@ -1174,11 +1174,8 @@ test('HS2-D3JJ49 shows each running CI run as its own chip @ci-webkit', async ({
     await expect(live.getByRole('button', { name: /^Show live details/ })).toHaveCount(0);
     await expect(platforms).toHaveCount(1);
     await expect(ci).toHaveCount(1);
-    // A CI chip whose run has a page is an action; its hover title is on its hint wrapper (KF-AYF812).
-    await expect(live.locator('[data-live-chip-hint]').filter({ hasText: /^Platforms · / })).toHaveAttribute(
-      'title',
-      /^main Platforms running for \d+:\d\d · 9f8e7d6$/u,
-    );
+    // A CI chip whose run has a page is a link carrying its own hover title (HS2-AS98S9, KF-AYF812).
+    await expect(platforms).toHaveAttribute('title', /^main Platforms running for \d+:\d\d · 9f8e7d6$/u);
     await expect(platforms).toHaveAttribute('data-ci-clear-workflow', 'Platforms');
     // Both clocks tick.
     const before = await platforms.textContent();
@@ -1236,8 +1233,8 @@ test('HS2-7PSBHQ clears one CI run from the Live section context menu', async ({
     await expect(menu).toHaveCount(0);
 
     // The context-menu key on a focused CI chip offers that run, at the chip. The passive Live line has no
-    // toggle (HS2-NJE8DW); a run with a page is a focusable chip action.
-    const platformsAction = live.getByRole('button', { name: /: open the main Platforms run$/ });
+    // toggle (HS2-NJE8DW); a run with a page is a focusable link chip (HS2-AS98S9).
+    const platformsAction = live.getByRole('link', { name: /: open the main Platforms run \(opens in new tab\)$/u });
     await platformsAction.focus();
     // HS2-VWB4KK: the app handles the key itself, so every engine opens the menu below the focused chip.
     for (const key of ['Shift+F10', 'ContextMenu']) {
@@ -2107,6 +2104,8 @@ test('the Live Needs-you chip searches for exactly the tickets waiting on you wi
       .locator('[data-component="project-live-section"]');
     const chip = live.getByRole('button', { name: 'Show tickets waiting on you (2)' });
     await expect(chip).toBeVisible({ timeout: 30_000 });
+    // HS2-AS98S9: the hover hint is the action chip's own native title.
+    await expect(chip).toHaveAttribute('title', 'Needs you · 2 tickets waiting on you');
     await expect(page.locator(`[data-ticket-slug="${reviewOnly.slug}"]`)).toBeVisible();
     await expect(live).toHaveAttribute('data-mode', 'compact');
     await page.screenshot({ path: test.info().outputPath('hs2-15tcan-live-chip-1280.png') });
@@ -2150,14 +2149,17 @@ test('a Live CI chip opens its run page (HS2-P46CQ5)', async ({ page }) => {
   try {
     await page.setViewportSize({ width: 1280, height: 900 });
     await openProject(page, server);
-    // Record the opened URL instead of leaving the app; the desktop shell routes the same call.
-    await page.evaluate(() => {
-      const opened: string[] = [];
-      (window as unknown as { opened: string[] }).opened = opened;
-      window.open = (url?: string | URL) => {
-        opened.push(String(url));
-        return null;
-      };
+    // HS2-AS98S9: the chip is a native link opened in a new tab (the desktop shell sends the same
+    // new-window request to the system browser, HS2-0A7FWS). The run page is stubbed, never fetched.
+    await page
+      .context()
+      .route('https://github.com/**', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<title>run</title>' }),
+      );
+    const opened: string[] = [];
+    page.context().on('page', (popup) => {
+      opened.push(popup.url());
+      void popup.close();
     });
     const live = page
       .locator('section[aria-label="Project sidebar"]')
@@ -2165,18 +2167,21 @@ test('a Live CI chip opens its run page (HS2-P46CQ5)', async ({ page }) => {
       .locator('[data-component="project-live-section"]');
     await expect(live).toHaveAttribute('data-mode', 'compact', { timeout: 30_000 });
     await fixture.report(7, 'CI', 'in_progress', Date.now() - 65_000);
-    const chip = live.getByRole('button', { name: /^CI · \d+:\d\d: open the main CI run$/u });
+    const chip = live.getByRole('link', {
+      name: /^CI · \d+:\d\d: open the main CI run \(opens in new tab\)$/u,
+    });
     await expect(chip).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: test.info().outputPath('hs2-p46cq5-ci-chip.png') });
+    await expect(chip).toHaveAttribute('target', '_blank');
+    await expect(chip).toHaveAttribute('rel', /noopener/u);
+    await expect(chip).toHaveAttribute('title', /^main CI running for \d+:\d\d · /u);
     await chip.click();
-    await expect
-      .poll(() => page.evaluate(() => (window as unknown as { opened: string[] }).opened))
-      .toEqual(['https://github.com/acme/widgets/actions/runs/7']);
+    await expect.poll(() => opened).toEqual(['https://github.com/acme/widgets/actions/runs/7']);
     await expect(live).toHaveAttribute('data-mode', 'compact');
     // The keyboard reaches it too; the rest of the passive line has no toggle (HS2-NJE8DW).
     await chip.focus();
     await page.keyboard.press('Enter');
-    await expect.poll(() => page.evaluate(() => (window as unknown as { opened: string[] }).opened.length)).toBe(2);
+    await expect.poll(() => opened.length).toBe(2);
     await expect(live).toHaveAttribute('data-mode', 'compact');
     await expect(live.getByRole('button', { name: /^Show live details/ })).toHaveCount(0);
   } finally {

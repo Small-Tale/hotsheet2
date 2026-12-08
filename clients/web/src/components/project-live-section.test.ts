@@ -31,7 +31,10 @@ describe('ProjectLiveSection (HS2-F788GW)', () => {
     // The explanations are titles and accessible names only.
     // HS2-15TCAN: the Needs-you chip is its own action, named for what it shows.
     expect(markup).toContain('aria-label="Show tickets waiting on you (2)"');
-    expect(markup).toContain('title="Needs you · 2 tickets waiting on you"');
+    // HS2-AS98S9: the hint is the action chip's own native title.
+    expect(markup).toMatch(
+      /<button[^>]*title="Needs you · 2 tickets waiting on you"[^>]*data-live-chip="waiting"|<button[^>]*data-live-chip="waiting"[^>]*title="Needs you · 2 tickets waiting on you"/u,
+    );
     expect(markup).toContain('title="HS2-R76MMW past ETA by 18m"');
     expect(markup).not.toContain('>Needs you<');
     expect(markup).not.toContain('data-live-row');
@@ -235,21 +238,31 @@ describe('ProjectLiveSection main CI (HS2-57BYEA)', () => {
     }
   });
 
-  it('makes a CI chip whose run has a page its own action in the compact flow (HS2-P46CQ5)', () => {
+  it('makes a CI chip whose run has a page a native link in the compact flow (HS2-P46CQ5, HS2-AS98S9)', () => {
     const url = 'https://github.com/example/repo/actions/runs/42';
     const linked = projectLiveSummary([{ ...demoLiveState('quiet'), ci: { ...ci, run_url: url } }], DEMO_LIVE_NOW_MS);
     const markup = String(ProjectLiveSection({ summary: linked }));
-    expect(markup).toContain('data-live-chip="ci"');
-    expect(markup).toMatch(/<button[^>]*data-action="open-live-ci-run"[^>]*>/);
-    expect(markup).toContain(`data-run-url="${url}"`);
-    expect(markup).toContain('aria-label="CI failed: open the main CI run"');
-    // Its hover title rides on an app wrapper until Kerf's Chip takes one (KF-AYF812).
-    expect(markup).toContain('title="main CI failed · 9f8e7d6" data-live-chip-hint="ci"');
+    const anchor = /<a\b[^>]*data-live-chip="ci"[^>]*>/u.exec(markup)?.[0] ?? '';
+    expect(anchor).toContain(`href="${url}"`);
+    expect(anchor).toContain('target="_blank"');
+    expect(anchor).toMatch(/rel="[^"]*noopener/u);
+    // Kerf names the new tab after the app's text.
+    expect(anchor).toContain('aria-label="CI failed: open the main CI run (opens in new tab)"');
+    // HS2-AS98S9: its hover title is Kerf Chip's own native title (KF-AYF812), with no app wrapper.
+    expect(anchor).toContain('title="main CI failed · 9f8e7d6"');
+    expect(markup).not.toContain('data-live-chip-hint');
+    expect(markup).not.toContain('open-live-ci-run');
     // It keeps its Clear CI Status target for the section's context menu (HS2-7PSBHQ).
-    expect(markup).toContain('data-ci-clear-label="main CI"');
-    // A run without a page stays a passive badge; expanded mode has no separate action.
-    expect(String(ProjectLiveSection({ summary: failing }))).not.toContain('open-live-ci-run');
-    expect(String(ProjectLiveSection({ summary: linked, expanded: true }))).not.toContain('open-live-ci-run');
+    expect(anchor).toContain('data-ci-clear-label="main CI"');
+    // A run without a page stays a passive badge; expanded mode has no separate link.
+    expect(String(ProjectLiveSection({ summary: failing }))).not.toMatch(/<a\b[^>]*data-live-chip="ci"/u);
+    expect(String(ProjectLiveSection({ summary: linked, expanded: true }))).not.toMatch(/<a\b[^>]*data-live-chip/u);
+    // A page that is not http(s) never becomes a link (an older remote server's report).
+    const odd = projectLiveSummary(
+      [{ ...demoLiveState('quiet'), ci: { ...ci, run_url: 'file:///etc/hosts' } }],
+      DEMO_LIVE_NOW_MS,
+    );
+    expect(String(ProjectLiveSection({ summary: odd }))).not.toContain('file:///etc/hosts');
   });
 
   it('HS2-CZ0NY7 ends the passive CI runs with a "…" menu listing Clear CI Status for each shown run', () => {
