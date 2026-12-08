@@ -8,7 +8,10 @@ import {
   encodeHiddenTicketSlugs,
   isPlainTicketReselection,
   pruneTicketSelection,
+  restoreTicketSelection,
   selectAllTickets,
+  selectedTicketRows,
+  ticketSelectionKeys,
   updateGroupSelection,
   updateTicketSelection,
 } from './ticket-selection';
@@ -317,5 +320,86 @@ describe('HS2-YAME3D selection anchor pruning across live refreshes and filter c
     expect(hidden).toEqual({ anchor: 'e', selected: ['e'] });
     // Clearing the filter again ranges from the new anchor across every row.
     expect(shift(all, hidden, 'c').selected).toEqual(['c', 'd', 'e']);
+  });
+});
+
+describe('HS2-K2RBQK selection keys tell same-slug tickets from two sources apart', () => {
+  // Synthetic rows: two sources each expose HS2-SAME, and one ticket exists in only one source.
+  const rows = [
+    { qualified_id: 'markdown-a:01SAMEA', slug: 'HS2-SAME', title: 'Markdown copy' },
+    { qualified_id: 'github-b:42', slug: 'HS2-SAME', title: 'GitHub copy' },
+    { qualified_id: 'markdown-a:01ONLY', slug: 'HS2-ONLY', title: 'Only one source' },
+  ];
+  const keys = ticketSelectionKeys(rows);
+  const [markdown, github, only] = keys;
+
+  it('keys every row by its qualified id, so same-slug rows stay distinct', () => {
+    expect(keys).toEqual(['markdown-a:01SAMEA', 'github-b:42', 'markdown-a:01ONLY']);
+    expect(new Set(keys).size).toBe(rows.length);
+  });
+
+  it('selects one source without selecting its same-slug sibling, then toggles the sibling in and out', () => {
+    let state = updateTicketSelection(keys, { selected: new Set() }, github);
+    expect([...state.selected]).toEqual([github]);
+    expect(selectedTicketRows(rows, [...state.selected]).map((row) => row.title)).toEqual(['GitHub copy']);
+    state = updateTicketSelection(keys, state, markdown, { toggle: true });
+    expect([...state.selected]).toEqual([github, markdown]);
+    expect(state.anchor).toBe(markdown);
+    state = updateTicketSelection(keys, state, github, { toggle: true });
+    expect([...state.selected]).toEqual([markdown]);
+    expect(isPlainTicketReselection([...state.selected], markdown, markdown)).toBe(true);
+    expect(isPlainTicketReselection([...state.selected], github, github)).toBe(false);
+  });
+
+  it('ranges by position between same-slug rows rather than by slug', () => {
+    const anchored = updateTicketSelection(keys, { selected: new Set() }, only);
+    const range = updateTicketSelection(keys, anchored, github, { range: true });
+    expect([...range.selected]).toEqual([github, only]);
+    expect(range.anchor).toBe(only);
+    expect(adjacentTicketSlug(keys, markdown, 1)).toBe(github);
+    expect(adjacentTicketSlug(keys, github, -1)).toBe(markdown);
+  });
+
+  it('prunes only the source whose row left, and its anchor with it', () => {
+    const live = new Set([markdown, only]);
+    expect(pruneTicketSelection(live, { anchor: github, selected: [github, markdown] })).toEqual({
+      anchor: undefined,
+      selected: [markdown],
+    });
+    expect(pruneTicketSelection(live, { anchor: markdown, selected: [github] })).toEqual({
+      anchor: markdown,
+      selected: [],
+    });
+  });
+
+  it('selects and deselects a group of one source without touching the sibling source', () => {
+    const plain = updateGroupSelection(keys, { selected: new Set() }, [github, only]);
+    expect([...plain.selected]).toEqual([github, only]);
+    const withSibling = updateTicketSelection(keys, plain, markdown, { toggle: true });
+    const removed = updateGroupSelection(keys, withSibling, [github, only], { toggle: true });
+    expect([...removed.selected]).toEqual([markdown]);
+    expect(selectAllTickets(keys).selected.size).toBe(3);
+    expect(collectionTicketSlugs([{ slug: markdown }, { hiddenSlugs: [github, markdown] }])).toEqual([
+      markdown,
+      github,
+    ]);
+  });
+
+  it('resolves keys to their own rows in selection order and skips keys whose row left', () => {
+    expect(selectedTicketRows(rows, [only, github, 'gone:1', github]).map((row) => row.title)).toEqual([
+      'Only one source',
+      'GitHub copy',
+    ]);
+    // A bare slug is not a key: it never resolves to either same-slug row.
+    expect(selectedTicketRows(rows, ['HS2-SAME', 'HS2-ONLY'])).toEqual([]);
+    expect(selectedTicketRows([], [markdown])).toEqual([]);
+  });
+
+  it('restores qualified keys, migrates an unambiguous legacy slug, and drops an ambiguous one', () => {
+    expect(restoreTicketSelection(rows, [github, 'HS2-ONLY', 'HS2-SAME', 'gone:1', github])).toEqual([github, only]);
+    expect(restoreTicketSelection(rows, [])).toEqual([]);
+    expect(restoreTicketSelection([], [markdown, 'HS2-ONLY'])).toEqual([]);
+    // With the sibling source unlinked, the legacy slug names one ticket again.
+    expect(restoreTicketSelection([rows[1]], ['HS2-SAME'])).toEqual([github]);
   });
 });

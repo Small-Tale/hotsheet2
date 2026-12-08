@@ -1,3 +1,10 @@
+/**
+ * Ticket selection reducers. Every function treats a ticket's identity as an opaque key and never
+ * parses it. Two linked sources can expose the same slug, so a key that must tell them apart is the
+ * row's source-qualified id (`connection_id:native_id`, `TicketRow.qualified_id`), never the bare
+ * slug (HS2-K2RBQK); `ticketSelectionKeys`, `selectedTicketRows`, and `restoreTicketSelection`
+ * convert between rows and those keys.
+ */
 export interface TicketSelectionState {
   anchor?: string;
   selected: ReadonlySet<string>;
@@ -156,4 +163,49 @@ export function adjacentTicketSlug(orderedSlugs: readonly string[], slug: string
   const index = orderedSlugs.indexOf(slug);
   if (index < 0) return orderedSlugs[0];
   return orderedSlugs[Math.max(0, Math.min(orderedSlugs.length - 1, index + delta))];
+}
+
+/** The fields a ticket row exposes for qualified selection (HS2-K2RBQK). */
+export interface QualifiedTicketRow {
+  readonly qualified_id: string;
+  readonly slug: string;
+}
+
+/** The selection keys of `rows`, in their order: each row's source-qualified id (HS2-K2RBQK). */
+export function ticketSelectionKeys(rows: readonly QualifiedTicketRow[]): string[] {
+  return rows.map((row) => row.qualified_id);
+}
+
+/**
+ * The rows a selection names, in selection order (HS2-K2RBQK). A key matches only the row with that
+ * qualified id, so a sibling source's ticket that shares the slug is never a target; a key whose row
+ * left resolves to nothing.
+ */
+export function selectedTicketRows<T extends QualifiedTicketRow>(rows: readonly T[], keys: readonly string[]): T[] {
+  const byKey = new Map(rows.map((row) => [row.qualified_id, row]));
+  return [...new Set(keys)].flatMap((key) => {
+    const row = byKey.get(key);
+    return row ? [row] : [];
+  });
+}
+
+/**
+ * Restore a persisted selection against the live rows (HS2-K2RBQK). A qualified key restores when its
+ * row is live. An entry saved before selection was qualified is a bare slug: it restores only when
+ * exactly one live row carries that slug, since with two sources sharing it the saved selection
+ * cannot say which ticket was meant. Order follows the stored entries, without duplicates.
+ */
+export function restoreTicketSelection(rows: readonly QualifiedTicketRow[], stored: readonly string[]): string[] {
+  const keys = new Set(rows.map((row) => row.qualified_id)),
+    bySlug = new Map<string, string[]>();
+  for (const row of rows) bySlug.set(row.slug, [...(bySlug.get(row.slug) ?? []), row.qualified_id]);
+  const restored = new Set<string>();
+  for (const entry of stored) {
+    if (keys.has(entry)) restored.add(entry);
+    else {
+      const matches = bySlug.get(entry);
+      if (matches?.length === 1) restored.add(matches[0]);
+    }
+  }
+  return [...restored];
 }
