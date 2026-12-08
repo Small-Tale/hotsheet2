@@ -5,10 +5,12 @@ import { installTerminalFixture, project } from './terminal-feedback-fixture';
 
 test.use({ deviceScaleFactor: 2 });
 
-// HS2-MDJCV9 supersedes HS2-A7QPW4's shrink-then-scroll: a local project tab keeps its full width and the
-// strip scrolls. At 1024px with the drawer grid open the strip is narrower than this one tab, so the
-// ellipsis below is Kerf's interim strip-width fallback (KF-NC70QT, KF-0M3ZPT), not a shrink.
-test('fits a project tab wider than its strip to the strip at medium width with the drawer grid open (HS2-A7QPW4)', async ({
+// HS2-MDJCV9 supersedes HS2-A7QPW4's shrink-then-scroll: a local project tab keeps its full width. At
+// 1024px with the drawer grid open the bar has no room left for this tab, so the strip yields its stages:
+// the Global Dashboards buttons fold into one menu and the launcher compacts to "Ticket…", which gives the
+// tab its whole name back. Kerf's interim strip-width cut (KF-NC70QT, KF-0M3ZPT) shows only until the
+// stages yield, so the settled state asserted below is the unellipsized name.
+test('keeps a project tab name whole at medium width with the drawer grid open by yielding the strip (HS2-A7QPW4)', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -21,6 +23,9 @@ test('fits a project tab wider than its strip to the strip at medium width with 
   const tab = page.locator('[data-component="project-tab-bar"] [data-tab-kind="project"]');
   const label = tab.locator('.kui-tab-bar-item__name');
   const strip = page.locator('[data-component="project-tab-bar"] .kui-tab-bar__tabs');
+  const bar = page.locator('.project-tab-bar:not(.project-tab-bar--mobile)');
+  const launcher = bar.locator('[data-component="quick-ticket-composer-launcher"]');
+  const dashboardMenu = bar.locator('[data-dashboard-menu]');
   const geometry = () =>
     tab.evaluate((element) => {
       const name = element.querySelector<HTMLElement>('.kui-tab-bar-item__name')!;
@@ -35,9 +40,14 @@ test('fits a project tab wider than its strip to the strip at medium width with 
     });
   await expect(label).toHaveText('Terminal feedback');
   await expect.poll(geometry).toMatchObject({ ellipsized: false, insideStrip: true });
+  await expect(launcher).toHaveText('New ticket…');
+  await expect(dashboardMenu).toHaveCount(0);
   await page.screenshot({ path: 'target/visual-captures/hs2-a7qpw4-wide.png', animations: 'disabled' });
   await page.setViewportSize({ width: 1024, height: 900 });
-  await expect.poll(geometry).toEqual({ ellipsized: true, textOverflow: 'ellipsis', insideStrip: true });
+  // Both stages yield, and the name comes back whole inside the strip.
+  await expect(dashboardMenu).toBeVisible();
+  await expect(launcher).toHaveText('Ticket…');
+  await expect.poll(geometry).toEqual({ ellipsized: false, textOverflow: 'ellipsis', insideStrip: true });
   await expect(strip).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-a7qpw4-after-1024.png', animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 900 });
@@ -45,6 +55,9 @@ test('fits a project tab wider than its strip to the strip at medium width with 
   await page.screenshot({ path: 'target/visual-captures/hs2-a7qpw4-narrow.png', animations: 'disabled' });
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect.poll(geometry).toMatchObject({ ellipsized: false, insideStrip: true });
+  // Room returns once the bar has it: the full launcher label and the dashboard buttons.
+  await expect(launcher).toHaveText('New ticket…');
+  await expect(dashboardMenu).toHaveCount(0);
   await page.screenshot({ path: 'target/visual-captures/hs2-a7qpw4-wide-again.png', animations: 'disabled' });
 });
 
