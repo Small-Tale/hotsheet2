@@ -27,11 +27,11 @@
   position: fixed;
   inset: auto;
   max-width: none;
-  top: remify(56px);
+  top: calc(remify(128px) + var(--hs-project-strip-height));
   right: remify(16px);
   width: min(remify(704px), calc(100vw - remify(32px)));
   height: auto;
-  max-height: calc(100dvh - remify(72px));
+  max-height: calc(100dvh - env(safe-area-inset-bottom) - remify(136px) - var(--hs-project-strip-height));
   margin: 0;
   padding: 0;
   overflow-y: auto;
@@ -54,12 +54,23 @@
 .permission-request-popup[data-layer='top']::backdrop {
   background: transparent;
 }
+/* Above phone widths the shell's popup opens 8px below the top of the main column's work area, so the
+   project strip, any state banner and the page header's title and New ticket… action stay visible and
+   reachable while a request waits (HS2-P2TP1P). It keeps the column's right edge and width, lies over an
+   expanded terminal drawer, and ends at least 8px above the viewport's bottom safe area, scrolling past
+   that. Without a work area (the UX demo's stage stands in for the main column) it keeps 56px below the
+   column's top. Without anchor positioning it assumes the 60px Workbench header, the project strip and a
+   60px page header row, the tallest desktop arrangement (the base rule above). */
 @supports (position-anchor: --app-shell-main) {
   .permission-request-popup[data-layer='top'] {
     position-anchor: --app-shell-main;
-    top: calc(anchor(top, 0px) + remify(56px));
+    /* Both insets bound the box; it keeps its content height up to that bound. */
+    align-self: start;
+    top: max(calc(anchor(top, 0px) + remify(56px)), calc(anchor(--app-shell-work-area top, 0px) + remify(8px)));
     right: calc(anchor(right, 0px) + remify(16px));
+    bottom: calc(env(safe-area-inset-bottom) + remify(8px));
     width: min(remify(704px), calc(anchor-size(width, 100vw) - remify(32px)));
+    max-height: stretch;
   }
 }
 @media (max-width: remify(672px)) {
@@ -87,6 +98,8 @@
 @media (max-width: remify(672px)) {
   .permission-request-popup[data-layer='top'] {
     top: calc(env(safe-area-inset-top) + remify(60px) + var(--hs-project-strip-height) + remify(8px));
+    /* The desktop bottom bound (HS2-P2TP1P) gives way to the phone's own height bound. */
+    bottom: auto;
     max-height: calc(
       100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - remify(76px) - var(--hs-project-strip-height)
     );

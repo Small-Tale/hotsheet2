@@ -163,6 +163,15 @@ describe('permission presentation components', () => {
     expect(readFileSync(resolve(import.meta.dirname, 'app-shell.css'), 'utf8')).toContain(
       'anchor-name: --app-shell-main;',
     );
+    // Above phone widths it opens 8px below the work area, clear of the strip and page header, and
+    // keeps 56px below a main column without one (the UX demo stage) (HS2-P2TP1P).
+    expect(css).toContain(
+      'top: max(calc(anchor(top, 0px) + remify(56px)), calc(anchor(--app-shell-work-area top, 0px) + remify(8px)));',
+    );
+    expect(css).toMatchSource(/bottom:calc\(env\(safe-area-inset-bottom\) \+ remify\(8px\)\);[^}]*max-height:stretch;/);
+    expect(readFileSync(resolve(import.meta.dirname, 'app-shell.css'), 'utf8')).toMatchSource(
+      /\.app-shell__work-area \{[^}]*anchor-name:--app-shell-work-area;/,
+    );
   });
 
   it('restores a failed decision as an actionable popup with its communication error', () => {

@@ -4347,7 +4347,12 @@ unavailable, and uses the full-width phone placement below 672px (HS2-ZESCM2). T
 8px below the project strip at the main column's top, also when a narrow toolbar wraps onto more rows,
 so the Project select and the strip's other actions stay tappable while a request waits; it spans the
 viewport with 8px insets, lies over an expanded terminal drawer, and scrolls within the viewport when
-short (HS2-5FNTY7). While Settings →
+short (HS2-5FNTY7). Above 672px it opens 8px below the top of the main column's work area
+(`anchor-name: --app-shell-work-area`), so the project strip, any state banner and the page header's
+title and New ticket… action stay visible and reachable at every desktop width; it keeps 16px from
+the column's right edge and scrolls once it would come within 8px of the viewport's bottom. Without
+anchors it assumes the tallest desktop arrangement (Workbench header, strip and page header row)
+(HS2-P2TP1P). While Settings →
 Permissions shows, the shell does not float the popup over the form; the category lays the same
 popup out in flow above its Automatic Decision and After Visible For controls, 24px apart, so a
 pointer reaches those controls while a request waits and the countdown keeps running because the

@@ -62,8 +62,11 @@
 .app-shell__banner:not(:has(> *)) {
   display: none;
 }
+/* The work area anchors the desktop permission popup's top, below the strip, banners and page header
+   (HS2-P2TP1P). */
 .app-shell__work-area {
   position: relative;
+  anchor-name: --app-shell-work-area;
   display: flex;
   min-width: 0;
   min-height: 0;
