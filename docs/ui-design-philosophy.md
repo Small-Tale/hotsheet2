@@ -139,8 +139,9 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
 - Project tabs and terminal drawer tabs never ellipsize to make room (HS2-MDJCV9, maintainer
   decision). Each tab takes the width its name and icons need through Kerf's public
   `TabBarItem nameOverflow="visible"` with no `labelMaxWidth` or `nameTruncate`, and the strip
-  scrolls with its edge marks and snap (a selected final tab left partly clipped by a short
-  snap is HS2-R7ATJS). Kerf still fits a single tab wider than its whole strip
+  scrolls with its edge marks and snap. A clipped selected drawer tab is revealed at its own
+  snap position, not its nearest edge, so the snap never settles on an earlier tab (HS2-R7ATJS,
+  interim for Kerf gap KF-10VP2S). Kerf still fits a single tab wider than its whole strip
   to the strip with an ellipsis (KF-0M3ZPT); content-sized tabs are requested as KF-NC70QT.
   `kerf-ui-profile.test.ts # HS2-MDJCV9` pins the rule.
 

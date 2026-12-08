@@ -4917,7 +4917,7 @@ The tap-to-focus full screen also offers Search in its floating controls, which 
 Tapping the terminal while the bar is open keeps it; another terminal starts without it. Widening to
 the desktop layout ends full screen, and a search typed in the bar continues in the rail's field with
 the focus. Tablets and desktops keep the rail field. A long query still wraps the field
-and widens Kerf's end zone beyond the field's width (Kerf gap `KF-X9A8X9`). Whenever the drawer tab strip's fit changes (a resize, or the extra rail controls), the selected drawer tab is scrolled back into view through Kerf's `onFitChange` report. Its grid tab
+and widens Kerf's end zone beyond the field's width (Kerf gap `KF-X9A8X9`). Whenever the drawer tab strip's fit changes (a resize, or the extra rail controls), the selected drawer tab is scrolled back into view through Kerf's `onFitChange` report. The strip snaps to tab starts, so a clipped selected tab is aligned at its own start (its snap position) rather than its nearest edge, which the snap would otherwise settle on an earlier tab and leave the selected one cut off (HS2-R7ATJS, Kerf gap `KF-10VP2S`). Its grid tab
 never shrinks when terminal tabs consume the available width. The shared Kerf tab strip sizes to
 its tabs until the rail is exhausted, then scrolls horizontally; its growing trailing slot keeps
 the explicit quiet pill-shaped plus action immediately after the last tab and the drawer action

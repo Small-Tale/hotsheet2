@@ -117,8 +117,8 @@ for (const scheme of ['light', 'dark'] as const)
         .poll(() => tabNames(page, projectTabs), `${label} project tabs`)
         .toEqual(width < 640 ? [] : width < 1440 ? interimCut([projectName]) : whole([projectName]));
       await page.screenshot({ path: `target/visual-captures/hs2-mdjcv9-${browserName}-${scheme}-${label}-grid.png` });
-      // Selecting the last drawer tab scrolls it wholly into view; no tab shrinks to make room (a short
-      // snap that can leave it partly clipped in a wider overflowing strip is HS2-R7ATJS).
+      // Selecting the last drawer tab scrolls it wholly into view; no tab shrinks to make room. The
+      // short-snap reveal in wider overflowing strips is pinned in drawer-tab-reveal.spec.ts (HS2-R7ATJS).
       const last = drawer.locator('[data-tab-kind="terminal"][data-terminal-id="deploy"]');
       await last.getByRole('tab').click();
       await expect(last).toHaveAttribute('data-selected', 'true');
