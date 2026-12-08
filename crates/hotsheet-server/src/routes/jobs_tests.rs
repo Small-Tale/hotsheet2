@@ -35,6 +35,11 @@ impl Drop for Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::configured(|state| state)
+    }
+
+    /// A fixture whose state `configure` adjusts before its Job watcher and router start.
+    fn configured(configure: impl FnOnce(AppState) -> AppState) -> Self {
         let root = tempfile::tempdir().unwrap();
         let home = root.path().join("home");
         let code = root.path().join("code");
@@ -52,13 +57,15 @@ impl Fixture {
             )
             .unwrap()
             .id;
-        let state = AppState::new(tickets, SECRET.into())
-            .unwrap()
-            .with_machine_home(&home)
-            .with_checkout_registry(home.join("checkouts.json"))
-            .with_default_codex_home(home.join("no-codex"))
-            .with_remote_auth(home.join("remote-auth.json"))
-            .unwrap();
+        let state = configure(
+            AppState::new(tickets, SECRET.into())
+                .unwrap()
+                .with_machine_home(&home)
+                .with_checkout_registry(home.join("checkouts.json"))
+                .with_default_codex_home(home.join("no-codex"))
+                .with_remote_auth(home.join("remote-auth.json"))
+                .unwrap(),
+        );
         let stream = InProcessStream::default();
         state
             .job_watch
@@ -1022,4 +1029,61 @@ async fn hs2_eywd98_reported_writes_publish_jobs_changed_without_a_file_event() 
     .await;
     assert_ne!(status, StatusCode::OK);
     assert_eq!(published(&fx), 3);
+}
+
+#[tokio::test]
+async fn hs2_h36qps_a_followed_ci_report_publishes_its_watch_job_without_a_file_event() {
+    // The server writes the GitHub Actions watch Job inside the CI report. An open client must
+    // hear of it at once, not when the platform file-event service delivers the write, which
+    // this fixture never does unless a test reports one.
+    struct Monitor;
+    impl hotsheet_orchestration::JobMonitor for Monitor {
+        fn ensure(&self, _home: &std::path::Path) -> std::io::Result<bool> {
+            Ok(false)
+        }
+    }
+    struct Token;
+    impl crate::ci_follow::TokenProbe for Token {
+        fn available(&self, _home: &std::path::Path) -> bool {
+            true
+        }
+    }
+    let fx = Fixture::configured(|state| {
+        state.with_ci_follow(crate::ci_follow::CiFollow::new(
+            Some(Arc::new(Monitor)),
+            Arc::new(Token),
+        ))
+    });
+    let published = |fx: &Fixture| {
+        fx.state
+            .event_log
+            .lock()
+            .unwrap()
+            .recent_job_change_cursors(&fx.checkout)
+            .len()
+    };
+    assert_eq!(published(&fx), 0);
+    let (status, answer, _) = request(
+        &fx.router,
+        "POST",
+        &format!("/checkouts/{}/ci-status", fx.checkout),
+        &[("x-hotsheet-secret", SECRET)],
+        Some(json!({
+            "status": "in_progress",
+            "branch": "main",
+            "sha": "9f8e7d6c5b4a0000000000000000000000000000",
+            "workflow": "Platforms",
+            "run_url": "https://github.com/acme/widgets/actions/runs/2",
+            "started_at_ms": 1_000,
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["follow"], "started", "{answer}");
+    assert_eq!(fx.store().list(&fx.checkout).unwrap().jobs.len(), 1);
+    assert_eq!(
+        published(&fx),
+        1,
+        "the followed report publishes its watch Job at once"
+    );
 }

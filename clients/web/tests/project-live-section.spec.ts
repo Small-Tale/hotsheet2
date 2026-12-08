@@ -1220,6 +1220,11 @@ test('HS2-CZ0NY7 clears a CI run without a page from the Live line "…" menu by
       finished_at_ms: now - 60_000,
     });
     await expect(chips).toHaveCount(2, { timeout: 30_000 });
+    // HS2-H36QPS: the report's watch Job reaches the open Queue in every engine, whether the page's first
+    // read ran before the report (Chromium here) or after it (WebKit), so both capture the same Queue.
+    await expect(
+      page.getByRole('listbox', { name: 'Jobs' }).locator('[data-job-title]', { hasText: 'Platforms on main for' }),
+    ).toBeVisible({ timeout: 30_000 });
     const passive = chips.filter({ hasText: 'CI failed' });
     // The passive badge is no tab stop of its own.
     expect(

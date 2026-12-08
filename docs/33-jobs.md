@@ -1038,7 +1038,8 @@ The watcher canonicalizes its registered path, rescans at native readiness and
 refused starts, retries through the shared watcher's bounded backoff, suppresses
 duplicate snapshots, and stops publishing during server shutdown. Snapshot
 requests also reconcile a delayed native delivery. A write the server makes itself
-(an HTTP or MCP report, a cancellation, a dismissal) runs the same change scan as
+(an HTTP or MCP report, a cancellation, a dismissal, the GitHub Actions watch Job a
+CI status report starts or renews, HS2-H36QPS) runs the same change scan as
 soon as it is stored, so its invalidation never waits on the platform file-event
 service, which a loaded `fseventsd` can hold back for seconds (HS2-EYWD98).
 

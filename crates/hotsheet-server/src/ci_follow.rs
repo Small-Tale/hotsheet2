@@ -415,7 +415,13 @@ fn follow(
         return FollowState::NoToken;
     }
     let store = JobStore::at(&home);
-    let job = match watch_job(&store, checkout, &target, recheck) {
+    let watch = watch_job(&store, checkout, &target, recheck);
+    // HS2-H36QPS: publish the watch Job this server may just have written at once, as the
+    // Job routes do (HS2-EYWD98). Otherwise an open client lists it only when fseventsd
+    // delivers the file event, seconds late under load, while a client that loads later
+    // already shows it. An unchanged store publishes nothing.
+    let _ = state.start_job_watcher();
+    let job = match watch {
         None => return FollowState::None,
         // Only a re-check takes a final verdict; nothing is left to follow either way.
         // HS2-D3JJ49: a verdict that names no finished run settles nothing.
