@@ -40,6 +40,10 @@ pub fn write_to(state: &AppState, locations: &Locations, now_ms: i64) -> WriteRe
     for (dir, error) in &report.failed {
         tracing::warn!(dir = %dir.display(), %error, "could not write the screen saver snapshot");
     }
+    if report.written > 0 {
+        // HS2-VZ194K: after the file is in place, so a woken reader finds it.
+        state.note_screensaver_write();
+    }
     report
 }
 

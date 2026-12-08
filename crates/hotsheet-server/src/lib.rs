@@ -501,6 +501,9 @@ pub struct AppState {
     /// The home the macOS screen saver's snapshot locations derive from; `None` reads
     /// `HOTSHEET_SCREENSAVER_HOME` or `$HOME` (a test gives each server its own; HS2-MC2PSC).
     screensaver_home: Option<Arc<std::path::PathBuf>>,
+    /// HS2-VZ194K: how many screen saver snapshot writes this server finished, so a reader
+    /// can wait on the write itself rather than on the platform's file events.
+    screensaver_writes: Arc<tokio::sync::watch::Sender<u64>>,
     /// Machine-local checkout discovery. Checkout ids identify working directories and
     /// are intentionally separate from store ids and server authentication tokens.
     checkout_registry: hotsheet_ticketing::checkouts::CheckoutRegistry,
@@ -794,6 +797,7 @@ impl AppState {
             code_ref_watches: Arc::default(),
             default_codex_home: None,
             screensaver_home: None,
+            screensaver_writes: Arc::new(tokio::sync::watch::Sender::new(0)),
             checkout_registry: hotsheet_ticketing::checkouts::CheckoutRegistry::new(
                 machine_home.join("checkouts.json"),
             ),
@@ -1697,6 +1701,18 @@ impl AppState {
     pub fn with_screensaver_home(mut self, home: std::path::PathBuf) -> Self {
         self.screensaver_home = Some(Arc::new(home));
         self
+    }
+
+    /// HS2-VZ194K: the count of screen saver snapshot writes this server finished, which
+    /// changes after each one. macOS delivers a file event through `fseventsd`, which under
+    /// heavy file churn starts a stream or reports a write tens of seconds late; a reader
+    /// that must see one write waits here instead.
+    pub fn screensaver_writes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.screensaver_writes.subscribe()
+    }
+
+    pub(crate) fn note_screensaver_write(&self) {
+        self.screensaver_writes.send_modify(|count| *count += 1);
     }
 
     pub(crate) fn screensaver_locations(

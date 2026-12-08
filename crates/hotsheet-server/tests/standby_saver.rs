@@ -86,13 +86,14 @@ async fn start_work(router: &axum::Router) {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     let id = created["id"].as_str().unwrap();
-    call(
+    let (status, claimed) = call(
         router,
         "POST",
         &format!("/tickets/{id}/claim"),
         Some(json!({"worker": "w1", "lease_minutes": 30})),
     )
     .await;
+    assert_eq!(status, StatusCode::OK, "the claim failed: {claimed}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -151,38 +152,43 @@ async fn hs2_mzm988_an_empty_server_still_leaves_a_valid_snapshot() {
     assert_eq!(snapshot["live"]["stores"], json!([]));
 }
 
-/// Read the snapshot in `dir` once it reports `state` for its first store, waking on file
-/// events in `dir` rather than on a timer.
-fn wait_for_snapshot_state(dir: &Path, state: &str) -> Value {
-    use notify::Watcher as _;
-    let (tx, rx) = std::sync::mpsc::channel();
-    let mut watcher = notify::recommended_watcher(move |event| {
-        let _ = tx.send(event);
-    })
-    .unwrap();
-    watcher
-        .watch(dir, notify::RecursiveMode::NonRecursive)
-        .unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    let mut last = None;
-    loop {
-        // Checked after the watch starts, so a write that landed before it is still seen.
-        if let Ok(bytes) = std::fs::read(dir.join(SNAPSHOT_FILE))
-            && let Ok(value) = serde_json::from_slice::<Value>(&bytes)
-        {
-            if value["live"]["stores"][0]["state"] == state {
+/// Read the snapshot in `dir` once it reports `wanted` for its first store, woken by the
+/// server's own count of finished snapshot writes rather than by a timer.
+///
+/// HS2-VZ194K: this waited on macOS file events. Under a full local gate `fseventsd` fell so
+/// far behind that starting the watch took three minutes, or a write the router had made
+/// reached the watch after its 30 s deadline, and the test failed although the router kept
+/// the snapshot current. The deadline stays only as a bounded failure that says what was
+/// written.
+async fn wait_for_snapshot_state(state: &AppState, dir: &Path, wanted: &str) -> Value {
+    let mut writes = state.screensaver_writes();
+    let read = || {
+        std::fs::read(dir.join(SNAPSHOT_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+    };
+    let waited = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            // Marked seen before the read, so a write that lands meanwhile wakes the wait.
+            writes.borrow_and_update();
+            if let Some(value) = read()
+                && value["live"]["stores"][0]["state"] == wanted
+            {
                 return value;
             }
-            last = Some(value);
+            writes.changed().await.unwrap();
         }
-        if let Err(error) =
-            rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
-        {
-            panic!(
-                "the router never wrote state {state:?} to the snapshot ({error}); last snapshot: {last:?}"
-            );
-        }
-    }
+    })
+    .await;
+    waited.unwrap_or_else(|_| {
+        panic!(
+            "the router never wrote state {wanted:?} to the snapshot in {} writes; \
+             last snapshot: {:?}; live state now: {:?}",
+            *writes.borrow(),
+            read(),
+            hotsheet_server::live_state::current_all(state).stores,
+        )
+    })
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -204,12 +210,8 @@ async fn hs2_mzm988_the_running_router_keeps_the_snapshot_current_from_live_stat
 
     // A pushed live_state reaches the file without anyone asking for it. Without the server's own
     // saver home this directory does not exist for it, so nothing would arrive.
-    let waiter = {
-        let dir = dir.clone();
-        tokio::task::spawn_blocking(move || wait_for_snapshot_state(&dir, "active"))
-    };
     start_work(&router).await;
-    let snapshot = waiter.await.unwrap();
+    let snapshot = wait_for_snapshot_state(&state, &dir, "active").await;
     assert_eq!(snapshot["version"], 1);
     assert_eq!(snapshot["live"]["stores"][0]["store"], h.store_id.as_str());
     assert!(

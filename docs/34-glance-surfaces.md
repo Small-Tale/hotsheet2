@@ -662,7 +662,9 @@ without a device-management profile, so Hot Sheet reports the setting's state an
   forces it to a repository-local folder so no test touches the real container or `~/Library/Screen Savers`.
   That folder is shared by every test process, so a test that asserts the server's own snapshot gives its
   server a private saver home (`AppState::with_screensaver_home`); otherwise concurrent test servers overwrite
-  each other's snapshot (HS2-MC2PSC).
+  each other's snapshot (HS2-MC2PSC). Such a test waits for the write on the server's own count of finished
+  snapshot writes (`AppState::screensaver_writes`), not on file events: under heavy file churn `fseventsd`
+  took minutes to start a watch or reported a write after the test's deadline (HS2-VZ194K).
 - **Content.** The same as standby: project names and states are visible while the screen is locked. A
   counts-only mode is HS2-R7CXD5.
 - **Verification.** `clients/macos-screensaver/check.sh` builds the bundle, loads its principal class, hosts
