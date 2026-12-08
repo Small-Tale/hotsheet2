@@ -229,7 +229,9 @@ export function projectSidebarPanel(props: ProjectSidebarProps): SidebarPanelPar
       )}
     </List>
   );
-  const host = props.live?.host;
+  // Host Stats belongs to the Live activity feature area like the Live section (HS2-0F8V45); the
+  // runtime also withholds `live` while the feature is off.
+  const host = featureOn('live-activity') ? props.live?.host : undefined;
   // With one page, the Pane content owns scrolling and its fixed chrome follows it (HS2-4F4EBG).
   const content = host?.hasReport ? (
     <PagedView

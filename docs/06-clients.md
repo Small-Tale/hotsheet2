@@ -6798,6 +6798,8 @@ The list below is pinned in two places:
 
 - The two lists name the same ids, groups and defaults.
 - Every strip button, view-switcher choice, settings category, inspector tab and keyboard shortcut is either on its core list or tagged with a registered feature, through `data-feature="<id>"` or its kind's feature map.
+- Every item of the ticket row menu, the note actions menu and the drawer's New Drawer Item menu is either on its core list or tagged `data-feature="<id>"` (HS2-0F8V45). Items in the note and drawer menus disappear with their feature off; the row menu's tagged items (Not Working…, the group entries, Automatic) are gated by the ticket view surface, and the test pins those gates.
+- Every project sidebar section (the summary, Live, Host Stats, repository, Milestones, views, commands, Drive and chat) is either core or gated by its feature, checked by rendering the sidebar with each feature off (HS2-0F8V45).
 
 A new non-core entry point fails that test until it is registered.
 

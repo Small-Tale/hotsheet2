@@ -1,16 +1,30 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
+import { NoteCard } from './components/note-card';
+import { projectSidebarPanel, type ProjectSidebarProps } from './components/project-sidebar';
 import { SETTINGS_CATEGORY_FEATURES } from './components/settings-navigation';
+import { TerminalDrawer } from './components/terminal-drawer';
 import { INSPECTOR_TAB_FEATURES } from './components/ticket-inspector';
-import { FEATURE_AREAS, isFeatureId, VIEW_MODE_FEATURES } from './feature-areas';
+import { TicketRowContextMenu } from './components/ticket-row-context-menu';
+import {
+  allFeaturesOn,
+  FEATURE_AREAS,
+  type FeatureId,
+  featureSettings,
+  featureSettingsView,
+  isFeatureId,
+  resetFeatureSettings,
+  VIEW_MODE_FEATURES,
+} from './feature-areas';
 import { KEYBOARD_SHORTCUTS } from './keyboard-shortcuts';
 
 /**
  * HS2-3GJZGG policy: every non-core entry point belongs to a registered feature area. A new strip
- * button, view-switcher choice, settings category, inspector tab, or keyboard shortcut fails here
+ * button, view-switcher choice, settings category, inspector tab, keyboard shortcut, popup-menu item
+ * (row menu, note actions, New Drawer Item) or project sidebar section (HS2-0F8V45) fails here
  * until it is either added to the core list below (with a reason in review) or tagged with a
  * registered feature (`data-feature`, or the registry map its kind uses). The Features page and
  * docs/06-clients.md §6.12 list the areas.
@@ -85,7 +99,204 @@ const CORE = {
     'features',
   ],
   inspectorTabs: ['info', 'attachments'],
+  // HS2-0F8V45: popup-menu items by label (a trailing parenthetical, such as the current note type, is
+  // dropped). Field-value choices (category, priority, status values) are values, not entry points.
+  rowMenuItems: [
+    'Restore from Trash',
+    'Reopen Ticket',
+    'Verified',
+    'Toggle Up Next',
+    'Open ticket',
+    'Copy ticket ID',
+    'Set Milestone…',
+    'Change category',
+    'Change priority',
+    'Change Status',
+    'Close ticket…',
+    'Add tag',
+    'Remove tag',
+    'Duplicate ticket',
+    'Create follow-up',
+    'Move to Backlog',
+    'Archive ticket',
+    'Delete ticket',
+  ],
+  noteMenuItems: ['Change Type', 'Link as Feedback Response', 'Edit Timeline Summary'],
+  drawerNewItems: ['Terminal', 'AI shell'],
+  // HS2-0F8V45: project sidebar sections, by the component (or Kerf ListItem label / Button action)
+  // projectSidebarPanel renders. The Views section is core; only its Add view control is gated.
+  sidebarSections: ['ProjectSummary', 'ListItem Milestones', 'ViewNavigation'],
 } as const;
+
+/** Project sidebar sections (HS2-0F8V45): each gated one names its feature; every one names a marker. */
+const SIDEBAR_SECTIONS: Readonly<Record<string, { feature?: FeatureId; marker: string }>> = {
+  ProjectSummary: { marker: 'data-component="project-summary"' },
+  'ListItem Milestones': { marker: 'data-action="open-milestones"' },
+  ViewNavigation: { marker: 'data-component="view-navigation"' },
+  HostResourceSummary: { feature: 'live-activity', marker: 'data-host-resource-summary=' },
+  ProjectLiveSection: { feature: 'live-activity', marker: 'data-component="project-live-section"' },
+  HostStatsPage: { feature: 'live-activity', marker: 'data-host-stats-page=' },
+  RepositorySummary: { feature: 'repository-status', marker: 'data-component="repository-summary"' },
+  CommandNavigation: { feature: 'commands', marker: 'data-component="command-navigation"' },
+  DriveControl: { feature: 'drive', marker: 'data-component="drive-control"' },
+  DriveOptionsMenu: { feature: 'drive', marker: 'data-context-menu="drive-options"' },
+  'Button openConversation': { feature: 'ai-chat', marker: 'data-action="open-conversation"' },
+};
+
+/**
+ * Row-menu items the caller gates (HS2-0F8V45): the ticket view surface passes the prop that reveals
+ * each tagged item only while its feature is on.
+ */
+const ROW_MENU_CALLER_GATES: Readonly<Partial<Record<FeatureId, RegExp>>> = {
+  'not-working': /notWorkingAction:[^\n]*featureOn\('not-working'\)/,
+  'ticket-groups': /group:\s*!standalone && featureOn\('ticket-groups'\)/,
+  'auto-grouping': /automatic: featureOn\('auto-grouping'\)/,
+};
+
+interface MenuEntry {
+  label: string;
+  feature?: string;
+}
+
+/**
+ * The items of one rendered Kerf PopupMenu: from `root` (an attribute on the menu's root) to the
+ * next popup menu, or the whole markup. Field-value choices (`data-context-value`) are skipped.
+ */
+function popupMenuEntries(markup: string, root?: string): MenuEntry[] {
+  let region = markup;
+  if (root !== undefined) {
+    const start = markup.indexOf(root);
+    if (start < 0) return [];
+    // Search past the root's own opening tag, which may carry the popup-menu marker itself.
+    const next = markup.indexOf('data-component="popup-menu"', markup.indexOf('>', start));
+    region = markup.slice(start, next < 0 ? undefined : next);
+  }
+  return [
+    ...region.matchAll(
+      /<button([^>]*class="kui-popup-menu__item"[^>]*)>.*?<span class="kui-popup-menu__item-label">(.*?)<\/span>/gs,
+    ),
+  ]
+    .filter(([, tag]) => !tag.includes('data-context-value='))
+    .map(([, tag, label]) => ({
+      label: label.replace(/ \(.*\)$/s, ''),
+      feature: /data-feature="([\w-]+)"/.exec(tag)?.[1],
+    }));
+}
+
+/** Entries that are neither core nor tagged with a registered feature, or that are both. */
+function unclassifiedEntries(entries: readonly MenuEntry[], core: readonly string[]): string[] {
+  return entries
+    .filter(({ label, feature }) => core.includes(label) === (feature !== undefined && isFeatureId(feature)))
+    .map(({ label, feature }) => (feature ? `${label} (${feature})` : label));
+}
+
+/**
+ * The sections projectSidebarPanel renders: every app component it imports from a sibling module,
+ * plus its Kerf ListItems (by label) and Buttons (by action).
+ */
+function sidebarSectionNames(source: string): string[] {
+  const body = source.slice(
+    source.indexOf('export function projectSidebarPanel('),
+    source.indexOf('export function ProjectSidebar('),
+  );
+  const local = new Set(
+    [...source.matchAll(/import \{([^}]+)\} from '\.\/[\w-]+';/g)].flatMap((match) =>
+      match[1]
+        .split(',')
+        .map((name) => name.trim())
+        .filter((name) => /^[A-Z]/.test(name)),
+    ),
+  );
+  const names = [...body.matchAll(/<([A-Z]\w*)\b(?=([^>]*))/g)].flatMap(([, tag, attributes]) => {
+    if (local.has(tag)) return [tag];
+    if (tag === 'ListItem') return [`ListItem ${/^\s*label="([^"]+)"/.exec(attributes)?.[1] ?? '?'}`];
+    if (tag === 'Button') return [`Button ${/^\s*action=\{[\w.]*?(\w+)\.value\}/.exec(attributes)?.[1] ?? '?'}`];
+    return [];
+  });
+  return [...new Set(names)];
+}
+
+const SIDEBAR_PROPS: ProjectSidebarProps = {
+  completedToday: 1,
+  inProgress: 2,
+  completionTrend: [0, 1],
+  branch: 'main',
+  unpushed: 0,
+  uncommitted: 1,
+  views: [{ id: 'all', label: 'All Tickets', icon: 'all' }],
+  selectedViewId: 'all',
+  milestonesSelected: false,
+  commandGroupLabel: 'Commands',
+  commands: [{ id: 'test', label: 'Test', color: '#3b82f6', icon: 'test' }],
+  commandGroupExpanded: true,
+  driveRunning: false,
+  driveTool: 'codex',
+  driveOptionsOpen: true,
+  driveTools: [],
+  openCount: 7,
+  upNextCount: 3,
+  activeCount: 2,
+  page: 'host-stats',
+  live: {
+    callouts: [],
+    hostIsRemote: false,
+    host: {
+      hostName: 'Synthetic host',
+      hasReport: true,
+      report: { ageMs: 1_000, current: true },
+      cpu: { status: 'live', percent: 42, valueText: '42%' },
+      memory: { status: 'live', percent: 66, valueText: '66%' },
+      cpuTrend: [],
+    },
+  },
+};
+
+const sidebarMarkup = () => {
+  const panel = projectSidebarPanel(SIDEBAR_PROPS);
+  return `${String(panel.content)}${String(panel.footer)}`;
+};
+const rowMenu = () =>
+  String(
+    TicketRowContextMenu({
+      x: 0,
+      y: 0,
+      status: 'completed',
+      verifyAction: true,
+      notWorkingAction: true,
+      reopenAction: true,
+      closeAction: true,
+      canCreateFollowUp: true,
+      milestone: {},
+      allInTrash: true,
+      group: { groups: [], removable: true },
+    }),
+  );
+const noteMenu = () =>
+  String(
+    NoteCard({
+      id: 'synthetic-note',
+      kind: 'regular',
+      author: 'Codex',
+      time: 'Now',
+      body: 'Synthetic body',
+      repairable: true,
+    }),
+  );
+const drawerMenu = () =>
+  String(
+    TerminalDrawer({
+      projectId: 'project',
+      projectName: 'Project',
+      sessions: [],
+      width: 900,
+      height: 320,
+      fitAcross: 2,
+      fitHigh: 2,
+      selectedId: 'grid',
+    }),
+  );
+const allFeaturesOff = () => featureSettingsView(Object.fromEntries(FEATURE_AREAS.map((area) => [area.id, false])));
+const allButOff = (id: FeatureId) => featureSettingsView({ ...allFeaturesOn().effective, [id]: false });
 
 function sources(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -96,6 +307,130 @@ function sources(directory: string): string[] {
 }
 
 describe('feature areas policy (HS2-3GJZGG)', () => {
+  afterEach(() => {
+    resetFeatureSettings();
+  });
+
+  it('tags every popup-menu item that is not core with a registered feature (HS2-0F8V45)', () => {
+    featureSettings.value = allFeaturesOn();
+    const menus = [
+      { name: 'row menu', entries: popupMenuEntries(rowMenu()), core: CORE.rowMenuItems },
+      {
+        name: 'note actions',
+        entries: popupMenuEntries(noteMenu(), 'data-note-actions-menu'),
+        core: CORE.noteMenuItems,
+      },
+      {
+        name: 'new drawer item',
+        entries: popupMenuEntries(drawerMenu(), 'data-terminal-drawer-create'),
+        core: CORE.drawerNewItems,
+      },
+    ];
+    for (const { name, entries, core } of menus) {
+      expect(entries.length, name).toBeGreaterThan(core.length);
+      expect(unclassifiedEntries(entries, core), name).toEqual([]);
+      // Every core entry is still offered, so the core list cannot go stale.
+      expect(
+        core.filter((label) => !entries.some((entry) => entry.label === label)),
+        name,
+      ).toEqual([]);
+    }
+  });
+
+  it('hides every tagged note-actions and New Drawer Item entry with its feature off (HS2-0F8V45)', () => {
+    featureSettings.value = allFeaturesOff();
+    expect(popupMenuEntries(noteMenu(), 'data-note-actions-menu')).toEqual(
+      CORE.noteMenuItems.map((label) => ({ label, feature: undefined })),
+    );
+    expect(popupMenuEntries(drawerMenu(), 'data-terminal-drawer-create')).toEqual(
+      CORE.drawerNewItems.map((label) => ({ label, feature: undefined })),
+    );
+  });
+
+  it('gates every tagged row-menu item at its caller (HS2-0F8V45)', () => {
+    featureSettings.value = allFeaturesOn();
+    const surface = read('features/ticket-view-surface.tsx');
+    const tagged = new Set(popupMenuEntries(rowMenu()).flatMap((entry) => (entry.feature ? [entry.feature] : [])));
+    expect(tagged.size).toBeGreaterThan(0);
+    for (const feature of tagged) {
+      const gate = ROW_MENU_CALLER_GATES[feature as FeatureId];
+      expect(gate, `row menu feature ${feature} has no caller gate`).toBeDefined();
+      expect(gate?.test(surface), `row menu caller gate for ${feature}`).toBe(true);
+    }
+  });
+
+  it('classifies every project sidebar section as core or gated by its feature (HS2-0F8V45)', () => {
+    const sections = sidebarSectionNames(read('components/project-sidebar.tsx'));
+    expect(sections.length).toBeGreaterThan(6);
+    for (const section of sections) {
+      const entry = SIDEBAR_SECTIONS[section] as (typeof SIDEBAR_SECTIONS)[string] | undefined;
+      expect(entry, `sidebar section ${section} is not classified`).toBeDefined();
+      const core = (CORE.sidebarSections as readonly string[]).includes(section);
+      expect(core !== (entry?.feature !== undefined), `sidebar section ${section}`).toBe(true);
+    }
+    expect(Object.keys(SIDEBAR_SECTIONS).sort()).toEqual([...sections].sort());
+
+    const shown = () => {
+      const markup = sidebarMarkup();
+      return Object.keys(SIDEBAR_SECTIONS).filter((section) => markup.includes(SIDEBAR_SECTIONS[section].marker));
+    };
+    featureSettings.value = allFeaturesOn();
+    expect(shown()).toEqual(Object.keys(SIDEBAR_SECTIONS));
+    for (const feature of new Set(Object.values(SIDEBAR_SECTIONS).flatMap((entry) => entry.feature ?? []))) {
+      featureSettings.value = allButOff(feature);
+      expect(shown(), `sidebar with ${feature} off`).toEqual(
+        Object.keys(SIDEBAR_SECTIONS).filter((section) => SIDEBAR_SECTIONS[section].feature !== feature),
+      );
+    }
+    featureSettings.value = allFeaturesOff();
+    expect(shown()).toEqual([...CORE.sidebarSections]);
+  });
+
+  it('reports an untagged menu item and an unclassified sidebar section (HS2-0F8V45 fixtures)', () => {
+    const item = (label: string, attributes = '') =>
+      `<button ${attributes}type="button" class="kui-popup-menu__item" role="menuitem"><span class="kui-popup-menu__icon"></span><span class="kui-popup-menu__item-label">${label}</span></button>`;
+    const menu = `<div data-component="popup-menu" data-synthetic-menu="">${[
+      item('Open ticket'),
+      item('Shiny new thing'),
+      item('Gated thing', 'data-feature="drive" '),
+      item('Unknown area', 'data-feature="not-a-feature" '),
+      item('Open ticket twice', 'data-feature="drive" '),
+      item('Bug', 'data-context-value="bug" '),
+    ].join('')}</div><div data-component="popup-menu">${item('Other menu')}</div>`;
+    const entries = popupMenuEntries(menu, 'data-synthetic-menu');
+    expect(entries.map((entry) => entry.label)).toEqual([
+      'Open ticket',
+      'Shiny new thing',
+      'Gated thing',
+      'Unknown area',
+      'Open ticket twice',
+    ]);
+    expect(unclassifiedEntries(entries, ['Open ticket', 'Open ticket twice'])).toEqual([
+      'Shiny new thing',
+      'Unknown area (not-a-feature)',
+      'Open ticket twice (drive)',
+    ]);
+    expect(popupMenuEntries(menu, 'data-missing-menu')).toEqual([]);
+
+    const source = [
+      "import { ShinySection } from './shiny-section';",
+      "import { type ProjectSummaryProps, ProjectSummary } from './project-summary';",
+      'export function projectSidebarPanel(props) {',
+      '  return (<List><ProjectSummary /><ShinySection /><ListItem label="Extra" /><ListItem icon={x} />',
+      '    <Button action={ACTIONS.newThing.value} /><Text>Plain</Text></List>);',
+      '}',
+      'export function ProjectSidebar(props) {}',
+    ].join('\n');
+    const names = sidebarSectionNames(source);
+    expect(names).toEqual(['ProjectSummary', 'ShinySection', 'ListItem Extra', 'ListItem ?', 'Button newThing']);
+    expect(names.filter((name) => !(name in SIDEBAR_SECTIONS))).toEqual([
+      'ShinySection',
+      'ListItem Extra',
+      'ListItem ?',
+      'Button newThing',
+    ]);
+  });
+
   it('lists the same ids, groups and defaults as the server registry', () => {
     const rust = readFileSync(resolve(SRC, '../../../crates/hotsheet-ticketing/src/features.rs'), 'utf8');
     const autoGrouping = /pub const AUTO_GROUPING: &str = "([^"]+)";/.exec(rust)?.[1] ?? '';

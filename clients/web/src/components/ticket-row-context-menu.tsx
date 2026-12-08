@@ -29,6 +29,7 @@ import {
 } from 'lucide';
 
 import { contextMenuAnchor } from '../context-menu-position';
+import { featureAttribute, type FeatureId } from '../feature-areas';
 import { DEFAULT_TICKET_CATEGORIES } from './category-presentation';
 import type { TicketStatus } from './status-badge';
 import { getPriorityPresentation, type TicketPriority } from './ticket-row';
@@ -56,7 +57,8 @@ export const TICKET_CONTEXT_ACTIONS: ReadonlyArray<{
 
 export const COMPLETED_TICKET_CONTEXT_ACTIONS = [
   { action: 'Verify ticket', label: 'Verified', icon: BadgeCheck, iconName: 'badge-check' },
-  { action: 'Report not working', label: 'Not Working…', icon: CircleX, iconName: 'circle-x' },
+  // The caller offers it only while the Not Working reports feature is on (HS2-3GJZGG, HS2-0F8V45).
+  { action: 'Report not working', label: 'Not Working…', icon: CircleX, iconName: 'circle-x', feature: 'not-working' },
 ] as const;
 
 export const RESTORE_TICKET_CONTEXT_ACTION = {
@@ -94,7 +96,7 @@ export const COPY_TICKET_IDS_CONTEXT_ACTION = {
 } as const;
 
 function contextEntry(
-  item: { action: string; label?: string; icon: IconNode; iconName: string; danger?: boolean },
+  item: { action: string; label?: string; icon: IconNode; iconName: string; danger?: boolean; feature?: FeatureId },
   disabled = false,
   disabledTitle?: string,
 ): PopupMenuItem {
@@ -113,7 +115,7 @@ function contextEntry(
         color={item.danger ? uiColor('danger-on-quiet') : uiColor('neutral-on-quiet')}
       />
     ),
-    attributes: { 'data-context-action': item.action },
+    attributes: { 'data-context-action': item.action, ...(item.feature ? featureAttribute(item.feature) : {}) },
   };
 }
 
@@ -202,6 +204,7 @@ export const REMOVE_FROM_GROUP_CONTEXT_ACTION = {
   label: 'Remove from Group',
   icon: Ungroup,
   iconName: 'ungroup',
+  feature: 'ticket-groups',
 } as const;
 
 /**
@@ -222,12 +225,17 @@ function groupSubmenu(model: TicketGroupMenuModel): PopupMenuItem {
         color={uiColor('neutral-on-quiet')}
       />
     ),
-    attributes: { 'data-context-submenu': 'group' },
+    // The caller passes a group model only while Ticket groups is on (HS2-3GJZGG, HS2-0F8V45).
+    attributes: { 'data-context-submenu': 'group', ...featureAttribute('ticket-groups') },
     submenu: [
       {
         label: 'New Group…',
         icon: <LucideIcon size="s" icon={Plus} name="plus" color={uiColor('neutral-on-quiet')} />,
-        attributes: { 'data-context-group': NEW_TICKET_GROUP_CHOICE, 'data-context-group-new': 'true' },
+        attributes: {
+          'data-context-group': NEW_TICKET_GROUP_CHOICE,
+          'data-context-group-new': 'true',
+          ...featureAttribute('ticket-groups'),
+        },
       },
       ...(model.automatic === false
         ? []
