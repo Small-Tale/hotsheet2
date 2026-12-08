@@ -680,6 +680,7 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ runner.os }}-cargo-browser-${{ hashFiles('**/Cargo.lock') }}
+          # HS2-CTC6BA: no generic `-cargo-` fallback; it could restore another job's larger cache.
           restore-keys: ${{ runner.os }}-cargo-browser-
 
       - name: Prefer the Ubuntu archive for Playwright dependencies

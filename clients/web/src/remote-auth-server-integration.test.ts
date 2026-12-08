@@ -589,7 +589,9 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       ]);
       const kinds: string[] = [],
         listReads: string[] = [];
-      let sockets = 0;
+      // HS2-2ZE24K: the change stream reaches the host by WebSocket or, after a fallback, by long poll;
+      // on the Linux CI runner the plain page had opened no socket when this case looked, so count both.
+      let channels = 0;
       // Every page socket (the change stream runs in a worker) reaches the real host through a relay that
       // records the kind of each change event the host sent this session.
       const record = (text: string) => {
@@ -597,7 +599,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
         for (const match of text.matchAll(/\\?"kind\\?":\\?"([a-z_]+)/g)) kinds.push(match[1]);
       };
       await context.routeWebSocket(/.*/, (socket) => {
-        sockets += 1;
+        channels += 1;
         const server = socket.connectToServer();
         server.onMessage((message) => {
           if (typeof message === 'string') record(message);
@@ -606,6 +608,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       });
       // A long-poll stream (direct or multiplexed) carries the same events in its answers.
       await context.route(/\/(?:ws|change-mux)\/poll/, async (route) => {
+        channels += 1;
         // HS2-QY232J: a long poll on a reused keep-alive socket can meet the host's idle close.
         const response = await proxyFetch(route),
           body = await response.text();
@@ -621,7 +624,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       await page.getByRole('button', { name: 'Open Project' }).click();
       await page.locator(`[data-checkout-root="${checkoutRoot}"]`).click();
       await page.getByText('Open a Hot Sheet Project').waitFor({ state: 'detached', timeout: 20_000 });
-      return { page, kinds, listReads, sockets: () => sockets };
+      return { page, kinds, listReads, channels: () => channels };
     };
     const settingsChoice = (page: Page) => page.locator('[data-segment-value="settings"]');
     /** The Settings choice naming `count` waiting requests, as the admin page shows it. */
@@ -659,7 +662,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       // events by now; it carried neither, and the page never asked for the admin-only list.
       // Rewriting the plain session's role to the value it already has leaves its grants as the next case expects.
       await cliRun(['update', reader.id, '--role', 'read_write']);
-      expect(plain.sockets()).toBeGreaterThan(0);
+      await expect.poll(() => plain.channels(), { timeout: 15_000 }).toBeGreaterThan(0);
       await expect.poll(() => plain.kinds.includes('browser_grants'), { timeout: 15_000 }).toBe(true);
       expect(plain.kinds).not.toContain('pairing_requests');
       expect(plain.listReads).toEqual([]);

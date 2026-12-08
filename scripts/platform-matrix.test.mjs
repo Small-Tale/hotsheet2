@@ -529,9 +529,14 @@ test('HS2-CTC6BA and HS2-3SF6DQ bound Rust caches and free runner disk before re
   const coverage = job('coverage', 'browser-full');
   assert.match(coverage, /shared-key: coverage-registry\n\s+cache-targets: false\n\s+cache-bin: false/);
   assert.match(coverage, /CARGO_PROFILE_DEV_DEBUG: line-tables-only\n\s+CARGO_PROFILE_TEST_DEBUG: line-tables-only/);
-  // Browser jobs keep their own small cache and never fall back to another job's key.
+  // Browser jobs keep their own small cache and never fall back to another job's key. The two
+  // browser jobs and the live-server suites job (HS2-2ZE24K: same CLI and server build) share it.
   assert.doesNotMatch(ci, /^\s+\$\{\{ runner\.os \}\}-cargo-$/m);
-  assert.equal(ci.match(/restore-keys: \$\{\{ runner\.os \}\}-cargo-browser-\n/g)?.length, 2);
+  const browserKeys = ci.match(
+    /key: \$\{\{ runner\.os \}\}-cargo-browser-\$\{\{ hashFiles\('\*\*\/Cargo\.lock'\) \}\}\n/g,
+  );
+  assert.equal(browserKeys?.length, 3);
+  assert.equal(ci.match(/restore-keys: \$\{\{ runner\.os \}\}-cargo-browser-\n/g)?.length, 3);
 
   const script = readFileSync(new URL('../.github/scripts/free-runner-disk.sh', import.meta.url), 'utf8');
   assert.equal(script.match(/^df -h \/$/gm)?.length, 2, 'free space is logged before and after cleanup');
