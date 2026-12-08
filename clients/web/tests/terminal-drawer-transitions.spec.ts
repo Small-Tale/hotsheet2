@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { openMockedProject } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 import { installTerminalFixture, project } from './terminal-feedback-fixture';
 
 // HS2-AQ40G7: adding or removing a drawer tab never passes through the drawer's Project grid.
@@ -277,3 +278,100 @@ test('a hung terminal list after create fails the drawer and releases the create
   await expect.poll(() => postCount).toBe(2);
   listGate.resolve();
 });
+
+// HS2-98K3F2: the HS2-YAME3D failed-placeholder close through the shipped drawer. A create is held
+// while the person closes the tab it started from (and, in the second case, every other tab); the
+// create then fails, and closing the failed tab selects the last open tab, or the Project grid,
+// never the closed tab, and the remembered selection names what is shown.
+for (const closeEveryTab of [false, true]) {
+  test(`closing a failed placeholder after ${closeEveryTab ? 'every tab' : 'its origin tab'} closed selects ${closeEveryTab ? 'the Project grid' : 'the last open tab'} (HS2-98K3F2)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await installTerminalFixture(page);
+    const sessions = [
+        { id: 'nano', alive: true, busy: false, cwd: project.root },
+        { id: 'second', alive: true, busy: false, cwd: project.root },
+      ],
+      create = deferred(),
+      deleted: string[] = [];
+    await page.route(
+      (url) => /\/terminals(\/[^/]+)?$/.test(url.pathname) && url.pathname.startsWith(project.apiPath),
+      async (route) => {
+        const request = route.request(),
+          id = new URL(request.url()).pathname.match(/\/terminals\/([^/]+)$/)?.[1];
+        if (request.method() === 'POST' && !id) {
+          await create.promise;
+          return route.fulfill({ status: 500, body: 'no pty' });
+        }
+        if (request.method() === 'DELETE' && id) {
+          deleted.push(id);
+          sessions.splice(
+            sessions.findIndex((session) => session.id === id),
+            1,
+          );
+          return route.fulfill({ status: 204, body: '' });
+        }
+        if (!id) return route.fulfill({ json: sessions });
+        return route.fallback();
+      },
+    );
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+    const drawer = page.locator('[data-component="terminal-drawer"]');
+    const tab = (id: string) => drawer.locator(`[data-tab-kind="terminal"][data-terminal-id="${id}"]`);
+    await tab('second').locator('.kui-tab-bar-item__select').click();
+    await expect(tab('second').getByRole('tab')).toHaveAttribute('aria-selected', 'true');
+    await expect(drawer).toHaveAttribute('data-mode', 'dedicated');
+
+    // The create is held: its placeholder is selected while the origin tab (and maybe every tab) closes.
+    await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+    await drawer.getByRole('menuitem', { name: 'Terminal' }).click();
+    const pendingTab = drawer.locator('[data-pending-tab-id]');
+    await expect(pendingTab.getByRole('tab')).toHaveAttribute('aria-selected', 'true');
+    const closing = closeEveryTab ? ['second', 'nano'] : ['second'];
+    for (const id of closing) {
+      await tab(id).hover();
+      await tab(id).locator('[data-action="close-terminal-tab"]').click();
+      await expect(tab(id)).toHaveCount(0);
+    }
+    expect(deleted).toEqual(closing);
+    // Closing other tabs leaves the placeholder selected.
+    await expect(pendingTab.getByRole('tab')).toHaveAttribute('aria-selected', 'true');
+    await expect(drawer).toHaveAttribute('data-mode', 'pending');
+
+    create.resolve();
+    await expect(drawer).toHaveAttribute('data-mode', 'failed');
+    await expect(drawer.getByText('Terminal Could Not Start')).toBeVisible();
+    await recordDrawerModes(page);
+    await drawer.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(pendingTab).toHaveCount(0);
+
+    const expected = closeEveryTab ? 'grid' : 'nano';
+    if (closeEveryTab) {
+      await expect(drawer).toHaveAttribute('data-mode', 'grid');
+    } else {
+      await expect(tab('nano').getByRole('tab')).toHaveAttribute('aria-selected', 'true');
+      await expect(drawer).toHaveAttribute('data-mode', 'dedicated');
+      await expect(drawer.locator('[data-component="terminal-viewport"][data-terminal-id="nano"]')).toHaveAttribute(
+        'data-connection',
+        'connected',
+      );
+    }
+    // The remembered selection is what the drawer shows, never the closed tab.
+    await expect
+      .poll(() =>
+        page.evaluate((key) => localStorage.getItem(key), `hotsheet.project.${project.id}.terminal-drawer-selection`),
+      )
+      .toBe(expected);
+    // The drawer went from the failed placeholder straight to its new selection, never via a closed tab.
+    const modes = await page.evaluate(() => (window as TransitionWindow).__drawerModes);
+    expect(modes).toEqual(['failed', closeEveryTab ? 'grid' : 'dedicated']);
+    await waitForSettledMotion(page);
+    await drawer.screenshot({
+      path: `target/visual-captures/hs2-98k3f2-failed-close-${closeEveryTab ? 'grid' : 'last-tab'}.png`,
+    });
+  });
+}

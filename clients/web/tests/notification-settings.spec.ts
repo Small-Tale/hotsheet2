@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
@@ -482,6 +482,176 @@ test('keeps a notifier choice setting across wide-narrow-wide re-renders', async
     await expect
       .poll(async () => (await server.request<Config>('/notification-config')).channels[0]?.settings.priority)
       .toBe('low');
+  } finally {
+    await server.stop(page);
+  }
+});
+
+/** A request the test answers later: `release` forwards it to the real server, `fail` refuses it. */
+interface HeldRequest {
+  release: () => Promise<void>;
+  fail: (status: number, error: string) => Promise<void>;
+}
+
+/**
+ * Hold every request matching `method` and `path` (after the notifier routes' prefix) until the test
+ * answers it, in arrival order. Registered after `routeNotifierApi`, so it runs first and falls back
+ * to that proxy on release (HS2-98K3F2).
+ */
+async function holdNotifierRequests(page: Page, method: string, path: RegExp) {
+  const held: HeldRequest[] = [];
+  await page.route(
+    (url) => NOTIFIER_PATHS.test(url.pathname) && path.test(url.pathname.slice(url.pathname.search(NOTIFIER_PATHS))),
+    async (route) => {
+      if (route.request().method() !== method) return route.fallback();
+      await new Promise<void>((settle) => {
+        held.push({
+          release: async () => {
+            await route.fallback();
+            settle();
+          },
+          fail: async (status, error) => {
+            await route.fulfill({ status, json: { error } });
+            settle();
+          },
+        });
+      });
+    },
+  );
+  return held;
+}
+
+async function openNotifications(page: Page, server: Awaited<ReturnType<typeof realTicketServer>>) {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await installTerminalFixture(page);
+  await routeNotifierApi(page, server);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByLabel('Settings View').click();
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click();
+  const settings = page.locator('[data-component="notification-settings"]');
+  await expect(settings.getByRole('heading', { name: 'Notifications' })).toBeVisible();
+  return settings;
+}
+
+async function fillSpeechChannel(page: Page, settings: Locator, name: string) {
+  await settings.getByRole('button', { name: 'Add Channel…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add Channel' });
+  await expect(dialog).toBeVisible();
+  await settled(page);
+  await dialog.getByLabel('Name').fill(name);
+  await dialog.getByLabel('Custom Command').fill('true');
+  return dialog;
+}
+
+// HS2-98K3F2 (HS2-YAME3D): a rapid second Save while the first is in flight sends nothing.
+test('a rapid double Save on the channel dialog writes the channel once', async ({ page }) => {
+  const server = await realTicketServer();
+  try {
+    const settings = await openNotifications(page, server);
+    const puts = await holdNotifierRequests(page, 'PUT', /^\/notification-channels\/[^/]+$/);
+    const dialog = await fillSpeechChannel(page, settings, 'Desk Voice');
+    // Two activations in the same task. In the shipped dialog the busy state renders synchronously and
+    // disables Save before the second; the controller's own busy guard is pinned in
+    // `src/features/notification-settings.test.ts`.
+    const save = dialog.getByRole('button', { name: 'Add Channel' });
+    await save.evaluate((button: HTMLElement) => {
+      button.click();
+      button.click();
+    });
+    await expect.poll(() => puts.length).toBe(1);
+    await expect(save).toBeDisabled();
+    // Enter in a field while the write is held sends nothing either.
+    await dialog.getByLabel('Name').press('Enter');
+    await expect(dialog).toBeVisible();
+    await puts[0].release();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('.app-toast').filter({ hasText: 'Channel added.' })).toBeVisible();
+    await expect(settings.locator('[data-notification-channel="desk-voice"]')).toBeVisible();
+    expect(puts).toHaveLength(1);
+    expect((await server.request<Config>('/notification-config')).channels).toEqual([
+      expect.objectContaining({ id: 'desk-voice', label: 'Desk Voice' }),
+    ]);
+  } finally {
+    await server.stop(page);
+  }
+});
+
+// HS2-98K3F2 (HS2-YAME3D): a save that fails after its dialog was dismissed, or replaced by a new one,
+// is announced as a toast; the dismissed dialog stays closed and the new one is left alone.
+test('a channel save failing after its dialog was dismissed or replaced shows a toast', async ({ page }) => {
+  const server = await realTicketServer();
+  try {
+    const settings = await openNotifications(page, server);
+    const puts = await holdNotifierRequests(page, 'PUT', /^\/notification-channels\/[^/]+$/);
+    let dialog = await fillSpeechChannel(page, settings, 'Desk Voice');
+    await dialog.getByRole('button', { name: 'Add Channel' }).click();
+    await expect.poll(() => puts.length).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await puts[0].fail(500, 'The notifier store is read-only.');
+    await expect(page.locator('.app-toast').filter({ hasText: 'The notifier store is read-only.' })).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(settings.getByText('No channels yet.')).toBeVisible();
+
+    // Replaced: the person opens a new dialog while the first save is in flight.
+    dialog = await fillSpeechChannel(page, settings, 'Desk Voice');
+    await dialog.getByRole('button', { name: 'Add Channel' }).click();
+    await expect.poll(() => puts.length).toBe(2);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    dialog = await fillSpeechChannel(page, settings, 'Pager');
+    await puts[1].fail(500, 'The second write was refused.');
+    await expect(page.locator('.app-toast').filter({ hasText: 'The second write was refused.' })).toBeVisible();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel('Name')).toHaveValue('Pager');
+    await expect(dialog.getByText('The second write was refused.')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Add Channel' })).toBeEnabled();
+    await settled(page);
+    await page.screenshot({ path: 'target/visual-captures/hs2-98k3f2-replaced-dialog-toast.png' });
+
+    // The dialog now shown still saves normally.
+    await dialog.getByRole('button', { name: 'Add Channel' }).click();
+    await expect.poll(() => puts.length).toBe(3);
+    await puts[2].release();
+    await expect(dialog).toBeHidden();
+    await expect
+      .poll(async () => (await server.request<Config>('/notification-config')).channels)
+      .toEqual([expect.objectContaining({ id: 'pager', label: 'Pager' })]);
+  } finally {
+    await server.stop(page);
+  }
+});
+
+// HS2-98K3F2 (HS2-YAME3D): a channel with two actions in flight stays busy until the last finishes.
+test('a channel stays busy until the last of two overlapping actions finishes', async ({ page }) => {
+  const server = await realTicketServer();
+  try {
+    await server.request('/notification-channels/desk-voice', 'PUT', {
+      notifier: 'speak',
+      label: 'Desk Voice',
+      enabled: true,
+      settings: { command: ['true'] },
+    });
+    const settings = await openNotifications(page, server);
+    const row = settings.locator('[data-notification-channel="desk-voice"]');
+    await expect(row).toBeVisible();
+    const tests = await holdNotifierRequests(page, 'POST', /^\/notification-channels\/desk-voice\/test$/),
+      puts = await holdNotifierRequests(page, 'PUT', /^\/notification-channels\/desk-voice$/);
+    await rowMenu(page, 'Desk Voice', 'Send Test');
+    await expect.poll(() => tests.length).toBe(1);
+    await expect(row).toHaveAttribute('aria-busy', 'true');
+    await rowMenu(page, 'Desk Voice', 'Disable');
+    await expect.poll(() => puts.length).toBe(1);
+    // The first action finishes; the second is still in flight, so the row stays busy.
+    await tests[0].release();
+    await expect(page.locator('.app-toast').filter({ hasText: 'Test notification sent.' })).toBeVisible();
+    await expect(row).toHaveAttribute('aria-busy', 'true');
+    await puts[0].release();
+    await expect(page.locator('.app-toast').filter({ hasText: 'Channel disabled.' })).toBeVisible();
+    await expect(row).not.toHaveAttribute('aria-busy', 'true');
+    await expect(settings.getByText('Disabled', { exact: true })).toBeVisible();
+    expect((await server.request<Config>('/notification-config')).channels[0]?.enabled).toBe(false);
   } finally {
     await server.stop(page);
   }

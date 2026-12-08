@@ -1192,7 +1192,12 @@ the pure-module and controller layers:
 - Settings: `clients/web/src/features/notification-settings.test.ts # HS2-YAME3D notification settings save and refresh races` covers an older refresh landing after a newer one (success and failure), a refresh racing a save, rapid edit, save, edit, save of one option answered out of order, overlapping operations on one channel in both orders (the channel stays busy until the last finishes), a double Save, and a save that lands after its dialog was dismissed or replaced (the open dialog is left alone and a failure is announced). `clients/web/src/project-settings-state.test.ts` covers interleaved, repeated, reset and refilled per-project edits.
 - Drawer: `clients/web/src/features/terminal-drawer.test.ts # HS2-YAME3D closing tabs while a terminal create is pending` closes the starting tab, every live tab, or an earlier failed placeholder while a create is pending, then succeeds or fails; closing the failed tab selects a tab that is still open, or the Project grid, never a closed one.
 
-The shipped-parent browser walk of these sequences is HS2-98K3F2.
+HS2-98K3F2 walks the same sequences through the shipped parents in Chromium and
+WebKit, ordering each step with held routes rather than delays:
+
+- Selection: `clients/web/tests/ticket-selection-refresh.spec.ts` holds a long-poll refresh that removes the range anchor (the next Shift click selects one row and re-anchors), refreshes away selected rows while a live anchor, also a toggled-off one, keeps ranging over a newly arrived row, empties then refills the list without restoring the anchor, and narrows the rows with a workspace search in the middle of a range, including a search that hides the anchor and one that clears.
+- Settings: `clients/web/tests/notification-settings.spec.ts` (real server for the notifier routes) sends two Save activations in one task and Enter while the write is held and sees one PUT (the shipped dialog disables Save while busy), fails a save after Escape and again after the dialog was replaced (a toast, the dismissed dialog stays closed, the new dialog keeps its input without the error and still saves), and keeps a channel row `aria-busy` across overlapping Send Test and Disable until the last finishes.
+- Drawer: `clients/web/tests/terminal-drawer-transitions.spec.ts` holds a create, closes its origin tab or every tab, fails the create and closes the failed tab; the drawer moves from the failed placeholder straight to the last open tab or the Project grid, and the remembered selection names it.
 
 HS2-7D3MPP walks the ticket-editor autosave transitions through the shipped
 inspector in `clients/web/tests/ticket-editor-autosave-transitions.spec.ts`:
