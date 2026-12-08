@@ -281,7 +281,10 @@ export function TerminalDrawerDemo() {
       </CatalogExample>
       {/* A phone rail's Search opens the terminal full screen with its search bar (HS2-7HPXCY); it is pressed
           while a kept search has a query. */}
-      <CatalogExample label="Phone Search" viewport={{ width: 'compact', frame: 'solid', overflow: 'hidden' }}>
+      <CatalogExample
+        label="Phone Search"
+        viewport={{ width: 'compact', height: 'medium', frame: 'solid', overflow: 'hidden' }}
+      >
         <TerminalDrawer
           projectId="demo-phone-search"
           projectName="Demo project"

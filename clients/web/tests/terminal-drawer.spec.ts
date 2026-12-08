@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { waitForSettledMotion } from './settled-motion';
+
 test('keeps selected terminal-tab shadows inside the horizontal scrollport', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 600 });
   await page.goto('/ux-demo?component=terminal-drawer');
@@ -68,7 +70,7 @@ test('keeps the hide-drawer action at the trailing edge of the drawer toolbar (H
 });
 
 for (const width of [1280, 390]) {
-  test(`shows busy, halted, and Hot Sheet connection states on terminal tabs at ${width}px (HS2-EV1XK3)`, async ({
+  test(`shows busy, halted, and Hot Sheet connection states on terminal tabs at ${width}px (HS2-EV1XK3) @ci-webkit`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 700 });
@@ -103,17 +105,34 @@ for (const width of [1280, 390]) {
     await expect(tab('tool-waiting').locator('.terminal-drawer__tool-waiting title')).toHaveText(
       'Waiting for an answer in this terminal',
     );
-    // The status icons sit on the tab label's center line.
+    // HS2-6MSJ4Q: the page holds still before measuring. The Phone Search example above once had no
+    // definite height, so its drawer's terminal re-fit taller every frame; WebKit has no scroll
+    // anchoring, so these tabs moved 15 px between two separate box reads and looked misaligned.
+    await waitForSettledMotion(page);
+    const phoneSearchHeights = await page
+      .getByRole('region', { name: 'Phone Search', exact: true })
+      .evaluate(async (node) => {
+        const heights: number[] = [];
+        for (let frame = 0; frame < 10; frame += 1) {
+          heights.push(node.getBoundingClientRect().height);
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+        return heights;
+      });
+    expect(new Set(phoneSearchHeights).size).toBe(1);
+    // The status icons sit on the tab label's center line, both read in one frame.
     for (const [id, name] of [
       ['connected', 'Connected'],
       ['missing', 'Not connected'],
       ['mcp-missing', 'MCP not connected'],
     ] as const) {
-      const [label, icon] = await Promise.all([
-        tab(id).getByText(name, { exact: true }).boundingBox(),
-        tab(id).locator('svg.terminal-drawer__ai-connection').boundingBox(),
-      ]);
-      expect(Math.abs(label!.y + label!.height / 2 - (icon!.y + icon!.height / 2))).toBeLessThanOrEqual(1.5);
+      await expect(tab(id).getByText(name, { exact: true })).toBeAttached();
+      const offset = await tab(id).evaluate((node) => {
+        const label = node.querySelector('.kui-tab-bar-item__name')!.getBoundingClientRect(),
+          icon = node.querySelector('svg.terminal-drawer__ai-connection')!.getBoundingClientRect();
+        return label.y + label.height / 2 - (icon.y + icon.height / 2);
+      });
+      expect(Math.abs(offset)).toBeLessThanOrEqual(1.5);
     }
     await states.screenshot({ path: test.info().outputPath(`hs2-ev1xk3-tab-states-${width}.png`) });
     await states.screenshot({ path: `target/visual-captures/hs2-9j6myj-tab-states-${width}.png` });

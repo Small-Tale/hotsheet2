@@ -435,6 +435,17 @@ describe('web ESLint policy', () => {
     expect(spec.match(/@ci-webkit/g)).toHaveLength(2);
   });
 
+  it('HS2-6MSJ4Q runs the terminal tab status-icon alignment regression in the required WebKit route', () => {
+    // WebKit has no scroll anchoring, so a growing demo above the tab states moved them between box
+    // reads; the WebKit route keeps the settled, one-frame alignment check honest.
+    const packageSource = readFileSync(new URL('../package.json', import.meta.url), 'utf8');
+    const script = packageSource.match(/"test:ci:webkit": "([^"]+)"/)?.[1];
+    expect(script).toContain('tests/terminal-drawer.spec.ts');
+    const spec = readFileSync(new URL('../tests/terminal-drawer.spec.ts', import.meta.url), 'utf8');
+    expect(spec.match(/on terminal tabs at \$\{width\}px \(HS2-EV1XK3\) @ci-webkit`/g)).toHaveLength(1);
+    expect(spec.match(/@ci-webkit/g)).toHaveLength(1);
+  });
+
   it('HS2-WM3SBV ignores generated web target files globally', () => {
     const config = readFileSync(new URL('../eslint.config.mjs', import.meta.url), 'utf8');
     const globalIgnores = config.match(/ignores: \[([\s\S]*?)\]/)?.[1];
