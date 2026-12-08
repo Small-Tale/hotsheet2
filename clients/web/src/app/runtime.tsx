@@ -328,7 +328,7 @@ import {
   saveMinimizedProjects,
   visibleProjectIds,
 } from '../project-minimization';
-import { createProjectSessionRecovery } from '../project-session-recovery';
+import { createProjectSessionRecovery, reopenProjectSession } from '../project-session-recovery';
 import { openProjectFetch, restoreRememberedProjects } from '../project-startup';
 import { projectTabActionFit } from '../project-tab-action-fit';
 import { reselectReturnsHome } from '../project-tab-home';
@@ -5958,12 +5958,20 @@ export async function startHotSheetWebClient() {
     });
   });
   // A restarted host forgets every project session; reopen a local project's root as a reload
-  // would, then retry its stream at once so its resync re-reads everything (HS2-6DPA11).
+  // would, or a remote-binding checkout through the host's reviewed remote open (HS2-NEABX6), then
+  // retry its stream at once so its resync re-reads everything (HS2-6DPA11).
   const projectSessionRecovery = createProjectSessionRecovery<Project>({
-    reopen: async (lost) => {
-      const opened = await openProjectFetch(lost.root);
-      return opened.ok ? { ok: true, id: opened.project.id } : { ok: false, error: opened.error };
-    },
+    reopen: (lost) =>
+      reopenProjectSession(lost, {
+        local: async (root) => {
+          const opened = await openProjectFetch(root);
+          return opened.ok ? { ok: true, id: opened.project.id } : { ok: false, error: opened.error };
+        },
+        remote: async (bindingId, checkoutId) => ({
+          ok: true,
+          id: (await desktopRemoteOpen(bindingId, checkoutId)).id,
+        }),
+      }),
     recovered: (lost) => {
       wakeChangeStreamRef.current?.(lost.id);
     },

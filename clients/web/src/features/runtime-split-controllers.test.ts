@@ -859,7 +859,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     owner.dispose();
   });
 
-  it('change streams: a local stream that finds no host session asks to reopen only that project (HS2-6DPA11)', () => {
+  it('change streams: a stream that finds no host session asks to reopen only that project, local or remote (HS2-6DPA11, HS2-NEABX6)', () => {
     const remote = { ...project('remote'), id: 'remote:01ARZ3NDEKTSV4RRFFQ69G5FAV:launch' };
     const projects = signal([project('a'), project('b'), remote]),
       noop = vi.fn(async () => undefined),
@@ -900,9 +900,13 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     streams.onError.get('/api/a')!(new Error(PROJECT_SESSION_LOST_MESSAGE));
     streams.onError.get('/api/a')!(new ApiHttpError(PROJECT_SESSION_LOST_MESSAGE, 404));
     expect(projectSessionLost.mock.calls).toEqual([[projects.value[0]], [projects.value[0]]]);
-    // A remote-binding tab has its own reconnect path and never asks.
-    streams.onError.get('/api/remote')!(new Error(PROJECT_SESSION_LOST_MESSAGE));
+    // A remote-binding tab's session lives in the same host registry, so it asks too (HS2-NEABX6);
+    // an outage of its peer is still an ordinary failure.
+    streams.onError.get('/api/remote')!(new Error('Change poll failed with 503.'));
     expect(projectSessionLost).toHaveBeenCalledTimes(2);
+    streams.onError.get('/api/remote')!(new Error(PROJECT_SESSION_LOST_MESSAGE));
+    expect(projectSessionLost).toHaveBeenCalledTimes(3);
+    expect(projectSessionLost).toHaveBeenLastCalledWith(remote);
     owner.dispose();
   });
 

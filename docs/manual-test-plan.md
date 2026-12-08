@@ -311,6 +311,12 @@ folder and restart the host again: one toast says "Could not reconnect <project>
 host restarted", no further toast appears while it keeps failing, and restoring the
 folder name lets the next retry reconnect the tab.
 
+With a paired remote server, open one of its projects as a remote tab and restart the
+host the same way (HS2-NEABX6). Without reloading, the tab leaves "Reconnecting", the
+network log shows one `POST /__hotsheet/remotes/<binding>/projects/<checkout>/open` and no
+`/__hotsheet/projects/open`, and its tickets read again. No pairing or approval prompt
+appears.
+
 ### Refused instant-apply Settings saves (HS2-Q9PNG0)
 
 In an isolated project, make the Settings service refuse a save under Project

@@ -6,7 +6,9 @@ import {
   isProjectSessionLost,
   PROJECT_SESSION_LOST_MESSAGE,
   type ProjectSessionReopenResult,
+  reopenProjectSession,
 } from './project-session-recovery';
+import { remoteProjectId } from './remote-projects/identity';
 
 const project = { id: 'proj-1a2b3c4d5e6f', root: '/Users/synthetic/proj', name: 'proj' };
 
@@ -123,5 +125,65 @@ describe('project session recovery (HS2-6DPA11)', () => {
     expect(reopen).toHaveBeenCalledTimes(1);
     expect(recovered).not.toHaveBeenCalled();
     expect(failed).not.toHaveBeenCalled();
+  });
+});
+
+describe('reopening a lost project the way it was opened (HS2-NEABX6)', () => {
+  const reopeners = () => ({
+    local: vi.fn(async (root: string) => ({ ok: true as const, id: `local:${root}` })),
+    remote: vi.fn(async (bindingId: string, checkoutId: string) => ({
+      ok: true as const,
+      id: remoteProjectId(bindingId, checkoutId),
+    })),
+  });
+
+  it('reopens a local project by its root', async () => {
+    const open = reopeners();
+    expect(await reopenProjectSession(project, open)).toEqual({ ok: true, id: `local:${project.root}` });
+    expect(open.local).toHaveBeenCalledExactlyOnceWith(project.root);
+    expect(open.remote).not.toHaveBeenCalled();
+  });
+
+  it('reopens a remote-binding tab through its binding and native checkout id, keeping its id', async () => {
+    const open = reopeners(),
+      id = remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', 'synthetic project/one');
+    // A remote tab's root is its composite id; only the parsed binding and checkout are sent.
+    expect(await reopenProjectSession({ id, root: id }, open)).toEqual({ ok: true, id });
+    expect(open.remote).toHaveBeenCalledExactlyOnceWith('01ARZ3NDEKTSV4RRFFQ69G5FAV', 'synthetic project/one');
+    expect(open.local).not.toHaveBeenCalled();
+  });
+
+  it('never opens a malformed remote id as a local folder', async () => {
+    const open = reopeners();
+    const outcome = await reopenProjectSession({ id: 'remote:not-a-binding:x', root: 'remote:not-a-binding:x' }, open);
+    expect(outcome.ok).toBe(false);
+    expect(open.local).not.toHaveBeenCalled();
+    expect(open.remote).not.toHaveBeenCalled();
+  });
+
+  it('a remote reopen the host refuses reports once per episode, then recovers on a later success', async () => {
+    const id = remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', 'synthetic');
+    const tab = { id, root: id, name: 'peer · synthetic' };
+    const remote = vi
+      .fn<(bindingId: string, checkoutId: string) => Promise<ProjectSessionReopenResult>>()
+      .mockRejectedValueOnce(new Error('This remote project is unavailable. Retry discovery.'))
+      .mockRejectedValueOnce(new Error('This remote project is unavailable. Retry discovery.'))
+      .mockResolvedValueOnce({ ok: true, id });
+    const recovered = vi.fn(),
+      failed = vi.fn();
+    const recovery = createProjectSessionRecovery({
+      reopen: (lost: typeof tab) => reopenProjectSession(lost, { local: vi.fn(), remote }),
+      recovered,
+      failed,
+    });
+    recovery.lost(tab);
+    await settle();
+    recovery.lost(tab);
+    await settle();
+    expect(failed).toHaveBeenCalledExactlyOnceWith(tab, 'This remote project is unavailable. Retry discovery.');
+    recovery.lost(tab);
+    await settle();
+    expect(recovered).toHaveBeenCalledExactlyOnceWith(tab);
+    expect(remote).toHaveBeenCalledTimes(3);
   });
 });

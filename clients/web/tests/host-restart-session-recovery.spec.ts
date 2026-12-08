@@ -1,5 +1,6 @@
 import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
 
+import { remoteProjectId } from '../src/remote-projects/identity';
 import { appRequests } from './app-requests';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { ticketsJson } from './ticket-page-fixture';
@@ -11,6 +12,11 @@ import { ticketsJson } from './ticket-page-fixture';
  * `closed` answer to a WebSocket subscription), drops the bridge socket to restart mid-test, and
  * holds a session again only once the page reopens the project's root. The page must reopen it
  * itself, without a reload, and re-read the project.
+ *
+ * HS2-NEABX6: a remote-binding tab's session lives in the same host registry, so the routed host also
+ * plays the host's remote routes. The page must reopen the tab through the reviewed remote open
+ * (`POST /__hotsheet/remotes/<binding>/projects/<checkout>/open`), never a local folder open, and send
+ * no credentials: the host keeps those.
  */
 const MUX = '/__hotsheet/change-mux/poll';
 const WS_MUX = '/__hotsheet/change-mux/ws';
@@ -23,6 +29,28 @@ const project = {
   apiPath: '/__hotsheet/project-api/restart-project',
   changeMuxPath: MUX,
   compatibility: { kind: 'compatible', revisionMismatch: false, sourceStale: false, canRestartServer: false },
+};
+const BINDING = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+const REMOTE_ID = remoteProjectId(BINDING, 'peer-checkout');
+const remoteProject = {
+  ...project,
+  id: REMOTE_ID,
+  root: REMOTE_ID,
+  name: 'peer.test · Peer',
+  remoteHost: 'peer.test',
+  stores: [],
+  apiPath: `/__hotsheet/project-api/${encodeURIComponent(REMOTE_ID)}`,
+};
+const remoteServer = {
+  id: BINDING,
+  label: 'Peer',
+  origin: 'http://peer.test:8787',
+  identity: { server_id: BINDING, ca_fingerprint: null },
+  revision: 1,
+  revoked: false,
+  last_failure: null,
+  last_confirmed_checkouts: [{ id: 'peer-checkout', name: 'Peer', state: 'available', sources: [] }],
+  stale: false,
 };
 const empty = [
   '/corrupt-tickets',
@@ -38,7 +66,8 @@ const empty = [
   '/migration-jobs',
 ];
 
-async function installHost(page: Page) {
+async function installHost(page: Page, target: typeof project = project) {
+  const remote = target.id === REMOTE_ID;
   const host = {
     /** Whether the host process holds this project's session. A restart forgets it. */
     session: true,
@@ -46,6 +75,8 @@ async function installHost(page: Page) {
     openFailure: undefined as string | undefined,
     socket: undefined as WebSocketRoute | undefined,
     opens: [] as unknown[],
+    /** Reviewed remote opens, with the body each carried (HS2-NEABX6). */
+    remoteOpens: [] as Array<{ path: string; body: string | null }>,
     /** Every project-api request after the restart, with the status it got. */
     afterRestart: [] as string[],
     restarted: false,
@@ -88,9 +119,24 @@ async function installHost(page: Page) {
       path = new URL(request.url()).pathname;
     if (path === '/__hotsheet/projects/open') {
       host.opens.push(request.postDataJSON());
+      if (remote) return route.fulfill({ status: 400, json: { error: 'A remote tab is not a local folder.' } });
       if (host.openFailure) return route.fulfill({ status: 400, json: { error: host.openFailure } });
       host.session = true;
       return route.fulfill({ status: 201, json: project });
+    }
+    // The host's remote routes (dev-server.ts): the registry, the remembered selection, this
+    // computer's approval, and the reviewed open that rebuilds the session from the host's binding.
+    if (path === '/__hotsheet/remotes') return route.fulfill({ json: remote ? [remoteServer] : [] });
+    if (path === '/__hotsheet/remotes/selected-projects')
+      return route.fulfill({ json: remote ? [{ binding_id: BINDING, checkout_id: 'peer-checkout' }] : [] });
+    if (path === `/__hotsheet/remotes/${BINDING}/session`) return route.fulfill({ json: { binding_id: BINDING } });
+    if (path === `/__hotsheet/remotes/${BINDING}/checkouts`)
+      return route.fulfill({ json: { remote: remoteServer, checkouts: remoteServer.last_confirmed_checkouts } });
+    if (path === `/__hotsheet/remotes/${BINDING}/projects/peer-checkout/open` && request.method() === 'POST') {
+      host.remoteOpens.push({ path, body: request.postData() });
+      if (host.openFailure) return route.fulfill({ status: 409, json: { error: host.openFailure } });
+      host.session = true;
+      return route.fulfill({ status: 201, json: remoteProject });
     }
     if (path === MUX) {
       const polls = (request.postDataJSON() as { polls: { project: string; since?: number; timeout_ms: number }[] })
@@ -110,15 +156,18 @@ async function installHost(page: Page) {
         })
         .catch(() => undefined);
     }
-    if (path.startsWith(project.apiPath)) {
+    if (path.startsWith(target.apiPath)) {
       if (host.restarted) host.afterRestart.push(`${host.session ? 'served' : '404'} ${request.method()} ${path}`);
       if (!host.session) return route.fulfill({ status: 404, json: { error: LOST } });
     }
     if (path.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
     if (path.endsWith('/providers')) return route.fulfill({ json: [] });
-    if (path.endsWith(`/checkouts/${project.id}/jobs`))
+    if (
+      path.endsWith(`/checkouts/${encodeURIComponent(target.id)}/jobs`) ||
+      path.endsWith(`/checkouts/${target.id}/jobs`)
+    )
       return route.fulfill({
-        json: { checkout_id: project.id, cursor: 0, epoch: 'mock-empty', jobs: [], unreadable: [] },
+        json: { checkout_id: target.id, cursor: 0, epoch: 'mock-empty', jobs: [], unreadable: [] },
       });
     if (path.endsWith('/tickets')) return route.fulfill({ json: ticketsJson(request, []) });
     if (path.endsWith('/repository/status'))
@@ -225,4 +274,54 @@ test('a project the restarted host cannot reopen says so once, then recovers on 
       timeout: 60_000,
     })
     .toBe(true);
+});
+
+test('a host restart under an open remote tab reopens it through the reviewed remote open (HS2-NEABX6)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const host = await installHost(page, remoteProject);
+  await page.goto('/');
+  // The remembered remote tab opens on startup and, with no local project, takes the selection.
+  await expect.poll(() => host.remoteOpens.length, { timeout: 30_000 }).toBe(1);
+  await expect(page.getByRole('heading', { name: 'Queue', level: 1 })).toBeVisible({ timeout: 30_000 });
+  await expect(projectTab(page, remoteProject.name)).toBeVisible();
+  const documents = host.documents;
+
+  await restartHost(host);
+  // The page reopens the same binding and checkout through the host's reviewed remote open.
+  await expect.poll(() => host.remoteOpens.length, { timeout: 30_000 }).toBe(2);
+  // It sends no body: the host's binding holds the credential, the page never resends one.
+  expect(host.remoteOpens[1]).toEqual({
+    path: `/__hotsheet/remotes/${BINDING}/projects/peer-checkout/open`,
+    body: null,
+  });
+  // A remote tab is never reopened as a local folder.
+  expect(host.opens).toEqual([]);
+  await expect
+    .poll(() => host.afterRestart.some((line) => /^served GET .*\/tickets$/u.test(line)), { timeout: 30_000 })
+    .toBe(true);
+  // Nothing reloaded, the tab stayed under the same id, and no failure notice appeared.
+  expect(host.documents).toBe(documents);
+  await expect(page.locator(`[data-tab-kind="project"][data-project-id="${REMOTE_ID}"]`)).toBeVisible();
+  await expect(page.getByText('Could not reconnect')).toHaveCount(0);
+
+  // A remote reopen the host refuses (the binding was revoked meanwhile) says so once.
+  host.openFailure = 'This remote project is unavailable. Retry discovery.';
+  await restartHost(host);
+  const notice = page
+    .locator('wa-toast-item')
+    .getByText(`Could not reconnect ${remoteProject.name} after the host restarted: ${host.openFailure}`);
+  await expect(notice).toBeVisible({ timeout: 30_000 });
+  for (const [index, width] of [1440, 1024, 390, 1440].entries()) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await expect(notice).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({
+      path: `target/visual-captures/hs2-neabx6-remote-reconnect-failure-${index === 3 ? 'restored-' : ''}${width}.png`,
+      animations: 'disabled',
+    });
+  }
+  expect(host.opens).toEqual([]);
 });

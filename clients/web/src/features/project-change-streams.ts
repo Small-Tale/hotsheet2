@@ -190,9 +190,9 @@ export interface ProjectChangeStreamsDependencies {
    */
   onStreamHealth?: (projectId: string, live: boolean | undefined) => void;
   /**
-   * A local project's stream found no session for it on the host, which a host restart empties
-   * (HS2-6DPA11). The runtime reopens the project's root and wakes the stream; remote-binding tabs
-   * have their own reconnect path and never ask.
+   * A project's stream found no session for it on the host, which a host restart empties
+   * (HS2-6DPA11). The runtime reopens the project (a local root, or a remote-binding checkout through
+   * the host's reviewed remote open, HS2-NEABX6) and wakes the stream.
    */
   projectSessionLost?: (project: Project) => void;
   /**
@@ -556,7 +556,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           // Only the transport reports here: the handlers contain their own failures.
           onError: (reason) => {
             onStreamHealth?.(current.id, false);
-            if (!isRemoteProjectId(current.id) && isProjectSessionLost(reason)) projectSessionLost?.(current);
+            if (isProjectSessionLost(reason)) projectSessionLost?.(current);
             // A stream that stops after it was live may have lost its session; retries do not re-read.
             // That covers this page's own remote-mode session too: one that expired while open sends
             // no event, so the drop re-reads it once and an ended session shows its screen (HS2-HFEZ96).

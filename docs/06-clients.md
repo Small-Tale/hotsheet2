@@ -2307,7 +2307,13 @@ checkout name>`, where the host is the machine name the peer last reported on th
   project, and the stream's bounded backoff paces retries; nothing polls on a timer. When the
   reopen fails, a toast says "Could not reconnect <project> after the host restarted: <reason>"
   once per lost episode, and later retries continue silently until one succeeds.
-  Remote-binding tabs keep their own reconnect path.
+  Remote-binding tabs (`remote:<binding>:<checkout>`) live in the same in-memory registry and
+  recover the same way (HS2-NEABX6): their stream's lost-session answer reopens the checkout
+  through the host's reviewed remote open, `POST /__hotsheet/remotes/<binding>/projects/<checkout>/open`,
+  which re-runs live discovery with the binding the host keeps and rebuilds the same composite
+  id. The page sends no credentials and never opens a remote tab as a local folder. An outage of
+  the peer itself is not a lost session; the tab keeps its "Reconnecting" state and backoff. A
+  reopen the host refuses (for example a revoked binding) shows the same one toast.
   Every banner in the header slot wraps inside the viewport when several stack, including at
   phone width: the slot is one shrinkable grid track, and the connection alert gives its detail
   its own wrapping line (StateBanner `copyLayout="stacked"`) rather than truncating it beside
