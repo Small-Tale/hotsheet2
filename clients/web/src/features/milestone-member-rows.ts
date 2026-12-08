@@ -29,13 +29,14 @@ export function milestoneMemberKey(ticket: { connection_id: string; id: string }
 
 /**
  * HS2-9WXBGF: the rows a ticket action can act on: the ticket list's loaded rows, then any context
- * rows (the inspected milestone's members) the list has not loaded. Actions find tickets by slug, so
- * a listed row wins over a context row with the same slug, and the list's order is kept.
+ * rows (the inspected milestone's members) the list has not loaded. Actions find tickets by their
+ * source-qualified id (HS2-0SB96H), so a listed row wins over a context row for the same ticket, a
+ * sibling source's same-slug ticket stays distinct, and the list's order is kept.
  */
-export function withContextRows<T extends { slug: string }>(listed: readonly T[], context: readonly T[]): T[] {
+export function withContextRows<T extends { qualified_id: string }>(listed: readonly T[], context: readonly T[]): T[] {
   if (context.length === 0) return [...listed];
-  const slugs = new Set(listed.map((row) => row.slug));
-  return [...listed, ...context.filter((row) => !slugs.has(row.slug))];
+  const keys = new Set(listed.map((row) => row.qualified_id));
+  return [...listed, ...context.filter((row) => !keys.has(row.qualified_id))];
 }
 
 export function createMilestoneMemberRows<P extends { id: string }>(load: MilestoneMemberRowsLoader<P>) {

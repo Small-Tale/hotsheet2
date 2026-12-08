@@ -4098,6 +4098,10 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   fully loaded ticket is a no-op; when an inspector editor owns focus, that click also
   leaves the editor focused instead of triggering a redundant blur/refetch cycle.
   Modifier clicks and unloaded selections still follow their normal selection paths.
+  Selection identifies each ticket by its source-qualified id, never the bare slug, so two
+  linked sources whose tickets share a slug select, bulk-edit, open context menus, drag,
+  and restore from the saved session independently (HS2-0SB96H). A session saved before
+  this keyed selection by slug; such a slug restores only when one live row carries it.
   Every selected row uses the same blue border
   and background component state in list and column layouts. The inspector remains
   available in both layouts: it shows ticket details only for exactly one selection,

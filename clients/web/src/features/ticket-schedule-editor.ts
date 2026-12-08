@@ -19,14 +19,14 @@ interface ScheduleTicket {
 
 interface TicketScheduleEditorDependencies {
   activeTicket: () => ScheduleTicket | undefined;
-  bulkTargets: (slugs: readonly string[]) => { projectId: string; tickets: TicketRow[] } | undefined;
+  bulkTargets: (keys: readonly string[]) => { projectId: string; tickets: TicketRow[] } | undefined;
   capabilitiesFor: (connectionId: string) => Capabilities | undefined;
   listing: (projectId: string) => MilestoneSearchListing | undefined;
-  saveBulk: (slugs: string[], milestone: string | null) => Promise<boolean>;
+  saveBulk: (keys: string[], milestone: string | null) => Promise<boolean>;
 }
 
 export function createTicketScheduleEditor(deps: TicketScheduleEditorDependencies) {
-  type Target = { projectId: string; ticketId: string } | { projectId: string; slugs: string[] };
+  type Target = { projectId: string; ticketId: string } | { projectId: string; keys: string[] };
   const draft = signal<(TicketScheduleDialogState & { target: Target }) | undefined>(undefined);
 
   function ticketFor(projectId: string, ticketId: string, field: 'milestone' | 'due_on') {
@@ -48,8 +48,8 @@ export function createTicketScheduleEditor(deps: TicketScheduleEditorDependencie
     };
   }
 
-  function openBulk(slugs: readonly string[]) {
-    const selected = deps.bulkTargets(slugs);
+  function openBulk(keys: readonly string[]) {
+    const selected = deps.bulkTargets(keys);
     if (!selected?.tickets.length || draft.peek()?.busy) return;
     if (milestoneSelectionDisabledReason(selected.tickets, deps.capabilitiesFor)) return;
     const value = selected.tickets[0].milestone ?? '';
@@ -58,7 +58,7 @@ export function createTicketScheduleEditor(deps: TicketScheduleEditorDependencie
       field: 'milestone',
       count: selected.tickets.length,
       value: selected.tickets.every((ticket) => (ticket.milestone ?? '') === value) ? value : UNSELECTED_MILESTONE,
-      target: { projectId: selected.projectId, slugs: selected.tickets.map((ticket) => ticket.slug) },
+      target: { projectId: selected.projectId, keys: selected.tickets.map((ticket) => ticket.qualified_id) },
     };
   }
 
@@ -97,10 +97,10 @@ export function createTicketScheduleEditor(deps: TicketScheduleEditorDependencie
     const { target, field } = current;
     const value = current.value || null;
     let saved = false;
-    if ('slugs' in target) {
-      const selected = deps.bulkTargets(target.slugs);
-      if (selected?.projectId === target.projectId && selected.tickets.length === target.slugs.length)
-        saved = await deps.saveBulk(target.slugs, value);
+    if ('keys' in target) {
+      const selected = deps.bulkTargets(target.keys);
+      if (selected?.projectId === target.projectId && selected.tickets.length === target.keys.length)
+        saved = await deps.saveBulk(target.keys, value);
     } else {
       const active = ticketFor(target.projectId, target.ticketId, field);
       if (active) saved = (active.ticket[field] ?? null) === value || (await active.save({ [field]: value }));

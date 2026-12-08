@@ -204,6 +204,21 @@ describe('selected project refresh owner (HS2-BSSWGV)', () => {
       detail.mockReset();
     }
   });
+  it('HS2-0SB96H keeps an open Workers ticket the list does not draw, and prunes by key', async () => {
+    const { refresh, bindings } = owner();
+    // The open ticket is another source's ticket the list keeps by its id, not by its key.
+    const workers = { ...row('A'), qualified_id: 'other:A' } as FullTicket;
+    bindings.selectedTicketKeys.value = ['other:A'];
+    bindings.selectedTicket.value = workers;
+    readDetail.mockResolvedValue({ store: 'other', ticket: workers });
+    load.mockResolvedValue({ tickets: [row('A')], ticketCounts: counts });
+    await refresh.refreshProject();
+    expect(bindings.selectedTicketKeys.value).toEqual(['other:A']);
+    // Without an open ticket, a key the rows do not carry leaves even when a row shares its slug.
+    bindings.selectedTicket.value = null;
+    await refresh.refreshProject();
+    expect(bindings.selectedTicketKeys.value).toEqual([]);
+  });
   it('applies the authoritative rows, counts, and projection and prunes a vanished selection', async () => {
     const { refresh, bindings, anchor } = owner();
     load.mockResolvedValue({ tickets: [row('A'), row('B')], ticketCounts: counts, nextCursor: 'c2' });

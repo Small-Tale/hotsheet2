@@ -164,7 +164,11 @@ describe('milestone member rows reload (HS2-9WXBGF)', () => {
 });
 
 describe('withContextRows (HS2-9WXBGF)', () => {
-  const ticket = (slug: string, title = slug) => ({ slug, title });
+  const ticket = (slug: string, title = slug, connection = 'git') => ({
+    slug,
+    qualified_id: `${connection}:${slug}`,
+    title,
+  });
   it('adds context rows the list has not loaded, after the listed rows', () => {
     expect(withContextRows([ticket('A-1')], [ticket('B-2'), ticket('C-3')]).map((row) => row.slug)).toEqual([
       'A-1',
@@ -172,8 +176,14 @@ describe('withContextRows (HS2-9WXBGF)', () => {
       'C-3',
     ]);
   });
-  it('keeps the listed row when both carry the same slug', () => {
+  it('keeps the listed row when both are the same ticket', () => {
     expect(withContextRows([ticket('A-1', 'listed')], [ticket('A-1', 'context')])).toEqual([ticket('A-1', 'listed')]);
+  });
+  it('HS2-0SB96H keeps a context row from another source that shares the slug', () => {
+    expect(withContextRows([ticket('A-1', 'listed')], [ticket('A-1', 'other', 'github')])).toEqual([
+      ticket('A-1', 'listed'),
+      ticket('A-1', 'other', 'github'),
+    ]);
   });
   it('answers a copy of the list when there is no context, and the context alone when the list is empty', () => {
     const listed = [ticket('A-1')];

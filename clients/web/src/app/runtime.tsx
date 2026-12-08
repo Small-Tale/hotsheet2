@@ -7650,17 +7650,17 @@ export async function startHotSheetWebClient() {
           save: updateSelectedTracked,
         };
     },
-    bulkTargets: (slugs) => {
+    bulkTargets: (keys) => {
       const current = project();
       if (current)
         return {
           projectId: current.id,
-          tickets: knownTicketRows(current.id, tickets.peek()).filter((ticket) => slugs.includes(ticket.slug)),
+          tickets: knownTicketRows(current.id, tickets.peek()).filter((ticket) => keys.includes(ticket.qualified_id)),
         };
     },
     capabilitiesFor,
     listing: milestoneRegistry.listing,
-    saveBulk: (slugs, milestone) => executeBulkTicketAction({ kind: 'milestone', milestone }, slugs),
+    saveBulk: (keys, milestone) => executeBulkTicketAction({ kind: 'milestone', milestone }, keys),
   });
   const milestoneFields = (
     projectId: string,
@@ -7677,10 +7677,10 @@ export async function startHotSheetWebClient() {
     );
   const composerMilestoneChoices = (current: string) =>
     milestoneAssignmentChoices(milestoneRegistry.listing(selectedProjectId.value)?.milestones ?? [], current);
-  const openBulkMilestone = (slugs: string[]) => {
+  const openBulkMilestone = (keys: string[]) => {
     const current = project();
     if (current) void milestoneRegistry.refresh(current);
-    ticketSchedule.openBulk(slugs);
+    ticketSchedule.openBulk(keys);
   };
   const milestoneSurfaceProject = computed(() => {
     const current = project();

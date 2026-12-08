@@ -281,8 +281,13 @@ export function createProjectRefresh(dependencies: ProjectRefreshDependencies) {
           ticketRowsByProject.value = { ...ticketRowsByProject.value, [current.id]: finalTickets };
           // A toggled-off anchor clears whenever its row leaves, not only when a selected row
           // vanished (HS2-QW3PGE); the pure rule and its transitions are pinned in HS2-YAME3D.
+          // Rows are live by key (HS2-0SB96H). The open ticket also stays live while the selected-ticket
+          // rule below keeps it, as a Workers card's ticket from a source the list does not draw.
+          const liveKeys = new Set(finalTickets.map((ticket) => ticket.qualified_id)),
+            open = selectedTicket.value;
+          if (open && !refreshPrunesSelectedTicket(open, mergedTickets, searchActive)) liveKeys.add(open.qualified_id);
           const anchor = dependencies.ticketSelectionAnchor.get(),
-            pruned = pruneTicketSelection(new Set(finalTickets.map((ticket) => ticket.qualified_id)), {
+            pruned = pruneTicketSelection(liveKeys, {
               anchor,
               selected: selectedTicketKeys.value,
             });

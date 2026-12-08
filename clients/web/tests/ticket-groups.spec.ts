@@ -1140,15 +1140,19 @@ test('HS2-XX6HHA a Shift range across a collapsed group takes its hidden members
       ];
       const order = entries.flatMap((entry) =>
         entry.matches('[data-action="select-ticket-row"]')
-          ? [(entry as HTMLElement).dataset.ticketSlug!]
+          ? [(entry as HTMLElement).dataset.ticketKey!]
           : (JSON.parse(entry.getAttribute('data-ticket-group-hidden-keys') ?? '[]') as string[]),
       );
-      const rows = [...column.querySelectorAll<HTMLElement>('[data-action="select-ticket-row"]')].map(
-        (row) => row.dataset.ticketSlug!,
-      );
-      const first = rows[0],
-        last = rows.at(-1)!;
-      return { first, last, count: order.indexOf(last) - order.indexOf(first) + 1, hidden: order.length - rows.length };
+      // Order is by selection key (HS2-0SB96H); the rows are clicked by slug.
+      const rows = [...column.querySelectorAll<HTMLElement>('[data-action="select-ticket-row"]')],
+        firstRow = rows[0],
+        lastRow = rows.at(-1)!;
+      return {
+        first: firstRow.dataset.ticketSlug!,
+        last: lastRow.dataset.ticketSlug!,
+        count: order.indexOf(lastRow.dataset.ticketKey!) - order.indexOf(firstRow.dataset.ticketKey!) + 1,
+        hidden: order.length - rows.length,
+      };
     });
     expect(expected.hidden).toBeGreaterThan(0);
     await rowOf(notStarted, expected.first).click();
