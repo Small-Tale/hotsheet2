@@ -2,7 +2,7 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 
 import { HostStatsPage } from '../components/host-stats-page';
 import type { HostGpuVram } from '../host-hardware-feed';
-import type { HostHardwareRow } from '../host-hardware-readings';
+import { formatByteRate, type HostHardwareRow } from '../host-hardware-readings';
 import { allowanceProviders } from '../provider-allowances';
 import type { DemoModule } from './demo-module';
 import { hostGaugeDemoReadings, remoteHostGaugeDemoReadings } from './host-gauge-fixtures';
@@ -75,8 +75,8 @@ export function HostStatsPageDemo() {
               kind,
               counted: kind === 'wifi' || kind === 'ethernet',
               readings: [
-                { label: 'RX', value: `${(6 - index) * 2} kB/s`, raw: (6 - index) * 2_000 },
-                { label: 'TX', value: `${6 - index} kB/s`, raw: (6 - index) * 1_000 },
+                { label: 'RX', value: formatByteRate((6 - index) * 200_000), raw: (6 - index) * 200_000 },
+                { label: 'TX', value: formatByteRate((6 - index) * 100_000), raw: (6 - index) * 100_000 },
               ],
             })),
           }

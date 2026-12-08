@@ -2378,12 +2378,12 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
     await expect(disk).toHaveAttribute('data-reading-status', 'ready');
     await expect(disk.getByText('External SSD', { exact: true })).toBeVisible();
     await expect(disk.getByText('2 MB/s', { exact: true })).toBeVisible();
-    await expect(disk.getByText('0 B/s', { exact: true })).toBeVisible();
+    await expect(disk.getByText('0 MB/s', { exact: true })).toBeVisible();
     await expect(disk.getByText('42 ops/s', { exact: true })).toBeVisible();
-    await expect(network.getByText('8 kB/s', { exact: true }).first()).toBeVisible();
-    await expect(network.getByText('2 kB/s', { exact: true }).first()).toBeVisible();
+    await expect(network.getByText('0.8 MB/s', { exact: true }).first()).toBeVisible();
+    await expect(network.getByText('0.2 MB/s', { exact: true }).first()).toBeVisible();
     await expect(network.getByText('utun1', { exact: true })).toBeVisible();
-    await expect(network.getByText('5 kB/s', { exact: true })).toBeVisible();
+    await expect(network.getByText('0.5 MB/s', { exact: true })).toBeVisible();
     await expect(resources.getByRole('region', { name: 'GPU: 0%' })).toBeVisible();
     // One GPU is the Resources gauge alone; the devices card would only repeat it (HS2-Y4ZTZ3).
     await expect(gpu).toHaveCount(0);

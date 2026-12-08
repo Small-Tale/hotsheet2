@@ -19,8 +19,8 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
           id: 'idle',
           name: 'Idle adapter',
           readings: [
-            { label: 'RX', value: '0 B/s', raw: 0 },
-            { label: 'TX', value: '0 B/s', raw: 0 },
+            { label: 'RX', value: '0 MB/s', raw: 0 },
+            { label: 'TX', value: '0 MB/s', raw: 0 },
           ],
         },
       ],
@@ -106,7 +106,7 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     const row = card.slice(card.lastIndexOf('<', totals), card.indexOf('>', totals));
     expect(row).toContain('data-h-align="center"');
     expect(card.slice(totals, table)).toContain('data-lucide="arrow-down"');
-    expect(card.slice(totals, table)).toContain('8 kB/s');
+    expect(card.slice(totals, table)).toContain('0.8 MB/s');
   });
 
   it('HS2-R2DEM4 sets interfaces the network total leaves out apart in a quiet tone with a hover reason', () => {
@@ -121,7 +121,7 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(tag('utun1')).toContain('title="utun1: not counted in the total"');
     // The tunnel's name and both of its rates share the quiet tone; the counted row keeps the default.
     expect(tag('utun1')).toContain('data-tone="quiet"');
-    expect(tag('5 kB/s')).toContain('data-tone="quiet"');
+    expect(tag('0.5 MB/s')).toContain('data-tone="quiet"');
     expect(tag('Wi-Fi (en0)')).not.toContain('data-tone="quiet"');
   });
 

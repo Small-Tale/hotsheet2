@@ -36,14 +36,19 @@ export interface HostHardwareRow {
 }
 
 const MAX_AGE = 15_000;
-const RATE_UNITS = ['B/s', 'kB/s', 'MB/s', 'GB/s', 'TB/s'] as const;
 const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
-function bytesPerSecond(rate: number) {
-  if (rate > 0 && rate < 1) return '<1 B/s';
-  const scale = rate === 0 ? 0 : Math.min(Math.floor(Math.log10(rate) / 3), RATE_UNITS.length - 1);
-  return `${decimal.format(rate / 1000 ** scale)} ${RATE_UNITS[scale]}`;
+/**
+ * An I/O speed in MB/s or GB/s only (HS2-NEJFE1): 0.1 MB/s reads better than 100 kB/s, so nothing
+ * smaller than a tenth of a megabyte gets its own scale; a nonzero trickle shows as under 0.1 MB/s (`<0.1 MB/s`).
+ */
+export function formatByteRate(rate: number): string {
+  if (rate >= 1e9) return `${decimal.format(rate / 1e9)} GB/s`;
+  if (rate > 0 && rate < 5e4) return '<0.1 MB/s';
+  return `${decimal.format(rate / 1e6)} MB/s`;
 }
+
+const bytesPerSecond = formatByteRate;
 
 function reading(label: string, value: number | null, format: (value: number) => string): HostHardwareReading[] {
   return value === null ? [] : [{ label, value: format(value), raw: value }];

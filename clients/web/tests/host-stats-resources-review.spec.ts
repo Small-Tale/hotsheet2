@@ -246,14 +246,14 @@ test('HS2-1XG2G9 centers the Network I/O down/up totals on their own line', asyn
   try {
     const now = Date.now();
     const hardware = demoHardwareFrame(now);
-    // The reviewer's capture: 106.1 kB/s down and 3.8 MB/s up.
+    // The reviewer's capture: 106.1 kB/s down and 3.8 MB/s up, shown in MB/s only (HS2-NEJFE1).
     hardware.readings!.network.aggregate = { receive_bytes_per_second: 106_100, transmit_bytes_per_second: 3_800_000 };
     await page.clock.setFixedTime(now);
     await page.setViewportSize({ width: WIDTHS[0], height: 900 });
     const { host } = await openHostStatsPage(page, server, { snapshot: hostSnapshot(now), hardware });
     const card = host.locator('[aria-label="Active network interfaces"]');
     const totals = card.locator('[data-network-totals]');
-    await expect(totals.getByText('106.1 kB/s', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(totals.getByText('0.1 MB/s', { exact: true })).toBeVisible({ timeout: 30_000 });
     const check = async (label: string) => {
       const geometry = await card.evaluate((root) => {
         const title = [...root.querySelectorAll('[data-component="text"]')].find(
@@ -332,7 +332,7 @@ test('HS2-R2DEM4 sets the interfaces the Network I/O total leaves out apart from
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       const [countedColor, excludedColor, excludedRate] = await Promise.all(
-        [counted, excluded, card.getByText('972.3 B/s', { exact: true })].map((text) =>
+        [counted, excluded, card.getByText('<0.1 MB/s', { exact: true }).first()].map((text) =>
           text.evaluate((node) => getComputedStyle(node).color),
         ),
       );

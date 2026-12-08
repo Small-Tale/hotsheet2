@@ -9,7 +9,7 @@ export function demoHardwareFrame(now: number): HostHardwareFrame {
     read_operations_per_second: 42,
     write_operations_per_second: 0,
   };
-  const linkRates = { receive_bytes_per_second: 8_000, transmit_bytes_per_second: 2_000 };
+  const linkRates = { receive_bytes_per_second: 820_000, transmit_bytes_per_second: 240_000 };
   return {
     seq: 1,
     status: 'live',
@@ -29,7 +29,7 @@ export function demoHardwareFrame(now: number): HostHardwareFrame {
           {
             id: 'network-tunnel',
             name: 'utun1',
-            rates: { receive_bytes_per_second: 5_000, transmit_bytes_per_second: 1_000 },
+            rates: { receive_bytes_per_second: 510_000, transmit_bytes_per_second: 20_000 },
             // A tunnel's traffic also crosses the physical interface, so the total leaves it out (HS2-R2DEM4).
             counted: false,
             kind: 'vpn',

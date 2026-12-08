@@ -247,7 +247,9 @@ final annotation: the host/update metadata shares the Resources header's left ed
   total leaves out (tunnels and virtual links, see [host health](host-health.md#live-disk-network-and-gpu-activity))
   read in a quieter tone with "not counted in the total" on hover (HS2-R2DEM4). Each interface name
   follows a labeled icon for its best-guess type: Wi-Fi, Ethernet, cellular, VPN, virtual, or other
-  (HS2-R5W6CP). Missing or stale values remain unavailable rather than becoming zero.
+  (HS2-R5W6CP). Missing or stale values remain unavailable rather than becoming zero. Every I/O speed,
+  here, in the sidebar and in migration progress, reads in MB/s or GB/s only (decimal, one decimal place):
+  0.1 MB/s rather than 100 kB/s, and a nonzero rate under 0.05 MB/s reads "<0.1 MB/s" (HS2-NEJFE1).
 - **Needs-you action (HS2-15TCAN).** In compact mode the Needs-you count is its own Kerf action
   `Chip` in the compact line: clicking it, or pressing Enter or Space on it, opens the
   ticket search across All Tickets with `is:waiting-on-you`, the Started tickets waiting on a

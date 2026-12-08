@@ -1,10 +1,31 @@
 import { describe, expect, it } from 'vitest';
 
 import { type HostHardwareReadings, parseHostHardwareFrame } from './host-hardware-feed';
-import { hostHardwareRows } from './host-hardware-readings';
+import { formatByteRate, hostHardwareRows } from './host-hardware-readings';
 import { demoHardwareFrame } from './ux-demo/host-gauge-fixtures';
 
 const now = Date.UTC(2026, 5, 1);
+
+describe('I/O speeds in MB/s and GB/s only (HS2-NEJFE1)', () => {
+  it('never uses a kB or TB scale and marks a trickle as under a tenth of a megabyte', () => {
+    expect(
+      [0, 1, 49_999, 50_000, 100_000, 106_100, 999_999, 3_800_000, 999_000_000, 1e9, 2.45e9, 5e12].map(formatByteRate),
+    ).toEqual([
+      '0 MB/s',
+      '<0.1 MB/s',
+      '<0.1 MB/s',
+      '0.1 MB/s',
+      '0.1 MB/s',
+      '0.1 MB/s',
+      '1 MB/s',
+      '3.8 MB/s',
+      '999 MB/s',
+      '1 GB/s',
+      '2.5 GB/s',
+      '5,000 GB/s',
+    ]);
+  });
+});
 
 describe('host sidebar hardware', () => {
   it('uses the supplied totals, preserves real zero and keeps VPN traffic in its own row', () => {
@@ -12,17 +33,17 @@ describe('host sidebar hardware', () => {
     expect(hostHardwareRows({ frame }, now)).toMatchObject([
       {
         kind: 'disk',
-        summary: [{ value: '2 MB/s' }, { value: '0 B/s' }],
+        summary: [{ value: '2 MB/s' }, { value: '0 MB/s' }],
         devices: [
           { name: 'External SSD', readings: [{}, {}], operations: [{ value: '42 ops/s' }, { value: '0 ops/s' }] },
         ],
       },
       {
         kind: 'network',
-        summary: [{ value: '8 kB/s' }, { value: '2 kB/s' }],
+        summary: [{ value: '0.8 MB/s' }, { value: '0.2 MB/s' }],
         devices: [
           { name: 'Wi-Fi (en0)', counted: true },
-          { name: 'utun1', readings: [{ value: '5 kB/s' }, {}], counted: false },
+          { name: 'utun1', readings: [{ value: '0.5 MB/s' }, { value: '<0.1 MB/s' }], counted: false },
         ],
       },
       { kind: 'gpu', summary: [{ value: '0%' }], devices: [{ name: 'GPU 1', readings: [{ value: '0%' }] }] },

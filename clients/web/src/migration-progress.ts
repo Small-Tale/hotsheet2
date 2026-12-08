@@ -1,3 +1,5 @@
+import { formatByteRate } from './host-hardware-readings';
+
 /** Counters describe only the named phase, never the entire migration. */
 export interface MigrationProgress {
   version: 1;
@@ -100,7 +102,7 @@ export function migrationCounter(progress: MigrationProgress): string {
   const transfer =
     progress.transferredBytes === undefined
       ? ''
-      : `${format(progress.transferredBytes)} sent${progress.bytesPerSecond === undefined ? '' : ` at ${format(progress.bytesPerSecond)}/s`}`;
+      : `${format(progress.transferredBytes)} sent${progress.bytesPerSecond === undefined ? '' : ` at ${formatByteRate(progress.bytesPerSecond)}`}`;
   if (progress.completed === undefined || progress.total === undefined) return transfer;
   if (progress.unit === 'bytes') return `${format(progress.completed)} of ${format(progress.total)}`;
   return `${progress.completed} of ${progress.total} ${progress.unit ?? 'items'}${transfer ? ` · ${transfer}` : ''}`;
