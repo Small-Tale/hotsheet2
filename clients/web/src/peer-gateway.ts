@@ -51,6 +51,8 @@ export const PEER_GATEWAY_PREFIXES = [
   'live-history',
   'live-state',
   'mcp-presence',
+  // HS2-1TVEP0: the read-only store sweep (HS2-AYSFZ1) rides the same paired-session auth.
+  'note-doctor',
   'notification-channels',
   'notification-config',
   'notification-deliveries',
