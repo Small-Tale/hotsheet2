@@ -401,7 +401,8 @@ covers anything past the button's end. The demo's Unread chat messages setting s
 - `HostResourceSummary` — **shipped** (HS2-JS0ZQW, `components/host-resource-summary.tsx`). One
   non-interactive framed Kerf `ContentItem` showing the host's CPU, GPU, RAM, and AI usage: four
   columns on the Project sidebar page and two on Host Stats. Unavailable readings say so instead of
-  showing zero. The AI rate shows a suffix-scaled value over its unit (HS2-GM2JXQ). The catalog
+  showing zero. The AI rate shows a suffix-scaled value over its unit (HS2-GM2JXQ). Given the readings' `nowMs`, the AI line
+  slides on a continuous six-minute axis (HS2-RV6YTR, `ai-usage-trend.ts`). The catalog
   includes both layouts, a busy AI rate, and stale or unavailable readings.
 
 - `HostResourceDial` — **shipped** (HS2-5KN88Q, `components/host-resource-dial.tsx`). One usage

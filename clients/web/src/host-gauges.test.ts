@@ -54,6 +54,7 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
     expect(hostGaugeReadings(health(16 * gib, 32 * gib), fastCpu(0, 2_000), 'Remote host', now)).toEqual({
       hostName: 'Studio',
       hasReport: true,
+      nowMs: now,
       cpu: { status: 'live', percent: 0, valueText: '0%' },
       memory: { status: 'live', percent: 50, valueText: '50%, 16 GB of 32 GB used' },
       memoryTotalBytes: 32 * gib,
@@ -130,6 +131,7 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
     expect(expired).toEqual({
       hostName: 'Studio',
       hasReport: true,
+      nowMs: now,
       cpu: { status: 'stale' },
       memory: { status: 'stale' },
       // A stale sample still states the host's physical memory, which does not change (HS2-NX41K9).
@@ -144,6 +146,7 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
     expect(hostGaugeReadings(undefined, fastCpu(27, 15_000), 'Build server', now)).toEqual({
       hostName: 'Build server',
       hasReport: true,
+      nowMs: now,
       cpu: { status: 'stale' },
       memory: { status: 'unavailable' },
       cpuCoreCount: 1,

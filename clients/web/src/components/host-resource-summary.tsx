@@ -5,6 +5,7 @@ import { Grid } from '@kerfjs/ui/grid';
 import { List } from '@kerfjs/ui/list';
 import { Text } from '@kerfjs/ui/text';
 
+import { aiUsageTrendPolyline } from '../ai-usage-trend';
 import type { HostGaugeReading, HostGaugeReadings } from '../host-gauges';
 import type { ProjectLiveSummary } from '../project-live-summary';
 import { formatBytes } from '../stats-this-mac';
@@ -85,9 +86,14 @@ export function compactRate(perMinute: number): string {
 
 const TOKEN_UNIT = 'tok/min';
 
-function AiUsage({ summary }: { summary?: ProjectLiveSummary }) {
+function AiUsage({ summary, nowMs }: { summary?: ProjectLiveSummary; nowMs?: number }) {
   const values = summary?.tokenTrend ?? [],
-    points = glanceSparklinePoints(values);
+    // On the gauges' tick, the line slides on a continuous six-minute axis (HS2-RV6YTR); without a
+    // tick time (a static demo), it shows the whole minutes evenly spaced.
+    points =
+      summary && nowMs !== undefined
+        ? aiUsageTrendPolyline(summary.tokenMinutes, nowMs)
+        : glanceSparklinePoints(values);
   // The accessible name says the rate counts fresh tokens, cache reads excluded (HS2-ZBP3G1).
   const rate = summary ? `${Math.round(summary.tokensPerMinute)} fresh ${TOKEN_UNIT}` : UNAVAILABLE;
   const label = summary
@@ -148,7 +154,7 @@ export function HostResourceSummary({
         percent={livePercent(readings.memory)}
         {...(compact || readings.memoryTotalBytes === undefined ? {} : { totalBytes: readings.memoryTotalBytes })}
       />
-      <AiUsage summary={summary} />
+      <AiUsage summary={summary} {...(readings.nowMs === undefined ? {} : { nowMs: readings.nowMs })} />
     </Grid>
   );
   return (

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { projectLiveSummary } from '../project-live-summary';
 import { hostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
+import { demoLiveState } from '../ux-demo/live-section-fixtures';
+import { glanceSparklinePoints } from './glance-sparkline';
 import { compactRate, HostResourceSummary, singleGpuName } from './host-resource-summary';
 
 describe('Compact availability (HS2-7TCXXW)', () => {
@@ -30,6 +33,7 @@ describe('HostResourceSummary (HS2-JS0ZQW)', () => {
           tokensPerMinute: 1600,
           tokensPeakPerMinute: 6200,
           tokenTrend: [200, 400, 800, 1200, 1400, 1600],
+          tokenMinutes: [],
           ticketsUpdatedPerHour: 14,
           ticketsPeakPerHour: 22,
           workersLive: 2,
@@ -47,6 +51,37 @@ describe('HostResourceSummary (HS2-JS0ZQW)', () => {
     expect(markup).toContain('AI: 1600 fresh tok/min');
     expect(markup).toContain('AI usage over the last 6 minutes: 200, 400, 800, 1200, 1400, 1600');
     expect(markup).not.toContain('tickets/hour');
+  });
+
+  it('HS2-RV6YTR slides the AI line on the gauges tick and keeps its label and rate stable', () => {
+    const minute = 60_000,
+      start = Date.UTC(2026, 11, 9, 10, 0, 0),
+      summary = {
+        ...projectLiveSummary([demoLiveState('quiet')], start + 20_000)!,
+        tokenMinutes: [0, 1, 2, 3, 4, 5, 6].map((index) => ({
+          startMs: start - (6 - index) * minute,
+          tokens: (index + 1) * 100,
+        })),
+      };
+    const render = (nowMs?: number) =>
+      String(
+        HostResourceSummary({
+          readings: { ...hostGaugeDemoReadings, ...(nowMs === undefined ? {} : { nowMs }) },
+          summary,
+        }),
+      );
+    const polyline = (markup: string) => /<polyline points="([^"]+)"/u.exec(markup)![1];
+    const label = (markup: string) => /aria-label="(AI usage over[^"]+)"/u.exec(markup)![1];
+    const first = render(start + 20_000),
+      second = render(start + 22_000);
+    expect(polyline(first)).not.toBe(polyline(second));
+    // The line reaches both edges of the plot.
+    expect(polyline(second).split(' ')[0]).toMatch(/^0,/u);
+    expect(polyline(second).split(' ').at(-1)).toMatch(/^120,/u);
+    expect(label(first)).toBe(label(second));
+    expect(first.match(/aria-label="AI: [^"]+"/u)![0]).toBe(second.match(/aria-label="AI: [^"]+"/u)![0]);
+    // Without a tick time (a static demo), the whole minutes are spaced evenly as before.
+    expect(polyline(render())).toBe(glanceSparklinePoints(summary.tokenTrend));
   });
 
   it('keeps the CPU aggregate and selects cores or history only on the Host Stats page (HS2-4X4GH8)', () => {
@@ -85,6 +120,7 @@ describe('HS2-GM2JXQ compact AI rate', () => {
       tokensPerMinute: 141075,
       tokensPeakPerMinute: 200000,
       tokenTrend: [100000, 141075],
+      tokenMinutes: [],
       ticketsUpdatedPerHour: 0,
       ticketsPeakPerHour: 0,
       workersLive: 1,

@@ -1,3 +1,4 @@
+import type { AiUsageMinute } from './ai-usage-trend';
 import type { LiveStoreState, LiveWord } from './api';
 import { ciChipText, ciChipTicks, ciRunLabel, ciRunName, ciRunNaming, formatCiElapsed } from './ci-presentation';
 import type { HostHealthSignalId, HostHealthSnapshot } from './host-health';
@@ -58,8 +59,13 @@ export interface ProjectLiveSummary {
   /** The worst work-state word without Waiting on you, which has its own chip and row. */
   activity: LiveWord;
   tokensPerMinute: number;
-  /** Real per-minute token buckets, oldest first, for the compact AI usage trend. */
+  /** Real per-minute token buckets, oldest first, for the compact AI usage trend's label. */
   tokenTrend: number[];
+  /**
+   * Every pushed minute of tokens, summed across stores (HS2-RV6YTR). The graph places them on its own
+   * time axis at draw time, so a summary computed on the slower live clock never misses a new minute.
+   */
+  tokenMinutes: AiUsageMinute[];
   tokensPeakPerMinute: number;
   ticketsUpdatedPerHour: number;
   ticketsPeakPerHour: number;
@@ -109,11 +115,17 @@ export function projectLiveSummary(states: readonly LiveStoreState[], nowMs: num
       0,
     );
   });
+  const tokensByMinute = new Map<number, number>();
+  for (const state of states)
+    for (const minute of state.rates.tokens.minutes)
+      tokensByMinute.set(minute.start_ms, (tokensByMinute.get(minute.start_ms) ?? 0) + minute.tokens);
+  const tokenMinutes = [...tokensByMinute].sort(([a], [b]) => a - b).map(([startMs, tokens]) => ({ startMs, tokens }));
   return {
     state: worstLiveWord(states),
     activity,
     tokensPerMinute: states.reduce((sum, state) => sum + tokensPerMinute(state, nowMs), 0),
     tokenTrend,
+    tokenMinutes,
     tokensPeakPerMinute: aggregate.tokensPeakPerMinute,
     ticketsUpdatedPerHour: states.reduce((sum, state) => sum + ticketsUpdatedPerHour(state, nowMs), 0),
     ticketsPeakPerHour: aggregate.ticketsPeakPerHour,

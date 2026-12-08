@@ -26,6 +26,11 @@ export interface HostGaugeReadings {
   /** How current the selected host's report is (HS2-34KY0D). `ageMs` is time since its newest sample, absent when
    * no sample carries a time; `current` is false once every sample is past its freshness cutoff or the feed errs. */
   report?: { ageMs?: number; current: boolean };
+  /**
+   * HS2-RV6YTR: when these readings were projected, on the host gauges' own tick. The AI usage graph
+   * beside them ends its time axis here, so it moves on the same tick.
+   */
+  nowMs?: number;
 }
 
 const FAST_FRAME_MAX_AGE_MS = 15_000;
@@ -107,6 +112,7 @@ export function hostGaugeReadings(
     hostName: snapshot?.host.name.trim() || fallbackName,
     // Older servers' HTTP 404 becomes an unsupported hardware placeholder with no readings.
     hasReport,
+    nowMs,
     cpu,
     memory,
     ...(total != null && Number.isFinite(total) && total > 0 ? { memoryTotalBytes: total } : {}),

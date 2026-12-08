@@ -668,6 +668,115 @@ test('project sidebar Live section shows reported main CI as a chip only when it
 // `CI · m:ss` from its reported start and advances each second from the render-only display clock without a
 // single request; queued and failed runs read `CI · queued` and `CI failed`. Captured wide, medium, narrow,
 // and wide again, in light and dark.
+// HS2-RV6YTR: the AI graph's six-minute axis ends at the gauges' own render time, so the line slides left
+// on each host gauge tick between minute boundaries, from data already pushed: no request draws it. The test
+// serves the CPU long poll itself, so each gauge tick is one frame it sends.
+test('HS2-RV6YTR slides the sidebar AI graph on the host gauge tick without requests', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  // Twenty seconds into a minute, so ticks a few seconds apart stay inside it.
+  const minute = Math.floor(Date.now() / 60_000) * 60_000;
+  let now = minute + 20_000;
+  const state = () => ({
+    ...demoLiveState('quiet'),
+    store: server.store,
+    checkouts: [server.checkoutId],
+    claims: [],
+    rates: {
+      ...demoLiveState('quiet').rates,
+      tokens: {
+        window_minutes: 7,
+        minutes: [6, 5, 4, 3, 2, 1, 0].map((ago, index) => ({
+          start_ms: minute - ago * 60_000,
+          tokens: [800, 1200, 400, 1600, 900, 1400, 300][index],
+        })),
+        peak_per_minute: 1600,
+      },
+    },
+  });
+  // The CPU long poll: the first read answers at once; each later read waits for the test's next frame.
+  let seq = 1,
+    busy = 20;
+  const held: Array<() => void> = [];
+  const frame = () => ({
+    seq,
+    status: 'live',
+    busy_percent: busy,
+    core_percent: [],
+    sampled_at: new Date(now).toISOString(),
+    interval_ms: 2_000,
+  });
+  const tick = async (percent: number) => {
+    await expect.poll(() => held.length, { timeout: 15_000 }).toBeGreaterThan(0);
+    seq += 1;
+    busy = percent;
+    for (const answer of held.splice(0)) answer();
+  };
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/__hotsheet/')) requests.push(url.pathname);
+  });
+  try {
+    await page.routeWebSocket(/.*/, (route) => void route.close());
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openProject(page, server, async () => {
+      await page.route('**/live-state', (route) => {
+        const live = state();
+        return route.fulfill({ json: { epoch_ms: live.epoch_ms, stores: [live] } });
+      });
+      await page.route('**/host-health/cpu*', async (route) => {
+        if (new URL(route.request().url()).searchParams.has('after'))
+          await new Promise<void>((resolve) => held.push(resolve));
+        await route.fulfill({ json: frame() }).catch(() => undefined);
+      });
+    });
+    const resources = page.locator('#app-left-rail').locator('[data-host-resource-summary="compact"]'),
+      line = resources.locator('.host-resource-summary__ai polyline'),
+      graph = resources.locator('.host-resource-summary__ai'),
+      cpu = resources.getByRole('region', { name: /^CPU: / }),
+      points = () => line.getAttribute('points'),
+      xs = (value: string | null) => (value ?? '').split(' ').map((point) => Number(point.split(',')[0]));
+    await expect(cpu).toHaveAccessibleName('CPU: 20%', { timeout: 30_000 });
+    await expect(line).toHaveAttribute('points', /^0,[\d.]+ .* 120,[\d.]+$/u);
+    const label = await graph.getAttribute('aria-label'),
+      before = requests.filter((path) => path.endsWith('/live-state')).length;
+    // Three gauge ticks two seconds apart: on each, the CPU value and the AI line change together.
+    for (const percent of [30, 40, 50]) {
+      const previous = await points();
+      now += 2_000;
+      await page.clock.setFixedTime(now);
+      await tick(percent);
+      await expect(cpu).toHaveAccessibleName(`CPU: ${percent}%`);
+      await expect.poll(points).not.toBe(previous);
+      // Every whole-minute point moved left by 2 s of a 360 s, 120-unit window (about 0.67 units).
+      const next = xs(await points());
+      xs(previous)
+        .slice(1, -2)
+        .forEach((x, index) => {
+          expect(Math.abs(x - next[index + 1] - 2 / 3)).toBeLessThan(0.02);
+        });
+    }
+    // The label stays put, and drawing asked for nothing: no live-state read since the first draw.
+    await expect(graph).toHaveAttribute('aria-label', label!);
+    expect(requests.filter((path) => path.endsWith('/live-state'))).toHaveLength(before);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await resources.screenshot({ path: testInfo.outputPath(`hs2-rv6ytr-wide-${scheme}.png`) });
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    for (const width of [1024, 390, 1440]) {
+      await showProjectSidebarAt(page, width);
+      await expect(line).toHaveAttribute('points', /^0,[\d.]+ .* 120,[\d.]+$/u);
+      await resources.screenshot({ path: testInfo.outputPath(`hs2-rv6ytr-${width}.png`) });
+    }
+  } finally {
+    for (const answer of held.splice(0)) answer();
+    await server.stop(page);
+  }
+});
+
 test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without requests', async ({
   page,
 }, testInfo) => {

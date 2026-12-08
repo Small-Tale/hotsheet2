@@ -210,6 +210,13 @@ final annotation: the host/update metadata shares the Resources header's left ed
   card and “Unavailable” on Host Stats and in the accessible metric names (HS2-7TCXXW). The AI rate is
   scaled with K, M, B and T suffixes at three significant digits (141075 reads “141K”), with its
   “tok/min” unit on its own line under the value; the accessible name keeps the exact rate (HS2-GM2JXQ).
+  The AI trend is drawn on a continuous six-minute time axis that ends at the gauges' own render time
+  (HS2-RV6YTR): each pushed minute sits at its start, the current partial minute is drawn to the right
+  edge as a per-minute rate (its elapsed time counts at least 15 s), and the oldest minute is cut at the
+  left edge. So the line slides left on every host gauge tick (each live CPU frame, about every 2 s, or
+  the 30 s live clock when no CPU feed answers) instead of jumping a bucket at each minute. The graph
+  issues no request of its own and has no CSS transition; its accessible label still lists the six whole
+  minutes, so it does not change on each tick.
   Ticket activity gauges are not resource gauges
   and no longer appear there (HS2-JS0ZQW). The Live line's chips start on the resource card's left border
   (HS2-CYA9RD). The Live line below it is **passive** (HS2-NJE8DW, maintainer
