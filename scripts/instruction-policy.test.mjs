@@ -66,7 +66,8 @@ test('HS2-5BNWVN keeps the shared provisional gate and local assignment rules', 
   assert.match(agents, /Complete only after base confirmation/);
   assert.match(agents, /Use gate events without polling/);
   assert.match(agents, /requires an assignment reservation and honors\s+`speculate:never`/);
-  assert.match(agents, /`claim-next` and `plan-dispatch` remain confirmed-only/);
+  // HS2-AD3CKS: automatic selection follows the speculation policy, as HS2-J77XJA and HS2-XYF4YT shipped.
+  assert.match(agents, /`claim-next` and `plan-dispatch` stay confirmed-only\s+unless the speculation policy is enabled/);
 });
 
 test('HS2-DKSN1H installs the selected playbook skills in both tool mirrors', () => {

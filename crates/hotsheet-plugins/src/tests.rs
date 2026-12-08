@@ -634,7 +634,7 @@ fn hs2_2sjpch_role_skills_keep_provisional_work_opt_in_event_driven_and_never_di
     for phrase in [
         "requires an assignment reservation and honors `speculate:never`",
         "Use the CI watch and `speculation-sync --wait-ms` for gate events",
-        "Automatic `claim-next` and `plan-dispatch` remain confirmed-only",
+        "Automatic `claim-next` and `plan-dispatch` stay confirmed-only unless the speculation policy is enabled",
         "HS2-2SJPCH",
     ] {
         assert!(rule.contains(phrase), "project rule missing {phrase}");

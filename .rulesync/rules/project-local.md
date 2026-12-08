@@ -127,8 +127,9 @@ only by `scripts/push.sh --promote` to a green SHA. Never merge, rewrite, or
 force-push main. See `docs/34-development-strategies.md` for recovery.
 
 Hot Sheet provisional work requires an assignment reservation and honors
-`speculate:never`. Automatic `claim-next` and `plan-dispatch` remain confirmed-only.
-Use the CI watch and `speculation-sync --wait-ms` for gate events. See
+`speculate:never`. Automatic `claim-next` and `plan-dispatch` stay confirmed-only
+unless the speculation policy is enabled, then follow `assign`'s provisional rule
+(HS2-AD3CKS). Use the CI watch and `speculation-sync --wait-ms` for gate events. See
 `docs/05-ai-tool-plugins.md` §5.9.1 (HS2-2SJPCH).
 
 ## Local deviations and references
