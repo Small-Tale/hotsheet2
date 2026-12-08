@@ -767,7 +767,11 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   (HS2-3PKQM2, KF-729NM1, KF-2WNNHE).
   One project at 1024px with the inspector open keeps the full `New ticket…` label. Settings → Commands' `Add group…` and `Add command…` pills shorten to their
   compact `Group…` and `Command…` form under the same rule, so at medium widths such as 1100px with
-  both rails open the project tab keeps its label (HS2-MQPY61). The overflow, the launcher's width, and the bar's spare room (`endFree`) come only from
+  both rails open the project tab keeps its label (HS2-MQPY61). Because project tabs keep their
+  full width (HS2-MDJCV9), a lone tab wider than the strip's room is squeezed to the strip instead of
+  overflowing it (KF-0M3ZPT), so the bar having no spare room (`endFree` 0) counts as overflow for
+  these stages too; a stage returns only once `endFree` exceeds its width by 2px, so it never flips
+  at the boundary. The overflow, the launcher's width, and the bar's spare room (`endFree`) come only from
   Kerf's public `wireTabBars` `onFitChange` report, never from TabBar's private parts or the app's own
   measurement (HS2-A2CSNB, HS2-YATB6S). The Workspace Grid and Cross-project Stats strips keep it
   beside the last project tab too, never on the far edge (HS2-YFKQT1). Workspace Grid and Cross-project

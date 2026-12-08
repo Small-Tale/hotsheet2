@@ -11,6 +11,14 @@
  *
  * Room returns in the reverse order: the launcher's full label first, then the dashboard buttons.
  *
+ * Since project tabs size to their names (HS2-MDJCV9, `nameOverflow="visible"`), a tab wider than the
+ * strip's room takes the strip's width instead of overflowing it (KF-0M3ZPT): the strip shrinks with the
+ * bar, a lone tab shrinks with it until its name disappears, and Kerf reports `overflowing: false`. With
+ * `trailingPlacement="adjacent"` the strip only shrinks below its tabs when the bar has no room left, so
+ * `endFree` at 0 is that squeeze, and the stages yield to it as they do to overflow. A stage comes back
+ * only when `endFree` exceeds what it takes back by {@link PROJECT_STRIP_RESTORE_SLACK}, so restoring it
+ * can never leave the bar at 0 free room and yield it again.
+ *
  * The geometry comes only from Kerf's public `wireTabBars` `onFitChange` report, never from TabBar's
  * parts or the app's own measurement (HS2-A2CSNB, HS2-YATB6S). With `trailingPlacement="adjacent"` the
  * strip is only as wide as its tabs, so the room the strip's zones can grow into is `TabBarFit.endFree`,
@@ -47,6 +55,22 @@ export interface ProjectStripFit {
 export const PROJECT_STRIP_FULL: ProjectStripFit = Object.freeze({ dashboardsFolded: false, actionCompact: false });
 
 /**
+ * Pixels of `endFree` beyond a stage's width that restoring it needs. Kerf rounds each reported width,
+ * so without this a restore priced exactly could land the bar at 0 free room, read as a squeeze, and
+ * yield the stage again (HS2-MDJCV9).
+ */
+export const PROJECT_STRIP_RESTORE_SLACK = 2;
+
+/**
+ * The tabs need more room than they have: they overflow the strip, or the bar has no free room, so the
+ * strip may be squeezing a full-width tab below its name (HS2-MDJCV9, KF-0M3ZPT).
+ */
+export function projectStripOutOfRoom(measure: ProjectTabFitMeasure): boolean {
+  // A bar that is not laid out (no width) reports 0 free room without squeezing anything.
+  return measure.overflowing || (measure.barWidth > 0 && measure.endFree <= 0);
+}
+
+/**
  * The leading zone's extent plus the bar's fixed gaps, derived from the report's own widths: the bar's
  * inner width less the strip, the trailing and end zones, and the unused room. The gaps are the same
  * folded or unfolded, so the difference between two reports is the leading zone's change.
@@ -56,16 +80,16 @@ export function projectStripLeadingExtent(measure: ProjectTabFitMeasure): number
 }
 
 /**
- * The strip's yield stages after this report. Each overflowing report yields one more stage, remembering
- * that stage's full width; each fitting report restores the last stage yielded once `endFree` covers the
- * width it would take back.
+ * The strip's yield stages after this report. Each report out of room yields one more stage, remembering
+ * that stage's full width; each report with room restores the last stage yielded once `endFree` exceeds
+ * the width it would take back by the restore slack.
  */
 export function projectStripFit(
   current: ProjectStripFit,
   measure: ProjectTabFitMeasure,
   memory: ProjectTabFitMemory,
 ): ProjectStripFit {
-  if (measure.overflowing) {
+  if (projectStripOutOfRoom(measure)) {
     if (!current.dashboardsFolded) {
       memory.fullLeadingWidth = projectStripLeadingExtent(measure);
       return { dashboardsFolded: true, actionCompact: current.actionCompact };
@@ -79,13 +103,17 @@ export function projectStripFit(
   }
   if (current.actionCompact) {
     // Without a full-label measurement the full label cannot be priced.
-    if (memory.fullEndWidth === undefined || measure.endFree < memory.fullEndWidth - measure.endWidth) return current;
+    if (
+      memory.fullEndWidth === undefined ||
+      measure.endFree < memory.fullEndWidth - measure.endWidth + PROJECT_STRIP_RESTORE_SLACK
+    )
+      return current;
     return { dashboardsFolded: current.dashboardsFolded, actionCompact: false };
   }
   if (current.dashboardsFolded) {
     if (
       memory.fullLeadingWidth === undefined ||
-      measure.endFree < memory.fullLeadingWidth - projectStripLeadingExtent(measure)
+      measure.endFree < memory.fullLeadingWidth - projectStripLeadingExtent(measure) + PROJECT_STRIP_RESTORE_SLACK
     )
       return current;
     return PROJECT_STRIP_FULL;
