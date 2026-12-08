@@ -13,7 +13,8 @@ async function inspectWidths(page: Page, surface: Locator, name: string) {
     await page.setViewportSize({ width, height: 900 });
     await expectProjectSidebarLayout(page, width >= 1024);
     await expect(surface.getByRole('textbox').first()).toBeVisible();
-    const bounds = (await surface.locator('dialog').boundingBox())!;
+    // Kerf DialogSurface renders the native <dialog> as the dialog role itself (HS2-CR912H).
+    const bounds = (await surface.boundingBox())!;
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
     await page.screenshot({ path: `target/visual-captures/hs2-p36r6n-${name}-${label}.png` });
