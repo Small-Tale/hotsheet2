@@ -12,6 +12,7 @@ import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import { ArchiveRestore, Bell, CircleAlert, Ellipsis, Minus, X } from 'lucide';
 
+import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
 import { AddProjectAction, type MinimizedProjectChoice } from './add-project-action';
 import { ProjectDashboardModes, type ProjectStripMode } from './project-strip-actions';
@@ -156,6 +157,20 @@ export function ProjectTabBar({
                     caret={false}
                     rootAttributes={{ 'data-mobile-project-actions': active.id }}
                     items={[
+                      // The desktop tab menu's route back to a dismissed AI session prompt, on the
+                      // phone's Project Actions menu for the selected project (HS2-7G57F8, HS2-QEWM8K).
+                      ...(active.attention && active.attentionLabel
+                        ? [
+                            {
+                              label: 'Show Waiting Session',
+                              description: active.attentionLabel,
+                              icon: <LucideIcon icon={CircleAlert} name="circle-alert" />,
+                              action: NOTIFICATIONS_AND_LINKS_ACTIONS.showWaitingSession.value,
+                              attributes: { 'data-project-id': active.id },
+                            },
+                            { kind: 'divider' as const },
+                          ]
+                        : []),
                       {
                         label: 'Minimize Tab',
                         icon: <LucideIcon icon={Minus} name="minus" />,
@@ -253,7 +268,8 @@ function pendingNotifications(tab: ProjectTabProps): number {
 function mobileProjectChoice(tab: ProjectTabProps) {
   const count = pendingNotifications(tab),
     states = [
-      ...(tab.attention ? ['Needs attention'] : tab.pending ? ['Opening…'] : []),
+      // The option names the waiting session in the tab icon's own words (HS2-7G57F8).
+      ...(tab.attention ? [tab.attentionLabel ?? 'Needs attention'] : tab.pending ? ['Opening…'] : []),
       ...(count > 0 ? [projectTabNotificationLabel(count)] : []),
     ];
   return {

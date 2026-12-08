@@ -11041,31 +11041,51 @@ test('marks a terminal whose AI session halted on an API error and clears it on 
     await expect(haltPrompt).toBeVisible();
     await haltPrompt.getByRole('button', { name: 'Dismiss', exact: true }).click();
     await expect(halted).toBeVisible();
+    // The project tab's attention icon names the halted session (HS2-BM4Y6J); the phone picker
+    // reuses those words (HS2-7G57F8).
+    const waitingLabel =
+      (await page.locator('[data-tab-kind="project"] [data-project-attention]').getAttribute('aria-label')) ?? '';
+    expect(waitingLabel).toMatch(/ halted$/);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(halted).toBeVisible();
     await settledAnimations(page.locator('[data-component="app-shell"]'));
     const picker = page.locator('kui-select[name="mobile-project"]'),
-      selectedAttention = picker.locator('.project-tab-bar__selected-project [data-lucide="circle-alert"]');
+      selectedAttention = picker.locator('.project-tab-bar__selected-project [data-lucide="circle-alert"]'),
+      waitingOption = picker.getByRole('option', { name: `— ${waitingLabel}` });
     await expect(selectedAttention).toBeVisible();
-    await expect(selectedAttention).toHaveAttribute('aria-label', /^.+ halted$/);
+    await expect(selectedAttention).toHaveAttribute('aria-label', waitingLabel);
     await picker.locator('.kui-select__trigger').click();
-    await expect(picker.getByRole('option', { name: /Needs attention/ })).toBeVisible();
+    await expect(waitingOption).toBeVisible();
     await settledAnimations(picker);
-    const phoneOption = await picker.getByRole('option', { name: /Needs attention/ }).boundingBox();
+    const phoneOption = await waitingOption.boundingBox();
     expect(phoneOption!.x).toBeGreaterThanOrEqual(0);
     expect(phoneOption!.x + phoneOption!.width).toBeLessThanOrEqual(390);
     await page.screenshot({ path: test.info().outputPath('halted-phone-project-options.png') });
     await picker.press('Escape');
     await expect(picker).not.toHaveAttribute('open');
-    await expect(picker.getByRole('option', { name: /Needs attention/ })).not.toBeVisible();
+    await expect(waitingOption).not.toBeVisible();
     await settledAnimations(page.locator('[data-component="app-shell"]'));
     await settledAnimations(picker);
     await page.screenshot({ path: test.info().outputPath('hs2-hj4d1h-halted-390.png'), animations: 'disabled' });
+    // HS2-7G57F8: the phone Project Actions menu presents the dismissed halt prompt again.
+    const phoneActions = page.locator('[data-mobile-project-actions]'),
+      showWaiting = phoneActions.locator('[data-action="show-waiting-session"]');
+    await page
+      .locator('.project-tab-bar--mobile')
+      .getByRole('button', { name: /Project Actions/ })
+      .click();
+    await expect(showWaiting).toBeVisible();
+    await expect(showWaiting).toContainText(waitingLabel);
+    await showWaiting.click();
+    await expect(haltPrompt).toBeVisible();
+    await haltPrompt.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await expect(haltPrompt).toHaveCount(0);
     // The user prompts again: UserPromptSubmit clears it everywhere.
     hook({ hook_event_name: 'UserPromptSubmit', session_id: 'session-1', prompt: 'try again' });
     await expect(halted).toHaveCount(0);
     await expect(selectedAttention).toHaveCount(0);
-    await expect(picker.getByRole('option', { name: /Needs attention/ })).toHaveCount(0);
+    await expect(picker.getByRole('option', { name: `— ${waitingLabel}` })).toHaveCount(0);
+    await expect(showWaiting).toHaveCount(0);
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(projectAttention).toHaveCount(0);
     expect((await server.request<Array<{ halt?: unknown }>>('/terminals'))[0].halt).toBeUndefined();

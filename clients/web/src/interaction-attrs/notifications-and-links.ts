@@ -48,7 +48,7 @@ export const NOTIFICATIONS_AND_LINKS_ACTIONS = {
   dismissAppError: action('dismiss-app-error'),
   openHaltedSession: action('open-halted-session'),
   dismissHaltedSession: action('dismiss-halted-session'),
-  /** Present a project's halted or questioning AI session again from its tab menu (HS2-QEWM8K). */
+  /** Present a project's halted or questioning AI session again from its tab menu (HS2-QEWM8K) or phone Project Actions (HS2-7G57F8). */
   showWaitingSession: action('show-waiting-session'),
   /** HS2-6RXBS9: the app-level Choose/Start an AI Session prompt after a human note. */
   chooseFeedbackSession: action('choose-feedback-session'),

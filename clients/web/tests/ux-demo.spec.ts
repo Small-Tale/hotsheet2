@@ -3149,13 +3149,20 @@ test('projects phone project attention through selection and reset (HS2-34VG07)'
   await expect(picker).toHaveJSProperty('value', 'hotsheet');
   await expect(attention).toHaveCount(0);
   await picker.click();
-  const halted = picker.getByRole('option', { name: 'Internal API — Needs attention' });
+  const halted = picker.getByRole('option', { name: 'Internal API — Claude halted' });
   await expect(halted.locator('[data-lucide="circle-alert"]')).toBeVisible();
   await halted.click();
   await expect(picker).toHaveJSProperty('value', 'api');
   await expect(selected).toContainText('Internal API');
   await expect(attention).toBeVisible();
-  await expect(attention).toHaveAttribute('aria-label', 'An AI session stopped on an error');
+  await expect(attention).toHaveAttribute('aria-label', 'Claude halted');
+  // HS2-7G57F8: the selected project's Project Actions menu offers the route back to its prompt.
+  await frame.getByRole('button', { name: 'Internal API Project Actions' }).click();
+  const showWaiting = frame.getByRole('menuitem', { name: /Show Waiting Session/ });
+  await expect(showWaiting).toBeVisible();
+  await expect(showWaiting).toContainText('Claude halted');
+  await page.keyboard.press('Escape');
+  await expect(showWaiting).not.toBeVisible();
   for (const width of [1100, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await frame.screenshot({ path: test.info().outputPath(`phone-project-attention-${width}.png`) });
@@ -3166,6 +3173,10 @@ test('projects phone project attention through selection and reset (HS2-34VG07)'
   await expect(picker).toHaveJSProperty('value', 'hotsheet');
   await expect(selected).toHaveText('Hot Sheet 2');
   await expect(attention).toHaveCount(0);
+  await frame.getByRole('button', { name: 'Hot Sheet 2 Project Actions' }).click();
+  await expect(frame.getByRole('menuitem', { name: 'Minimize Tab' })).toBeVisible();
+  await expect(frame.getByRole('menuitem', { name: /Show Waiting Session/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await picker.click();
   await halted.click();
   await expect(picker).toHaveJSProperty('value', 'api');

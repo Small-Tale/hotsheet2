@@ -217,3 +217,74 @@ test('the keyboard reaches a dismissed AI session prompt through the project tab
     await app.stop();
   }
 });
+
+// HS2-7G57F8: on a phone the project strip is a Select. Its option names the waiting session in the
+// tab icon's words, and the selected project's Project Actions menu presents a dismissed prompt again.
+test('the phone project picker names and reopens the waiting AI session (HS2-7G57F8)', async ({
+  context,
+  baseURL,
+  browserName,
+}) => {
+  test.setTimeout(180_000);
+  const { app, page, popup, session, answerInTerminal } = await waitingProject(context, baseURL!);
+  try {
+    const waiting = `${session} is waiting for your answer`,
+      strip = page.locator('.project-tab-bar--mobile'),
+      picker = strip.locator('kui-select[name="mobile-project"]'),
+      selectedIcon = picker.locator('.project-tab-bar__selected-project').getByLabel(waiting),
+      actions = strip.getByRole('button', { name: /Project Actions/ }),
+      actionsMenu = page.locator('[data-mobile-project-actions]'),
+      show = actionsMenu.getByRole('menuitem', { name: /Show Waiting Session/ });
+    await popup.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await expect(popup).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(picker).toBeVisible();
+    await expect(selectedIcon).toBeVisible();
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await picker.locator('.kui-select__trigger').click();
+      const option = picker.getByRole('option', { name: `— ${waiting}` });
+      await expect(option).toBeVisible();
+      await expect(option).toBeInViewport({ ratio: 1 });
+      await settled(page);
+      await page.screenshot({ path: `target/visual-captures/hs2-7g57f8-phone-option-${scheme}-${browserName}.png` });
+      await picker.press('Escape');
+      await expect(option).not.toBeVisible();
+      await actions.click();
+      await expect(show).toBeVisible();
+      await expect(show).toContainText(waiting);
+      await expect(show).toBeInViewport({ ratio: 1 });
+      await settled(page);
+      await page.screenshot({ path: `target/visual-captures/hs2-7g57f8-phone-actions-${scheme}-${browserName}.png` });
+      await show.click();
+      await expect(popup).toBeVisible();
+      await expect(popup).toContainText('Which synthetic option?');
+      await expect(popup).toBeInViewport({ ratio: 1 });
+      await settled(page);
+      await page.screenshot({ path: `target/visual-captures/hs2-7g57f8-phone-prompt-${scheme}-${browserName}.png` });
+      await popup.getByRole('button', { name: 'Dismiss', exact: true }).click();
+      await expect(popup).toHaveCount(0);
+    }
+    // Phone to wide and back keeps the named attention on each strip.
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: 1600, height: 844 });
+    await expect(page.locator('[data-tab-kind="project"] [data-project-attention]')).toHaveAttribute(
+      'aria-label',
+      waiting,
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(selectedIcon).toBeVisible();
+    // Answered in the terminal, the option, the selected icon and the menu command all clear.
+    await answerInTerminal();
+    await expect(selectedIcon).toHaveCount(0, { timeout: 30_000 });
+    await actions.click();
+    await expect(actionsMenu.getByRole('menuitem', { name: 'Minimize Tab' })).toBeVisible();
+    await expect(show).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await picker.locator('.kui-select__trigger').click();
+    await expect(picker.getByRole('option', { name: `— ${waiting}` })).toHaveCount(0);
+    await picker.press('Escape');
+  } finally {
+    await app.stop();
+  }
+});

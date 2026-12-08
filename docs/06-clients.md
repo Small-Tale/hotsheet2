@@ -780,7 +780,8 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
 
   Project tabs can be minimized without closing or unregistering their projects (HS2-4Q9DVS).
   Desktop offers Minimize Tab above the close commands in a tab's context menu; the phone
-  project row offers Minimize Tab and Close Tab in the actions menu beside the picker.
+  project row offers Minimize Tab and Close Tab in the actions menu beside the picker, after
+  Show Waiting Session while one of the project's AI sessions waits (HS2-7G57F8).
   The context-menu key or Shift+F10 on a focused project, terminal, or AI chat tab opens the
   same context menu a right-click opens, anchored below the tab, with focus on its first
   command; Escape returns focus to the tab (HS2-QEWM8K).
@@ -5003,8 +5004,13 @@ presents the same prompt. The icon and its label clear as soon as the
 halt clears or the question is answered, including in the terminal itself, and the menu then no
 longer offers Show Waiting Session.
 The phone project picker shows the same labelled danger icon for the selected
-project and marks attention-bearing options with the icon and “Needs attention” (HS2-34VG07).
-The selected icon names the full reason.
+project and marks attention-bearing options with the icon (HS2-34VG07). The option names the
+waiting session in the tab icon's own words, such as “Demo — Claude halted”, falling back to
+“Needs attention” only for an unlabelled attention state (HS2-7G57F8). The selected icon names
+the full reason. The phone route back to a dismissed prompt is the selected project's Project
+Actions menu beside the picker: while a session waits, its first command is the same Show
+Waiting Session the desktop tab menu offers. Selecting a project does not present its prompt
+on its own.
 
 **Halted-session prompts (HS2-E6KAWY, HS2-AFZ6SX).** An in-app top-layer card follows the
 permission prompt layout: session and project identity, a danger status, the error detail,

@@ -99,13 +99,21 @@ describe('ProjectTabBar actions (HS2-402AXQ, HS2-PNCDAE)', () => {
     const inactive = String(
       ProjectTabBar({ mobile: true, tabs: tabs.map((tab) => ({ ...tab, selected: tab.id === 'healthy' })) }),
     );
-    expect(inactive).toContain('Halted — Needs attention');
+    // The option names the waiting session in the tab icon's words (HS2-7G57F8).
+    expect(inactive).toContain('Halted — An AI session stopped on an error');
+    expect(inactive).not.toContain('Needs attention');
+    expect(inactive).not.toContain('Show Waiting Session');
     expect(inactive.match(/data-lucide="circle-alert"/g)).toHaveLength(1);
     const selected = String(
       ProjectTabBar({ mobile: true, tabs: tabs.map((tab) => ({ ...tab, selected: tab.id === 'halted' })) }),
     );
-    expect(selected.match(/data-lucide="circle-alert"/g)).toHaveLength(2);
+    // Option, trigger, and the Project Actions menu's Show Waiting Session (HS2-7G57F8).
+    expect(selected.match(/data-lucide="circle-alert"/g)).toHaveLength(3);
     expect(selected).toContain('aria-label="An AI session stopped on an error"');
+    const show = /<[^>]*data-action="show-waiting-session"[^>]*>/.exec(selected)?.[0] ?? '';
+    expect(show).toContain('data-project-id="halted"');
+    expect(selected).toContain('Show Waiting Session');
+    expect(selected.indexOf('Show Waiting Session')).toBeLessThan(selected.indexOf('Minimize Tab'));
     expect(selected).toContain('var(--kui-color-danger-on-quiet)');
     const recovered = String(
       ProjectTabBar({
@@ -115,6 +123,16 @@ describe('ProjectTabBar actions (HS2-402AXQ, HS2-PNCDAE)', () => {
     );
     expect(recovered).not.toContain('circle-alert');
     expect(recovered).not.toContain('stopped on an error');
+    expect(recovered).not.toContain('Show Waiting Session');
+    // An unlabelled attention state keeps the generic option words and offers no reveal.
+    const unlabelled = String(
+      ProjectTabBar({
+        mobile: true,
+        tabs: tabs.map((tab) => ({ ...tab, attentionLabel: undefined, selected: tab.id === 'halted' })),
+      }),
+    );
+    expect(unlabelled).toContain('Halted — Needs attention');
+    expect(unlabelled).not.toContain('Show Waiting Session');
   });
 
   it('shows each project pending-notification bell and count in the phone Project select (HS2-90JEXX)', () => {

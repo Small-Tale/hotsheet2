@@ -99,7 +99,8 @@ const initialTabs: ProjectTabProps[] = [
     name: 'Internal API',
     location: 'remote',
     attention: true,
-    attentionLabel: 'An AI session stopped on an error',
+    // The production label names the halted session (HS2-BM4Y6J, HS2-7G57F8).
+    attentionLabel: 'Claude halted',
     upNextCount: 128,
   },
   { id: 'archive', name: 'Legacy Archive', location: 'local', disconnected: true },

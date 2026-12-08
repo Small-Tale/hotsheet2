@@ -103,7 +103,8 @@ export function createHaltedSessionsController(dependencies: {
       update();
     }),
   );
-  // The same reveal from the project tab menu's Show Waiting Session (the keyboard route, HS2-QEWM8K).
+  // The same reveal from the project tab menu's Show Waiting Session (the keyboard route, HS2-QEWM8K)
+  // and the phone Project Actions menu (HS2-7G57F8).
   lifetime.add(
     delegate(document.body, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.showWaitingSession.selector, (_event, target) => {
       if (target.getAttribute('aria-disabled') === 'true') return;
