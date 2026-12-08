@@ -1331,10 +1331,11 @@ test('HS2-CZ0NY7 clears a CI run without a page from the Live line "…" menu by
     await expect(menu).toBeHidden();
     await expect(trigger).toBeFocused();
     // Its chip goes; the passive CI badge and the button stay, and the server keeps the CI run. The pushed
-    // re-render replaces the closed menu whose items changed, which drops focus (KF-DR65MG, HS2-2VASPZ).
+    // re-render changes the closed menu's items, and the button keeps focus (KF-DR65MG, HS2-2VASPZ).
     await expect(chips).toHaveCount(1, { timeout: 30_000 });
     await expect(chips.first()).toHaveText('CI failed');
     await expect(trigger).toBeVisible();
+    await expect(trigger).toBeFocused();
     const state = await server.request<{ stores: { ci_runs: { workflow: string }[] }[] }>('/live-state');
     expect(state.stores.map((store) => store.ci_runs.map((run) => run.workflow))).toEqual([['CI']]);
     // One run left: Tab back to the button; its unnamed item clears the passive run and the button leaves.
