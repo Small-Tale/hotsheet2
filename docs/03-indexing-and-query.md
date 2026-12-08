@@ -328,7 +328,11 @@ stream current when something depends on it:
   250 ms (`MISS_VERIFY_WAIT`), and asks the index again once it lands; if it does not land, the
   lookup walks. Every server ticket write and purge requests one too unless one landed within the
   window, since the stream owes it an echo, so active use detects a lag within about a second and
-  bridges external writes. An idle store is never probed. A store without a verifier (the Poll
+  bridges external writes. A sync pass that pulled into a hosted store (or lost its push race
+  after fetching) requests one unconditionally, because the pulled files are writes only the
+  stream reports. Without it, a completion pulled from another machine reached the change feed,
+  and the site run following it, only when a backlogged `fseventsd` delivered it, minutes later
+  (HS2-VHRBJW). An idle store is never probed. A store without a verifier (the Poll
   backend, or a stopped watcher) keeps the in-sync rule alone, and a read-only store, which cannot
   take a probe, is treated as verified.
 

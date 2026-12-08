@@ -116,6 +116,12 @@ pub fn sync_all_with_sizes(
     sync_hosted(state, levels, measure, &PassScope::All)
 }
 
+/// One pass over the hosted stores `scope` covers, as the loop runs when it is kicked for
+/// them (`AppState::request_store_sync`). Tests play one machine's sync loop with it.
+pub fn sync_scope(state: &AppState, scope: &PassScope) -> Vec<(String, SyncReport)> {
+    sync_hosted(state, &mut SizeLevels::default(), git_object_size, scope)
+}
+
 /// [`sync_all_with_sizes`] over the hosted stores `scope` covers.
 fn sync_hosted(
     state: &AppState,
@@ -145,6 +151,18 @@ fn sync_hosted(
             let recovered = record.and_then(|record| record.stale_lock_recovery);
             let report = sync_once(path);
             log_stale_lock_recovery(path, recovered.as_ref());
+            // HS2-VHRBJW: a pass that pulled wrote ticket files beside the server, so only the
+            // store watcher reports them to the change feed. Under an `fseventsd` backlog its
+            // stream delivered a pulled completion minutes late, and a run followed on that
+            // feed never finished. Ask the watcher to prove its stream current; an overdue
+            // proof bridges and reconciles the store (HS2-P702Y8).
+            if matches!(
+                report,
+                SyncReport::Synced { pulled: true, .. } | SyncReport::PushRaced
+            ) && let Some(entry) = state.host.get(&id)
+            {
+                entry.freshness.request_verification();
+            }
             let after = SyncState::from(report);
             // Offline (and a Git lock, HS2-6ACT5Y) becomes banner-worthy only once it
             // persists, so that crossing is a change too.

@@ -11,8 +11,9 @@
 //! plays an agent (the dispatcher assigning, a worker claiming, committing, pushing,
 //! noting and releasing, the integrator landing commits), it does what the role skills
 //! do, through the hosting server's own routes and the shared remotes. Each machine's
-//! sync loop is played by one `sync_pass` of its store clone. Nothing is waited for by
-//! time: every wait is woken by an event stream or a file change, with a deadline.
+//! sync loop is played by one `sync_pass`: its own server's pass over its store clone.
+//! Nothing is waited for by time: every wait is woken by an event stream or a file
+//! change, with a deadline.
 use super::e2e::{
     ACTIONS, ACTOR, Fleet, SchedulerClock, Side, TARGET_A, TARGET_B, TOOL_A, edit_pool_state,
 };
@@ -82,15 +83,33 @@ const RACED_PASSES: usize = 5;
 /// clone's fetch and push (HS2-457FGS). Since HS2-R2BC3N a pass retries a raced push
 /// itself and reports `PushRaced` only when every attempt lost, so a repetition here is
 /// rare. Any other outcome ends the repetition.
-fn sync_pass(store: &Path) -> hotsheet_ticketing::sync::SyncReport {
-    use hotsheet_ticketing::sync::{SyncReport, sync_once};
-    let mut report = sync_once(store);
+///
+/// HS2-VHRBJW: the pass is the hosting server's own (`sync_loop::sync_scope`), not a bare
+/// `sync_once` beside it, so what the server does after a pass that pulled happens here
+/// too: it asks its store watcher to prove the stream current. Without that, a pulled
+/// completion reached the peer's change feed only when `fseventsd` delivered it, which
+/// under a full local gate came after the run's deadline.
+fn sync_pass(
+    server: &hotsheet_server::AppState,
+    store: &Path,
+) -> hotsheet_ticketing::sync::SyncReport {
+    use hotsheet_server::sync_loop::{PassScope, sync_scope};
+    use hotsheet_ticketing::sync::SyncReport;
+    // A kicked pass names its stores canonically, as `request_store_sync` does.
+    let root = hotsheet_sync::paths::canonicalize(store).unwrap();
+    let scope = PassScope::Stores(std::iter::once(root).collect());
+    let pass = || {
+        let reports = sync_scope(server, &scope);
+        assert_eq!(reports.len(), 1, "{}: {reports:?}", store.display());
+        reports[0].1
+    };
+    let mut report = pass();
     for _ in 1..RACED_PASSES {
         let raced = report == SyncReport::PushRaced;
         if !raced {
             break;
         }
-        report = sync_once(store);
+        report = pass();
     }
     report
 }
@@ -103,8 +122,12 @@ fn sync_pass(store: &Path) -> hotsheet_ticketing::sync::SyncReport {
 /// peer's release only in the peer's clone. A real sync loop pushes it on its next
 /// pass; the test has no next pass, so the home waited on `claim_held` until the
 /// deadline.
-pub(super) fn sync_published(store: &Path) {
-    let report = sync_pass(store);
+pub(super) fn sync_published(fleet: &Fleet, side: Side) {
+    let (server, store) = match side {
+        Side::Controller => (&fleet.controller, &fleet.a_store),
+        Side::Peer => (&fleet.peer_state, &fleet.b_store),
+    };
+    let report = sync_pass(server, store);
     assert!(
         matches!(
             report,
@@ -123,8 +146,8 @@ pub(super) fn sync_published(store: &Path) {
 /// One pass of each machine's sync loop, the home's last, so both clones hold every
 /// commit either published.
 pub(super) fn converge(fleet: &Fleet) {
-    for store in [&fleet.a_store, &fleet.b_store, &fleet.a_store] {
-        sync_published(store);
+    for side in [Side::Controller, Side::Peer, Side::Controller] {
+        sync_published(fleet, side);
     }
 }
 
@@ -398,6 +421,77 @@ pub(super) fn ticket_in(store: &Path, ticket: &hotsheet_model::Ticket) -> hotshe
         .unwrap()
 }
 
+/// The run's status once it completed, woken by its event stream. A run that never
+/// does fails after its deadline with where its ticket's completion stopped (HS2-VHRBJW):
+/// the ticket in each clone, the run's site's index, and that site's change feed.
+async fn site_run_completed(
+    fleet: &Fleet,
+    placed: &Placed,
+    ticket: &hotsheet_model::Ticket,
+    side: Side,
+) -> Value {
+    let run_id = placed.run_id.as_deref().unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(90);
+    let mut cursor = 0;
+    loop {
+        let status = fleet
+            .ok("GET", &format!("/runs/{run_id}/status"), Value::Null)
+            .await;
+        if status["state"] == "completed" {
+            return status;
+        }
+        if std::time::Instant::now() >= deadline {
+            let clones: Vec<_> = [&fleet.a_store, &fleet.b_store]
+                .iter()
+                .map(|store| {
+                    let read = ticket_in(store, ticket);
+                    (
+                        read.status,
+                        read.claimed_by,
+                        git(store, &["rev-parse", "HEAD"]),
+                    )
+                })
+                .collect();
+            let (_, indexed) = api(
+                fleet.side_router(side),
+                "GET",
+                &format!("/tickets/{}", ticket.id),
+                Value::Null,
+                true,
+            )
+            .await;
+            let (_, feed) = api(
+                fleet.side_router(side),
+                "GET",
+                "/ws/poll?since=0&wait_ms=0",
+                Value::Null,
+                true,
+            )
+            .await;
+            let id = ticket.id.to_string();
+            let feed: Vec<_> = feed["events"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|event| event["id"] == id.as_str() || event["id"] == "")
+                .map(|event| {
+                    (
+                        event["cursor"].clone(),
+                        event["kind"].clone(),
+                        event["store"].clone(),
+                    )
+                })
+                .collect();
+            panic!(
+                "run never completed: {status:#}\nclones (status, claim, HEAD): {clones:?}\n\
+                 {side:?} index: status {} claimed_by {}\n{side:?} feed for the ticket: {feed:?}",
+                indexed["status"], indexed["claimed_by"]
+            );
+        }
+        cursor = fleet.next_event(Some(run_id), cursor).await;
+    }
+}
+
 /// HS2-RCR4A6: the whole path across two machines. Three steps of one project are
 /// planned through its home; each is placed only on a site that meets its OS or tool
 /// requirement; one dispatcher and one integrator run on the home; the peer's worker
@@ -654,7 +748,7 @@ async fn hs2_rcr4a6_one_project_on_two_servers_end_to_end() {
     // 6. The peer's worker is told by its own host that the home assigned it its ticket.
     received_prompt(&fleet.reports, &w.terminal, "home site assigned you");
     assert_eq!(claim(&fleet, Side::Peer, &windows, &w.worker).await, 200);
-    sync_published(&fleet.b_store);
+    sync_published(&fleet, Side::Peer);
     // It works in its own clone, pushes its branch, notes the handoff and only then
     // releases its claim, through its own server.
     let peer = &fleet.b_project;
@@ -676,7 +770,7 @@ async fn hs2_rcr4a6_one_project_on_two_servers_end_to_end() {
     .await;
     let released_at = now_ms();
     release(&fleet, Side::Peer, &windows, &w.worker).await;
-    sync_published(&fleet.b_store);
+    sync_published(&fleet, Side::Peer);
 
     // 7. The release reaches the controller on the peer's change feed; that run event
     //    wakes the home's loop, whose relay records the handoff with the pushed commit,
@@ -797,12 +891,12 @@ async fn hs2_rcr4a6_one_project_on_two_servers_end_to_end() {
 
     // 10. Both clones converge; every run follows its own site's change feed to done.
     converge(&fleet);
-    for placed in [&w, &l, &x] {
-        fleet
-            .run_until(placed.run_id.as_deref().unwrap(), "completed", |status| {
-                status["state"] == "completed"
-            })
-            .await;
+    for (placed, ticket, side) in [
+        (&w, &windows, Side::Peer),
+        (&l, &linux, Side::Controller),
+        (&x, &tooled, Side::Controller),
+    ] {
+        site_run_completed(&fleet, placed, ticket, side).await;
     }
 
     // One run per step, on the site it was placed on, and one worker session each; one
@@ -986,7 +1080,7 @@ async fn peer_outage_takes_no_second_claim(role_sessions: Option<Value>) {
     assert_eq!(run["state"], "dispatched", "{run}");
     assert_eq!(fleet.sessions().await.len(), 2);
     // The shared store still names one holder, claimed once.
-    sync_published(&fleet.a_store);
+    sync_published(&fleet, Side::Controller);
     let read = ticket_in(&fleet.a_store, &free);
     assert_eq!(
         read.claimed_by.as_deref(),
@@ -1462,8 +1556,8 @@ async fn late_handoff_push(signal: LatePush) {
     )
     .await;
     release(&fleet, Side::Peer, &change, &worker.worker).await;
-    sync_published(&fleet.b_store);
-    sync_published(&fleet.a_store);
+    sync_published(&fleet, Side::Peer);
+    sync_published(&fleet, Side::Controller);
     let released = fleet
         .run_until(run_id, "seen the site's release", |run| {
             run["state"] == "intervened"
@@ -2091,7 +2185,7 @@ async fn site_workers_returned_handoff(variant: SiteWorker) {
         state.dispatcher.as_mut().unwrap().expires_at = now_s() - 1;
     });
     release(&fleet, Side::Peer, &windows, &w.worker).await;
-    sync_published(&fleet.b_store);
+    sync_published(&fleet, Side::Peer);
     fleet
         .run_until(&w_run, "released", |status| status["state"] == "intervened")
         .await;
@@ -2255,8 +2349,8 @@ async fn site_workers_returned_handoff(variant: SiteWorker) {
         ("returned".to_owned(), note.to_string())
     );
     // The claim is the peer worker's, taken on the peer and published to the home.
-    sync_published(&fleet.b_store);
-    sync_published(&fleet.a_store);
+    sync_published(&fleet, Side::Peer);
+    sync_published(&fleet, Side::Controller);
     for store in [&fleet.b_store, &fleet.a_store] {
         let read = ticket_in(store, &windows);
         assert_eq!(
