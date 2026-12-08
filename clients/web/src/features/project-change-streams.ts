@@ -79,6 +79,11 @@ export interface ProjectChangeStreamsDependencies {
   loadAnalytics?: (target: Project) => Promise<unknown>;
   refreshClientNotifications?: (target: Project, announcedIds?: readonly string[]) => Promise<unknown>;
   removeClientNotifications?: (projectId: string) => void;
+  /** HS2-RH6AJ3: the open driven chats' context readings. */
+  driveContext?: {
+    applyEvents(projectId: string, events: readonly ChangeEvent[]): Promise<void> | undefined;
+    resync(projectId: string): Promise<void>;
+  };
   jobs?: {
     resync(project: Project): Promise<void> | undefined;
     events(project: Project, events: readonly ChangeEvent[]): Promise<void> | undefined;
@@ -352,6 +357,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     hostHealth,
     remoteHostHealth,
     jobs,
+    driveContext,
     standbySettings,
     featureSettings,
     browserGrants,
@@ -524,6 +530,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               refreshTerminalDashboard(true, current),
               refreshProviderOutbox(current),
               ...(reason === 'initial' ? [] : [refreshDriveConnections(current, false, true)]),
+              ...(reason === 'initial' || !driveContext ? [] : [driveContext.resync(current.id)]),
             ]);
           }),
           refresh,
@@ -540,6 +547,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             if (remoteSession && remoteSessionMayHaveChanged(response.events)) remoteSession(current.id);
             if (!response.overflow) providerQueue?.events(current.id, response.events);
             if (!response.overflow) void jobs?.events(current, response.events);
+            if (!response.overflow) void driveContext?.applyEvents(current.id, response.events);
             projectLiveStore?.applyEvents(response.events);
             void projectHostHealth?.applyEvents(response.events);
             void standbySettings?.applyEvents(response.events);

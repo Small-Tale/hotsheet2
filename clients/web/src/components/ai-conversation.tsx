@@ -37,6 +37,7 @@ import {
 import { contextMenuAnchor } from '../context-menu-position';
 import { activityGroupExpanded } from '../conversation-activity-disclosure';
 import { conversationContextMenu } from '../conversation-context-menu';
+import type { ContextReadingView } from '../drive-context-reading';
 import { COMMANDS_AND_AI_ACTIONS, COMMANDS_AND_AI_TARGETS } from '../interaction-attrs/commands-and-ai';
 import type { PermissionItem } from '../permission-notifications';
 import { AIContentFeedback } from './ai-content-feedback';
@@ -49,6 +50,10 @@ import { PermissionRequestCard } from './permission-request-card';
 export { AIConversationToolbar } from './ai-conversation-toolbar';
 
 export interface AIConversationProps {
+  /** HS2-RH6AJ3: the driven session's latest context reading, as `contextReadingView` shows it. */
+  contextReading?: ContextReadingView;
+  /** HS2-RH6AJ3: the drawer is too narrow for the reading's text; the ring alone stays. */
+  contextCompact?: boolean;
   open: boolean;
   tool: string;
   sessionId?: string;

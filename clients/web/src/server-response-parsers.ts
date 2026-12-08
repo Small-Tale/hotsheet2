@@ -23,6 +23,8 @@ import type {
   CorruptTicket,
   CustomView,
   DevelopmentStrategyReport,
+  DriveContextUsage,
+  DriveProviderUsage,
   DuplicateBacklinkResponse,
   FeedbackDelivery,
   FollowUpEvidence,
@@ -1600,6 +1602,25 @@ export const parseLegacyPermissionPreview = shape<LegacyPermissionPreview>('lega
 export const parseLegacyPermissionDiscardOutcome = shape<{ discarded: number }>('legacy permission discard outcome', {
   discarded: isNumber,
 });
+
+const isContextAvailability: Check = (field) =>
+  field === 'available' || field === 'stale' || field === 'unavailable' || field === 'unsupported';
+const driveContextUsage = shape<DriveContextUsage>(
+  'drive context usage',
+  { observed_at_ms: isNumber, availability: isContextAvailability },
+  { context_window_tokens: isNumber, used_tokens: isNumber },
+);
+const driveUsageObservation = shape<NonNullable<DriveProviderUsage['observation']>>(
+  'drive usage observation',
+  { observed_at_ms: isNumber },
+  { context: driveContextUsage.check },
+);
+/** HS2-RH6AJ3: `GET /checkouts/{reference}/drive/connections/{id}/provider-usage`. */
+export const parseDriveProviderUsage = shape<DriveProviderUsage>(
+  'drive provider usage',
+  { provider: isString, as_of_ms: isNumber },
+  { observation: driveUsageObservation.check },
+);
 
 export const parseToolConnection = shape<ToolConnection>(
   'tool connection',

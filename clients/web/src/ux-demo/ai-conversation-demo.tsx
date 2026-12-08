@@ -14,6 +14,7 @@ import {
   conversationTurnProgress,
   conversationUsage,
 } from '../ai-conversation';
+import type { DriveContextUsage } from '../api';
 import { AIConversation, type AIConversationProps } from '../components/ai-conversation';
 import { wireAiConversation } from '../components/ai-conversation-interactions';
 import { AIConversationToolbar } from '../components/ai-conversation-toolbar';
@@ -30,6 +31,7 @@ import {
   EMPTY_CONVERSATION_SELECTION,
   selectedConversationMessagesFor,
 } from '../conversation-selection';
+import { contextReadingView } from '../drive-context-reading';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import type { PermissionItem } from '../permission-notifications';
 import { DemoEvent } from './components/demo-event';
@@ -280,44 +282,79 @@ export function AIConversationDemo() {
   // Embedded, the Kerf app-height viewport is the definite height the conversation fills. The
   // List stack owns the selected-message status row and flexing conversation (HS2-H1DRJB, HS2-0T1TM5).
   return (
-    <CatalogExample label="Interactive" viewport={embedded ? { width: 'full', height: 'app' } : { width: 'full' }}>
-      <List
-        fill={embedded}
-        gap="xs"
-        className="ai-conversation-demo"
-        rootAttributes={{
-          role: 'region',
-          'aria-label': 'AIConversation demo',
-          'data-presentation': aiConversationPresentation.value,
-        }}
-      >
-        {aiConversationPresentation.value === 'dialog' && (
-          <Button emphasis="primary" action={'open-ai-conversation-demo'}>
-            Open Conversation
-          </Button>
-        )}
-        <DemoEvent>
-          {aiConversationSaveCount.value
-            ? `Prepared ${aiConversationSaveCount.value} conversation export${aiConversationSaveCount.value === 1 ? '' : 's'}.`
-            : ''}
-        </DemoEvent>
-        <List flex={embedded}>
-          {/* The drawer renders these controls in its tab toolbar; this compact Kerf Toolbar stands in
-              for that row and exposes the combined model/effort trigger (HS2-59F7WK, HS2-XWSXWD). */}
-          {embedded && (
-            <Toolbar
-              density="compact"
-              dividerSides="b"
-              leading={<ToolbarText text="Drawer tab toolbar" size="small" />}
-              trailing={<AIConversationToolbar {...conversation} />}
-            />
+    <>
+      <CatalogExample label="Interactive" viewport={embedded ? { width: 'full', height: 'app' } : { width: 'full' }}>
+        <List
+          fill={embedded}
+          gap="xs"
+          className="ai-conversation-demo"
+          rootAttributes={{
+            role: 'region',
+            'aria-label': 'AIConversation demo',
+            'data-presentation': aiConversationPresentation.value,
+          }}
+        >
+          {aiConversationPresentation.value === 'dialog' && (
+            <Button emphasis="primary" action={'open-ai-conversation-demo'}>
+              Open Conversation
+            </Button>
           )}
-          <AIConversation {...conversation} />
+          <DemoEvent>
+            {aiConversationSaveCount.value
+              ? `Prepared ${aiConversationSaveCount.value} conversation export${aiConversationSaveCount.value === 1 ? '' : 's'}.`
+              : ''}
+          </DemoEvent>
+          <List flex={embedded}>
+            {/* The drawer renders these controls in its tab toolbar; this compact Kerf Toolbar stands in
+              for that row and exposes the combined model/effort trigger (HS2-59F7WK, HS2-XWSXWD). */}
+            {embedded && (
+              <Toolbar
+                density="compact"
+                dividerSides="b"
+                leading={<ToolbarText text="Drawer tab toolbar" size="small" />}
+                trailing={<AIConversationToolbar {...conversation} />}
+              />
+            )}
+            <AIConversation {...conversation} />
+          </List>
         </List>
-      </List>
-    </CatalogExample>
+      </CatalogExample>
+      {/* HS2-RH6AJ3: the driven chat's context reading in the drawer's tab toolbar trigger. */}
+      {CONTEXT_READING_EXAMPLES.map(({ label, reading, compact }) => (
+        <CatalogExample label={label} viewport={{ width: 'full' }}>
+          <Toolbar
+            density="compact"
+            dividerSides="b"
+            leading={<ToolbarText text="Drawer tab toolbar" size="small" />}
+            trailing={
+              <AIConversationToolbar
+                {...conversation}
+                presentation="embedded"
+                readOnly={false}
+                contextReading={contextReadingView(reading)}
+                contextCompact={compact}
+              />
+            }
+          />
+        </CatalogExample>
+      ))}
+    </>
   );
 }
+
+const contextUsage = (used: number | null, window: number | null): DriveContextUsage => ({
+  observed_at_ms: 0,
+  availability: 'available',
+  used_tokens: used,
+  context_window_tokens: window,
+});
+const CONTEXT_READING_EXAMPLES: ReadonlyArray<{ label: string; reading: DriveContextUsage; compact?: boolean }> = [
+  { label: 'Context Reading', reading: contextUsage(38_400, 272_000) },
+  { label: 'Context Reading Near the Window', reading: contextUsage(231_000, 272_000) },
+  { label: 'Context Reading Full', reading: contextUsage(264_000, 272_000) },
+  { label: 'Context Reading Without a Window', reading: contextUsage(38_400, null) },
+  { label: 'Context Reading in a Narrow Drawer', reading: contextUsage(264_000, 272_000), compact: true },
+];
 
 /** Restore the canonical conversation settings and sync the live controls (HS2-X1SM48). */
 export function resetAIConversationDemo(root?: ParentNode): void {

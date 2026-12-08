@@ -392,6 +392,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/main.tsx             #   Bounded browser entry: global styles/Web Awesome registration, runtime start, and workspace visibility scroll-divider target (HS2-ZKD0FZ)
     src/boot-failure.tsx     #   Boot failure capture: takes over from index.html's inline boot guard and shows components/boot-failure-screen.tsx (Kerf EmptyState + Reload) when the start fails before the first render; tests/start-screen.ts gives browser gates boot diagnostics (HS2-C10P75)
     src/server-start-status.ts # Bridge tracker of the machine server's start phase (superviseServer reports it), long-polled by the launch screen through GET /__hotsheet/server-start; launch-screen.ts watchServerStartPhases shows a phase after 300 ms (HS2-BMZV1D)
+    src/drive-context-reading.ts # Driven chat context reading: contextReadingView formatting and the per-chat readings resource, refreshed by drive_provider_usage events, shown in the model-menu trigger (HS2-RH6AJ3)
     src/repository-state.ts   #   Pure repository setup/view/detail state contracts shared by workflow and UI
     src/gallery-annotation-workflow.ts # Pure gallery annotation session and save transitions (HS2-8SD6XQ)
     src/permission-decision-workflow.ts # Injectable permission inbox, optimistic decision, and reconciliation workflow (HS2-GGJ57M)

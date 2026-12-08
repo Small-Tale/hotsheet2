@@ -61,6 +61,7 @@ import {
   parseCurrentDiff,
   parseCustomView,
   parseDevelopmentStrategyReport,
+  parseDriveProviderUsage,
   parseDuplicateBacklinks,
   parseFeedbackDelivery,
   parseFilePath,
@@ -2489,6 +2490,22 @@ export interface JobView {
   progress?: { fraction: number; indeterminate: boolean } | null;
   eta?: { finish_at_ms: number; source: 'producer' | 'history' } | null;
 }
+/**
+ * HS2-6ZBZ9V, HS2-RH6AJ3: `GET /checkouts/{reference}/drive/connections/{id}/provider-usage`, a
+ * driven connection's latest conversation context reading. Only the members the chat reads are typed;
+ * `observation` is null before the first report, and every counter may be null.
+ */
+export interface DriveContextUsage {
+  observed_at_ms: number;
+  availability: 'available' | 'stale' | 'unavailable' | 'unsupported';
+  context_window_tokens: number | null;
+  used_tokens: number | null;
+}
+export interface DriveProviderUsage {
+  provider: string;
+  as_of_ms: number;
+  observation: { observed_at_ms: number; context: DriveContextUsage | null } | null;
+}
 export interface JobsPage {
   checkout_id: string;
   cursor: number;
@@ -3726,6 +3743,13 @@ export class Api {
     });
   interruptToolTurn = (id: string) =>
     this.parsed(parseToolConnection, `/drive/connections/${encodeURIComponent(id)}/interrupt`, { method: 'POST' });
+  /** HS2-RH6AJ3: the driven connection's latest context reading, refreshed on `drive_provider_usage`. */
+  driveProviderUsage = (checkout: string, id: string, signal?: AbortSignal) =>
+    this.parsed(
+      parseDriveProviderUsage,
+      `/checkouts/${encodeURIComponent(checkout)}/drive/connections/${encodeURIComponent(id)}/provider-usage`,
+      { signal },
+    );
   deleteToolConnection = (checkout: string, id: string) =>
     this.parsed(ignoreBody, `/checkouts/${encodeURIComponent(checkout)}/drive/connections/${encodeURIComponent(id)}`, {
       method: 'DELETE',

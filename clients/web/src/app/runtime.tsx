@@ -173,6 +173,7 @@ import { developmentStrategyTagSuggestions } from '../development-strategy-tags'
 import { draftFiles } from '../draft-file-recovery';
 import { flushDraftInputs } from '../draft-input-coalescing';
 import { type PendingDrawerTab } from '../drawer-tab-order';
+import { createDriveContextReadings } from '../drive-context-reading';
 import { featureOn, featureSettings, shellModeEnabled, viewModeShown } from '../feature-areas';
 import { createAiConfigurationController } from '../features/ai-configuration';
 import { createAnnouncerController } from '../features/announcer-controller';
@@ -4614,6 +4615,22 @@ export async function startHotSheetWebClient() {
     return value === undefined ? undefined : projectTicketGroupName(project()?.id, value);
   };
   const jobs = createProjectJobs();
+  // HS2-RH6AJ3: each open driven chat's context reading, read once and then on its change events.
+  const driveContext = createDriveContextReadings((projectId, connectionId) => {
+    const target = projects.peek().find((item) => item.id === projectId);
+    return target
+      ? new Api(target.apiPath).driveProviderUsage(projectId, connectionId)
+      : Promise.reject(new Error('The project is closed.'));
+  });
+  const disposeDriveContextRetain = effect(() => {
+    const open: [string, string][] = [];
+    for (const [projectId, chats] of Object.entries(terminalDrawerChatsByProject.value)) {
+      const live = new Set((driveConnectionsByProject.value[projectId] ?? []).map((connection) => connection.id));
+      for (const chat of chats)
+        if (!chat.readOnly && live.has(chat.connectionId)) open.push([projectId, chat.connectionId]);
+    }
+    driveContext.retain(open);
+  });
   const jobsClock = signal(0);
   /** HS2-XNTFMT: the selected Job, which the inspector shows in a ticket's place. */
   const selectedJob = computed(() =>
@@ -5954,6 +5971,7 @@ export async function startHotSheetWebClient() {
     hostHealth,
     remoteHostHealth,
     jobs,
+    driveContext,
     standbySettings: { applyEvents: standby.applySettingsEvents, resync: standby.resyncSettings },
     featureSettings: { applyEvents: featureAreas.applyEvents, resync: featureAreas.resync },
     browserGrants,
@@ -7343,6 +7361,7 @@ export async function startHotSheetWebClient() {
     createTerminalPresentation({
       projects,
       project,
+      driveContextReading: (projectId, connectionId) => driveContext.reading(projectId, connectionId),
       shellMode,
       statsProjectId,
       confidenceReportByProject,
@@ -9779,6 +9798,8 @@ export async function startHotSheetWebClient() {
       hostHealth.dispose();
       disposeJobsInteractions();
       disposeJobTicketExclusion();
+      disposeDriveContextRetain();
+      driveContext.dispose();
       disposeJobsClock();
       jobsClockTimer.stop();
       jobs.dispose();

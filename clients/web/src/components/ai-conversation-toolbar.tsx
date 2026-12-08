@@ -3,6 +3,7 @@ import './ai-conversation.css';
 import { uiColor } from '@kerfjs/ui/css-values';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu } from '@kerfjs/ui/popup-menu';
+import { ProgressRing } from '@kerfjs/ui/progress-ring';
 import { Text } from '@kerfjs/ui/text';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import { Brain, ChevronDown, Download, Square } from 'lucide';
@@ -39,6 +40,8 @@ export function AIConversationToolbar({
   readOnly = false,
   readOnlyContext = 'saved',
   hostActionsAvailable = hostActionsAvailableHere(),
+  contextReading,
+  contextCompact = false,
 }: AIConversationProps) {
   const previewOnly = readOnly && readOnlyContext === 'preview',
     // The drawer's tab toolbar uses compact borderless groups beside its own controls, and its
@@ -95,7 +98,20 @@ export function AIConversationToolbar({
             }
             triggerContent={
               <span class="ai-conversation__model" data-component="conversation-model-control">
-                <LucideIcon icon={Brain} name="brain" color={uiColor('neutral-on-quiet')} />
+                {/* HS2-RH6AJ3: a reported window fills the ring; without one the brain icon stays. */}
+                {contextReading?.windowTokens !== undefined ? (
+                  <ProgressRing
+                    size="small"
+                    value={contextReading.usedTokens}
+                    max={contextReading.windowTokens}
+                    label="Context used"
+                    valueText={contextReading.title}
+                    tone={contextReading.tone}
+                    rootAttributes={{ 'data-conversation-context-ring': '' }}
+                  />
+                ) : (
+                  <LucideIcon icon={Brain} name="brain" color={uiColor('neutral-on-quiet')} />
+                )}
                 {canChangeModel && currentModelLabel ? (
                   <span class="ai-conversation__model-name">
                     <Text variant="span" size="compact" wrap="truncate" title={model}>
@@ -103,30 +119,41 @@ export function AIConversationToolbar({
                     </Text>
                   </span>
                 ) : null}
+                {contextReading && !contextCompact ? (
+                  <Text variant="span" size="compact" tone="quiet" data-conversation-context="">
+                    {`· ${contextReading.text}`}
+                  </Text>
+                ) : null}
                 <LucideIcon icon={ChevronDown} name="chevron-down" color={uiColor('neutral-on-quiet')} />
               </span>
             }
             caret={false}
             placement={embedded ? 'top-end' : 'bottom-end'}
             rootAttributes={{ 'data-conversation-model-menu': 'true' }}
-            items={providerModelEffortEntries({
-              actions: {
-                provider: 'select-conversation-provider',
-                model: 'select-conversation-model',
-                effort: 'select-conversation-effort',
-                manualModel: 'open-conversation-manual-model',
-                permissionMode: 'select-conversation-permission-mode',
-              },
-              providers: providerChangeable
-                ? { choices: providers, currentId: providerId, currentLabel: currentProviderLabel }
-                : undefined,
-              model:
-                canChangeModel && models.length > 0
-                  ? { choices: models, currentId: activeModel?.id, currentLabel: currentModelLabel, customModel }
+            items={[
+              // HS2-RH6AJ3: the exact reading heads the menu, above Provider.
+              ...(contextReading
+                ? [{ kind: 'heading' as const, label: contextReading.title }, { kind: 'divider' as const }]
+                : []),
+              ...providerModelEffortEntries({
+                actions: {
+                  provider: 'select-conversation-provider',
+                  model: 'select-conversation-model',
+                  effort: 'select-conversation-effort',
+                  manualModel: 'open-conversation-manual-model',
+                  permissionMode: 'select-conversation-permission-mode',
+                },
+                providers: providerChangeable
+                  ? { choices: providers, currentId: providerId, currentLabel: currentProviderLabel }
                   : undefined,
-              effort: canChangeEffort && efforts.length > 0 ? { efforts, current: currentEffort } : undefined,
-              permission: permissionChangeable ? { modes: permissionModes, current: permissionMode } : undefined,
-            })}
+                model:
+                  canChangeModel && models.length > 0
+                    ? { choices: models, currentId: activeModel?.id, currentLabel: currentModelLabel, customModel }
+                    : undefined,
+                effort: canChangeEffort && efforts.length > 0 ? { efforts, current: currentEffort } : undefined,
+                permission: permissionChangeable ? { modes: permissionModes, current: permissionMode } : undefined,
+              }),
+            ]}
           />
         </ToolbarControlGroup>
       </>

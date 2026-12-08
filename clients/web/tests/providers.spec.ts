@@ -2580,6 +2580,19 @@ async function selectDemoTicket(page: import('@playwright/test').Page) {
   await row.getByText('Use real project tickets').click();
   await expect(row).toHaveAttribute('aria-selected', 'true');
 }
+/**
+ * HS2-RH6AJ3: the newest mockProject's driven-chat context reading and event push, for a test that
+ * drives a reading through the change stream. The reading starts absent, so other tests see none.
+ */
+let mockDriveContext:
+  | {
+      reading: Record<string, unknown> | null;
+      reads: number;
+      push: (event: { kind: string; id: string; slug: string }) => void;
+      connections: () => ReadonlyArray<{ id: string; tool: string }>;
+    }
+  | undefined;
+
 async function mockProject(
   page: import('@playwright/test').Page,
   canUpdate = true,
@@ -2734,6 +2747,14 @@ async function mockProject(
     driveCursor += 1;
     driveEvents.push({ cursor: driveCursor, store: driveStore, ...event });
     for (const wake of [...drivePollWaiters]) wake();
+  };
+  mockDriveContext = {
+    reading: null,
+    reads: 0,
+    push: (event) => {
+      pushDriveEvent(event);
+    },
+    connections: () => toolConnections,
   };
   const replayLastDriveEvent = () => {
     const event = driveEvents.at(-1);
@@ -3221,6 +3242,17 @@ async function mockProject(
       return route.fulfill({ json: toolConnections, headers: { date: new Date(serverNow).toUTCString() } });
     }
     if (path.endsWith('/drive/sessions') && request.method() === 'GET') return route.fulfill({ json: [] });
+    if (/\/drive\/connections\/[^/]+\/provider-usage$/u.test(path) && request.method() === 'GET') {
+      const context = mockDriveContext!;
+      context.reads += 1;
+      return route.fulfill({
+        json: {
+          provider: 'codex',
+          as_of_ms: 1_800_000_000_000,
+          observation: context.reading && { observed_at_ms: 1_800_000_000_000, context: context.reading },
+        },
+      });
+    }
     if (path.endsWith('/drive/connections') && request.method() === 'POST') {
       const body = request.postDataJSON(),
         created: MockToolConnection = {
@@ -11575,6 +11607,78 @@ test('reuses the read-only conversation and restores borrowed terminal geometry 
   await expect(answer).toHaveText('I found the relevant client boundary. The event stream remains authoritative.');
   await page.screenshot({ path: 'target/visual-captures/hs2-6c0wzn-7se31f-close-chat-narrow.png', fullPage: true });
   await dialog.getByRole('button', { name: 'Cancel' }).click();
+});
+
+test('HS2-RH6AJ3 shows the driven chat context reading from its change event in the model menu', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockProject(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+  const drawer = page.locator('[data-component="terminal-drawer"]');
+  await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+  await drawer.locator('[data-terminal-drawer-create]').getByText('AI Chat').click();
+  const control = drawer.locator('[data-component="conversation-model-control"]');
+  await expect(control).toBeVisible();
+  // Before the first report: one read, and the trigger is unchanged.
+  await expect.poll(() => mockDriveContext!.reads).toBe(1);
+  await expect(control.locator('[data-conversation-context]')).toHaveCount(0);
+  await expect(control.locator('[data-conversation-context-ring]')).toHaveCount(0);
+  const connection = mockDriveContext!.connections().at(-1)!;
+  const report = async (reading: Record<string, unknown>) => {
+    mockDriveContext!.reading = {
+      observed_at_ms: 1_800_000_000_000,
+      availability: 'available',
+      context_window_tokens: null,
+      used_tokens: null,
+      used_percentage: null,
+      remaining_percentage: null,
+      total_input_tokens: null,
+      total_output_tokens: null,
+      current_usage: null,
+      ...reading,
+    };
+    const before = mockDriveContext!.reads;
+    mockDriveContext!.push({ kind: 'drive_provider_usage', id: connection.id, slug: connection.tool });
+    await expect.poll(() => mockDriveContext!.reads).toBe(before + 1);
+  };
+  // A reported window: the ring, the quiet text and the exact menu heading.
+  await report({ used_tokens: 38_400, context_window_tokens: 272_000 });
+  await expect(control.locator('[data-conversation-context]')).toHaveText('· 38K / 272K');
+  const ring = control.locator('[data-conversation-context-ring]');
+  await expect(ring).toBeVisible();
+  await expect(ring).toHaveAttribute('aria-valuetext', 'Context 38,400 of 272,000 tokens (14%)');
+  await page.screenshot({ path: 'target/visual-captures/hs2-rh6aj3-low-1440.png' });
+  await drawer.locator('[data-conversation-model-menu] > .kui-popup-menu__trigger').click();
+  const menu = page.locator('[data-conversation-model-menu] > .kui-popup-menu__menu');
+  await expect(menu.getByText('Context 38,400 of 272,000 tokens (14%)', { exact: true })).toBeVisible();
+  await waitForSettledMotion(page);
+  await page.screenshot({ path: 'target/visual-captures/hs2-rh6aj3-low-menu.png' });
+  await page.keyboard.press('Escape');
+  // Nothing polls while the reading is idle: a real one-second observation window, not a settle delay.
+  const idle = mockDriveContext!.reads;
+  await page.waitForTimeout(1_000);
+  expect(mockDriveContext!.reads).toBe(idle);
+  // No reported window: a count only, with the brain icon.
+  await report({ used_tokens: 38_400 });
+  await expect(control.locator('[data-conversation-context]')).toHaveText('· 38K context');
+  await expect(control.locator('[data-conversation-context-ring]')).toHaveCount(0);
+  // Near the window: danger; a phone-width drawer keeps only the ring.
+  await report({ used_tokens: 264_000, context_window_tokens: 272_000 });
+  await expect(control.locator('[data-conversation-context]')).toHaveText('· 264K / 272K');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: 'target/visual-captures/hs2-rh6aj3-full-dark-1440.png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(control.locator('[data-conversation-context]')).toHaveCount(0);
+  await expect(control.locator('[data-conversation-context-ring]')).toBeVisible();
+  await page.screenshot({ path: 'target/visual-captures/hs2-rh6aj3-full-dark-390.png' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(control.locator('[data-conversation-context]')).toHaveText('· 264K / 272K');
+  // A reading without a count invents nothing.
+  await report({ used_tokens: null, context_window_tokens: 272_000 });
+  await expect(control.locator('[data-conversation-context]')).toHaveCount(0);
+  await expect(control.locator('[data-conversation-context-ring]')).toHaveCount(0);
 });
 
 test('restores a kept-running AI chat tab and its live server session when the project reopens', async ({ page }) => {

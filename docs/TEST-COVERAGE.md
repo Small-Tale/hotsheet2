@@ -4345,6 +4345,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `crates/hotsheet-aitools/src/codex.rs # hs2_6zbz9v_reads_the_conversation_context_and_keeps_absent_counters_absent`; `crates/hotsheet-server/src/routes/drive_provider_usage.rs # hs2_6zbz9v_a_context_reading_reports_only_what_codex_measured`.
 - End to end: `crates/hotsheet-server/tests/http.rs # client_drive_prepares_the_requested_code_checkout_not_the_ticket_store` reads the real route before and after a turn, refuses an unknown connection, and finds the reading gone after close.
 
+### Driven chat context reading (HS2-RH6AJ3)
+
+- Behavior: the driven chat's model-menu trigger shows the context reading (a ring with warning and danger tones only when the window is reported, quiet text on drawers at least 720px wide, and the exact reading as the menu heading). It reads once per open chat, then only on the connection's `drive_provider_usage` event or a stream resync, and invents nothing when counters are absent.
+- Unit: `clients/web/src/drive-context-reading.test.ts` covers formatting, tones, absent and unavailable counters, route parsing, one read per chat, event-driven rereads, overlapping reads, failures, retain/forget and disposal.
+- End to end: `clients/web/tests/providers.spec.ts # HS2-RH6AJ3 shows the driven chat context reading from its change event in the model menu` drives readings through the change stream in the real drawer chat, checks the menu heading, the idle request count, the no-window and no-count cases, and 1440 → 390 → 1440 widths.
+
 ### Attachment outcome toasts (HS2-M4P3QM)
 
 - Behavior: attachment add failures, unreadable files, refused group updates and removals, and a new ticket's unattached files are announced in one toast instead of the app-wide error banner, and the Attachments tab keeps its status line.

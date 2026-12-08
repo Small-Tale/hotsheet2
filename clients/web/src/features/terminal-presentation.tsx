@@ -11,7 +11,7 @@ import {
   conversationUsage,
   EMPTY_CONVERSATION,
 } from '../ai-conversation';
-import { type ToolConnection } from '../api';
+import type { DriveContextUsage, ToolConnection } from '../api';
 import { AIConversation, type AIConversationProps } from '../components/ai-conversation';
 import { AIConversationSurface } from '../components/ai-conversation-surface';
 import { AIConversationToolbar } from '../components/ai-conversation-toolbar';
@@ -23,6 +23,7 @@ import type { StatsDashboardState } from '../components/stats-dashboard';
 import { type MobileMagnifiedTerminal, type TerminalDashboardGroup } from '../components/terminal-dashboard';
 import { type TerminalDrawerChatTab, type TerminalDrawerProps } from '../components/terminal-drawer';
 import type { PendingDrawerTab } from '../drawer-tab-order';
+import { CONTEXT_TEXT_MIN_DRAWER_WIDTH, contextReadingView } from '../drive-context-reading';
 import type { Project } from '../interactions/types';
 import type { MobileTerminalFocusState } from '../mobile-terminal-focus';
 import { type DrawerAIChat } from '../project-drive';
@@ -50,6 +51,8 @@ export interface TerminalPresentationDependencies {
   canGiveFeedback: () => boolean;
   /** Why a remote project's terminals can neither start nor attach, from its session's access (HS2-NHB2XF). */
   drawerAccessNotice?: (projectId: string) => DrawerAccessNotice | undefined;
+  /** HS2-RH6AJ3: a driven chat's latest context reading. */
+  driveContextReading?: (projectId: string, connectionId: string) => DriveContextUsage | undefined;
   terminals: {
     terminalGroups: Signal<TerminalDashboardGroup[]>;
     terminalGridFullscreen: Signal<boolean>;
@@ -321,6 +324,11 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
             canChangePermissionMode: descriptor?.actions?.includes('change_permission_mode'),
             readOnly: chat.readOnly,
             savedSource: chat.savedSource,
+            contextReading: chat.readOnly
+              ? undefined
+              : contextReadingView(dependencies.driveContextReading?.(current.id, chat.connectionId)),
+            // Narrow drawers keep the ring and drop the text, so the toolbar is no wider than before.
+            contextCompact: terminalDrawerBounds.value.width < CONTEXT_TEXT_MIN_DRAWER_WIDTH,
           };
         return {
           id: chat.id,

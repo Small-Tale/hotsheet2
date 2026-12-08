@@ -475,6 +475,26 @@ stream's `drive_provider_usage` event carries the connection ID so a reader refr
 polling, and native identifiers and raw counters stay out of the shared host and turn streams.
 A connection of another checkout is not found, and closing the chat forgets its reading.
 
+The driven chat shows this reading in its model-menu trigger, in the drawer's tab toolbar and
+in the chat dialog's header (HS2-RH6AJ3). The client reads an open chat's connection once,
+then again only on that connection's `drive_provider_usage` event, and after a stream outage
+or overflow; it never polls.
+
+- **Window reported.** A small ring replaces the trigger's brain icon. Its tone is brand, then
+  warning at 80% and danger at 95% of the window. When the drawer is at least 720px wide, quiet
+  text follows the model name: "· 38K / 272K".
+- **No window reported.** The brain icon stays, and the text reads "· 38K context". No ring or
+  percentage is shown.
+- **No count, or an unavailable source.** The trigger is unchanged.
+- **The menu** opens with a heading giving the exact reading, "Context 38,400 of 272,000
+  tokens (14%)", then a divider above Provider.
+
+Narrower drawers keep the ring and drop the text. The drawer's TabBar end zone never shrinks,
+and Kerf's `onFitChange` reports cannot tell drawer bars apart (HS2-HPDX81), so the client
+decides from the app-owned drawer width (`CONTEXT_TEXT_MIN_DRAWER_WIDTH` in
+`clients/web/src/drive-context-reading.ts`). A chat that shows no model menu (a saved, read-only
+chat) shows no reading.
+
 A Codex session launched in a Hot Sheet terminal reports the same context reading from its
 own rollout (HS2-1F2YAB). The existing per-session rollout watch reads `event_msg`
 `token_count` records:
