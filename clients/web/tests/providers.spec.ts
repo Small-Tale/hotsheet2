@@ -34031,6 +34031,66 @@ test('persists separate sidebar, reader, and new-ticket heights through rerender
   ).resolves.toBe('157');
 });
 
+// HS2-JFWZPR: opening a note editor swaps its rendered Markdown for a shorter textarea. With the
+// reader scrolled to its end the scroll position clamps and the notes move under the pointer
+// (WebKit, so Safari and WKWebView, has no scroll anchoring), so a double-click's second press
+// lands on another note. That press still belongs to the editor the first click opened.
+test('keeps a double-clicked reader note in its editor after the editor re-flows the notes (HS2-JFWZPR) @ci-webkit', async ({
+  page,
+}) => {
+  await mockProject(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
+  await page.locator('#app-right-rail').getByRole('button', { name: 'Open Ticket Reader' }).click();
+  const reader = page.getByRole('dialog', { name: /Read and edit HS2-DEMO01/ });
+  await waitForSettledMotion(page);
+  // Another open editor closes on the first press and re-flows the reader too (HS2-628K80).
+  await reader.getByRole('button', { name: 'Block ticket' }).click();
+  await expect(reader.getByRole('textbox', { name: 'Blocked Reason' })).toBeVisible();
+  const note = reader.locator('article[data-note-id="N3"]'),
+    body = note.getByText('Editable note with');
+  // Scroll the reader to its end, where the shorter editor clamps the scroll position.
+  await body.evaluate((node) => {
+    for (let parent = node.parentElement; parent; parent = parent.parentElement)
+      if (parent.scrollHeight > parent.clientHeight + 1) parent.scrollTop = parent.scrollHeight;
+  });
+  await waitForSettledMotion(page);
+  await page.evaluate(() => {
+    const targets: string[] = [];
+    (window as unknown as { hs2Jfwzpr: string[] }).hs2Jfwzpr = targets;
+    document.addEventListener(
+      'mousedown',
+      (event) => {
+        const target = event.target as Element;
+        targets.push(
+          target.closest('textarea')
+            ? 'editor'
+            : (target.closest('[data-note-id]')?.getAttribute('data-note-id') ?? 'other'),
+        );
+      },
+      true,
+    );
+  });
+  const box = (await body.boundingBox())!,
+    x = box.x + 8,
+    y = box.y + box.height / 2;
+  const editor = note.getByRole('textbox', { name: 'Note body' });
+  // The first click opens the note's editor and the notes re-flow before the second press.
+  await page.mouse.click(x, y);
+  await expect(editor).toBeFocused();
+  await waitForSettledMotion(page);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  const targets = await page.evaluate(() => (window as unknown as { hs2Jfwzpr: string[] }).hs2Jfwzpr);
+  // The second press landed off the new editor, on content the re-flow moved under the pointer.
+  expect(targets).toHaveLength(2);
+  expect(targets[1]).not.toBe('editor');
+  await expect(editor).toBeFocused();
+  await expect(reader.getByRole('textbox', { name: 'Note body' })).toHaveCount(1);
+  await expect(editor).toHaveValue(/Editable note with/);
+});
+
 test('keeps backlog and archived tickets out of the active Queue', async ({ page }) => {
   await mockProject(page);
   await page.goto('/');

@@ -12,11 +12,20 @@ interface Entry {
   click: boolean;
   key: boolean;
   repeat: boolean;
+  opened: boolean;
+  firsts: unknown[];
   press?: unknown;
   shifted?: unknown;
   presses: unknown[];
 }
-const entry = vi.hoisted((): Entry => ({ click: true, key: true, repeat: false, presses: [] }));
+const entry = vi.hoisted((): Entry => ({
+  click: true,
+  key: true,
+  repeat: false,
+  opened: false,
+  firsts: [],
+  presses: [],
+}));
 vi.mock('kerfjs', async (original) => ({
   ...(await original<typeof import('kerfjs')>()),
   delegate: (_root: unknown, event: string, selector: string, handle: Registration['handle']) => {
@@ -32,6 +41,8 @@ vi.mock('../markdown-click-edit', () => ({
   clickBeginsMarkdownEdit: () => entry.click,
   keyBeginsMarkdownEdit: () => entry.key,
   repeatPressWouldLeaveNewEditor: () => entry.repeat,
+  firstPressOf: (event: { detail: number }) => (entry.firsts.push(event), { first: event }),
+  repeatPressOfOpenedEditor: () => entry.opened,
   pressOnEditSurface: () => entry.press,
   clickCompletingShiftedPress: (_event: unknown, press: unknown) => {
     entry.presses.push(press);
@@ -133,6 +144,8 @@ describe('ticket content editor wiring (HS2-KM3DNM)', () => {
     // HS2-08EAH1: a double-click on a sidebar choice option is two toggles, never Edit Note.
     const onChoice = { target: { closest: (selector: string) => (selector.includes('[data-choice-id]') ? {} : null) } };
     handler('dblclick', 'data-feedback-prompt-body')(onChoice, body);
+    // HS2-JFWZPR: the repeat press of a double-click that opened another editor opens no prompt.
+    handler('dblclick', 'data-feedback-prompt-body')({ ...onText, defaultPrevented: true }, body);
     expect(bindings.beginPrompt.mock.calls).toEqual([
       ['p1', button],
       ['p1', body],
@@ -214,10 +227,10 @@ describe('ticket content editor wiring (HS2-KM3DNM)', () => {
     expect(entry.presses).toEqual([{ surface: noteBody }, undefined]);
     expect(note.begin.mock.calls).toEqual([['n1', noteBody]]);
 
-    const details = { begin: vi.fn(), input: vi.fn(), focusLeave: vi.fn() };
+    const details = { begin: vi.fn(), input: vi.fn(), focusLeave: vi.fn() },
+      before = registrations.length;
     wireMarkdownDetailsEditor({} as HTMLElement, details);
-    const shiftedRegistrations = registrations.filter((item) => item.selector === '*'),
-      [pressDetails, clickDetails] = shiftedRegistrations.slice(-3, -1).map((item) => item.handle),
+    const [pressDetails, clickDetails] = registrations.slice(before, before + 2).map((item) => item.handle),
       preview = { id: 'preview' };
     entry.press = { surface: preview };
     pressDetails({}, {});
@@ -226,6 +239,46 @@ describe('ticket content editor wiring (HS2-KM3DNM)', () => {
     entry.shifted = undefined;
     entry.press = undefined;
     expect(details.begin).toHaveBeenCalledExactlyOnceWith(preview);
+  });
+
+  it('keeps every event of a double-click repeat press in the editor its first click opened (HS2-JFWZPR)', () => {
+    vi.stubGlobal('document', { activeElement: null });
+    wireMarkdownDetailsEditor({} as HTMLElement, { begin: vi.fn(), input: vi.fn(), focusLeave: vi.fn() });
+    const press = handler('capture:mousedown', '*'),
+      click = handler('capture:click', '*'),
+      dblclick = handler('capture:dblclick', '*');
+    entry.firsts.length = 0;
+    // The first press is recorded; it is never itself a repeat.
+    const first = cancelable({ detail: 1 });
+    press(first, {});
+    expect(entry.firsts).toEqual([first]);
+    expect(first.preventDefault).not.toHaveBeenCalled();
+    // The repeat press keeps focus, and its click and dblclick start no other edit.
+    entry.opened = true;
+    const repeat = cancelable({ detail: 2 }),
+      repeatClick = cancelable({ detail: 2 }),
+      repeatDouble = cancelable({ detail: 2 });
+    press(repeat, {});
+    click(repeatClick, {});
+    dblclick(repeatDouble, {});
+    expect(entry.firsts).toHaveLength(1);
+    expect([repeat, repeatClick, repeatDouble].map((event) => event.preventDefault.mock.calls.length)).toEqual([
+      1, 1, 1,
+    ]);
+    // A later ordinary sequence is left alone, including a stray single click.
+    entry.opened = false;
+    const next = cancelable({ detail: 1 }),
+      nextClick = cancelable({ detail: 1 }),
+      secondPress = cancelable({ detail: 2 }),
+      secondClick = cancelable({ detail: 2 });
+    press(next, {});
+    click(nextClick, {});
+    press(secondPress, {});
+    click(secondClick, {});
+    expect([next, nextClick, secondPress, secondClick].some((event) => event.preventDefault.mock.calls.length)).toBe(
+      false,
+    );
+    vi.unstubAllGlobals();
   });
 
   it('leaves the expand toggle unwired when the host hides it', () => {

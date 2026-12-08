@@ -1318,7 +1318,12 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   press of a habitual double-click keeps focus in the editor the first click opened.
   Pressing a field closes another open editor before the button is released, and the
   re-flow can move the pressed field out from under a pointer that did not move; a still
-  click still opens the pressed field, while a drag does not (HS2-628K80). Pressing the
+  click still opens the pressed field, while a drag does not (HS2-628K80). Opening an
+  editor re-flows the panel as well: when the editor is shorter than the rendered
+  Markdown and the panel is scrolled to its end, other content moves under the pointer.
+  The repeat press of a double-click near the first press still stays in the editor that
+  click opened, and its click and double-click open no other note or prompt
+  (HS2-JFWZPR). Pressing the
   Markdown editor's expand toggle keeps the source focused, because WebKit never focuses
   a pressed button.
   Rendered GFM task-list checkboxes stay read-only. The plain-text blocked reason and the

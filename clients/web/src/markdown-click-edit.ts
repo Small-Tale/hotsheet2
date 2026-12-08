@@ -103,15 +103,55 @@ export function repeatPressWouldLeaveNewEditor(
   );
 }
 
+/** Pointer travel, in CSS pixels, between press and click that still reads as one click. */
+const CLICK_SLOP = 4;
+
+/** Where a double-click's first press went down, and what had focus before it (HS2-JFWZPR). */
+export interface FirstPress {
+  readonly x: number;
+  readonly y: number;
+  readonly active: unknown;
+}
+
+/** The first press of a click sequence, recorded before the press moves focus. */
+export function firstPressOf(
+  event: Pick<MouseEvent, 'detail' | 'button' | 'clientX' | 'clientY'>,
+  active: unknown,
+): FirstPress | undefined {
+  if (event.detail !== 1 || event.button !== 0) return undefined;
+  return { x: event.clientX, y: event.clientY, active };
+}
+
+/**
+ * Whether a `mousedown` is the repeat press of a double-click whose first click opened the editor
+ * that now has focus, wherever that press now lands.
+ *
+ * Opening an editor swaps rendered Markdown for a textarea. When the two differ in height and the
+ * panel is scrolled to its end, the panel's scroll position clamps and the content moves under a
+ * pointer that did not (WebKit, so Safari and WKWebView, has no scroll anchoring to hide it). The
+ * repeat press then lands on another note, and without this guard it closes the new editor and
+ * opens that note instead. A press near the first one that follows a click which moved focus into
+ * a click-to-edit textarea therefore still belongs to that editor, unless it lands on the editor.
+ */
+export function repeatPressOfOpenedEditor(
+  event: Pick<MouseEvent, 'detail' | 'button' | 'clientX' | 'clientY'> & Partial<Pick<MouseEvent, 'target'>>,
+  first: FirstPress | undefined,
+  active: (Pick<Element, 'localName'> & Partial<Pick<Element, 'closest'>>) | null,
+): boolean {
+  if (!first || event.detail < 2 || event.button !== 0) return false;
+  if (active?.localName !== 'textarea' || active === first.active || typeof active.closest !== 'function') return false;
+  // A repeat press on the editor itself places the caret and selects as usual.
+  if ((event.target as unknown) === active) return false;
+  if (!active.closest(CLICK_EDIT_CONTAINER)) return false;
+  return Math.abs(event.clientX - first.x) <= CLICK_SLOP && Math.abs(event.clientY - first.y) <= CLICK_SLOP;
+}
+
 /** A primary press on a click-to-edit surface, held until the click that completes it (HS2-628K80). */
 export interface EditSurfacePress {
   readonly surface: Pick<Element, 'contains' | 'isConnected'>;
   readonly x: number;
   readonly y: number;
 }
-
-/** Pointer travel, in CSS pixels, between press and click that still reads as one click. */
-const CLICK_SLOP = 4;
 
 /**
  * The click-to-edit surface (matching `selector`) that a primary `mousedown` pressed, or undefined

@@ -6,8 +6,11 @@ import {
   clickBeginsMarkdownEdit,
   clickCompletingShiftedPress,
   type EditSurfacePress,
+  type FirstPress,
+  firstPressOf,
   keyBeginsMarkdownEdit,
   pressOnEditSurface,
+  repeatPressOfOpenedEditor,
   repeatPressWouldLeaveNewEditor,
 } from '../markdown-click-edit';
 
@@ -149,6 +152,8 @@ export function wireNoteEditor(root: HTMLElement, bindings: NoteEditorBindings):
     delegate(root, 'dblclick', INSPECTOR_AND_EDITOR_TARGETS.feedbackPromptBody.selector, (event, target) => {
       // A link or control inside the rendered prompt keeps its own action, and a sidebar choice option
       // toggles on each click rather than opening the editor on a double toggle (HS2-08EAH1).
+      // A double-click whose first click opened another editor opens no prompt (HS2-JFWZPR).
+      if (event.defaultPrevented) return;
       if ((event.target as Element).closest('a, button, input, textarea, [role="button"], [data-choice-id]')) return;
       beginPrompt(target);
     }),
@@ -195,11 +200,26 @@ export interface MarkdownDetailsEditorBindings {
 export function wireMarkdownDetailsEditor(root: HTMLElement, bindings: MarkdownDetailsEditorBindings): () => void {
   const lifetime = createScope();
   lifetime.add(wireShiftedPressEdit(root, INSPECTOR_AND_EDITOR_ACTIONS.editMarkdown.selector, bindings.begin));
+  // The repeat press of a double-click whose first click opened an editor stays in that editor even
+  // when the editor's re-flow moved other content under the pointer (HS2-JFWZPR): its press keeps
+  // focus, and its click and dblclick start no other edit.
+  let first: FirstPress | undefined,
+    repeat = false;
   lifetime.add(
     delegateCapture(root, 'mousedown', '*', (event) => {
-      if (repeatPressWouldLeaveNewEditor(event as MouseEvent, document.activeElement)) event.preventDefault();
+      const press = event as MouseEvent,
+        active = document.activeElement;
+      repeat = repeatPressOfOpenedEditor(press, first, active);
+      if (press.detail <= 1) first = firstPressOf(press, active);
+      if (repeat || repeatPressWouldLeaveNewEditor(press, active)) event.preventDefault();
     }),
   );
+  for (const type of ['click', 'dblclick'])
+    lifetime.add(
+      delegateCapture(root, type, '*', (event) => {
+        if (repeat && (event as MouseEvent).detail >= 2) event.preventDefault();
+      }),
+    );
   lifetime.add(
     delegate(root, 'click', INSPECTOR_AND_EDITOR_ACTIONS.editMarkdown.selector, (event, target) => {
       if (clickBeginsMarkdownEdit(event as MouseEvent, target)) bindings.begin(target as HTMLElement);

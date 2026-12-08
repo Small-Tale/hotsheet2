@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   clickBeginsMarkdownEdit,
   clickCompletingShiftedPress,
+  firstPressOf,
   hasTextSelectionWithin,
   keyBeginsMarkdownEdit,
   MARKDOWN_INTERACTIVE_SELECTOR,
   pressOnEditSurface,
+  repeatPressOfOpenedEditor,
   repeatPressWouldLeaveNewEditor,
   startsInInteractiveDescendant,
 } from './markdown-click-edit';
@@ -161,6 +163,55 @@ describe('single-click Markdown edit entry (HS2-H1K9YY)', () => {
     const stray = Object.assign(outside, { closest: () => null });
     expect(repeatPressWouldLeaveNewEditor(press(stray), textarea as unknown as Element)).toBe(false);
     expect(repeatPressWouldLeaveNewEditor(press(null), textarea as unknown as Element)).toBe(false);
+  });
+});
+
+describe('the repeat press of a double-click that opened an editor (HS2-JFWZPR)', () => {
+  const press = (detail: number, clientX = 100, clientY = 200, button = 0) =>
+    ({ detail, button, clientX, clientY }) as MouseEvent;
+  const selectors: string[] = [];
+  const editor = (inContainer = true, localName = 'textarea') => ({
+    localName,
+    closest: (selector: string) => (selectors.push(selector), inContainer ? {} : null),
+  });
+  const blockedReason = editor();
+
+  it('records only a primary first press, with the focus it found', () => {
+    expect(firstPressOf(press(1), blockedReason)).toEqual({ x: 100, y: 200, active: blockedReason });
+    expect(firstPressOf(press(2), blockedReason)).toBeUndefined();
+    expect(firstPressOf(press(1, 100, 200, 2), blockedReason)).toBeUndefined();
+  });
+
+  it('keeps a repeat press near the first one in the editor that first click opened, wherever it lands', () => {
+    const first = firstPressOf(press(1), blockedReason),
+      opened = editor();
+    expect(repeatPressOfOpenedEditor(press(2), first, opened as unknown as Element)).toBe(true);
+    expect(selectors.at(-1)).toContain('[data-component="note-card"]');
+    // Within the click slop in either direction; a third press of a triple-click too.
+    expect(repeatPressOfOpenedEditor(press(2, 104, 196), first, opened as unknown as Element)).toBe(true);
+    expect(repeatPressOfOpenedEditor(press(3), first, opened as unknown as Element)).toBe(true);
+  });
+
+  it('leaves every other press alone', () => {
+    const first = firstPressOf(press(1), blockedReason),
+      opened = editor();
+    // No recorded first press, a first press, or a non-primary press.
+    expect(repeatPressOfOpenedEditor(press(2), undefined, opened as unknown as Element)).toBe(false);
+    expect(repeatPressOfOpenedEditor(press(1), first, opened as unknown as Element)).toBe(false);
+    expect(repeatPressOfOpenedEditor(press(2, 100, 200, 2), first, opened as unknown as Element)).toBe(false);
+    // The pointer moved beyond the click slop.
+    expect(repeatPressOfOpenedEditor(press(2, 105, 200), first, opened as unknown as Element)).toBe(false);
+    expect(repeatPressOfOpenedEditor(press(2, 100, 195), first, opened as unknown as Element)).toBe(false);
+    // The first click opened nothing: focus is where it was, or not in a textarea at all.
+    expect(repeatPressOfOpenedEditor(press(2), first, blockedReason as unknown as Element)).toBe(false);
+    expect(repeatPressOfOpenedEditor(press(2), first, editor(true, 'input') as unknown as Element)).toBe(false);
+    expect(repeatPressOfOpenedEditor(press(2), first, null)).toBe(false);
+    expect(repeatPressOfOpenedEditor(press(2), first, { localName: 'textarea' })).toBe(false);
+    // A repeat press that lands on the new editor keeps its caret placement and word selection.
+    const onEditor = { detail: 2, button: 0, clientX: 100, clientY: 200, target: opened } as unknown as MouseEvent;
+    expect(repeatPressOfOpenedEditor(onEditor, first, opened as unknown as Element)).toBe(false);
+    // A textarea outside every click-to-edit container is another control's.
+    expect(repeatPressOfOpenedEditor(press(2), first, editor(false) as unknown as Element)).toBe(false);
   });
 });
 
