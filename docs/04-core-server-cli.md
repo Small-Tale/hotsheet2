@@ -1583,7 +1583,10 @@ writers before depending on this behavior (see §17.3).
 `hotsheet note doctor <slug> [--note <ulid>] [--json]` (HS2-F1QJ03) reports
 read-only, deterministic note findings. It checks feedback markers and request
 links, malformed CHOICE prompts, likely unlinked decisions, redundant details
-pointers, missing timeline summaries, and literal backslash-n text. The same
+pointers, missing timeline summaries, and literal backslash-n text. On an open ticket
+that does not need feedback, it reports the latest substantive AI note when that note asks
+the maintainer a question but is Regular (`unflagged_feedback_prompt`), and it reports AI
+feedback requests that cite a note id (`feedback_request_cites_note_id`) (HS2-4ZC8VT). The same
 report is available through MCP `hotsheet_note_doctor` and authenticated
 `GET /tickets/{id}/note-doctor` or
 `GET /checkouts/{reference}/tickets/{id}/note-doctor` with optional `?note=<ulid>`.

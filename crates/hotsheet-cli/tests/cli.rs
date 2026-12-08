@@ -10220,6 +10220,94 @@ fn hs2_c1cfsh_edit_warns_when_explicit_regular_suppresses_a_feedback_marker() {
         .stderr(predicate::str::contains("warning:").not());
 }
 
+/// HS2-4ZC8VT: an AI note with a CHOICE group under a heading that labels FEEDBACK NEEDED is
+/// written as regular and unchanged, warns on stderr, and the note doctor reports it until
+/// the note's kind is corrected. The same note from a person neither warns nor is flagged.
+#[test]
+fn hs2_4zc8vt_cli_ai_question_stored_as_regular_warns_and_doctor_flags_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    hs(p).args(["init"]).assert().success();
+    let slug = new_ticket(p, "Synthetic unflagged prompt");
+    let question = "## Plan \u{2014} FEEDBACK NEEDED before building\n\n\
+                    CHOICE: Which layout?\n- Wide\n- Narrow";
+    let warning = format!(
+        "warning: {}",
+        hotsheet_ticketing::ops::UNFLAGGED_FEEDBACK_PROMPT_WARNING
+    );
+    let doctor = |slug: &str| -> Vec<String> {
+        let output = hs(p)
+            .args(["note", "doctor", slug, "--json"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        report["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|finding| finding["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    hs(p)
+        .args([
+            "edit",
+            &slug,
+            "--note",
+            question,
+            "--actor-role",
+            "ai",
+            "--actor-id",
+            "synthetic-worker",
+        ])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(warning.as_str()));
+    let store = hotsheet_ticketing::FsStore::open(p).unwrap();
+    let ticket = hotsheet_ticketing::ops::resolve(&store, &slug)
+        .unwrap()
+        .unwrap();
+    assert_eq!(ticket.notes[0].kind, hotsheet_model::NoteKind::Regular);
+    assert_eq!(ticket.notes[0].text, question);
+    assert!(!ticket.feedback_needed());
+    assert_eq!(doctor(&slug), ["unflagged_feedback_prompt"]);
+    let note_id = ticket.notes[0].id.to_string();
+    hs(p)
+        .args([
+            "edit",
+            &slug,
+            "--edit-note",
+            &note_id,
+            "--note-kind",
+            "feedback_needed",
+            "--actor-role",
+            "ai",
+            "--actor-id",
+            "synthetic-worker",
+        ])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("warning:").not());
+    assert!(doctor(&slug).is_empty());
+
+    let human = new_ticket(p, "Synthetic human question");
+    hs(p)
+        .args([
+            "edit",
+            &human,
+            "--note",
+            question,
+            "--actor-role",
+            "human",
+            "--actor-id",
+            "synthetic-person",
+        ])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("warning:").not());
+    assert!(doctor(&human).is_empty());
+}
+
 /// HS2-RG6Z9H: the reported shape. A note appended through the shipped CLI without
 /// `--note-kind` that discusses the marker mid-line stays Regular in the stored file and
 /// opens no request; a line-start marker still does. Neither warns.

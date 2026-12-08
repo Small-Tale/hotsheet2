@@ -155,6 +155,15 @@ responses and evidence. Replaying the same correction adds no duplicate audit.
 Because such a note opens no request, writers return a non-fatal warning when an
 append or edit leaves an explicit Regular note (other than a `response_to` reply) with
 an unquoted marker; the file is written unchanged (HS2-C1CFSH).
+AI-authored notes get two more non-fatal warnings (HS2-4ZC8VT); the kind is never inferred
+from them, so the HS2-RG6Z9H line-start rule stays the only inference. A note whose kind
+resolves to Regular (explicit or omitted, not a `response_to` reply) warns when it asks the
+maintainer a question: a choice group that names an uppercase `CHOICE`, or a `FEEDBACK
+NEEDED` label inside a heading, in emphasis or before a colon. Quotes and code never count,
+and a plain prose mention stays silent. The repair is to set `feedback_needed` on that
+note id. A feedback request that cites a ULID-shaped internal id, such as a note id, warns
+that it must restate each question and its options. Human and unattributed notes do not
+get these warnings.
 A details-body marker counts as a request only while no note participates in a
 feedback exchange (any Regular or `feedback_needed` note other than AI thumbs
 feedback); typed requests and their replies therefore take precedence (HS2-NVD36W).

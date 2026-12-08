@@ -4442,7 +4442,9 @@ mod core_backend {
                     warnings.extend(remote.warning().map(str::to_owned));
                     // HS2-C1CFSH: an explicit regular note never opens a request; say so.
                     warnings.extend(
-                        written_note.and_then(|id| ops::note_feedback_marker_warning(&latest, &id)),
+                        written_note
+                            .into_iter()
+                            .flat_map(|id| ops::note_feedback_marker_warning(&latest, &id)),
                     );
                     // HS2-K6KG1T: an edit that ends a claim says so.
                     warnings.extend(ops::claim_released_by_edit_notice(&t, &latest));
@@ -8066,6 +8068,82 @@ mod tests {
         assert!(invalid.get("error").is_some(), "{invalid}");
         let reread = call(&backend, "hotsheet_get", json!({"id":id}));
         assert_eq!(reread["title"], "Synthetic explicit kind");
+    }
+
+    /// HS2-4ZC8VT: an AI `hotsheet_update` note that asks a CHOICE under a heading labelled
+    /// FEEDBACK NEEDED is written as regular, warns, and `hotsheet_note_doctor` flags it until
+    /// the kind is corrected through `note_id`; an AI request citing a note id warns too.
+    #[test]
+    fn hs2_4zc8vt_mcp_ai_question_stored_as_regular_warns_until_corrected() {
+        let (_d, backend) = core();
+        let created = call(
+            &backend,
+            "hotsheet_create",
+            json!({"title":"Synthetic unflagged prompt"}),
+        );
+        let id = created["id"].as_str().unwrap();
+        let ai = |mut args: Value| {
+            args["actor_role"] = json!("ai");
+            args["actor_id"] = json!("synthetic-worker");
+            call(&backend, "hotsheet_update", args)
+        };
+        let question = "## Plan \u{2014} FEEDBACK NEEDED before building\n\n\
+                        CHOICE 1: Which layout?\n- Wide\n- Narrow";
+        let asked = ai(json!({"id":id,"note":question}));
+        assert_eq!(asked["feedback_needed"], false, "{asked}");
+        assert_eq!(
+            asked["warnings"],
+            json!([ops::UNFLAGGED_FEEDBACK_PROMPT_WARNING]),
+            "{asked}"
+        );
+        let note_id = asked["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["text"] == question)
+            .unwrap()["id"]
+            .clone();
+        assert_eq!(
+            asked["notes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|n| n["id"] == note_id)
+                .unwrap()["kind"],
+            "regular"
+        );
+        let doctor = call(&backend, "hotsheet_note_doctor", json!({"id": id}));
+        assert_eq!(
+            doctor["findings"],
+            json!([{
+                "id": "unflagged_feedback_prompt",
+                "note_id": note_id,
+                "description": doctor["findings"][0]["description"],
+                "proposed_operation": doctor["findings"][0]["proposed_operation"],
+            }]),
+            "{doctor}"
+        );
+        let corrected = ai(json!({"id":id,"note_id":note_id,"note_kind":"feedback_needed"}));
+        assert_eq!(corrected["feedback_needed"], true, "{corrected}");
+        assert!(corrected.get("warnings").is_none(), "{corrected}");
+        let doctor = call(&backend, "hotsheet_note_doctor", json!({"id": id}));
+        assert_eq!(doctor["findings"], json!([]), "{doctor}");
+        let cited = ai(json!({
+            "id": id,
+            "note": "FEEDBACK NEEDED: answer the choices from note 01M94BB8BA8WXZAC5235DYZTAV.",
+        }));
+        assert_eq!(
+            cited["warnings"],
+            json!([ops::FEEDBACK_REQUEST_CITES_ID_WARNING]),
+            "{cited}"
+        );
+        // A person's note with the same question keeps its behavior: no warning.
+        let human = call(
+            &backend,
+            "hotsheet_update",
+            json!({"id":id,"note":question}),
+        );
+        assert!(human.get("warnings").is_none(), "{human}");
     }
 
     /// HS2-J4G9GB: `hotsheet_update` with `note_id` links, relinks, and clears an existing

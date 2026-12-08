@@ -268,6 +268,14 @@ Notes:
   to make a decision easier, not to offload ordinary implementation judgment or replace
   an open-ended question. Users may select zero or multiple options and may always add a
   freeform response, so do not describe the list as exhaustive or require a selection.
+- **Every question for the maintainer is a feedback request (HS2-4ZC8VT).** Post any
+  `CHOICE` or decision you need from the maintainer with `--note-kind feedback_needed` (MCP
+  `note_kind: "feedback_needed"`), including one inside a preliminary-thoughts or design
+  note. A regular note never opens a request, even with a `FEEDBACK NEEDED` heading or a
+  `CHOICE` list; writes warn about it and `note doctor` reports it. To fix one, pass its
+  note id with that kind. Restate every question and its options in the request itself as
+  `CHOICE N: <question>` followed by a list. Never point the reader at a note id or ULID:
+  users never see them.
 - Record `activity` notes at the start and finish of meaningful subtasks. Keep repeated
   and reversed transitions as separate history entries, with durable findings in a
   `regular` Markdown note.

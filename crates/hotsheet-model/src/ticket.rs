@@ -421,6 +421,109 @@ impl Note {
             && !Self::text_is_ai_thumbs_feedback(text)
             && Self::text_requests_feedback(text)
     }
+
+    /// Whether an AI note asks the maintainer something but is stored as a regular note,
+    /// so its ticket never shows Feedback Needed (HS2-4ZC8VT).
+    ///
+    /// The note-kind inference stays line-start only (HS2-RG6Z9H); this never changes a
+    /// kind. It only lets write paths and the note doctor *surface* the likely mistake. It
+    /// is true when the note was written by an AI actor, its kind after legacy inference
+    /// ([`Self::infer_kind`]) is `regular`, it is not a linked reply or an AI thumbs
+    /// rating, the HS2-C1CFSH warning does not already cover it, and its text
+    /// [`poses a question`](Self::text_poses_feedback_question). Human and unattributed
+    /// notes are never flagged.
+    pub fn unflagged_feedback_prompt(
+        kind: NoteKind,
+        explicit: bool,
+        responds: bool,
+        ai: bool,
+        text: &str,
+    ) -> bool {
+        ai && !responds
+            && Self::infer_kind(kind, explicit, text) == NoteKind::Regular
+            && !Self::text_is_ai_thumbs_feedback(text)
+            && !Self::explicit_kind_suppresses_feedback_marker(kind, explicit, responds, text)
+            && Self::text_poses_feedback_question(text)
+    }
+
+    /// Whether note text looks like a question for the maintainer (HS2-4ZC8VT): a choice
+    /// group that names an uppercase `CHOICE`, or a `FEEDBACK NEEDED` label. A label is the
+    /// marker inside a Markdown heading, in emphasis, or followed by a colon; a plain prose
+    /// mention mid-sentence is not one. Quoted lines, fenced or indented code and inline
+    /// code never count.
+    pub fn text_poses_feedback_question(text: &str) -> bool {
+        const MARKER: &str = "FEEDBACK NEEDED";
+        let mut fence: Option<(char, usize)> = None;
+        let mut unquoted = String::new();
+        let mut labelled = false;
+        for line in text.lines() {
+            let indent = line.len() - line.trim_start_matches(' ').len();
+            let body = line.trim_start_matches(' ');
+            let run = |c: char| body.chars().take_while(|&x| x == c).count();
+            if let Some((c, n)) = fence {
+                if indent < 4 && run(c) >= n && body[run(c)..].trim().is_empty() {
+                    fence = None;
+                }
+                unquoted.push_str(line);
+                unquoted.push('\n');
+                continue;
+            }
+            if indent < 4 {
+                if let Some(c) = ['`', '~'].into_iter().find(|&c| run(c) >= 3) {
+                    fence = Some((c, run(c)));
+                    unquoted.push_str(line);
+                    unquoted.push('\n');
+                    continue;
+                }
+            }
+            if body.starts_with('>') {
+                continue;
+            }
+            unquoted.push_str(line);
+            unquoted.push('\n');
+            if indent >= 4 || body.starts_with('\t') || labelled {
+                continue;
+            }
+            let heading = {
+                let hashes = body.chars().take_while(|&c| c == '#').count();
+                (1..=6).contains(&hashes) && body[hashes..].starts_with(' ')
+            };
+            // Text outside inline code spans: every odd backtick-delimited segment is code.
+            for (segment_index, segment) in body.split('`').enumerate() {
+                if segment_index % 2 == 1 {
+                    continue;
+                }
+                for (at, _) in segment.match_indices(MARKER) {
+                    let before = segment[..at].chars().next_back();
+                    let after = &segment[at + MARKER.len()..];
+                    let emphasised =
+                        matches!(before, Some('*' | '_')) && after.starts_with(['*', '_']);
+                    let label = after.trim_start_matches(['*', '_']).starts_with(':');
+                    labelled |= heading || emphasised || label;
+                }
+            }
+        }
+        labelled
+            || (unquoted.contains("CHOICE")
+                && crate::feedback_choices::parse_feedback_choices(&unquoted)
+                    .is_some_and(|document| !document.groups.is_empty()))
+    }
+
+    /// Whether note text cites an internal id (HS2-4ZC8VT): a 26-character uppercase
+    /// ULID-shaped token such as a note id. Note ids are never visible to users, so a
+    /// feedback request must restate each question instead of pointing at another note.
+    pub fn text_cites_internal_id(text: &str) -> bool {
+        text.split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|token| {
+                token.len() == 26
+                    && token.bytes().any(|b| b.is_ascii_digit())
+                    && token.bytes().all(|b| {
+                        b.is_ascii_digit()
+                            || (b.is_ascii_uppercase() && !matches!(b, b'I' | b'L' | b'O' | b'U'))
+                    })
+                    && token.as_bytes()[0] <= b'7'
+            })
+    }
 }
 
 /// Durable metadata for one attachment payload.
@@ -1584,6 +1687,96 @@ mod tests {
             Note::infer_kind(NoteKind::FeedbackNeeded, false, "no marker at all"),
             NoteKind::FeedbackNeeded
         );
+    }
+
+    #[test]
+    fn hs2_4zc8vt_ai_choice_or_heading_marker_in_a_regular_note_is_flagged() {
+        let flagged = |kind, explicit, responds, ai, text: &str| {
+            Note::unflagged_feedback_prompt(kind, explicit, responds, ai, text)
+        };
+        // The HS2-MSQQVP shape, synthetic: the marker sits in a heading, not at line start,
+        // so inference keeps it regular (HS2-RG6Z9H) and the prompt is surfaced instead.
+        let heading = "## Plan (region plan) \u{2014} FEEDBACK NEEDED before building\n\n\
+                       CHOICE: Which layout?\n- Wide\n- Narrow";
+        assert_eq!(
+            Note::infer_kind(NoteKind::Regular, false, heading),
+            NoteKind::Regular
+        );
+        assert!(flagged(NoteKind::Regular, false, false, true, heading));
+        let heading_only = "## Plan \u{2014} FEEDBACK NEEDED before building\n\nDetails.";
+        assert!(flagged(NoteKind::Regular, false, false, true, heading_only));
+        // The HS2-VPWB60 shape: an inline CHOICE group in an explicitly regular note.
+        let inline = "Design v1 is attached.\n\nCHOICE 1: Which header?\n- Tall\n- Short\n\n\
+                      CHOICE 2: Which accent?\n- Blue\n- Green";
+        assert!(flagged(NoteKind::Regular, true, false, true, inline));
+        assert!(flagged(NoteKind::Regular, false, false, true, inline));
+        // Emphasised and colon labels count; a prose mention does not.
+        assert!(flagged(
+            NoteKind::Regular,
+            false,
+            false,
+            true,
+            "Plan. **FEEDBACK NEEDED** on A."
+        ));
+        assert!(flagged(
+            NoteKind::Regular,
+            false,
+            false,
+            true,
+            "Before building, FEEDBACK NEEDED: A or B?"
+        ));
+        for silent in [
+            "Root cause: the FEEDBACK NEEDED rule matched mid-line.",
+            "Mentions `## FEEDBACK NEEDED` in inline code.",
+            "> ## Old \u{2014} FEEDBACK NEEDED\n> CHOICE: A?\n> - A\n> - B\n\nWent with A.",
+            "```\n## FEEDBACK NEEDED\nCHOICE: A?\n- A\n- B\n```",
+            "Options considered:\n- A\n- B\n\nGoing with A.",
+        ] {
+            assert!(
+                !flagged(NoteKind::Regular, false, false, true, silent),
+                "{silent:?}"
+            );
+        }
+        // Human or unattributed notes, linked replies, typed requests and line-start markers
+        // (inferred, or already warned about by HS2-C1CFSH) are never flagged.
+        assert!(!flagged(NoteKind::Regular, true, false, false, inline));
+        assert!(!flagged(NoteKind::Regular, false, true, true, inline));
+        assert!(!flagged(
+            NoteKind::FeedbackNeeded,
+            true,
+            false,
+            true,
+            inline
+        ));
+        let line_start = "FEEDBACK NEEDED: which layout?\n\nCHOICE: A?\n- A\n- B";
+        assert!(!flagged(NoteKind::Regular, false, false, true, line_start));
+        assert!(!flagged(NoteKind::Regular, true, false, true, line_start));
+        assert!(Note::explicit_kind_suppresses_feedback_marker(
+            NoteKind::Regular,
+            true,
+            false,
+            line_start
+        ));
+    }
+
+    #[test]
+    fn hs2_4zc8vt_feedback_text_citing_a_note_id_is_detected() {
+        assert!(Note::text_cites_internal_id(
+            "Answer the two choices from note 01M94BB8BA8WXZAC5235DYZTAV."
+        ));
+        assert!(Note::text_cites_internal_id(
+            "(see 01ARZ3NDEKTSV4RRFFQ69G5FA9)"
+        ));
+        for text in [
+            "CHOICE 1: Which header?\n- Tall\n- Short",
+            "See HS2-4ZC8VT and HS2-VPWB60.",
+            "ABCDEFGHJKMNPQRSTVWXYZABCD has no digit.",
+            "01m94bb8ba8wxzac5235dyztav is lowercase.",
+            "81M94BB8BA8WXZAC5235DYZTAV overflows a ULID.",
+            "01M94BB8BA8WXZAC5235DYZTAVX is 27 characters.",
+        ] {
+            assert!(!Note::text_cites_internal_id(text), "{text:?}");
+        }
     }
 
     #[test]

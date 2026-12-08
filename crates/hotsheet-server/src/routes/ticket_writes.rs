@@ -362,9 +362,11 @@ pub(crate) fn do_update_with_ticket(
             ops::attachment_reference_warnings_with(&latest, &text, |needle| entry.resolve(needle));
     }
     // HS2-C1CFSH: an explicit regular note never opens a request; say so.
-    response
-        .warnings
-        .extend(written_note.and_then(|id| ops::note_feedback_marker_warning(&latest, &id)));
+    response.warnings.extend(
+        written_note
+            .into_iter()
+            .flat_map(|id| ops::note_feedback_marker_warning(&latest, &id)),
+    );
     response
         .warnings
         .extend(remote.warning().map(str::to_owned));

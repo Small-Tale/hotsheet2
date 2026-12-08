@@ -4878,6 +4878,13 @@ discard flow remains covered by its existing real-router test.
 - End to end: `crates/hotsheet-cli/tests/cli.rs # hs2_c1cfsh_edit_warns_when_explicit_regular_suppresses_a_feedback_marker`; `crates/hotsheet-server/tests/http.rs # hs2_cv5nmc_api_explicit_intent_and_kind_correction, hs2_c1cfsh_provider_route_warns_and_hs2_nvd36w_projection_settles`.
 - Manual: none new. The read-time hint and fix belong to HS2-5E8Y9R.
 
+### AI questions stored as regular notes (HS2-4ZC8VT)
+
+- Behavior: an AI note whose kind resolves to Regular and that asks the maintainer a question (a choice group naming `CHOICE`, or a `FEEDBACK NEEDED` label in a heading, emphasis or before a colon) is written unchanged, never inferred, and returns `ops::UNFLAGGED_FEEDBACK_PROMPT_WARNING`; an AI feedback request citing a ULID returns `ops::FEEDBACK_REQUEST_CITES_ID_WARNING`. The note doctor reports `unflagged_feedback_prompt` for the latest substantive such note on an open ticket that does not need feedback, and `feedback_request_cites_note_id`. Human notes are unchanged.
+- Unit: `crates/hotsheet-model/src/ticket.rs # hs2_4zc8vt_ai_choice_or_heading_marker_in_a_regular_note_is_flagged, hs2_4zc8vt_feedback_text_citing_a_note_id_is_detected`; `crates/hotsheet-model/src/note_doctor.rs # hs2_4zc8vt_flags_the_latest_ai_question_stored_as_regular_on_an_open_ticket`; `crates/hotsheet-ticketing/src/ops.rs # hs2_4zc8vt_ai_question_stored_as_regular_warns_without_inference`; `crates/hotsheet-mcp/src/lib.rs # hs2_4zc8vt_mcp_ai_question_stored_as_regular_warns_until_corrected`.
+- End to end: `crates/hotsheet-cli/tests/cli.rs # hs2_4zc8vt_cli_ai_question_stored_as_regular_warns_and_doctor_flags_it` writes through the shipped CLI, reads the stored file and runs `note doctor --json`.
+- Manual: none new.
+
 ### In-app prompt replacements (HS2-WMZ6Z5)
 
 - Behavior: inline attachment filenames save on blur/Enter, cancel with Escape, retain local recovery and failed drafts; command-group creation has explicit submission and validation; AI customization has whole-dialog cancellation and provider defaults for blank model and Provider Default effort, with declared effort choices and unsupported-model disable. Group-error recovery is fenced by operation generation, project identity, and message revision.

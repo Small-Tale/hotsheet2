@@ -1089,7 +1089,7 @@ pub(crate) fn cmd_provider_edit(
             ..Default::default()
         },
     )?;
-    let mut marker_warning = None;
+    let mut marker_warning = Vec::new();
     if let Some(note_id) = input.edit_note {
         let edit = ops::NoteEditInput {
             kind: input.note_kind,
@@ -1106,10 +1106,11 @@ pub(crate) fn cmd_provider_edit(
                 hotsheet_ticketing::wire::api_note_feedback_marker_warning(&ticket, &note_id);
         }
     } else if let Some(note) = input.note {
-        marker_warning = ops::suppressed_feedback_marker_warning(
+        marker_warning = ops::note_feedback_warnings(
             input.note_kind.unwrap_or(NoteKind::Regular),
             input.note_kind.is_some(),
             matches!(input.response_to, Some(Some(_))),
+            actor.is_some_and(hotsheet_ticketing::actor::MutationActor::is_ai),
             &note,
         );
         ticket = provider.add_note_with_metadata(
@@ -1136,9 +1137,10 @@ pub(crate) fn cmd_provider_edit(
     {
         ticket = recorded;
     }
-    // HS2-C1CFSH: an explicit regular note never opens a request; say so on stderr and in
+    // HS2-C1CFSH: an explicit regular note never opens a request; HS2-4ZC8VT: an AI
+    // question stored as regular, or a request citing a note id. Say so on stderr and in
     // the JSON result.
-    if let Some(warning) = marker_warning {
+    for warning in marker_warning {
         eprintln!("warning: {warning}");
         ticket.warnings.push(warning);
     }

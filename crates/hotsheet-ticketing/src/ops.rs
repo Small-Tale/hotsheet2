@@ -2693,16 +2693,60 @@ pub fn suppressed_feedback_marker_warning(
         .then(|| SUPPRESSED_FEEDBACK_MARKER_WARNING.to_string())
 }
 
-/// [`suppressed_feedback_marker_warning`] for a stored note after an append or edit, so a
-/// text-only edit of an explicit regular note warns too.
-pub fn note_feedback_marker_warning(ticket: &Ticket, note_id: &Ulid) -> Option<String> {
-    let note = ticket.notes.iter().find(|note| note.id == *note_id)?;
-    suppressed_feedback_marker_warning(
+/// The write-time warning for an AI note that asks the maintainer a question (a `CHOICE`
+/// group or a `FEEDBACK NEEDED` label in a heading, emphasis or before a colon) but is
+/// stored as a regular note, so the ticket never shows Feedback Needed (HS2-4ZC8VT). The
+/// note is written unchanged: the kind is never inferred from these shapes (HS2-RG6Z9H).
+pub const UNFLAGGED_FEEDBACK_PROMPT_WARNING: &str = "note asks the maintainer a question (a CHOICE group or a FEEDBACK NEEDED label) but is stored as a regular note, so the ticket does not show Feedback Needed; if it waits on the maintainer, set note kind feedback_needed on this note (CLI --edit-note <note-id> --note-kind feedback_needed, MCP note_id with note_kind \"feedback_needed\"), otherwise quote the question with > or reword it";
+
+/// The write-time warning for an AI feedback request that cites an internal id
+/// (HS2-4ZC8VT). Note ids are never visible to users, so the request must stand on its own.
+pub const FEEDBACK_REQUEST_CITES_ID_WARNING: &str = "feedback request cites an internal id (a ULID such as a note id), which users never see; restate every question and its options in this note as CHOICE N: <question> followed by a list, instead of pointing at another note";
+
+/// Every feedback-authoring warning for a note written with these properties: the
+/// HS2-C1CFSH suppressed marker for any author, plus the HS2-4ZC8VT unflagged prompt and
+/// cited id for AI authors only, so human-authored notes keep their behavior.
+pub fn note_feedback_warnings(
+    kind: NoteKind,
+    kind_explicit: bool,
+    responds: bool,
+    ai: bool,
+    text: &str,
+) -> Vec<String> {
+    let mut warnings: Vec<String> =
+        suppressed_feedback_marker_warning(kind, kind_explicit, responds, text)
+            .into_iter()
+            .collect();
+    if Note::unflagged_feedback_prompt(kind, kind_explicit, responds, ai, text) {
+        warnings.push(UNFLAGGED_FEEDBACK_PROMPT_WARNING.to_string());
+    }
+    if ai
+        && Note::infer_kind(kind, kind_explicit, text) == NoteKind::FeedbackNeeded
+        && Note::text_cites_internal_id(text)
+    {
+        warnings.push(FEEDBACK_REQUEST_CITES_ID_WARNING.to_string());
+    }
+    warnings
+}
+
+/// [`note_feedback_warnings`] for a stored note after an append or edit, so a text-only
+/// edit warns too.
+pub fn note_feedback_marker_warning(ticket: &Ticket, note_id: &Ulid) -> Vec<String> {
+    let Some(note) = ticket.notes.iter().find(|note| note.id == *note_id) else {
+        return Vec::new();
+    };
+    note_feedback_warnings(
         note.kind,
         note.kind_explicit,
         note.response_to.is_some(),
+        note_actor_is_ai(note.actor.as_ref()),
         &note.text,
     )
+}
+
+/// Whether a stored note's author is an AI actor (HS2-4ZC8VT).
+pub fn note_actor_is_ai(actor: Option<&hotsheet_model::NoteActor>) -> bool {
+    actor.is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai)
 }
 
 /// [`attachment_reference_warnings`] resolving each `attachment:[TICKET-SLUG]` selector
@@ -7268,6 +7312,99 @@ mod tests {
         assert_eq!(std::fs::read(store.ticket_path(&id)).unwrap(), before);
     }
 
+    /// HS2-4ZC8VT: an AI note that asks a CHOICE or labels FEEDBACK NEEDED in a heading is
+    /// written as regular, unchanged, and warns until its kind is corrected; a human note
+    /// with the same text never warns; an AI request that cites a note id warns.
+    #[test]
+    fn hs2_4zc8vt_ai_question_stored_as_regular_warns_without_inference() {
+        let (_dir, store) = store();
+        let id = titled(&store, "Synthetic unflagged prompt").id;
+        let actor = |role| {
+            Some(hotsheet_model::NoteActor {
+                role,
+                id: Some("synthetic".into()),
+                on_behalf_of: None,
+            })
+        };
+        let heading = "## Plan \u{2014} FEEDBACK NEEDED before building\n\nCHOICE: Which layout?\n- Wide\n- Narrow";
+        let mut written = None;
+        for (explicit, role, warns) in [
+            (false, hotsheet_model::AttachmentActorRole::Ai, true),
+            (true, hotsheet_model::AttachmentActorRole::Ai, true),
+            (false, hotsheet_model::AttachmentActorRole::Human, false),
+        ] {
+            let note_id = Ulid::new();
+            let ticket = add_note_with_metadata(
+                &store,
+                &id,
+                note_id,
+                ts("2026-12-08T01:00:00Z"),
+                NoteKind::Regular,
+                NoteMetadataInput {
+                    kind_explicit: explicit,
+                    actor: actor(role),
+                    ..Default::default()
+                },
+                heading.into(),
+            )
+            .unwrap();
+            let note = ticket.notes.iter().find(|n| n.id == note_id).unwrap();
+            assert_eq!(note.kind, NoteKind::Regular, "never inferred");
+            assert!(!ticket.feedback_needed());
+            let expected: Vec<&str> = if warns {
+                vec![UNFLAGGED_FEEDBACK_PROMPT_WARNING]
+            } else {
+                vec![]
+            };
+            assert_eq!(note_feedback_marker_warning(&ticket, &note_id), expected);
+            if explicit {
+                written = Some(note_id);
+            }
+        }
+        assert!(UNFLAGGED_FEEDBACK_PROMPT_WARNING.contains("--note-kind feedback_needed"));
+        let note_id = written.unwrap();
+        let corrected = edit_note_with_metadata(
+            &store,
+            &id,
+            &note_id,
+            ts("2026-12-08T01:01:00Z"),
+            NoteEditInput {
+                kind: Some(NoteKind::FeedbackNeeded),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(corrected.feedback_needed());
+        assert!(note_feedback_marker_warning(&corrected, &note_id).is_empty());
+        // A request that points at a note id instead of restating its questions.
+        let cited = edit_note_with_metadata(
+            &store,
+            &id,
+            &note_id,
+            ts("2026-12-08T01:02:00Z"),
+            NoteEditInput {
+                text: Some("Answer the choices from note 01M94BB8BA8WXZAC5235DYZTAV.".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            note_feedback_marker_warning(&cited, &note_id),
+            [FEEDBACK_REQUEST_CITES_ID_WARNING]
+        );
+        assert!(
+            note_feedback_warnings(
+                NoteKind::FeedbackNeeded,
+                true,
+                false,
+                false,
+                "Answer note 01M94BB8BA8WXZAC5235DYZTAV."
+            )
+            .is_empty(),
+            "human requests keep their behavior"
+        );
+    }
+
     /// HS2-C1CFSH: the write still succeeds, but the stored explicit regular note that
     /// suppresses a marker yields the warning after an append, after a text-only edit, and
     /// stops yielding it once its kind is corrected.
@@ -7289,7 +7426,7 @@ mod tests {
             "Plain context first".into(),
         )
         .unwrap();
-        assert_eq!(note_feedback_marker_warning(&written, &note_id), None);
+        assert!(note_feedback_marker_warning(&written, &note_id).is_empty());
         let edited = edit_note_with_metadata(
             &store,
             &id,
@@ -7302,8 +7439,9 @@ mod tests {
         )
         .unwrap();
         assert!(!edited.feedback_needed(), "the explicit kind still wins");
-        let warning = note_feedback_marker_warning(&edited, &note_id).unwrap();
-        assert_eq!(warning, SUPPRESSED_FEEDBACK_MARKER_WARNING);
+        let warnings = note_feedback_marker_warning(&edited, &note_id);
+        assert_eq!(warnings, [SUPPRESSED_FEEDBACK_MARKER_WARNING]);
+        let warning = &warnings[0];
         assert!(warning.contains("--note-kind feedback_needed"));
         assert!(warning.contains("note_kind \"feedback_needed\""));
         let corrected = edit_note_with_metadata(
@@ -7318,8 +7456,8 @@ mod tests {
         )
         .unwrap();
         assert!(corrected.feedback_needed());
-        assert_eq!(note_feedback_marker_warning(&corrected, &note_id), None);
-        assert_eq!(note_feedback_marker_warning(&corrected, &Ulid::new()), None);
+        assert!(note_feedback_marker_warning(&corrected, &note_id).is_empty());
+        assert!(note_feedback_marker_warning(&corrected, &Ulid::new()).is_empty());
 
         let inferred = Ulid::new();
         let legacy = add_note(
@@ -7331,7 +7469,7 @@ mod tests {
             "FEEDBACK NEEDED: omitted kind infers a request".into(),
         )
         .unwrap();
-        assert_eq!(note_feedback_marker_warning(&legacy, &inferred), None);
+        assert!(note_feedback_marker_warning(&legacy, &inferred).is_empty());
         assert_eq!(
             suppressed_feedback_marker_warning(NoteKind::Regular, true, true, "FEEDBACK NEEDED"),
             None,
@@ -7506,10 +7644,7 @@ mod tests {
         assert_eq!(mention.notes[0].kind, NoteKind::Regular);
         assert!(!mention.notes[0].feedback_request);
         assert!(!mention.feedback_needed());
-        assert_eq!(
-            note_feedback_marker_warning(&mention, &mention.notes[0].id),
-            None
-        );
+        assert!(note_feedback_marker_warning(&mention, &mention.notes[0].id).is_empty());
 
         let request = add(
             "01ARZ3NDEKTSV4RRFFQ69G5FB1",
@@ -7568,7 +7703,7 @@ mod tests {
         assert!(!corrected.feedback_needed());
         // The explicit regular note only mentions the marker, so the HS2-C1CFSH warning
         // stays quiet.
-        assert_eq!(note_feedback_marker_warning(&corrected, &note_id), None);
+        assert!(note_feedback_marker_warning(&corrected, &note_id).is_empty());
     }
 
     #[test]

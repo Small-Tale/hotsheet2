@@ -1202,7 +1202,11 @@ pub(crate) fn cmd_edit(
         )?;
     }
     // HS2-C1CFSH: an explicit regular note never opens a request; say so.
-    warnings.extend(written_note.and_then(|id| ops::note_feedback_marker_warning(&updated, &id)));
+    warnings.extend(
+        written_note
+            .into_iter()
+            .flat_map(|id| ops::note_feedback_marker_warning(&updated, &id)),
+    );
     for warning in warnings {
         eprintln!("warning: {warning}");
     }

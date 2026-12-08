@@ -6605,6 +6605,11 @@ An explicitly `regular` note keeps its kind even when its text carries an unquot
 (stderr), MCP `hotsheet_update`, and the server ticket and provider PATCH routes return a
 warning naming `note_kind feedback_needed` as the fix, after an append and after an edit
 that leaves such a note; linked replies are exempt (HS2-C1CFSH).
+The same surfaces warn about an AI note that asks the maintainer a question (a `CHOICE`
+group, or a `FEEDBACK NEEDED` label in a heading, emphasis or before a colon) while its
+kind resolves to Regular, and about an AI feedback request that cites a note id instead of
+restating its questions. The note is written unchanged and never reclassified (HS2-4ZC8VT,
+docs/17).
 For compatibility with HS1 and early HS2 automation, a regular note whose kind was not
 set explicitly is normalized to the `feedback_needed` kind at the wire boundary, and
 participates in the same exchange, when a line begins with the case-sensitive all-caps

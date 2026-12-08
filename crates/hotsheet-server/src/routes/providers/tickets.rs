@@ -574,10 +574,14 @@ pub(crate) fn do_provider_update(
                 text: Some(note), ..
             },
         ) => {
-            let marker_warning = ops::suppressed_feedback_marker_warning(
+            // HS2-C1CFSH and HS2-4ZC8VT feedback-authoring warnings.
+            let marker_warning = ops::note_feedback_warnings(
                 note_kind,
                 req.note_kind.is_some(),
                 matches!(req.response_to, Some(Some(_))),
+                actor
+                    .as_ref()
+                    .is_some_and(hotsheet_ticketing::actor::MutationActor::is_ai),
                 &note,
             );
             ticket = provider

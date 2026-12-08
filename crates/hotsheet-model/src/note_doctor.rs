@@ -65,6 +65,18 @@ pub fn diagnose_notes(ticket: &Ticket, note_id: Option<Ulid>) -> NoteDoctorRepor
         .map(|note| note.id)
         .collect();
     let details_pointer = Note::details_request_feedback(&ticket.details);
+    // HS2-4ZC8VT: the latest substantive note (one that takes part in a feedback exchange)
+    // of an open ticket that is not waiting on feedback.
+    let open = matches!(
+        ticket.status,
+        crate::Status::NotStarted | crate::Status::Started | crate::Status::Backlog
+    );
+    let unflagged_candidate = ticket
+        .notes
+        .iter()
+        .rfind(|note| note.participates_in_feedback_exchange())
+        .filter(|_| open && !ticket.feedback_needed())
+        .map(|note| note.id);
     for note in &ticket.notes {
         let mut current = Vec::new();
         if Note::explicit_kind_suppresses_feedback_marker(
@@ -78,6 +90,34 @@ pub fn diagnose_notes(ticket: &Ticket, note_id: Option<Ulid>) -> NoteDoctorRepor
                 "suppressed_feedback_marker",
                 "An explicitly regular note contains an unquoted FEEDBACK NEEDED marker.",
                 "Change the note kind to feedback_needed or remove the marker.",
+            ));
+        }
+        let ai = note
+            .actor
+            .as_ref()
+            .is_some_and(|actor| actor.role == crate::AttachmentActorRole::Ai);
+        if unflagged_candidate == Some(note.id)
+            && Note::unflagged_feedback_prompt(
+                note.kind,
+                note.kind_explicit,
+                note.response_to.is_some(),
+                ai,
+                &note.text,
+            )
+        {
+            current.push(finding(
+                note,
+                "unflagged_feedback_prompt",
+                "The latest AI note asks the maintainer a question (a CHOICE group or a FEEDBACK NEEDED label) but is a regular note, so the ticket does not show Feedback Needed.",
+                "If it waits on the maintainer, change this note's kind to feedback_needed; otherwise quote or reword the question.",
+            ));
+        }
+        if ai && note.is_feedback_needed_request() && Note::text_cites_internal_id(&note.text) {
+            current.push(finding(
+                note,
+                "feedback_request_cites_note_id",
+                "An AI feedback request cites an internal id that users never see.",
+                "Restate each question and its options in this note as CHOICE N: <question> with a list.",
             ));
         }
         if note.kind == NoteKind::FeedbackNeeded && !note.feedback_request {
@@ -247,5 +287,57 @@ mod tests {
         ticket.notes[0].feedback_request = false;
         ticket.notes[0].kind = NoteKind::Regular;
         assert!(!ids(&ticket).contains(&"possible_unlinked_decision"));
+    }
+
+    #[test]
+    fn hs2_4zc8vt_flags_the_latest_ai_question_stored_as_regular_on_an_open_ticket() {
+        let ai = |number, text: &str| {
+            let mut note = note(number, NoteKind::Regular, text);
+            note.actor = Some(crate::NoteActor {
+                role: crate::AttachmentActorRole::Ai,
+                id: Some("synthetic".into()),
+                on_behalf_of: None,
+            });
+            note
+        };
+        let question = ai(
+            1,
+            "## Plan \u{2014} FEEDBACK NEEDED before building\n\nCHOICE: Which layout?\n- Wide\n- Narrow",
+        );
+        let mut ticket = Ticket {
+            status: crate::Status::Started,
+            notes: vec![question.clone()],
+            ..Ticket::default()
+        };
+        assert!(!ticket.feedback_needed());
+        assert_eq!(ids(&ticket), ["unflagged_feedback_prompt"]);
+        assert_eq!(
+            diagnose_notes(&ticket, None).findings[0].note_id,
+            question.id
+        );
+        // A later substantive note means the question is no longer the open thread.
+        ticket.notes.push(ai(2, "Went with Wide after the review."));
+        assert!(ids(&ticket).is_empty(), "{:?}", ids(&ticket));
+        ticket.notes.pop();
+        // Activity history after it does not hide it.
+        let mut activity = note(3, NoteKind::Activity, "progress");
+        activity.summary = Some("Progress".into());
+        ticket.notes.push(activity);
+        assert_eq!(ids(&ticket), ["unflagged_feedback_prompt"]);
+        // Closed tickets, human notes and the repaired kind are quiet.
+        ticket.status = crate::Status::Completed;
+        assert!(ids(&ticket).is_empty());
+        ticket.status = crate::Status::Started;
+        ticket.notes[0].actor = None;
+        assert!(ids(&ticket).is_empty());
+        ticket.notes[0] = question;
+        ticket.notes[0].kind = NoteKind::FeedbackNeeded;
+        ticket.notes[0].kind_explicit = true;
+        ticket.notes[0].feedback_request = true;
+        assert!(ticket.feedback_needed());
+        assert!(ids(&ticket).is_empty(), "{:?}", ids(&ticket));
+        // A request that points at a note id instead of restating the questions.
+        ticket.notes[0].text = "Answer the choices from note 01M94BB8BA8WXZAC5235DYZTAV.".into();
+        assert_eq!(ids(&ticket), ["feedback_request_cites_note_id"]);
     }
 }

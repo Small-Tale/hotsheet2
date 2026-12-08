@@ -230,17 +230,22 @@ pub fn api_feedback_needed(notes: &[ApiNote], details: &str) -> bool {
         )
 }
 
-/// `ops::note_feedback_marker_warning` for a wire note after a provider edit (HS2-C1CFSH),
+/// `ops::note_feedback_marker_warning` for a wire note after a provider edit (HS2-C1CFSH,
+/// HS2-4ZC8VT),
 /// matching the provider-native id or the preserved Hot Sheet note id.
-pub fn api_note_feedback_marker_warning(ticket: &ApiTicket, note_id: &str) -> Option<String> {
-    let note = ticket
+pub fn api_note_feedback_marker_warning(ticket: &ApiTicket, note_id: &str) -> Vec<String> {
+    let Some(note) = ticket
         .notes
         .iter()
-        .find(|note| note.id == note_id || note.hotsheet_note_id.as_deref() == Some(note_id))?;
-    crate::ops::suppressed_feedback_marker_warning(
+        .find(|note| note.id == note_id || note.hotsheet_note_id.as_deref() == Some(note_id))
+    else {
+        return Vec::new();
+    };
+    crate::ops::note_feedback_warnings(
         note.kind,
         note.kind_explicit,
         note.response_to.is_some(),
+        crate::ops::note_actor_is_ai(note.actor.as_ref()),
         &note.text,
     )
 }
