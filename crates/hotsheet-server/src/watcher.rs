@@ -6611,17 +6611,49 @@ mod store_root_scope_tests {
             }
         }
 
-        fn wait(&self, stage: &str, mut done: impl FnMut() -> bool) {
+        /// Waits for `done`; on timeout the message names `stage`, the time spent and the
+        /// stream's state from `report`, so a silent stream is told apart from one whose
+        /// events the scope rejected (HS2-D2MQET).
+        fn wait(&self, stage: &str, report: impl Fn() -> String, done: impl FnMut() -> bool) {
+            assert!(self.wait_within(stage, SMOKE_BOUND, report, done));
+        }
+
+        /// [`Self::wait`], but gives up after `limit` with `false` while the shared
+        /// deadline is still ahead (HS2-D2MQET).
+        fn wait_within(
+            &self,
+            stage: &str,
+            limit: Duration,
+            report: impl Fn() -> String,
+            mut done: impl FnMut() -> bool,
+        ) -> bool {
+            let give_up = Instant::now() + limit;
             while !done() {
                 assert!(
                     Instant::now() < self.deadline,
-                    "{stage}: not reached after {:?}",
-                    self.started.elapsed()
+                    "{stage}: not reached after {:?} ({})",
+                    self.started.elapsed(),
+                    report()
                 );
+                if Instant::now() >= give_up {
+                    return false;
+                }
                 std::thread::sleep(Duration::from_millis(20));
             }
+            true
+        }
+
+        /// What is left of the shared deadline.
+        fn remaining(&self) -> Duration {
+            self.deadline.saturating_duration_since(Instant::now())
         }
     }
+
+    /// HS2-D2MQET: how long the smoke test waits for the stream to report a ticket write
+    /// before it asks for a verification, as a lookup would (HS2-P702Y8). A loaded macOS
+    /// stream went silent after it was proven: it reported neither the Git churn nor the
+    /// write for the whole five-minute bound.
+    const SMOKE_SILENT_STREAM: Duration = Duration::from_secs(30);
 
     /// HS2-70RN33: the stream a behaviour test runs on: the in-process one wherever a root
     /// watch reports the store's moves (macOS, Linux), else the platform's (Windows,
@@ -6760,7 +6792,12 @@ mod store_root_scope_tests {
 
     /// An idle store and Git churn beside `tickets/` deliver nothing to the watch loop;
     /// a ticket write is still seen. HS2-70RN33: the store watcher's one real-stream smoke
-    /// test; its waits share one [`SmokeBound`] and fail naming the stalled stage.
+    /// test; its waits share one [`SmokeBound`] and fail naming the stalled stage and the
+    /// stream's state. HS2-D2MQET: under load FSEvents may report the ticket write only
+    /// inside a rescan for dropped events, which the scope passes on without counting a
+    /// ticket delivery; the change event the reconcile then announces proves it either way.
+    /// A stream that goes silent after it was proven is verified as a lookup would verify
+    /// it, and must then report a second write natively.
     #[test]
     fn hs2_vn96j5_smoke_root_scope_is_quiet_when_idle_and_ignores_git_churn() {
         let bound = SmokeBound::new();
@@ -6769,19 +6806,44 @@ mod store_root_scope_tests {
         let store = FsStore::init_git(&root, &StoreMetadata::new("HS")).unwrap();
         let mut watched = start_store(&root, true, None);
         let entry = watched.state.default_entry();
-        bound.wait("the watcher to go live", || entry.freshness.in_sync());
+        let report = || {
+            let (native, root_watch) = watched.handle.native_deliveries();
+            format!(
+                "scope delivered {} ({} beyond tickets/), rescans {}; raw native deliveries \
+                 {native}, root watch {root_watch}, bridge held {}, index in sync {}; \
+                 admitted {:?}",
+                watched.scope.delivered(),
+                watched.scope.beyond_tickets_dir(),
+                watched.scope.rescans(),
+                watched.handle.native_bridge_held(),
+                entry.freshness.in_sync(),
+                watched.scope.admitted()
+            )
+        };
+        bound.wait("the watcher to go live", report, || {
+            entry.freshness.in_sync()
+        });
         // This is the real-stream smoke test: it needs the native stream itself, not the
         // bridge the index goes live through (HS2-P702Y8). Once a probe written after the
-        // registration is reported, the store's own creation has been reported too.
-        bound.wait("the native stream to be proven", || {
+        // registration is reported, the store's own creation has usually been reported too.
+        bound.wait("the native stream to be proven", report, || {
             !watched.handle.native_bridge_held()
         });
         std::thread::sleep(Duration::from_millis(500));
         drain(&mut watched.events);
-        let before = watched.scope.delivered();
+        // HS2-D2MQET: a loaded macOS stream reported the `tickets` directory's own creation
+        // (`Create(Folder)` with its `com.apple.provenance` attribute) after it was proven
+        // and settled. Quiet means nothing beyond that directory: no shard, ticket file or
+        // Git path reaches the watch loop.
+        let mut before = watched.scope.beyond_tickets_dir();
 
         std::thread::sleep(Duration::from_secs(2));
-        assert_eq!(watched.scope.delivered(), before, "an idle store is silent");
+        assert_eq!(
+            watched.scope.beyond_tickets_dir(),
+            before,
+            "an idle store is silent ({})",
+            report()
+        );
 
         // Synthetic churn inside the Git directory, which Git itself never reads.
         let objects = root.join(".git").join("hs2-vn96j5-churn");
@@ -6792,24 +6854,95 @@ mod store_root_scope_tests {
         std::fs::write(root.join("notes.txt"), b"synthetic").unwrap();
         std::thread::sleep(Duration::from_secs(1));
         assert_eq!(
-            watched.scope.delivered(),
+            watched.scope.beyond_tickets_dir(),
             before,
-            "Git churn and store metadata never reach the watch loop"
+            "Git churn and store metadata never reach the watch loop ({})",
+            report()
         );
         assert!(drain(&mut watched.events).is_empty());
+        let mut rescans_before = watched.scope.rescans();
 
-        let ticket = create(&store, "written by another process");
-        // The stream delivers in order: once it reports this write, it has reported (and
-        // the scope rejected) all the churn before it.
-        bound.wait("the native stream to report the ticket write", || {
-            watched.scope.delivered() > before
-        });
-        let id = ticket.id.to_string();
-        bound.wait("the ticket's change event", || {
-            drain(&mut watched.events)
-                .iter()
-                .any(|(kind, seen)| kind == "changed" && (seen.is_empty() || *seen == id))
-        });
+        let mut reproven = false;
+        loop {
+            let ticket = create(
+                &store,
+                if reproven {
+                    "written after the stream was proven again"
+                } else {
+                    "written by another process"
+                },
+            );
+            // HS2-D2MQET: what the client side saw, so a stalled stage tells a write the
+            // stream never reported apart from one indexed without an announcement.
+            let seen = std::cell::RefCell::new(Vec::new());
+            let report_ticket = || {
+                let indexed = entry
+                    .index
+                    .lock()
+                    .unwrap()
+                    .slug_candidates(&ticket.slug)
+                    .is_ok_and(|ids| ids == vec![ticket.id]);
+                format!(
+                    "{}; ticket indexed {indexed}, change events {:?}",
+                    report(),
+                    seen.borrow()
+                )
+            };
+            // The stream delivers in order: once it reports this write, it has reported
+            // (and the scope rejected) all the churn before it. HS2-D2MQET: a rescan for
+            // dropped events may carry the write instead.
+            let reported = bound.wait_within(
+                "the native stream to report the ticket write",
+                if reproven {
+                    SMOKE_BOUND
+                } else {
+                    SMOKE_SILENT_STREAM
+                },
+                report_ticket,
+                || {
+                    watched.scope.beyond_tickets_dir() > before
+                        || watched.scope.rescans() > rescans_before
+                },
+            );
+            if !reported {
+                // HS2-D2MQET: the stream went silent after it was proven. Ask for a
+                // verification as a lookup would (HS2-P702Y8): its probe re-proves the
+                // stream, registering it again if needed, and a bridged reconcile indexes
+                // and announces the write meanwhile.
+                assert!(
+                    entry.freshness.verify(bound.remaining()),
+                    "the silent stream to be verified: not reached after {:?} ({})",
+                    bound.started.elapsed(),
+                    report_ticket()
+                );
+                eprintln!(
+                    "HS2-D2MQET smoke stream was silent for {SMOKE_SILENT_STREAM:?} and was \
+                     verified again: {}",
+                    report_ticket()
+                );
+            }
+            let id = ticket.id.to_string();
+            bound.wait("the ticket's change event", report_ticket, || {
+                let mut seen = seen.borrow_mut();
+                seen.extend(drain(&mut watched.events));
+                // After a verification only this ticket's own event proves native
+                // delivery; an aggregate one may come from the reconcile.
+                seen.iter().any(|(kind, seen)| {
+                    kind == "changed" && (*seen == id || (seen.is_empty() && !reproven))
+                })
+            });
+            // Shown with `--success-output`: how a passing run's stream behaved.
+            eprintln!("HS2-D2MQET smoke stream: {}", report_ticket());
+            if reported {
+                break;
+            }
+            // The smoke test still needs the native stream to report a ticket write:
+            // write again on the stream the verification proved.
+            reproven = true;
+            drain(&mut watched.events);
+            (before, rescans_before) =
+                (watched.scope.beyond_tickets_dir(), watched.scope.rescans());
+        }
         drop(watched.handle);
         drop(watched.state);
     }

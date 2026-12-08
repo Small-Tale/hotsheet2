@@ -31,7 +31,22 @@ pub(crate) struct TicketsWatchScope {
     missed: AtomicBool,
     /// How many events the guarded scope delivered (the idle-rate tests read it).
     delivered: AtomicUsize,
+    /// HS2-D2MQET: how many rescan requests passed through. FSEvents reports dropped
+    /// events as one rescan, which may stand in for a ticket write.
+    rescans: AtomicUsize,
+    /// HS2-D2MQET: the latest admitted events, so a stalled real-stream test names them.
+    #[cfg(test)]
+    admitted: std::sync::Mutex<std::collections::VecDeque<String>>,
+    /// HS2-D2MQET: admitted events naming anything besides the `tickets` directory itself.
+    /// macOS can report that directory's creation (with its `com.apple.provenance`
+    /// attribute) seconds after a loaded stream went live; it is not a ticket change.
+    #[cfg(test)]
+    beyond_tickets_dir: AtomicUsize,
 }
+
+/// How many admitted events [`TicketsWatchScope::admitted`] keeps.
+#[cfg(test)]
+const ADMITTED_KEPT: usize = 16;
 
 impl TicketsWatchScope {
     /// The platform's scope: the store root on Windows, `tickets/` elsewhere.
@@ -63,6 +78,11 @@ impl TicketsWatchScope {
             guard_missing_root,
             missed: AtomicBool::new(false),
             delivered: AtomicUsize::new(0),
+            rescans: AtomicUsize::new(0),
+            #[cfg(test)]
+            admitted: Default::default(),
+            #[cfg(test)]
+            beyond_tickets_dir: AtomicUsize::new(0),
         }
     }
 
@@ -115,6 +135,56 @@ impl TicketsWatchScope {
         self.delivered.load(Ordering::SeqCst)
     }
 
+    /// How many rescan requests have passed through so far (HS2-D2MQET).
+    #[cfg(test)]
+    pub(crate) fn rescans(&self) -> usize {
+        self.rescans.load(Ordering::SeqCst)
+    }
+
+    /// The latest admitted events (kind and paths) and rescans, oldest first (HS2-D2MQET).
+    #[cfg(test)]
+    pub(crate) fn admitted(&self) -> Vec<String> {
+        self.admitted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    /// How many admitted events named anything besides the `tickets` directory itself
+    /// (HS2-D2MQET).
+    #[cfg(test)]
+    pub(crate) fn beyond_tickets_dir(&self) -> usize {
+        self.beyond_tickets_dir.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    fn record(&self, event: &notify::Event) {
+        // Rescans are counted on their own.
+        if !event.need_rescan()
+            && event
+                .paths
+                .iter()
+                .any(|path| !self.ticket_spellings.iter().any(|tickets| path == tickets))
+        {
+            self.beyond_tickets_dir.fetch_add(1, Ordering::SeqCst);
+        }
+        let mut admitted = self
+            .admitted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if admitted.len() == ADMITTED_KEPT {
+            admitted.pop_front();
+        }
+        admitted.push_back(format!(
+            "{:?}{} {:?}",
+            event.kind,
+            if event.need_rescan() { " rescan" } else { "" },
+            event.paths
+        ));
+    }
+
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn missed(&self) -> bool {
         self.missed.load(Ordering::SeqCst)
@@ -128,12 +198,20 @@ impl TicketsWatchScope {
     ) -> Option<notify::Result<notify::Event>> {
         let mut event = match result {
             Ok(event) if !event.need_rescan() => event,
-            other => return Some(other),
+            Ok(rescan) => {
+                self.rescans.fetch_add(1, Ordering::SeqCst);
+                #[cfg(test)]
+                self.record(&rescan);
+                return Some(Ok(rescan));
+            }
+            error => return Some(error),
         };
         let rescan = self.admit_paths(&mut event.paths)?;
         if rescan {
             event = event.set_flag(notify::event::Flag::Rescan);
         }
+        #[cfg(test)]
+        self.record(&event);
         Some(Ok(event))
     }
 }
@@ -307,8 +385,47 @@ mod tests {
             scope.admit(Err(notify::Error::generic("lost"))),
             Some(Err(_))
         ));
+        assert_eq!(scope.rescans(), 0, "an error is not a rescan");
         let rescan = Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
         assert!(scope.admit(Ok(rescan)).unwrap().unwrap().need_rescan());
+        // HS2-D2MQET: a rescan is counted apart from ticket deliveries.
+        assert_eq!(scope.rescans(), 1);
+        assert_eq!(scope.delivered(), 0);
+        assert_eq!(scope.beyond_tickets_dir(), 0);
+    }
+
+    /// HS2-D2MQET: the real-stream smoke test tells an event on the `tickets` directory
+    /// itself (its late-reported creation) apart from one naming a shard or ticket file,
+    /// and a stalled run names the latest admitted events.
+    #[test]
+    fn hs2_d2mqet_the_scope_counts_events_beyond_the_tickets_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("store");
+        std::fs::create_dir_all(root.join("tickets/AB")).unwrap();
+        let scope = TicketsWatchScope::new(&root, true);
+        let tickets = root.join("tickets");
+        scope.admit(event(&[&tickets])).unwrap().unwrap();
+        assert_eq!((scope.delivered(), scope.beyond_tickets_dir()), (1, 0));
+        let ticket = root.join("tickets/AB/01ABC.md");
+        scope.admit(event(&[&tickets, &ticket])).unwrap().unwrap();
+        assert_eq!((scope.delivered(), scope.beyond_tickets_dir()), (2, 1));
+        assert!(scope.admit(event(&[&root.join(".git/x")])).is_none());
+        assert_eq!(
+            scope.beyond_tickets_dir(),
+            1,
+            "a rejected event is not counted"
+        );
+        let admitted = scope.admitted();
+        assert_eq!(admitted.len(), 2);
+        assert!(admitted[1].contains("01ABC.md"), "{admitted:?}");
+        for _ in 0..ADMITTED_KEPT {
+            scope.admit(event(&[&ticket])).unwrap().unwrap();
+        }
+        assert_eq!(
+            scope.admitted().len(),
+            ADMITTED_KEPT,
+            "the log stays bounded"
+        );
     }
 
     /// The store moved away, events kept arriving under the old path, and it came back:

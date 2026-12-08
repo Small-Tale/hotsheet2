@@ -7211,6 +7211,14 @@ these tests passed in 1–2 s under the same churn. The smoke test's waits share
 `hs2_vn96j5_smoke_root_scope_is_quiet_when_idle_and_ignores_git_churn` remains the real-stream smoke
 test: it waits for the proven stream to deliver the ticket write, which is ordered after the churn
 it must reject.
+HS2-D2MQET: under bounded load (six CPU burners and one file-churn loop) the smoke test failed 5 of
+30 module stress iterations before the change: the stream reported the `tickets` directory's
+creation after its proof (idle check, and a premature "reported" stage), and twice stayed silent
+for the whole 300 s bound. It counts only events beyond the `tickets` directory, accepts a rescan,
+and verifies a stream that stays silent for 30 s, then requires a second native report; 40 of 40
+iterations passed afterwards, one of them through that verification (the stream then delivered its
+whole backlog in order). `store_watch_scope::tests::hs2_d2mqet_the_scope_counts_events_beyond_the_tickets_directory`
+pins the counters the smoke test reads.
 
 Repro evidence (2026-11-27, four sibling churn loops, retries off, the targeted watcher filter with
 ignored tests included): see the ticket's completion note for before and after counts.

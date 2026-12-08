@@ -344,7 +344,11 @@ a verification after an external write, so a lagging stream answers through the 
 bounded time.
 `store_root_scope_tests::hs2_vn96j5_smoke_root_scope_is_quiet_when_idle_and_ignores_git_churn`
 remains the one real-FSEvents smoke test: it waits for the stream's own delivery, ordered after the
-churn it must reject, within one shared 300 s bound.
+churn it must reject, within one shared 300 s bound. HS2-D2MQET: quiet means nothing beyond the
+`tickets` directory itself (a loaded stream reported that directory's creation late), a rescan for
+dropped events counts as the stream reporting the write, and a stream silent for 30 s after its
+proof is verified as a lookup would verify it and must then report a second write natively. Each
+stalled stage fails naming the stream's state and its latest admitted events.
 
 **Followed stores, checkout refs and repository monitors (HS2-BN9MMJ).** The target feed's watches
 on unhosted linked stores (HS2-G5FYP6) and on a followed checkout's refs and coordination pool
