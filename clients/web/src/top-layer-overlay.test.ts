@@ -4,6 +4,8 @@ import {
   dismissLiftedOverlay,
   openModalDialogs,
   openTopLayerOverlays,
+  overlayScrollAtPress,
+  restorePressedOverlayScroll,
   TOP_LAYER_DISMISS_ATTRIBUTE,
   TOP_LAYER_OVERLAY_ATTRIBUTE,
   TOP_LAYER_PRESENTATION_KEY_ATTRIBUTE,
@@ -534,6 +536,82 @@ describe('Escape over a lifted overlay (HS2-S8K9BG)', () => {
     expect(container.removeEventListener).toHaveBeenCalledWith('keydown', expect.any(Function), true);
     container.dispatch('keydown', key());
     expect(dismiss.click).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('a pointer press that focuses a scrolled overlay (HS2-RT2K4V)', () => {
+  function scroller(top: number) {
+    return { scrollTop: top, scrollLeft: 4 } as unknown as Element & { scrollTop: number; scrollLeft: number };
+  }
+  function inside(popup: Element | null) {
+    return { closest: vi.fn((selector: string) => (selector === `[${TOP_LAYER_OVERLAY_ATTRIBUTE}]` ? popup : null)) };
+  }
+
+  it('remembers the scroll of the overlay a press lands in, and nothing outside one', () => {
+    const popup = scroller(60);
+    expect(overlayScrollAtPress(inside(popup) as unknown as EventTarget)).toEqual({ overlay: popup, top: 60, left: 4 });
+    expect(overlayScrollAtPress(inside(null) as unknown as EventTarget)).toBeUndefined();
+    expect(overlayScrollAtPress(null)).toBeUndefined();
+    expect(overlayScrollAtPress({} as EventTarget)).toBeUndefined();
+  });
+
+  it('restores that scroll only when the press focuses the overlay itself', () => {
+    const popup = scroller(60),
+      pressed = overlayScrollAtPress(inside(popup) as unknown as EventTarget);
+    popup.scrollTop = 0;
+    popup.scrollLeft = 0;
+    expect(restorePressedOverlayScroll(pressed, { localName: 'button' } as unknown as EventTarget)).toBe(false);
+    expect(popup.scrollTop).toBe(0);
+    expect(restorePressedOverlayScroll(undefined, popup)).toBe(false);
+    expect(restorePressedOverlayScroll(pressed, popup)).toBe(true);
+    expect([popup.scrollTop, popup.scrollLeft]).toEqual([60, 4]);
+  });
+
+  it('wires press, release, cancel, and focus through capture listeners and removes them on disposal', () => {
+    vi.stubGlobal(
+      'MutationObserver',
+      class {
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    const container = root([]),
+      dispose = wireTopLayerOverlays(container as unknown as HTMLElement),
+      popup = scroller(60),
+      press = { target: inside(popup) };
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'focusin'])
+      expect(container.addEventListener).toHaveBeenCalledWith(type, expect.any(Function), true);
+    // WebKit: the press focuses the overlay, which reset its scroll; the offset comes back.
+    container.dispatch('pointerdown', press);
+    popup.scrollTop = 0;
+    container.dispatch('focusin', { target: popup });
+    expect(popup.scrollTop).toBe(60);
+    // The press is spent: a later focus of the overlay (the watcher's own lift) keeps its scroll.
+    popup.scrollTop = 10;
+    container.dispatch('focusin', { target: popup });
+    expect(popup.scrollTop).toBe(10);
+    // Chromium focuses the button, the release ends the press, and a later overlay focus is untouched.
+    popup.scrollTop = 60;
+    container.dispatch('pointerdown', press);
+    container.dispatch('focusin', { target: { localName: 'button' } });
+    container.dispatch('pointerup', {});
+    popup.scrollTop = 0;
+    container.dispatch('focusin', { target: popup });
+    expect(popup.scrollTop).toBe(0);
+    // A cancelled press ends the same way.
+    popup.scrollTop = 60;
+    container.dispatch('pointerdown', press);
+    container.dispatch('pointercancel', {});
+    popup.scrollTop = 0;
+    container.dispatch('focusin', { target: popup });
+    expect(popup.scrollTop).toBe(0);
+    dispose();
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'focusin'])
+      expect(container.removeEventListener).toHaveBeenCalledWith(type, expect.any(Function), true);
+    container.dispatch('pointerdown', press);
+    container.dispatch('focusin', { target: popup });
+    expect(popup.scrollTop).toBe(0);
     vi.unstubAllGlobals();
   });
 });

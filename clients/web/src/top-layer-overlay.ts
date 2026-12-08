@@ -70,6 +70,37 @@ function isOverlay(target: EventTarget | null): target is OverlayElement {
   return (target as Partial<Element> | null)?.hasAttribute?.(TOP_LAYER_OVERLAY_ATTRIBUTE) === true;
 }
 
+/** A marked overlay a pointer press started inside, and that overlay's scroll offset at the press. */
+export interface PressedOverlayScroll {
+  readonly overlay: Element;
+  readonly top: number;
+  readonly left: number;
+}
+
+/** Remember the scroll offset of the marked overlay a pointer press lands in, if any (HS2-RT2K4V). */
+export function overlayScrollAtPress(target: EventTarget | null): PressedOverlayScroll | undefined {
+  const overlay = (target as Partial<Element> | null)?.closest?.(`[${TOP_LAYER_OVERLAY_ATTRIBUTE}]`);
+  return overlay ? { overlay, top: overlay.scrollTop, left: overlay.scrollLeft } : undefined;
+}
+
+/**
+ * WebKit never gives a button focus on a mouse press; it focuses the nearest focusable ancestor
+ * instead, which for a button inside the permission popup is the scrolling `<dialog>` itself (its
+ * `tabindex` lets the watcher focus it). Focusing that scroll container resets its scroll offset
+ * before `mouseup`, so the button moves out from under the pointer and the press never becomes a
+ * `click`: Confirm did nothing after the reviewed pattern was edited in a scrolled popup
+ * (HS2-RT2K4V). Restore the offset the press saw when the press's focus lands on the overlay.
+ */
+export function restorePressedOverlayScroll(
+  pressed: PressedOverlayScroll | undefined,
+  focused: EventTarget | null,
+): boolean {
+  if (!pressed || focused !== pressed.overlay) return false;
+  pressed.overlay.scrollTop = pressed.top;
+  pressed.overlay.scrollLeft = pressed.left;
+  return true;
+}
+
 /** Follow focus into custom-element shadow roots, where Web Awesome keeps its form controls. */
 function isEditingFieldFocused(root: ParentNode): boolean {
   let active = (root as Node).ownerDocument?.activeElement;
@@ -177,6 +208,7 @@ export function dismissLiftedOverlay(root: ParentNode, event: KeyboardEvent): bo
 /** Keep marked overlays under `root` in the top layer as Kerf renders them; returns a disposer. */
 export function wireTopLayerOverlays(root: HTMLElement): () => void {
   let editingFocusTimer: ReturnType<typeof setTimeout> | undefined;
+  let pressed: PressedOverlayScroll | undefined;
   const reopen = () => {
       openTopLayerOverlays(root);
     },
@@ -203,6 +235,15 @@ export function wireTopLayerOverlays(root: HTMLElement): () => void {
         reopen();
       }, EDITING_FOCUS_LIFT_DELAY_MS);
     },
+    pointerPressed = (event: Event) => {
+      pressed = overlayScrollAtPress(event.target);
+    },
+    pointerReleased = () => {
+      pressed = undefined;
+    },
+    pressFocused = (event: Event) => {
+      if (restorePressedOverlayScroll(pressed, event.target)) pressed = undefined;
+    },
     observer = new MutationObserver(reopen);
   observer.observe(root, {
     childList: true,
@@ -216,6 +257,10 @@ export function wireTopLayerOverlays(root: HTMLElement): () => void {
   root.addEventListener('close', reopenSoon, true);
   root.addEventListener('keydown', escape, true);
   root.addEventListener('focusout', editingFocusLeft, true);
+  root.addEventListener('pointerdown', pointerPressed, true);
+  root.addEventListener('pointerup', pointerReleased, true);
+  root.addEventListener('pointercancel', pointerReleased, true);
+  root.addEventListener('focusin', pressFocused, true);
   openTopLayerOverlays(root);
   return () => {
     observer.disconnect();
@@ -226,5 +271,9 @@ export function wireTopLayerOverlays(root: HTMLElement): () => void {
     root.removeEventListener('close', reopenSoon, true);
     root.removeEventListener('keydown', escape, true);
     root.removeEventListener('focusout', editingFocusLeft, true);
+    root.removeEventListener('pointerdown', pointerPressed, true);
+    root.removeEventListener('pointerup', pointerReleased, true);
+    root.removeEventListener('pointercancel', pointerReleased, true);
+    root.removeEventListener('focusin', pressFocused, true);
   };
 }
