@@ -1260,6 +1260,22 @@ test('HS2-CZ0NY7 clears a CI run without a page from the Live line "…" menu by
       ).toBe(true);
       await page.mouse.move(width - 4, 880);
       await capture(`line-${width}`);
+      // HS2-FVM9S7: the Queue's empty-state copy beside the running job row is whole and uncovered
+      // while the menu is closed; only the open menu, a top-layer popover, overlaps it.
+      const emptyCopy = page.getByText('Create a ticket to start planning this project.', { exact: true });
+      const emptyCopyFit = async () =>
+        emptyCopy.evaluate((node) => {
+          const box = node.getBoundingClientRect(),
+            hits = [box.left + 2, box.left + box.width / 2, box.right - 2].map((x) =>
+              node.contains(document.elementFromPoint(x, box.top + box.height / 2)),
+            );
+          return { clipped: node.scrollWidth > node.clientWidth + 1, hits };
+        });
+      if (width >= 1024)
+        expect(await emptyCopyFit(), `${width}: empty-state copy`).toEqual({
+          clipped: false,
+          hits: [true, true, true],
+        });
       await trigger.focus();
       await page.keyboard.press('Enter');
       await expect(items).toHaveText(['Clear main CI Status', 'Clear main Platforms Status']);
@@ -1270,6 +1286,10 @@ test('HS2-CZ0NY7 clears a CI run without a page from the Live line "…" menu by
         expect(box!.x >= 0 && box!.x + box!.width <= width, `${width}: menu inside the viewport`).toBe(true);
       }
       await capture(`menu-${width}`);
+      if (width >= 1024) {
+        const covered = await emptyCopyFit();
+        expect(covered.clipped, `${width}: the open menu overlaps, never clips, the copy`).toBe(false);
+      }
       await page.keyboard.press('Escape');
       await expect(menu).toBeHidden();
       await expect(trigger).toBeFocused();
