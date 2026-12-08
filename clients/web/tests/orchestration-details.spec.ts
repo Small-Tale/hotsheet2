@@ -2284,6 +2284,12 @@ test('HS2-NY0MRJ a Run Validation that waits for permission is kept across a rel
     // Reload: the waiting request is read back from the server's pending permission requests.
     await page.reload();
     await page.locator('[data-segment-value="orchestration"]').first().click();
+    // The reloaded request pops up again below the page header, over the board's Working Now card
+    // (HS2-P2TP1P); put it aside as a person would, then restore it to answer it.
+    const popup = page.locator('[data-component="permission-request-popup"]');
+    await expect(popup).toContainText('Orchestrator', { timeout: 30_000 });
+    await popup.getByRole('button', { name: 'Minimize Permission Request' }).click();
+    await expect(popup).toHaveCount(0);
     await view.locator(`[data-ticket-slug="${plan.first.slug}"]`).click();
     await expect(section).toContainText('smoke-check (command)');
     await expect(section).toContainText('Waits for permission', { timeout: 30_000 });
@@ -2298,7 +2304,7 @@ test('HS2-NY0MRJ a Run Validation that waits for permission is kept across a rel
     expect((await permissions()).filter((item) => item.orchestrator)).toHaveLength(1);
 
     // The answer runs the original operation, once.
-    const popup = page.locator('[data-component="permission-request-popup"]');
+    await page.locator('[data-minimized-tickets-control="single"]').click();
     await expect(popup).toContainText('Orchestrator', { timeout: 30_000 });
     await popup.getByRole('button', { name: 'Allow', exact: true }).click();
     await expect(section).toContainText(/Passed · .* · exit 0/, { timeout: 60_000 });
