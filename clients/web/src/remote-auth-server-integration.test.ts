@@ -104,64 +104,6 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
     await rm(workspace, { recursive: true, force: true, maxRetries: 5 });
   }, 120_000);
 
-  it('HS2-W2BV3V WebKit shows attachment media in the shipped app through a paired remote session', async () => {
-    const env = { env: { ...process.env, HOTSHEET_HOME: home } };
-    const created = await execFileAsync(cli, ['-C', store, 'new', 'Synthetic gallery', '--category', 'task'], env);
-    const slug = /[A-Z0-9]+-[A-Z0-9]{6}/.exec(created.stdout)![0];
-    const png = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-      'base64',
-    );
-    for (const name of ['one.png', 'two.png', 'three.png']) {
-      const file = join(workspace, name);
-      await writeFile(file, png);
-      await execFileAsync(cli, ['-C', store, 'attach', slug, file], env);
-    }
-    const browser = await webkit.launch({ headless: true });
-    try {
-      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-      const statuses: number[] = [];
-      const failures: string[] = [];
-      page.on('response', (response) => {
-        if (response.url().includes('/attachments/')) statuses.push(response.status());
-      });
-      page.on('requestfailed', (request) => {
-        if (request.url().includes('/attachments/')) failures.push(request.failure()?.errorText ?? 'failed');
-      });
-      await page.goto(origin);
-      await page.getByRole('textbox', { name: 'Device name' }).fill('Synthetic WebKit');
-      await page.getByRole('button', { name: 'Request Access' }).click();
-      const id = await page.locator('.remote-auth-screen__request code').first().textContent();
-      await execFileAsync(cli, ['-C', store, 'remote', 'sessions', 'approve', id!, '--role', 'read_write'], env);
-      await page.getByRole('button', { name: 'Continue After Approval' }).click();
-      await page.getByText('Open a Hot Sheet Project').waitFor({ timeout: 20_000 });
-      await page.getByRole('button', { name: 'Open Project' }).click();
-      await page.locator(`[data-checkout-root="${checkoutRoot}"]`).click();
-      await page.getByText('Open a Hot Sheet Project').waitFor({ state: 'detached', timeout: 20_000 });
-      await page.getByText('Synthetic gallery').first().dblclick();
-      await page
-        .getByRole('tab', { name: /Attachments/ })
-        .last()
-        .click();
-      // Every gallery image decodes: a broken image reports a zero natural width.
-      const decoded = () =>
-        page.evaluate(() =>
-          [...document.querySelectorAll('img')]
-            .filter((img) => img.src.includes('/attachments/'))
-            .map((img) => img.complete && img.naturalWidth > 0),
-        );
-      await expect
-        .poll(async () => (await decoded()).filter(Boolean).length, { timeout: 20_000 })
-        .toBeGreaterThanOrEqual(3);
-      expect((await decoded()).every(Boolean)).toBe(true);
-      expect(failures).toEqual([]);
-      expect(statuses.length).toBeGreaterThanOrEqual(3);
-      expect(statuses.every((status) => status === 200)).toBe(true);
-    } finally {
-      await browser.close();
-    }
-  }, 180_000);
-
   it('requires host approval, forwards only the session, and revokes both host paths', async () => {
     const bridge = createDevApp();
     const url = (path: string) => `${origin}/__hotsheet${path}`;
@@ -476,6 +418,68 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
     expect(status.devices.find((device) => device.id === host.id)?.local).toBe(true);
   }, 120_000);
 
+  it('HS2-W2BV3V WebKit shows attachment media in the shipped app through a paired remote session', async () => {
+    expect(granted.plain).toBeDefined();
+    const who = granted.plain;
+    const env = { env: { ...process.env, HOTSHEET_HOME: home } };
+    const created = await execFileAsync(cli, ['-C', store, 'new', 'Synthetic gallery', '--category', 'task'], env);
+    const slug = /[A-Z0-9]+-[A-Z0-9]{6}/.exec(created.stdout)![0];
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    for (const name of ['one.png', 'two.png', 'three.png']) {
+      const file = join(workspace, name);
+      await writeFile(file, png);
+      await execFileAsync(cli, ['-C', store, 'attach', slug, file], env);
+    }
+    const browser = await webkit.launch({ headless: true });
+    try {
+      // HS2-NTCH1J: an approved session's cookies, not an eleventh pairing request within the host's
+      // ten-a-minute limit. The three-widths case covers pairing in the shipped app.
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      await context.addCookies([
+        { name: 'hs2_remote_session', value: who.session, url: origin, httpOnly: true, sameSite: 'Strict' },
+        { name: 'hs2_remote_csrf', value: who.csrf, url: origin, sameSite: 'Strict' },
+      ]);
+      const page = await context.newPage();
+      const statuses: number[] = [];
+      const failures: string[] = [];
+      page.on('response', (response) => {
+        if (response.url().includes('/attachments/')) statuses.push(response.status());
+      });
+      page.on('requestfailed', (request) => {
+        if (request.url().includes('/attachments/')) failures.push(request.failure()?.errorText ?? 'failed');
+      });
+      await page.goto(origin);
+      await page.getByText('Open a Hot Sheet Project').waitFor({ timeout: 20_000 });
+      await page.getByRole('button', { name: 'Open Project' }).click();
+      await page.locator(`[data-checkout-root="${checkoutRoot}"]`).click();
+      await page.getByText('Open a Hot Sheet Project').waitFor({ state: 'detached', timeout: 20_000 });
+      await page.getByText('Synthetic gallery').first().dblclick();
+      await page
+        .getByRole('tab', { name: /Attachments/ })
+        .last()
+        .click();
+      // Every gallery image decodes: a broken image reports a zero natural width.
+      const decoded = () =>
+        page.evaluate(() =>
+          [...document.querySelectorAll('img')]
+            .filter((img) => img.src.includes('/attachments/'))
+            .map((img) => img.complete && img.naturalWidth > 0),
+        );
+      await expect
+        .poll(async () => (await decoded()).filter(Boolean).length, { timeout: 20_000 })
+        .toBeGreaterThanOrEqual(3);
+      expect((await decoded()).every(Boolean)).toBe(true);
+      expect(failures).toEqual([]);
+      expect(statuses.length).toBeGreaterThanOrEqual(3);
+      expect(statuses.every((status) => status === 200)).toBe(true);
+    } finally {
+      await browser.close();
+    }
+  }, 180_000);
+
   it('HS2-DXM0YN shows App Settings → Devices to a local admin and explains it to a plain session', async () => {
     expect(granted.host).toBeDefined();
     const browser = await chromium.launch({ headless: true });
@@ -561,8 +565,12 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
         headers: { origin, 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
-    const pair = async (label: string) =>
-      (await (await request('/remote-auth/pair', { label })).json()) as { id: string; challenge: string };
+    const pair = async (label: string) => {
+      const answer = await request('/remote-auth/pair', { label });
+      // HS2-NTCH1J: past the host's limit this is a 429; say so instead of waiting out a count that never rises.
+      expect(answer.status, 'pairing request within the ten-a-minute limit').toBe(201);
+      return (await answer.json()) as { id: string; challenge: string };
+    };
     // granted.plain has no admin grant here (the case after this one changes it). This case's one pairing
     // request is the file's tenth within a minute, the host's limit: another pairing case needs its own host.
     const reader = granted.plain;
@@ -742,12 +750,18 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       refuseSockets = false;
       await listed.waitFor({ timeout: 30_000 });
       await expect(refused.count()).resolves.toBe(0);
-      // Revoking the session drops every grant from the open page, too.
-      await cliRun(['revoke', who.id]);
-      await refused.waitFor({ timeout: 15_000 });
-      await sourceChoice('remote');
+      // None of the grant changes reloaded the page.
+      expect(loads).toHaveLength(1);
 
-      // Wide, medium, narrow, and back: the refusal the page reached live lays out like a loaded one.
+      // Revoking ends the session itself: since HS2-4B0KSD the page reloads once into the revoked screen,
+      // which offers a new pairing, instead of staying on a page whose every request now fails (HS2-NTCH1J).
+      await cliRun(['revoke', who.id]);
+      const revoked = page.getByText('This browser’s access was revoked');
+      await revoked.waitFor({ timeout: 15_000 });
+      await expect(page.getByRole('button', { name: 'Request Access' }).count()).resolves.toBe(1);
+      await expect(page.getByRole('button', { name: 'Add Project' }).count()).resolves.toBe(0);
+
+      // Wide, medium, narrow, and back: the revoked screen the page reached live lays out like a loaded one.
       for (const [name, width, height] of [
         ['wide', 1280, 800],
         ['medium', 768, 900],
@@ -755,12 +769,11 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
         ['wide-again', 1280, 800],
       ] as const) {
         await page.setViewportSize({ width, height });
-        await refused.waitFor();
+        await revoked.waitFor();
         await settled(page);
         await page.screenshot({ path: capture(`revoked-${name}`), fullPage: true });
       }
-      // None of it reloaded the page.
-      expect(loads).toHaveLength(1);
+      expect(loads).toHaveLength(2);
     } finally {
       await browser.close();
     }

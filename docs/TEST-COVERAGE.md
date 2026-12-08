@@ -373,7 +373,7 @@ HS2-CT4RBG (unhost sweeper shutdown and admission): `crates/hotsheet-server/src/
 HS2-W2BV3V (attachment media in remote sessions):
 
 - `remote-project-parity.test.ts # HS2-W2BV3V serves attachment media bytes…` uploads a synthetic PNG. It checks that a local tab and a remote tab, and the bridge route with an `<img>` GET's headers, all return `200 image/png` with identical bytes.
-- `remote-auth-server-integration.test.ts # HS2-W2BV3V WebKit shows attachment media…` is live-only (`HOTSHEET_LIVE_SERVER=1`). It pairs a WebKit browser through the shipped app's pairing screen in remote-browser mode, opens a ticket with three PNG attachments, and asserts every attachment GET returns 200 and every gallery image decodes.
+- `remote-auth-server-integration.test.ts # HS2-W2BV3V WebKit shows attachment media…` is live-only (`HOTSHEET_LIVE_SERVER=1`). It opens the shipped app in WebKit in remote-browser mode with an approved session's cookies (the three-widths case covers pairing through the app, and one more pairing would pass the host's ten-a-minute limit, HS2-NTCH1J), opens a ticket with three PNG attachments, and asserts every attachment GET returns 200 and every gallery image decodes.
 
 HS2-HSFVHC (remote project prompt parity):
 `clients/web/src/remote-project-parity.test.ts` (binaries Vitest project, always on)

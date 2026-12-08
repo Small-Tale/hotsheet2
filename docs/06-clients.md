@@ -1920,7 +1920,8 @@ commands`, and the server's command saves). Switching between Archive and Delete
   session signs out, and `features/browser-grants.ts` then re-reads `/remote-auth/me` once
   (coalescing events that land during the read). Every change-stream resync (first connect,
   reconnect, overflow) re-reads it too, as does a Devices read refused with 401 or 403. A 401
-  drops every grant. The grants are a signal in `client-origin.ts`, so host-only controls,
+  means the session itself ended (expired, revoked or unknown): it drops every grant and the
+  page reloads once into its renewal or pairing screen (HS2-4B0KSD, HS2-NTCH1J). The grants are a signal in `client-origin.ts`, so host-only controls,
   the Open Project flow, and this category (which starts or refuses its long poll on every
   grant change) update in place. Nothing polls on a timer. A refused device action announces
   its failure once through the app toast and keeps the reason in Devices through later list
