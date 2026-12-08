@@ -464,5 +464,8 @@ describe('process and relay evidence (HS2-ZCP4QG)', () => {
         if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
       }
     },
+    // HS2-ZCP4QG: copying and digesting a ~100 MB Node binary twice (no reflink on Linux CI ext4)
+    // outlasts the 5 s default under shard load; the readiness wait above still bounds the child.
+    60_000,
   );
 });
