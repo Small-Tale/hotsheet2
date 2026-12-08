@@ -272,7 +272,8 @@ export interface TicketWorkflowDependencies {
   capabilitiesFor: (connectionId: string) => Capabilities | undefined;
   canUseAttachments: () => boolean;
   canStageNewTicketAttachments: () => boolean;
-  ticketSnapshot: (slug: string) => TicketSnapshot | undefined;
+  /** The row whose source-qualified id is `key` (HS2-1QXSGE). */
+  ticketSnapshot: (key: string) => TicketSnapshot | undefined;
   visibleTickets: () => WireTicketRow[];
   projectTabTicketRows: (projectId: string) => WireTicketRow[];
   /**
@@ -630,16 +631,22 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     }
     return { patch: next, recorded: { ...patch, ...adoptMergedDrafts(patch, next) }, merged };
   }
-  async function applyTicketPatch(slug: string, patch: TicketPatch, dismissedRequestId?: string) {
+  /**
+   * Apply `patch` to the ticket whose source-qualified id is `key` (HS2-1QXSGE). Two linked sources can
+   * share a slug, so the optimistic row, rollback, token chaining and per-ticket queue all key by it;
+   * the slug only names the ticket in timings.
+   */
+  async function applyTicketPatch(key: string, patch: TicketPatch, dismissedRequestId?: string) {
     const current = project(),
-      ticket = tickets.value.find((item) => item.slug === slug),
+      ticket = tickets.value.find((item) => item.qualified_id === key),
       // A response appends a new note; its draft must never rebase as an edit of the prompt (HS2-VBFSZJ).
       responseAppend =
         (typeof patch.response_to === 'string' || dismissedRequestId === DETAILS_FEEDBACK_ID) &&
         typeof patch.note === 'string' &&
         !Object.hasOwn(patch, 'note_id');
     if (!current || !ticket) return false;
-    const client = api();
+    const { slug } = ticket,
+      client = api();
     // HS2-E0H7S0: queued/retried origin writes cannot rebase another selection's editor recovery.
     const ownsDrafts = () => project()?.id === current.id && selectedTicket.value?.qualified_id === ticket.qualified_id;
     const interaction = Object.hasOwn(patch, 'up_next')
@@ -649,14 +656,14 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           : 'ticket-change',
       finishTiming = beginInteractionTiming(interaction, { slug }),
       releaseRefresh = beginLocalTicketMutation();
-    const selectedBefore = selectedTicket.value?.slug === slug ? selectedTicket.value : null,
+    const selectedBefore = selectedTicket.value?.qualified_id === key ? selectedTicket.value : null,
       started = performance.now(),
-      generation = (mutationGenerations.get(slug) ?? 0) + 1;
+      generation = (mutationGenerations.get(key) ?? 0) + 1;
     let rollbackRow = ticket,
       rollbackSelected = selectedBefore;
-    mutationGenerations.set(slug, generation);
+    mutationGenerations.set(key, generation);
     batch(() => {
-      tickets.value = tickets.value.map((item) => (item.slug === slug ? projectTicketPatch(item, patch) : item));
+      tickets.value = tickets.value.map((item) => (item.qualified_id === key ? projectTicketPatch(item, patch) : item));
       publishOptimisticTicketRows(current.id);
       if (selectedBefore) selectedTicket.value = projectTicketPatch(selectedBefore, patch);
     });
@@ -665,13 +672,13 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     // Serialize the network section per ticket so the user's own rapid sequential edits each base off the
     // previous edit's committed token (last-write-wins) instead of self-conflicting (HS2-K9SG2R).
     const queuedAt = performance.now();
-    return singleTicketMutationSequencer.enqueue(slug, async () => {
+    return singleTicketMutationSequencer.enqueue(key, async () => {
       const queueWait = performance.now() - queuedAt;
       try {
         // Base off the last edit this client committed for the ticket (its up-to-date token), falling back to
         // the pre-edit selection or a fresh fetch. A real external write still fails the token check below.
         let base =
-          committedTickets.get(slug) ??
+          committedTickets.get(key) ??
           selectedBefore ??
           (await client.checkoutTicket(current.id, ticket.qualified_id)).ticket;
         // A draft typed on top of an older value must merge with what the ticket holds now, or the save would
@@ -687,10 +694,12 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
             ? { patch, recorded: patch, merged: [] as string[] }
             : rebaseDraftPatch(patch, base);
         if (rebased.conflict) {
-          if (mutationGenerations.get(slug) === generation) {
-            tickets.value = tickets.value.map((item) => (item.slug === slug ? ticketRowFromFull(item, base) : item));
+          if (mutationGenerations.get(key) === generation) {
+            tickets.value = tickets.value.map((item) =>
+              item.qualified_id === key ? ticketRowFromFull(item, base) : item,
+            );
             publishOptimisticTicketRows(current.id);
-            if (selectedTicket.value?.slug === slug) selectedTicket.value = base;
+            if (selectedTicket.value?.qualified_id === key) selectedTicket.value = base;
             showFieldConflict(rebased.conflict);
             reportMutationTiming({
               slug,
@@ -763,13 +772,15 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
             if (!isTicketConcurrencyConflict(reason) || attempt >= MAX_CONCURRENT_EDIT_RETRIES) throw reason;
             const remote = (await client.checkoutTicket(current.id, ticket.qualified_id)).ticket,
               reconciled = reconcileTicketPatch(base, remote, pending);
-            committedTickets.set(slug, remote);
+            committedTickets.set(key, remote);
             rollbackRow = ticketRowFromFull(ticket, remote);
             if (!responseAppend) rollbackSelected = remote;
-            if (mutationGenerations.get(slug) !== generation) return true;
-            tickets.value = tickets.value.map((item) => (item.slug === slug ? ticketRowFromFull(item, remote) : item));
+            if (mutationGenerations.get(key) !== generation) return true;
+            tickets.value = tickets.value.map((item) =>
+              item.qualified_id === key ? ticketRowFromFull(item, remote) : item,
+            );
             publishOptimisticTicketRows(current.id);
-            if (!responseAppend && selectedTicket.value?.slug === slug) reconcileRefreshedSelected(base, remote);
+            if (!responseAppend && selectedTicket.value?.qualified_id === key) reconcileRefreshedSelected(base, remote);
             const conflict = reconciled.conflicts[0];
             // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
             if (conflict) {
@@ -801,8 +812,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         }
         // Record the committed token even when this edit is stale for UI purposes: its server write advanced
         // the token, so the next queued edit must base off it.
-        committedTickets.set(slug, updated);
-        if (mutationGenerations.get(slug) !== generation) {
+        committedTickets.set(key, updated);
+        if (mutationGenerations.get(key) !== generation) {
           reportMutationTiming({
             slug,
             optimistic_ms: optimistic,
@@ -812,9 +823,12 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           });
           return true;
         }
-        tickets.value = tickets.value.map((item) => (item.slug === slug ? ticketRowFromFull(item, updated) : item));
+        tickets.value = tickets.value.map((item) =>
+          item.qualified_id === key ? ticketRowFromFull(item, updated) : item,
+        );
         publishOptimisticTicketRows(current.id);
-        if (selectedTicket.value?.slug === slug && (!responseAppend || ownsDrafts())) selectedTicket.value = updated;
+        if (selectedTicket.value?.qualified_id === key && (!responseAppend || ownsDrafts()))
+          selectedTicket.value = updated;
         if (!responseAppend && ownsDrafts()) recordCommittedDraftBases(recorded);
         error.value = updated.warnings?.join('\n') ?? '';
         if (mergedFields.size) showToast(mergedEditNotice([...mergedFields]));
@@ -827,10 +841,10 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         });
         return true;
       } catch (reason) {
-        if (mutationGenerations.get(slug) === generation) {
-          tickets.value = tickets.value.map((item) => (item.slug === slug ? rollbackRow : item));
+        if (mutationGenerations.get(key) === generation) {
+          tickets.value = tickets.value.map((item) => (item.qualified_id === key ? rollbackRow : item));
           publishOptimisticTicketRows(current.id);
-          if (rollbackSelected && selectedTicket.value?.slug === slug && (!responseAppend || ownsDrafts()))
+          if (rollbackSelected && selectedTicket.value?.qualified_id === key && (!responseAppend || ownsDrafts()))
             selectedTicket.value = rollbackSelected;
           error.value = reason instanceof Error ? reason.message : String(reason);
           reportMutationTiming({
@@ -843,7 +857,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         }
         return false;
       } finally {
-        if (mutationGenerations.get(slug) === generation) mutationGenerations.delete(slug);
+        if (mutationGenerations.get(key) === generation) mutationGenerations.delete(key);
         releaseRefresh();
       }
     });
@@ -853,7 +867,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     return linked
       ? updateLinkedReader(linked.id, patch)
       : selectedTicket.value
-        ? applyTicketPatch(selectedTicket.value.slug, patch)
+        ? applyTicketPatch(selectedTicket.value.qualified_id, patch)
         : false;
   }
   /** Capture dismissal intent separately from ordinary user-authored responses (HS2-VBFSZJ). */
@@ -865,7 +879,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     };
     if (frameId) return updateLinkedReader(frameId, patch, requestId);
     const ticket = selectedTicket.value;
-    return ticket ? applyTicketPatch(ticket.slug, patch, requestId) : Promise.resolve(false);
+    return ticket ? applyTicketPatch(ticket.qualified_id, patch, requestId) : Promise.resolve(false);
   }
   function history(projectId = project()?.id ?? '') {
     let value = histories.get(projectId);
@@ -898,7 +912,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     return linked
       ? updateLinkedReader(linked.id, patch)
       : selectedTicket.value
-        ? history().execute(selectedTicket.value.slug, patch)
+        ? history().execute(selectedTicket.value.qualified_id, patch)
         : false;
   }
   // Text edits stay local while the user types and reach the server once, when focus leaves the
@@ -2364,7 +2378,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       selectedCorruptKey.value = undefined;
       selectedTicket.value = ticket;
       committedTickets.clear();
-      committedTickets.set(ticket.slug, ticket);
+      committedTickets.set(ticket.qualified_id, ticket);
       duplicateBacklinkState.value = { key: backlinkKey, backlinks: [], inaccessibleProjects: [] };
       if (ticketUsageState.value.key !== backlinkKey) ticketUsageState.value = { key: backlinkKey };
       if (changed) {

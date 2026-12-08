@@ -699,7 +699,7 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
             : ticket.status !== nextStatus,
         );
       clearTicketDrag();
-      if (eligible.length === 1) void history().execute(eligible[0].slug, { status: nextStatus });
+      if (eligible.length === 1) void history().execute(eligible[0].qualified_id, { status: nextStatus });
       else if (eligible.length > 1)
         void executeBulkTicketAction(
           { kind: 'field', field: 'status', value: nextStatus! },

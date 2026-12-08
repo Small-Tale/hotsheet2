@@ -6,7 +6,8 @@ export interface TicketSnapshot {
   [field: string]: unknown;
 }
 interface Change {
-  slug: string;
+  /** The ticket's source-qualified id, so two sources sharing a slug never swap history (HS2-1QXSGE). */
+  key: string;
   before: TicketPatch;
   after: TicketPatch;
 }
@@ -24,32 +25,35 @@ export class TicketHistory {
   /** Settles once every in-flight execute/undo/redo has recorded its outcome (HS2-K90QHF). */
   private pending: Promise<unknown> = Promise.resolve();
   constructor(
-    private readonly read: (slug: string) => TicketSnapshot | undefined,
-    private readonly apply: (slug: string, patch: TicketPatch) => Promise<boolean>,
+    private readonly read: (key: string) => TicketSnapshot | undefined,
+    private readonly apply: (key: string, patch: TicketPatch) => Promise<boolean>,
   ) {}
-  async execute(slug: string, patch: TicketPatch): Promise<boolean> {
-    return this.executeMany([{ slug, patch }]);
+  /** Apply and record `patch` for the ticket whose source-qualified id is `key`. */
+  async execute(key: string, patch: TicketPatch): Promise<boolean> {
+    return this.executeMany([{ key, patch }]);
   }
-  executeMany(operations: Array<{ slug: string; patch: TicketPatch }>): Promise<boolean> {
+  executeMany(operations: Array<{ key: string; patch: TicketPatch }>): Promise<boolean> {
     // Apply immediately (optimistic UI must not wait), but track it so a following undo/redo waits for the
     // transaction to be recorded instead of silently finding an empty stack (HS2-K90QHF).
     return this.trackMutation(this.executeNow(operations));
   }
-  private async executeNow(operations: Array<{ slug: string; patch: TicketPatch }>): Promise<boolean> {
-    const changes = operations.flatMap(({ slug, patch }) => {
-      const current = this.read(slug);
+  private async executeNow(operations: Array<{ key: string; patch: TicketPatch }>): Promise<boolean> {
+    const changes = operations.flatMap(({ key, patch }) => {
+      const current = this.read(key);
       return current
         ? [
             {
-              slug,
-              before: Object.fromEntries(Object.keys(patch).map((key) => [key, ticketSnapshotValue(current, key)])),
+              key,
+              before: Object.fromEntries(
+                Object.keys(patch).map((field) => [field, ticketSnapshotValue(current, field)]),
+              ),
               after: patch,
             },
           ]
         : [];
     });
     if (changes.length !== operations.length) return false;
-    for (const change of changes) if (!(await this.apply(change.slug, change.after))) return false;
+    for (const change of changes) if (!(await this.apply(change.key, change.after))) return false;
     this.record({ kind: 'fields', changes });
     return true;
   }
@@ -83,10 +87,10 @@ export class TicketHistory {
       return true;
     }
     for (const change of undo ? [...transaction.changes].reverse() : transaction.changes) {
-      const current = this.read(change.slug);
+      const current = this.read(change.key);
       if (!current) return false;
       const patch = matchingFields(current, undo ? change.after : change.before, undo ? change.before : change.after);
-      if (Object.keys(patch).length && !(await this.apply(change.slug, patch))) return false;
+      if (Object.keys(patch).length && !(await this.apply(change.key, patch))) return false;
     }
     source.pop();
     destination.push(transaction);

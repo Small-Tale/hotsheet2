@@ -42,6 +42,35 @@ describe('ticket operation history', () => {
     expect(ticket.status).toBe('completed');
     expect(await history.redo()).toBe(false);
   });
+  it('reads, applies, undoes and redoes by the key it recorded when two sources share a slug (HS2-1QXSGE)', async () => {
+    const rows: Record<string, TicketSnapshot> = {
+      'alpha:7': { slug: 'HS2-SHARED', status: 'not_started', up_next: false },
+      'beta:7': { slug: 'HS2-SHARED', status: 'not_started', up_next: false },
+    };
+    const applied: Array<[string, unknown]> = [];
+    const history = new TicketHistory(
+      (key) => rows[key],
+      async (key, patch) => {
+        Object.assign(rows[key], patch);
+        applied.push([key, patch]);
+        return true;
+      },
+    );
+    expect(await history.execute('beta:7', { up_next: true })).toBe(true);
+    expect(await history.execute('alpha:7', { status: 'started' })).toBe(true);
+    expect(await history.undo()).toBe(true);
+    expect(await history.undo()).toBe(true);
+    expect(await history.redo()).toBe(true);
+    expect(applied).toEqual([
+      ['beta:7', { up_next: true }],
+      ['alpha:7', { status: 'started' }],
+      ['alpha:7', { status: 'not_started' }],
+      ['beta:7', { up_next: false }],
+      ['beta:7', { up_next: true }],
+    ]);
+    expect(rows['alpha:7']).toEqual({ slug: 'HS2-SHARED', status: 'not_started', up_next: false });
+    expect(rows['beta:7']).toEqual({ slug: 'HS2-SHARED', status: 'not_started', up_next: true });
+  });
   it('keeps undo usable after an in-flight edit fails', async () => {
     const ticket: TicketSnapshot = { slug: 'HS2-ONE', count: 0 };
     let fail = true;
@@ -128,8 +157,8 @@ describe('ticket operation history', () => {
       },
     );
     await history.executeMany([
-      { slug: 'A', patch: { status: 'backlog' } },
-      { slug: 'B', patch: { status: 'backlog' } },
+      { key: 'A', patch: { status: 'backlog' } },
+      { key: 'B', patch: { status: 'backlog' } },
     ]);
     await history.undo();
     expect(tickets.get('A')?.status).toBe('started');

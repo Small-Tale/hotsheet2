@@ -1082,12 +1082,12 @@ export async function startHotSheetWebClient() {
   const localTicketMutationBarrier = createRefreshBarrier();
   // Per-ticket single-edit mutation sequencing (HS2-K9SG2R). Rapid same-ticket field edits used to read
   // the same pre-first concurrency token and self-conflict ("the ticket was modified"). `committedTickets`
-  // holds the latest server-committed full ticket per slug so each queued edit bases off the previous
+  // holds the latest server-committed full ticket per source-qualified id (HS2-1QXSGE) so each queued edit bases off the previous
   // edit's committed token (last-write-wins for the user's own sequential edits), while a genuine external
   // write still fails the token check and surfaces a real conflict. `ticketMutationChains` serializes the
-  // network section per slug; the optimistic UI update stays immediate for responsiveness.
+  // network section per ticket; the optimistic UI update stays immediate for responsiveness.
   const committedTickets = new Map<string, FullTicket>();
-  // Reuse the same per-key serializer the bulk path uses, keyed by ticket slug for single-ticket edits.
+  // Reuse the same per-key serializer the bulk path uses, keyed by qualified ticket id for single-ticket edits.
   const singleTicketMutationSequencer = new BulkTicketMutationSequencer();
   const bulkTicketMutationSequencer = new BulkTicketMutationSequencer();
   let clipboard: { tickets: ClipboardTicket[]; cut: boolean; source: Project } | undefined;
@@ -4633,8 +4633,9 @@ export async function startHotSheetWebClient() {
   window.visualViewport?.addEventListener('scroll', syncMobileTerminalViewport);
   window.visualViewport?.addEventListener('resize', syncMobileViewportGeometry);
   window.visualViewport?.addEventListener('scroll', syncMobileViewportGeometry);
-  const ticketSnapshot = (slug: string) =>
-    tickets.value.find((item) => item.slug === slug) as TicketSnapshot | undefined;
+  // History reads rows by source-qualified id; two sources can share a slug (HS2-1QXSGE).
+  const ticketSnapshot = (key: string) =>
+    tickets.value.find((item) => item.qualified_id === key) as TicketSnapshot | undefined;
   const ticketSearchKey = (ticket: WireTicketRow) => `${ticket.connection_id}:${ticket.native_id}`;
   const ago = (value?: string) => {
     if (!value) return 'Recently';
@@ -5389,7 +5390,7 @@ export async function startHotSheetWebClient() {
       }
     }
     selectedTicket.value = refreshed;
-    committedTickets.set(refreshed.slug, refreshed);
+    committedTickets.set(refreshed.qualified_id, refreshed);
     if (conflict) showFieldConflict(conflict);
     else if (fieldConflict.value?.key === settledConflictKey) {
       fieldConflict.value = undefined;

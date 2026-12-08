@@ -485,7 +485,7 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
       // The star's row names its ticket by key, so a sibling source's same slug is never toggled (HS2-0SB96H).
       const key = ticketRowKey(row),
         ticket = tickets.value.find((item) => item.qualified_id === key);
-      if (ticket) void history().execute(ticket.slug, { up_next: !ticket.up_next });
+      if (ticket) void history().execute(ticket.qualified_id, { up_next: !ticket.up_next });
     }),
   );
   return () => {

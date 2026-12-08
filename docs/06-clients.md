@@ -4102,6 +4102,8 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   linked sources whose tickets share a slug select, bulk-edit, open context menus, drag,
   and restore from the saved session independently (HS2-0SB96H). A session saved before
   this keyed selection by slug; such a slug restores only when one live row carries it.
+  Single-ticket edits, undo and redo, the row's Up Next star and a one-card board drop
+  also address the ticket by its source-qualified id (HS2-1QXSGE).
   Every selected row uses the same blue border
   and background component state in list and column layouts. The inspector remains
   available in both layouts: it shows ticket details only for exactly one selection,

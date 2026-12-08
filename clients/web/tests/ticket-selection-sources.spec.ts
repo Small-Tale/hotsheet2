@@ -48,8 +48,9 @@ interface Fixture {
   readonly native: string;
   readonly id: string;
   readonly slug: string;
-  readonly title: string;
+  title: string;
   status: string;
+  up_next?: boolean;
 }
 const fixtures = (): Fixture[] => [
   { connection: 'alpha', native: '7', id: 'alpha-7', slug: 'HS2-SHARED', title: 'Alpha shared', status: 'not_started' },
@@ -67,7 +68,7 @@ const wire = (item: Fixture, index: number) => ({
   category: 'feature',
   priority: 'default',
   status: item.status,
-  up_next: false,
+  up_next: item.up_next ?? false,
   feedback_needed: false,
   tags: [],
   blocked_by: [],
@@ -100,10 +101,12 @@ const counts = (open: number) => ({
 interface Recorded {
   details: string[];
   batches: Array<Array<{ id: string; status?: string }>>;
+  /** Single-ticket updates as `[qualified id, patch]` (HS2-1QXSGE). */
+  patches: Array<[string, Record<string, unknown>]>;
 }
 
 async function installSources(page: Page, rows: Fixture[]): Promise<Recorded> {
-  const recorded: Recorded = { details: [], batches: [] };
+  const recorded: Recorded = { details: [], batches: [], patches: [] };
   await page.route(appRequests, async (route) => {
     const request = route.request(),
       url = new URL(request.url()),
@@ -123,7 +126,7 @@ async function installSources(page: Page, rows: Fixture[]): Promise<Recorded> {
         })),
       });
     if (path.endsWith('/tickets') && method === 'GET') {
-      const items = rows.filter((item) => item.status === 'not_started').map(wire);
+      const items = rows.filter((item) => item.status !== 'archive').map(wire);
       return route.fulfill({ json: { items, counts: counts(items.length) } });
     }
     if (path.endsWith('/batch') && method === 'POST') {
@@ -138,6 +141,20 @@ async function installSources(page: Page, rows: Fixture[]): Promise<Recorded> {
       return route.fulfill({ json: updated });
     }
     const detail = /\/tickets\/([^/]+)$/.exec(path)?.[1];
+    if (detail && method === 'PATCH') {
+      const key = decodeURIComponent(detail),
+        index = rows.findIndex((item) => qualified(item) === key),
+        patch = request.postDataJSON() as Record<string, unknown>;
+      // The actor and concurrency token are transport detail; the test compares the edited fields.
+      delete patch.actor;
+      delete patch.expected_token;
+      recorded.patches.push([key, patch]);
+      const item = rows[index];
+      if (typeof patch.title === 'string') item.title = patch.title;
+      if (typeof patch.status === 'string') item.status = patch.status;
+      if (typeof patch.up_next === 'boolean') item.up_next = patch.up_next;
+      return route.fulfill({ json: full(item, index) });
+    }
     if (detail && method === 'GET') {
       const key = decodeURIComponent(detail),
         index = rows.findIndex((item) => qualified(item) === key);
@@ -289,4 +306,71 @@ test('a reload restores the selection by key, and an old slug session only when 
   await listed;
   await expect(rowFor(page, 'alpha:8')).toBeVisible();
   await expectSelected(page, ['alpha:8']);
+});
+
+// HS2-1QXSGE: single-ticket edits, undo history, the Up Next star and a one-card board drop key the
+// ticket by its source-qualified id, so they never patch (or optimistically touch) the sibling source.
+test('edits, stars and undoes only the chosen source of a shared slug (HS2-1QXSGE)', async ({ page }) => {
+  const rows = fixtures(),
+    recorded = await open(page, rows);
+  const star = (key: string) => rowFor(page, key).locator('[data-action="toggle-row-up-next"]');
+
+  // The Beta row's star toggles Beta alone; Alpha's same-slug row keeps its unstarred star.
+  await star('beta:7').click();
+  await expect.poll(() => recorded.patches).toEqual([['beta:7', { up_next: true }]]);
+  await expect(star('beta:7')).toHaveAttribute('aria-label', 'Remove from Up Next');
+  await expect(star('alpha:7')).toHaveAttribute('aria-label', 'Add to Up Next');
+
+  // Undo reverts the ticket it recorded, Beta, and redo reapplies it there.
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => recorded.patches.at(-1)).toEqual(['beta:7', { up_next: false }]);
+  await expect(star('beta:7')).toHaveAttribute('aria-label', 'Add to Up Next');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(() => recorded.patches.at(-1)).toEqual(['beta:7', { up_next: true }]);
+  await expect(star('beta:7')).toHaveAttribute('aria-label', 'Remove from Up Next');
+  await expect(star('alpha:7')).toHaveAttribute('aria-label', 'Add to Up Next');
+  expect(recorded.patches.filter(([key]) => key !== 'beta:7')).toEqual([]);
+
+  // Editing the selected Beta ticket's title writes Beta and redraws only Beta's row.
+  await rowFor(page, 'beta:7').click();
+  await expectSelected(page, ['beta:7']);
+  const heading = page.locator('#app-right-rail [data-action="edit-ticket-title"]');
+  await expect(heading).toHaveText('Beta shared');
+  await heading.dblclick();
+  const field = page.locator('#app-right-rail textarea[name="ticket-title"]');
+  await field.fill('Beta renamed');
+  await field.press('Enter');
+  await expect.poll(() => recorded.patches.at(-1)).toEqual(['beta:7', { title: 'Beta renamed' }]);
+  await expect(rowFor(page, 'beta:7')).toContainText('Beta renamed');
+  await expect(rowFor(page, 'alpha:7')).toContainText('Alpha shared');
+  expect(recorded.patches.filter(([key]) => key !== 'beta:7')).toEqual([]);
+  expect(rows.find((item) => item.id === 'alpha-7')).toMatchObject({ title: 'Alpha shared' });
+});
+
+test('a one-card board drop changes only the dragged source of a shared slug (HS2-1QXSGE)', async ({ page }) => {
+  const rows = fixtures(),
+    recorded = await open(page, rows);
+  const control = page.getByRole('button', { name: 'Columns View', exact: true });
+  await control.click();
+  await expect(control).toHaveAttribute('data-selected', 'true');
+  const board = page.locator('[data-component="ticket-board"]'),
+    card = board.locator('[data-action="select-ticket-row"][data-ticket-key="beta:7"]'),
+    started = board.locator('[data-column-id="started"]');
+  await expect(card).toBeVisible();
+  await expect(board.locator('[data-action="select-ticket-row"][data-ticket-key="alpha:7"]')).toBeVisible();
+  await waitForSettledMotion(page);
+  const from = (await card.boundingBox())!,
+    to = (await started.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 + 12, from.y + from.height / 2 + 12, { steps: 4 });
+  await page.mouse.move(to.x + to.width / 2, to.y + Math.min(to.height / 2, 24), { steps: 12 });
+  // A real pointer keeps reporting dragover while it rests on the target.
+  await page.mouse.move(to.x + to.width / 2 + 2, to.y + Math.min(to.height / 2, 24) + 1, { steps: 2 });
+  await page.mouse.up();
+  await expect.poll(() => recorded.patches).toEqual([['beta:7', { status: 'started' }]]);
+  expect(recorded.batches).toEqual([]);
+  await expect(started.locator('[data-ticket-key="beta:7"]')).toBeVisible();
+  await expect(board.locator('[data-column-id="not-started"] [data-ticket-key="alpha:7"]')).toBeVisible();
+  expect(rows.find((item) => item.id === 'alpha-7')?.status).toBe('not_started');
 });
