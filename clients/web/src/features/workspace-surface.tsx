@@ -6,7 +6,6 @@ import { boardColumnHasMore, type BoardColumnPage, boardColumnStatus, isPerColum
 import type { createClientNotifications } from '../client-notifications';
 import type { CorruptTicketRecoveryState } from '../components/corrupt-ticket-row';
 import type { JobsListProps } from '../components/jobs-list';
-import type { MilestoneListProps } from '../components/milestone-list';
 import { type NotificationView, notificationViewTitle } from '../components/notification-navigation';
 import type { OrchestrationTimelineViewProps } from '../components/orchestration-timeline-view';
 import type { ProviderQueuePreviewProps } from '../components/provider-queue-preview';
@@ -93,7 +92,6 @@ export interface WorkspaceSurfaceDependencies {
   searchScope: () => TicketScope;
   /** HS2-J89JC7: the Orchestration view's timeline, selection and planner availability. */
   orchestrationView: () => OrchestrationTimelineViewProps;
-  milestoneView?: (projectId: string) => MilestoneListProps;
   /**
    * HS2-HC6CVE: the selected project's pinned milestones eligible in `scope`, in lane order, and its
    * remembered Columns View focus.
@@ -237,11 +235,6 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
             providerQueue: providerQueue?.(),
             systems: dependencies.systemJobs?.(),
           },
-        };
-      case 'milestones':
-        return {
-          kind: 'milestones',
-          milestones: dependencies.milestoneView?.(selectedProjectId.value) ?? { closedExpanded: false },
         };
       case 'orchestration':
         return { kind: 'orchestration', orchestration: orchestrationView() };

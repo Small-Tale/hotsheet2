@@ -509,7 +509,8 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
 
 - **Milestones view** (HS2-NSVKGE; retired from navigation by HS2-5528EM). The project sidebar no
   longer has a **Milestones** entry; **Project Settings → Milestones** is the milestone surface, and a
-  saved Milestones view opens there. The view listed open milestones by due date, with undated
+  saved Milestones view opens there. Its code, the `milestones` workspace view mode and its demo were
+  deleted by HS2-CJF9MW; the milestone card it drew survives as `milestoneCard`. The view listed open milestones by due date, with undated
   milestones last. Each framed row shows its title, date, progress, health, and risk and clarity
   counts. Conflicted and unknown records are labeled. **Closed Milestones** expands the closed rows.
   The workspace header's **New Milestone…** action opens a dialog with Title, Due Date, Description,

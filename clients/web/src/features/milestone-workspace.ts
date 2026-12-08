@@ -47,7 +47,6 @@ function draft(form: FormData): MilestoneDraft {
 }
 
 export function createMilestoneWorkspace({ project, client, listing, refresh }: Dependencies) {
-  const contextMenu = signal<{ id: string; x: number; y: number } | undefined>(undefined);
   const selected = signal<{ projectId: string; id: string } | undefined>(undefined);
   const closedExpanded = signal(false);
   const dialog = signal<MilestoneDialogState | undefined>(undefined);
@@ -140,20 +139,13 @@ export function createMilestoneWorkspace({ project, client, listing, refresh }: 
   function reset() {
     selected.value = undefined;
     closedExpanded.value = false;
-    contextMenu.value = undefined;
     operationError.value = undefined;
     dialog.value = undefined;
-  }
-  function canEdit(id: string) {
-    const current = project();
-    const milestone = current && find(current.id, id);
-    return milestone && (milestone.state === 'open' || milestone.state === 'closed');
   }
   return {
     selectedMilestone,
     select,
     closedExpanded,
-    contextMenu,
     dialog,
     operationError,
     open,
@@ -161,6 +153,5 @@ export function createMilestoneWorkspace({ project, client, listing, refresh }: 
     submit,
     reopen,
     reset,
-    canEdit,
   };
 }

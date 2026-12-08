@@ -156,7 +156,6 @@ export function createTerminalRailSurface(dependencies: TerminalRailSurfaceDepen
             return 'board';
           case 'settings':
           case 'workers':
-          case 'milestones':
           case 'orchestration':
           case 'list':
             return 'list';

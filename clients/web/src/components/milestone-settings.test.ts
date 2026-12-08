@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { MilestoneSummary } from '../api';
+import { parseMilestoneListing } from '../server-response-parsers';
 import { MilestoneSettings } from './milestone-settings';
 
 function summary(id: string, title: string, state: MilestoneSummary['state'] = 'open'): MilestoneSummary {
@@ -101,5 +102,36 @@ describe('MilestoneSettings', () => {
     expect(docs).toContain('>Pin<');
     for (const action of ['edit-milestone', 'delete-milestone'])
       expect(html.match(new RegExp(`data-action="${action}"`, 'gu'))?.length).toBe(2);
+  });
+});
+
+// Moved from the retired standalone Milestones view's list test (HS2-CJF9MW).
+describe('milestone publication warning (HS2-BXKWB4)', () => {
+  const payload = { registry: true, time_zone: 'UTC', milestones: [] };
+
+  it.each(['blocked', 'failed'])('explains a %s publication using the reported status', (state) => {
+    const { registrySync } = parseMilestoneListing({
+      ...payload,
+      registry_sync: { state, detail: 'the synthetic upstream refused the registry' },
+    });
+    const output = render({ projectKey: 'demo', listing, summaries, publication: registrySync });
+    expect(output).toContain(`data-milestone-registry-sync="${state}"`);
+    expect(output).toContain('Milestone Publication Needs Attention');
+    expect(output).toContain('The synthetic upstream refused the registry.');
+    expect(output.includes('Hot Sheet retries on its next sync.')).toBe(state === 'failed');
+  });
+
+  it.each(['synced', 'local_only', 'waiting', 'untracked', null])('clears the warning for %s', (state) => {
+    const { registrySync } = parseMilestoneListing({
+      ...payload,
+      registry_sync: state ? { state, detail: 'synthetic outcome' } : undefined,
+    });
+    expect(render({ projectKey: 'demo', listing, summaries, publication: registrySync })).not.toContain(
+      'data-milestone-registry-sync',
+    );
+  });
+
+  it('refuses malformed publication status fields', () => {
+    expect(() => parseMilestoneListing({ ...payload, registry_sync: { state: 'broken' } })).toThrow();
   });
 });

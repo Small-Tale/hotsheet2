@@ -8,7 +8,6 @@ describe('re-selecting the current project tab (HS2-QZZ4JB)', () => {
     const modes: Record<WorkspaceViewMode, boolean> = {
       settings: true,
       notifications: true,
-      milestones: true,
       list: false,
       board: false,
       workers: false,

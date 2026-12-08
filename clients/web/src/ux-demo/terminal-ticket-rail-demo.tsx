@@ -30,7 +30,6 @@ export function TerminalTicketRailDemo() {
         return 'board';
       case 'settings':
       case 'workers':
-      case 'milestones':
       case 'orchestration':
       case 'list':
         return 'list';

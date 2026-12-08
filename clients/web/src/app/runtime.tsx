@@ -1097,10 +1097,7 @@ export async function startHotSheetWebClient() {
     bulkUpdateProgress = signal<BulkUpdateProgress | undefined>(undefined),
     error = signal(''),
     refreshError = signal(''),
-    // The standalone Milestones view has no sidebar entry; a saved one opens Settings › Milestones (HS2-5528EM).
-    viewMode = signal<WorkspaceViewMode>(
-      storedWorkspacePreferences.viewMode === 'milestones' ? 'settings' : storedWorkspacePreferences.viewMode,
-    ),
+    viewMode = signal<WorkspaceViewMode>(storedWorkspacePreferences.viewMode),
     // The list/columns view the user last had open, so Notifications or Settings can hand back to it (HS2-42T028).
     ticketViewMode = signal<TicketWorkspaceViewMode>(storedWorkspacePreferences.ticketViewMode),
     // HS2-BRRSYM: the view orchestration projects last showed, kept apart from the ticket view.
@@ -1256,9 +1253,8 @@ export async function startHotSheetWebClient() {
   });
   // The selected settings view is shared across projects: switching project keeps the same
   // settings view rather than resetting per-project (HS2-4J50K3).
-  const selectedSettingsCategory = signal<SettingsCategory>(
-    storedWorkspacePreferences.viewMode === 'milestones' ? 'milestones' : 'sources',
-  );
+  // A saved standalone Milestones view restores as Settings › Milestones (HS2-5528EM, HS2-CJF9MW).
+  const selectedSettingsCategory = signal<SettingsCategory>(storedWorkspacePreferences.settingsCategory ?? 'sources');
   const appleShortcutPlatform = isAppleShortcutPlatform();
   const keyboardShortcutOverrides = signal<Record<string, ShortcutChord>>(loadShortcutOverrides(localStorage));
   const capturingShortcutId = signal<string | undefined>(undefined);
@@ -2699,13 +2695,9 @@ export async function startHotSheetWebClient() {
     },
   });
   const isMilestoneWorkspaceOpen = (target: Project) =>
-    selectedProjectId.peek() === target.id &&
-    (viewMode.peek() === 'milestones' || (viewMode.peek() === 'settings' && settingsCategory() === 'milestones'));
-  // The Milestones view and Settings › Milestones both inspect a selected milestone (HS2-0QGM8S).
-  const milestoneInspectionProject = () =>
-    viewMode.value === 'milestones' || (viewMode.value === 'settings' && settingsCategory() === 'milestones')
-      ? project()
-      : undefined;
+    selectedProjectId.peek() === target.id && viewMode.peek() === 'settings' && settingsCategory() === 'milestones';
+  // Settings › Milestones inspects a selected milestone (HS2-0QGM8S).
+  const milestoneInspectionProject = settingsMilestoneProject;
   const refreshMilestoneRegistry = (target: Project) => {
     if (
       isMilestoneWorkspaceOpen(target) ||
@@ -2768,14 +2760,6 @@ export async function startHotSheetWebClient() {
     milestoneFocusChoice.value = withMilestoneFocus(milestoneFocusChoice.peek(), current.id, focus);
     saveMilestoneFocus(localStorage, milestoneFocusChoice.peek());
   };
-  let activeMilestonesProject: string | undefined;
-  const disposeMilestoneActivation = effect(() => {
-    const current = viewMode.value === 'milestones' ? project() : undefined;
-    if (activeMilestonesProject === current?.id) return;
-    activeMilestonesProject = current?.id;
-    milestoneWorkspace.reset();
-    if (current) void milestoneRegistry.refresh(current);
-  });
   // The inspected milestone's member rows, for the inspector's shared ticket cards (HS2-TB9YAR). They
   // reload with each registry summary refresh, which the change stream drives.
   const milestoneMemberRows = createMilestoneMemberRows<Project>(async (target, milestoneId) => {
@@ -4399,8 +4383,6 @@ export async function startHotSheetWebClient() {
     const current = project();
     if (!current) return false;
     switch (viewMode.value) {
-      case 'milestones':
-        return milestoneWorkspace.selectedMilestone(current.id) !== undefined;
       case 'orchestration': {
         const timeline = orchestrationView.timeline.value;
         return timeline !== undefined && timeline.phase !== 'no_projects';
@@ -5161,7 +5143,6 @@ export async function startHotSheetWebClient() {
       if (phoneEntries.peek().length > 0 && !(await popPhoneNavigation(0))) return;
       inspectorCollapsed.value = true;
     }
-    if (viewMode.peek() === 'milestones') switchWorkspaceView(ticketViewMode.peek());
     searchOpen.value = true;
     focusWorkspaceSearch();
   }
@@ -7961,14 +7942,6 @@ export async function startHotSheetWebClient() {
     },
     selectedTicketQualifiedId: () => selectedTicket.value?.qualified_id,
     milestoneFocus: milestoneFocusFor,
-    milestoneView: (projectId) => ({
-      listing: milestoneRegistry.listing(projectId),
-      error: milestoneRegistry.error(projectId),
-      operationError: milestoneWorkspace.operationError.value,
-      selectedId: milestoneWorkspace.selectedMilestone(projectId)?.id,
-      closedExpanded: milestoneWorkspace.closedExpanded.value,
-      contextMenu: milestoneWorkspace.contextMenu.value,
-    }),
     systemJobs: () => {
       void jobsClock.value;
       return systemJobColumns(
@@ -8089,7 +8062,6 @@ export async function startHotSheetWebClient() {
         details: current.details,
       });
     },
-    milestoneInspector,
     orchestration: {
       available: (projectId: string) => orchestrationView.isOrchestrationProject(projectId),
       pageHeader: () => {
@@ -8609,10 +8581,6 @@ export async function startHotSheetWebClient() {
   });
   const disposeMilestones = wireMilestones(document.body, {
     workspace: milestoneWorkspace,
-    inspect: (id) => {
-      milestoneWorkspace.select(id);
-      setInspectorVisible(true);
-    },
     showTickets: (id) => {
       if (viewportMobile.peek()) setInspectorVisible(false);
       switchWorkspaceView(ticketViewMode.peek());
@@ -8635,10 +8603,6 @@ export async function startHotSheetWebClient() {
         qualifiedId: `${member.connection_id}:${member.id}`,
         hideUpNext: true,
       };
-    },
-    refresh: () => {
-      const current = project();
-      if (current) void milestoneRegistry.refresh(current);
     },
   });
   const disposeRailToolbarVisibility = wireTicketRailToolbarVisibility(appRoot);
@@ -9044,13 +9008,7 @@ export async function startHotSheetWebClient() {
     toggleGridSidebarMinimizedProjects: () => {
       terminalOperationsSurface.toggleMinimizedProjects();
     },
-    selectTicketView: (next, options) => {
-      if (viewMode.peek() === 'milestones') {
-        viewMode.value = ticketViewMode.peek();
-        persistWorkspacePreferences();
-      }
-      selectTicketView(next, options);
-    },
+    selectTicketView,
     terminalRailScreen,
     selectProjectTab,
     retryProjectRestore,
@@ -9931,7 +9889,6 @@ export async function startHotSheetWebClient() {
       disposeMilestoneFocus();
       disposeMilestoneFocusPins();
       disposeMilestoneFocusRegistry();
-      disposeMilestoneActivation();
       disposeMilestoneMemberRows();
       disposeTicketSchedule();
       disposeMilestoneSurface();

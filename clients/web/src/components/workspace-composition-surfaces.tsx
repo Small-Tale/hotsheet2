@@ -5,7 +5,6 @@ import { List } from '@kerfjs/ui/list';
 import type { SafeHtml } from 'kerfjs/jsx-runtime';
 
 import type { UnavailableRegionMessage } from '../project-unavailable-shell';
-import { MilestoneList, type MilestoneListProps } from './milestone-list';
 import { NotificationCenter } from './notification-center';
 import { notificationNavigationPanel, type NotificationView } from './notification-navigation';
 import { OrchestrationTimelineView, type OrchestrationTimelineViewProps } from './orchestration-timeline-view';
@@ -58,7 +57,6 @@ export type WorkspaceSurfaceProps =
   | { kind: 'errors'; list: TicketListProps }
   | { kind: 'board'; board: TicketBoardProps }
   | { kind: 'workers'; workers: WorkerColumnsProps }
-  | { kind: 'milestones'; milestones: MilestoneListProps }
   | { kind: 'orchestration'; orchestration: OrchestrationTimelineViewProps }
   | { kind: 'list'; list: TicketListProps; more?: SafeHtml };
 
@@ -68,7 +66,6 @@ export function WorkspaceSurface(props: WorkspaceSurfaceProps) {
   if (props.kind === 'errors') return <TicketList {...props.list} />;
   if (props.kind === 'board') return <TicketBoard {...props.board} />;
   if (props.kind === 'workers') return <WorkerColumns {...props.workers} />;
-  if (props.kind === 'milestones') return <MilestoneList {...props.milestones} />;
   if (props.kind === 'orchestration') return <OrchestrationTimelineView {...props.orchestration} />;
   return (
     <>

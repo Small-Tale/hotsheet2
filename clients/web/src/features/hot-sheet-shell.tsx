@@ -272,7 +272,6 @@ export interface HotSheetShellDependencies {
   workspaceSearchModel: SearchFieldModel;
   guidanceSearchModel: SearchFieldModel;
   workspaceSurfaceProps: () => WorkspaceSurfaceProps;
-  milestoneInspector?: (projectId: string) => SidebarPanelParts;
   /** HS2-XNTFMT: the selected Job's inspector, while a Job (not a ticket) is selected. */
   jobInspector?: () => SidebarPanelParts | undefined;
   /** The search's scope and whether it may switch into All Tickets (HS2-4J6764). */
@@ -775,8 +774,6 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
           return 'Workers';
         case 'orchestration':
           return 'Orchestration';
-        case 'milestones':
-          return 'Milestones';
         case 'board':
         case 'list':
           // Searching filters the selected view; the heading keeps that view's title (HS2-18Y67S) unless
@@ -802,7 +799,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
                   size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
                 }
               : settingsCategory() === 'milestones'
-                ? // The Milestones view's own action and dialog (HS2-81Z203).
+                ? // Settings › Milestones' New Milestone… action and dialog (HS2-81Z203).
                   {
                     kind: 'new-milestone',
                     size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
@@ -814,12 +811,14 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
                       ready: commandSettingsReady(current.id),
                     }
                   : undefined;
-    const headingAction: TicketViewActionSpec | undefined =
-      viewMode.value === 'milestones'
-        ? { kind: 'new-milestone', size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default' }
-        : !['settings', 'notifications', 'workers', 'orchestration'].includes(viewMode.value)
-          ? ticketViewActionSpec(selectedView.value, canCreate)
-          : settingsAction;
+    const headingAction: TicketViewActionSpec | undefined = ![
+      'settings',
+      'notifications',
+      'workers',
+      'orchestration',
+    ].includes(viewMode.value)
+      ? ticketViewActionSpec(selectedView.value, canCreate)
+      : settingsAction;
     // Heading Toolbars render the view action as literal `trailing` content: Kerf Toolbar accepts one
     // standalone primary wa-button there (KF-9N7K8S, HS2-F4P7ZA).
     const secondaryPageHeader = (
@@ -833,9 +832,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
       ticketWorkspace = viewMode.value === 'list' || viewMode.value === 'board';
     // The phone view picker names sidebar views only; All Tickets shows its title header instead.
     const mobileView: AppShellMobileView | undefined =
-        viewportMobile.value &&
-        !['settings', 'notifications', 'orchestration', 'milestones'].includes(viewMode.value) &&
-        !allTickets
+        viewportMobile.value && !['settings', 'notifications', 'orchestration'].includes(viewMode.value) && !allTickets
           ? {
               value: selectedView.value,
               choices: mobileChoices,
@@ -848,9 +845,8 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
           : viewportMobile.value && !mobileView
             ? secondaryPageHeader
             : undefined;
-    // Settings › Milestones inspects milestones like the Milestones view did (HS2-0QGM8S, HS2-5528EM).
-    const milestoneSurface =
-      viewMode.value === 'milestones' || (viewMode.value === 'settings' && settingsCategory() === 'milestones');
+    // Settings › Milestones inspects the selected milestone (HS2-0QGM8S, HS2-5528EM).
+    const milestoneSurface = viewMode.value === 'settings' && settingsCategory() === 'milestones';
     const milestoneInspectorOnPhone = milestoneSurface && viewportMobile.value && !inspectorCollapsed.value;
     const drawerViewAllowed = !milestoneInspectorOnPhone && !['settings', 'notifications'].includes(viewMode.value);
     const inspectorContent = (() => {
@@ -859,8 +855,6 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
           return notificationInspectorSurfacePanel();
         case 'settings':
           return settingsInspector?.(current) ?? inspectorPlaceholderPanel({ selectionCount: 0 });
-        case 'milestones':
-          return dependencies.milestoneInspector?.(current.id) ?? inspectorPlaceholderPanel({ selectionCount: 0 });
         case 'orchestration':
           return orchestration?.inspector() ?? inspectorPlaceholderPanel({ selectionCount: 0 });
         case 'workers':

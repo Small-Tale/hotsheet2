@@ -5589,17 +5589,17 @@
       }
     },
     {
-      "id": "milestone-list",
-      "name": "MilestoneList",
+      "id": "milestone-card",
+      "name": "milestoneCard",
       "kind": "component",
-      "purpose": "Display open and closed milestones with dates, progress, and risk and clarity signals.",
-      "source": "src/components/milestone-list.tsx",
+      "purpose": "Show one milestone as a selectable Settings card with its due date, progress, health, signals, and pin toggle.",
+      "source": "src/components/milestone-card.tsx",
       "publicExports": [
         {
-          "name": "MilestoneList"
+          "name": "milestoneCard"
         }
       ],
-      "sourceLinks": ["src/components/milestone-list.tsx", "src/components/milestone-list.css"],
+      "sourceLinks": ["src/components/milestone-card.tsx"],
       "composition": {
         "parents": {
           "mode": "any",
@@ -5632,8 +5632,8 @@
         }
       },
       "boundaries": {
-        "rootClass": "milestone-list",
-        "publicClasses": ["milestone-list"],
+        "rootClass": null,
+        "publicClasses": [],
         "publicTokens": [],
         "placeableClasses": []
       },
@@ -5642,11 +5642,13 @@
       },
       "diagnostics": [],
       "provenance": {
-        "selection": "src/components/milestone-list.tsx",
-        "composition": "src/components/milestone-list.tsx"
+        "selection": "src/components/milestone-card.tsx",
+        "composition": "src/components/milestone-card.tsx"
       },
       "selection": {
-        "useWhen": ["Display open and closed milestones with dates, progress, and risk and clarity signals."],
+        "useWhen": [
+          "Show one milestone as a selectable Settings card with its due date, progress, health, signals, and pin toggle."
+        ],
         "avoidWhen": ["The surface does not need Hot Sheet's milestone registry."],
         "documentation": "../../docs/ux-components.md"
       }

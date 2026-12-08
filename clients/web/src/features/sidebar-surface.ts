@@ -310,7 +310,7 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
         conflicted: repo?.conflicted ?? 0,
         repositoryError: Boolean(repositoryError.value),
         views,
-        selectedViewId: statsSelected || viewMode.value === 'milestones' ? '' : searchScope(),
+        selectedViewId: statsSelected ? '' : searchScope(),
         dropTargetViewId: views.find((view) => isTicketDropTarget(viewTicketDropKey(view.id)))?.id,
         statsSelected,
         commandGroupLabel: 'Project commands',

@@ -43,8 +43,7 @@ import {
 import { pairingRequestsLabel } from './settings-navigation';
 import { TicketSearchField } from './ticket-search-field';
 
-export type WorkspaceViewMode =
-  'list' | 'board' | 'workers' | 'orchestration' | 'notifications' | 'settings' | 'milestones';
+export type WorkspaceViewMode = 'list' | 'board' | 'workers' | 'orchestration' | 'notifications' | 'settings';
 export type WorkspaceControlsPresentation = 'toolbar' | 'rail';
 export type { WorkspaceSort, WorkspaceSortDirection } from '../workspace-sort-direction';
 export { applyWorkspaceSortDirection };
@@ -438,12 +437,7 @@ export function WorkspaceControls({
 }: Omit<WorkspaceHeaderProps, 'projectName' | 'controlsVisible'>) {
   const unavailable = Boolean(unavailableReason);
   const projectActionsDisabled =
-    unavailable ||
-    mode === 'settings' ||
-    mode === 'notifications' ||
-    mode === 'workers' ||
-    mode === 'orchestration' ||
-    mode === 'milestones';
+    unavailable || mode === 'settings' || mode === 'notifications' || mode === 'workers' || mode === 'orchestration';
   // Workers search filters the worker columns' tickets (HS2-N7T4HV).
   const searchDisabled =
     unavailable || (projectActionsDisabled && !guidanceSearch && mode !== 'workers') || mode === 'orchestration';
@@ -523,15 +517,6 @@ export function WorkspaceControls({
         </button>
       </>
     );
-  // Milestones keeps the navigation controls. The ticket-only search, sorting
-  // and selection controls have no target in this workspace.
-  if (mode === 'milestones')
-    return (
-      <ToolbarControlGroup className="view-mode-switcher" shape="pill">
-        {viewSwitcher}
-      </ToolbarControlGroup>
-    );
-
   // Both toolbars give search and More one app-owned flex slot; other groups yield as needed.
   const searchField = (
     <TicketSearchField

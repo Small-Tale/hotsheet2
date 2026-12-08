@@ -2,8 +2,6 @@ import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import type { MilestoneMember } from '../api';
-import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
-import { revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';
 import type { createMilestoneWorkspace, MilestoneDialogKind } from '../features/milestone-workspace';
 import { insideMilestoneSignals, MILESTONE_ACTIONS, MILESTONE_DIALOG_TARGET } from '../interaction-attrs/milestones';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
@@ -29,13 +27,11 @@ export function wireMilestones(
   root: HTMLElement,
   bindings: {
     workspace: MilestoneWorkspace;
-    inspect: (id: string, trigger: HTMLElement) => void;
     showTickets: (id: string) => void;
     /** Open an inspector row's ticket by its source-qualified identity (HS2-Q4BW16). */
     openTicket: (member: MilestoneMember, trigger: HTMLElement) => void;
     /** Open the ticket context menu for an inspector card's ticket at a viewport point (HS2-9WXBGF). */
     openTicketMenu?: (member: MilestoneMember, x: number, y: number) => void;
-    refresh: () => void;
   },
 ): () => void {
   const lifetime = createScope(),
@@ -52,14 +48,6 @@ export function wireMilestones(
   for (const dispose of [
     delegate<HTMLElement>(root, 'click', MILESTONE_ACTIONS.create.selector, () => {
       workspace.open('new');
-    }),
-    delegate<HTMLElement>(root, 'click', MILESTONE_ACTIONS.select.selector, (_event, target) => {
-      const id = target.dataset.milestoneId;
-      if (id) bindings.inspect(id, target);
-    }),
-    delegate<HTMLElement>(root, 'dblclick', '[data-milestone-id]', (_event, target) => {
-      const id = target.dataset.milestoneId;
-      if (id) bindings.showTickets(id);
     }),
     delegate<HTMLElement>(root, 'click', MILESTONE_ACTIONS.showTickets.selector, (_event, target) => {
       const id = commandId(target);
@@ -107,27 +95,9 @@ export function wireMilestones(
     delegate<HTMLElement>(root, 'click', MILESTONE_ACTIONS.toggleClosed.selector, () => {
       workspace.closedExpanded.value = !workspace.closedExpanded.peek();
     }),
-    delegate<HTMLElement>(root, 'click', MILESTONE_ACTIONS.refresh.selector, () => {
-      bindings.refresh();
-    }),
     delegate<HTMLElement>(root, 'click', MILESTONE_ACTIONS.reopen.selector, (_event, target) => {
       const id = commandId(target);
       if (id) void workspace.reopen(id);
-    }),
-    delegate<HTMLElement>(root, 'contextmenu', '[data-milestone-id]', (event, target) => {
-      const id = target.dataset.milestoneId;
-      if (!id || !workspace.canEdit(id)) return;
-      event.preventDefault();
-      workspace.contextMenu.value = {
-        id,
-        ...viewportSafePointerPosition(
-          event instanceof MouseEvent ? event.clientX : target.getBoundingClientRect().left,
-          event instanceof MouseEvent ? event.clientY : target.getBoundingClientRect().bottom,
-          window.innerWidth,
-          window.innerHeight,
-        ),
-      };
-      revealContextPopupMenu('milestone', undefined, root);
     }),
     delegate<HTMLElement>(root, 'submit', MILESTONE_ACTIONS.submit.selector, (event, form) => {
       event.preventDefault();
@@ -146,17 +116,6 @@ export function wireMilestones(
       if (workspace.dialog.peek()?.busy) event.preventDefault();
       else workspace.cancel();
     }),
-    wireContextMenuDismissal(root, [
-      {
-        surface: 'milestone',
-        isOpen: () => Boolean(workspace.contextMenu.peek()),
-        stateToken: () => workspace.contextMenu.peek(),
-        close: () => {
-          workspace.contextMenu.value = undefined;
-        },
-        hide: true,
-      },
-    ]),
   ])
     lifetime.add(dispose);
   for (const [action, kind] of commands)

@@ -4942,6 +4942,70 @@
       }
     },
     {
+      "key": "hotsheet-web:milestone-card",
+      "package": "hotsheet-web",
+      "id": "milestone-card",
+      "name": "milestoneCard",
+      "kind": "component",
+      "purpose": "Show one milestone as a selectable Settings card with its due date, progress, health, signals, and pin toggle.",
+      "publicExports": [
+        {
+          "name": "milestoneCard"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/milestone-card.tsx"
+      ],
+      "source": "src/components/milestone-card.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "structure"
+        ],
+        "geometry": {
+          "margin": "parent",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/milestone-card.tsx",
+        "composition": "src/components/milestone-card.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:milestone-dialog",
       "package": "hotsheet-web",
       "id": "milestone-dialog",
@@ -5141,73 +5205,6 @@
       "provenance": {
         "selection": "src/components/milestone-inspector.tsx",
         "composition": "src/components/milestone-inspector.tsx"
-      }
-    },
-    {
-      "key": "hotsheet-web:milestone-list",
-      "package": "hotsheet-web",
-      "id": "milestone-list",
-      "name": "MilestoneList",
-      "kind": "component",
-      "purpose": "Display open and closed milestones with dates, progress, and risk and clarity signals.",
-      "publicExports": [
-        {
-          "name": "MilestoneList"
-        }
-      ],
-      "sourceLinks": [
-        "src/components/milestone-list.tsx",
-        "src/components/milestone-list.css"
-      ],
-      "source": "src/components/milestone-list.tsx",
-      "parents": {
-        "mode": "any",
-        "entries": []
-      },
-      "contexts": [
-        "application-ui"
-      ],
-      "zones": [],
-      "children": {
-        "mode": "any",
-        "concepts": [],
-        "requiredConcepts": []
-      },
-      "state": [],
-      "wiring": {
-        "required": false,
-        "helpers": [],
-        "obligations": []
-      },
-      "responsive": {
-        "owner": "not-applicable",
-        "behaviors": []
-      },
-      "layout": {
-        "roles": [
-          "structure"
-        ],
-        "geometry": {
-          "margin": "parent",
-          "border": "child",
-          "padding": "child"
-        }
-      },
-      "accessibility": {
-        "obligations": []
-      },
-      "boundaries": {
-        "rootClass": "milestone-list",
-        "publicClasses": [
-          "milestone-list"
-        ],
-        "publicTokens": [],
-        "placeableClasses": []
-      },
-      "diagnostics": [],
-      "provenance": {
-        "selection": "src/components/milestone-list.tsx",
-        "composition": "src/components/milestone-list.tsx"
       }
     },
     {

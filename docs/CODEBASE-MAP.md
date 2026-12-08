@@ -1942,7 +1942,8 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
 
 - `clients/web/src/features/milestone-settings.ts` owns each checkout's saved and pending Settings
   snapshot. `components/milestone-settings.tsx` and `interactions/milestone-settings.ts` render and
-  wire the shared milestone cards (`milestoneCard` in `components/milestone-list.tsx`), each card's pin
+  wire the shared milestone cards (`milestoneCard` in `components/milestone-card.tsx`; the standalone Milestones view's list and its
+  workspace view mode were deleted by HS2-CJF9MW), each card's pin
   toggle, double-click edit and Pin/Edit/Move/Delete menu, and the right-sidebar inspector selection
   (HS2-VNQ4AS, HS2-0QGM8S).
 - Milestone focus in ticket views (HS2-HC6CVE): `clients/web/src/milestone-focus.ts` is the pure
@@ -1962,7 +1963,7 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
   `groups/git_sync.rs`, whose `RegistryKind` (groups, milestones) names each registry's
   directory, status file (`.hotsheet2/milestones-sync.json`) and wording; only groups keep
   a remote overlay. Publication status listeners publish checkout-scoped events for both
-  registries. `milestone_registry_sync` refreshes the Milestones view's publication warning
+  registries. `milestone_registry_sync` refreshes Settings › Milestones' publication warning
   (HS2-BXKWB4).
 - Milestone Settings (HS2-P6Y5BN): `crates/hotsheet-ticketing/src/milestones/settings.rs`
   owns the Git-published relative order and machine-local viewer pins. The checkout HTTP

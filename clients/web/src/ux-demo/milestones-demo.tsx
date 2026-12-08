@@ -1,14 +1,14 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { List } from '@kerfjs/ui/list';
-import { signal } from 'kerfjs';
+import { isContentItemActivation } from '@kerfjs/ui/wire-content-items';
+import { delegate, signal } from 'kerfjs';
+import { createScope } from 'kerfjs/scope';
 
 import type { MilestoneDraft, MilestoneListing, MilestoneMember, MilestoneSummary } from '../api';
 import { assessCompatibility } from '../compatibility';
-import { MilestoneDialog } from '../components/milestone-dialog';
-import { milestoneInspectorPanel } from '../components/milestone-inspector';
-import { MilestoneList } from '../components/milestone-list';
-import { SidebarPane } from '../components/sidebar-panel';
+import { milestoneCard } from '../components/milestone-card';
 import { createMilestoneWorkspace } from '../features/milestone-workspace';
+import { MILESTONE_SETTINGS_ACTIONS } from '../interaction-attrs/milestone-settings';
 import { wireMilestones } from '../interactions/milestones';
 import type { Project } from '../interactions/types';
 import { DemoEvent } from './components/demo-event';
@@ -97,6 +97,7 @@ function fixture(): MilestoneListing {
 
 const listing = signal(fixture());
 const event = signal('');
+const pinned = signal<readonly string[]>(['public-beta']);
 let created = 0;
 const updateListing = (items: MilestoneSummary[]) => {
   listing.value = { ...listing.peek(), milestones: items };
@@ -162,6 +163,7 @@ const workspace = createMilestoneWorkspace({
 
 function reset() {
   workspace.reset();
+  pinned.value = ['public-beta'];
   listing.value = fixture();
   event.value = '';
   created = 0;
@@ -170,59 +172,69 @@ function reset() {
 /** The milestone demo state the inspector and dialog entries share; this module wires them (HS2-3QQK5Q). */
 export const milestonesDemo = { event, installer, listing, reset, workspace };
 
-function MilestoneWorkspaceDemo() {
+/**
+ * The shared milestone card (HS2-CJF9MW) in its Settings › Milestones host, a Kerf multi-select card
+ * list: a pinned, overdue card with a blocked ticket, a plain open card, a closed card, and an unknown
+ * one. Clicking a card selects it and its pin toggles. `milestone-settings-demo.tsx` shows the cards
+ * wired into the full Settings page, whose own wiring owns cards inside it.
+ */
+function MilestoneCardDemo() {
   const active = workspace.selectedMilestone(project.id);
   return (
-    <>
-      <CatalogExample label="Milestone Workspace" viewport={{ width: 'full' }}>
-        <List gap="m">
-          <MilestoneList
-            listing={listing.value}
-            selectedId={active?.id}
-            closedExpanded={workspace.closedExpanded.value}
-            contextMenu={workspace.contextMenu.value}
-          />
-          {active && <SidebarPane side="right" parts={milestoneInspectorPanel(active)} />}
-          <MilestoneDialog state={workspace.dialog.value} milestones={listing.value.milestones} />
-          <DemoEvent>{event.value}</DemoEvent>
+    <CatalogExample label="Milestone Cards" viewport={{ width: 'full' }}>
+      <List gap="m">
+        <List selectionMode="multiple" ariaLabel="Milestones" gap="xs">
+          {listing.value.milestones.map((milestone) =>
+            milestoneCard(milestone, active?.id, {
+              action: MILESTONE_SETTINGS_ACTIONS.select.value,
+              pinned: pinned.value.includes(milestone.id),
+              pinAction: MILESTONE_SETTINGS_ACTIONS.pin.value,
+            }),
+          )}
         </List>
-      </CatalogExample>
-      <CatalogExample label="Publication Failure" viewport={{ width: 'full' }}>
-        <MilestoneList
-          closedExpanded={false}
-          listing={{
-            registry: true,
-            time_zone: 'UTC',
-            milestones: [],
-            registrySync: {
-              state: 'failed',
-              detail: 'the synthetic upstream refused the registry',
-              committed: true,
-              at: '',
-            },
-          }}
-        />
-      </CatalogExample>
-    </>
+        <DemoEvent>{event.value}</DemoEvent>
+      </List>
+    </CatalogExample>
   );
 }
 
 export const demoModule: DemoModule = {
   entries: {
-    'milestone-list': { catalogExamples: true, Demo: MilestoneWorkspaceDemo, reset },
+    'milestone-card': { catalogExamples: true, Demo: MilestoneCardDemo, reset },
   },
-  wire: (root) =>
-    wireMilestones(root, {
-      workspace,
-      inspect: (id) => {
-        workspace.select(id);
-      },
-      showTickets: (id) => {
-        event.value = `Opened tickets for ${existing(id)?.title ?? 'the milestone'}.`;
-      },
-      openTicket: (member) => {
-        event.value = `Opened ticket ${member.slug}.`;
-      },
-      refresh: reset,
-    }),
+  wire: (root) => {
+    const lifetime = createScope(),
+      settingsPage = (target: HTMLElement) => target.closest('[data-milestone-settings-project]') !== null;
+    lifetime.add(
+      delegate<HTMLElement>(root, 'click', MILESTONE_SETTINGS_ACTIONS.pin.selector, (_event, target) => {
+        const id = target.dataset.settingsMilestone;
+        if (!id || settingsPage(target)) return;
+        pinned.value = pinned.peek().includes(id)
+          ? pinned.peek().filter((item) => item !== id)
+          : [...pinned.peek(), id];
+      }),
+    );
+    lifetime.add(
+      // The nested pin toggle does not select its card, as in Settings › Milestones.
+      delegate<HTMLElement>(root, 'click', MILESTONE_SETTINGS_ACTIONS.select.selector, (event, target) => {
+        if (settingsPage(target) || !isContentItemActivation(event, target)) return;
+        const id = target.closest<HTMLElement>('[data-settings-card-id]')?.dataset.settingsCardId;
+        if (id) workspace.select(id);
+      }),
+    );
+    lifetime.add(
+      wireMilestones(root, {
+        workspace,
+        showTickets: (id) => {
+          event.value = `Opened tickets for ${existing(id)?.title ?? 'the milestone'}.`;
+        },
+        openTicket: (member) => {
+          event.value = `Opened ticket ${member.slug}.`;
+        },
+      }),
+    );
+    return () => {
+      lifetime.dispose();
+    };
+  },
 };

@@ -262,7 +262,7 @@ export const demoCatalog: DemoCategory[] = [
           cataloged('ticket-reference-picker', ['text-field', 'list', 'list-item', 'state-banner']),
           cataloged('not-working-dialog', ['pending-attachment-picker']),
           cataloged('bulk-ticket-dialog', ['surface-scaffold', 'list', 'text', 'row']),
-          cataloged('milestone-list', ['content-item', 'list', 'list-header', 'popup-menu', 'progress-bar']),
+          cataloged('milestone-card', ['content-item', 'list', 'progress-bar', 'badge', 'button']),
           cataloged('milestone-inspector', ['list', 'list-item', 'progress-bar', 'toolbar-control-group']),
           cataloged('milestone-dialog', ['surface-scaffold', 'list', 'text-field', 'select', 'row']),
           cataloged('ticket-group-dialog', ['surface-scaffold', 'list', 'text-field', 'row']),

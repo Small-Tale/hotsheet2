@@ -3,11 +3,9 @@ import { action } from 'kerfjs/actions';
 
 export const MILESTONE_ACTIONS = {
   create: action('new-milestone'),
-  select: action('select-milestone'),
   showTickets: action('show-milestone-tickets'),
   openTicket: action('open-milestone-ticket'),
   toggleClosed: action('toggle-closed-milestones'),
-  refresh: action('refresh-milestones'),
   reopen: action('reopen-milestone'),
   submit: action('submit-milestone-dialog'),
   cancel: action('cancel-milestone-dialog'),

@@ -158,6 +158,22 @@ describe('workspace preferences', () => {
     expect(load({ viewMode: 'list', ticketViewMode: 'settings' })).toBe('list');
   });
 
+  it('HS2-CJF9MW restores a saved Milestones view as Settings › Milestones', () => {
+    const record = JSON.stringify({ viewMode: 'milestones', ticketViewMode: 'board', sidebarVisible: false });
+    const loaded = loadWorkspacePreferences({ getItem: () => record });
+    expect(loaded).toMatchObject({
+      viewMode: 'settings',
+      settingsCategory: 'milestones',
+      ticketViewMode: 'board',
+      sidebarVisible: false,
+    });
+    // Other saved views carry no settings category.
+    for (const viewMode of ['list', 'board', 'workers', 'orchestration', 'notifications', 'settings'])
+      expect(loadWorkspacePreferences({ getItem: () => JSON.stringify({ viewMode }) })).not.toHaveProperty(
+        'settingsCategory',
+      );
+  });
+
   it('remembers the orchestration projects’ view apart from the ticket view, Orchestration by default (HS2-BRRSYM)', () => {
     const load = (record: Record<string, unknown>) =>
       loadWorkspacePreferences({ getItem: () => JSON.stringify(record) }).orchestrationViewMode;

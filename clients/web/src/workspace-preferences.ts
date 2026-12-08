@@ -19,6 +19,14 @@ export interface WorkspacePreferences {
   commandGroupsCollapsed: Record<string, string[]>;
 }
 
+/**
+ * HS2-CJF9MW: the standalone Milestones view is gone (HS2-5528EM). A preference saved while it was
+ * open restores as Settings with this category selected; the saved record never carries it.
+ */
+export interface LoadedWorkspacePreferences extends WorkspacePreferences {
+  settingsCategory?: 'milestones';
+}
+
 /** Each ticket view remembers its own sort; Workers sorts inside its worker groups (HS2-YCYXQ3). */
 export type SortableWorkspaceViewMode = 'list' | 'board' | 'workers';
 export type TicketWorkspaceViewMode = SortableWorkspaceViewMode;
@@ -106,7 +114,7 @@ export function toggleCollapsedCommandGroup(
   return { ...state, [projectId]: collapsed };
 }
 
-export function loadWorkspacePreferences(storage: Pick<Storage, 'getItem'>): WorkspacePreferences {
+export function loadWorkspacePreferences(storage: Pick<Storage, 'getItem'>): LoadedWorkspacePreferences {
   let value: unknown;
   try {
     value = JSON.parse(storage.getItem(STORAGE_KEY) ?? 'null');
@@ -120,11 +128,15 @@ export function loadWorkspacePreferences(storage: Pick<Storage, 'getItem'>): Wor
     record.sorts && typeof record.sorts === 'object' && !Array.isArray(record.sorts)
       ? (record.sorts as Record<string, unknown>)
       : undefined;
-  const viewMode = viewModes.includes(record.viewMode as WorkspaceViewMode)
-    ? (record.viewMode as WorkspaceViewMode)
-    : DEFAULT_WORKSPACE_PREFERENCES.viewMode;
+  const savedMilestonesView = record.viewMode === 'milestones';
+  const viewMode: WorkspaceViewMode = savedMilestonesView
+    ? 'settings'
+    : viewModes.includes(record.viewMode as WorkspaceViewMode)
+      ? (record.viewMode as WorkspaceViewMode)
+      : DEFAULT_WORKSPACE_PREFERENCES.viewMode;
   return {
     viewMode,
+    ...(savedMilestonesView ? { settingsCategory: 'milestones' as const } : {}),
     // A record saved before the ticket view was remembered derives it from a persisted list/board view.
     ticketViewMode:
       record.ticketViewMode === 'list' || record.ticketViewMode === 'board' || record.ticketViewMode === 'workers'

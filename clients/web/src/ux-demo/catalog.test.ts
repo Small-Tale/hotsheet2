@@ -156,7 +156,7 @@ describe('UX demo catalog', () => {
       'ticket-reference-picker',
       'not-working-dialog',
       'bulk-ticket-dialog',
-      'milestone-list',
+      'milestone-card',
       'milestone-inspector',
       'milestone-dialog',
       'ticket-group-dialog',

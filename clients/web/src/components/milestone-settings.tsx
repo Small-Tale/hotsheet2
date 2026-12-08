@@ -15,7 +15,7 @@ import { MILESTONE_SETTINGS_ACTIONS } from '../interaction-attrs/milestone-setti
 import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
 import { registrySyncNeedsAttention, registrySyncSentence } from '../registry-sync-display';
 import type { RegistrySyncStatus } from '../server-response-parsers';
-import { milestoneCard } from './milestone-list';
+import { milestoneCard } from './milestone-card';
 
 export interface MilestoneSettingsProps {
   projectKey?: string;
@@ -25,7 +25,7 @@ export interface MilestoneSettingsProps {
   /** The card the right sidebar inspects. */
   selectedId?: string;
   closedExpanded?: boolean;
-  /** The registry's publication state, which the Milestones view used to show (HS2-BXKWB4, HS2-5528EM). */
+  /** The registry's publication state, warned about when blocked or failed (HS2-BXKWB4, HS2-5528EM). */
   publication?: RegistrySyncStatus;
   /** A failed milestone change from the inspector or a dialog (HS2-5528EM). */
   operationError?: string;
@@ -54,7 +54,7 @@ function cardMenu(milestone: MilestoneSummary, pinned: boolean, { before, after 
           action: MILESTONE_SETTINGS_ACTIONS.pin.value,
           attributes: { 'data-settings-milestone': id, 'data-settings-pinned': String(pinned) },
         },
-        // The Milestones view's own Edit Milestone dialog (HS2-ZVFBV6).
+        // The shared Edit Milestone dialog (HS2-ZVFBV6).
         {
           label: 'Edit…',
           icon: <LucideIcon name="pencil" icon={Pencil} />,
@@ -100,8 +100,8 @@ function cardMenu(milestone: MilestoneSummary, pinned: boolean, { before, after 
 }
 
 /**
- * Project Settings › Milestones: the Milestones view's cards in the shared project order, each with a
- * personal pin toggle, a context menu, and double-click to edit; the selected card fills the right
+ * Project Settings › Milestones: milestone cards (`milestone-card.tsx`) in the shared project order,
+ * each with a personal pin toggle, a context menu, and double-click to edit; the selected card fills the right
  * sidebar's milestone inspector (HS2-0QGM8S). The project Settings pane owns scrolling.
  */
 export function MilestoneSettings({

@@ -88,8 +88,6 @@ export function workspaceHeadingTitle(mode: WorkspaceViewMode): string {
       return 'Notifications';
     case 'workers':
       return 'Workers';
-    case 'milestones':
-      return 'Milestones';
     case 'orchestration':
       return 'Orchestration';
     case 'board':
