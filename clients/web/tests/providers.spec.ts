@@ -23,6 +23,7 @@ import { appRequests } from './app-requests';
 import { clearClipboardText, grantClipboardAccess, readClipboardText } from './clipboard-text';
 import { captureDialogAcrossWidths } from './dialog-surface-captures';
 import { routeEmptyJobs } from './empty-jobs-route';
+import { activateKeepingFocus, focusTabKey, pressLineStart } from './engine-input';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openGlobalDashboard } from './global-dashboards';
 import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-project';
@@ -8669,7 +8670,10 @@ test('HS2-6S1346 asks in app before Bypass permissions: Escape and Cancel keep t
     });
 });
 
-test('HS2-6S1346 confirms a saved command in app: Cancel runs nothing, Run Command runs it', async ({ page }) => {
+test('HS2-6S1346 confirms a saved command in app: Cancel runs nothing, Run Command runs it', async ({
+  page,
+  browserName,
+}) => {
   const runs: string[] = [];
   await mockProject(page);
   await page.route('**/__hotsheet/project-api/demo-checkout/commands', (route) =>
@@ -8699,7 +8703,7 @@ test('HS2-6S1346 confirms a saved command in app: Cancel runs nothing, Run Comma
   await openMockedProject(page);
   const trigger = page.getByRole('button', { name: 'Deploy preview' });
   const dialog = confirmationDialog(page, 'Deploy preview?');
-  await trigger.click();
+  await activateKeepingFocus(trigger, browserName);
   await expect(dialog).toHaveAccessibleDescription('This publishes the preview build.');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
@@ -9403,7 +9407,13 @@ test('creates an embedded AI chat from the polished terminal drawer menu and exp
   expect(createStyle.height).toBe('32px');
   await create.click();
   // Kerf's menu is a top-layer popover (beta.106), so the drawer keeps its clip while it is open.
-  await expect(region).toHaveCSS('overflow', 'clip');
+  // Engines without `overflow-clip-margin` (WebKit) get Kerf's `clip-path` clip instead (HS2-RT2K4V).
+  const expectDrawerClipped = async () => {
+    if (await region.evaluate(() => CSS.supports('overflow-clip-margin', '10px')))
+      await expect(region).toHaveCSS('overflow', 'clip');
+    else await expect(region).toHaveCSS('clip-path', 'inset(-10px 0px 0px)');
+  };
+  await expectDrawerClipped();
   const menu = drawer.locator('[data-terminal-drawer-create]');
   await expect(menu.getByText('Terminal', { exact: true })).toBeVisible();
   await expect(menu.locator('[data-item-id="ai-shell-providers"]')).toBeVisible();
@@ -9442,7 +9452,7 @@ test('creates an embedded AI chat from the polished terminal drawer menu and exp
   await launch.getByRole('textbox', { name: 'AI Provider' }).fill('claude');
   await launch.getByRole('textbox', { name: 'Model', exact: true }).fill('claude-sonnet');
   await launch.getByRole('button', { name: 'Create Chat' }).click();
-  await expect(region).not.toHaveCSS('overflow', 'visible');
+  await expectDrawerClipped();
   await expect(drawer).toHaveAttribute('data-mode', 'ai-chat');
   await expect(drawer.getByRole('tab', { name: 'Claude chat' })).toHaveAttribute('aria-selected', 'true');
   const conversation = drawer.locator('[data-component="ai-conversation"][data-presentation="embedded"]');
@@ -16315,7 +16325,7 @@ test('omits separators below every right-sidebar toolbar state', async ({ page }
   await page.screenshot({ path: 'target/visual-captures/hs2-f3nk91-right-sidebar-floor.png', fullPage: true });
 });
 
-test('resizes and persists both production shell sidebars', async ({ page }) => {
+test('resizes and persists both production shell sidebars', async ({ page, browserName }) => {
   await mockProject(page);
   await page.goto('/');
   await openMockedProject(page);
@@ -16392,7 +16402,7 @@ test('resizes and persists both production shell sidebars', async ({ page }) => 
   await page.getByRole('button', { name: 'Show Project Sidebar' }).click();
   await expect.poll(() => sidebar.evaluate((node) => node.getBoundingClientRect().width)).toBe(initialSidebar + 32);
   await expect(page.getByRole('button', { name: 'Project commands' })).toHaveAttribute('aria-expanded', 'false');
-  await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
+  await activateKeepingFocus(page.getByRole('button', { name: 'Show Ticket Inspector' }), browserName);
   await expect.poll(() => inspector.evaluate((node) => node.getBoundingClientRect().width)).toBe(initialInspector + 16);
   // HS2-QQW6CT: the right rail's standard toggle sits in the rail's panel toolbar while it is open;
   // closing it from there moves the toggle — and focus — to the trailing edge of the workspace
@@ -16402,7 +16412,7 @@ test('resizes and persists both production shell sidebars', async ({ page }) => 
   await expect(railToggle).toHaveAttribute('aria-controls', 'app-right-rail');
   await expect(railToggle).toHaveAttribute('aria-expanded', 'true');
   await expect(workspaceToolbar.getByRole('button', { name: 'Show Ticket Inspector' })).toHaveCount(0);
-  await railToggle.click();
+  await activateKeepingFocus(railToggle, browserName);
   await expect(inspector).toHaveAttribute('data-collapsed', 'true');
   const relocated = workspaceToolbar.getByRole('button', { name: 'Show Ticket Inspector' });
   await expect(relocated).toBeFocused();
@@ -16413,7 +16423,7 @@ test('resizes and persists both production shell sidebars', async ({ page }) => 
       return buttons.at(-1)?.getAttribute('aria-label');
     }),
   ).toBe('Show Ticket Inspector');
-  await relocated.click();
+  await activateKeepingFocus(relocated, browserName);
   await expect(inspector).toHaveAttribute('data-collapsed', 'false');
   await expect(inspector.getByRole('button', { name: 'Hide Ticket Inspector' })).toBeFocused();
 });
@@ -17806,14 +17816,14 @@ test('keeps the plain source label and default routing for a single writable sou
   expect(creates).toEqual(['']);
 });
 
-test('keeps production ticket creation inside the Web Awesome modal lifecycle', async ({ page }) => {
+test('keeps production ticket creation inside the Web Awesome modal lifecycle', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockProject(page);
   await page.goto('/');
   await openMockedProject(page);
   const launcher = page.getByRole('button', { name: 'New ticket…' }),
     dialog = page.getByRole('dialog', { name: 'Create ticket' });
-  await launcher.click();
+  await activateKeepingFocus(launcher, browserName);
   await expect(dialog.getByRole('textbox', { name: 'Ticket Title' })).toBeFocused();
   expect(
     await dialog.evaluate((node) =>
@@ -17836,7 +17846,7 @@ test('keeps production ticket creation inside the Web Awesome modal lifecycle', 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(launcher).toBeFocused();
-  await launcher.click();
+  await activateKeepingFocus(launcher, browserName);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
   await expect(launcher).toBeFocused();
@@ -32253,7 +32263,7 @@ test('crops a gallery image and restores hidden original annotations (HS2-VFBYZY
   await expect(gallery.locator('.attachment-gallery__annotation')).toHaveCount(2);
 });
 
-test('keeps gallery shortcuts out of a focused annotation note (HS2-V14PVP)', async ({ page }) => {
+test('keeps gallery shortcuts out of a focused annotation note (HS2-V14PVP)', async ({ page, browserName }) => {
   await mockProject(page);
   await page.goto('/');
   await openMockedProject(page);
@@ -32279,7 +32289,7 @@ test('keeps gallery shortcuts out of a focused annotation note (HS2-V14PVP)', as
   const note = gallery.getByRole('textbox', { name: 'Annotation note' });
   await expect(note).toBeFocused();
   await note.fill('ab');
-  await note.press('Home');
+  await pressLineStart(note, browserName);
   await note.press('ArrowRight');
   await note.press('X');
   await expect(note).toHaveValue('aXb');
@@ -32883,6 +32893,7 @@ test('Shift and Option constrain annotation drags like ux-review (HS2-58BJ0P)', 
 
 test('draws all annotation tools and keeps keyboard edits in one markup batch (HS2-C46J3X) @ci-smoke', async ({
   page,
+  browserName,
 }) => {
   const writes: Array<{ annotations: MediaAnnotation[] }> = [];
   await mockProject(page);
@@ -32968,7 +32979,7 @@ test('draws all annotation tools and keeps keyboard edits in one markup batch (H
   const noteField = gallery.getByRole('textbox', { name: 'Annotation note' });
   await expect(noteField).toBeFocused();
   await noteField.fill('Remove **old** copy');
-  await noteField.press('Home');
+  await pressLineStart(noteField, browserName);
   await noteField.press('>');
   await expect(noteField).toHaveValue('>Remove **old** copy');
   await stage.focus();
@@ -32989,7 +33000,7 @@ test('draws all annotation tools and keeps keyboard edits in one markup batch (H
   await page.setViewportSize({ width: 1280, height: 720 });
   // Multi-select ChoiceChips give every intent its own Tab stop (KF-6VV36X, HS2-HTRFDS).
   await gallery.getByRole('checkbox', { name: 'bug', exact: true }).focus();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(focusTabKey(browserName));
   await expect(gallery.getByRole('checkbox', { name: 'change', exact: true })).toBeFocused();
   await drag('arrow', [0.4, 0.65], [0.7, 0.3]);
   const drawnArrow = gallery.locator('.attachment-gallery__annotation[data-shape="arrow"]');
@@ -35523,6 +35534,7 @@ test('deletes a trailing token immediately after Space commits it', async ({ pag
 for (const width of [1440, 390]) {
   test(`keeps workspace search focused after Select All deletion and yields to outside focus at ${width}px (HS2-GRAQ2K)`, async ({
     page,
+    browserName,
   }, testInfo) => {
     await mockProject(page);
     await page.setViewportSize({ width, height: 900 });
@@ -35557,7 +35569,7 @@ for (const width of [1440, 390]) {
     await expect(query).toBeFocused();
     await group.screenshot({ path: testInfo.outputPath(`select-all-empty-${width}.png`), animations: 'disabled' });
     // A real keyboard focus handoff must still collapse an empty managed field.
-    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press(focusTabKey(browserName, { back: true }));
     await expect(query).toBeHidden();
     await expect(group).toHaveAttribute('data-expanded', 'false');
     await expect(trigger).toBeVisible();
@@ -37685,7 +37697,10 @@ test('keeps a long toast past the 2.5-second floor for its reading time (HS2-PC7
 
 for (const surface of ['workspace', 'rail'] as const) {
   for (const theme of ['light', 'dark'] as const) {
-    test(`projects native tri-state toolbar stars through ${surface} in ${theme} (HS2-WP15AF)`, async ({ page }) => {
+    test(`projects native tri-state toolbar stars through ${surface} in ${theme} (HS2-WP15AF)`, async ({
+      page,
+      browserName,
+    }) => {
       await page.setViewportSize({ width: 1728, height: 971 });
       await page.emulateMedia({ colorScheme: theme });
       await installFakeTerminalSockets(page, true);
@@ -37830,8 +37845,8 @@ for (const surface of ['workspace', 'rail'] as const) {
       await select('HS2-START02');
       await expectState('none');
       await star.focus();
-      await page.keyboard.press('Tab');
-      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press(focusTabKey(browserName));
+      await page.keyboard.press(focusTabKey(browserName, { back: true }));
       await expect(star).toBeFocused();
       await expect(star).not.toHaveCSS('outline-style', 'none');
       await page.keyboard.press('Space');
