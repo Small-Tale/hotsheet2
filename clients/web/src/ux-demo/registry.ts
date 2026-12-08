@@ -4,6 +4,7 @@ import { wireAppComboboxes } from '../components/app-combobox-wiring';
 import { demoModule as accountsSettings } from './accounts-settings-demo';
 import { demoModule as addHostDiskDialog } from './add-host-disk-dialog-demo';
 import { demoModule as advisoryClaimNotice } from './advisory-claim-notice-demo';
+import { demoModule as aiAllowanceSummary } from './ai-allowance-summary-demo';
 import { demoModule as aiContentLabel } from './ai-content-label-demo';
 import { demoModule as aiConversation } from './ai-conversation-demo';
 import { demoModule as aiFeedbackDialog } from './ai-feedback-dialog-demo';
@@ -256,6 +257,7 @@ export const demoModules: readonly DemoModule[] = [
   projectSummary,
   hostResourceSummary,
   hostStatsPage,
+  aiAllowanceSummary,
   hostCallouts,
   repositorySummary,
   settingsNavigation,

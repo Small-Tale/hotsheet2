@@ -1,6 +1,5 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
 
-import { AiAllowanceSummary } from '../components/ai-allowance-summary';
 import { HostStatsPage } from '../components/host-stats-page';
 import { allowanceProviders } from '../provider-allowances';
 import type { DemoModule } from './demo-module';
@@ -9,33 +8,10 @@ import { DEMO_HOST_CALLOUTS, DemoFrame, projectSidebarLiveSummary } from './proj
 import { edgeAllowances, normalAllowances } from './provider-allowance-fixtures';
 
 /** HS2-DWH09K: synthetic allowance rows read at the demo's render time. */
-const demoAllowances = (scenario: 'normal' | 'edge') => {
+export const demoAllowances = (scenario: 'normal' | 'edge') => {
   const now = Date.now();
   return { providers: allowanceProviders((scenario === 'normal' ? normalAllowances : edgeAllowances)(now), now) };
 };
-
-/** The AI allowances readout on its own: every state the Host Stats page can show (HS2-DWH09K). */
-export function AiAllowanceSummaryDemo() {
-  return (
-    <>
-      <CatalogExample label="Windows, Limits, and Credits" viewport={{ width: 'sidebar' }}>
-        <AiAllowanceSummary {...demoAllowances('normal')} />
-      </CatalogExample>
-      <CatalogExample label="Accounts, Stale, Unavailable, and Not Reported" viewport={{ width: 'sidebar' }}>
-        <AiAllowanceSummary {...demoAllowances('edge')} />
-      </CatalogExample>
-      <CatalogExample label="Before the First Reading" viewport={{ width: 'sidebar' }}>
-        <AiAllowanceSummary />
-      </CatalogExample>
-      <CatalogExample label="No Readings" viewport={{ width: 'sidebar' }}>
-        <AiAllowanceSummary providers={[]} />
-      </CatalogExample>
-      <CatalogExample label="Read Failed" viewport={{ width: 'sidebar' }}>
-        <AiAllowanceSummary error="The server did not answer." />
-      </CatalogExample>
-    </>
-  );
-}
 
 /** The Host Stats sidebar page: resources, per-disk storage, and active network interfaces (HS2-NJE8DW). */
 export function HostStatsPageDemo() {
@@ -113,6 +89,5 @@ export function HostStatsPageDemo() {
 export const demoModule: DemoModule = {
   entries: {
     'host-stats-page': { catalogExamples: true, Demo: HostStatsPageDemo },
-    'ai-allowance-summary': { catalogExamples: true, Demo: AiAllowanceSummaryDemo },
   },
 };
