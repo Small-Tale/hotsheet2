@@ -110,6 +110,13 @@ type TerminalFrameState = typeof window & {
   __terminalFrameSamples?: Record<string, Promise<Array<TerminalFrame | undefined>>>;
 };
 
+/**
+ * Samples the terminal once per painted frame: a task queued from a frame callback runs after
+ * that frame's paint. WebKit, unlike Chromium, does not align input with frames, so a click can
+ * be handled between the frame callback and the sampling task. That sample would then show the
+ * input's layout before the browser has run the frame callbacks that fit the terminal, a state
+ * never painted, so it is taken again after the next frame instead (HS2-4Q3FGW).
+ */
 async function startTerminalFrameSampling(page: import('@playwright/test').Page, selector: string, frameCount = 45) {
   return page.evaluate(
     ({ selector, frameCount }) => {
@@ -117,9 +124,23 @@ async function startTerminalFrameSampling(page: import('@playwright/test').Page,
         id = `terminal-frames-${performance.now()}-${Math.random()}`;
       state.__terminalFrameSamples ??= {};
       state.__terminalFrameSamples[id] = new Promise((resolve) => {
-        const frames: Array<TerminalFrame | undefined> = [];
-        const schedule = () => requestAnimationFrame(() => setTimeout(sample));
+        const frames: Array<TerminalFrame | undefined> = [],
+          inputEvents = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'keydown', 'keyup'];
+        let inputSinceFrame = false;
+        const noteInput = () => {
+          inputSinceFrame = true;
+        };
+        for (const type of inputEvents) window.addEventListener(type, noteInput, true);
+        const schedule = () =>
+          requestAnimationFrame(() => {
+            inputSinceFrame = false;
+            setTimeout(sample);
+          });
         const sample = () => {
+          if (inputSinceFrame) {
+            schedule();
+            return;
+          }
           const element = document.querySelector<HTMLElement>(selector),
             screen = element?.querySelector<HTMLElement>('.xterm-screen'),
             terminal = element?.querySelector<HTMLElement>('.terminal');
@@ -139,8 +160,10 @@ async function startTerminalFrameSampling(page: import('@playwright/test').Page,
                 screenRect.bottom <= viewportRect.bottom + 1,
             });
           }
-          if (frames.length === frameCount) resolve(frames);
-          else schedule();
+          if (frames.length === frameCount) {
+            for (const type of inputEvents) window.removeEventListener(type, noteInput, true);
+            resolve(frames);
+          } else schedule();
         };
         sample();
       });
