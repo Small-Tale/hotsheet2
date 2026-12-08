@@ -37,7 +37,7 @@ type Neighbors = { before?: string; after?: string };
 
 /**
  * A card's context menu, opened by a secondary click or the context-menu key (HS2-G39B4Y). Move Up and
- * Move Down keep reordering available until cards can be dragged (HS2-V89JFR, KF-74KN6X).
+ * Move Down sit beside dragging and Alt+Shift+Arrow (HS2-V89JFR) as the menu's named reorder commands.
  */
 function cardMenu(milestone: MilestoneSummary, pinned: boolean, { before, after }: Neighbors) {
   const { id, title, state } = milestone,

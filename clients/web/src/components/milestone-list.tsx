@@ -71,6 +71,8 @@ export function milestoneCard(milestone: MilestoneSummary, selectedId?: string, 
       selected={selected}
       action={settings?.action ?? MILESTONE_ACTIONS.select.value}
       itemId={id}
+      // Settings cards reorder the shared project order by drag or Alt+Shift+Arrow (HS2-V89JFR, KF-74KN6X).
+      draggable={settings !== undefined}
       // Settings cards carry their own identity, so the Milestones view's double-click and menu skip them.
       rootAttributes={
         settings ? { 'data-key': id, 'data-settings-card-id': id } : { 'data-key': id, 'data-milestone-id': id }

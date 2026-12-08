@@ -2320,7 +2320,9 @@ Open **Project Settings → Milestones** with at least three synthetic milestone
 cards, the top-right pin toggle and the right-sidebar inspector at 1440, 1100 and 390 px, then return
 to wide, in light and dark (HS2-0QGM8S). Pin and unpin a card independently of its position and of its
 selection. Double-click a card to edit it. Open a card's menu by secondary click, by Shift+F10 and with
-a long press on a touch device; use Move Up/Move Down and Delete…. Reload and switch checkouts
+a long press on a touch device; use Move Up/Move Down and Delete…. Drag a card above another, then
+move the focused card with Alt+Shift+ArrowUp/ArrowDown; check the insertion line while dragging and
+that the order persists after reload (HS2-V89JFR). Reload and switch checkouts
 and confirm each project's values. While Settings remains open, change the shared order from a
 second session. Confirm both sessions see the order while their authenticated viewer pins stay private.
 

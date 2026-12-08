@@ -1,4 +1,4 @@
-import { reorderListItems } from '@kerfjs/ui/wire-list-reorder';
+import { type ListReorderTarget, reorderListItems } from '@kerfjs/ui/wire-list-reorder';
 import { signal } from 'kerfjs';
 
 import type { Api, MilestoneOrderMove, MilestoneSettingsListing } from '../api';
@@ -49,6 +49,17 @@ function message(action: Action, listing: MilestoneSettingsListing): string {
   return index < 0 || !entry
     ? 'Milestone order updated.'
     : `${entry.title} moved to position ${index + 1} of ${listing.milestones.length}.`;
+}
+
+/**
+ * A dragged or keyboard-moved group of cards as the server's single-milestone moves (HS2-V89JFR). Moving
+ * each source beside the target in turn keeps the group in its current order: before the target in
+ * order, or after it from the last source back.
+ */
+export function milestoneOrderMoves(sourceIds: readonly string[], target: ListReorderTarget): MilestoneOrderMove[] {
+  const sources = sourceIds.filter((id) => id !== target.id);
+  const ordered = target.position === 'before' ? sources : [...sources].reverse();
+  return ordered.map((milestone_id) => ({ milestone_id, target_id: target.id, placement: target.position }));
 }
 
 /** A per-project persisted snapshot with immediate local actions, applied to the server in order. */

@@ -101,6 +101,30 @@ describe('Settings › Milestones cards', () => {
     dispose();
   });
 
+  it('HS2-V89JFR makes cards draggable and moves the focused card from its first Alt+Shift+Arrow', () => {
+    const { bindings, dispose, card } = mount();
+    expect(card('beta').getAttribute('draggable')).toBe('true');
+    card('beta').focus();
+    card('beta').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, shiftKey: true, bubbles: true }),
+    );
+    expect(bindings.move.mock.calls).toEqual([[{ milestone_id: 'beta', target_id: 'docs', placement: 'after' }]]);
+    dispose();
+    card('docs').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, shiftKey: true, bubbles: true }),
+    );
+    expect(bindings.move).toHaveBeenCalledTimes(1);
+  });
+
+  it('HS2-V89JFR ignores reorders in a panel another project rendered', () => {
+    const { bindings, dispose, card } = mount('other');
+    card('beta').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, shiftKey: true, bubbles: true }),
+    );
+    expect(bindings.move).not.toHaveBeenCalled();
+    dispose();
+  });
+
   it('HS2-0QGM8S ignores cards another project rendered', () => {
     const { bindings, card, dispose } = mount('other');
     card('beta').click();

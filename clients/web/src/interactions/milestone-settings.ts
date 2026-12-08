@@ -1,9 +1,11 @@
 import { openPopupMenuAt, type PopupMenuElement } from '@kerfjs/ui/popup-menu';
 import { isContentItemActivation } from '@kerfjs/ui/wire-content-items';
-import { delegate } from 'kerfjs';
+import { wireListReorder } from '@kerfjs/ui/wire-list-reorder';
+import { delegate, delegateCapture } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import type { MilestoneOrderMove } from '../api';
+import { milestoneOrderMoves } from '../features/milestone-settings';
 import { MILESTONE_SETTINGS_ACTIONS } from '../interaction-attrs/milestone-settings';
 
 interface Bindings {
@@ -108,6 +110,27 @@ export function wireMilestoneSettings(root: HTMLElement, bindings: Bindings): ()
       if (owns(target)) bindings.retry();
     }),
   );
+  // Cards reorder by drag and Alt+Shift+Arrow through Kerf's wireListReorder, armed on the panel by the
+  // first drag or key so the on-demand settings pane needs no render hook (HS2-V89JFR). Each list
+  // reorders its own cards; the moves edit the shared order.
+  let armed: HTMLElement | null = null;
+  let disposeReorder: (() => void) | undefined;
+  const arm = (_event: Event, card: Element) => {
+    const panel = card.closest<HTMLElement>('[data-milestone-settings-project]');
+    if (!panel || panel === armed || !owns(panel)) return;
+    disposeReorder?.();
+    armed = panel;
+    disposeReorder = wireListReorder(panel, {
+      onReorder({ sourceIds, target }) {
+        if (!panel.isConnected || !owns(panel)) return;
+        for (const move of milestoneOrderMoves(sourceIds, target)) bindings.move(move);
+      },
+    });
+  };
+  const reorderable = `${CARD}[draggable="true"]`;
+  lifetime.add(delegateCapture(root, 'dragstart', reorderable, arm));
+  lifetime.add(delegateCapture(root, 'keydown', reorderable, arm));
+  lifetime.add(() => disposeReorder?.());
   return () => {
     lifetime.dispose();
   };

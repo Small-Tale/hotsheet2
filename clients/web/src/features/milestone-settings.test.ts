@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { MilestoneSettingsListing } from '../api';
 import { parseMilestoneSettingsListing } from '../server-response-parsers';
-import { createMilestoneSettings } from './milestone-settings';
+import { createMilestoneSettings, milestoneOrderMoves } from './milestone-settings';
 
 const project = { id: 'release', apiPath: '/release' };
 const mirror = { id: 'release', apiPath: '/other-server/release' };
@@ -172,5 +172,51 @@ describe('Milestone Settings (HS2-VNQ4AS)', () => {
       [project.id, moveAlpha],
       [project.id, moveBeta],
     ]);
+  });
+});
+
+describe('milestoneOrderMoves (HS2-V89JFR)', () => {
+  // Apply the moves the way the server does, to check the resulting order.
+  const applyMoves = (order: string[], moves: ReturnType<typeof milestoneOrderMoves>) =>
+    moves.reduce((list, { milestone_id, target_id, placement }) => {
+      const without = list.filter((id) => id !== milestone_id);
+      const at = without.indexOf(target_id) + (placement === 'after' ? 1 : 0);
+      return [...without.slice(0, at), milestone_id, ...without.slice(at)];
+    }, order);
+
+  it('moves one card beside its target', () => {
+    expect(milestoneOrderMoves(['c'], { id: 'a', position: 'before' })).toEqual([
+      { milestone_id: 'c', target_id: 'a', placement: 'before' },
+    ]);
+    expect(applyMoves(['a', 'b', 'c'], milestoneOrderMoves(['a'], { id: 'c', position: 'after' }))).toEqual([
+      'b',
+      'c',
+      'a',
+    ]);
+  });
+
+  it('keeps a dragged group in its order on either side of the target', () => {
+    const order = ['a', 'b', 'c', 'd', 'e'];
+    expect(applyMoves(order, milestoneOrderMoves(['a', 'c'], { id: 'e', position: 'after' }))).toEqual([
+      'b',
+      'd',
+      'e',
+      'a',
+      'c',
+    ]);
+    expect(applyMoves(order, milestoneOrderMoves(['b', 'e'], { id: 'a', position: 'before' }))).toEqual([
+      'b',
+      'e',
+      'a',
+      'c',
+      'd',
+    ]);
+  });
+
+  it('never moves the target beside itself, and an empty group moves nothing', () => {
+    expect(milestoneOrderMoves(['a', 'b'], { id: 'b', position: 'after' })).toEqual([
+      { milestone_id: 'a', target_id: 'b', placement: 'after' },
+    ]);
+    expect(milestoneOrderMoves([], { id: 'a', position: 'before' })).toEqual([]);
   });
 });

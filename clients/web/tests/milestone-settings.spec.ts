@@ -111,7 +111,7 @@ test('HS2-VNQ4AS keeps personal pins and shared order through real milestone Set
     await expect.poll(() => order()).toEqual(startingOrder);
     await capture('1440-light');
 
-    // Until cards can be dragged (HS2-V89JFR, KF-74KN6X), each card's menu moves it.
+    // Each card's menu moves it, beside dragging and Alt+Shift+Arrow (HS2-V89JFR).
     await (await cardMenu(page, region, tools.title)).getByRole('menuitem', { name: 'Move Down' }).click();
     const moved = [beta.title, login.title, tools.title, docs.title, 'Private beta'];
     await expect.poll(() => order()).toEqual(moved);
@@ -120,6 +120,26 @@ test('HS2-VNQ4AS keeps personal pins and shared order through real milestone Set
     const keyboardOrder = [login.title, beta.title, tools.title, docs.title, 'Private beta'];
     await expect.poll(async () => titles(await snapshot(release))).toEqual(keyboardOrder);
     await expect(region.getByRole('status')).toContainText('Public Beta moved to position 2 of 5.');
+
+    // HS2-V89JFR: Alt+Shift+Arrow on the focused card moves it, the first key arming the reorder wiring.
+    const card = (title: string) => region.locator('[data-settings-card-id]').filter({ hasText: title });
+    await expect(card(docs.title)).toHaveAttribute('draggable', 'true');
+    await card(docs.title).focus();
+    await page.keyboard.press('Alt+Shift+ArrowUp');
+    const keyMoved = [login.title, beta.title, docs.title, tools.title, 'Private beta'];
+    await expect.poll(() => order()).toEqual(keyMoved);
+    await expect.poll(async () => titles(await snapshot(release))).toEqual(keyMoved);
+    await expect(card(docs.title)).toBeFocused();
+    await expect(region.getByRole('status')).toContainText('Documentation Refresh moved to position 3 of 5.');
+    // A pointer drag drops the card before the one it lands on.
+    await card('Private beta').dragTo(card(login.title), { targetPosition: { x: 40, y: 4 } });
+    const dragged = ['Private beta', login.title, beta.title, docs.title, tools.title];
+    await expect.poll(() => order()).toEqual(dragged);
+    await expect.poll(async () => titles(await snapshot(release))).toEqual(dragged);
+    // The drop clears every drag and insertion marker.
+    await expect(region.locator('[data-dragging], [data-drop-position]')).toHaveCount(0);
+    await page.mouse.move(1300, 800);
+    await capture('1440-dragged');
 
     await page.route(
       `**${bridgePath(release)}/checkouts/*/milestone-settings/${docs.id}/pin`,
@@ -139,7 +159,7 @@ test('HS2-VNQ4AS keeps personal pins and shared order through real milestone Set
       target_id: login.id,
       placement: 'before',
     });
-    const externalOrder = [docs.title, login.title, beta.title, tools.title, 'Private beta'];
+    const externalOrder = ['Private beta', docs.title, login.title, beta.title, tools.title];
     await expect.poll(() => order()).toEqual(externalOrder);
     await page.reload();
     await settings(page);
@@ -168,7 +188,7 @@ test('HS2-VNQ4AS keeps personal pins and shared order through real milestone Set
         await (await cardMenu(page, region, beta.title)).getByRole('menuitem', { name: 'Move Down' }).click();
         await expect
           .poll(async () => titles(await snapshot(release)))
-          .toEqual([docs.title, login.title, tools.title, beta.title, 'Private beta']);
+          .toEqual(['Private beta', docs.title, login.title, tools.title, beta.title]);
       }
     }
   } finally {
