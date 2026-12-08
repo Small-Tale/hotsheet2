@@ -136,7 +136,7 @@ fn ask(server: &ServerInstance, route: &str) -> Result<CheckoutRemoval> {
 }
 
 /// Live server registrations, one per URL. A record whose process is gone is stale.
-fn live_servers(directory: &Path) -> Vec<ServerInstance> {
+pub(crate) fn live_servers(directory: &Path) -> Vec<ServerInstance> {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return Vec::new();
     };

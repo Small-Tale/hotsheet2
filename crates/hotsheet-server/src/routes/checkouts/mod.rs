@@ -1226,16 +1226,16 @@ pub(crate) fn repository_browser_api_error(
 }
 
 fn repository_setup_api_error(error: repository_browser::RepositorySetupError) -> ApiError {
+    use hotsheet_ticketing::repository_setup::RepositorySetupError as Setup;
     use repository_browser::RepositorySetupError;
-    let status = match error {
-        RepositorySetupError::InvalidRemote => StatusCode::BAD_REQUEST,
-        RepositorySetupError::NotRepository | RepositorySetupError::OriginAlreadyConfigured(_) => {
+    let status = match &error {
+        RepositorySetupError::Setup(Setup::InvalidRemote) => StatusCode::BAD_REQUEST,
+        RepositorySetupError::Setup(Setup::NotRepository | Setup::OriginAlreadyConfigured(_)) => {
             StatusCode::CONFLICT
         }
-        RepositorySetupError::Git { .. } | RepositorySetupError::Discovery(_) => {
-            StatusCode::UNPROCESSABLE_ENTITY
-        }
-        RepositorySetupError::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        RepositorySetupError::Setup(Setup::Git { .. } | Setup::Status(_))
+        | RepositorySetupError::Discovery(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        RepositorySetupError::Setup(Setup::Io(_)) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     ApiError::new(status, error.to_string())
 }

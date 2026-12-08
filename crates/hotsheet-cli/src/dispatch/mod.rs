@@ -6,6 +6,7 @@
 //! only its own variants.
 
 mod checkout_remove;
+mod checkout_repository;
 mod claim_process;
 pub(crate) mod claims;
 mod claude_status_line;

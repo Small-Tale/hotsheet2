@@ -6715,6 +6715,16 @@ untracked, and never stages, commits, or pushes. A second step can add an `origi
 or be skipped; it is idempotent for the same URL and refuses to replace an existing
 origin. Both mutations require the server secret, resolve only a registered checkout,
 and start repository monitoring after initialization succeeds.
+The headless twin is `hotsheet-cli checkout repository-init [reference] [--remote <url>]
+[--json]` (HS2-BHF2K5). It runs the same shared `hotsheet_ticketing::repository_setup`
+workflow, with the same checkout resolution, idempotence and existing-origin refusal. When a
+live server is registered, the CLI posts these same two routes, so that server starts
+monitoring and tells open windows. With no server, it runs the workflow directly, and
+monitoring starts when a server next opens the project. Creating the hosted repository
+and the first commit and push stay with the user, so the text output prints exact
+provider-neutral next steps. A refusal, invalid remote, or unknown checkout exits non-zero.
+(`bootstrap --remote` configures the standalone ticket store's origin, not the code
+checkout's.)
 The browser's API-consumer workflow keeps initialization, remote entry validation,
 refresh results, and paged detail state independent of form elements and rendering.
 It discards late responses from an earlier project, permits a new project's request

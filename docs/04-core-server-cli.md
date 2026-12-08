@@ -352,6 +352,14 @@ reference to the current directory. The read-only MCP tool `hotsheet_repository_
 (required `checkout` id, alias, or path) returns that same JSON, serverless or through the
 server endpoint (HS2-R0131R).
 
+**Repository setup (HS2-BHF2K5).** `hotsheet checkout repository-init [reference]
+[--remote <url>] [--json]` is the headless twin of Repository Status's Initialize and Add
+origin steps ([06](06-clients.md) §6.10). It and the server's
+`POST /checkouts/{id}/repository/init` and `/repository/remote` routes share
+`hotsheet-ticketing::repository_setup`. A live registered server performs the steps, so it
+starts monitoring. Reruns succeed without changes, and a different existing `origin` exits
+non-zero unchanged.
+
 - **Git objects:** loose plus packed bytes from `git count-objects -v`. This is what a push
   to GitHub carries. Git for Windows reports apparent sizes in whole KiB, so a few small
   objects can read as 0; when objects exist but their size is 0, the report sums the loose
@@ -1259,6 +1267,7 @@ hotsheet checkout set-view web docs --name Docs --query 'tag:docs AND is:open' #
 hotsheet checkout remove-view web docs     # no-op when absent
 hotsheet checkout review-source web <git-source-id> [--store <path>] [--yes] # review/record a Git store identity; writes only with --yes
 hotsheet checkout repo-size web [--json]  # code repo + each store: git objects, attachments, GitHub-limit level (HS2-QF44T7)
+hotsheet checkout repository-init web [--remote <url>] [--json] # Repository Status Initialize + Add origin headlessly; idempotent, never replaces origin (HS2-BHF2K5)
 hotsheet account list [--json]            # machine-wide sign-ins, their sources, and the projects using each
 hotsheet account backfill-logins [--limit 5] # resolve missing managed GitHub usernames in a bounded batch
 hotsheet account sign-out github-app-<id> # refused while a ticket source still uses it

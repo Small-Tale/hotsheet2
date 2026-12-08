@@ -1465,6 +1465,16 @@ pub(crate) fn cmd_checkout(cmd: CheckoutCmd, store: &Path) -> Result<()> {
                 );
             }
         }
+        CheckoutCmd::RepositoryInit {
+            reference,
+            remote,
+            json,
+        } => super::checkout_repository::cmd_checkout_repository_init(
+            &registry,
+            &reference,
+            remote.as_deref(),
+            json,
+        )?,
         CheckoutCmd::Compact {
             reference,
             connection_id,
@@ -1784,6 +1794,23 @@ pub(crate) enum CheckoutCmd {
         #[arg(default_value = ".")]
         reference: String,
         /// Print the report as JSON (the same shape as the server endpoint).
+        #[arg(long)]
+        json: bool,
+    },
+    /// Initialize a registered checkout that is not yet a Git repository, and optionally add
+    /// its `origin`: the same workflow as Repository Status's Initialize and Add origin
+    /// steps (HS2-BHF2K5). `git init` runs only at the checkout root and never stages,
+    /// commits, or pushes. Repeating it changes nothing; the same `--remote` again is a
+    /// no-op and a different existing `origin` is refused. A running server performs the
+    /// steps and starts repository monitoring.
+    RepositoryInit {
+        /// Checkout id, id prefix, alias, or path (default: the current directory).
+        #[arg(default_value = ".")]
+        reference: String,
+        /// Add this Git remote URL as `origin`; never replaces a different existing origin.
+        #[arg(long, value_name = "URL")]
+        remote: Option<String>,
+        /// Print the result as JSON.
         #[arg(long)]
         json: bool,
     },

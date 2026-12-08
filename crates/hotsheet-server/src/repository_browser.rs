@@ -3,6 +3,7 @@
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 
+use hotsheet_ticketing::repository_setup;
 use hotsheet_ticketing::repository_status::{self, RepositoryFile, RepositoryStatus};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -102,21 +103,12 @@ pub enum RepositoryBrowserError {
     Launch(String),
 }
 
+/// Repository setup failures: the shared workflow's own errors, or the overview read
+/// that follows a successful step.
 #[derive(Debug, Error)]
 pub enum RepositorySetupError {
-    #[error("the checkout is not a Git repository")]
-    NotRepository,
-    #[error("enter a valid Git remote URL")]
-    InvalidRemote,
-    #[error("origin is already configured as {0}; refusing to replace existing user configuration")]
-    OriginAlreadyConfigured(String),
-    #[error("could not run Git: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("git {operation} failed: {detail}")]
-    Git {
-        operation: &'static str,
-        detail: String,
-    },
+    #[error(transparent)]
+    Setup(#[from] repository_setup::RepositorySetupError),
     #[error(transparent)]
     Discovery(#[from] RepositoryBrowserError),
 }
@@ -156,82 +148,21 @@ pub fn discover(root: &Path) -> Result<RepositoryOverview, RepositoryBrowserErro
 }
 
 /// Initialize only the supplied checkout root and return the same typed overview used by
-/// repository-status reads. The operation is idempotent and never stages or commits files.
+/// repository-status reads. The shared workflow (HS2-BHF2K5) is idempotent and never
+/// stages or commits files; `hotsheet-cli checkout repository-init` runs it too.
 pub fn initialize(root: &Path) -> Result<RepositoryOverview, RepositorySetupError> {
-    let current = discover(root)?;
-    if current.initialized {
-        return Ok(current);
-    }
-    checked_git(root, &["init", "--quiet"], "init")?;
-    let initialized = discover(root)?;
-    if !initialized.initialized {
-        return Err(RepositorySetupError::NotRepository);
-    }
-    Ok(initialized)
+    repository_setup::initialize(root)?;
+    Ok(discover(root)?)
 }
 
 /// Add a provider-neutral `origin` without replacing user configuration or publishing
-/// project contents. Publishing needs an explicit user-owned commit and remains outside
-/// this recovery operation.
+/// project contents, through the workflow the CLI shares (HS2-BHF2K5).
 pub fn configure_origin(
     root: &Path,
     remote: &str,
 ) -> Result<RepositoryOverview, RepositorySetupError> {
-    let remote = remote.trim();
-    if remote.is_empty() || remote.starts_with('-') || remote.contains(['\r', '\n']) {
-        return Err(RepositorySetupError::InvalidRemote);
-    }
-    if !discover(root)?.initialized {
-        return Err(RepositorySetupError::NotRepository);
-    }
-
-    let remotes = checked_git(root, &["remote"], "remote list")?;
-    if remotes.lines().any(|name| name.trim() == "origin") {
-        let current = checked_git(root, &["remote", "get-url", "origin"], "remote lookup")?;
-        let current = current.trim();
-        if current == remote {
-            return discover(root).map_err(Into::into);
-        }
-        return Err(RepositorySetupError::OriginAlreadyConfigured(
-            current.to_owned(),
-        ));
-    }
-
-    checked_git(
-        root,
-        &["remote", "add", "origin", remote],
-        "remote add origin",
-    )?;
-    discover(root).map_err(Into::into)
-}
-
-fn checked_git(
-    root: &Path,
-    args: &[&str],
-    operation: &'static str,
-) -> Result<String, RepositorySetupError> {
-    let output = hotsheet_ticketing::git::command()
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        return Err(RepositorySetupError::Git {
-            operation,
-            detail: if stderr.is_empty() {
-                if stdout.is_empty() {
-                    format!("Git exited with {}", output.status)
-                } else {
-                    stdout
-                }
-            } else {
-                stderr
-            },
-        });
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    repository_setup::configure_origin(root, remote)?;
+    Ok(discover(root)?)
 }
 
 pub fn files_page(
@@ -483,7 +414,9 @@ mod tests {
         assert_eq!(git(root.path(), &["remote", "get-url", "origin"]), first);
         assert!(matches!(
             configure_origin(root.path(), "git@example.com:other/project.git"),
-            Err(RepositorySetupError::OriginAlreadyConfigured(current)) if current == first
+            Err(RepositorySetupError::Setup(
+                repository_setup::RepositorySetupError::OriginAlreadyConfigured(current)
+            )) if current == first
         ));
         assert_eq!(git(root.path(), &["remote", "get-url", "origin"]), first);
     }
@@ -495,7 +428,9 @@ mod tests {
         for remote in ["", "--upload-pack=bad", "good\nbad"] {
             assert!(matches!(
                 configure_origin(root.path(), remote),
-                Err(RepositorySetupError::InvalidRemote)
+                Err(RepositorySetupError::Setup(
+                    repository_setup::RepositorySetupError::InvalidRemote
+                ))
             ));
         }
         assert!(git(root.path(), &["remote"]).is_empty());

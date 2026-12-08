@@ -215,6 +215,7 @@ pub mod connection_removal;
 mod file_lock;
 pub mod github_origin;
 pub mod repository_compaction;
+pub mod repository_setup;
 pub mod repository_size;
 pub mod repository_status;
 mod settings_locks;
