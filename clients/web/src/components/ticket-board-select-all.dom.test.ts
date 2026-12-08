@@ -109,7 +109,7 @@ describe('HS2-3SJ5G8 column Select All with collapsed groups', () => {
     expect(state.selectColumn).toHaveBeenLastCalledWith(['HS2-X', 'HS2-Y'], ['HS2-Y']);
     // ⌘A on the board takes every column, collapsed members included.
     expect(collectionSelectAll(host.querySelector('[data-component="ticket-board"]')!)).toEqual({
-      slugs: ['HS2-B', 'HS2-C', 'HS2-D', 'HS2-X', 'HS2-Y'],
+      keys: ['HS2-B', 'HS2-C', 'HS2-D', 'HS2-X', 'HS2-Y'],
       reachable: ['HS2-Y'],
     });
     dispose();
