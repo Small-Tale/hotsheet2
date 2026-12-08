@@ -360,6 +360,41 @@ mod tests {
         ));
     }
 
+    /// HS2-R77EVX: an AI that splits a UX review intake copies the `ux-review` tag and captures
+    /// onto the new tickets, so `tag:ux-review` alone re-fires the intake rule on each split. The
+    /// intake's `review.json` bundle marks the real intake; the recommended rule matches the intake
+    /// and none of its splits.
+    #[test]
+    fn hs2_r77evx_the_intake_rule_skips_tickets_split_from_an_intake() {
+        let now = time::OffsetDateTime::now_utc();
+        let attachment = |name: &str| -> hotsheet_model::Attachment {
+            serde_json::from_value(json!({
+                "id": hotsheet_model::Ulid::new().to_string(),
+                "filename": name,
+                "created_at": "2026-12-08T05:01:24Z",
+            }))
+            .unwrap()
+        };
+        let intake = Ticket {
+            tags: vec!["ux-review".into()],
+            attachments: vec![attachment("capture-1.png"), attachment("review.json")],
+            ..Ticket::default()
+        };
+        let split = Ticket {
+            tags: vec!["ux-review".into()],
+            attachments: vec![attachment("capture-1.png")],
+            ..Ticket::default()
+        };
+        let tag_only = instructions_rule("tag:ux-review");
+        assert!(
+            rule_matches(&tag_only, &split, now, None),
+            "the tag alone matches a split"
+        );
+        let intake_rule = instructions_rule("tag:ux-review AND attachment:review.json");
+        assert!(rule_matches(&intake_rule, &intake, now, None));
+        assert!(!rule_matches(&intake_rule, &split, now, None));
+    }
+
     /// The headless `settings set automation_rules` path validates and stays shared-only.
     #[test]
     fn hs2_rtpzft_setting_is_shared_only_and_validated_on_write() {
