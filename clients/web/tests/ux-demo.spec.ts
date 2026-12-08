@@ -4693,7 +4693,7 @@ test('uses the identical responsive TicketRow in list and board compositions', a
   await page.goto('/ux-demo?component=ticket-board-column');
   const columnDemo = page.locator('[data-component="ticket-board-column"]');
   expect((await columnDemo.first().boundingBox())!.width).toBeGreaterThanOrEqual(250);
-  await expect(columnDemo).toHaveCount(1);
+  await expect(columnDemo).toHaveCount(2); // HS2-MSQQVP added the Heading and Trailing Items specimen
   await expect(columnDemo.first().getByLabel('7 tickets')).toBeVisible();
   await expect(columnDemo.first().locator('.ticket-board-column__tickets')).toHaveCSS('overflow-y', 'auto');
 });
