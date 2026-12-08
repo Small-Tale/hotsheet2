@@ -280,9 +280,9 @@ test('HS2-CYA9RD lines the Live chips up with the resource box border at every w
         expect(Math.abs(left - box), `${label}: chip ${left} vs box ${box}`).toBeLessThanOrEqual(1);
     };
     await aligned('1440 stalled');
-    // HS2-6T5SGT: a clipped page capture, as below. The sidebar replaces its compact resource box while
-    // host samples arrive, so an element capture can lose its node mid-stability-wait under two WebKit
-    // workers ("Element is not attached to the DOM", seen on the box in HS2-7TCXXW's sibling test).
+    // HS2-6T5SGT: a clipped page capture, as below. The first host report rebuilds the compact resource
+    // box once, into the paged sidebar, so an element capture can lose its node mid-stability-wait under
+    // two WebKit workers ("Element is not attached to the DOM", HS2-VV21SB in the sibling test below).
     await page.screenshot({
       path: testInfo.outputPath('hs2-cya9rd-stalled-1440.png'),
       clip: { x: 0, y: 0, width: 300, height: 320 },
@@ -572,6 +572,10 @@ test('HS2-7TCXXW keeps compact Project resource values distinct at narrow rail w
     await expect(resources.getByRole('region', { name: 'CPU: Unavailable', exact: true })).toBeVisible();
     await expect(resources.getByRole('region', { name: 'GPU: Unavailable', exact: true })).toBeVisible();
     await expect(resources.getByRole('region', { name: 'RAM: Unavailable', exact: true })).toBeVisible();
+    // HS2-VV21SB: this sample reports no CPU or memory, so the Unavailable regions also show before the
+    // first report arrives; that report rebuilds the box once, into the paged sidebar. Its pages are the
+    // real arrival state, and samples after it morph the same box (project-sidebar.dom.test.ts).
+    await expect(tabs).toBeVisible();
     await resources.screenshot({ path: testInfo.outputPath('compact-rail-default-1440.png') });
     await assertDistinctValues();
 
