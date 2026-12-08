@@ -31434,7 +31434,9 @@ test('stages safe attachment drops from the collapsed and expanded new-ticket co
 
 test('generates video posters in the browser for uploads and lazy backfills without blocking unsupported codecs', async ({
   page,
+  browserName,
 }) => {
+  test.skip(browserName === 'webkit', 'Playwright WebKit routes hide Blob request bodies (HS2-RT2K4V)');
   await mockProject(page);
   let attachments = [
     { id: 'VIDEO1', filename: 'legacy.webm', created_at: '2026-08-30T00:40:00Z' },
@@ -43869,7 +43871,9 @@ test('keeps Add project beside the last project tab on dashboard project strips 
 
 test('keeps the gallery zoom and markup toolbars visible on a phone from a pushed ticket (HS2-5TYNAS)', async ({
   page,
+  browserName,
 }, testInfo) => {
+  test.skip(browserName === 'webkit', "Playwright's WebKit has no Touch constructor for the pinch (HS2-RT2K4V)");
   await mockProject(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
