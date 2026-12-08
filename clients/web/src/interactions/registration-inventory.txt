@@ -341,6 +341,7 @@ notifications-and-links	delegate	document.body	'change'	'[name="permission-autom
 notifications-and-links	delegate	document.body	'click'	'[data-action="pause-notifications"]'
 notifications-and-links	delegate	document.body	'click'	'[data-action="resume-notifications"]'
 notifications-and-links	delegate	document.body	'click'	'[data-action="ignore-permission"]'
+notifications-and-links	delegate	document.body	'click'	'[data-action="minimize-permission"]'
 notifications-and-links	delegate	document.body	'click'	'[data-action="cancel-permission-automation"]'
 notifications-and-links	delegate	document.body	'click'	'[data-action="resolve-permission"]'
 notifications-and-links	delegate	document.body	'change'	'[data-permission-pattern-kind]'
