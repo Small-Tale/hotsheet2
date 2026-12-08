@@ -378,8 +378,11 @@ made by the `hotsheet-http` crate (`config()` then `build()`), never from `ureq`
 defaults, so the behaviour the workspace had on `ureq` 2 is set in one place and pinned by
 `crates/hotsheet-http/tests/baseline.rs`: proxy environment variables are never read, at
 most four redirects are followed (each drops `Authorization` and `Cookie`), connecting is
-bounded by 30 seconds, and TLS uses the ring provider with Mozilla's roots and verification
-on. `hotsheet_http::failure_kind` sorts a failure into the kinds callers branch on (a
+bounded by 30 seconds, and TLS uses Mozilla's roots with verification on. Every outgoing
+TLS connection (the shared agent, the Ably WebSocket, and lettre's SMTP) uses the aws-lc-rs
+provider from `hotsheet_http::crypto_provider()`, which offers the hybrid post-quantum
+X25519MLKEM768 key exchange first and falls back to X25519. rustls deprecates ring's provider
+for lacking it (HS2-C51KNF). `hotsheet_http::failure_kind` sorts a failure into the kinds callers branch on (a
 connection or TLS handshake that failed, a name that did not resolve, an unusable URL, too
 many redirects, an HTTP status, a broken connection). `ureq` 3 was chosen over staying on
 `ureq` 2 because `Agent::shutdown` closes a response being read from another thread on

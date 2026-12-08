@@ -215,13 +215,12 @@ impl AblyAdapter {
     pub fn tls_config() -> Result<Arc<rustls::ClientConfig>, AdapterError> {
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .map_err(|e| AdapterError::Config(format!("TLS setup: {e}")))?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+        // The shared outgoing provider, aws-lc-rs (HS2-C51KNF).
+        let config = rustls::ClientConfig::builder_with_provider(hotsheet_http::crypto_provider())
+            .with_safe_default_protocol_versions()
+            .map_err(|e| AdapterError::Config(format!("TLS setup: {e}")))?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
         Ok(Arc::new(config))
     }
 

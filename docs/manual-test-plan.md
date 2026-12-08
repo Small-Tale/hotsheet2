@@ -2443,3 +2443,12 @@ stacks above them. In both color schemes, check 1440, 1024, and phone widths, wh
 pushes the ticket's view at once. On a phone, a slow ticket link pushes a loading view with the
 skeleton. Back from it opens nothing later, and the loaded reader replaces it without a jump or
 an extra browser Back step (HS2-SJ3CAD).
+
+## Outgoing TLS provider (HS2-C51KNF)
+
+On the rebuilt app, from a network with a corporate proxy or TLS-inspecting middlebox if one is
+available: sync a GitHub, Jira, or GitLab connection; send a test email notification over SMTP;
+and let an Ably remote-change subscription connect. Each must succeed. The ClientHello now offers
+the hybrid post-quantum X25519MLKEM768 key exchange, about 1 KB larger. A middlebox that rejects
+it shows as a TLS handshake failure, and rustls does not retry with a smaller ClientHello, so
+record the network and endpoint in a bug.

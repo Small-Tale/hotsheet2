@@ -23,8 +23,9 @@ percent-encoding.workspace = true
 ureq.workspace = true
 hotsheet-http.workspace = true
 tempfile.workspace = true
-# HS2-BWJWWX: a blocking WebSocket client for the Ably adapter. TLS is built explicitly
-# with the ring provider (the tree also holds aws-lc-rs, so the default builder would panic).
+# HS2-BWJWWX: a blocking WebSocket client for the Ably adapter. TLS is built explicitly with
+# hotsheet-http's aws-lc-rs provider (HS2-C51KNF); with both providers in the tree, rustls'
+# default builder would panic.
 tungstenite = { version = "0.29", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 rustls.workspace = true
 webpki-roots.workspace = true
@@ -34,7 +35,7 @@ hotsheet-index.workspace = true
 hotsheet-process-journal.workspace = true
 hotsheet-jobs.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls", "ring", "webpki-roots", "hostname"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls", "aws-lc-rs", "webpki-roots", "hostname"] }
 
 [dev-dependencies]
 tempfile.workspace = true

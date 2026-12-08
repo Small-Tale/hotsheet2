@@ -100,10 +100,16 @@ impl Resolver for LookupResolver {
     }
 }
 
-/// The baseline TLS configuration: Mozilla's roots, verification on, ring as provider.
+/// The TLS crypto provider for every outgoing connection: aws-lc-rs, which offers the hybrid
+/// post-quantum X25519MLKEM768 key exchange first and falls back to X25519 (HS2-C51KNF).
+pub fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+}
+
+/// The baseline TLS configuration: Mozilla's roots, verification on, [`crypto_provider`].
 pub fn tls() -> TlsConfig {
     TlsConfig::builder()
-        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .unversioned_rustls_crypto_provider(crypto_provider())
         .build()
 }
 

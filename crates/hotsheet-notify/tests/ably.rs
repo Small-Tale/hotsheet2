@@ -899,3 +899,20 @@ fn hs2_bwjwwx_a_refused_key_through_the_hub_stops_without_a_retry_loop() {
     assert!(!error.contains("synthetic-secret-half"), "{error}");
     hub.shutdown();
 }
+
+/// HS2-C51KNF: the Ably WebSocket offers the hybrid post-quantum key exchange first.
+#[test]
+fn hs2_c51knf_ably_tls_offers_post_quantum_key_exchange_first() {
+    let config = AblyAdapter::tls_config().unwrap();
+    let groups: Vec<rustls::NamedGroup> = config
+        .crypto_provider()
+        .kx_groups
+        .iter()
+        .map(|group| group.name())
+        .collect();
+    assert_eq!(
+        groups.first(),
+        Some(&rustls::NamedGroup::X25519MLKEM768),
+        "{groups:?}"
+    );
+}
