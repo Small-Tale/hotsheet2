@@ -317,12 +317,14 @@ fn hs2_wz0nkh_reconciliation_asks_the_host_about_a_hosted_deployment() {
     let log = m.home.join("deploys.log");
     let release = m.home.join("release");
     git(&root, &["init", "-q"]);
-    // A deployment that runs until the test releases it.
+    // A deployment that runs until the test releases it. HS2-CS791H: or until the test's
+    // directory is gone, so a failed test never leaves it polling.
     let commit = commit_script(
         &root,
         &format!(
-            "while [ ! -f '{}' ]; do sleep 0.05; done; echo held",
-            release.display()
+            "while [ ! -f '{}' ] && [ -d '{}' ]; do sleep 0.05; done; echo held",
+            release.display(),
+            m.home.display()
         ),
         0,
         &log,

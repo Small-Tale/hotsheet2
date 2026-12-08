@@ -31,7 +31,10 @@
 //!   --print-stderr "t"    # write t to stderr without a newline (HS2-5E0D96)
 //!   --append f "t"        # append the line t to file f, created if missing (HS2-5E0D96)
 //!   --write-cwd f         # write the working directory to file f (HS2-5E0D96)
-//!   --wait-file f         # block until file f exists (HS2-5E0D96)
+//!   --wait-file f         # block until file f exists (HS2-5E0D96); give up with status 125
+//!                         # when f's directory is removed, the owner has exited or after
+//!                         # ten minutes (HS2-CS791H)
+//!   --owner-pid 4242      # later waits give up once process 4242 has exited (HS2-CS791H)
 //!   --require-file f      # exit 1 at once unless file f exists (HS2-5E0D96)
 //!   --fail-once f 3       # if file f is missing, create it and exit 3 at once (HS2-5E0D96)
 //!   --flood "t"           # write the line t forever, until the output is closed (HS2-5E0D96)
@@ -60,9 +63,56 @@
 
 use std::io::{Read as _, Write};
 use std::net::TcpListener;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use hotsheet_process_journal::process_liveness::pid_alive;
+
+/// HS2-CS791H: the exit status of a `--wait-file` that gave up instead of seeing its file.
+const WAIT_ABANDONED_EXIT: i32 = 125;
+
+/// HS2-CS791H: the longest a `--wait-file` holds. nextest terminates a test after ten minutes
+/// (`.config/nextest.toml`), so no test still waits on a fixture held longer. A test process
+/// killed that way never removes its directory; this bound ends the fixture anyway.
+const WAIT_FILE_LIMIT: Duration = Duration::from_secs(10 * 60);
+
+/// HS2-CS791H: a test may shorten [`WAIT_FILE_LIMIT`] (milliseconds) to prove the bound.
+const WAIT_FILE_LIMIT_VARIABLE: &str = "HS_FAKE_AGENT_WAIT_LIMIT_MS";
+
+/// Block until `path` exists (HS2-5E0D96). HS2-CS791H: a fixture held for a test must never
+/// outlive it, so the wait gives up when the file's directory is removed (the test's
+/// temporary directory went away, as it does when the test fails or panics), when the
+/// `owner` process (the test, named by `--owner-pid`) has exited, killed before it removed
+/// anything, or when the bound passes. The directory is fixed by absolute path first: a
+/// removed working directory can still be reached as `.`. The owner is a pid a test names,
+/// not this process's parent: a host that ran the step may die while its test lives on
+/// and still expects to find, and stop, the orphaned step.
+fn wait_for_file(path: &Path, owner: Option<u32>) -> Result<(), String> {
+    let absolute =
+        std::env::current_dir().map_or_else(|_| path.to_path_buf(), |cwd| cwd.join(path));
+    let directory = absolute.parent().map(Path::to_path_buf).unwrap_or_default();
+    let limit = std::env::var(WAIT_FILE_LIMIT_VARIABLE)
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .map_or(WAIT_FILE_LIMIT, Duration::from_millis);
+    let deadline = Instant::now() + limit;
+    while !absolute.exists() {
+        if directory != PathBuf::new() && !directory.is_dir() {
+            return Err(format!("{} was removed", directory.display()));
+        }
+        if let Some(pid) = owner.filter(|pid| !pid_alive(*pid)) {
+            return Err(format!("owner {pid} exited"));
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("{} ms passed", limit.as_millis()));
+        }
+        // The fixture has no other way to learn of the file; the test creates it.
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
 
 fn main() {
     let all = expand_runs(std::env::args().skip(1).collect());
@@ -75,6 +125,8 @@ fn main() {
     let mut w = std::io::stdout();
     let mut exit_code = 0;
     let mut probes: Vec<String> = Vec::new();
+    // HS2-CS791H: the test process whose exit ends a held wait (`--owner-pid`).
+    let mut owner: Option<u32> = None;
     // Flags its host appends after the script are read up front.
     let flag_value = |name: &str| {
         all.iter()
@@ -227,10 +279,14 @@ fn main() {
             }
             "--wait-file" => {
                 let _ = w.flush();
-                // The fixture has no other way to learn of the file; the test creates it.
-                while !std::path::Path::new(val(i)).exists() {
-                    std::thread::sleep(Duration::from_millis(20));
+                if let Err(reason) = wait_for_file(Path::new(val(i)), owner) {
+                    eprintln!("hs-fake-agent: --wait-file abandoned: {reason}");
+                    std::process::exit(WAIT_ABANDONED_EXIT);
                 }
+                i += 1;
+            }
+            "--owner-pid" => {
+                owner = val(i).parse().ok();
                 i += 1;
             }
             "--require-file" => {

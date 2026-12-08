@@ -16,12 +16,15 @@ use crate::orchestration::validation::{
 /// SHA-256 of the two bytes `ok`.
 const OK_SHA256: &str = "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df";
 
-fn start(n: u128, line: &str, wait_ms: u64) -> HostedValidationStart {
+/// One step that runs the portable fixture program's script `flags`. HS2-CS791H: never a
+/// `sh` wait loop; a held `--wait-file` gives up once this test process exits or its
+/// directory is removed (as it is when the test fails), so no held step outlives its test.
+fn start(n: u128, flags: &str, wait_ms: u64) -> HostedValidationStart {
     HostedValidationStart {
         execution_id: id(n),
         check: ValidationCheck::Command {
-            program: "/bin/sh".into(),
-            args: vec!["-c".into(), line.into()],
+            program: fixture_program::path(),
+            args: vec!["--run".into(), fixture_program::owned(flags)],
         },
         timeout_seconds: 60,
         wait_ms,
@@ -45,7 +48,7 @@ fn hs2_m7ev18_a_detached_step_outlives_its_host_process_and_runs_once() {
     let root = Path::new(&m.target.root).to_path_buf();
     let run_marker = root.join("runs");
     let registry = HostedValidationRegistry::new(&m.home);
-    let held = "echo x >> runs; while [ ! -f go ]; do sleep 0.05; done; printf ok";
+    let held = "--append runs x --wait-file go --print-template ok";
 
     // It runs in another process than this host. Its recorded PID can precede the shell's
     // first write, so wait for both under the same deadline (HS2-J4GCHP).
@@ -183,7 +186,7 @@ fn hs2_bwapsx_a_detached_runner_is_shown_among_the_machines_jobs() {
             .into_iter()
             .find(|job| job.external.as_ref().is_some_and(|e| e.id == execution))
     };
-    let held = "while [ ! -f go ]; do sleep 0.05; done; exit 3";
+    let held = "--wait-file go --exit 3";
     runtime
         .hosted_validation_start(&checkout, start(90, held, 0), &mut tx)
         .unwrap();
@@ -284,11 +287,7 @@ fn hs2_x6q8zj_a_dead_runner_is_lost_by_its_exact_journal_launch() {
     let store = JobStore::at(&m.home);
     let journal = ProcessJournal::at(&m.home);
     runtime
-        .hosted_validation_start(
-            &checkout,
-            start(92, "while [ ! -f go ]; do sleep 0.05; done", 0),
-            &mut tx,
-        )
+        .hosted_validation_start(&checkout, start(92, "--wait-file go", 0), &mut tx)
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(60);
     let (job, record) = loop {
@@ -371,4 +370,79 @@ fn hs2_x6q8zj_a_dead_runner_is_lost_by_its_exact_journal_launch() {
         expired.get(&checkout, &job.id).unwrap().status,
         Status::Lost
     );
+}
+
+/// HS2-CS791H: a held step whose test is gone ends by itself. Its detached runner outlives
+/// the test by design, and a test killed by its timeout removes nothing and drops no
+/// machine, so the step must notice its owner's exit itself; a `sh` wait loop polled on
+/// for hours once nothing would ever create its file.
+#[test]
+fn hs2_cs791h_a_held_step_ends_when_its_owning_test_exits() {
+    let m = machine(10, false, unsupported);
+    let runtime = m.runtime.clone().with_detached_validation();
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let checkout = m.target.id.clone();
+    let registry = HostedValidationRegistry::new(&m.home);
+    // The owner stands for a test process killed before it could clean up.
+    let mut owner = hotsheet_ticketing::git::launch(fixture_program::path())
+        .args(["--hold-ms", "60000"])
+        .spawn()
+        .unwrap();
+    let mut step = start(93, "", 0);
+    step.check = ValidationCheck::Command {
+        program: fixture_program::path(),
+        args: vec![
+            "--run".into(),
+            format!("--owner-pid {} --wait-file go --exit 0", owner.id()),
+        ],
+    };
+    runtime
+        .hosted_validation_start(&checkout, step, &mut tx)
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let process = loop {
+        let record = registry.record(&checkout, &id(93)).unwrap().unwrap();
+        if let Some(process) = record
+            .process
+            .filter(|process| process.pid != process.host_pid)
+        {
+            break process;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the runner never launched the step: {record:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(
+        runtime
+            .hosted_validation(&checkout, &id(93), 300)
+            .unwrap()
+            .state,
+        HostedExecutionState::Running,
+        "it holds while its owner runs"
+    );
+    owner.kill().unwrap();
+    owner.wait().unwrap();
+    // HS2-WD475E: the same read again waits further on a loaded machine.
+    let mut ended = runtime
+        .hosted_validation(&checkout, &id(93), MAX_VALIDATION_WAIT_MS)
+        .unwrap();
+    for _ in 0..5 {
+        if ended.state != HostedExecutionState::Running {
+            break;
+        }
+        ended = runtime
+            .hosted_validation(&checkout, &id(93), MAX_VALIDATION_WAIT_MS)
+            .unwrap();
+    }
+    assert_eq!(ended.state, HostedExecutionState::Finished, "{ended:?}");
+    let outcome = ended.outcome.unwrap();
+    assert_eq!(outcome.end, ExecutionEnd::Exited);
+    assert_eq!(outcome.exit_code, Some(125), "it gave up, unreleased");
+    assert_eq!(process_started(process.pid), None, "the step still runs");
 }

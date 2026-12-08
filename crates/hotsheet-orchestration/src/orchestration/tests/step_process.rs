@@ -205,8 +205,12 @@ fn hs2_hts89s_a_running_step_records_its_group_and_a_cancel_stops_an_orphan() {
             HostedValidationStart {
                 execution_id: id(70),
                 check: hotsheet_ticketing::orchestration::ValidationCheck::Command {
-                    program: "/bin/sh".into(),
-                    args: vec!["-c".into(), "while [ ! -f go ]; do sleep 0.05; done".into()],
+                    // HS2-CS791H: a held fixture that ends when this test or its directory goes.
+                    program: super::fixture_program::path(),
+                    args: vec![
+                        "--run".into(),
+                        super::fixture_program::owned("--wait-file go"),
+                    ],
                 },
                 timeout_seconds: 20,
                 wait_ms: 0,

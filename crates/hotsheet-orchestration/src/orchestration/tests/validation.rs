@@ -33,9 +33,10 @@ const OK_SHA256: &str = "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49
 fn program() -> String {
     fixture_program::path()
 }
-/// HS2-5E0D96: the step program's arguments for one script of its flags.
+/// HS2-5E0D96: the step program's arguments for one script of its flags. HS2-CS791H: this
+/// test process owns the step, so a held `--wait-file` ends when the test is killed.
 fn script(flags: &str) -> Vec<String> {
-    vec!["--run".into(), flags.into()]
+    vec!["--run".into(), fixture_program::owned(flags)]
 }
 /// The checkout's own script, named relative to the checkout with a directory part.
 #[cfg(unix)]
@@ -2729,12 +2730,11 @@ fn hs2_pjynnd_a_dropped_machine_stops_the_steps_it_still_runs() {
             HostedValidationStart {
                 execution_id: id(60),
                 check: hotsheet_ticketing::orchestration::ValidationCheck::Command {
-                    program: "/bin/sh".into(),
-                    // A child of its own, so the whole group is what must end.
-                    args: vec![
-                        "-c".into(),
-                        "sleep 30 & while [ ! -f never ]; do sleep 0.05; done".into(),
-                    ],
+                    program: program(),
+                    // A child of its own, so the whole group is what must end. The child
+                    // holds 30 s by itself, so the group outlives a removed directory and
+                    // only the machine's stop ends it in time (HS2-CS791H).
+                    args: script("--spawn-hold-ms 30000 --wait-file never"),
                 },
                 timeout_seconds: 60,
                 wait_ms: 0,

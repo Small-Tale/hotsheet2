@@ -222,3 +222,102 @@ fn hs2_ym55p3_output_markers_hold_busy_until_a_typed_line_ends_the_turn() {
     assert!(term.is_alive(), "the program is still running, only idle");
     let _ = term.kill();
 }
+
+/// HS2-CS791H: a fixture held on `dir/go`, with `flags` before the wait, once it has written
+/// its start marker. Absolute paths, not a working directory inside `dir`, so `dir` can be
+/// removed on Windows too. The child is killed on drop, so a failing assertion here never
+/// leaves it behind either.
+struct Held(std::process::Child);
+impl Held {
+    fn start(dir: &std::path::Path, flags: &[&str], envs: &[(&str, &str)]) -> Self {
+        let child = std::process::Command::new(fake_agent())
+            .envs(envs.iter().copied())
+            .args(flags)
+            .arg("--append")
+            .arg(dir.join("started"))
+            .args(["x", "--wait-file"])
+            .arg(dir.join("go"))
+            .args(["--exit", "0"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn hs-fake-agent");
+        let held = Self(child);
+        let marker = dir.join("started");
+        assert!(
+            wait_until(|| marker.exists(), 30),
+            "the fixture never started"
+        );
+        held
+    }
+    /// Its exit code once it has ended within `secs`, or `None` while it still holds.
+    fn ended(&mut self, secs: u64) -> Option<i32> {
+        let mut code = None;
+        wait_until(
+            || {
+                code = self
+                    .0
+                    .try_wait()
+                    .unwrap()
+                    .map(|status| status.code().unwrap_or(-1));
+                code.is_some()
+            },
+            secs,
+        );
+        code
+    }
+}
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn hs2_cs791h_a_held_fixture_ends_with_its_file_or_its_tests_directory() {
+    // The file it waits for releases it, as before.
+    let dir = tempfile::tempdir().unwrap();
+    let mut held = Held::start(dir.path(), &[], &[]);
+    assert_eq!(held.ended(0), None, "it holds while its file is missing");
+    std::fs::write(dir.path().join("go"), "").unwrap();
+    assert_eq!(held.ended(30), Some(0));
+
+    // A failed test removes its directory: the fixture gives up instead of polling forever.
+    let dir = tempfile::tempdir().unwrap();
+    let mut held = Held::start(dir.path(), &[], &[]);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(held.ended(0), None, "it holds while its directory remains");
+    dir.close().unwrap();
+    assert_eq!(
+        held.ended(30),
+        Some(125),
+        "it outlived its test's directory"
+    );
+}
+
+#[test]
+fn hs2_cs791h_a_held_fixture_ends_when_its_owner_exits() {
+    let dir = tempfile::tempdir().unwrap();
+    // The owner stands for a test process that is killed and removes nothing.
+    let mut owner = std::process::Command::new(fake_agent())
+        .args(["--hold-ms", "60000"])
+        .spawn()
+        .expect("spawn the owner");
+    let pid = owner.id().to_string();
+    let mut held = Held::start(dir.path(), &["--owner-pid", &pid], &[]);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(held.ended(0), None, "it holds while its owner runs");
+    owner.kill().unwrap();
+    owner.wait().unwrap();
+    assert_eq!(held.ended(30), Some(125), "it outlived its owner");
+    assert!(dir.path().is_dir(), "only the owner's exit ended it");
+}
+
+#[test]
+fn hs2_cs791h_a_held_fixture_ends_after_its_bound() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut held = Held::start(dir.path(), &[], &[("HS_FAKE_AGENT_WAIT_LIMIT_MS", "1500")]);
+    assert_eq!(held.ended(30), Some(125), "it held past its bound");
+    assert!(!dir.path().join("go").exists());
+}

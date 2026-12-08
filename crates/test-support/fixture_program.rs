@@ -26,6 +26,12 @@
 //! | `sleep 30 & …` | `--spawn-hold-ms 30000 …` |
 //! | `test -z "${NAME+x}"` / `test -n "$NAME"` | `--require-unset NAME` / `--require-set NAME` |
 //!
+//! HS2-CS791H: a held fixture never outlives its test. `--wait-file` gives up (status 125)
+//! when its file's directory is removed, as a failed test's temporary directory is, after
+//! ten minutes (nextest's own limit), and, given `--owner-pid <pid>` earlier in the script,
+//! once that process has exited. [`owned`] adds the test process as that owner. A `sh` wait
+//! loop has none of these bounds and polled forever once its test was gone.
+//!
 //! The binary is built with the workspace (`cargo nextest run --workspace` builds it). Include
 //! this file with `#[path = "../../test-support/fixture_program.rs"] mod fixture_program;`;
 //! it brings its own copies of `workspace_bin` and `first_launch`.
@@ -52,4 +58,11 @@ pub fn path() -> String {
         .into_os_string()
         .into_string()
         .expect("UTF-8 target directory")
+}
+
+/// HS2-CS791H: the script `flags` (one `--run` argument) owned by this test process, so a
+/// held `--wait-file` in it ends once the test exits, even when the test is killed.
+#[allow(dead_code)] // HS2-CS791H: only the suites that hold steps use it.
+pub fn owned(flags: &str) -> String {
+    format!("--owner-pid {} {flags}", std::process::id())
 }
