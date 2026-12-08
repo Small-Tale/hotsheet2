@@ -315,3 +315,76 @@ describe('TicketBoard', () => {
     }
   });
 });
+
+describe('TicketBoard read-only signal variant (HS2-MSQQVP)', () => {
+  it('heads a column with its title and count only, without the Select all button', () => {
+    const markup = String(
+      TicketBoardColumn({ id: 'blocked', title: 'Blocked', tickets: [ticket], totalCount: 2, header: 'heading' }),
+    );
+    expect(markup).toContain('data-header="heading"');
+    expect(markup).toContain('<span class="ticket-board-column__title">Blocked</span>');
+    expect(markup).toContain('aria-label="2 tickets"');
+    expect(markup).not.toContain('data-action="select-ticket-column"');
+    expect(markup).not.toContain('Select all');
+    expect(markup).not.toMatch(/<button[^>]*ticket-board-column__header/);
+    // The default stays the Select all button.
+    expect(String(TicketBoardColumn({ id: 'blocked', title: 'Blocked', tickets: [] }))).toContain(
+      'aria-label="Select all Blocked tickets"',
+    );
+    const css = readFileSync(resolve(import.meta.dirname, 'ticket-board-column.css'), 'utf8');
+    // Only the button reacts to hover; the heading keeps the default cursor.
+    expect(css).toMatch(/button\.ticket-board-column__header:hover/);
+    expect(css).toMatch(/ticket-board-column__header\[data-header='heading'\][^}]*cursor: default/);
+  });
+
+  it('places trailing items after the cards and outside the listbox', () => {
+    const plain = String(TicketBoardColumn({ id: 'blocked', title: 'Blocked', tickets: [ticket] })),
+      markup = String(
+        TicketBoardColumn({
+          id: 'blocked',
+          title: 'Blocked',
+          tickets: [ticket],
+          header: 'heading',
+          totalCount: 2,
+          trailing: { count: 1, content: TicketBoardColumn({ id: 'trailing-probe', title: 'Probe', tickets: [] }) },
+        }),
+      );
+    expect(plain).not.toContain('trailing-probe');
+    // The trailing items are counted, so the column never reads as still loading.
+    expect(markup).toContain('aria-label="2 tickets"');
+    expect(markup).not.toContain('data-ticket-progressive-loading');
+    expect(
+      String(
+        TicketBoardColumn({ id: 'blocked', title: 'Blocked', tickets: [ticket], totalCount: 2, header: 'heading' }),
+      ),
+    ).toContain('1 of 2 loaded');
+    const card = markup.indexOf('data-key="ticket:HS2-BOARD"'),
+      listbox = markup.indexOf('role="listbox"'),
+      trailing = markup.indexOf('data-column-id="trailing-probe"');
+    expect(card).toBeGreaterThan(listbox);
+    expect(trailing).toBeGreaterThan(card);
+    // Inside the scroller (whose own tag opens before the slice) every div, the listbox among them, has closed.
+    const scroller = markup.slice(markup.indexOf('data-key="ticket-column-scroll:blocked"'), trailing);
+    const opened = (scroller.match(/<div\b/g) ?? []).length,
+      closed = (scroller.match(/<\/div>/g) ?? []).length;
+    expect(opened - closed).toBe(0);
+  });
+
+  it('leaves the workspace selection root off and carries root attributes and the track inset', () => {
+    const columns = [{ id: 'blocked', title: 'Blocked', tickets: [ticket] }];
+    const markup = String(
+      TicketBoard({
+        columns,
+        selectionRoot: false,
+        inset: 'none',
+        rootAttributes: { 'data-milestone-signals': 'true' },
+      }),
+    );
+    expect(markup).not.toContain('data-ticket-selection-root');
+    expect(markup).toContain('data-milestone-signals="true"');
+    expect(markup).toContain('data-inset="none"');
+    const defaults = String(TicketBoard({ columns }));
+    expect(defaults).toContain('data-ticket-selection-root="true"');
+    expect(defaults).not.toContain('data-inset="none"');
+  });
+});

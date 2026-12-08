@@ -42,8 +42,12 @@
   margin: 0;
   font: inherit;
 }
+/* A heading-only header (HS2-MSQQVP) names the column without acting, so it keeps the default cursor. */
+.ticket-board-column__header[data-header='heading'] {
+  cursor: default;
+}
 /* Hover and keyboard focus feedback for the column select button. */
-.ticket-board-column__header:hover {
+button.ticket-board-column__header:hover {
   background: var(--wa-color-neutral-fill-quiet);
 }
 .ticket-board-column__header:focus-visible {

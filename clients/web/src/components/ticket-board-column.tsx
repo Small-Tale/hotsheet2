@@ -4,6 +4,7 @@ import { Badge } from '@kerfjs/ui/badge';
 import { List } from '@kerfjs/ui/list';
 import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
+import type { SafeHtml } from 'kerfjs/jsx-runtime';
 
 import { boardColumnStatus } from '../board-pagination';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
@@ -34,6 +35,17 @@ export interface TicketBoardColumnProps {
    * columns, so they set false and accept no ticket drop.
    */
   droppable?: boolean;
+  /**
+   * `select` (default): the header is the "Select all" button. `heading`: the title and count only,
+   * for a surface with no ticket selection to extend, such as the milestone inspector (HS2-MSQQVP).
+   */
+  header?: 'select' | 'heading';
+  /**
+   * Plain items after the column's cards, outside its listbox: the milestone inspector's signal
+   * tickets whose rows could not be read (HS2-MSQQVP). `count` is how many of `totalCount` they are,
+   * so they never read as tickets still loading.
+   */
+  trailing?: { count: number; content: SafeHtml };
 }
 
 export function TicketBoardColumn({
@@ -49,8 +61,20 @@ export function TicketBoardColumn({
   dropGroup,
   dropTarget = false,
   droppable = true,
+  header = 'select',
+  trailing,
 }: TicketBoardColumnProps) {
-  const dropStatus = id === 'not-started' ? 'not_started' : id;
+  const dropStatus = id === 'not-started' ? 'not_started' : id,
+    heading = (
+      <>
+        <span class="ticket-board-column__title">{title}</span>
+        <span class="ticket-board-column__count" title={countPartial ? `At least ${totalCount} tickets` : undefined}>
+          <Badge size="compact" label={`${countPartial ? 'At least ' : ''}${totalCount} tickets`}>
+            {totalCount}
+          </Badge>
+        </span>
+      </>
+    );
   return (
     <section
       class="ticket-board-column"
@@ -64,22 +88,20 @@ export function TicketBoardColumn({
     >
       <header>
         <h2 id={`ticket-column-${id}`}>
-          <button
-            type="button"
-            class="ticket-board-column__header"
-            {...TICKET_SELECTION_ACTIONS.selectTicketColumn.attrs}
-            aria-label={`Select all ${title} tickets`}
-          >
-            <span class="ticket-board-column__title">{title}</span>
-            <span
-              class="ticket-board-column__count"
-              title={countPartial ? `At least ${totalCount} tickets` : undefined}
-            >
-              <Badge size="compact" label={`${countPartial ? 'At least ' : ''}${totalCount} tickets`}>
-                {totalCount}
-              </Badge>
+          {header === 'heading' ? (
+            <span class="ticket-board-column__header" data-header="heading">
+              {heading}
             </span>
-          </button>
+          ) : (
+            <button
+              type="button"
+              class="ticket-board-column__header"
+              {...TICKET_SELECTION_ACTIONS.selectTicketColumn.attrs}
+              aria-label={`Select all ${title} tickets`}
+            >
+              {heading}
+            </button>
+          )}
         </h2>
       </header>
       <div
@@ -121,7 +143,7 @@ export function TicketBoardColumn({
             {continuation ? (
               <TicketPageMore loading={continuation.loading} />
             ) : (
-              totalCount > tickets.length && (
+              totalCount > tickets.length + (trailing?.count ?? 0) && (
                 <Row hAlign="center" controlInsets="tb">
                   <Text variant="p" tone="quiet" size="compact" role="status" data-ticket-progressive-loading="true">
                     {tickets.length} of {countPartial ? 'at least ' : ''}
@@ -132,6 +154,7 @@ export function TicketBoardColumn({
             )}
           </List>
         </div>
+        {trailing?.content}
       </div>
     </section>
   );

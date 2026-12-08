@@ -25,6 +25,15 @@ export interface TicketBoardProps {
   start?: ColumnTrackStart;
   /** The Queue Columns View milestone focus strip above the columns (HS2-HC6CVE). */
   focus?: MilestoneFocusStripProps;
+  /**
+   * Whether a click on the board's empty space clears the workspace selection (default). The
+   * milestone inspector's signal board has no workspace selection, so it sets false (HS2-MSQQVP).
+   */
+  selectionRoot?: boolean;
+  /** The ColumnTrack's inline edge clearance; `none` puts the columns flush with the board's edges. */
+  inset?: 'default' | 'none';
+  /** Extra `data-*` attributes on the board root, such as the inspector's signal-list target (HS2-MSQQVP). */
+  rootAttributes?: Readonly<Record<`data-${string}`, string>>;
 }
 
 export function TicketBoard({
@@ -34,6 +43,9 @@ export function TicketBoard({
   layout = 'grid',
   start,
   focus,
+  selectionRoot = true,
+  inset,
+  rootAttributes,
 }: TicketBoardProps) {
   // A layout switch remounts the board so a paged scroll offset never strands the grid mid-column.
   const empty = columns.every(
@@ -50,7 +62,8 @@ export function TicketBoard({
       data-key={layout === 'grid' ? 'ticket-board' : `ticket-board:${layout}`}
       data-component="ticket-board"
       data-layout={layout}
-      {...VIEWS_AND_SAVED_VIEWS_TARGETS.ticketSelectionRoot.attrs}
+      {...rootAttributes}
+      {...(selectionRoot ? VIEWS_AND_SAVED_VIEWS_TARGETS.ticketSelectionRoot.attrs : {})}
       role="group"
       aria-label={label}
     >
@@ -60,6 +73,7 @@ export function TicketBoard({
         <ColumnTrack
           layout={layout === 'grid' ? 'scroll' : 'paged'}
           start={start}
+          inset={inset}
           minColumnWidth={px(250)}
           peek={px(24)}
         >

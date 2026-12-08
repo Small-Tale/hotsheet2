@@ -489,6 +489,20 @@ describe('web ESLint policy', () => {
     expect(source).toMatch(/import \{ TicketRow, type TicketRowProps \} from '\.\/ticket-row';/);
     expect(source).not.toMatch(/class="milestone-[^"]*(?:card|ticket)/);
   });
+  it('hs2_msqqvp_milestone_signal_columns reuse the shared board column without a sunken panel', () => {
+    // Reviewer correction (HS2-MSQQVP): the inspector's signal categories are the grid ticket
+    // sidebar's column board (TicketBoard + TicketBoardColumn), never a copied column, and they sit on
+    // the inspector's own surface (HS2-K92FGN), not a SunkenPanel.
+    const source = readFileSync(new URL('components/milestone-inspector.tsx', import.meta.url), 'utf8').replace(
+      /^\s*(?:\/\/|\*).*$/gm,
+      '',
+    );
+    expect(source).toMatch(/import \{ TicketBoard \} from '\.\/ticket-board';/);
+    expect(source).toMatch(/<TicketBoard\b/);
+    expect(source).toMatch(/header: 'heading'/);
+    expect(source).not.toMatch(/SunkenPanel|sunken-panel/);
+    expect(source).not.toMatch(/ColumnTrack|class="[^"]*column/);
+  });
   it('hs2_c8p3dq_ticket_card_context_line has one neutral name everywhere', () => {
     // Reviewer correction (HS2-C8P3DQ): the ticket card's context line serves the Orchestration view,
     // the Workers view and the milestone inspector, so it is named for itself, not for Orchestration.

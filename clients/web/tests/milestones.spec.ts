@@ -6,6 +6,7 @@ import { openMockedProject } from './open-mocked-project';
 import { orchestrateSelf, scheduler, TARGET } from './orchestration-real-fixtures';
 import { phoneTopView } from './phone-stack';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
@@ -727,5 +728,238 @@ test('offers the ticket context menu on inspector cards for that ticket alone (H
     await expect(blockerRow).toHaveAttribute('data-selected', 'true');
   } finally {
     await server.stop(page);
+  }
+});
+
+/** The board's horizontal geometry: each column's leading edge from the track's, and the scroll offset. */
+async function signalTrack(board: ReturnType<Page['locator']>) {
+  return board.locator('[data-component="column-track"]').evaluate((track) => ({
+    scrollLeft: Math.round(track.scrollLeft),
+    width: track.getBoundingClientRect().width,
+    insets: [...track.querySelectorAll('[data-component="ticket-board-column"]')].map((column) =>
+      Math.round(column.getBoundingClientRect().left - track.getBoundingClientRect().left),
+    ),
+    widths: [...track.querySelectorAll('[data-component="ticket-board-column"]')].map(
+      (column) => column.getBoundingClientRect().width,
+    ),
+  }));
+}
+
+/** A partial horizontal wheel past half a column snaps the next column flush with the track's edge. */
+async function swipeSignalColumns(page: Page, board: ReturnType<Page['locator']>) {
+  const track = board.locator('[data-component="column-track"]');
+  const { widths } = await signalTrack(board);
+  const inset = async (index: number) => (await signalTrack(board)).insets[index];
+  await track.hover();
+  await page.mouse.wheel(Math.round(widths[0] * 0.7), 0);
+  await expect.poll(() => inset(1), { timeout: 5_000 }).toBe(0);
+  await page.mouse.wheel(Math.round(widths[0] * 0.7), 0);
+  await expect.poll(() => inset(2), { timeout: 5_000 }).toBeLessThanOrEqual(24);
+  // A short wheel back settles on the previous column start again, and a long one on the first.
+  await page.mouse.wheel(-Math.round(widths[0] * 0.8), 0);
+  await expect.poll(() => inset(1), { timeout: 5_000 }).toBe(0);
+  await page.mouse.wheel(-Math.round(widths[0] * 1.5), 0);
+  await expect.poll(async () => (await signalTrack(board)).scrollLeft, { timeout: 5_000 }).toBe(0);
+  await expect.poll(() => inset(0), { timeout: 5_000 }).toBe(0);
+}
+
+test('shows milestone signals as swipeable columns on the inspector surface (HS2-MSQQVP)', async ({
+  page,
+  browserName,
+}, testInfo) => {
+  test.setTimeout(300_000);
+  const server = await realTicketServer();
+  const checkout = `/checkouts/${server.checkoutId}`;
+  try {
+    // Past due, so every open member is also At Risk (overdue); members without details Need Answers.
+    const { milestone } = await server.request<MilestoneWrite>(`${checkout}/milestones`, 'POST', {
+      title: 'Column Release',
+      due_on: day(-2),
+    });
+    const blocker = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+      title: 'Sign the installer',
+      details: 'Synthetic blocker outside the milestone.',
+    });
+    const blocked = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+      title: 'Publish the release notes',
+      details: 'Synthetic blocked member.',
+      milestone: milestone.id,
+      blocked_by: [blocker.id],
+    });
+    const questions: FullTicket[] = [];
+    for (let index = 1; index <= 6; index += 1)
+      questions.push(
+        await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+          title: `Answer launch question ${index}`,
+          milestone: milestone.id,
+        }),
+      );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await connectProject(page, browserName, server);
+    await openMilestoneSettings(page);
+    const milestoneCard = page.locator(`[data-settings-card-id="${milestone.id}"]`);
+    await milestoneCard.click();
+    const heading = page.getByRole('heading', { name: milestone.title, exact: true });
+    const board = page.getByRole('group', { name: 'Milestone Signals' });
+    const column = (id: string) => board.locator(`[data-column-id="signal-${id}"]`);
+    const count = (id: string) => column(id).locator('.ticket-board-column__count');
+    const card = (ticket: FullTicket) => board.getByRole('option', { name: `${ticket.slug}: ${ticket.title}` }).first();
+    const dialogReader = page.locator('dialog[data-reader-active="true"]');
+    const phoneReader = page.locator(
+      '#app-compact-navigation [data-nav-key^="reader:"][data-nav-active="true"]:not([data-nav-exiting]):not([data-nav-chrome-copy])',
+    );
+
+    const verify = async (label: string, scheme: string, phone: boolean) => {
+      await expect(board).toBeVisible();
+      // One column per category in order, each headed by its title and count only.
+      await expect(board.locator('[data-component="ticket-board-column"]')).toHaveCount(3);
+      await expect(board).toHaveAttribute('data-layout', 'paged');
+      for (const [id, title, total] of [
+        ['blocked', 'Blocked', 1],
+        ['at-risk', 'At Risk', 7],
+        ['needs-answers', 'Needs Answers', 6],
+      ] as const) {
+        await expect(column(id).locator('.ticket-board-column__title')).toHaveText(title);
+        await expect(count(id)).toHaveText(String(total));
+        await expect(column(id).getByRole('option')).toHaveCount(total);
+      }
+      await expect(board.getByRole('button', { name: /Select all/ })).toHaveCount(0);
+      // No sunken panel: the columns sit on the inspector's own surface.
+      await expect(page.locator('.kui-sunken-panel', { has: board })).toHaveCount(0);
+      await expect(board).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(card(blocked).locator('[data-context-line-part="state"]')).toContainText(
+        'Waiting on 1 unfinished ticket',
+      );
+      // One column nearly fills the inspector while the next one peeks in.
+      const geometry = await signalTrack(board);
+      expect(geometry.widths[0]).toBeGreaterThan(geometry.width * 0.8);
+      expect(geometry.widths[0]).toBeLessThan(geometry.width);
+      expect(geometry.insets[1]).toBeLessThan(geometry.width);
+
+      // The whole inspector scrolls: columns are as tall as their cards, and the milestone header
+      // scrolls away with them.
+      const columnsScroll = await board
+        .locator('.ticket-board-column__tickets')
+        .evaluateAll((scrollers) => scrollers.map((scroller) => scroller.scrollHeight - scroller.clientHeight));
+      expect(columnsScroll.every((overflow) => overflow <= 1)).toBe(true);
+      const scrolled = await board.evaluate((element) => {
+        let owner = element.parentElement;
+        while (
+          owner &&
+          !(owner.scrollHeight > owner.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(owner).overflowY))
+        )
+          owner = owner.parentElement;
+        if (!owner) return undefined;
+        owner.scrollTop = owner.scrollHeight;
+        return { top: owner.getBoundingClientRect().top, scrollTop: owner.scrollTop };
+      });
+      expect(scrolled?.scrollTop).toBeGreaterThan(0);
+      await expect.poll(async () => (await heading.boundingBox())?.y ?? 0).toBeLessThan(scrolled?.top ?? 0);
+      await expect(column('at-risk').getByRole('option').last()).toBeInViewport();
+      await waitForSettledMotion(page);
+      await page.screenshot({ path: testInfo.outputPath(`hs2-msqqvp-${label}-${scheme}-scrolled.png`) });
+      await heading.scrollIntoViewIfNeeded();
+      await expect(heading).toBeInViewport();
+      await waitForSettledMotion(page);
+      await page.screenshot({ path: testInfo.outputPath(`hs2-msqqvp-${label}-${scheme}.png`) });
+
+      await swipeSignalColumns(page, board);
+      // Swipe to the At Risk column, capture it, and open one of its cards in the reader.
+      await board.locator('[data-component="column-track"]').evaluate((track) => {
+        track.scrollTo({
+          left:
+            track.querySelectorAll('[data-component="ticket-board-column"]')[1].getBoundingClientRect().left -
+            track.getBoundingClientRect().left +
+            track.scrollLeft,
+          behavior: 'instant',
+        });
+      });
+      await expect.poll(async () => (await signalTrack(board)).insets[1]).toBe(0);
+      await waitForSettledMotion(page);
+      await page.screenshot({ path: testInfo.outputPath(`hs2-msqqvp-${label}-${scheme}-at-risk.png`) });
+      await card(questions[0]).scrollIntoViewIfNeeded();
+      await card(questions[0]).click();
+      const reader = phone ? phoneReader : dialogReader;
+      await expect(reader).toBeVisible();
+      await expect(reader.getByText(questions[0].title).first()).toBeVisible();
+      if (phone) {
+        await page.locator('#app-compact-navigation [data-nav-back]').first().click();
+        await expect(phoneReader).toHaveCount(0);
+      } else {
+        await dialogReader.getByRole('button', { name: 'Close Ticket Reader' }).click();
+        await expect(dialogReader).toHaveCount(0);
+      }
+      await expect(card(questions[0])).toHaveAttribute('aria-selected', 'false');
+      await board.locator('[data-component="column-track"]').evaluate((track) => {
+        track.scrollTo({ left: 0, behavior: 'instant' });
+      });
+    };
+
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width, height] of [
+        ['1440', 1440, 900],
+        ['1100', 1100, 800],
+        ['390', 390, 844],
+        ['1440-after-390', 1440, 900],
+      ] as const) {
+        await test.step(`${scheme} ${label}`, async () => {
+          await page.setViewportSize({ width, height });
+          const phone = width < 600;
+          if (phone) {
+            // As the other inspector specs do: wait for the settled compact stack, then open the
+            // inspector from the milestone card, retrying a tap the stack replaced (HS2-R2XQ47).
+            await expect(phoneTopView(page)).toBeVisible();
+            await expect(async () => {
+              // Sub-budget action cap (HS2-4DCFMG): bounds one toPass attempt so a replaced tap retries.
+              if (!(await board.isVisible())) await milestoneCard.click({ timeout: 2_000 });
+              await expect(board).toBeVisible({ timeout: 2_000 });
+            }).toPass();
+          } else await expect.poll(async () => (await page.locator('#app-left-rail').boundingBox())?.x).toBe(0);
+          await verify(label, scheme, phone);
+        });
+      }
+    }
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('ends a signal column with plain items for tickets whose rows were not read (HS2-MSQQVP)', async ({
+  page,
+}, testInfo) => {
+  for (const [label, width] of [
+    ['wide', 1440],
+    ['narrow', 390],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/ux-demo?component=milestone-inspector');
+    const example = page.getByRole('region', { name: 'Signal Columns' });
+    const board = example.getByRole('group', { name: 'Milestone Signals' });
+    const blocked = board.locator('[data-column-id="signal-blocked"]');
+    await expect(board.locator('[data-component="ticket-board-column"]')).toHaveCount(3);
+    // Blocked counts its card and the unread ticket; the unread one is a plain item after the card,
+    // outside the column's listbox.
+    await expect(blocked.locator('.ticket-board-column__count')).toHaveText('2');
+    await expect(blocked.getByRole('option')).toHaveCount(1);
+    const plain = blocked.locator('[data-milestone-ticket-slug="LP-5"]');
+    await expect(plain).toContainText('Archive the beta feedback board');
+    await expect(plain).toContainText('Waiting on 1 unfinished ticket');
+    await expect(blocked.getByRole('listbox').locator('[data-milestone-ticket-slug]')).toHaveCount(0);
+    // The unread ticket is counted, not shown as a ticket still loading.
+    await expect(board.locator('[data-ticket-progressive-loading]')).toHaveCount(0);
+    const [cardBottom, plainTop] = await Promise.all([blocked.getByRole('option').boundingBox(), plain.boundingBox()]);
+    expect(plainTop!.y).toBeGreaterThan(cardBottom!.y + cardBottom!.height - 1);
+    await expect(board.locator('[data-column-id="signal-at-risk"] .ticket-board-column__count')).toHaveText('2');
+    await expect(board.locator('[data-column-id="signal-needs-answers"] .ticket-board-column__count')).toHaveText('1');
+    await swipeSignalColumns(page, board);
+    // While the member rows load every signal is a plain item in its column.
+    const loading = page.getByRole('region', { name: 'Member Rows Loading' });
+    await expect(loading.getByRole('option')).toHaveCount(0);
+    await expect(loading.locator('[data-milestone-ticket-slug="LP-1"]')).toBeVisible();
+    await expect(loading.locator('.ticket-board-column__count')).toHaveText('1');
+    await example.scrollIntoViewIfNeeded();
+    await waitForSettledMotion(page);
+    await example.screenshot({ path: testInfo.outputPath(`hs2-msqqvp-demo-${label}.png`) });
   }
 });

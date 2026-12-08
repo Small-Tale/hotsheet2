@@ -4,7 +4,6 @@ import { EmptyState } from '@kerfjs/ui/empty-state';
 import { Grid } from '@kerfjs/ui/grid';
 import { List } from '@kerfjs/ui/list';
 import { ListActionRow } from '@kerfjs/ui/list-action-row';
-import { ListHeader } from '@kerfjs/ui/list-header';
 import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu, type PopupMenuEntry } from '@kerfjs/ui/popup-menu';
@@ -12,7 +11,6 @@ import { ProgressBar } from '@kerfjs/ui/progress-bar';
 import { Row } from '@kerfjs/ui/row';
 import { Spacer } from '@kerfjs/ui/spacer';
 import { StateBanner } from '@kerfjs/ui/state-banner';
-import { SunkenPanel } from '@kerfjs/ui/sunken-panel';
 import { Text } from '@kerfjs/ui/text';
 import { ToolbarButton, ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import { CalendarDays, Ellipsis, Filter, FlagOff, MoveRight, Pencil, RotateCcw, Trash2 } from 'lucide';
@@ -28,6 +26,8 @@ import {
   signalTickets,
 } from '../milestone-display';
 import { inspectorToggle, type SidebarPanelParts } from './sidebar-panel';
+import { TicketBoard } from './ticket-board';
+import type { TicketBoardColumnProps } from './ticket-board-column';
 import { TicketRow, type TicketRowProps } from './ticket-row';
 
 /** The shared ticket cards for a signal section, when the inspected milestone's rows have loaded (HS2-TB9YAR). */
@@ -36,24 +36,34 @@ export interface MilestoneInspectorCards {
   row: (ticket: WireTicketRow) => TicketRowProps;
 }
 
-function signalCard(entry: SignalTicket, cards: MilestoneInspectorCards | undefined) {
-  const { ticket, key, codes, detail, tone } = entry,
+/**
+ * The shared ticket card's props for a signal ticket whose row has loaded (HS2-TB9YAR). The reasons
+ * ride its context line; Up Next, dragging and groups belong to the ticket views, not the inspector.
+ */
+function signalCardProps(entry: SignalTicket, cards: MilestoneInspectorCards | undefined): TicketRowProps | undefined {
+  const { key, detail, tone } = entry,
     wire = cards?.rows?.[key];
-  if (wire)
-    // The shared ticket card the list, Columns and Workers show; the reasons ride its context line.
-    // Up Next and dragging belong to the ticket views, not the inspector.
-    return (
-      <TicketRow
-        {...cards.row(wire)}
-        qualifiedId={key}
-        presentation="column"
-        selected={false}
-        upNextEligible={false}
-        draggable={false}
-        contextLine={{ state: detail, stateTone: tone }}
-      />
-    );
-  // Before the rows load, or for a ticket its source could not read, the signal keeps its identity.
+  if (!wire) return undefined;
+  return {
+    ...cards.row(wire),
+    qualifiedId: key,
+    group: undefined,
+    groupName: undefined,
+    selected: false,
+    upNextEligible: false,
+    draggable: false,
+    contextLine: { state: detail, stateTone: tone },
+  };
+}
+
+function signalCard(entry: SignalTicket, cards: MilestoneInspectorCards | undefined) {
+  const { ticket, key, codes, detail } = entry,
+    card = signalCardProps(entry, cards);
+  if (card)
+    // The shared ticket card the list, Columns and Workers show.
+    return <TicketRow {...card} presentation="column" />;
+  // Before the rows load, or for a ticket its source could not read, the signal keeps its identity
+  // as a plain item at the end of its column (HS2-MSQQVP).
   return (
     <ListItem
       action={MILESTONE_ACTIONS.openTicket.value}
@@ -73,34 +83,56 @@ function signalCard(entry: SignalTicket, cards: MilestoneInspectorCards | undefi
   );
 }
 
-function signalSection(title: string, signals: readonly MilestoneSignal[], cards?: MilestoneInspectorCards) {
+/**
+ * One signal column (HS2-MSQQVP): the shared ticket cards, then the tickets without a loaded row as
+ * plain items; the header counts both. Undefined when the category has no signals.
+ */
+export function signalColumn(
+  id: string,
+  title: string,
+  signals: readonly MilestoneSignal[],
+  cards?: MilestoneInspectorCards,
+): TicketBoardColumnProps | undefined {
   const entries = signalTickets(signals);
   if (!entries.length) return undefined;
-  const countLabel = `${entries.length} ${title.toLowerCase()}`;
-  if (!cards?.rows)
-    return (
-      <List gap="xs" rootAttributes={{ 'data-key': title }}>
-        <ListHeader label={title} count={entries.length} countLabel={countLabel} />
-        {entries.map((entry) => signalCard(entry, cards))}
-      </List>
-    );
-  // The shared cards sit on a lowered panel under their header, as a ticket group's members do, so
-  // the surface-coloured cards read as cards on the inspector (HS2-TB9YAR).
-  // The panel keeps the inspector's 8px side inset, aligned with the framed counts above it.
+  const tickets = entries.flatMap((entry) => signalCardProps(entry, cards) ?? []),
+    unloaded = entries.filter((entry) => !cards?.rows?.[entry.key]);
+  return {
+    id,
+    title,
+    tickets,
+    totalCount: entries.length,
+    header: 'heading',
+    droppable: false,
+    trailing: unloaded.length
+      ? {
+          count: unloaded.length,
+          content: (
+            <List gap="xs" rootAttributes={{ 'data-key': `${id}:unloaded` }}>
+              {unloaded.map((entry) => signalCard(entry, cards))}
+            </List>
+          ),
+        }
+      : undefined,
+  };
+}
+
+/**
+ * The signal columns (HS2-MSQQVP): the grid ticket sidebar's paged column board, one column per
+ * category, swiped sideways while the inspector itself scrolls vertically. A lone column fills the
+ * width with nothing peeking. The columns sit on the inspector's own surface, with no sunken panel.
+ */
+function signalBoard(columns: TicketBoardColumnProps[]) {
+  if (!columns.length) return undefined;
   return (
-    <List controlInsets="rl" rootAttributes={{ 'data-key': title }}>
-      <SunkenPanel>
-        <ListHeader label={title} count={entries.length} countLabel={countLabel} leadingEdge="summary-row" />
-        <List
-          gap="xs"
-          selectionMode="single"
-          ariaLabel={`${title} Tickets`}
-          rootAttributes={{ 'data-key': `${title}:cards`, ...MILESTONE_SIGNALS_TARGET.attrs }}
-        >
-          {entries.map((entry) => signalCard(entry, cards))}
-        </List>
-      </SunkenPanel>
-    </List>
+    <TicketBoard
+      columns={columns}
+      label="Milestone Signals"
+      layout={columns.length > 1 ? 'paged' : 'grid'}
+      inset="none"
+      selectionRoot={false}
+      rootAttributes={MILESTONE_SIGNALS_TARGET.attrs}
+    />
   );
 }
 
@@ -271,9 +303,13 @@ export function milestoneInspectorPanel(
         )}
         {progress.unavailable.length > 0 && <StateBanner title="Some Ticket Sources Are Unavailable" tone="warning" />}
         {stats(progress)}
-        {signalSection('Blocked', blocked, cards)}
-        {signalSection('At Risk', atRisk, cards)}
-        {signalSection('Needs Answers', clarity, cards)}
+        {signalBoard(
+          [
+            signalColumn('signal-blocked', 'Blocked', blocked, cards),
+            signalColumn('signal-at-risk', 'At Risk', atRisk, cards),
+            signalColumn('signal-needs-answers', 'Needs Answers', clarity, cards),
+          ].filter((column) => column !== undefined),
+        )}
       </List>
     ),
     footer: (

@@ -2291,7 +2291,9 @@ inspector's Back action and type a long title to inspect wrapping.
 Create a milestone from the header and edit its title, optional description, and due date.
 Verify a failed edit preserves the draft. Check **Show Tickets**, double-click (edits), the card's
 context menu, and keyboard access through the inspector toolbar. Open a signal's ticket and confirm it is
-the one named by the row. Close with open tickets, try leaving them in place, reopen, then close
+the one named by the row. On a trackpad and on a phone, swipe the Blocked, At Risk and Needs
+Answers columns and confirm each swipe settles on a column, the counts match the cards, and the
+whole inspector scrolls vertically (HS2-MSQQVP). Close with open tickets, try leaving them in place, reopen, then close
 and move them to another open milestone. Delete after confirmation and check that tickets remain.
 With Settings → Milestones open, change a member and rename the milestone through the CLI. Check
 that the roll-up and title update through the existing change stream.

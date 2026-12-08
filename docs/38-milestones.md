@@ -518,11 +518,17 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   status counts, and **Blocked**, **At Risk**, and **Needs Answers** sections. Each signal opens its
   ticket by click or keyboard, by its source-qualified identity, in the linked ticket reader (pushed on
   a phone), whether or not the current ticket list has loaded it; closing the reader returns to the
-  inspected milestone (HS2-Q4BW16). Each section shows its tickets as the shared ticket cards the
-  list and Columns use, on a lowered panel like a ticket group, one card per ticket with its reasons
+  inspected milestone (HS2-Q4BW16). The sections are swipeable columns, one per category with
+  signals, using the grid ticket sidebar's column board: one near-full-width column with the next
+  peeking, snapping to a column when a swipe is released; a lone category fills the width. Each
+  column is headed by its title and count only (no Select all), sits on the inspector's own surface
+  without a lowered panel, and is as tall as its cards; the whole inspector scrolls vertically, so the
+  milestone header scrolls away with the columns (HS2-MSQQVP). Each column shows its tickets as the
+  shared ticket cards the list and Columns use, one card per ticket with its reasons
   on the card's context line (warning, or danger for a red gate or overdue); the cards come from the
   milestone's member rows, reloaded with each roll-up refresh and after any ticket change, including this client's own edits (HS2-9WXBGF). Until they load, or for a ticket its
-  source cannot read, the section lists the ticket's title and reason. Inspector cards open the
+  source cannot read, the ticket is a plain item with its title and reason at the end of its
+  column, counted in the column's header (HS2-MSQQVP). Inspector cards open the
   reader and never select workspace tickets, offer Up Next or drag (HS2-TB9YAR). Right-clicking a
   card, or its keyboard context-menu key, opens the ticket context menu for that ticket alone, even
   when the ticket list has not loaded it. The workspace selection is unchanged. Up Next is absent,

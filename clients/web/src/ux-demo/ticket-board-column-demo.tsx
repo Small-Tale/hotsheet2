@@ -1,4 +1,6 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
+import { List } from '@kerfjs/ui/list';
+import { ListItem } from '@kerfjs/ui/list-item';
 
 import { TicketBoardColumn } from '../components/ticket-board-column';
 import { DemoEvent } from './components/demo-event';
@@ -15,6 +17,33 @@ export function TicketBoardColumnDemo() {
         viewport={{ width: 'compact', height: 'app' }}
       >
         <TicketBoardColumn id="in-progress-demo" title="In progress" tickets={tickets} />
+      </CatalogExample>
+      <CatalogExample
+        label="Heading and Trailing Items"
+        note="The milestone inspector's read-only header (title and count, no Select all) with a plain item after the cards for a ticket whose row could not be read (HS2-MSQQVP)."
+        viewport={{ width: 'compact' }}
+      >
+        <TicketBoardColumn
+          id="blocked-demo"
+          title="Blocked"
+          tickets={tickets.slice(0, 1)}
+          totalCount={2}
+          header="heading"
+          droppable={false}
+          trailing={{
+            count: 1,
+            content: (
+              <List gap="xs">
+                <ListItem
+                  label="Sign the release installer"
+                  description="Waiting for the signing certificate"
+                  density="compact"
+                  multiline
+                />
+              </List>
+            ),
+          }}
+        />
       </CatalogExample>
       <DemoEvent>{collectionEvent.value}</DemoEvent>
     </>
