@@ -374,3 +374,99 @@ test('a one-card board drop changes only the dragged source of a shared slug (HS
   await expect(board.locator('[data-column-id="not-started"] [data-ticket-key="alpha:7"]')).toBeVisible();
   expect(rows.find((item) => item.id === 'alpha-7')?.status).toBe('not_started');
 });
+
+// HS2-XQH0MD: presentation-only DOM reads (row motion, focus return after the reader closes, and the
+// expanded state of a long title) match rows by `data-ticket-key`, so a same-slug sibling is untouched.
+test('a cross-column move animates and hides only the moved source of a shared slug (HS2-XQH0MD)', async ({ page }) => {
+  await open(page, fixtures());
+  const control = page.getByRole('button', { name: 'Columns View', exact: true });
+  await control.click();
+  await expect(control).toHaveAttribute('data-selected', 'true');
+  const board = page.locator('[data-component="ticket-board"]'),
+    card = board.locator('[data-action="select-ticket-row"][data-ticket-key="beta:7"]'),
+    started = board.locator('[data-column-id="started"]');
+  await expect(card).toBeVisible();
+  await waitForSettledMotion(page);
+  // Record every motion ghost and hide rule, and whether Alpha's same-slug row was ever hidden.
+  await page.evaluate(() => {
+    const seen = { ghosts: [] as string[], hideRules: [] as string[], alphaHidden: false };
+    (window as unknown as { hs2Xqh0md: typeof seen }).hs2Xqh0md = seen;
+    const check = () => {
+      const alpha = document
+        .querySelector('[data-component="summary-row"][data-ticket-key="alpha:7"]')
+        ?.closest('[data-component="ticket-list-row-container"]');
+      if (alpha && getComputedStyle(alpha).visibility === 'hidden') seen.alphaHidden = true;
+    };
+    new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.addedNodes) {
+          if (!(node instanceof HTMLElement)) continue;
+          for (const ghost of [node, ...node.querySelectorAll<HTMLElement>('[data-ticket-motion-ghost]')])
+            if (ghost.dataset.ticketMotionGhost)
+              seen.ghosts.push(
+                `${ghost.dataset.ticketMotionGhost}:${ghost.dataset.ticketMotionKey}:${ghost.dataset.ticketMotionSlug}`,
+              );
+          if (node.dataset.ticketMotionHide !== undefined) seen.hideRules.push(node.textContent);
+        }
+      check();
+    }).observe(document, { childList: true, subtree: true, attributes: true });
+  });
+  const from = (await card.boundingBox())!,
+    to = (await started.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 + 12, from.y + from.height / 2 + 12, { steps: 4 });
+  await page.mouse.move(to.x + to.width / 2, to.y + Math.min(to.height / 2, 24), { steps: 12 });
+  await page.mouse.move(to.x + to.width / 2 + 2, to.y + Math.min(to.height / 2, 24) + 1, { steps: 2 });
+  await page.mouse.up();
+  await expect(started.locator('[data-ticket-key="beta:7"]')).toBeVisible();
+  await waitForSettledMotion(page);
+  const seen = await page.evaluate(
+    () =>
+      (window as unknown as { hs2Xqh0md: { ghosts: string[]; hideRules: string[]; alphaHidden: boolean } }).hs2Xqh0md,
+  );
+  expect(seen.ghosts).toContain('move:beta:7:HS2-SHARED');
+  expect(seen.ghosts.filter((ghost) => ghost.includes('alpha:7'))).toEqual([]);
+  expect(seen.hideRules.length).toBeGreaterThan(0);
+  for (const rule of seen.hideRules) {
+    // CSS.escape writes the key's colon as `\:`.
+    expect(rule).toContain(String.raw`[data-ticket-key="beta\:7"]`);
+    expect(rule).not.toContain('HS2-SHARED');
+  }
+  expect(seen.alphaHidden).toBe(false);
+  await expect(board.locator('[data-ticket-key="alpha:7"]')).toBeVisible();
+});
+
+test('closing the reader returns focus to the row of the same source (HS2-XQH0MD)', async ({ page }) => {
+  await open(page, fixtures());
+  await rowFor(page, 'beta:7').dblclick();
+  const reader = page.locator('[data-component="ticket-reader"][data-reader-active="true"]');
+  await expect(reader.getByText('Beta shared').first()).toBeVisible();
+  // The row redraws while the reader is open, so the opener is gone and focus falls back to the
+  // closed ticket's row: Beta's, not Alpha's row drawn first with the same slug.
+  await page.evaluate(() => {
+    const row = document.querySelector('[data-action="select-ticket-row"][data-ticket-key="beta:7"]')!;
+    row.replaceWith(row.cloneNode(true));
+  });
+  await reader.locator('[data-action="close-ticket-reader"]').first().click();
+  await expect(reader).toHaveCount(0);
+  await expect(rowFor(page, 'beta:7')).toBeFocused();
+  await expect(rowFor(page, 'alpha:7')).not.toBeFocused();
+});
+
+test('a long title stays expanded only for the source that expanded it (HS2-XQH0MD)', async ({ page }) => {
+  await open(page, fixtures());
+  const disclosure = page.locator('#app-right-rail [data-ticket-title-disclosure]');
+  await rowFor(page, 'beta:7').click();
+  await expect(disclosure).toHaveAttribute('data-ticket-key', 'beta:7');
+  await expect(disclosure).toHaveAttribute('data-title-expanded', 'false');
+  // The toggle shows only at phone width; the delegate is the same at every width.
+  await disclosure.locator('[data-action="toggle-ticket-title"]').dispatchEvent('click');
+  await expect(disclosure).toHaveAttribute('data-title-expanded', 'true');
+  await rowFor(page, 'alpha:7').click();
+  await expect(disclosure).toHaveAttribute('data-ticket-key', 'alpha:7');
+  await expect(disclosure).toHaveAttribute('data-title-expanded', 'false');
+  await rowFor(page, 'beta:7').click();
+  await expect(disclosure).toHaveAttribute('data-ticket-key', 'beta:7');
+  await expect(disclosure).toHaveAttribute('data-title-expanded', 'true');
+});

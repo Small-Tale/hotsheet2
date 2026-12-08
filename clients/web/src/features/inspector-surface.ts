@@ -247,6 +247,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
       );
     return {
       slug: ticket.slug,
+      ticketKey: ticket.qualified_id,
       source,
       title: ticket.title,
       liveClaim: liveClaimNotice(ticket),
@@ -335,6 +336,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
       canUpdate = capabilities?.update ?? true;
     return {
       slug: row.slug,
+      ticketKey: row.qualified_id,
       source: defaultProviders.value[current.id]?.sources.find((source) => source.connectionId === row.connection_id),
       title: row.title,
       liveClaim: liveClaimNotice(row),

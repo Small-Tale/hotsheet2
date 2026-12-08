@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { allFeaturesOn, featureSettings, resetFeatureSettings } from '../feature-areas';
+import { toggleTicketTitleExpanded } from '../ticket-title-disclosure';
 import { TicketAttachments } from './ticket-attachments';
 import { TicketInspector, ticketInspectorPanel } from './ticket-inspector';
 
@@ -188,6 +189,22 @@ describe('TicketInspector', () => {
     expect(sidebar).toContain('data-presentation="sidebar" data-title-expanded="false"');
     expect(reader).toContain('data-presentation="reader" data-title-expanded="false"');
     expect(sidebar).toContain('data-action="toggle-ticket-title" aria-expanded="false">Show full title</button>');
+  });
+
+  it('keys the expanded title by ticket key, so two sources sharing a slug keep their own (HS2-XQH0MD)', () => {
+    const slug = 'HS2-XQH0MD-SHARED';
+    expect(toggleTicketTitleExpanded('beta:xqh0md', 'sidebar')).toBe(true);
+    try {
+      const alpha = String(TicketInspector({ ...base, slug, ticketKey: 'alpha:xqh0md' }));
+      const beta = String(TicketInspector({ ...base, slug, ticketKey: 'beta:xqh0md' }));
+      expect(alpha).toContain('data-ticket-key="alpha:xqh0md" data-presentation="sidebar" data-title-expanded="false"');
+      expect(beta).toContain('data-ticket-key="beta:xqh0md" data-presentation="sidebar" data-title-expanded="true"');
+      expect(beta).toContain('aria-expanded="true">Collapse title</button>');
+      // Without a key the slug names the ticket, as before.
+      expect(String(TicketInspector({ ...base, slug }))).toContain(`data-ticket-key="${slug}"`);
+    } finally {
+      toggleTicketTitleExpanded('beta:xqh0md', 'sidebar');
+    }
   });
 
   it('styles only its own title and maps persisted editor heights onto child tokens (HS2-DYAR0S)', () => {

@@ -4952,10 +4952,11 @@ export async function startHotSheetWebClient() {
       `[data-component="ticket-reader"][data-reader-part="content"][data-reader-frame-id="${CSS.escape(id)}"]`,
     );
   }
-  function focusAfterTicketReader(id: string, slug: string) {
+  /** Return focus after closing reader `id`; `key` is its ticket's source-qualified id (HS2-XQH0MD). */
+  function focusAfterTicketReader(id: string, key: string) {
     const trigger = readerReturnFocus.get(id);
     readerReturnFocus.delete(id);
-    restoreTicketReaderFocus(trigger, slug);
+    restoreTicketReaderFocus(trigger, key);
   }
   async function openTicketLinkMatch(match: TicketLinkMatch, token?: number) {
     const target = projects.value.find((item) => item.id === match.projectId);
@@ -5093,9 +5094,9 @@ export async function startHotSheetWebClient() {
     // Reordering a native modal stack can also emit close; only a saved dismissal pops a frame.
     if (!id || !readerApprovedClose.delete(id)) return;
     if (id === 'workspace-reader') {
-      const slug = selectedTicket.value?.slug ?? '';
+      const key = selectedTicket.value?.qualified_id ?? '';
       readerOpen.value = false;
-      focusAfterTicketReader(id, slug);
+      focusAfterTicketReader(id, key);
       return;
     }
     const top = linkedReaderStack.value.at(-1);
@@ -5105,7 +5106,7 @@ export async function startHotSheetWebClient() {
     const popped = popTicketReaderFrame(linkedReaderStack.value);
     linkedReaderAutosaves.delete(id);
     linkedReaderStack.value = popped.stack;
-    focusAfterTicketReader(id, popped.closed?.ticket.slug ?? '');
+    focusAfterTicketReader(id, popped.closed?.ticket.qualified_id ?? '');
   }
   /**
    * Close a phone's pushed reader (HS2-AZTESX): the same saved dismissal the modal reader's close
@@ -5118,9 +5119,9 @@ export async function startHotSheetWebClient() {
     readerClosing.delete(id);
     if (!saved) return false;
     if (id === PHONE_WORKSPACE_READER) {
-      const slug = selectedTicket.value?.slug ?? '';
+      const key = selectedTicket.value?.qualified_id ?? '';
       readerOpen.value = false;
-      focusAfterTicketReader(id, slug);
+      focusAfterTicketReader(id, key);
       return true;
     }
     // Typed text still waiting for a pause lands in the frame before it closes (HS2-WV0VPE).
@@ -5128,7 +5129,7 @@ export async function startHotSheetWebClient() {
     const closed = linkedReaderStack.value.find((frame) => frame.id === id);
     linkedReaderAutosaves.delete(id);
     linkedReaderStack.value = linkedReaderStack.value.filter((frame) => frame.id !== id);
-    focusAfterTicketReader(id, closed?.ticket.slug ?? '');
+    focusAfterTicketReader(id, closed?.ticket.qualified_id ?? '');
     return true;
   }
   /** Close the phone stack's top views until `depth` remain; Back and the browser's history land here. */

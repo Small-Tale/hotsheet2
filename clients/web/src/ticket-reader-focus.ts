@@ -115,10 +115,14 @@ export function carryTicketReaderEditFocus(root: Document = document) {
   });
 }
 
-/** HS2-FRFPA5: return focus only while no newer visible control owns it. */
+/**
+ * HS2-FRFPA5: return focus only while no newer visible control owns it. `key` is the closed ticket's
+ * source-qualified id: the row fallback matches `data-ticket-key` (or the slug of a row drawn without a
+ * key), so two linked sources sharing a slug return focus to the right row (HS2-XQH0MD).
+ */
 export function restoreTicketReaderFocus(
   trigger: TicketReaderFocusOpener | undefined,
-  slug: string,
+  key: string,
   root: Pick<Document, 'querySelector' | 'querySelectorAll' | 'activeElement' | 'body' | 'documentElement'> = document,
 ) {
   setTimeout(() => {
@@ -143,11 +147,12 @@ export function restoreTicketReaderFocus(
       target.focus({ preventScroll: true });
       return;
     }
-    const row = [
-      ...root.querySelectorAll<HTMLElement>(
-        `[data-action="select-ticket-row"][data-ticket-slug="${CSS.escape(slug)}"]`,
-      ),
-    ].find((item) => item.offsetParent !== null);
+    const escaped = CSS.escape(key),
+      row = [
+        ...root.querySelectorAll<HTMLElement>(
+          `[data-action="select-ticket-row"][data-ticket-key="${escaped}"], [data-action="select-ticket-row"]:not([data-ticket-key])[data-ticket-slug="${escaped}"]`,
+        ),
+      ].find((item) => item.offsetParent !== null);
     if (row) {
       row.focus({ preventScroll: true });
       return;

@@ -604,10 +604,11 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   lifetime.add(
     delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.toggleTicketTitle.selector, (_event, target) => {
       const disclosure = target.closest<HTMLElement>('[data-ticket-title-disclosure]');
-      const slug = disclosure?.dataset.ticketSlug;
+      // The disclosure names its ticket by key, so a sibling source's same slug keeps its own state (HS2-XQH0MD).
+      const key = disclosure?.dataset.ticketKey ?? disclosure?.dataset.ticketSlug;
       const presentation = disclosure?.dataset.presentation;
-      if (!disclosure || !slug || (presentation !== 'sidebar' && presentation !== 'reader')) return;
-      const expanded = toggleTicketTitleExpanded(slug, presentation);
+      if (!disclosure || !key || (presentation !== 'sidebar' && presentation !== 'reader')) return;
+      const expanded = toggleTicketTitleExpanded(key, presentation);
       disclosure.dataset.titleExpanded = String(expanded);
       target.setAttribute('aria-expanded', String(expanded));
       target.textContent = expanded ? 'Collapse title' : 'Show full title';

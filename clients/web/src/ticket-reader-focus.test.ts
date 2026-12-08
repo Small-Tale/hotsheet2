@@ -290,3 +290,38 @@ it('HS2-FRFPA5 retains row, inspector and workspace fallbacks through removal an
   f.flush();
   expect(f.workspace.focus).toHaveBeenCalledTimes(2);
 });
+
+it('HS2-XQH0MD returns focus to the closed ticket row by key when two sources share a slug', () => {
+  const f = returnFixture(),
+    alpha = f.element(),
+    beta = f.element(),
+    legacy = f.element();
+  // Rows as drawn: two keyed rows of one slug, and one row drawn without a key.
+  const drawn = [
+    { element: alpha, key: 'alpha:7', slug: 'HS2-SHARED' },
+    { element: beta, key: 'beta:7', slug: 'HS2-SHARED' },
+    { element: legacy, key: undefined, slug: 'HS2-LEGACY' },
+  ];
+  const selectors: string[] = [];
+  (f.root as unknown as { querySelectorAll: (selector: string) => unknown[] }).querySelectorAll = (selector) => {
+    selectors.push(selector);
+    return drawn
+      .filter((row) =>
+        row.key
+          ? selector.includes(`[data-ticket-key="${row.key}"]`)
+          : selector.includes(`:not([data-ticket-key])[data-ticket-slug="${row.slug}"]`),
+      )
+      .map((row) => row.element);
+  };
+  f.trigger.isConnected = false;
+  restoreTicketReaderFocus(f.trigger as unknown as HTMLElement, 'beta:7', f.root);
+  f.flush();
+  expect(beta.focus).toHaveBeenCalledOnce();
+  expect(alpha.focus).not.toHaveBeenCalled();
+  expect(selectors.at(-1)).not.toContain('HS2-SHARED');
+  // A row drawn without a key still matches by its slug.
+  f.active(f.body);
+  restoreTicketReaderFocus(undefined, 'HS2-LEGACY', f.root);
+  f.flush();
+  expect(legacy.focus).toHaveBeenCalledOnce();
+});

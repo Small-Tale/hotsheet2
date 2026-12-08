@@ -408,4 +408,48 @@ describe('ticket motion', () => {
     animateTicketMotion(snapshot([['HS2-A', previous, 'started']]), root([current]), false);
     expect(current.animate).not.toHaveBeenCalled();
   });
+
+  it('keys rows by data-ticket-key so two sources sharing a slug move independently (HS2-XQH0MD)', () => {
+    const document = mockDocument(),
+      keyed = (item: MockRow, key: string) => {
+        item.visual.dataset.ticketKey = key;
+        return item;
+      },
+      alphaBefore = keyed(row('HS2-SHARED', 'started', rect(10, 20), undefined, document), 'alpha:7'),
+      betaBefore = keyed(row('HS2-SHARED', 'not-started', rect(210, 20), undefined, document), 'beta:7'),
+      before = captureTicketMotion(root([alphaBefore, betaBefore]));
+    // Each source is its own entry; a slug key would have collapsed them into one.
+    expect([...before.rows.keys()]).toEqual(['alpha:7', 'beta:7']);
+
+    // Beta moves to another column; Alpha, with the same slug, stays where it was.
+    const alphaAfter = keyed(row('HS2-SHARED', 'started', rect(10, 20), undefined, document), 'alpha:7'),
+      betaAfter = keyed(row('HS2-SHARED', 'completed', rect(410, 80), undefined, document), 'beta:7'),
+      overlay = ghost('HS2-SHARED', document);
+    (overlay as unknown as { visual: HTMLElement }).visual.dataset.ticketKey = 'beta:7';
+    (betaAfter.container as unknown as { cloneNode: () => HTMLElement }).cloneNode = () => overlay;
+    animateTicketMotion(before, root([alphaAfter, betaAfter]), false);
+
+    expect(overlay.dataset.ticketMotionGhost).toBe('move');
+    expect(overlay.dataset.ticketMotionKey).toBe('beta:7');
+    expect(overlay.dataset.ticketMotionSlug).toBe('HS2-SHARED');
+    // The clone carries no row identity, so key lookups never land on the ghost.
+    expect((overlay as unknown as { visual: HTMLElement }).visual.dataset.ticketKey).toBeUndefined();
+    expect(betaAfter.container.style.visibility).toBe('hidden');
+    expect(alphaAfter.container.style.visibility).toBe('');
+    expect(alphaAfter.animate).not.toHaveBeenCalled();
+    // The hide rule names Beta's key, never the shared slug, so Alpha's row stays visible.
+    const hideRules = (document.head.append as unknown as ReturnType<typeof vi.fn>).mock.calls.map(
+      ([node]) => (node as HTMLElement).textContent,
+    );
+    expect(hideRules).toHaveLength(1);
+    expect(hideRules[0]).toContain('[data-ticket-key="beta:7"]');
+    expect(hideRules[0]).toContain(':not([data-ticket-key])[data-ticket-slug="beta:7"]');
+    expect(hideRules[0]).not.toContain('HS2-SHARED');
+  });
+
+  it('falls back to the slug for rows drawn without a key (HS2-XQH0MD)', () => {
+    const previous = row('HS2-A', 'started', rect(10, 20)),
+      before = captureTicketMotion(root([previous]));
+    expect([...before.rows.keys()]).toEqual(['HS2-A']);
+  });
 });

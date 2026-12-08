@@ -51,11 +51,27 @@ function scopedMotionScope(root: ParentNode, collectionKey: string) {
 }
 function motionContainers(root: ParentNode) {
   return [...root.querySelectorAll<HTMLElement>('[data-component="ticket-list-row-container"]')].filter((container) =>
-    Boolean(ticketVisual(container)?.dataset.ticketSlug),
+    Boolean(motionKey(ticketVisual(container))),
   );
 }
 function ticketVisual(container: HTMLElement) {
   return container.querySelector<HTMLElement>(':scope > [data-component="summary-row"][data-ticket-slug]');
+}
+/**
+ * A row's motion identity: its `data-ticket-key` (the source-qualified id), or its slug where no key is
+ * drawn. Two linked sources can share a slug, so the slug alone would pair one source's row with the
+ * other's (HS2-XQH0MD).
+ */
+function motionKey(visual: HTMLElement | null | undefined) {
+  return visual?.dataset.ticketKey ?? visual?.dataset.ticketSlug;
+}
+/** Selectors for the drawn row whose motion identity is `key`: keyed, or slug-only where no key is drawn. */
+function rowSelectorsFor(document: Document, key: string) {
+  const escaped = document.defaultView?.CSS.escape(key) ?? key;
+  return [
+    `[data-component="summary-row"][data-ticket-key="${escaped}"]`,
+    `[data-component="summary-row"]:not([data-ticket-key])[data-ticket-slug="${escaped}"]`,
+  ];
 }
 function parentKey(container: HTMLElement) {
   return (
@@ -87,8 +103,8 @@ export function captureTicketMotion(root: ParentNode, collectionKey = ''): Ticke
   const radii: RadiusCache = new Map();
   for (const container of containers) {
     const row = currentRow(container, radii),
-      slug = row?.visual.dataset.ticketSlug;
-    if (row && slug) rows.set(slug, row);
+      key = motionKey(row?.visual);
+    if (row && key) rows.set(key, row);
   }
   return { scope: scopedMotionScope(root, collectionKey), rows };
 }
@@ -101,13 +117,13 @@ export function animateTicketMotion(
 ) {
   if (reduceMotion || before.scope !== scopedMotionScope(root, collectionKey)) return;
   const containers = motionContainers(root);
-  // Count a bulk arrival from slugs alone: measuring every row first forced a style read per row
+  // Count a bulk arrival from keys alone: measuring every row first forced a style read per row
   // on warm project returns only to discard the result (HS2-KCXMAT).
   let arriving = 0,
     retained = 0,
     reparented = false;
   for (const container of containers) {
-    const previous = before.rows.get(ticketVisual(container)?.dataset.ticketSlug ?? '');
+    const previous = before.rows.get(motionKey(ticketVisual(container)) ?? '');
     if (!previous) arriving += 1;
     else {
       retained += 1;
@@ -122,23 +138,23 @@ export function animateTicketMotion(
     radii: RadiusCache = new Map();
   for (const container of containers) {
     const row = currentRow(container, radii),
-      slug = row?.visual.dataset.ticketSlug;
-    if (row && slug) after.set(slug, row);
+      key = motionKey(row?.visual);
+    if (row && key) after.set(key, row);
   }
-  const removed = [...before.rows].filter(([slug]) => !after.has(slug)),
-    incoming = [...after].filter(([slug]) => !before.rows.has(slug)),
+  const removed = [...before.rows].filter(([key]) => !after.has(key)),
+    incoming = [...after].filter(([key]) => !before.rows.has(key)),
     removedParents = new Set(removed.map(([, row]) => row.parent));
   const layoutMotion = new Map<
     string,
     { current: TicketMotionRow; previous: TicketMotionRow; x: number; y: number; movedColumn: boolean }
   >();
-  for (const [slug, previous] of before.rows) {
-    const current = after.get(slug);
+  for (const [key, previous] of before.rows) {
+    const current = after.get(key);
     if (!current) continue;
     const x = previous.rect.left - current.rect.left,
       y = previous.rect.top - current.rect.top;
     if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) continue;
-    layoutMotion.set(slug, { current, previous, x, y, movedColumn: previous.parent !== current.parent });
+    layoutMotion.set(key, { current, previous, x, y, movedColumn: previous.parent !== current.parent });
   }
   const crossColumn = [...layoutMotion.values()].filter((item) => item.movedColumn);
   if (removed.length === 0 && incoming.length === 0 && crossColumn.length === 0) return;
@@ -147,7 +163,7 @@ export function animateTicketMotion(
     ...incoming.map(([, row]) => row.parent),
     ...crossColumn.flatMap((item) => [item.previous.parent, item.current.parent]),
   ]);
-  for (const [slug, previous] of removed) fadeRemovedTicket(slug, previous);
+  for (const [key, previous] of removed) fadeRemovedTicket(key, previous);
   for (const { current, previous, x, y, movedColumn } of layoutMotion.values()) {
     if (movedColumn) {
       animateMovedTicket(current, x, y);
@@ -156,11 +172,11 @@ export function animateTicketMotion(
     if (!changedParents.has(previous.parent) || Math.abs(y) < 0.5) continue;
     animateLayout(current.container, y, removedParents.has(previous.parent) ? FADE_DURATION : 0);
   }
-  for (const [slug, row] of incoming) {
+  for (const [key, row] of incoming) {
     const makesRoom = [...layoutMotion.values()].some(
       (item) => !item.movedColumn && Math.abs(item.y) >= 0.5 && item.current.parent === row.parent,
     );
-    fadeIncomingTicket(slug, row, makesRoom ? LAYOUT_DURATION : 0);
+    fadeIncomingTicket(key, row, makesRoom ? LAYOUT_DURATION : 0);
   }
 }
 
@@ -182,10 +198,10 @@ function animateLayout(container: HTMLElement, y: number, delay: number) {
     .catch(() => undefined);
 }
 
-function fadeRemovedTicket(slug: string, previous: TicketMotionRow) {
-  if (hasGhost(previous.container.ownerDocument, 'outgoing', slug)) return;
+function fadeRemovedTicket(key: string, previous: TicketMotionRow) {
+  if (hasGhost(previous.container.ownerDocument, 'outgoing', key)) return;
   const ghost = previous.container.cloneNode(true) as HTMLElement;
-  prepareGhost(ghost, slug, 'outgoing', previous.rect, previous.borderRadius);
+  prepareGhost(ghost, key, previous.visual.dataset.ticketSlug ?? key, 'outgoing', previous.rect, previous.borderRadius);
   appendGhost(previous.container.ownerDocument, ghost, previous.rect);
   removeAfter(
     trackTicketAnimation(
@@ -202,11 +218,11 @@ function fadeRemovedTicket(slug: string, previous: TicketMotionRow) {
 }
 
 function animateMovedTicket(current: TicketMotionRow, x: number, y: number) {
-  const slug = current.visual.dataset.ticketSlug ?? '';
-  if (hasGhost(current.container.ownerDocument, 'move', slug)) return;
+  const key = motionKey(current.visual) ?? '';
+  if (hasGhost(current.container.ownerDocument, 'move', key)) return;
   const ghost = current.container.cloneNode(true) as HTMLElement,
-    { visibility, hideRule } = hideRealTicket(current.container, slug);
-  prepareGhost(ghost, slug, 'move', current.rect, current.borderRadius);
+    { visibility, hideRule } = hideRealTicket(current.container, key);
+  prepareGhost(ghost, key, current.visual.dataset.ticketSlug ?? key, 'move', current.rect, current.borderRadius);
   appendGhost(current.container.ownerDocument, ghost, current.rect);
   const animation = trackTicketAnimation(
     ghost.animate(
@@ -230,13 +246,13 @@ function animateMovedTicket(current: TicketMotionRow, x: number, y: number) {
     });
 }
 
-function fadeIncomingTicket(slug: string, row: TicketMotionRow, delay: number) {
-  if (hasGhost(row.container.ownerDocument, 'incoming', slug)) return;
+function fadeIncomingTicket(key: string, row: TicketMotionRow, delay: number) {
+  if (hasGhost(row.container.ownerDocument, 'incoming', key)) return;
   const ghost = row.container.cloneNode(true) as HTMLElement,
-    { visibility, hideRule } = hideRealTicket(row.container, slug);
-  prepareGhost(ghost, slug, 'incoming', row.rect, row.borderRadius);
+    { visibility, hideRule } = hideRealTicket(row.container, key);
+  prepareGhost(ghost, key, row.visual.dataset.ticketSlug ?? key, 'incoming', row.rect, row.borderRadius);
   appendGhost(row.container.ownerDocument, ghost, row.rect);
-  const stopTracking = trackTicketPosition(row.container.ownerDocument, ghost, slug);
+  const stopTracking = trackTicketPosition(row.container.ownerDocument, ghost, key);
   const animation = trackTicketAnimation(
     ghost.animate([{ opacity: 0 }, { opacity: 1 }], {
       delay,
@@ -260,12 +276,15 @@ function fadeIncomingTicket(slug: string, row: TicketMotionRow, delay: number) {
     });
 }
 
-function hideRealTicket(container: HTMLElement, slug: string) {
+function hideRealTicket(container: HTMLElement, key: string) {
   const visibility = container.style.visibility,
     hideRule = container.ownerDocument.createElement('style'),
-    escaped = container.ownerDocument.defaultView?.CSS.escape(slug) ?? slug;
-  hideRule.dataset.ticketMotionHide = slug;
-  hideRule.textContent = `[data-component="ticket-list-row-container"]:has(> [data-component="summary-row"][data-ticket-slug="${escaped}"]){visibility:hidden!important}`;
+    rows = rowSelectorsFor(container.ownerDocument, key)
+      .map((row) => `> ${row}`)
+      .join(', ');
+  hideRule.dataset.ticketMotionHide = key;
+  // Only this key's row hides; a sibling source's row with the same slug stays visible (HS2-XQH0MD).
+  hideRule.textContent = `[data-component="ticket-list-row-container"]:has(${rows}){visibility:hidden!important}`;
   container.ownerDocument.head.append(hideRule);
   container.style.visibility = 'hidden';
   return { visibility, hideRule };
@@ -273,6 +292,7 @@ function hideRealTicket(container: HTMLElement, slug: string) {
 
 function prepareGhost(
   ghost: HTMLElement,
+  key: string,
   slug: string,
   kind: 'move' | 'incoming' | 'outgoing',
   rect: DOMRect,
@@ -281,10 +301,12 @@ function prepareGhost(
   ghost.ariaHidden = 'true';
   ghost.inert = true;
   ghost.dataset.ticketMotionGhost = kind;
+  ghost.dataset.ticketMotionKey = key;
   ghost.dataset.ticketMotionSlug = slug;
   isolateGhostText(ghost);
   for (const element of [ghost, ...ghost.querySelectorAll<HTMLElement>('*')]) {
     delete element.dataset.ticketSlug;
+    delete element.dataset.ticketKey;
     delete element.dataset.component;
     delete element.dataset.action;
     delete element.dataset.attachmentDropTarget;
@@ -330,20 +352,18 @@ function isolateGhostText(ghost: HTMLElement) {
   ghost.prepend(style);
 }
 
-function hasGhost(document: Document, kind: string, slug: string) {
+function hasGhost(document: Document, kind: string, key: string) {
   return [...document.querySelectorAll<HTMLElement>('[data-ticket-motion-ghost]')].some(
-    (existing) => existing.dataset.ticketMotionGhost === kind && existing.dataset.ticketMotionSlug === slug,
+    (existing) => existing.dataset.ticketMotionGhost === kind && existing.dataset.ticketMotionKey === key,
   );
 }
 
-function trackTicketPosition(document: Document, ghost: HTMLElement, slug: string) {
+function trackTicketPosition(document: Document, ghost: HTMLElement, key: string) {
   const view = document.defaultView;
   if (!view?.requestAnimationFrame) return () => undefined;
   let frame = 0;
   const update = () => {
-    const visual = [...document.querySelectorAll<HTMLElement>('[data-component="summary-row"][data-ticket-slug]')].find(
-        (candidate) => candidate.dataset.ticketSlug === slug,
-      ),
+    const visual = document.querySelector<HTMLElement>(rowSelectorsFor(document, key).join(', ')),
       container = visual?.closest<HTMLElement>('[data-component="ticket-list-row-container"]');
     if (container) {
       placeGhost(ghost, container.getBoundingClientRect());
@@ -360,7 +380,7 @@ function appendGhost(document: Document, ghost: HTMLElement, rect: DOMRect) {
   for (const existing of document.querySelectorAll<HTMLElement>('[data-ticket-motion-ghost]'))
     if (
       existing.dataset.ticketMotionGhost === ghost.dataset.ticketMotionGhost &&
-      existing.dataset.ticketMotionSlug === ghost.dataset.ticketMotionSlug
+      existing.dataset.ticketMotionKey === ghost.dataset.ticketMotionKey
     )
       removeGhost(existing);
   const workspace = document.querySelector<HTMLElement>('.app-shell__workspace');

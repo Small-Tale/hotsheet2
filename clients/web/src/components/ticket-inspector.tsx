@@ -73,6 +73,11 @@ export type InspectorTab = 'info' | 'timeline' | 'code-review' | 'attachments';
 
 export interface TicketInspectorProps {
   slug: string;
+  /**
+   * The ticket's source-qualified id, which keys per-ticket view state such as the expanded title so two
+   * linked sources sharing a slug keep their own (HS2-XQH0MD). Defaults to the slug.
+   */
+  ticketKey?: string;
   source?: TicketSourceIdentity;
   title: string;
   titleEditing?: boolean;
@@ -204,6 +209,7 @@ export const shownInspectorTab = (tab: InspectorTab): InspectorTab => (inspector
  */
 export function ticketInspectorPanel({
   slug,
+  ticketKey = slug,
   title,
   titleEditing = false,
   titleDraft = title,
@@ -423,8 +429,9 @@ export function ticketInspectorPanel({
           class="ticket-inspector__title-disclosure"
           data-ticket-title-disclosure="true"
           data-ticket-slug={slug}
+          data-ticket-key={ticketKey}
           data-presentation={presentation}
-          data-title-expanded={String(isTicketTitleExpanded(slug, presentation))}
+          data-title-expanded={String(isTicketTitleExpanded(ticketKey, presentation))}
         >
           <h1
             class={
@@ -443,9 +450,9 @@ export function ticketInspectorPanel({
             type="button"
             class="ticket-inspector__title-toggle"
             {...INSPECTOR_AND_EDITOR_ACTIONS.toggleTicketTitle.attrs}
-            aria-expanded={String(isTicketTitleExpanded(slug, presentation))}
+            aria-expanded={String(isTicketTitleExpanded(ticketKey, presentation))}
           >
-            {isTicketTitleExpanded(slug, presentation) ? 'Collapse title' : 'Show full title'}
+            {isTicketTitleExpanded(ticketKey, presentation) ? 'Collapse title' : 'Show full title'}
           </button>
         </div>
       )}

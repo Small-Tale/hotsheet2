@@ -280,6 +280,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
     }
     return {
       slug: ticket.slug,
+      ticketKey: ticket.qualified_id,
       title: ticket.title,
       titleEditing: titleOwner && titleEditingSurface.value === 'reader',
       titleDraft: titleOwner ? titleDraft.value : ticket.title,

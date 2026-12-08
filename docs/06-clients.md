@@ -4104,6 +4104,8 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   this keyed selection by slug; such a slug restores only when one live row carries it.
   Single-ticket edits, undo and redo, the row's Up Next star and a one-card board drop
   also address the ticket by its source-qualified id (HS2-1QXSGE).
+  Row motion, the focus return after a reader closes, and a long title's expanded
+  state match the row's `data-ticket-key` the same way (HS2-XQH0MD).
   Every selected row uses the same blue border
   and background component state in list and column layouts. The inspector remains
   available in both layouts: it shows ticket details only for exactly one selection,
