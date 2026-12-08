@@ -1,5 +1,5 @@
 import { type TabBarFit, wireTabBars } from '@kerfjs/ui/wire-tab-bars';
-import { delegate, type Signal } from 'kerfjs';
+import { delegate, delegateCapture, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { type CorruptTicket, type FullTicket } from '../api';
@@ -241,6 +241,27 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
   lifetime.add(
     delegate(document.body, 'click', NAVIGATION_AND_TABS_ACTIONS.selectProjectTab.selector, (_event, target) => {
       selectProjectTab(data(target.closest<HTMLElement>('[data-tab-kind="project"]')!).projectId!);
+    }),
+  );
+  // HS2-FBK850, interim until Kerf KF-YNJ6WK ships: beta.156 reveals a focused snap tab on focusin,
+  // so a mouse press on a partly hidden project tab scrolls it out from under the pointer and the
+  // click lands on the strip instead of the tab. Select the pressed tab when its click misses every
+  // tab; a drag never clicks, and a press elsewhere in the strip forgets it.
+  let pressedProjectTab: string | undefined;
+  lifetime.add(
+    delegateCapture(document.body, 'pointerdown', `[data-tab-bar-id="${PROJECT_TAB_BAR_ID}"]`, (event) => {
+      const tab = (event.target as Element)
+        .closest(NAVIGATION_AND_TABS_ACTIONS.selectProjectTab.selector)
+        ?.closest<HTMLElement>('[data-tab-kind="project"]');
+      pressedProjectTab = tab ? data(tab).projectId : undefined;
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', `[data-tab-bar-id="${PROJECT_TAB_BAR_ID}"]`, (event) => {
+      const pressed = pressedProjectTab;
+      pressedProjectTab = undefined;
+      if (!pressed || (event.target as Element).closest('[role="tab"], button, a, [role="menuitem"]')) return;
+      selectProjectTab(pressed);
     }),
   );
   lifetime.add(

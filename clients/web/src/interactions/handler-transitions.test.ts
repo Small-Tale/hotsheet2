@@ -260,6 +260,46 @@ describe('extracted handlers retain live application bindings', () => {
     }
   });
 
+  it('HS2-FBK850 selects a pressed project tab whose click the strip took, and only then', () => {
+    const selectProjectTab = vi.fn();
+    const dispose = wireNavigationAndTabInteractions({
+      selectProjectTab,
+    } as unknown as NavigationAndTabInteractionsDependencies);
+    const strip = '[data-tab-bar-id="projects"]',
+      press = handler('pointerdown', strip, true),
+      click = handler('click', strip);
+    // A tab press: its button is inside the project tab that names the project.
+    const tabButton = {
+        closest: (selector: string) =>
+          selector === NAVIGATION_AND_TABS_ACTIONS.selectProjectTab.selector
+            ? { closest: () => ({ dataset: { projectId: 'two' } }) }
+            : selector.includes('role="tab"')
+              ? tabButton
+              : null,
+      },
+      background = { closest: () => null };
+    const event = (target: unknown) => ({ target }) as unknown as Event;
+    try {
+      // The strip moved the tab: the click lands on the strip and selects the pressed tab once.
+      press(event(tabButton), tabButton as unknown as Element);
+      click(event(background), background as unknown as Element);
+      expect(selectProjectTab.mock.calls).toEqual([['two']]);
+      click(event(background), background as unknown as Element);
+      expect(selectProjectTab).toHaveBeenCalledTimes(1);
+      // A click that reaches the tab is the tab's own selection; the fallback stays out of it.
+      press(event(tabButton), tabButton as unknown as Element);
+      click(event(tabButton), tabButton as unknown as Element);
+      expect(selectProjectTab).toHaveBeenCalledTimes(1);
+      // A press on the strip's background forgets the earlier tab press.
+      press(event(tabButton), tabButton as unknown as Element);
+      press(event(background), background as unknown as Element);
+      click(event(background), background as unknown as Element);
+      expect(selectProjectTab).toHaveBeenCalledTimes(1);
+    } finally {
+      dispose();
+    }
+  });
+
   it('synchronizes repeated Kerf project dialog close requests through the original signals', () => {
     const opened = signal(true),
       recovery = signal<ProjectLifecycleInteractionsDependencies['unhealthyServerRecovery']['value']>({
