@@ -702,9 +702,11 @@ impl Fixture {
 }
 
 fn command(path: &Path, args: &[&str]) -> String {
-    let (ok, output, error) = git(path, args);
-    assert!(ok, "git {args:?}: {error}");
-    output.trim().to_owned()
+    git(path, args)
+        .unwrap_or_else(|error| panic!("git {args:?}: {error}"))
+        .stdout_lossy()
+        .trim()
+        .to_owned()
 }
 
 fn write_fixture(root: &Path, relative_path: &str, content: &str) {

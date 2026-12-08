@@ -1,6 +1,6 @@
 //! HS2-WJF0D8: the Git-ref compare-and-swap against a real bare remote and two clones.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::*;
 
@@ -166,4 +166,168 @@ fn hs2_wjf0d8_an_unreachable_remote_is_reported_as_such() {
         cas.acquire(REF, RefMarker::new("w", "c", 1, 2), 1),
         Err(CasError::Unreachable(_))
     ));
+}
+
+fn set_config(repo: &Path, key: &str, value: &str) {
+    assert!(
+        crate::git::command()
+            .arg("-C")
+            .arg(repo)
+            .args(["config", key, value])
+            .status()
+            .unwrap()
+            .success(),
+        "git config {key}"
+    );
+}
+
+fn unreachable_text(result: Result<impl std::fmt::Debug, CasError>) -> String {
+    match result {
+        Err(error @ CasError::Unreachable(_)) => {
+            let text = error.to_string();
+            let CasError::Unreachable(message) = error else {
+                unreachable!()
+            };
+            assert_eq!(text, message, "Unreachable displays its message alone");
+            message
+        }
+        other => panic!("expected Unreachable, got {other:?}"),
+    }
+}
+
+/// HS2-J1FHYM: an unreachable remote is `CasError::Unreachable` carrying Git's trimmed
+/// stderr, for the listing and for a push whose URL alone is unreachable.
+#[test]
+fn hs2_j1fhym_unreachable_carries_trimmed_stderr() {
+    let (dir, a, _b) = repos();
+    let gone = dir.path().join("gone.git");
+    let missing = GitRefCas::new(&a, gone.to_str().unwrap());
+    for message in [
+        unreachable_text(missing.read(REF)),
+        unreachable_text(missing.list("refs/hotsheet/resource-claims/")),
+    ] {
+        assert!(message.starts_with("fatal: "), "{message:?}");
+        assert_eq!(message, message.trim(), "{message:?}");
+    }
+
+    let cas = GitRefCas::new(&a, "origin");
+    won(cas
+        .acquire(REF, RefMarker::new("w-a", "c1", 1_000, 60_000), 1_000)
+        .unwrap());
+    set_config(&a, "remote.origin.pushurl", gone.to_str().unwrap());
+    let other = "refs/hotsheet/resource-claims/vm/other";
+    for message in [
+        unreachable_text(cas.acquire(other, RefMarker::new("w-a", "c2", 1_000, 60_000), 1_000)),
+        unreachable_text(cas.renew(REF, "c1", 90_000)),
+        unreachable_text(cas.release(REF, "c1")),
+    ] {
+        assert!(message.starts_with("fatal: "), "{message:?}");
+        assert!(
+            message.contains("does not appear to be a git repository"),
+            "{message:?}"
+        );
+        assert_eq!(message, message.trim(), "{message:?}");
+    }
+    assert_eq!(cas.read(REF).unwrap().unwrap().1.claim_id, "c1");
+}
+
+/// HS2-J1FHYM: a push the remote refuses every time reads as a lost race on each attempt,
+/// so acquire, renew and release each end with "kept changing".
+#[cfg(unix)]
+#[test]
+fn hs2_j1fhym_a_refused_push_is_a_lost_race_until_attempts_run_out() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, a, _b) = repos();
+    let cas = GitRefCas::new(&a, "origin");
+    won(cas
+        .acquire(REF, RefMarker::new("w-a", "c1", 1_000, 60_000), 1_000)
+        .unwrap());
+    let hook = dir.path().join("remote.git/hooks/pre-receive");
+    std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let other = "refs/hotsheet/resource-claims/vm/other";
+    let kept_changing = |error: CasError, refname: &str| {
+        assert!(matches!(error, CasError::Git(_)), "{error:?}");
+        assert_eq!(
+            error.to_string(),
+            format!("git {refname} kept changing; try again")
+        );
+    };
+    kept_changing(
+        cas.acquire(other, RefMarker::new("w-a", "c2", 1_000, 60_000), 1_000)
+            .unwrap_err(),
+        other,
+    );
+    kept_changing(cas.renew(REF, "c1", 90_000).unwrap_err(), REF);
+    kept_changing(cas.release(REF, "c1").unwrap_err(), REF);
+    assert_eq!(cas.read(REF).unwrap().unwrap().1.expiry_ms(), 60_000);
+    assert!(cas.read(other).unwrap().is_none());
+}
+
+/// HS2-J1FHYM: a marker whose commit is not a claim is fetched, then reported as
+/// unreadable by `read` and skipped by `list`.
+#[test]
+fn hs2_j1fhym_an_unreadable_marker_is_fetched_then_reported() {
+    let (_dir, a, b) = repos();
+    let tree =
+        crate::git::run_with_stdin(crate::git::command().arg("-C").arg(&b).arg("mktree"), b"")
+            .unwrap()
+            .stdout_lossy();
+    let commit = crate::git::run_at(
+        &b,
+        &[
+            "-c",
+            "user.name=Synthetic",
+            "-c",
+            "user.email=synthetic@localhost",
+            "commit-tree",
+            tree.trim(),
+            "-m",
+            "not a claim",
+        ],
+    )
+    .unwrap()
+    .stdout_lossy();
+    crate::git::run_at(
+        &b,
+        &[
+            "push",
+            "--quiet",
+            "origin",
+            &format!("{}:{REF}", commit.trim()),
+        ],
+    )
+    .unwrap();
+    let cas = GitRefCas::new(&a, "origin");
+    match cas.read(REF) {
+        Err(CasError::Git(message)) => assert!(
+            message.starts_with(&format!("unreadable claim marker {REF}: ")),
+            "{message}"
+        ),
+        other => panic!("expected an unreadable marker, got {other:?}"),
+    }
+    assert!(crate::git::succeeds_at(&a, &["rev-parse", "--verify", REF]));
+    assert!(
+        cas.list("refs/hotsheet/resource-claims/")
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// HS2-J1FHYM: release deletes the local copy of the marker a read fetched.
+#[test]
+fn hs2_j1fhym_release_drops_the_fetched_local_marker_ref() {
+    let (_dir, a, b) = repos();
+    won(GitRefCas::new(&a, "origin")
+        .acquire(REF, RefMarker::new("w-a", "c1", 1_000, 60_000), 1_000)
+        .unwrap());
+    let other = GitRefCas::new(&b, "origin");
+    assert_eq!(other.read(REF).unwrap().unwrap().1.claim_id, "c1");
+    assert!(crate::git::succeeds_at(&b, &["rev-parse", "--verify", REF]));
+    assert!(other.release(REF, "c1").unwrap());
+    assert!(!crate::git::succeeds_at(
+        &b,
+        &["rev-parse", "--verify", REF]
+    ));
+    assert!(other.read(REF).unwrap().is_none());
 }

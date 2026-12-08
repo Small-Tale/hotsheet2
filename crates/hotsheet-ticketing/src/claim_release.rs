@@ -134,9 +134,13 @@ fn update_refs(
     next: [Option<&str>; 2],
 ) -> Result<PairedUpdate, CasError> {
     let remote = cas.remote();
-    let (fetch_ok, fetch_urls, _) = cas.git(&["remote", "get-url", "--all", remote]);
-    let (push_ok, push_urls, _) = cas.git(&["remote", "get-url", "--push", "--all", remote]);
-    if !fetch_ok || !push_ok || fetch_urls.lines().count() != 1 || fetch_urls != push_urls {
+    let urls = |args: &[&str]| cas.git(args).ok().map(|output| output.stdout_lossy());
+    let fetch_urls = urls(&["remote", "get-url", "--all", remote]);
+    let push_urls = urls(&["remote", "get-url", "--push", "--all", remote]);
+    let single = fetch_urls
+        .as_ref()
+        .is_some_and(|fetch| fetch.lines().count() == 1 && Some(fetch) == push_urls.as_ref());
+    if !single {
         return Ok(PairedUpdate::Unsupported);
     }
 

@@ -27,6 +27,8 @@ use serde::{Deserialize, Serialize};
 
 use hotsheet_model::{Timestamp, Ulid};
 
+use crate::git::{GitError, GitOutput};
+
 /// A distributed-claim error (a real git/remote failure, distinct from a *lost* CAS race,
 /// which is reported as [`ClaimResult::Lost`] rather than an error).
 #[derive(Debug, thiserror::Error)]
@@ -102,19 +104,12 @@ pub fn claim(
     let commit = write_marker_commit(store_path, &payload)?;
     let r = claim_ref(id);
     // Plain (non-force) push: creates the ref if absent, rejected if it already exists.
-    let (ok, _out, err) = git(store_path, &["push", "origin", &format!("{commit}:{r}")]);
-    if ok {
-        Ok(ClaimResult::Won(ClaimMarker {
+    match git(store_path, &["push", "origin", &format!("{commit}:{r}")]) {
+        Ok(_) => Ok(ClaimResult::Won(ClaimMarker {
             oid: commit,
             ..payload
-        }))
-    } else if looks_like_reject(&err) {
-        Ok(ClaimResult::Lost)
-    } else {
-        Err(DistError::Git {
-            op: "push (claim)".into(),
-            msg: err,
-        })
+        })),
+        Err(error) => lost_or_failed(&error, "push (claim)"),
     }
 }
 
@@ -141,22 +136,15 @@ pub fn renew(
     let commit = write_marker_commit(store_path, &payload)?;
     let r = claim_ref(id);
     let lease = format!("--force-with-lease={r}:{seen_oid}");
-    let (ok, _out, err) = git(
+    match git(
         store_path,
         &["push", &lease, "origin", &format!("{commit}:{r}")],
-    );
-    if ok {
-        Ok(ClaimResult::Won(ClaimMarker {
+    ) {
+        Ok(_) => Ok(ClaimResult::Won(ClaimMarker {
             oid: commit,
             ..payload
-        }))
-    } else if looks_like_reject(&err) {
-        Ok(ClaimResult::Lost)
-    } else {
-        Err(DistError::Git {
-            op: "push (renew)".into(),
-            msg: err,
-        })
+        })),
+        Err(error) => lost_or_failed(&error, "push (renew)"),
     }
 }
 
@@ -169,15 +157,16 @@ pub fn release(store_path: &Path, id: &Ulid, seen_oid: &str) -> Result<bool, Dis
     ensure_remote(store_path)?;
     let r = claim_ref(id);
     let lease = format!("--force-with-lease={r}:{seen_oid}");
-    let (ok, _out, err) = git(store_path, &["push", &lease, "origin", &format!(":{r}")]);
-    if ok {
-        Ok(true)
-    } else if err.contains("remote ref does not exist") || looks_like_reject(&err) {
+    let Err(error) = git(store_path, &["push", &lease, "origin", &format!(":{r}")]) else {
+        return Ok(true);
+    };
+    let msg = failure_message(&error);
+    if msg.contains("remote ref does not exist") || looks_like_reject(&msg) {
         Ok(false)
     } else {
         Err(DistError::Git {
             op: "push (release)".into(),
-            msg: err,
+            msg,
         })
     }
 }
@@ -186,16 +175,15 @@ pub fn release(store_path: &Path, id: &Ulid, seen_oid: &str) -> Result<bool, Dis
 /// each marker's payload). Sorted by ticket id.
 pub fn list_claims(store_path: &Path) -> Result<Vec<ClaimMarker>, DistError> {
     ensure_remote(store_path)?;
-    let (ok, out, err) = git(
+    let out = git(
         store_path,
         &["ls-remote", "origin", "refs/hotsheet/claims/*"],
-    );
-    if !ok {
-        return Err(DistError::Git {
-            op: "ls-remote".into(),
-            msg: err,
-        });
-    }
+    )
+    .map_err(|error| DistError::Git {
+        op: "ls-remote".into(),
+        msg: failure_message(&error),
+    })?
+    .stdout_lossy();
     // Fetch the marker objects so their commit messages are readable locally.
     let _ = git(
         store_path,
@@ -220,10 +208,10 @@ pub fn list_claims(store_path: &Path) -> Result<Vec<ClaimMarker>, DistError> {
         else {
             continue;
         };
-        let (mok, msg, _e) = git(store_path, &["show", "-s", "--format=%B", oid]);
-        if !mok {
+        let Ok(shown) = git(store_path, &["show", "-s", "--format=%B", oid]) else {
             continue;
-        }
+        };
+        let msg = shown.stdout_lossy();
         if let Ok(mut m) = serde_json::from_str::<ClaimMarker>(msg.trim()) {
             m.id = Some(id);
             m.oid = oid.to_string();
@@ -266,15 +254,14 @@ fn write_marker_commit(store_path: &Path, payload: &ClaimMarker) -> Result<Strin
         msg: e.to_string(),
     })?;
     // Empty tree (hash-algorithm-agnostic: let git compute it from empty input).
-    let (tok, tree, terr) = git_stdin(store_path, &["mktree"], "");
-    if !tok {
-        return Err(DistError::Git {
+    let tree = git_stdin(store_path, &["mktree"], "")
+        .map_err(|error| DistError::Git {
             op: "mktree".into(),
-            msg: terr,
-        });
-    }
+            msg: failure_message(&error),
+        })?
+        .stdout_lossy();
     // A bot identity so `commit-tree` works even in a repo with no configured user.
-    let (cok, commit, cerr) = git(
+    let commit = git(
         store_path,
         &[
             "-c",
@@ -286,18 +273,20 @@ fn write_marker_commit(store_path: &Path, payload: &ClaimMarker) -> Result<Strin
             "-m",
             &json,
         ],
-    );
-    if !cok {
-        return Err(DistError::Git {
-            op: "commit-tree".into(),
-            msg: cerr,
-        });
-    }
+    )
+    .map_err(|error| DistError::Git {
+        op: "commit-tree".into(),
+        msg: failure_message(&error),
+    })?
+    .stdout_lossy();
     Ok(commit.trim().to_string())
 }
 
 fn ensure_remote(store_path: &Path) -> Result<(), DistError> {
-    let (_ok, out, _e) = git(store_path, &["remote"]);
+    // Whatever the exit status: a failed `git remote` names no remote.
+    let out = crate::git::completed(git(store_path, &["remote"]))
+        .map(|output| output.stdout_lossy())
+        .unwrap_or_default();
     if out.trim().is_empty() {
         Err(DistError::NoRemote)
     } else {
@@ -317,30 +306,41 @@ pub(crate) fn looks_like_reject(stderr: &str) -> bool {
         || s.contains("failed to push")
 }
 
-/// Run `git -C store_path <args>`, capturing (success, stdout, stderr).
-pub(crate) fn git(store_path: &Path, args: &[&str]) -> (bool, String, String) {
-    triple(crate::git::run_at(store_path, args))
+/// A rejected push is a lost race ([`ClaimResult::Lost`]); any other failure is a
+/// [`DistError::Git`] for `op`.
+fn lost_or_failed(error: &GitError, op: &str) -> Result<ClaimResult, DistError> {
+    let msg = failure_message(error);
+    if looks_like_reject(&msg) {
+        Ok(ClaimResult::Lost)
+    } else {
+        Err(DistError::Git { op: op.into(), msg })
+    }
+}
+
+/// Run `git -C store_path <args>`: the claim modules' runner (HS2-J1FHYM).
+pub(crate) fn git(store_path: &Path, args: &[&str]) -> Result<GitOutput, GitError> {
+    crate::git::run_at(store_path, args)
 }
 
 /// Like [`git`] but feeds `stdin` to the command.
-pub(crate) fn git_stdin(store_path: &Path, args: &[&str], stdin: &str) -> (bool, String, String) {
-    triple(crate::git::run_with_stdin(
+pub(crate) fn git_stdin(
+    store_path: &Path,
+    args: &[&str],
+    stdin: &str,
+) -> Result<GitOutput, GitError> {
+    crate::git::run_with_stdin(
         crate::git::command().arg("-C").arg(store_path).args(args),
         stdin.as_bytes(),
-    ))
+    )
 }
 
-/// (success, stdout, stderr) of a run; a failed run keeps what it printed, and a spawn
-/// failure reports its error as stderr.
-fn triple(result: Result<crate::git::GitOutput, crate::git::GitError>) -> (bool, String, String) {
-    match result {
-        Ok(output) => (true, output.stdout_lossy(), output.stderr_lossy()),
-        Err(crate::git::GitError::Spawn { source, .. }) => {
-            (false, String::new(), source.to_string())
-        }
-        Err(crate::git::GitError::Exit { output, .. }) => {
-            (false, output.stdout_lossy(), output.stderr_lossy())
-        }
+/// What a claim step reports for a failed run, and what reject detection reads: Git's
+/// stderr exactly as printed for a non-zero exit, or the bare io error (without the
+/// `could not run` prefix of [`GitError`]'s display) when Git could not be started.
+pub(crate) fn failure_message(error: &GitError) -> String {
+    match error {
+        GitError::Spawn { source, .. } => source.to_string(),
+        GitError::Exit { output, .. } => output.stderr_lossy(),
     }
 }
 
@@ -349,29 +349,31 @@ mod tests {
     use super::*;
 
     /// HS2-BZD7Q4: a failed run keeps what it printed on both streams (reject detection
-    /// reads stderr), and a spawn failure reports its io error as stderr.
+    /// reads stderr), and a spawn failure reports its io error as the failure message.
     #[test]
     fn hs2_bzd7q4_git_keeps_a_failures_output_and_the_spawn_error() {
         let dir = tempfile::tempdir().unwrap();
-        let (ok, out, err) = git(
+        let failed = git(
             dir.path(),
             &[
                 "-c",
                 "alias.r=!echo partial; echo ' ! [rejected]' >&2; exit 1",
                 "r",
             ],
-        );
-        assert!(!ok);
-        assert_eq!(out, "partial\n");
+        )
+        .unwrap_err();
+        assert_eq!(failed.output().unwrap().stdout_lossy(), "partial\n");
+        let err = failure_message(&failed);
+        assert_eq!(err, " ! [rejected]\n", "stderr is kept untrimmed");
         assert!(looks_like_reject(&err), "{err}");
-        let (ok, out, err) = git_stdin(dir.path(), &["-c", "alias.c=!cat", "c"], "fed");
-        assert!(ok);
-        assert_eq!(out, "fed");
-        assert!(err.is_empty());
-        let missing = triple(crate::git::run(
-            crate::git::command_in(dir.path().join("missing")).arg("status"),
-        ));
-        assert!(!missing.0 && missing.1.is_empty() && !missing.2.is_empty());
+        let fed = git_stdin(dir.path(), &["-c", "alias.c=!cat", "c"], "fed").unwrap();
+        assert_eq!(fed.stdout_lossy(), "fed");
+        assert!(fed.stderr.is_empty());
+        let missing =
+            crate::git::run(crate::git::command_in(dir.path().join("missing")).arg("status"))
+                .unwrap_err();
+        assert!(missing.output().is_none());
+        assert!(!failure_message(&missing).is_empty());
     }
 
     /// HS2-XH61WC: a spawn failure's message is the bare io error, which neither reject
@@ -385,11 +387,14 @@ mod tests {
             .current_dir(&missing)
             .output()
             .expect_err("no directory to start in");
-        let (ok, out, err) = triple(crate::git::run(
-            crate::git::command_in(&missing).arg("status"),
-        ));
-        assert!(!ok && out.is_empty());
+        let failed = crate::git::run(crate::git::command_in(&missing).arg("status")).unwrap_err();
+        assert!(failed.output().is_none());
+        let err = failure_message(&failed);
         assert_eq!(err, io.to_string());
+        assert!(matches!(
+            lost_or_failed(&failed, "push (claim)"),
+            Err(DistError::Git { op, msg }) if op == "push (claim)" && msg == err
+        ));
         assert!(!looks_like_reject(&err));
         assert!(!err.contains("remote ref does not exist"));
     }
@@ -584,5 +589,124 @@ mod tests {
             claim(dir.path(), &t, "w", ts("30"), &ts("00")),
             Err(DistError::NoRemote)
         ));
+    }
+
+    /// HS2-J1FHYM: `git remote` in a directory that does not exist prints nothing, which
+    /// reads as no remote rather than a Git failure.
+    #[test]
+    fn hs2_j1fhym_a_missing_store_directory_reports_no_remote() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing");
+        let t = id("01ARZ3NDEKTSV4RRFFQ69G5FC0");
+        assert!(matches!(
+            claim(&missing, &t, "w", ts("30"), &ts("00")),
+            Err(DistError::NoRemote)
+        ));
+        assert!(matches!(list_claims(&missing), Err(DistError::NoRemote)));
+        assert!(matches!(
+            release(&missing, &t, "0000"),
+            Err(DistError::NoRemote)
+        ));
+    }
+
+    fn set_config(repo: &Path, key: &str, value: &Path) {
+        let ok = crate::git::command()
+            .arg("-C")
+            .arg(repo)
+            .args(["config", key])
+            .arg(value)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git config {key}");
+    }
+
+    /// The op and message of a [`DistError::Git`]; panics on anything else.
+    fn git_failure<T: std::fmt::Debug>(result: Result<T, DistError>) -> (String, String, String) {
+        match result {
+            Err(error @ DistError::Git { .. }) => {
+                let text = error.to_string();
+                let DistError::Git { op, msg } = error else {
+                    unreachable!()
+                };
+                (op, msg, text)
+            }
+            other => panic!("expected a Git failure, got {other:?}"),
+        }
+    }
+
+    /// HS2-J1FHYM: a push or listing that cannot reach the remote is a `DistError::Git`
+    /// naming the step and carrying Git's stderr exactly as printed (untrimmed), never a
+    /// lost race.
+    #[test]
+    fn hs2_j1fhym_an_unreachable_remote_is_a_git_error_with_raw_stderr() {
+        let (d, a, _b) = two_workers();
+        let t = id("01ARZ3NDEKTSV4RRFFQ69G5FC1");
+        let now = ts("00");
+        let ClaimResult::Won(held) = claim(&a, &t, "w", ts("30"), &now).unwrap() else {
+            panic!("first claim should win");
+        };
+        let gone = d.path().join("gone.git");
+        set_config(&a, "remote.origin.pushurl", &gone);
+        let other = id("01ARZ3NDEKTSV4RRFFQ69G5FC2");
+        for (expected_op, result) in [
+            (
+                "push (claim)",
+                git_failure(claim(&a, &other, "w", ts("30"), &now)),
+            ),
+            (
+                "push (renew)",
+                git_failure(renew(&a, &t, "w", &held.oid, ts("40"), &now)),
+            ),
+            ("push (release)", git_failure(release(&a, &t, &held.oid))),
+        ] {
+            let (op, msg, text) = result;
+            assert_eq!(op, expected_op);
+            assert!(msg.starts_with("fatal: "), "{msg:?}");
+            assert!(
+                msg.contains("does not appear to be a git repository"),
+                "{msg:?}"
+            );
+            assert!(msg.ends_with('\n'), "stderr is kept untrimmed: {msg:?}");
+            assert!(!looks_like_reject(&msg), "{msg:?}");
+            assert_eq!(text, format!("git {expected_op} failed: {msg}"));
+        }
+        // Listing still reads the fetch URL, which works.
+        assert_eq!(list_claims(&a).unwrap().len(), 1);
+        set_config(&a, "remote.origin.url", &gone);
+        let (op, msg, text) = git_failure(list_claims(&a));
+        assert_eq!(op, "ls-remote");
+        assert!(msg.starts_with("fatal: ") && msg.ends_with('\n'), "{msg:?}");
+        assert_eq!(text, format!("git ls-remote failed: {msg}"));
+    }
+
+    /// HS2-J1FHYM: a push the remote refuses (here a declining pre-receive hook) reads as
+    /// a lost compare-and-swap: claim and renew are `Lost`, release removes nothing.
+    #[cfg(unix)]
+    #[test]
+    fn hs2_j1fhym_a_refused_push_is_a_lost_race() {
+        use std::os::unix::fs::PermissionsExt;
+        let (d, a, _b) = two_workers();
+        let t = id("01ARZ3NDEKTSV4RRFFQ69G5FC3");
+        let now = ts("00");
+        let ClaimResult::Won(held) = claim(&a, &t, "w", ts("30"), &now).unwrap() else {
+            panic!("first claim should win");
+        };
+        let hook = d.path().join("remote.git/hooks/pre-receive");
+        std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let other = id("01ARZ3NDEKTSV4RRFFQ69G5FC4");
+        assert_eq!(
+            claim(&a, &other, "w", ts("30"), &now).unwrap(),
+            ClaimResult::Lost
+        );
+        assert_eq!(
+            renew(&a, &t, "w", &held.oid, ts("40"), &now).unwrap(),
+            ClaimResult::Lost
+        );
+        assert!(!release(&a, &t, &held.oid).unwrap());
+        let left = list_claims(&a).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].oid, held.oid);
     }
 }

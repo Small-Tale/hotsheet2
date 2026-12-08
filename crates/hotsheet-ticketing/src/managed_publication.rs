@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::{
     CompletionError, CompletionStore, PublicationEvidence, PublicationRun, SerialCompletionError,
     authority_git, authority_graph_git, authority_marker, authority_refs, fetch_authority_commit,
-    valid_oid,
+    single_matching_url, stdout, valid_oid,
 };
 use crate::checkouts::Checkout;
 
@@ -58,7 +58,7 @@ impl GithubCodeOrigin {
 
     fn require_managed_origin(&self) -> Result<(), SerialCompletionError> {
         super::require_authority_history(&self.root)?;
-        let (enabled, value, _) = authority_git(
+        let value = stdout(authority_git(
             &self.root,
             &[
                 "config",
@@ -67,8 +67,9 @@ impl GithubCodeOrigin {
                 "--get-all",
                 "hotsheet.managedPublication",
             ],
-        );
-        if !enabled || value.trim() != "true" || matching_remote(&self.root, ORIGIN)? != self.origin
+        ));
+        if value.is_none_or(|value| value.trim() != "true")
+            || matching_remote(&self.root, ORIGIN)? != self.origin
         {
             return Err(SerialCompletionError::Binding);
         }
@@ -97,11 +98,12 @@ impl GithubCodeOrigin {
         {
             return Err(SerialCompletionError::Evidence);
         }
-        let (found, acquired, _) = authority_git(&self.root, &["rev-parse", "--verify", &anchor]);
+        let acquired = stdout(authority_git(
+            &self.root,
+            &["rev-parse", "--verify", &anchor],
+        ))
+        .ok_or(SerialCompletionError::Evidence)?;
         let oid = acquired.trim();
-        if !found {
-            return Err(SerialCompletionError::Evidence);
-        }
         let object = self.acquisition_object(oid)?;
         if object.owner != self.local_owner()? {
             return Err(SerialCompletionError::Evidence);
@@ -115,18 +117,26 @@ impl GithubCodeOrigin {
     }
 
     fn local_owner(&self) -> Result<String, SerialCompletionError> {
-        let (ok, owner, _) = authority_git(&self.root, &["cat-file", "blob", LOCAL_OWNER]);
+        let owner = stdout(authority_git(
+            &self.root,
+            &["cat-file", "blob", LOCAL_OWNER],
+        ))
+        .ok_or(SerialCompletionError::Evidence)?;
         let owner = owner.trim();
-        if !ok || uuid_bits(owner).is_none() {
+        if uuid_bits(owner).is_none() {
             return Err(SerialCompletionError::Evidence);
         }
         Ok(owner.to_owned())
     }
 
     fn owner_predecessor(&self, oid: &str) -> Result<Option<String>, SerialCompletionError> {
-        let (ok, parents, _) = authority_graph_git(&self.root, &["show", "-s", "--format=%P", oid]);
+        let parents = stdout(authority_graph_git(
+            &self.root,
+            &["show", "-s", "--format=%P", oid],
+        ))
+        .ok_or(SerialCompletionError::Evidence)?;
         let parent = parents.trim();
-        if !ok || (!parent.is_empty() && !valid_oid(parent)) {
+        if !parent.is_empty() && !valid_oid(parent) {
             return Err(SerialCompletionError::Evidence);
         }
         Ok((!parent.is_empty()).then(|| parent.to_owned()))
@@ -136,8 +146,8 @@ impl GithubCodeOrigin {
         if !valid_oid(oid) {
             return Err(SerialCompletionError::Evidence);
         }
-        let (kind_ok, kind, _) = authority_git(&self.root, &["cat-file", "-t", oid]);
-        if !kind_ok || kind.trim() != "commit" {
+        let kind = stdout(authority_git(&self.root, &["cat-file", "-t", oid]));
+        if kind.is_none_or(|kind| kind.trim() != "commit") {
             return Err(SerialCompletionError::Evidence);
         }
         let marker: AcquisitionMarker = authority_marker(&self.root, oid)?;
@@ -260,14 +270,14 @@ impl GithubCodeOrigin {
     }
 
     pub(super) fn require_transfer_hook(&self) -> Result<(), SerialCompletionError> {
-        let (found, hooks_path, _) = authority_git(
+        let hooks_path = stdout(authority_git(
             &self.root,
             &["config", "--path", "--get-all", "core.hooksPath"],
-        );
+        ))
+        .ok_or(SerialCompletionError::TransferHook)?;
         let hooks_path = Path::new(hooks_path.trim());
         let hooks = self.root.join(".githooks");
-        if !found
-            || (hooks_path != Path::new(".githooks") && hooks_path != hooks)
+        if (hooks_path != Path::new(".githooks") && hooks_path != hooks)
             || !crate::git::is_executable_file(&hooks.join("pre-push"))
         {
             return Err(SerialCompletionError::TransferHook);
@@ -337,18 +347,21 @@ impl GithubCodeOrigin {
                 &anchor,
             ])))
             .map_err(|_| SerialCompletionError::Evidence)?;
-        let (listed, exact, error) = authority_git(
+        // Listed cleanly: a successful run that printed no warning.
+        let exact = authority_git(
             &self.root,
             &["for-each-ref", "--format=%(refname)", &anchor],
-        );
+        )
+        .ok()
+        .filter(|listed| listed.stderr.is_empty())
+        .map(|listed| listed.stdout_lossy());
         if symbolic.status.code() != Some(1)
             || !symbolic.stdout.is_empty()
             || !symbolic.stderr.is_empty()
-            || !listed
-            || !error.is_empty()
         {
             return Err(SerialCompletionError::Evidence);
         }
+        let exact = exact.ok_or(SerialCompletionError::Evidence)?;
         if !exact.is_empty() {
             if exact.trim_end() != anchor {
                 return Err(SerialCompletionError::Evidence);
@@ -807,19 +820,21 @@ pub(super) fn matching_remote(
     if remote.is_empty() || remote.starts_with('-') {
         return Err(SerialCompletionError::Binding);
     }
-    let (fetch_ok, fetch, _) = authority_git(repository, &["remote", "get-url", "--all", remote]);
-    let (push_ok, push, _) = authority_git(
+    let fetch = stdout(authority_git(
+        repository,
+        &["remote", "get-url", "--all", remote],
+    ));
+    let push = stdout(authority_git(
         repository,
         &["remote", "get-url", "--push", "--all", remote],
-    );
-    if !fetch_ok || !push_ok || fetch.lines().count() != 1 || fetch != push {
-        return Err(SerialCompletionError::Binding);
-    }
-    Ok(fetch.trim_end().to_owned())
+    ));
+    single_matching_url(fetch, push)
+        .map(|url| url.trim_end().to_owned())
+        .ok_or(SerialCompletionError::Binding)
 }
 
 fn ancestor(repository: &Path, older: &str, newer: &str) -> bool {
-    authority_graph_git(repository, &["merge-base", "--is-ancestor", older, newer]).0
+    authority_graph_git(repository, &["merge-base", "--is-ancestor", older, newer]).is_ok()
 }
 
 fn marker_id(value: &str) -> bool {

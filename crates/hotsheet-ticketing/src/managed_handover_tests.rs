@@ -876,15 +876,15 @@ fn hs2_p0g8xn_ready_proof_follows_the_latest_linear_local_owner_acquisition() {
         .unwrap()
     };
     let later = publication(&[acquired.oid()], 1, None);
-    let (ok, _, error) = crate::distclaim::git_stdin(
+    crate::distclaim::git_stdin(
         &remote,
         &["update-ref", "--stdin"],
         &format!(
             "create {BRANCH} {head}\nupdate {CODE_OWNER_REF} {later} {}\n",
             acquired.oid()
         ),
-    );
-    assert!(ok, "synthetic code refs: {error}");
+    )
+    .unwrap_or_else(|error| panic!("synthetic code refs: {error}"));
     assert!(matches!(
         initial_proof.recheck(),
         Err(SerialCompletionError::Evidence)
@@ -1130,7 +1130,10 @@ fn check_first_adoption(recover_pending: bool) {
             .unwrap();
         let ready_record = store.read_owner(&ready).unwrap();
         assert_eq!(ready_record.state, OwnerState::Ready);
-        let pending = store.graph_git(&["show", "-s", "--format=%P", &ready]).1;
+        let pending = store
+            .graph_git(&["show", "-s", "--format=%P", &ready])
+            .unwrap()
+            .stdout_lossy();
         let pending = pending.trim();
         assert!(crate::managed_completion::valid_oid(pending));
         let pending_record = store.read_owner(pending).unwrap();
@@ -1139,7 +1142,8 @@ fn check_first_adoption(recover_pending: bool) {
         assert!(
             store
                 .graph_git(&["show", "-s", "--format=%P", pending])
-                .1
+                .unwrap()
+                .stdout_lossy()
                 .trim()
                 .is_empty()
         );
@@ -1158,7 +1162,8 @@ fn check_first_adoption(recover_pending: bool) {
     assert_eq!(
         store
             .graph_git(&["show", "-s", "--format=%P", &pending])
-            .1
+            .unwrap()
+            .stdout_lossy()
             .trim(),
         ""
     );
@@ -1227,7 +1232,8 @@ fn check_first_adoption(recover_pending: bool) {
     assert_eq!(
         store
             .graph_git(&["show", "-s", "--format=%P", &ready])
-            .1
+            .unwrap()
+            .stdout_lossy()
             .trim(),
         pending
     );

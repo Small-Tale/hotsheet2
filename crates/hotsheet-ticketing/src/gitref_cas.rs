@@ -23,7 +23,8 @@ use serde::{Deserialize, Serialize};
 
 use hotsheet_model::Timestamp;
 
-use crate::distclaim::{git, git_stdin, looks_like_reject};
+use crate::distclaim::{failure_message, git, git_stdin, looks_like_reject};
+use crate::git::{GitError, GitOutput};
 
 /// The ref namespace of ticket claims, shared with [`crate::distclaim`].
 pub const TICKET_REF_PREFIX: &str = "refs/hotsheet/claims/";
@@ -156,7 +157,7 @@ impl GitRefCas {
         format!("{TICKET_REF_PREFIX}{id}")
     }
 
-    pub(crate) fn git(&self, args: &[&str]) -> (bool, String, String) {
+    pub(crate) fn git(&self, args: &[&str]) -> Result<GitOutput, GitError> {
         git(&self.repository, args)
     }
 
@@ -168,10 +169,10 @@ impl GitRefCas {
     }
 
     pub(crate) fn remote_oid(&self, refname: &str) -> Result<Option<String>, CasError> {
-        let (ok, out, err) = self.git(&["ls-remote", &self.remote, refname]);
-        if !ok {
-            return Err(CasError::Unreachable(err.trim().to_owned()));
-        }
+        let out = self
+            .git(&["ls-remote", &self.remote, refname])
+            .map_err(|error| unreachable(&error))?
+            .stdout_lossy();
         Ok(out
             .lines()
             .find(|line| line.split_whitespace().nth(1) == Some(refname))
@@ -185,35 +186,31 @@ impl GitRefCas {
     }
 
     pub(crate) fn commit_message_at(&self, refname: &str, oid: &str) -> Result<String, CasError> {
-        if !self
+        if self
             .git(&["cat-file", "-e", &format!("{oid}^{{commit}}")])
-            .0
+            .is_err()
         {
-            let (ok, _, err) = self.git(&[
+            self.git(&[
                 "fetch",
                 "--quiet",
                 "--no-tags",
                 &self.remote,
                 &format!("+{refname}:{refname}"),
-            ]);
-            if !ok {
-                return Err(CasError::Unreachable(err.trim().to_owned()));
-            }
+            ])
+            .map_err(|error| unreachable(&error))?;
         }
-        let (ok, message, err) = self.git(&["show", "-s", "--format=%B", oid]);
-        if !ok {
-            return Err(CasError::Git(format!("show: {}", err.trim())));
-        }
-        Ok(message)
+        self.git(&["show", "-s", "--format=%B", oid])
+            .map(|shown| shown.stdout_lossy())
+            .map_err(|error| local_failure("show", &error))
     }
 
     /// Every marker under `prefix` (a ref namespace ending in `/`), by ref name.
     pub fn list(&self, prefix: &str) -> Result<Vec<(String, RefMarker)>, CasError> {
         let pattern = format!("{prefix}*");
-        let (ok, out, err) = self.git(&["ls-remote", &self.remote, &pattern]);
-        if !ok {
-            return Err(CasError::Unreachable(err.trim().to_owned()));
-        }
+        let out = self
+            .git(&["ls-remote", &self.remote, &pattern])
+            .map_err(|error| unreachable(&error))?
+            .stdout_lossy();
         let mut markers = Vec::new();
         for line in out.lines() {
             let mut parts = line.split_whitespace();
@@ -241,13 +238,10 @@ impl GitRefCas {
             args.push(lease);
         }
         args.extend([self.remote.as_str(), spec]);
-        let (ok, _, err) = self.git(&args);
-        if ok {
-            Ok(true)
-        } else if looks_like_reject(&err) {
-            Ok(false)
-        } else {
-            Err(CasError::Unreachable(err.trim().to_owned()))
+        match self.git(&args) {
+            Ok(_) => Ok(true),
+            Err(error) if looks_like_reject(&failure_message(&error)) => Ok(false),
+            Err(error) => Err(unreachable(&error)),
         }
     }
 
@@ -367,10 +361,9 @@ pub(crate) fn marker_commit(
     parents: &[&str],
 ) -> Result<String, CasError> {
     let json = serde_json::to_string(marker).map_err(|e| CasError::Git(e.to_string()))?;
-    let (ok, tree, err) = git_stdin(repository, &["mktree"], "");
-    if !ok {
-        return Err(CasError::Git(format!("mktree: {}", err.trim())));
-    }
+    let tree = git_stdin(repository, &["mktree"], "")
+        .map_err(|error| local_failure("mktree", &error))?
+        .stdout_lossy();
     let mut args = vec![
         "-c",
         "user.name=Hot Sheet",
@@ -383,11 +376,20 @@ pub(crate) fn marker_commit(
         args.extend(["-p", parent]);
     }
     args.extend(["-m", &json]);
-    let (ok, commit, err) = git(repository, &args);
-    if !ok {
-        return Err(CasError::Git(format!("commit-tree: {}", err.trim())));
-    }
+    let commit = git(repository, &args)
+        .map_err(|error| local_failure("commit-tree", &error))?
+        .stdout_lossy();
     Ok(commit.trim().to_owned())
+}
+
+/// A remote step's failure: Git's trimmed stderr, or the bare io error.
+fn unreachable(error: &GitError) -> CasError {
+    CasError::Unreachable(failure_message(error).trim().to_owned())
+}
+
+/// A local `step`'s failure, as `<step>: <trimmed stderr or io error>`.
+fn local_failure(step: &str, error: &GitError) -> CasError {
+    CasError::Git(format!("{step}: {}", failure_message(error).trim()))
 }
 
 #[cfg(test)]

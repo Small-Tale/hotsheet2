@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     CompletionError, CompletionReceipt, CompletionRequest, CompletionReservation, CompletionStore,
     GithubCodeOrigin, GithubRun, OwnerState, PairedOwnerObservation, PublicationCheck, publication,
-    reservation_ref, valid_oid,
+    reservation_ref, stdout, valid_oid,
 };
 use crate::actor::{self, MutationActor};
 use crate::checkouts::Checkout;
@@ -476,19 +476,20 @@ impl<'a> SerialCompletion<'a> {
         anchor: &str,
     ) -> Result<PublicationEvidence, SerialCompletionError> {
         let request = &reservation.request;
-        let (ok, parents, _) = self.store.graph_git(&["show", "-s", "--format=%P", anchor]);
+        let parents = stdout(self.store.graph_git(&["show", "-s", "--format=%P", anchor]));
         let expected = [
             request.completed_ticket.as_str(),
             reservation.admitted_claim.as_str(),
             request.publication.as_str(),
         ];
-        let (has_claim_parent, claim_parent, _) =
-            self.store
-                .graph_git(&["show", "-s", "--format=%P", &reservation.admitted_claim]);
-        if !ok
-            || !parents.split_whitespace().eq(expected)
-            || !has_claim_parent
-            || claim_parent.trim() != request.claim
+        let claim_parent = stdout(self.store.graph_git(&[
+            "show",
+            "-s",
+            "--format=%P",
+            &reservation.admitted_claim,
+        ]));
+        if !parents.is_some_and(|parents| parents.split_whitespace().eq(expected))
+            || !claim_parent.is_some_and(|parent| parent.trim() == request.claim)
         {
             return Err(SerialCompletionError::Evidence);
         }
@@ -566,10 +567,10 @@ impl<'a> SerialCompletion<'a> {
         }
         let (branch, current) = self.current_ticket()?;
         let completed_commit = &receipt.request.completed_ticket;
-        if !self
+        if self
             .store
             .graph_git(&["merge-base", "--is-ancestor", completed_commit, &branch])
-            .0
+            .is_err()
         {
             return Err(CompletionError::Invalid.into());
         }
@@ -605,11 +606,11 @@ impl<'a> SerialCompletion<'a> {
             .remove(store.branch)
             .ok_or(CompletionError::BranchChanged)?;
         store.fetch_object(store.branch, &branch)?;
-        let (ok, metadata, _) = store.git(&["show", &format!("{branch}:{STORE_METADATA_FILE}")]);
+        let metadata = stdout(store.git(&["show", &format!("{branch}:{STORE_METADATA_FILE}")]))
+            .ok_or(SerialCompletionError::Binding)?;
         let metadata: StoreMetadata =
             serde_json::from_str(&metadata).map_err(|_| SerialCompletionError::Binding)?;
-        if !ok
-            || metadata.managed_completion != Some(ManagedCompletionMode::CooperativeGit)
+        if metadata.managed_completion != Some(ManagedCompletionMode::CooperativeGit)
             || metadata.schema_version != STORE_SCHEMA_VERSION
             || metadata.shard != SHARD_ID_SUFFIX_2
             || metadata.instance_id.as_deref() != Some(self.store_identity)
@@ -642,12 +643,13 @@ impl<'a> SerialCompletion<'a> {
             .map_err(|_| CompletionError::LocalGit)?;
             Ok(result.stdout_lossy().trim().to_owned())
         };
-        let (ok, blob, _) = git_stdin(
+        let blob = stdout(git_stdin(
             self.store.repository,
             &["hash-object", "-w", "--stdin"],
             &to_file_string(ticket),
-        );
-        if !ok || !valid_oid(blob.trim()) {
+        ))
+        .ok_or(CompletionError::LocalGit)?;
+        if !valid_oid(blob.trim()) {
             return Err(CompletionError::LocalGit);
         }
         run(&["read-tree", base])?;

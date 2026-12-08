@@ -130,34 +130,34 @@ impl CompletionStore<'_> {
         if self.first_origin.is_none() {
             return Err(SerialCompletionError::Binding);
         }
-        let (ok, local, _) = self.graph_git(&["symbolic-ref", "--quiet", "HEAD"]);
-        if !ok {
-            return Err(SerialCompletionError::Binding);
-        }
+        let local = stdout(self.graph_git(&["symbolic-ref", "--quiet", "HEAD"]))
+            .ok_or(SerialCompletionError::Binding)?;
         let local = local.trim_end();
-        let (ok, tracking, _) = self.graph_git(&[
+        let tracking = stdout(self.graph_git(&[
             "for-each-ref",
             "--format=%(refname)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)",
             local,
-        ]);
+        ]))
+        .ok_or(SerialCompletionError::Binding)?;
         let parts: Vec<_> = tracking.trim_end().split('\0').collect();
         let [resolved, tracking_ref, "origin", branch] = parts.as_slice() else {
             return Err(SerialCompletionError::Binding);
         };
-        if !ok || *resolved != local || tracking_ref.is_empty() || *branch != self.branch {
+        if *resolved != local || tracking_ref.is_empty() || *branch != self.branch {
             return Err(SerialCompletionError::Binding);
         }
 
         // The owner reference is store-global. A local sibling tracking its
         // own origin branch must not adopt a separate first owner.
-        let (ok, head, _) = self.git(&["ls-remote", "--symref", self.remote_name(), "HEAD"]);
+        let head = stdout(self.git(&["ls-remote", "--symref", self.remote_name(), "HEAD"]))
+            .ok_or(SerialCompletionError::Binding)?;
         let mut lines = head.lines();
         let expected = format!("ref: {}\tHEAD", self.branch);
         let head_oid = lines
             .next()
             .filter(|line| *line == expected)
             .and_then(|_| lines.next().and_then(|line| line.strip_suffix("\tHEAD")));
-        if !ok || !head_oid.is_some_and(valid_oid) || lines.next().is_some() {
+        if !head_oid.is_some_and(valid_oid) || lines.next().is_some() {
             return Err(SerialCompletionError::Binding);
         }
         Ok(())
@@ -325,9 +325,10 @@ impl CompletionStore<'_> {
         if owner.state != OwnerState::Ready || owner.paired.as_ref() != Some(binding) {
             return Err(CompletionError::OwnerChanged.into());
         }
-        let (ok, parents, _) = self.graph_git(&["show", "-s", "--format=%P", ready]);
+        let parents = stdout(self.graph_git(&["show", "-s", "--format=%P", ready]))
+            .ok_or(CompletionError::OwnerChanged)?;
         let pending = parents.trim();
-        if !ok || !valid_oid(pending) {
+        if !valid_oid(pending) {
             return Err(CompletionError::OwnerChanged.into());
         }
         let predecessor = self.read_first_owner(pending, operation, seal)?;
@@ -343,8 +344,8 @@ impl CompletionStore<'_> {
     }
 
     fn require_first_root(&self, marker: &str) -> Result<(), CompletionError> {
-        let (ok, parents, _) = self.graph_git(&["show", "-s", "--format=%P", marker]);
-        if !ok || !parents.trim().is_empty() {
+        let parents = stdout(self.graph_git(&["show", "-s", "--format=%P", marker]));
+        if parents.is_none_or(|parents| !parents.trim().is_empty()) {
             return Err(CompletionError::OwnerChanged);
         }
         Ok(())
