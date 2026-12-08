@@ -721,7 +721,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     ['notification-center', 1],
     ['project-dialog', 1],
     ['terminal-visibility-dialog', 1],
-    ['ai-conversation', 1],
+    ['ai-conversation', 6], // HS2-RH6AJ3 adds the five context reading examples
     ['project-tab', 1],
     ['project-tabs', 9], // HS2-B0RJBY adds the folded-dashboards examples; HS2-90JEXX the phone pending notifications.
     ['resizable-region', 2],
@@ -9975,9 +9975,11 @@ test('shows the chat model in the trigger and effort in the settings menu (HS2-X
   // Selecting a different provider from the submenu switches the chat (HS2-PRBGRB). The nested
   // Web Awesome submenu reveal is the library's; our contract is the data-action item + handler, so
   // fire a real bubbling click on it rather than depending on hover-to-expand timing.
-  await page.locator('[data-action="select-conversation-provider"][data-value="claude"]').dispatchEvent('click');
+  // HS2-RH6AJ3 adds context reading examples, each with its own menu; this reads the interactive one.
+  const interactive = page.getByRole('region', { name: 'Interactive' });
+  await interactive.locator('[data-action="select-conversation-provider"][data-value="claude"]').dispatchEvent('click');
   await expect(
-    page.locator('[data-component="ai-conversation"], [data-dialog-component="ai-conversation"]'),
+    interactive.locator('[data-component="ai-conversation"], [data-dialog-component="ai-conversation"]'),
   ).toContainText('Claude Conversation');
 });
 
