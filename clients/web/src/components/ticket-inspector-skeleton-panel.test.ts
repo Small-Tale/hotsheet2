@@ -95,4 +95,20 @@ describe('placeholder variants', () => {
     expect(loaded).toContain('No notes added.');
     expect(loaded).not.toContain('data-placeholder');
   });
+
+  it('HS2-5P2WK0 gives the loading reader the reader toolbar, a live Close and segmented tabs', () => {
+    const markup = String(TicketInspectorSkeleton({ slug: 'HS2-4J50K3', presentation: 'reader' }));
+    expect(markup).toContain('class="ticket-inspector ticket-inspector--reader ticket-inspector--placeholder"');
+    expect(markup).toContain('data-presentation="reader"');
+    // Close is live (it cancels the open); the rail's Open Ticket Reader and collapse toggle are absent.
+    expect(markup).toMatch(/<button type="button" data-dialog-close="" aria-label="Close Ticket Reader"/);
+    expect(markup).not.toContain('Open Ticket Reader');
+    expect(markup).not.toContain('toggle-ticket-inspector');
+    expect(markup).toContain('data-presentation="segmented"');
+    expect(markup).toContain('HS2-4J50K3');
+    // The sidebar presentation keeps its icon-only tabs and inert reader button.
+    const sidebar = String(TicketInspectorSkeleton({ slug: 'HS2-4J50K3' }));
+    expect(sidebar).toContain('Open Ticket Reader');
+    expect(sidebar).not.toContain('data-dialog-close');
+  });
 });

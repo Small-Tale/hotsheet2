@@ -123,6 +123,7 @@ import { withoutCollapsedGroupMembers } from '../ticket-groups';
 import { bestTicketCopies, type TicketLinkMatch, ticketLinkMatchKey } from '../ticket-link-resolution';
 import { projectTicketPatch, reportMutationTiming, ticketRowFromFull } from '../ticket-mutation';
 import { type ClipboardTicket, TicketHistory, type TicketPatch, type TicketSnapshot } from '../ticket-operations';
+import type { PendingTicketReaderController } from '../ticket-reader-pending';
 import {
   adoptCommittedReaderDrafts,
   linkedReaderPatchAllowed,
@@ -171,6 +172,8 @@ interface TicketWorkflowMutableState {
 }
 
 export interface TicketWorkflowDependencies {
+  /** Shows the loading reader while a list row's ticket loads (HS2-5P2WK0). */
+  pendingTicketReader?: PendingTicketReaderController;
   /** The shared in-app confirmation, offering to open a link's unopened remote project (HS2-4JTETR). */
   confirm?: Confirm;
   /** Opens a paired remote host's checkout as a tab (HS2-4JTETR). */
@@ -2566,8 +2569,16 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     );
   }
   async function openTicketReader(slug: string, ordered?: string[], trigger?: HTMLElement) {
-    const ticket = await selectTickets(slug, {}, ordered, trigger?.dataset.ticketQualifiedId);
-    if (!ticket) return;
+    const pending = dependencies.pendingTicketReader,
+      token = pending?.begin(slug);
+    let ticket: Awaited<ReturnType<typeof selectTickets>>;
+    try {
+      ticket = await selectTickets(slug, {}, ordered, trigger?.dataset.ticketQualifiedId);
+    } finally {
+      if (token !== undefined) pending?.finish(token);
+    }
+    // Close (or Escape) on the loading reader cancelled this open: keep the selection, open no reader.
+    if (!ticket || (token !== undefined && !pending?.isCurrent(token))) return;
     presentTicketReaderDialog('workspace-reader', trigger, () => {
       readerOpen.value = true;
       if (readerTab.value === 'code-review' && !codeReviewLoading.value) void refreshCodeReview();

@@ -1,0 +1,9 @@
+/* The loading reader fills its modal like the reader's own frame, without the stacked readers' header row. */
+.ticket-reader-loading {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--wa-color-surface-default);
+}

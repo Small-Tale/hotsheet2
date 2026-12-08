@@ -24,6 +24,16 @@ export type TicketReaderProps = Omit<TicketInspectorProps, 'presentation'> & {
 
 export type TicketReaderDialogElement = HTMLDialogElement;
 
+/** The reader modal's geometry, shared with the loading reader so both open at the same size (HS2-5P2WK0). */
+export const TICKET_READER_DIALOG = {
+  className: 'ticket-reader-dialog',
+  withoutHeader: true,
+  preferredWidth: remify(1024),
+  height: 'viewport',
+  bodyInset: 'none',
+  bodyLayout: 'fill',
+} as const;
+
 export function TicketReader({
   active = true,
   frameId = 'ticket-reader',
@@ -38,13 +48,8 @@ export function TicketReader({
   const label = `${readOnly ? 'Read' : 'Read and edit'} ${props.slug}${projectName ? ` in ${projectName}` : ''}`;
   return (
     <DialogSurface
-      className="ticket-reader-dialog"
+      {...TICKET_READER_DIALOG}
       label={label}
-      withoutHeader
-      preferredWidth={remify(1024)}
-      height="viewport"
-      bodyInset="none"
-      bodyLayout="fill"
       stack={{
         open,
         active: active && open,

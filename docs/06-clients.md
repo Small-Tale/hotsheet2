@@ -2853,6 +2853,16 @@ checkout name>`, where the host is the machine name the peer last reported on th
   When focus is absent, on the document root, hidden or disconnected, it still returns
   to the live opener, visible ticket row, inspector control or workspace fallback.
   Ordinary empty-search blur continues to collapse search.
+  **Loading reader (HS2-5P2WK0).** Opening a reader from a list row, ticket link, or notification
+  waits on a fetch (a link first searches every open project, then reads the ticket). When it is
+  still pending after 100 ms, the loading reader opens. It is the reader modal at its own size,
+  frontmost in the reader stack, and holds the inspector skeleton's reader presentation: the known
+  slug, the reader toolbar's Close, segmented tab placeholders, and Skeleton values, marked
+  `aria-busy`. The real reader replaces it when the ticket arrives. A faster open never shows it.
+  Close or Escape cancels the open, so a late result opens nothing. An ambiguous link's choice
+  dialog, a missing ticket, or a failed read removes it. A phone pushes the ticket's view at once
+  and draws it from its list row. The open state is `ticket-reader-pending.ts`, and the modal is
+  `components/ticket-reader-loading.tsx`.
   The client commits the complete reader state before presenting the native dialog, preventing an
   empty modal frame during startup or open transitions; the same render-before-show rule applies to
   the quick-ticket composer. The accessibility host mirrors the visible modal bounds while the

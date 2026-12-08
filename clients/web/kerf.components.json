@@ -4889,6 +4889,72 @@
       }
     },
     {
+      "id": "ticket-reader-loading",
+      "name": "TicketReaderLoading",
+      "kind": "component",
+      "purpose": "The ticket reader dialog shown while its ticket loads.",
+      "source": "src/components/ticket-reader-loading.tsx",
+      "publicExports": [
+        {
+          "name": "TicketReaderLoading"
+        }
+      ],
+      "sourceLinks": ["src/components/ticket-reader-loading.tsx", "src/components/ticket-reader-loading.css"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["structure"],
+          "geometry": {
+            "margin": "parent",
+            "border": "child",
+            "padding": "child",
+            "notes": [
+              "The embedding layout positions this composition; its contained Kerf and Hot Sheet surfaces retain their own border and padding."
+            ]
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": ["ticket-reader-loading"],
+        "publicTokens": [],
+        "placeableClasses": ["ticket-reader-loading"]
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/ticket-reader-loading.tsx",
+        "composition": "src/components/ticket-reader-loading.tsx"
+      },
+      "selection": {
+        "useWhen": ["Hot Sheet opens a ticket reader whose ticket has not loaded yet."],
+        "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific TicketReaderLoading behavior."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "markdown-editor",
       "name": "MarkdownEditor",
       "kind": "component",

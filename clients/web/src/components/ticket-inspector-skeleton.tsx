@@ -9,7 +9,7 @@ import { TabBar } from '@kerfjs/ui/tab-bar';
 import { TabBarItem } from '@kerfjs/ui/tab-bar-item';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import { ToolbarText } from '@kerfjs/ui/toolbar-text';
-import { BookOpen } from 'lucide';
+import { BookOpen, X } from 'lucide';
 
 import { inspectorToggle, SidebarPane, type SidebarPanelParts } from './sidebar-panel';
 import { TicketInfoPanel } from './ticket-info-panel';
@@ -22,15 +22,28 @@ import { allTabs, inspectorTabShown } from './ticket-inspector';
  * contract, and the info panel and notes render their own placeholder variants (HS2-XBHADT). The tabs
  * use the loaded sidebar inspector's icon-only TabBar presentation so they fit any rail width
  * (HS2-MYS1MR). Like the inspector it exposes Workbench panel parts (HS2-QQW6CT).
+ *
+ * The `reader` presentation is the loading ticket reader (HS2-5P2WK0): the reader's own toolbar, with
+ * a live Close that cancels the open, and its segmented tab names instead of the rail's icon-only tabs.
  */
-export function ticketInspectorSkeletonPanel({ slug }: { slug?: string } = {}): SidebarPanelParts {
+export function ticketInspectorSkeletonPanel({
+  slug,
+  presentation = 'sidebar',
+}: { slug?: string; presentation?: 'sidebar' | 'reader' } = {}): SidebarPanelParts {
+  const reader = presentation === 'reader';
   return {
     label: 'Loading ticket',
     toolbar: {
       label: 'Ticket Inspector Toolbar',
       dividerSides: '',
       center: slug ? <ToolbarText text={slug} size="small" /> : <ToolbarText text="" size="small" placeholder />,
-      trailing: (
+      trailing: reader ? (
+        <ToolbarControlGroup appearance="borderless" label="Reader Window">
+          <button type="button" data-dialog-close="" aria-label="Close Ticket Reader">
+            <LucideIcon icon={X} name="x" />
+          </button>
+        </ToolbarControlGroup>
+      ) : (
         <ToolbarControlGroup appearance="borderless" label="Ticket Actions">
           <button type="button" aria-label="Open Ticket Reader" title="Open ticket reader" tabIndex={-1}>
             <LucideIcon icon={BookOpen} name="book-open" />
@@ -48,11 +61,12 @@ export function ticketInspectorSkeletonPanel({ slug }: { slug?: string } = {}): 
         </div>
         <div class="ticket-inspector__tabs-frame">
           <TabBar
-            id="ticket-inspector-loading"
+            id={`ticket-inspector-loading-${presentation}`}
             label="Ticket Inspector Sections"
             className="ticket-inspector__tabs"
             allocation="fill"
             presentation="inspector"
+            iconOnlyAt={reader ? 'wide' : undefined}
           >
             {allTabs
               .filter((tab) => inspectorTabShown(tab.id))
@@ -63,7 +77,7 @@ export function ticketInspectorSkeletonPanel({ slug }: { slug?: string } = {}): 
                   selected={tab.id === 'info'}
                   closable={false}
                   placeholder
-                  presentation="icon-only"
+                  presentation={reader ? 'segmented' : 'icon-only'}
                   size="compact"
                   leading={<LucideIcon icon={tab.icon} name={tab.iconName} size={14.4} />}
                 />
@@ -74,7 +88,7 @@ export function ticketInspectorSkeletonPanel({ slug }: { slug?: string } = {}): 
     ),
     content: (
       <div class="ticket-inspector__body" data-component="ticket-inspector-skeleton-body" aria-busy="true">
-        <TicketInfoPanel placeholder />
+        <TicketInfoPanel placeholder readerPresentation={reader} />
       </div>
     ),
     pane: {},
@@ -85,19 +99,25 @@ export function ticketInspectorSkeletonPanel({ slug }: { slug?: string } = {}): 
 export function TicketInspectorSkeleton({
   slug,
   collapseControl = false,
-}: { slug?: string; collapseControl?: boolean } = {}) {
+  presentation = 'sidebar',
+}: { slug?: string; collapseControl?: boolean; presentation?: 'sidebar' | 'reader' } = {}) {
   return (
     <aside
-      class="ticket-inspector ticket-inspector--placeholder"
+      class={
+        presentation === 'reader'
+          ? 'ticket-inspector ticket-inspector--reader ticket-inspector--placeholder'
+          : 'ticket-inspector ticket-inspector--placeholder'
+      }
       data-component="ticket-inspector-skeleton"
+      data-presentation={presentation}
       aria-busy="true"
       aria-label="Loading Ticket"
     >
       <SidebarPane
-        parts={ticketInspectorSkeletonPanel({ slug })}
+        parts={ticketInspectorSkeletonPanel({ slug, presentation })}
         element="div"
         side="right"
-        collapseControl={collapseControl}
+        collapseControl={presentation !== 'reader' && collapseControl}
       />
     </aside>
   );

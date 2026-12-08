@@ -188,6 +188,7 @@ import { demoModule as ticketLinkChoiceDialog } from './ticket-link-choice-dialo
 import { demoModule as ticketMetadata } from './ticket-metadata-demo';
 import { demoModule as ticketPageMore } from './ticket-page-more-demo';
 import { demoModule as ticketPrioritySelect } from './ticket-priority-select-demo';
+import { demoModule as ticketReaderLoading } from './ticket-reader-loading-demo';
 import { demoModule as ticketReferencePicker } from './ticket-reference-picker-demo';
 import { demoModule as ticketRow } from './ticket-row-demo';
 import { demoModule as ticketSearchField } from './ticket-search-field-demo';
@@ -231,6 +232,7 @@ export const demoModules: readonly DemoModule[] = [
   quickTicketComposer,
   advisoryClaimNotice,
   ticketInspectorSkeleton,
+  ticketReaderLoading,
   terminalTicketRail,
   ticketSearchField,
   notificationCard,

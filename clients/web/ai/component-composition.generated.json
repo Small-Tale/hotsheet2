@@ -12823,6 +12823,78 @@
       }
     },
     {
+      "key": "hotsheet-web:ticket-reader-loading",
+      "package": "hotsheet-web",
+      "id": "ticket-reader-loading",
+      "name": "TicketReaderLoading",
+      "kind": "component",
+      "purpose": "The ticket reader dialog shown while its ticket loads.",
+      "publicExports": [
+        {
+          "name": "TicketReaderLoading"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/ticket-reader-loading.tsx",
+        "src/components/ticket-reader-loading.css"
+      ],
+      "source": "src/components/ticket-reader-loading.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "structure"
+        ],
+        "geometry": {
+          "margin": "parent",
+          "border": "child",
+          "padding": "child",
+          "notes": [
+            "The embedding layout positions this composition; its contained Kerf and Hot Sheet surfaces retain their own border and padding."
+          ]
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [
+          "ticket-reader-loading"
+        ],
+        "publicTokens": [],
+        "placeableClasses": [
+          "ticket-reader-loading"
+        ]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/ticket-reader-loading.tsx",
+        "composition": "src/components/ticket-reader-loading.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:ticket-reference-picker",
       "package": "hotsheet-web",
       "id": "ticket-reference-picker",

@@ -27,6 +27,7 @@ import type { TicketBlockerDialogState } from '../components/ticket-blocker-dial
 import type { TicketBlockersProps } from '../components/ticket-blockers';
 import type { TicketFollowUpLinkDialogState } from '../components/ticket-follow-up-link-dialog';
 import { type InspectorTab } from '../components/ticket-inspector';
+import { TicketReaderLoading } from '../components/ticket-reader-loading';
 import { ticketReaderNavigationView } from '../components/ticket-reader-view';
 import { type TicketPriority } from '../components/ticket-row';
 import { fullTicketFeedbackNeeded } from '../feedback-needed';
@@ -38,6 +39,7 @@ import { ticketUpNextDisabledReason } from '../ticket-bulk-operations';
 import { type TicketFieldConflict } from '../ticket-field-reconciliation';
 import type { FollowUpLinkAvailability } from '../ticket-follow-up-link';
 import type { TicketMilestoneFields } from '../ticket-milestone-fields';
+import type { PendingTicketReader } from '../ticket-reader-pending';
 import { linkedReaderCanUpdate, type TicketReaderFrame } from '../ticket-reader-stack';
 import { type TicketTitleEditSurface } from '../ticket-title-editing';
 import type { TimelineUsageRow } from '../ticket-usage-timeline';
@@ -93,6 +95,8 @@ export interface ReaderLayersSurfaceDependencies {
   fieldConflict: Signal<TicketFieldConflict | undefined>;
   fieldConflictResolution: Signal<string>;
   linkedReaderStack: Signal<TicketReaderFrame[]>;
+  /** A reader whose ticket is still loading, shown above the open readers (HS2-5P2WK0). */
+  pendingTicketReader?: Signal<PendingTicketReader | undefined>;
   liveClaimNotice: (ticket: WireTicketRow) => LiveClaimNoticeProps | undefined;
   ticketJobs?: (projectId: string, ticket: WireTicketRow) => JobsListProps | undefined;
   advisoryClaimNotice: (ticket: WireTicketRow) => AdvisoryClaimNoticeProps | undefined;
@@ -454,10 +458,30 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
   }
   function readerLayersSurfaceProps(): Parameters<typeof ReaderLayersSurface>[0] & { activeReaderId?: string } {
     if (phone?.()) return { layers: [] };
-    const { layers, openLayers } = openReaderLayers();
+    const { layers, openLayers } = openReaderLayers(),
+      pending = dependencies.pendingTicketReader?.value,
+      // The loading reader is the frontmost layer, so the readers beneath it count it in their stack.
+      stacked = pending ? openLayers.length + 1 : openLayers.length;
     return {
-      layers: layers.map((layer) => <ReaderLayerSurface {...layerProps(layer, openLayers)} />),
-      activeReaderId: openLayers.at(-1)?.id,
+      layers: [
+        ...layers.map((layer) => (
+          <ReaderLayerSurface
+            {...layerProps(layer, openLayers)}
+            {...(pending && layer.open ? { active: false, stackSize: stacked } : {})}
+          />
+        )),
+        ...(pending
+          ? [
+              <TicketReaderLoading
+                slug={pending.slug}
+                projectName={pending.projectName}
+                stackPosition={stacked}
+                stackSize={stacked}
+              />,
+            ]
+          : []),
+      ],
+      activeReaderId: pending ? 'ticket-reader-loading' : openLayers.at(-1)?.id,
     };
   }
   /**

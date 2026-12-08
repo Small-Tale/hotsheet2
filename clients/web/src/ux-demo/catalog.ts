@@ -252,6 +252,7 @@ export const demoCatalog: DemoCategory[] = [
         name: 'Content',
         demos: [
           cataloged('ticket-reader', ['ticket-inspector']),
+          cataloged('ticket-reader-loading', ['surface-scaffold', 'ticket-inspector-skeleton']),
           cataloged('markdown-editor'),
           cataloged('markdown-preview'),
           cataloged('attachment-gallery'),

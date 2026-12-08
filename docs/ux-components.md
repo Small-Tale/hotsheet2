@@ -1841,6 +1841,12 @@ longer contains HS2 store metadata are stale registrations, not user-facing part
   (HS2-MGVE50). On phones the workbench pushes the same inspector content onto its navigation stack.
   The stack owns Back, and its pinned header and scrolling content share the reader frame so the
   ticket, draft, and active editor carry across presentation changes (HS2-AZTESX).
+- `TicketReaderLoading` — **built in the demo and real web shell** (HS2-5P2WK0): the reader modal
+  while its ticket loads. It shares `TicketReader`'s `TICKET_READER_DIALOG` geometry and is the
+  frontmost reader layer. It holds `TicketInspectorSkeleton`'s `reader` presentation: the known
+  slug, a live Close that cancels the open, segmented tab placeholders, and Skeleton values, marked
+  `aria-busy`. `ticket-reader-pending.ts` shows it only for a load still pending after 100 ms, and
+  the reader replaces it.
 - `UnsavedChangesGuard`
 
 ### 4.3 Tags — feature floor

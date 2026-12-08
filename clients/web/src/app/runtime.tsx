@@ -439,6 +439,7 @@ import {
   restoreTicketReaderFocus,
   type TicketReaderFocusOpener,
 } from '../ticket-reader-focus';
+import { createPendingTicketReader, type PendingTicketReader } from '../ticket-reader-pending';
 import {
   activeTicketReaderProject,
   popTicketReaderFrame,
@@ -1310,6 +1311,13 @@ export async function startHotSheetWebClient() {
   let detailsEditGeneration = 0;
   const readerOpen = signal(false),
     linkedReaderStack = signal<TicketReaderFrame[]>([]),
+    // The reader whose ticket is still loading (HS2-5P2WK0), and the opens that drive it.
+    pendingTicketReader = signal<PendingTicketReader | undefined>(undefined),
+    pendingTicketReaderControl = createPendingTicketReader({
+      publish: (pending) => {
+        pendingTicketReader.value = pending;
+      },
+    }),
     // Minimized ticket readers, per project tab, restored across reloads (HS2-Q8WF64).
     minimizedReaders = signal<MinimizedReader[]>(loadMinimizedReaders(localStorage)),
     // A minimized new-ticket composer per project tab; its draft stays in the project session (HS2-3JR0ZH).
@@ -4925,9 +4933,10 @@ export async function startHotSheetWebClient() {
     readerReturnFocus.delete(id);
     restoreTicketReaderFocus(trigger, slug);
   }
-  async function openTicketLinkMatch(match: TicketLinkMatch) {
+  async function openTicketLinkMatch(match: TicketLinkMatch, token?: number) {
     const target = projects.value.find((item) => item.id === match.projectId);
     if (!target) {
+      if (token !== undefined) pendingTicketReaderControl.finish(token);
       showToast(`No open project matches ${match.projectId}.`);
       return;
     }
@@ -4936,9 +4945,13 @@ export async function startHotSheetWebClient() {
       row = cached.find((item) => item.qualified_id === match.qualifiedId);
     if (row)
       ticketRowsByProject.value = { ...ticketRowsByProject.value, [target.id]: mergeTicketLinkRows(cached, [row]) };
+    // A choice made in the ambiguity dialog starts its own open; a direct link continues the one its
+    // click began (HS2-5P2WK0).
+    const open = token ?? pendingTicketReaderControl.begin(match.slug, target.name);
     try {
       const ticket = (await new Api(target.apiPath).checkoutTicket(target.id, match.qualifiedId)).ticket,
         capabilities = capabilitiesFor(ticket.connection_id);
+      if (!pendingTicketReaderControl.isCurrent(open)) return;
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
       if (!capabilities) throw new Error(`Capabilities unavailable for ${ticket.connection_id}.`);
       const id = browserRandomId(),
@@ -4959,7 +4972,10 @@ export async function startHotSheetWebClient() {
         replaceLinkedReaderFrame(id, (frame) => ({ ...frame, open: true }));
       });
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      if (pendingTicketReaderControl.isCurrent(open))
+        error.value = reason instanceof Error ? reason.message : String(reason);
+    } finally {
+      pendingTicketReaderControl.finish(open);
     }
   }
   async function selectLinkedTicket(
@@ -4972,6 +4988,12 @@ export async function startHotSheetWebClient() {
       showToast(`No exact match for ${slug}.`);
       return;
     }
+    // The searches below wait on every candidate project; the loading reader shows the click took
+    // effect if they are not done within the local-feedback budget (HS2-5P2WK0).
+    const open = pendingTicketReaderControl.begin(
+      reference.slug,
+      reference.projectId ? projects.value.find((item) => item.id === reference.projectId)?.name : undefined,
+    );
     const candidates = reference.projectId
         ? projects.value.filter((item) => item.id === reference.projectId)
         : projects.value,
@@ -5003,6 +5025,8 @@ export async function startHotSheetWebClient() {
         [item.id]: mergeTicketLinkRows(ticketRowsByProject.value[item.id] ?? [], item.tickets),
       };
     const resolution = resolveTicketLink(reference, linkProjects, preferredProjectId);
+    if (!pendingTicketReaderControl.isCurrent(open)) return;
+    if (resolution.kind !== 'open') pendingTicketReaderControl.finish(open);
     if (resolution.kind === 'not_found') {
       ticketLinkReturnFocus = undefined;
       showToast(resolution.message);
@@ -5012,7 +5036,7 @@ export async function startHotSheetWebClient() {
       ticketLinkChoice.value = resolution;
       return;
     }
-    await openTicketLinkMatch(resolution.match);
+    await openTicketLinkMatch(resolution.match, open);
   }
   async function flushWorkspaceTicketReader() {
     const [details, note, blocked] = await Promise.all([
@@ -6104,6 +6128,7 @@ export async function startHotSheetWebClient() {
     submitNewTicket,
     submitNotWorking,
   } = createTicketWorkflows({
+    pendingTicketReader: pendingTicketReaderControl,
     confirm: (options) => confirmation.request(options),
     openRemoteHostCheckout: (bindingId, checkoutId) =>
       projectLifecycleController.openRemoteHostCheckout(bindingId, checkoutId),
@@ -7672,6 +7697,7 @@ export async function startHotSheetWebClient() {
       titleEditingSurface,
     });
   const { gallerySourceFor, readerLayersSurfaceProps, phoneReaderViews } = createReaderLayersSurface({
+    pendingTicketReader,
     upNextDisabledReasonFor,
     ago,
     attachmentContext,
@@ -9472,6 +9498,9 @@ export async function startHotSheetWebClient() {
     refreshTicketUsage,
     readerDialog,
     approveTicketReaderClose,
+    cancelPendingTicketReader: () => {
+      pendingTicketReaderControl.cancel();
+    },
     finishTicketReaderClose,
     readerLargeText,
     minimizedReaderControls: minimizedControls,

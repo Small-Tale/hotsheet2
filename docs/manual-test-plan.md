@@ -2431,3 +2431,13 @@ gate through `check.sh --job`, then reuse its receipt: selected checks must appe
 up front, reused checks complete, deferred checks skip and changed plans refuse.
 ETA requires complete receipt timing estimates or sufficient comparable Job
 history. Unknown/truncated protocol data must never create a successful step.
+
+## Loading ticket reader (HS2-5P2WK0)
+
+On the rebuilt desktop app, open a large project, or a slow or remote one. Open a ticket reader
+three ways: a list row, a ticket link in Details or a note, and a notification. The reader modal
+must appear within about 100 ms, showing the slug, Close, and placeholder fields. It must then turn
+into the ticket without the modal jumping. An instant open must show no flash of the loading state.
+Press Escape or Close while it loads: nothing opens later. With other readers open, a linked open
+stacks above them. In both color schemes, check 1440, 1024, and phone widths, where the phone
+pushes the ticket's view at once.

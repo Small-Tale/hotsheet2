@@ -501,6 +501,7 @@ inspector-and-editor	delegate	document.body	'pointerup'	'textarea[name="markdown
 inspector-and-editor	delegate	document.body	'click'	'[data-action="open-ticket-reader"]'
 inspector-and-editor	delegate	document.body	'click'	'[data-action="respond-to-feedback"]'
 inspector-and-editor	delegateCapture	document.body	'kui-request-close'	'[data-reader-dialog=""]'
+inspector-and-editor	delegateCapture	document.body	'kui-request-close'	'[data-reader-loading=""]'
 inspector-and-editor	delegateCapture	document.body	'close'	'[data-reader-dialog=""]'
 inspector-and-editor	delegate	document.body	'click'	'[data-action="toggle-reader-text-size"]'
 inspector-and-editor	delegate	document.body	'mousedown'	'[data-action="minimize-ticket-reader"]'

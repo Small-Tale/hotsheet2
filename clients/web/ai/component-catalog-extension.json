@@ -4220,6 +4220,32 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "ticket-reader-loading",
+      "name": "TicketReaderLoading",
+      "kind": "component",
+      "purpose": "The ticket reader dialog shown while its ticket loads.",
+      "useWhen": [
+        "Hot Sheet opens a ticket reader whose ticket has not loaded yet."
+      ],
+      "avoidWhen": [
+        "The interaction does not need Hot Sheet's domain-specific TicketReaderLoading behavior."
+      ],
+      "publicClasses": [
+        "ticket-reader-loading"
+      ],
+      "publicTokens": [],
+      "source": "src/components/ticket-reader-loading.tsx",
+      "geometry": {
+        "margin": "parent",
+        "border": "child",
+        "padding": "child",
+        "notes": [
+          "The embedding layout positions this composition; its contained Kerf and Hot Sheet surfaces retain their own border and padding."
+        ]
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "ticket-reference-picker",
       "name": "TicketReferencePicker",
       "kind": "component",

@@ -171,6 +171,8 @@ export interface InspectorAndEditorInteractionsDependencies {
   readonly refreshTicketUsage: () => Promise<void>;
   readonly readerDialog: (id: string) => TicketReaderDialogElement | null;
   readonly approveTicketReaderClose: (dialog: TicketReaderDialogElement) => void;
+  /** Close or Escape on the loading reader cancels the open it shows (HS2-5P2WK0). */
+  readonly cancelPendingTicketReader?: () => void;
   readonly finishTicketReaderClose: (dialog: TicketReaderDialogElement) => void;
   readonly readerLargeText: Signal<boolean>;
   readonly linkedReaderStack: Signal<TicketReaderFrame[]>;
@@ -267,6 +269,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
     refreshTicketUsage,
     readerDialog,
     approveTicketReaderClose,
+    cancelPendingTicketReader,
     finishTicketReaderClose,
     readerLargeText,
     linkedReaderStack,
@@ -1630,6 +1633,17 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
       },
     ),
   );
+  if (cancelPendingTicketReader)
+    lifetime.add(
+      delegateCapture(
+        document.body,
+        'kui-request-close',
+        INSPECTOR_AND_EDITOR_TARGETS.ticketReaderLoadingDialog.selector,
+        (event, target) => {
+          if (event.target === target) cancelPendingTicketReader();
+        },
+      ),
+    );
   lifetime.add(
     delegateCapture(
       document.body,

@@ -82,6 +82,8 @@ export const INSPECTOR_AND_EDITOR_TARGETS = {
   blockedReasonField: attr('name', 'blocked-reason'),
   ticketReader: attr('data-component', 'ticket-reader'),
   ticketReaderDialog: attr('data-reader-dialog', ''),
+  // The reader while its ticket loads (HS2-5P2WK0); not a reader frame, so reader-dialog wiring skips it.
+  ticketReaderLoadingDialog: attr('data-reader-loading', ''),
   ticketInspectorHeader: attr('data-component', 'ticket-inspector-header'),
   ticketInspectorBody: attr('data-component', 'ticket-inspector-body'),
   noteMetadataDialog: attr('data-dialog-component', 'note-metadata-dialog'),

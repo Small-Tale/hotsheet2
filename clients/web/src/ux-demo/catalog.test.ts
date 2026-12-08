@@ -146,6 +146,7 @@ describe('UX demo catalog', () => {
       'tag-chip',
       'choice-card',
       'ticket-reader',
+      'ticket-reader-loading',
       'markdown-editor',
       'markdown-preview',
       'attachment-gallery',
