@@ -141,11 +141,9 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   `TabBarItem nameOverflow="visible"` with no `labelMaxWidth` or `nameTruncate`, and the strip
   scrolls with its edge marks and snap. A clipped selected drawer tab is revealed at its own
   snap position, not its nearest edge, so the snap never settles on an earlier tab (HS2-R7ATJS,
-  interim for Kerf gap KF-10VP2S). The drawer strip uses Kerf's `TabBar allocation="content"`
-  (KF-NC70QT), so a drawer tab wider than its whole strip keeps its width and pans
-  (HS2-RDF0YF). The project strip still lets Kerf fit such a tab to the strip with an ellipsis
-  (KF-0M3ZPT) until HS2-JS47HP. `kerf-ui-profile.test.ts # HS2-MDJCV9` and
-  `# HS2-RDF0YF` pin the rule.
+  interim for Kerf gap KF-10VP2S). Kerf still fits a single tab wider than its whole strip
+  to the strip with an ellipsis (KF-0M3ZPT); content-sized tabs are requested as KF-NC70QT.
+  `kerf-ui-profile.test.ts # HS2-MDJCV9` pins the rule.
 
 - App Settings → General offers a **Theme** choice (HS2-EFTHS6): Auto (the default,
   following `prefers-color-scheme`), Light, or Dark, per browser in

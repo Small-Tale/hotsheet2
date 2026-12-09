@@ -532,11 +532,6 @@ export function TerminalDrawer({
               activation="manual"
               // Kerf beta.99 keeps snap end room inside the strip (KF-3Q98FJ, HS2-3P7TZV).
               snapTabs
-              // Every tab keeps its natural width (icon, full name, status, close) even when it is wider
-              // than the whole strip; the strip reveals the selected tab's start and pans through it.
-              // Intrinsic allocation fit such a tab to the strip, so a phone chat tab lost its name
-              // (HS2-RDF0YF, Kerf KF-NC70QT; supersedes HS2-MDJCV9's interim strip-width cut).
-              allocation="content"
               // Kerf beta.123 removed pinned tabs (KF-K6GKN3): the fixed Project grid control lives in the
               // leading zone outside the scrolling tablist, pressed while the grid view shows (HS2-T8SPNP).
               leading={
