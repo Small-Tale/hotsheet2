@@ -104,8 +104,15 @@ export type AllowanceTone = 'brand' | 'warning' | 'danger';
 
 export interface AllowanceWindowView {
   key: string;
-  /** "5h · resets 3:40 PM", "Weekly · limit until Thu", "5h · as of 1:05 PM", or "Resets Dec 16". */
+  /**
+   * The bar's accessible name: "5h · resets 3:40 PM", "Weekly · limit until Thu", "5h · as of 1:05 PM",
+   * or "Resets Dec 16".
+   */
   label: string;
+  /** HS2-Q41CVA: the window's name under its bar ("5h", "Weekly", "a-pro · 5h"); none for an unnamed window. */
+  name?: string;
+  /** HS2-Q41CVA: the reset clause under the bar's end, sentence style: "Resets Dec 16", "Limit until Thu". */
+  when?: string;
   percent: number;
   /** The accessible and visible value: "62% left". */
   valueText: string;
@@ -175,13 +182,25 @@ export function windowLabel(
   windowId: string,
   when: string | undefined,
 ): string {
+  const name = windowName(bucket, minutes, windowId);
+  if (name) return [name, when].filter(Boolean).join(' · ');
+  return when ? sentenceStart(when) : 'Allowance';
+}
+
+/**
+ * HS2-Q41CVA: the name shown under a window's bar: its bucket id when shown, then its duration or period
+ * ("a-pro · 5h", "Weekly"); undefined for a window with neither (HS2-BQCQ7V).
+ */
+export function windowName(bucket: string | undefined, minutes: number | null, windowId: string): string | undefined {
   const name =
     windowDuration(minutes) ??
     PERIOD_NAMES.get(windowId.toLowerCase()) ??
     (windowId === UNNAMED_WINDOW ? undefined : windowId);
-  if (name || bucket) return [bucket, name, when].filter(Boolean).join(' · ');
-  return when ? when[0].toUpperCase() + when.slice(1) : 'Allowance';
+  return [bucket, name].filter(Boolean).join(' · ') || undefined;
 }
+
+/** The app's own clause, sentence style when it stands alone: "resets Dec 16" reads "Resets Dec 16". */
+const sentenceStart = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 /** A clock time today, else the weekday within a week, else the date. */
 export function allowanceTime(ms: number, now: number, locale?: string): string {
@@ -215,9 +234,13 @@ function windowView(
     : window.resets_at_ms === null
       ? undefined
       : `${percent === 0 ? 'limit until' : 'resets'} ${allowanceTime(window.resets_at_ms, now, locale)}`;
+  const bucket = showBucket ? bucketId : undefined;
+  const name = windowName(bucket, window.duration_minutes, windowId);
   return {
     key: `${bucketId}/${windowId}`,
-    label: windowLabel(showBucket ? bucketId : undefined, window.duration_minutes, windowId, when),
+    label: windowLabel(bucket, window.duration_minutes, windowId, when),
+    ...(name ? { name } : {}),
+    ...(when ? { when: sentenceStart(when) } : {}),
     percent,
     valueText: `${percent}% left`,
     tone: stale ? 'brand' : allowanceTone(percent),

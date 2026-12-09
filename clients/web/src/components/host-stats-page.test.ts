@@ -390,6 +390,19 @@ describe('AI allowances on Host Stats (HS2-DWH09K)', () => {
     expect(edge).not.toMatch(/>reported|reported ·/u);
   });
 
+  it('shows each window as its bar, a fixed-width percent, and a name and reset row (HS2-Q41CVA)', () => {
+    const markup = String(AiAllowanceSummary({ providers: allowanceProviders(normalAllowances(now), now, 'en-US') }));
+    // The bar is named by window and reset and draws no label row of its own; the percent sits beside it.
+    expect(markup).toContain('aria-label="Weekly · limit until Thu"');
+    expect(markup.match(/data-stable-template="100% left"/gu)).toHaveLength(5);
+    expect(markup.match(/data-allowance-name=""/gu)).toHaveLength(5);
+    expect(markup).toContain('Limit until Thu');
+    const edge = String(AiAllowanceSummary({ providers: allowanceProviders(edgeAllowances(now), now, 'en-US') }));
+    // An unnamed window shows only its reset.
+    expect(edge.match(/data-allowance-name=""/gu)).toHaveLength(2);
+    expect(edge.match(/data-allowance-when=""/gu)).toHaveLength(3);
+  });
+
   it('lists unsupported providers in one footer after the rows, not a row each (HS2-1QZ8BK)', () => {
     const edge = String(AiAllowanceSummary(allowanceSummary(edgeAllowances(now), now, 'en-US')));
     expect(edge).toContain('data-allowance-unsupported=""');

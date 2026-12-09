@@ -94,7 +94,7 @@
       "id": "ai-allowance-summary",
       "name": "AiAllowanceSummary",
       "kind": "component",
-      "purpose": "The host's AI provider allowances on the Host Stats page: a strong line per provider account, a compact ProgressBar per allowance window (window and reset as the label, percent left as the value, warning and danger tones), and a quiet value for readings without a percent (HS2-DWH09K).",
+      "purpose": "The host's AI provider allowances on the Host Stats page: a strong line per provider account; per allowance window a compact ProgressBar (warning and danger tones) with its percent left beside it at one fixed width, over a row with the window name and its quiet right-aligned reset (HS2-DWH09K, HS2-Q41CVA); and a quiet value for readings without a percent.",
       "useWhen": [
         "Host Stats shows how much of each AI provider allowance is left on one identified server host."
       ],

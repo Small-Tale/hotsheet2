@@ -13,6 +13,7 @@ import {
   unsupportedProviders,
   windowDuration,
   windowLabel,
+  windowName,
 } from './provider-allowances';
 import { edgeAllowances, normalAllowances } from './ux-demo/provider-allowance-fixtures';
 
@@ -91,6 +92,8 @@ describe('provider allowances (HS2-DWH09K)', () => {
           {
             key: 'claude/primary',
             label: '5h · resets 2:00\u00a0PM',
+            name: '5h',
+            when: 'Resets 2:00\u00a0PM',
             percent: 62,
             valueText: '62% left',
             tone: 'brand',
@@ -99,6 +102,8 @@ describe('provider allowances (HS2-DWH09K)', () => {
           {
             key: 'claude/secondary',
             label: 'Weekly · resets Fri',
+            name: 'Weekly',
+            when: 'Resets Fri',
             percent: 88,
             valueText: '88% left',
             tone: 'brand',
@@ -113,6 +118,8 @@ describe('provider allowances (HS2-DWH09K)', () => {
           {
             key: 'codex/primary',
             label: '5h · resets 3:00\u00a0PM',
+            name: '5h',
+            when: 'Resets 3:00\u00a0PM',
             percent: 18,
             valueText: '18% left',
             tone: 'warning',
@@ -121,6 +128,8 @@ describe('provider allowances (HS2-DWH09K)', () => {
           {
             key: 'codex/secondary',
             label: 'Weekly · limit until Thu',
+            name: 'Weekly',
+            when: 'Limit until Thu',
             percent: 0,
             valueText: '0% left',
             tone: 'danger',
@@ -135,6 +144,8 @@ describe('provider allowances (HS2-DWH09K)', () => {
           {
             key: 'antigravity/weekly',
             label: 'Weekly · resets Dec 16',
+            name: 'Weekly',
+            when: 'Resets Dec 16',
             percent: 100,
             valueText: '100% left',
             tone: 'brand',
@@ -309,6 +320,60 @@ describe('provider allowances (HS2-DWH09K)', () => {
     const snapshot = normalAllowances(NOW);
     snapshot.accounts[2].subscription.buckets.antigravity.credits!.balance!.amount = '123456.5';
     expect(allowanceProviders(snapshot, NOW, 'en-US')[2].detail).toBe('123K credits');
+  });
+
+  it('splits each window into a name and a sentence-style reset for the row under its bar (HS2-Q41CVA)', () => {
+    const rows = [
+      ...allowanceProviders(normalAllowances(NOW), NOW, 'en-US'),
+      ...allowanceProviders(edgeAllowances(NOW), NOW, 'en-US'),
+    ];
+    expect(rows.flatMap((row) => row.windows.map((window) => [window.key, window.name, window.when]))).toEqual([
+      ['claude/primary', '5h', 'Resets 2:00\u00a0PM'],
+      ['claude/secondary', 'Weekly', 'Resets Fri'],
+      ['codex/primary', '5h', 'Resets 3:00\u00a0PM'],
+      ['codex/secondary', 'Weekly', 'Limit until Thu'],
+      ['antigravity/weekly', 'Weekly', 'Resets Dec 16'],
+      ['claude/primary', '5h', 'Resets 4:00\u00a0PM'],
+      ['claude/primary', '5h', 'As of 11:00\u00a0AM'],
+      // An unnamed window shows only its reset (HS2-BQCQ7V).
+      ['antigravity/reported', undefined, 'Resets Dec 16'],
+    ]);
+    // Several buckets: the bucket id leads the name in its own spelling; no reset leaves `when` unset.
+    const at = { observed_at_ms: NOW };
+    const window = (percent: number, minutes: number | null, resets: number | null) => ({
+      availability: 'available' as const,
+      percent_remaining: percent,
+      duration_minutes: minutes,
+      resets_at_ms: resets,
+      ...at,
+    });
+    const [view] = allowanceProviders(
+      {
+        host_id: null,
+        as_of_ms: NOW,
+        accounts: [
+          {
+            provider: 'antigravity',
+            account: 'default',
+            availability: 'available',
+            subscription: {
+              buckets: {
+                'a-pro': { windows: { [UNNAMED_WINDOW]: window(40, null, null) }, credits: null },
+                'b-flash': { windows: { primary: window(70, 300, NOW + HOUR) }, credits: null },
+              },
+            },
+          },
+        ],
+      },
+      NOW,
+      'en-US',
+    );
+    expect(view.windows.map((window) => [window.label, window.name, window.when])).toEqual([
+      ['b-flash · 5h · resets 1:00\u00a0PM', 'b-flash · 5h', 'Resets 1:00\u00a0PM'],
+      ['a-pro', 'a-pro', undefined],
+    ]);
+    expect(windowName(undefined, null, UNNAMED_WINDOW)).toBeUndefined();
+    expect(windowName(undefined, null, 'WEEKLY')).toBe('Weekly');
   });
 
   it('keeps accounts apart and says why a reading has no percent', () => {

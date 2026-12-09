@@ -464,19 +464,23 @@ A remote tab reads its own server's snapshot.
 
 - Each account is a strong line: the provider ("Codex", "Claude Code") and, for an account other
   than the default, its name ("Claude Code · work").
-- Each window with a percent is a compact Kerf `ProgressBar`, shortest window first. Its label is
-  the window and its reset ("5h · resets 3:40 PM", "Weekly · limit until Thu" at 0%; compact durations keep a window on one line), and its
-  value is the percent left ("62% left"). The tone is brand, warning under 25%, and danger at 0%.
+- Each window with a percent is a compact Kerf `ProgressBar`, shortest window first, with the
+  percent left beside it ("62% left") at one fixed width, the width of "100% left", so every bar
+  ends at the same place and never moves as the percent changes (HS2-Q41CVA). Under the bar, one
+  row names the window at the start ("5h", "Weekly") and its reset, quiet and right-aligned,
+  sentence style ("Resets 3:40 PM", "Limit until Thu" at 0%). The bar's accessible name is the
+  window and its reset ("Weekly · limit until Thu"), and it announces the percent left. The tone
+  is brand, warning under 25%, and danger at 0%. Every provider's windows use this layout.
 - Every provider names its windows the same way (HS2-3JR4KA): a window without a duration that
   the provider names by period (Antigravity's `weekly`) reads like its duration, "Weekly", as
   Codex's 10080-minute window does. Other provider window and bucket ids keep their spelling.
 - An Antigravity bucket that reports no window has no period to name (the server keys it
-  `reported`, which is not a name). Its bar reads as its reset, sentence style: "Resets Dec 16",
-  "Limit until Thu" at 0%, "As of 1:05 PM" when stale (HS2-BQCQ7V). When bucket ids are shown, the
-  bucket id leads in its own spelling ("a-pro · resets Dec 16"); with no reset either, the bar reads
-  "Allowance".
-- A stale window keeps its bar and reads "as of <time>" instead of its reset. When several
-  buckets report, each label starts with its bucket id.
+  `reported`, which is not a name). Its row shows only its reset, right-aligned: "Resets Dec 16",
+  "Limit until Thu" at 0%, "As of 1:05 PM" when stale (HS2-BQCQ7V), and its bar is named the same.
+  When bucket ids are shown, the bucket id is the window's name in its own spelling ("a-pro"); with
+  no reset either, the bar is named "Allowance".
+- A stale window keeps its bar and reads "As of <time>" instead of its reset. When several
+  buckets report, each window's name starts with its bucket id ("a-pro · 5h").
 - A reading without a percent is a quiet value on the account's line: "Unavailable", "Not
   reported", or a credit balance.
 - A credit balance reads as an integer: "3785 credits" for the server's "3785.3323310000"

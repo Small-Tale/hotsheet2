@@ -30752,6 +30752,58 @@ test('HS2-EQFKM2 shows current, stale and unavailable host readings in the proje
   await expect(unavailableRam).toBeVisible();
 });
 
+/**
+ * HS2-Q41CVA: every allowance window is its bar with the percent left beside it, at one fixed width so
+ * every bar ends at the same x whatever its value, over a single-line row with the window's name at the
+ * start and its reset right-aligned at the end, quiet.
+ */
+async function expectAllowanceWindowLayout(summary: import('@playwright/test').Locator) {
+  const windows = await summary.locator('[data-allowance-window]').evaluateAll((elements) =>
+    elements.map((element) => {
+      const box = (selector: string) => {
+        const found = element.querySelector(selector);
+        if (!found) return null;
+        const rect = found.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, height: rect.height };
+      };
+      const text = (selector: string) => element.querySelector(selector)?.textContent ?? null;
+      return {
+        value: box('[data-allowance-value]'),
+        valueText: text('[data-allowance-value] .stable-value__value'),
+        track: box('progress'),
+        name: box('[data-allowance-name]'),
+        when: box('[data-allowance-when]'),
+        lineHeight: Number.parseFloat(
+          getComputedStyle(element.querySelector('[data-allowance-when]') ?? element).lineHeight,
+        ),
+      };
+    }),
+  );
+  expect(windows.length).toBeGreaterThan(0);
+  for (const window of windows) {
+    const { value, track, name, when } = window;
+    expect([Boolean(value), Boolean(track), Boolean(when)]).toEqual([true, true, true]);
+    // Line 1: the value right of the track, vertically centered on it.
+    expect(value!.left).toBeGreaterThanOrEqual(track!.right);
+    expect(Math.abs((value!.top + value!.bottom) / 2 - (track!.top + track!.bottom) / 2)).toBeLessThanOrEqual(2);
+    expect(window.valueText).toMatch(/^\d{1,3}% left$/u);
+    // Line 2: under the bar, one line each, the reset ending at the value's end.
+    expect(when!.top).toBeGreaterThanOrEqual(track!.bottom);
+    expect(when!.height).toBeLessThanOrEqual(window.lineHeight * 1.5);
+    expect(Math.abs(when!.right - value!.right)).toBeLessThanOrEqual(1);
+    if (name) {
+      expect(name.height).toBeLessThanOrEqual(window.lineHeight * 1.5);
+      expect(Math.abs(name.top - when!.top)).toBeLessThanOrEqual(1);
+      expect(name.right).toBeLessThan(when!.left);
+    }
+  }
+  // Fixed width: every value box and every track is the same width whatever the percent.
+  const widths = (pick: (w: (typeof windows)[number]) => { left: number; right: number } | null) =>
+    new Set(windows.map((w) => Math.round(pick(w)!.right - pick(w)!.left)));
+  expect(widths((w) => w.value).size).toBe(1);
+  expect(widths((w) => w.track).size).toBe(1);
+}
+
 test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on provider_usage events', async ({
   page,
 }) => {
@@ -30783,16 +30835,23 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
   await expect(section.getByRole('heading', { name: 'AI Allowances' })).toBeVisible();
   const summary = section.locator('[data-ai-allowance-summary=""]');
   const bar = (key: string) => summary.locator(`[data-allowance-window="${key}"]`);
-  await expect(bar('claude/primary')).toContainText('5h · resets');
+  // HS2-Q41CVA: the window's name and its reset sit on a row under the bar; the bar keeps the full name.
+  const name = (key: string) => bar(key).locator('[data-allowance-name]');
+  const when = (key: string) => bar(key).locator('[data-allowance-when]');
+  await expect(name('claude/primary')).toHaveText('5h');
+  await expect(when('claude/primary')).toHaveText(/^Resets /u);
+  await expect(bar('claude/primary').getByRole('progressbar', { name: /^5h · resets / })).toBeVisible();
   await expect(bar('claude/primary').getByRole('progressbar')).toHaveJSProperty('value', 62);
   await expect(bar('codex/primary').getByRole('progressbar')).toHaveJSProperty('value', 18);
-  await expect(bar('codex/secondary')).toContainText('Weekly · limit until');
+  await expect(name('codex/secondary')).toHaveText('Weekly');
+  await expect(when('codex/secondary')).toHaveText(/^Limit until /u);
   await expect(bar('codex/secondary').getByRole('progressbar')).toHaveJSProperty('value', 0);
   await expect(summary.getByLabel('Antigravity: 3785 credits')).toBeVisible();
   // HS2-QFJDCA: the server's fractional balance reads as an integer, never its full precision.
   await expect(summary.getByText(/3785\./u)).toHaveCount(0);
   // HS2-3JR4KA: Antigravity names its window `weekly` without a duration; it reads "Weekly" like Codex.
-  await expect(bar('antigravity/weekly')).toContainText('Weekly · resets');
+  await expect(name('antigravity/weekly')).toHaveText('Weekly');
+  await expect(when('antigravity/weekly')).toHaveText(/^Resets /u);
   await expect(summary.getByText(/weekly/u)).toHaveCount(0);
   // HS2-1QZ8BK: an unsupported provider has no row of its own; one footer after the rows names it.
   const unsupported = summary.locator('[data-allowance-unsupported]');
@@ -30816,6 +30875,7 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
       await section.scrollIntoViewIfNeeded();
       await expect(bar('codex/secondary')).toBeInViewport();
       expect(await section.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+      await expectAllowanceWindowLayout(summary);
       await section.screenshot({ path: `target/visual-captures/hs2-dwh09k-normal-${scheme}-${width}.png` });
       if (width === 390) await page.screenshot({ path: `target/visual-captures/hs2-dwh09k-page-${scheme}-390.png` });
     }
@@ -30830,12 +30890,13 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
     socket.send(JSON.stringify({ cursor: 101, store: '', kind: 'provider_usage', id: 'host', slug: 'changed' }));
   await expect(summary.getByText('Claude Code · personal')).toBeVisible();
   await expect.poll(() => reads).toBe(baseline + 1);
-  await expect(summary.locator('[data-allowance-stale="true"]')).toContainText('5h · as of');
+  await expect(summary.locator('[data-allowance-stale="true"] [data-allowance-when]')).toHaveText(/^As of /u);
   await expect(bar('claude/primary').first().getByRole('progressbar')).toHaveJSProperty('value', 100);
   await expect(summary.getByLabel('Codex: Unavailable')).toBeVisible();
   await expect(summary.getByLabel('Gemini CLI: Not reported')).toBeVisible();
   // HS2-BQCQ7V: Antigravity's bucket without a window reads as its reset, never the server's `reported` key.
-  await expect(bar('antigravity/reported')).toContainText(/Resets [A-Z][a-z]{2} \d{1,2}/u);
+  await expect(when('antigravity/reported')).toHaveText(/^Resets [A-Z][a-z]{2} \d{1,2}$/u);
+  await expect(name('antigravity/reported')).toHaveCount(0);
   await expect(bar('antigravity/reported').getByRole('progressbar')).toHaveJSProperty('value', 30);
   await expect(summary.getByText(/reported ·/iu)).toHaveCount(0);
   await expect(unsupported).toHaveText('Not supported: Claude Code and Opencode');
@@ -30847,6 +30908,7 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
       await section.scrollIntoViewIfNeeded();
       await expect(unsupported).toBeInViewport();
       expect(await section.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+      await expectAllowanceWindowLayout(summary);
       await section.screenshot({ path: `target/visual-captures/hs2-dwh09k-edge-${scheme}-${width}.png` });
     }
   }
