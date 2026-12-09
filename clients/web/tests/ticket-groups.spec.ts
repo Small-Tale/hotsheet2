@@ -1418,7 +1418,9 @@ test('HS2-52JZA3 anchors the group menu below its overflow button, above it only
   }, page);
 });
 
-test('HS2-0267SC keeps the phone list still when a render lands as the group menu opens', async ({ page }) => {
+test('HS2-0267SC keeps the phone list still when a render lands as the group menu opens @ci-webkit', async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   await withServer(async (server) => {
     await open(page, server);
@@ -1466,12 +1468,12 @@ test('HS2-0267SC keeps the phone list still when a render lands as the group men
       );
       await page.keyboard.press('Escape');
       await expect(menu).toBeHidden();
-      // Back to the scrolled position. In WebKit, the morph's focus restore after the menu closes can
-      // scroll the list (KF-VFJ5FZ, HS2-M8K44J); this test does not cover that.
-      await overflow.evaluate((node) => {
-        node.scrollIntoView({ block: 'start' });
-      });
       await settle(page);
+      // HS2-M8K44J: closing the menu leaves the list where it was. WebKit once lost the offset when the
+      // close render moved the keyed work area (KF-N0WRW8) or refocused the button (KF-VFJ5FZ).
+      expect(await workspace.evaluate((node) => node.scrollTop), `attempt ${attempt}: list offset after Escape`).toBe(
+        before,
+      );
       // The person's own scroll still wins: the guard never pulls the list back after input.
       const placed = await workspace.evaluate((node) => node.scrollTop);
       await workspace.hover();

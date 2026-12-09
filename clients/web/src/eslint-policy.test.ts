@@ -465,7 +465,11 @@ describe('web ESLint policy', () => {
     expect(
       spec.match(/'HS2-1BBXER keeps a column’s drop highlight while the pointer crosses its children @ci-webkit'/g),
     ).toHaveLength(1);
-    expect(spec.match(/@ci-webkit/g)).toHaveLength(2);
+    // HS2-M8K44J: the phone list keeps its offset when a group menu closes, which only WebKit lost.
+    expect(
+      spec.match(/'HS2-0267SC keeps the phone list still when a render lands as the group menu opens @ci-webkit'/g),
+    ).toHaveLength(1);
+    expect(spec.match(/@ci-webkit/g)).toHaveLength(3);
   });
 
   it('HS2-21YB1W runs the in-page attachment-group and command-list drags in the required WebKit route', () => {
