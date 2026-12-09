@@ -14,7 +14,7 @@ import {
   VIEWS_AND_SAVED_VIEWS_ACTIONS,
   VIEWS_AND_SAVED_VIEWS_TARGETS,
 } from '../interaction-attrs/views-and-saved-views';
-import { keyboardMenuPoint, wireKeyboardContextMenu } from '../keyboard-context-menu';
+import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { type TicketView } from '../ticket-views';
 import { data } from './dom';
 import { type Control } from './types';
@@ -151,16 +151,15 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
   );
   // HS2-PR3HXJ: Shift+F10 or the context-menu key on a saved view's focused row opens the same menu below
   // it; WebKit sends no keyboard `contextmenu`. The row's More Actions button stays the visible route.
-  // HS2-7JYX6T: the sidebar row starts inside Kerf's viewport padding, so the menu opens at the row's
-  // leading bottom corner as a point; anchored to the row's box Kerf would flip it to the trailing edge
-  // (KF-449TPE).
+  // HS2-QN9PAV: anchored to the row's box at its leading edge; the row starts inside Kerf's viewport padding,
+  // which Kerf now absorbs with a shift instead of flipping to the trailing edge (KF-449TPE, HS2-7JYX6T).
   lifetime.add(
     wireKeyboardContextMenu(document.body, '[data-saved-view-id]', (target, keyboard) => {
       const row = target.closest<HTMLElement>('.view-navigation__item') ?? target,
         id = data(row).savedViewId,
         label = data(row).savedViewLabel;
       if (!id || !label) return false;
-      savedViewMenu.value = { id, label, ...keyboardMenuPoint(target, keyboard) };
+      savedViewMenu.value = { id, label, ...keyboardMenuTrigger(target, keyboard) };
       return true;
     }),
   );

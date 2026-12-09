@@ -35,9 +35,10 @@ async function openFromKey(page: Page, control: Locator, menu: Locator, key: str
   const controlBox = (await control.boundingBox())!,
     itemBox = (await item.boundingBox())!,
     width = page.viewportSize()!.width;
-  // Below the control (or above it when it does not fit), at its leading edge, inside the viewport. HS2-7JYX6T:
-  // the saved view row starts 8 px from the viewport edge, inside Kerf's 10 px popup padding; its menu stays at
-  // the leading edge (shifted those 2 px), never flipped a whole menu width to the row's trailing edge.
+  // Below the control (or above it when it does not fit), at its leading edge, inside the viewport. HS2-7JYX6T,
+  // HS2-QN9PAV: the saved view row starts 8 px from the viewport edge, inside Kerf's 10 px popup padding; its
+  // box-anchored menu stays at the leading edge (shifted those 2 px), never flipped a whole menu width to the
+  // row's trailing edge (KF-449TPE).
   const menuBox = (await menu.locator('[role="menu"]').first().boundingBox())!;
   // A control too close to the trailing viewport edge (an attachment row's More Actions button) has no room for
   // a leading-edge menu, so Kerf ends the menu at the control's trailing edge instead (HS2-HAE492).

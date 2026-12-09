@@ -48,14 +48,13 @@ describe('saved view keyboard menu (HS2-PR3HXJ)', () => {
     const row = boxed(document.querySelector<HTMLElement>('[data-item-id="v1"]')!, 16, 220);
     const key = press(row, { key: 'F10', shiftKey: true });
     expect(key.defaultPrevented).toBe(true);
-    // HS2-7JYX6T: at the row's leading bottom corner as a point Kerf shifts, not a box it flips; the row
-    // stays the opener focus returns to.
+    // HS2-QN9PAV: anchored to the row's box at its leading edge, the row also the opener focus returns to.
     expect(savedViewMenu.value).toEqual({
       id: 'v1',
       label: 'Mine',
       x: 16,
       y: 220,
-      trigger: { element: row, placement: 'bottom-start', anchor: 'point' },
+      trigger: { element: row, placement: 'bottom-start' },
     });
     // Chromium's own keyboard contextmenu opens nothing else (its point would be the viewport origin).
     expect(echo(row).defaultPrevented).toBe(true);

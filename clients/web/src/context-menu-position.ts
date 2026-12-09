@@ -16,11 +16,6 @@ export type MenuTriggerAlign = 'start' | 'end';
 export interface MenuTrigger {
   readonly element: HTMLElement;
   readonly placement: 'bottom-start' | 'bottom-end';
-  /**
-   * `point` anchors the menu to the state's viewport point instead of the button's box, still returning
-   * focus to the button (HS2-7JYX6T, interim until KF-449TPE). Omitted means the button's box.
-   */
-  readonly anchor?: 'point';
 }
 
 /** Menu state that may name the button it was opened from. */
@@ -106,7 +101,7 @@ export function openContextPopupMenu(menu: ContextPopupMenuElement, state?: unkn
     openPopupMenuAt(menu, triggered.x, triggered.y, {
       placement: triggered.trigger.placement,
       opener: triggered.trigger.element,
-      ...(triggered.trigger.anchor === 'point' ? {} : { anchorTo: 'opener' as const }),
+      anchorTo: 'opener',
     });
   else openPopupMenu(menu);
 }

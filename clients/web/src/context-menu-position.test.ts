@@ -242,18 +242,6 @@ describe('openContextPopupMenu (HS2-52JZA3)', () => {
     ]);
   });
 
-  it('opens a point-anchored trigger at its point, still returning focus to the trigger (HS2-7JYX6T)', () => {
-    const { menu, requests } = recordingMenu(),
-      element = { isConnected: true } as unknown as HTMLElement;
-    openContextPopupMenu(menu, { x: 8, y: 542, trigger: { element, placement: 'bottom-start', anchor: 'point' } });
-    expect(requests).toEqual([
-      {
-        type: 'kui-popup-menu-open-request',
-        detail: { point: { x: 8, y: 542 }, placement: 'bottom-start', opener: element, anchorElement: undefined },
-      },
-    ]);
-  });
-
   it('opens a pointer menu, or a menu without state, at its rendered anchor point', () => {
     for (const state of [undefined, { x: 10, y: 20 }, { x: 10, y: 20, trigger: undefined }, 'open', null]) {
       const { menu, requests } = recordingMenu();
