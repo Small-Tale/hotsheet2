@@ -4,6 +4,7 @@ import { createScope } from 'kerfjs/scope';
 
 import { revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';
 import { toggleActivityGroup } from '../conversation-activity-disclosure';
+import { composerConversationId } from '../conversation-composers';
 import { conversationContextMenu } from '../conversation-context-menu';
 import { type ConversationHistoryDirection, conversationHistoryDirection } from '../conversation-history';
 import { followConversationEnd } from '../conversation-scroll';
@@ -39,11 +40,20 @@ export interface AiConversationBindings {
    */
   readonly draftIsBlank?: (connectionId?: string) => boolean;
   /**
-   * Step the composer through this conversation's sent messages (HS2-AJQKK0). Returns the text
-   * to show, or `undefined` when there is nowhere to go and the arrow key keeps its default.
+   * Step the composer through its own conversation's sent messages (HS2-AJQKK0), `connectionId`
+   * (the active conversation when omitted, HS2-TZ88ZS). Returns the text to show, or `undefined`
+   * when there is nowhere to go and the arrow key keeps its default.
    */
-  readonly recallHistory: (direction: ConversationHistoryDirection, currentValue: string) => string | undefined;
-  readonly send: () => void;
+  readonly recallHistory: (
+    direction: ConversationHistoryDirection,
+    currentValue: string,
+    connectionId?: string,
+  ) => string | undefined;
+  /**
+   * Send the draft of the conversation whose composer submitted, `connectionId` (the active
+   * conversation when the composer names none). Never the globally active one (HS2-TZ88ZS).
+   */
+  readonly send: (connectionId?: string) => void;
   readonly stop: () => void;
   readonly selectProvider: (id: string) => void;
   readonly selectModel: (model: string) => void;
@@ -212,7 +222,7 @@ export function wireAiConversation(root: HTMLElement, bindings: AiConversationBi
     delegate(root, 'input', COMMANDS_AND_AI_TARGETS.conversationDraftField.selector, (_event, target) => {
       const value = (target as HTMLTextAreaElement).value,
         blank = !value.trim(),
-        connectionId = target.closest<HTMLElement>('[data-selection-id]')?.dataset.selectionId;
+        connectionId = composerConversationId(target);
       // A key that blanks or fills the recorded draft publishes at once, so Send follows the text.
       scheduleDraft(draftInput, { connectionId, value }, bindings.draftIsBlank?.(connectionId) !== blank);
     }),
@@ -226,7 +236,7 @@ export function wireAiConversation(root: HTMLElement, bindings: AiConversationBi
       if (!direction || field.disabled || field.readOnly) return;
       // A typed draft lands before history replaces it, so it never overwrites the recalled text.
       flushDraft();
-      const value = bindings.recallHistory(direction, field.value);
+      const value = bindings.recallHistory(direction, field.value, composerConversationId(field));
       if (value === undefined) return;
       event.preventDefault();
       field.value = value;
@@ -245,10 +255,11 @@ export function wireAiConversation(root: HTMLElement, bindings: AiConversationBi
     }),
   );
   lifetime.add(
-    delegate(root, 'submit', COMMANDS_AND_AI_ACTIONS.sendConversationTurn.selector, (event) => {
+    delegate(root, 'submit', COMMANDS_AND_AI_ACTIONS.sendConversationTurn.selector, (event, target) => {
       event.preventDefault();
       flushDraft();
-      bindings.send();
+      // The submitting composer's own conversation: the dialog chat may have left another active.
+      bindings.send(composerConversationId(target));
     }),
   );
   lifetime.add(

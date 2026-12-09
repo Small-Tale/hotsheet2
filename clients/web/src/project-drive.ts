@@ -254,3 +254,15 @@ export async function runProjectDrive(
   if (!prepared.actions?.includes('send_turn')) throw new Error(`This ${tool} connection cannot accept a turn.`);
   return client.sendToolTurn(prepared.id, SIDEBAR_DRIVE_PROMPT, prepared.session_id, selection, turnId);
 }
+
+/**
+ * The conversation that becomes active again when the dialog chat closes: the drawer chat selected in
+ * the drawer, if the selected drawer item is a chat (HS2-TZ88ZS). Without it the drawer chat's toolbar
+ * and Send kept addressing the closed dialog chat.
+ */
+export function drawerConversationAfterDialogClose(
+  chats: readonly Pick<DrawerAIChat, 'id' | 'connectionId'>[],
+  selectedDrawerItem: string,
+): string | undefined {
+  return chats.find((chat) => chat.id === selectedDrawerItem)?.connectionId;
+}

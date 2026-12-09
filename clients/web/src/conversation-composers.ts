@@ -9,3 +9,12 @@ export function conversationComposers(root: ParentNode, connectionId: string): H
     (field) => field.closest<HTMLElement>('[data-selection-id]')?.dataset.selectionId === connectionId,
   );
 }
+
+/**
+ * The conversation a composer control belongs to: the connection id of its AIConversation root. A
+ * composer's Send and history recall address this conversation, never whichever one happens to be
+ * active, so the drawer chat keeps working after the dialog chat closes (HS2-TZ88ZS).
+ */
+export function composerConversationId(control: Element): string | undefined {
+  return control.closest<HTMLElement>('[data-selection-id]')?.dataset.selectionId || undefined;
+}

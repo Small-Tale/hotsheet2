@@ -136,7 +136,8 @@ export interface CommandAndAiInteractionsDependencies {
   ) => void;
   readonly effectiveDriveSelection: (projectId?: string) => AiToolDefaults;
   readonly openSidebarConversation: () => Promise<void>;
-  readonly conversationOpen: Signal<boolean>;
+  /** Close the dialog chat and hand the active conversation back to the drawer chat (HS2-TZ88ZS). */
+  readonly closeSidebarConversation: () => void;
   readonly openConversationExport: (options?: { connectionId?: string; messageIds?: readonly string[] }) => void;
   readonly pickConversationMessage: (
     connectionId: string,
@@ -158,8 +159,10 @@ export interface CommandAndAiInteractionsDependencies {
   readonly recallConversationHistory: (
     direction: ConversationHistoryDirection,
     currentValue: string,
+    connectionId?: string,
   ) => string | undefined;
-  readonly sendConversationTurn: () => Promise<void>;
+  /** Send a conversation's draft: the submitting composer's own, else the active one (HS2-TZ88ZS). */
+  readonly sendConversationTurn: (connectionId?: string) => Promise<void>;
   readonly stopConversation: () => Promise<void>;
   readonly selectConversationProvider: (providerId: string) => Promise<void>;
   readonly selectConversationModel: (model: string) => void;
@@ -340,7 +343,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     openManualModel,
     effectiveDriveSelection,
     openSidebarConversation,
-    conversationOpen,
+    closeSidebarConversation,
     openConversationExport,
     pickConversationMessage,
     contextMessageIds,
@@ -563,7 +566,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
   lifetime.add(
     wireAiConversation(document.body, {
       onHidden: () => {
-        conversationOpen.value = false;
+        closeSidebarConversation();
       },
       save: openConversationExport,
       pickMessage: pickConversationMessage,
@@ -575,8 +578,8 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       setDraft: setConversationDraft,
       draftIsBlank: conversationDraftIsBlank,
       recallHistory: recallConversationHistory,
-      send: () => {
-        void sendConversationTurn();
+      send: (connectionId) => {
+        void sendConversationTurn(connectionId);
       },
       stop: () => {
         void stopConversation();

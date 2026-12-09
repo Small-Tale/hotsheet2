@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ToolConnection } from './api';
 import {
   compatibleAiEffort,
+  drawerConversationAfterDialogClose,
   keptEffort,
   prepareProjectConversation,
   projectChatConnectionId,
@@ -296,5 +297,23 @@ describe('production project drive control', () => {
       { model: 'gpt-5.6', effort: 'high' },
       'turn-1',
     );
+  });
+});
+
+describe('drawerConversationAfterDialogClose (HS2-TZ88ZS)', () => {
+  const chats = [
+    { id: 'chat:a', connectionId: 'drawer-a' },
+    { id: 'chat:b', connectionId: 'drawer-b' },
+  ];
+
+  it('hands the active conversation back to the selected drawer chat', () => {
+    expect(drawerConversationAfterDialogClose(chats, 'chat:b')).toBe('drawer-b');
+    expect(drawerConversationAfterDialogClose(chats, 'chat:a')).toBe('drawer-a');
+  });
+
+  it('keeps the current conversation when the drawer shows a terminal, the grid, or no chats', () => {
+    expect(drawerConversationAfterDialogClose(chats, 'grid')).toBeUndefined();
+    expect(drawerConversationAfterDialogClose(chats, 'terminal-1')).toBeUndefined();
+    expect(drawerConversationAfterDialogClose([], 'chat:a')).toBeUndefined();
   });
 });

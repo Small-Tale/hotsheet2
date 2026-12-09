@@ -669,10 +669,7 @@ test('profiles per-keystroke latency in the AI conversation composer', async ({ 
     await page.keyboard.press('Escape');
     await expect(dialogComposer).toBeHidden();
 
-    // Start the drawer chat's long answer, then type in the dialog chat while it streams. Reselecting
-    // the drawer tab makes the drawer chat the active conversation again; its Send otherwise sends
-    // the dialog chat's draft after the dialog closes (HS2-TZ88ZS).
-    await drawer.getByRole('tab', { name: 'Codex chat' }).click();
+    // Start the drawer chat's long answer, then type in the dialog chat while it streams.
     await embeddedComposer.fill('Stream a long answer');
     await embeddedComposer.press('Enter');
     await expect(embedded.getByText('Streaming the answer')).toBeVisible();

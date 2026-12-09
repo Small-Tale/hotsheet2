@@ -29107,6 +29107,80 @@ test('clears the sending dialog composer while the drawer chat stays mounted wit
   await expect(drawerField).toHaveValue('drawer draft kept');
 });
 
+test('sends the drawer chat to its own conversation after the dialog chat closes (HS2-TZ88ZS)', async ({ page }) => {
+  const turns: Array<{ connection: string; content: unknown }> = [];
+  page.on('request', (request) => {
+    const turn = /\/drive\/connections\/([^/]+)\/turns$/.exec(new URL(request.url()).pathname);
+    if (request.method() === 'POST' && turn)
+      turns.push({ connection: decodeURIComponent(turn[1]), content: request.postDataJSON().content });
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockProject(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+  const drawer = page.locator('[data-component="terminal-drawer"]');
+  await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+  await drawer.locator('[data-terminal-drawer-create]').getByText('AI Chat', { exact: true }).click();
+  const embedded = drawer.locator('[data-component="ai-conversation"]'),
+    drawerField = embedded.getByRole('textbox', { name: 'Message Codex' }),
+    drawerSend = embedded.getByRole('button', { name: 'Send Message to Codex' });
+  await drawerField.fill('Drawer turn one.');
+  await drawerField.press('Enter');
+  await expect(embedded.locator('.ai-conversation__message--assistant')).toHaveCount(1);
+  await expect(embedded.locator('.ai-conversation__message--assistant').last()).toHaveAttribute(
+    'data-status',
+    'completed',
+  );
+  // The dialog chat becomes the active conversation while it is open, then closes by Escape.
+  await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
+  await page.getByRole('button', { name: 'Open Codex Conversation' }).click();
+  const host = page.locator('[data-dialog-component="ai-conversation"]'),
+    dialogField = host.getByRole('textbox', { name: 'Message Codex' });
+  await expect(host).toBeVisible();
+  await dialogField.fill('Dialog turn one.');
+  await dialogField.press('Enter');
+  await expect(host.locator('.ai-conversation__message--assistant').last()).toHaveAttribute('data-status', 'completed');
+  await page.keyboard.press('Escape');
+  await expect(host).toBeHidden();
+  // Back in the still-selected drawer chat: Enter, then the Send button, each send to the drawer chat.
+  await drawerField.fill('Drawer turn two.');
+  await drawerField.press('Enter');
+  await expect(drawerField).toHaveValue('');
+  await expect(embedded.locator('.ai-conversation__message--assistant')).toHaveCount(2);
+  await expect(embedded.locator('.ai-conversation__message--assistant').last()).toHaveAttribute(
+    'data-status',
+    'completed',
+  );
+  await drawerField.fill('Drawer turn three.');
+  await expect(drawerSend).toBeEnabled();
+  await drawerSend.click();
+  await expect(drawerField).toHaveValue('');
+  await expect(embedded.locator('.ai-conversation__message--assistant')).toHaveCount(3);
+  await expect(embedded.locator('.ai-conversation__message--assistant').last()).toHaveAttribute(
+    'data-status',
+    'completed',
+  );
+  await expect(embedded).toContainText('Drawer turn three.');
+  await page.screenshot({ path: 'target/visual-captures/hs2-tz88zs-drawer-after-dialog-1280.png' });
+  const drawerConnection = turns[0]?.connection,
+    dialogConnection = turns[1]?.connection;
+  expect(dialogConnection).not.toBe(drawerConnection);
+  expect(turns).toEqual([
+    { connection: drawerConnection, content: 'Drawer turn one.' },
+    { connection: dialogConnection, content: 'Dialog turn one.' },
+    { connection: drawerConnection, content: 'Drawer turn two.' },
+    { connection: drawerConnection, content: 'Drawer turn three.' },
+  ]);
+  // Nothing from the drawer chat reached the dialog chat's transcript.
+  await page.getByRole('button', { name: 'Open Codex Conversation' }).click();
+  await expect(host).toBeVisible();
+  await expect(host).toContainText('Dialog turn one.');
+  await expect(host).not.toContainText('Drawer turn two.');
+  await expect(host).not.toContainText('Drawer turn three.');
+});
+
 test('moves the chat model selector and export into the drawer and dialog toolbars (HS2-59F7WK, HS2-DMH8MX)', async ({
   page,
 }) => {

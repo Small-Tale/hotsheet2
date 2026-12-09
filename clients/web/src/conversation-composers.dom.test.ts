@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { conversationComposers } from './conversation-composers';
+import { composerConversationId, conversationComposers } from './conversation-composers';
 
 function mount(html: string) {
   const root = document.createElement('div');
@@ -28,5 +28,21 @@ describe('conversationComposers (HS2-YNCQ36)', () => {
     expect(conversationComposers(root, 'shared').map((field) => field.id)).toEqual(['a', 'b']);
     expect(conversationComposers(root, 'other')).toEqual([]);
     expect(conversationComposers(root, 'missing')).toEqual([]);
+  });
+});
+
+describe('composerConversationId (HS2-TZ88ZS)', () => {
+  it('names the conversation of the composer control, whichever conversation is active', () => {
+    const root = mount(`
+      <section data-selection-id="drawer-chat"><form id="drawer"><textarea id="drawer-field"></textarea></form></section>
+      <div data-selection-id="dialog-chat"><form id="dialog"></form></div>
+      <form id="unmarked"></form>
+      <div data-selection-id=""><form id="blank"></form></div>
+    `);
+    expect(composerConversationId(root.querySelector('#drawer')!)).toBe('drawer-chat');
+    expect(composerConversationId(root.querySelector('#drawer-field')!)).toBe('drawer-chat');
+    expect(composerConversationId(root.querySelector('#dialog')!)).toBe('dialog-chat');
+    expect(composerConversationId(root.querySelector('#unmarked')!)).toBeUndefined();
+    expect(composerConversationId(root.querySelector('#blank')!)).toBeUndefined();
   });
 });

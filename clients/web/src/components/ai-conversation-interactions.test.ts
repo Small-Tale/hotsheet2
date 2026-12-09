@@ -34,8 +34,8 @@ const bindings = () => ({
   copyMessages: vi.fn(),
   downloadMessages: vi.fn(),
   setDraft: vi.fn(),
-  recallHistory: vi.fn<(direction: string, value: string) => string | undefined>(),
-  send: vi.fn(),
+  recallHistory: vi.fn<(direction: string, value: string, connectionId?: string) => string | undefined>(),
+  send: vi.fn<(connectionId?: string) => void>(),
   stop: vi.fn(),
   selectProvider: vi.fn(),
   selectModel: vi.fn(),
@@ -274,7 +274,7 @@ describe('wireAiConversation (HS2-RWY78R)', () => {
 
     it('lands a pending draft before send, history recall and focus loss, in its own conversation', () => {
       const { state, order } = recording();
-      state.send.mockImplementation(() => order.push('send'));
+      state.send.mockImplementation((connection) => order.push(`send ${connection}`));
       state.recallHistory.mockImplementation((_direction, value) => {
         order.push(`recall ${value}`);
         return undefined;
@@ -286,7 +286,7 @@ describe('wireAiConversation (HS2-RWY78R)', () => {
       type(first, 'ab');
       handler('submit', '[data-action="send-conversation-turn"]')(
         { preventDefault: vi.fn() } as unknown as Event,
-        {} as Element,
+        composer('chat-a') as unknown as Element,
       );
       type(first, 'abc');
       // Typing in another conversation lands the first one's pending text where it was typed.
@@ -310,13 +310,44 @@ describe('wireAiConversation (HS2-RWY78R)', () => {
       expect(order).toEqual([
         'draft chat-a:a',
         'draft chat-a:ab',
-        'send',
+        'send chat-a',
         'draft chat-a:abc',
         'draft chat-b:z',
         'draft chat-b:zy',
         'recall zy',
         'draft chat-b:zyx',
       ]);
+    });
+  });
+
+  describe('composer conversation routing (HS2-TZ88ZS)', () => {
+    const form = (connection: string | undefined) =>
+      ({
+        closest: () => (connection === undefined ? null : { dataset: { selectionId: connection } }),
+      }) as unknown as Element;
+    const submit = (target: Element) => {
+      const preventDefault = vi.fn();
+      handler('submit', '[data-action="send-conversation-turn"]')({ preventDefault } as unknown as Event, target);
+      return preventDefault;
+    };
+
+    it('sends the conversation whose composer submitted, in any order of submits', () => {
+      const state = bindings();
+      wireAiConversation({} as HTMLElement, state);
+      // The dialog chat sends, then the drawer chat, then the dialog chat again: each keeps its own.
+      expect(submit(form('project-chat'))).toHaveBeenCalledOnce();
+      submit(form('drawer-chat'));
+      submit(form('drawer-chat'));
+      submit(form('project-chat'));
+      expect(state.send.mock.calls).toEqual([['project-chat'], ['drawer-chat'], ['drawer-chat'], ['project-chat']]);
+    });
+
+    it('leaves the choice to the active conversation when the composer names none', () => {
+      const state = bindings();
+      wireAiConversation({} as HTMLElement, state);
+      submit(form(undefined));
+      submit(form(''));
+      expect(state.send.mock.calls).toEqual([[undefined], [undefined]]);
     });
   });
 
@@ -328,6 +359,7 @@ describe('wireAiConversation (HS2-RWY78R)', () => {
           selectionEnd: caret,
           disabled: false,
           readOnly: false,
+          closest: () => ({ dataset: { selectionId: 'chat-a' } }),
           setSelectionRange: vi.fn((start: number, end: number) => {
             element.selectionStart = start;
             element.selectionEnd = end;
@@ -357,7 +389,7 @@ describe('wireAiConversation (HS2-RWY78R)', () => {
         target = field('draft', 0),
         event = key('ArrowUp', { preventDefault });
       keydown()(event, target as unknown as Element);
-      expect(state.recallHistory).toHaveBeenCalledWith('previous', 'draft');
+      expect(state.recallHistory).toHaveBeenCalledWith('previous', 'draft', 'chat-a');
       expect(target.value).toBe('earlier\nmessage');
       expect(target.setSelectionRange).toHaveBeenCalledWith(15, 15);
       expect(preventDefault).toHaveBeenCalled();
@@ -371,7 +403,7 @@ describe('wireAiConversation (HS2-RWY78R)', () => {
         target = field(''),
         event = key('ArrowDown', { preventDefault });
       keydown()(event, target as unknown as Element);
-      expect(state.recallHistory).toHaveBeenCalledWith('next', '');
+      expect(state.recallHistory).toHaveBeenCalledWith('next', '', 'chat-a');
       expect(preventDefault).not.toHaveBeenCalled();
       expect(target.value).toBe('');
     });

@@ -1,4 +1,4 @@
-import type { Signal } from 'kerfjs';
+import type { ReadonlySignal, Signal } from 'kerfjs';
 import { effect, signal } from 'kerfjs';
 
 import {
@@ -33,6 +33,7 @@ import type { Project } from '../interactions/types';
 import { createActivityRouter } from '../pending-activities';
 import {
   type DrawerAIChat,
+  drawerConversationAfterDialogClose,
   prepareProjectConversation,
   projectChatConnectionId,
   projectConnections,
@@ -64,6 +65,8 @@ export interface DriveConversationsDependencies {
   project: () => Project | undefined;
   error: Signal<string>;
   terminalDrawerChatsByProject: Signal<Record<string, DrawerAIChat[]>>;
+  /** The drawer item the drawer shows: a drawer chat's tab id, a terminal, or the grid. */
+  terminalDrawerSelected: ReadonlySignal<string>;
   terminalGroups: Signal<TerminalDashboardGroup[]>;
   createDrawerAIChat: (
     selection: AiToolDefaults,
@@ -94,6 +97,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
     project,
     error,
     terminalDrawerChatsByProject,
+    terminalDrawerSelected,
     terminalGroups,
     createDrawerAIChat,
     selectDrawerItem,
@@ -364,6 +368,20 @@ export function createDriveConversationsController(dependencies: DriveConversati
     }
   }
   /**
+   * Close the dialog chat and hand the active conversation back to the drawer chat the drawer has
+   * selected, so the drawer chat's toolbar (Stop, model, effort) addresses it again (HS2-TZ88ZS).
+   */
+  function closeSidebarConversation() {
+    conversationOpen.value = false;
+    const current = project();
+    if (!current) return;
+    const drawerConversation = drawerConversationAfterDialogClose(
+      terminalDrawerChatsByProject.peek()[current.id] ?? [],
+      terminalDrawerSelected.peek(),
+    );
+    if (drawerConversation) conversationConnectionId.value = drawerConversation;
+  }
+  /**
    * Record what the person typed in a conversation's composer (HS2-AJQKK0): the one it names, which
    * a coalesced draft carries from its keystroke (HS2-VX4PW6), else the active conversation.
    */
@@ -380,9 +398,15 @@ export function createDriveConversationsController(dependencies: DriveConversati
   function conversationDraftIsBlank(connectionId = conversationConnectionId.peek()) {
     return !connectionId || !(conversationDrafts.peek()[connectionId] ?? '').trim();
   }
-  /** Step the active composer through its own conversation's sent messages (HS2-AJQKK0). */
-  function recallConversationHistory(direction: ConversationHistoryDirection, currentValue: string) {
-    const connectionId = conversationConnectionId.value;
+  /**
+   * Step a composer through its own conversation's sent messages (HS2-AJQKK0): the one it names, else
+   * the active conversation (HS2-TZ88ZS).
+   */
+  function recallConversationHistory(
+    direction: ConversationHistoryDirection,
+    currentValue: string,
+    connectionId = conversationConnectionId.value,
+  ) {
     if (!connectionId) return;
     const step = stepConversationHistory(
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Persisted per-connection state may be missing at this runtime boundary. (HS2-AZVE3P)
@@ -397,9 +421,13 @@ export function createDriveConversationsController(dependencies: DriveConversati
     conversationDrafts.value = { ...conversationDrafts.value, [connectionId]: step.value };
     return step.value;
   }
-  async function sendConversationTurn() {
+  /**
+   * Send a conversation's draft: the one whose composer submitted, else the active conversation (note
+   * repair sends the dialog chat it just opened). The active conversation can be a closed dialog
+   * chat, so a composer always names its own (HS2-TZ88ZS).
+   */
+  async function sendConversationTurn(connectionId = conversationConnectionId.value) {
     const current = project(),
-      connectionId = conversationConnectionId.value,
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
       draft = connectionId ? conversationDrafts.value[connectionId]?.trim() : '';
     if (!current || !connectionId || !draft) return;
@@ -509,6 +537,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
     refreshDriveConnections,
     toggleSidebarDrive,
     openSidebarConversation,
+    closeSidebarConversation,
     setConversationDraft,
     conversationDraftIsBlank,
     recallConversationHistory,

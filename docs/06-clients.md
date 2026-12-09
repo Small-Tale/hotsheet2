@@ -3117,7 +3117,10 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   composition. The in-progress draft is set aside while browsing and returns after the newest
   entry; Up stops at the oldest. Blank sends are skipped and consecutive repeats collapse.
   Typing in a recalled message makes it the new draft, and each drawer chat and the dialog
-  keep separate history (`clients/web/src/conversation-history.ts`, HS2-AJQKK0). Plugins may advertise live model and effort changes, which the
+  keep separate history (`clients/web/src/conversation-history.ts`, HS2-AJQKK0). Send, Enter, and history recall always address the conversation whose composer
+  they come from, never whichever chat was last active; closing the dialog chat hands the active
+  conversation back to the drawer chat the drawer has selected, so its toolbar's Stop and model
+  menus address it again (`clients/web/src/conversation-composers.ts`, HS2-TZ88ZS). Plugins may advertise live model and effort changes, which the
   conversation applies to subsequent turns without changing provider. Closing a nested
   model or effort popup does not dismiss the owning conversation; only the conversation
   surface's own hide lifecycle closes it. The active effort is revalidated against every
