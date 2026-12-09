@@ -69,7 +69,8 @@ test('HS2-6E0H3X searches reachable branch work and displays milestone integrati
     await page.goto('/');
     await openMockedProject(page);
 
-    const row = (slug: string) => page.locator(`[data-component="ticket-list"] [data-ticket-slug="${slug}"]`);
+    const row = (slug: string) =>
+      page.locator(`:is([data-component="ticket-list"], [data-component="ticket-board"]) [data-ticket-slug="${slug}"]`);
     await expect(row(unrelated.slug)).toBeVisible();
     await page.getByRole('button', { name: 'Search tickets' }).click();
     const search = page.getByRole('searchbox', { name: 'Search tickets' });

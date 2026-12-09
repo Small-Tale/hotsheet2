@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CheckoutTicketCounts, TicketRow } from '../api';
 import type { WorkspaceViewMode } from '../components/workspace-header';
-import { type FocusMilestone, type MilestoneFocus, pinnedFocusMilestones } from '../milestone-focus';
+import { type FocusMilestone, focusMilestones, type MilestoneFocus } from '../milestone-focus';
 import type { TicketScope, TicketView } from '../ticket-views';
 import { createWorkspaceSurface, type WorkspaceSurfaceDependencies } from './workspace-surface';
 
@@ -43,9 +43,10 @@ interface Options {
   focus?: MilestoneFocus;
   nextCursor?: string;
   counts?: CheckoutTicketCounts;
+  milestones?: FocusMilestone[];
 }
 
-function surface({ mode, view, rows, pins = [], focus, nextCursor, counts }: Options) {
+function surface({ mode, view, rows, pins = [], focus, nextCursor, counts, milestones = registry }: Options) {
   const project = { id: 'p1', name: 'Release planning', apiPath: '/api' };
   const dependencies = {
     boardColumnLoading: signal({}),
@@ -77,7 +78,7 @@ function surface({ mode, view, rows, pins = [], focus, nextCursor, counts }: Opt
     visibleTickets: () => rows,
     workspaceSearchActive: () => false,
     searchScope: () => view,
-    milestoneFocus: (scope: TicketScope) => ({ pinned: pinnedFocusMilestones(registry, pins, scope), focus }),
+    milestoneFocus: (scope: TicketScope) => ({ ...focusMilestones(milestones, pins, scope), focus }),
   } as unknown as WorkspaceSurfaceDependencies;
   return createWorkspaceSurface(dependencies).workspaceSurfaceProps();
 }
@@ -95,30 +96,52 @@ const lanesOf = (props: ReturnType<typeof surface>) => {
   }));
 };
 
-describe('pinned milestone lanes in List View (HS2-HC6CVE)', () => {
-  it('stays a plain list without an eligible pin', () => {
+describe('milestone lanes in List View (HS2-HC6CVE, HS2-P7VXRC)', () => {
+  const shipped = registry.filter(({ state }) => state === 'closed');
+
+  it('stays a plain list when no milestone is shown', () => {
     const rows = [ticket('not_started', 'm-next'), ticket('started')];
-    expect(surface({ mode: 'list', view: 'all', rows }).kind).toBe('list');
-    // A closed pin is not eligible in Queue.
-    expect(surface({ mode: 'list', view: 'all', rows, pins: ['m-shipped'] }).kind).toBe('list');
+    expect(surface({ mode: 'list', view: 'all', rows, milestones: [] }).kind).toBe('list');
+    // A closed pin is not eligible in Queue, and a closed milestone is never in the default set.
+    expect(surface({ mode: 'list', view: 'all', rows, pins: ['m-shipped'], milestones: shipped }).kind).toBe('list');
   });
 
-  it('lays Queue out as pinned lanes, latest due first, then Other Milestones', () => {
+  it('lays Queue out as the open milestones due soonest with no pins, then Other Milestones', () => {
+    const next = ticket('not_started', 'm-next'),
+      docs = ticket('completed', 'm-docs'),
+      none = ticket('started');
+    const props = surface({ mode: 'list', view: 'all', rows: [next, docs, none] });
+    expect(props.kind === 'board' && props.board.label).toBe('Milestone lanes');
+    expect(lanesOf(props).map(({ id, slugs }) => [id, slugs])).toEqual([
+      ['milestone:m-later', []],
+      ['milestone:m-next', [next.slug]],
+      ['milestone:m-docs', [docs.slug]],
+      ['milestone-other', [none.slug]],
+    ]);
+  });
+
+  it('adds pinned lanes to the default set, latest due first, then Other Milestones', () => {
     const later = ticket('started', 'm-later'),
       next = ticket('not_started', 'm-next'),
       docs = ticket('completed', 'm-docs'),
       none = ticket('started'),
-      closed = ticket('not_started', 'm-shipped');
+      closed = ticket('not_started', 'm-shipped'),
+      soon = ticket('started', 'm-soon');
+    const milestones: FocusMilestone[] = [
+      ...registry,
+      { id: 'm-soon', title: '1.0', due_on: '2030-01-01', state: 'open' },
+    ];
     const props = surface({
       mode: 'list',
       view: 'all',
-      rows: [next, docs, later, none, closed],
-      pins: ['m-next', 'm-later', 'm-shipped'],
+      rows: [next, docs, later, none, closed, soon],
+      pins: ['m-later', 'm-shipped'],
+      milestones,
     });
-    expect(props.kind === 'board' && props.board.label).toBe('Pinned milestone lanes');
     expect(lanesOf(props)).toEqual([
       expect.objectContaining({ id: 'milestone:m-later', title: '1.2', slugs: [later.slug], total: 1 }),
       expect.objectContaining({ id: 'milestone:m-next', title: '1.1', slugs: [next.slug], total: 1 }),
+      expect.objectContaining({ id: 'milestone:m-soon', title: '1.0', slugs: [soon.slug], total: 1 }),
       expect.objectContaining({
         id: 'milestone-other',
         title: 'Other Milestones',
@@ -133,15 +156,23 @@ describe('pinned milestone lanes in List View (HS2-HC6CVE)', () => {
   it('shows a closed pinned milestone as an Archive lane, and in Backlog leaves it in Other Milestones', () => {
     const archived = ticket('archive', 'm-shipped'),
       parked = ticket('backlog', 'm-shipped');
-    expect(lanesOf(surface({ mode: 'list', view: 'archive', rows: [archived], pins: ['m-shipped'] }))).toEqual([
-      expect.objectContaining({ id: 'milestone:m-shipped', slugs: [archived.slug] }),
-      expect.objectContaining({ id: 'milestone-other', slugs: [] }),
+    expect(
+      lanesOf(surface({ mode: 'list', view: 'archive', rows: [archived], pins: ['m-shipped'] })).map(
+        ({ id, slugs }) => [id, slugs],
+      ),
+    ).toEqual([
+      ['milestone:m-later', []],
+      ['milestone:m-next', []],
+      ['milestone:m-shipped', [archived.slug]],
+      ['milestone:m-docs', []],
+      ['milestone-other', []],
     ]);
-    expect(surface({ mode: 'list', view: 'backlog', rows: [parked], pins: ['m-shipped'] }).kind).toBe('list');
-    expect(lanesOf(surface({ mode: 'list', view: 'backlog', rows: [parked], pins: ['m-shipped', 'm-docs'] }))).toEqual([
-      expect.objectContaining({ id: 'milestone:m-docs', slugs: [] }),
+    expect(
+      surface({ mode: 'list', view: 'backlog', rows: [parked], pins: ['m-shipped'], milestones: shipped }).kind,
+    ).toBe('list');
+    expect(lanesOf(surface({ mode: 'list', view: 'backlog', rows: [parked], pins: ['m-shipped'] })).at(-1)).toEqual(
       expect.objectContaining({ id: 'milestone-other', slugs: [parked.slug] }),
-    ]);
+    );
   });
 
   it('continues the list cursor in the lane of the last loaded ticket and marks counts partial', () => {
@@ -151,6 +182,7 @@ describe('pinned milestone lanes in List View (HS2-HC6CVE)', () => {
       surface({ mode: 'list', view: 'all', rows: [first, last], pins: ['m-next', 'm-docs'], nextCursor: 'c2' }),
     );
     expect(lanes.map(({ id, continuation, partial }) => [id, continuation, partial])).toEqual([
+      ['milestone:m-later', false, true],
       ['milestone:m-next', true, true],
       ['milestone:m-docs', false, true],
       ['milestone-other', false, true],
@@ -165,21 +197,21 @@ describe('pinned milestone lanes in List View (HS2-HC6CVE)', () => {
   });
 });
 
-describe('Queue Columns View focus strip (HS2-HC6CVE)', () => {
+describe('Queue Columns View focus strip (HS2-HC6CVE, HS2-P7VXRC)', () => {
   const later = ticket('started', 'm-later'),
     next = ticket('not_started', 'm-next'),
     docs = ticket('completed', 'm-docs'),
     none = ticket('started');
   const rows = [later, next, docs, none];
-  const board = (focus?: MilestoneFocus, pins = ['m-next', 'm-later']) => {
-    const props = surface({ mode: 'board', view: 'all', rows, pins, focus });
+  const board = (focus?: MilestoneFocus, pins = ['m-next', 'm-later'], milestones = registry) => {
+    const props = surface({ mode: 'board', view: 'all', rows, pins, focus, milestones });
     if (props.kind !== 'board') throw new Error('expected a board');
     return props.board;
   };
-  const statusSlugs = (focus?: MilestoneFocus) =>
-    Object.fromEntries(board(focus).columns.map((column) => [column.id, column.tickets.map(({ slug }) => slug)]));
+  const statusSlugs = (focus?: MilestoneFocus, pins?: string[]) =>
+    Object.fromEntries(board(focus, pins).columns.map((column) => [column.id, column.tickets.map(({ slug }) => slug)]));
 
-  it('offers All, Pinned, and each pinned milestone, defaulting to All', () => {
+  it('offers All, Pinned, and each shown milestone, defaulting to All', () => {
     expect(board().focus).toEqual({
       projectId: 'p1',
       value: 'all',
@@ -188,11 +220,27 @@ describe('Queue Columns View focus strip (HS2-HC6CVE)', () => {
         expect.objectContaining({ value: 'pinned', label: 'Pinned' }),
         { value: 'milestone:m-later', label: '1.2' },
         { value: 'milestone:m-next', label: '1.1' },
+        { value: 'milestone:m-docs', label: 'Docs' },
       ],
     });
     expect(statusSlugs()).toEqual({
       'not-started': [next.slug],
       started: [later.slug, none.slug],
+      completed: [docs.slug],
+      verified: [],
+    });
+  });
+
+  it('shows the strip without Pinned when nothing is pinned, and a default milestone can be chosen', () => {
+    expect(board(undefined, []).focus?.choices.map(({ value }) => value)).toEqual([
+      'all',
+      'milestone:m-later',
+      'milestone:m-next',
+      'milestone:m-docs',
+    ]);
+    expect(statusSlugs('milestone:m-docs', [])).toEqual({
+      'not-started': [],
+      started: [],
       completed: [docs.slug],
       verified: [],
     });
@@ -214,15 +262,24 @@ describe('Queue Columns View focus strip (HS2-HC6CVE)', () => {
     expect(board('milestone:m-later').columns.find((column) => column.id === 'started')?.totalCount).toBe(1);
   });
 
-  it('falls back to All when the remembered milestone is no longer pinned', () => {
-    expect(board('milestone:m-docs').focus?.value).toBe('all');
-    expect(statusSlugs('milestone:m-docs').started).toEqual([later.slug, none.slug]);
+  it('falls back to All when the remembered choice is no longer shown or nothing is pinned', () => {
+    expect(board('milestone:m-shipped').focus?.value).toBe('all');
+    expect(statusSlugs('milestone:m-shipped').started).toEqual([later.slug, none.slug]);
+    // A remembered Pinned with no eligible pin shows every ticket.
+    expect(board('pinned', ['m-shipped']).focus?.value).toBe('all');
+    expect(statusSlugs('pinned', []).started).toEqual([later.slug, none.slug]);
+    expect(statusSlugs('pinned').started).toEqual([later.slug]);
   });
 
-  it('shows no strip without an eligible pin, or outside Queue', () => {
-    expect(board(undefined, []).focus).toBeUndefined();
-    expect(board('pinned', ['m-shipped']).focus).toBeUndefined();
-    expect(statusSlugs('pinned').started).toEqual([later.slug]);
+  it('shows no strip with no milestone shown, or outside Queue', () => {
+    expect(board(undefined, [], []).focus).toBeUndefined();
+    expect(
+      board(
+        'pinned',
+        ['m-shipped'],
+        registry.filter(({ state }) => state === 'closed'),
+      ).focus,
+    ).toBeUndefined();
     const archive = surface({ mode: 'board', view: 'archive', rows: [ticket('archive', 'm-next')], pins: ['m-next'] });
     expect(archive.kind === 'board' && archive.board.focus).toBeUndefined();
   });

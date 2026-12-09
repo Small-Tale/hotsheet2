@@ -6,9 +6,10 @@ import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-t
 import { waitForSettledMotion } from './settled-motion';
 
 /**
- * HS2-HC6CVE: pinned milestones save focus in ticket views. List View gives Queue, Backlog, and Archive
- * one lane per pinned milestone (latest due date first) and Other Milestones; Queue in Columns View
- * gets a focus strip. All data is synthetic.
+ * HS2-HC6CVE: milestones focus ticket views. List View gives Queue, Backlog, and Archive one lane per
+ * shown milestone (latest due date first) and Other Milestones; Queue in Columns View gets a focus
+ * strip. The shown milestones are the three open milestones due soonest plus the viewer's pins
+ * (HS2-P7VXRC). All data is synthetic.
  */
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
 
@@ -126,20 +127,28 @@ test('HS2-HC6CVE pinned milestones focus Queue, Backlog, and Archive lanes and t
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await connectProject(page, browserName, server);
-    const lanes = page.getByRole('group', { name: 'Pinned milestone lanes' });
+    const lanes = page.getByRole('group', { name: 'Milestone lanes' });
     const lane = (id: string) => `milestone:${id}`;
 
-    await test.step('Queue in List View shows open pinned lanes, latest due first, then Other Milestones', async () => {
+    await test.step('Queue in List View shows open pinned and default lanes, latest due first, then Other Milestones', async () => {
       await page.getByLabel('List View').click();
       await selectView(page, 'all');
       await expect(lanes).toBeVisible();
+      // 1.0 Stable is unpinned but among the three open milestones due soonest (HS2-P7VXRC).
       await expect
         .poll(() => laneIds(page))
-        .toEqual([lane(later.id), lane(next.id), lane(localization.id), lane(accessibility.id), 'milestone-other']);
+        .toEqual([
+          lane(later.id),
+          lane(next.id),
+          lane(localization.id),
+          lane(stable.id),
+          lane(accessibility.id),
+          'milestone-other',
+        ]);
       await expect(inColumn(page, lane(later.id), laterWork.slug)).toBeVisible();
       await expect(inColumn(page, lane(next.id), nextWork.slug)).toBeVisible();
-      for (const other of [stableWork, docsWork, loose])
-        await expect(inColumn(page, 'milestone-other', other.slug)).toBeVisible();
+      await expect(inColumn(page, lane(stable.id), stableWork.slug)).toBeVisible();
+      for (const other of [docsWork, loose]) await expect(inColumn(page, 'milestone-other', other.slug)).toBeVisible();
       await expect(
         page.locator('[data-column-id="milestone-other"]').getByRole('button', {
           name: 'Select all Other Milestones tickets',
@@ -153,7 +162,14 @@ test('HS2-HC6CVE pinned milestones focus Queue, Backlog, and Archive lanes and t
       await selectView(page, 'backlog');
       await expect
         .poll(() => laneIds(page))
-        .toEqual([lane(later.id), lane(next.id), lane(localization.id), lane(accessibility.id), 'milestone-other']);
+        .toEqual([
+          lane(later.id),
+          lane(next.id),
+          lane(localization.id),
+          lane(stable.id),
+          lane(accessibility.id),
+          'milestone-other',
+        ]);
       await expect(inColumn(page, lane(next.id), parked.slug)).toBeVisible();
       await selectView(page, 'archive');
       await expect
@@ -162,6 +178,7 @@ test('HS2-HC6CVE pinned milestones focus Queue, Backlog, and Archive lanes and t
           lane(later.id),
           lane(next.id),
           lane(localization.id),
+          lane(stable.id),
           lane(accessibility.id),
           lane(beta.id),
           'milestone-other',
@@ -292,6 +309,104 @@ test('HS2-HC6CVE pinned milestones focus Queue, Backlog, and Archive lanes and t
         .poll(() => laneIds(page))
         .toEqual([lane(later.id), lane(localization.id), lane(stable.id), lane(accessibility.id), 'milestone-other']);
       await capture('queue-list-1440-after-narrow');
+    });
+  } finally {
+    await server.stop(page);
+  }
+});
+
+// HS2-P7VXRC: a viewer with no pins, like a fresh browser or a remote tab (pins are private to each
+// requester), still sees the three open milestones due soonest. Pinned appears only with a pin.
+test('HS2-P7VXRC shows the open milestones due soonest to a viewer with no pins', async ({
+  page,
+  browserName,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer();
+  const checkout = `/checkouts/${server.checkoutId}`;
+  const capture = (name: string) =>
+    page.screenshot({ path: testInfo.outputPath(`hs2-p7vxrc-${name}.png`), animations: 'disabled' });
+  try {
+    const milestone = async (title: string, due_on?: string) =>
+      (await server.request<MilestoneWrite>(`${checkout}/milestones`, 'POST', { title, due_on })).milestone;
+    const future = await milestone('Future Work');
+    const late = await milestone('2.1', '2031-06-01');
+    const beta = await milestone('2.0 Beta', '2030-11-01');
+    const alpha = await milestone('2.0 Alpha', '2030-08-01');
+    const patch = await milestone('1.9 Patch', '2030-08-01');
+    const shipped = await milestone('1.8', '2030-01-01');
+    await server.request(`${checkout}/milestones/${shipped.id}/close`, 'POST', { reason: 'completed' });
+    const ticket = async (title: string, milestoneId?: string) =>
+      server.request<FullTicket>(`${checkout}/tickets`, 'POST', { title, milestone: milestoneId });
+    const betaWork = await ticket('Polish the 2.0 beta installer', beta.id);
+    const alphaWork = await ticket('Cut the 2.0 alpha', alpha.id);
+    const patchWork = await ticket('Backport the 1.9 fix', patch.id);
+    const lateWork = await ticket('Plan 2.1', late.id);
+    const someday = await ticket('Sketch a plugin store', future.id);
+    expect((await server.request<{ pinned_ids: string[] }>(`${checkout}/milestone-settings`)).pinned_ids).toEqual([]);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await connectProject(page, browserName, server);
+    const lanes = page.getByRole('group', { name: 'Milestone lanes' });
+    const lane = (id: string) => `milestone:${id}`;
+    const strip = page.getByRole('radiogroup', { name: 'Milestone focus' });
+    const radio = (name: string) => strip.getByRole('radio', { name, exact: true });
+    const choices = () =>
+      strip.getByRole('radio').evaluateAll((inputs) => inputs.map((input) => input.parentElement?.textContent));
+
+    await test.step('List View lanes: the three dated open milestones due soonest, newest first', async () => {
+      await page.getByLabel('List View').click();
+      await selectView(page, 'all');
+      await expect(lanes).toBeVisible();
+      // Equal due dates order by name; the undated Future Work and the later 2.1 stay in Other Milestones.
+      await expect
+        .poll(() => laneIds(page))
+        .toEqual([lane(beta.id), lane(patch.id), lane(alpha.id), 'milestone-other']);
+      await expect(inColumn(page, lane(beta.id), betaWork.slug)).toBeVisible();
+      await expect(inColumn(page, lane(alpha.id), alphaWork.slug)).toBeVisible();
+      await expect(inColumn(page, lane(patch.id), patchWork.slug)).toBeVisible();
+      for (const other of [lateWork, someday])
+        await expect(inColumn(page, 'milestone-other', other.slug)).toBeVisible();
+      await capture('list-1440');
+    });
+
+    await test.step('Columns View strip: All and the default milestones, no Pinned', async () => {
+      await page.getByLabel('Columns View').click();
+      await expect(strip).toBeVisible();
+      await expect.poll(choices).toEqual(['All', beta.title, patch.title, alpha.title]);
+      await radio(alpha.title).check();
+      await expect(inColumn(page, 'not-started', alphaWork.slug)).toBeVisible();
+      await expect(page.locator(`[data-ticket-slug="${betaWork.slug}"]`)).toHaveCount(0);
+      await capture('columns-1440');
+      await radio('All').check();
+    });
+
+    await test.step('Pinning adds Pinned and the pinned milestone; unpinning removes both again', async () => {
+      await server.request(`${checkout}/milestone-settings/${future.id}/pin`, 'PUT', { pinned: true });
+      await page.reload();
+      await expect(strip).toBeVisible({ timeout: 30_000 });
+      await expect.poll(choices).toEqual(['All', 'Pinned', beta.title, patch.title, alpha.title, future.title]);
+      await radio('Pinned').check();
+      await expect(inColumn(page, 'not-started', someday.slug)).toBeVisible();
+      await expect(page.locator(`[data-ticket-slug="${betaWork.slug}"]`)).toHaveCount(0);
+      await server.request(`${checkout}/milestone-settings/${future.id}/pin`, 'PUT', { pinned: false });
+      await page.reload();
+      await expect(strip).toBeVisible({ timeout: 30_000 });
+      // The remembered Pinned falls back to All while nothing is pinned.
+      await expect.poll(choices).toEqual(['All', beta.title, patch.title, alpha.title]);
+      await expect(radio('All')).toBeChecked();
+      await expect(inColumn(page, 'not-started', betaWork.slug)).toBeVisible();
+    });
+
+    await test.step('Medium, phone, and back to wide keep the default strip', async () => {
+      for (const width of [1100, 390, 1440]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+        await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', String(width < 1024));
+        await waitForSettledMotion(page);
+        await expect(strip).toBeVisible();
+        await expect.poll(choices).toEqual(['All', beta.title, patch.title, alpha.title]);
+        await capture(`columns-${width}`);
+      }
     });
   } finally {
     await server.stop(page);

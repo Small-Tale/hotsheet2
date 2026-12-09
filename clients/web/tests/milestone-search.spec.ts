@@ -58,7 +58,8 @@ test('searches milestones and due dates through a real checkout (HS2-SV5CM3)', a
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await openMockedProject(page);
-    const row = (slug: string) => page.locator(`[data-component="ticket-list"] [data-ticket-slug="${slug}"]`);
+    const row = (slug: string) =>
+      page.locator(`:is([data-component="ticket-list"], [data-component="ticket-board"]) [data-ticket-slug="${slug}"]`);
     const expectRows = async (shown: FullTicket[], hidden: FullTicket[]) => {
       for (const ticket of shown) await expect(row(ticket.slug)).toBeVisible();
       for (const ticket of hidden) await expect(row(ticket.slug)).toHaveCount(0);

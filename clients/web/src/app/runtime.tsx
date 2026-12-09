@@ -298,10 +298,10 @@ import { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
 import { machineSettingsKey, machineSettingsProject } from '../machine-settings-source';
 import { milestoneMemberLink } from '../milestone-display';
 import {
+  focusMilestones,
   isMilestoneFocusView,
   loadMilestoneFocus,
   type MilestoneFocus,
-  pinnedFocusMilestones,
   saveMilestoneFocus,
   withMilestoneFocus,
 } from '../milestone-focus';
@@ -2733,23 +2733,19 @@ export async function startHotSheetWebClient() {
       void milestoneSettings.refresh(current);
     });
   });
+  // The default set needs the registry even with nothing pinned (HS2-P7VXRC).
   const disposeMilestoneFocusRegistry = effect(() => {
     const current = milestoneFocusProject.value;
-    if (
-      current &&
-      milestoneSettings.view(current).listing?.pinned_ids.length &&
-      !milestoneRegistry.listing(current.id) &&
-      !milestoneRegistry.error(current.id)
-    )
+    if (current && !milestoneRegistry.listing(current.id) && !milestoneRegistry.error(current.id))
       requestAnimationFrame(() => {
         if (!milestoneRegistry.listing(current.id)) void milestoneRegistry.refresh(current);
       });
   });
   const milestoneFocusFor = (scope: TicketScope) => {
     const current = project();
-    if (!current) return { pinned: [] };
+    if (!current) return { shown: [], pinned: [] };
     return {
-      pinned: pinnedFocusMilestones(
+      ...focusMilestones(
         milestoneRegistry.listing(current.id)?.milestones ?? [],
         milestoneSettings.view(current).listing?.pinned_ids ?? [],
         scope,

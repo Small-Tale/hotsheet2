@@ -1,12 +1,7 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
 
 import { TicketBoard, type TicketColumnProps } from '../components/ticket-board';
-import {
-  matchesMilestoneFocus,
-  milestoneFocusChoices,
-  milestoneLanes,
-  pinnedFocusMilestones,
-} from '../milestone-focus';
+import { focusMilestones, matchesMilestoneFocus, milestoneFocusChoices, milestoneLanes } from '../milestone-focus';
 import { DemoEvent } from './components/demo-event';
 import type { DemoModule } from './demo-module';
 import { demoFocusMilestones } from './milestone-focus-strip-demo';
@@ -20,7 +15,7 @@ const demoTicketMilestones: Readonly<Record<string, string | undefined>> = {
   'HS2-SG1BKJ': 'beta-3',
   'HS2-DEMO01': 'next',
 };
-const demoPins = pinnedFocusMilestones(demoFocusMilestones, ['later', 'next'], 'all');
+const demoPins = focusMilestones(demoFocusMilestones, ['later', 'next'], 'all');
 
 export function TicketBoardDemo() {
   const tickets = collectionTickets.value;
@@ -55,7 +50,7 @@ export function TicketBoardDemo() {
       </CatalogExample>
       <CatalogExample
         label="Milestone Focus"
-        note="Queue in Columns View: the focus strip above the status columns shows only tickets in a pinned milestone (HS2-HC6CVE)."
+        note="Queue in Columns View: the focus strip above the status columns under Pinned shows only tickets in a pinned milestone (HS2-HC6CVE, HS2-P7VXRC)."
         viewport={{ width: 'full', height: 'app' }}
       >
         <TicketBoard
@@ -70,16 +65,16 @@ export function TicketBoardDemo() {
         />
       </CatalogExample>
       <CatalogExample
-        label="Pinned Milestone Lanes"
-        note="Queue, Backlog, and Archive in List View: one lane per pinned milestone, latest due date first, then Other Milestones with unpinned and unassigned tickets."
+        label="Milestone Lanes"
+        note="Queue, Backlog, and Archive in List View: one lane per shown milestone (the three open milestones due soonest plus pins), latest due date first, then Other Milestones with every other ticket."
         viewport={{ width: 'full', height: 'app' }}
       >
         <TicketBoard
           columns={milestoneLanes(
             tickets.map((ticket) => ({ ...ticket, milestone: demoTicketMilestones[ticket.slug] })),
-            demoPins,
+            demoPins.shown,
           ).map(({ id, title, tickets: members }) => ({ id, title, tickets: members, droppable: false }))}
-          label="Pinned milestone lanes"
+          label="Milestone lanes"
         />
       </CatalogExample>
       <CatalogExample label="Empty Search" viewport={{ width: 'full', height: 'tall' }}>

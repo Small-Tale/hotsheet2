@@ -2357,6 +2357,11 @@ chosen focus. Check the strip centered at 1440 px, at 1100 px, and starting at i
 while scrolling sideways at 390 px, then return to 1440 px, in light and dark schemes and in
 WebKit and Chromium.
 
+With no pins in a fresh browser profile or a remote tab, check that Queue shows lanes and the
+Columns View strip for the three open milestones due soonest, an undated milestone stays out
+while three dated milestones are open, and the strip has no **Pinned** choice until something is
+pinned (HS2-P7VXRC).
+
 ### Ticket milestone assignment and due dates (HS2-Y9V4NB)
 
 Open a linked ticket's Timeline and check the milestone title, date, progress, and effective

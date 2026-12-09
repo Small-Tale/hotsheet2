@@ -69,7 +69,9 @@ test('HS2-Y9V4NB assigns milestones and edits due dates through Timeline, select
     await page.setViewportSize({ width: 1440, height: 900 });
     await openProject(page, server, bulkAssignmentReply);
     const row = (ticket: FullTicket) =>
-      page.locator(`[data-component="ticket-list"] [data-ticket-slug="${ticket.slug}"]`);
+      page.locator(
+        `:is([data-component="ticket-list"], [data-component="ticket-board"]) [data-ticket-slug="${ticket.slug}"]`,
+      );
     await row(first).click();
     await page.getByRole('tab', { name: 'Timeline' }).click();
     const timeline = page.locator('[data-component="ticket-timeline"]');
@@ -136,8 +138,15 @@ test('HS2-Y9V4NB assigns milestones and edits due dates through Timeline, select
     await expect(assign).toBeVisible();
     releaseBulkAssignmentReply();
     await expect(assign).toBeHidden();
-    await row(second).focus();
-    await expect(row(second)).toBeFocused();
+    // The reassigned row moves into the Public Beta milestone lane (HS2-P7VXRC), which renders it anew;
+    // focus it once it has settled there.
+    await expect(
+      page.locator(`[data-column-id="milestone:${beta}"] [data-ticket-slug="${second.slug}"]`),
+    ).toBeVisible();
+    await expect(async () => {
+      await row(second).focus();
+      await expect(row(second)).toBeFocused({ timeout: 500 });
+    }).toPass();
     await page.keyboard.press('ControlOrMeta+z');
     await expect
       .poll(async () => [(await readTicket(first)).milestone, (await readTicket(second)).milestone])

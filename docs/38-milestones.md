@@ -567,32 +567,42 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   joins the shared order at once (HS2-81Z203). **Edit…** opens the same Edit Milestone dialog as the
   Milestones view (title, due date, description, integration branch, Close Milestone…). Pins and order
   are kept, and the saved title shows at once (HS2-ZVFBV6).
-- **Milestone focus in ticket views** (HS2-HC6CVE). A viewer's pins save focus in Queue, Backlog and
-  Archive; other views are unchanged.
-  - **Order.** Pinned lanes and focus choices run latest due date first. Undated milestones come
-    last, then by title. The shared Settings order does not apply here: milestones have no creation
-    time, so "newest first" means the latest due date (maintainer answer, 2026-12-07).
+- **Milestone focus in ticket views** (HS2-HC6CVE). Queue, Backlog and Archive focus on the
+  **shown milestones**: a default set plus the viewer's eligible pins. Other views are unchanged.
+  - **Default set** (HS2-P7VXRC). Without any pin, a view still shows up to three open milestones:
+    the open milestones with the earliest due dates, all of them when fewer than three are open.
+    Dated milestones fill the set first. Undated milestones fill only the slots left when fewer than
+    three dated milestones are open, in name order, so an undated catch-all such as Future Work
+    never crowds out a dated milestone; pin it to show it. Equal due dates order by name
+    (case-insensitive). Only `open` milestones qualify, so closed milestones and unnamed placeholders
+    for unknown ids never do. Pins are private to each viewer, and a remote tab is a different viewer,
+    so this set is what a fresh or remote viewer sees. Pinned milestones show in addition.
+  - **Order.** Lanes and focus choices run latest due date first. Undated milestones come last,
+    then by title (case-insensitive). The shared Settings order does not apply here: milestones have
+    no creation time, so "newest first" means the latest due date (maintainer answer, 2026-12-07).
   - **Closed pins.** Closing a milestone keeps its pin. Archive shows its lane; Queue and Backlog
     hide it, and its tickets fall into Other Milestones there. A pin whose milestone was deleted is
     ignored.
-  - **List View lanes.** With at least one eligible pin, Queue, Backlog and Archive in List View lay
-    their tickets out as board lanes: one per eligible pinned milestone, then **Other Milestones**
-    with tickets in unpinned milestones and tickets with no milestone. Each lane keeps the view's
+  - **List View lanes.** With at least one shown milestone, Queue, Backlog and Archive in List View
+    lay their tickets out as board lanes: one per shown milestone, then **Other Milestones** with
+    tickets in every other milestone and tickets with no milestone. Each lane keeps the view's
     sort, ticket groups, selection and context menu. Lanes are not statuses, so a ticket dropped on
     a lane is not moved. The view's one Load More continues in the lane of the last loaded ticket,
     and lane counts read "at least" while more remain. Running jobs show in Other Milestones.
-    Without an eligible pin the view stays a list. Phones page through the lanes one at a time.
+    With no milestone shown the view stays a list. Phones page through the lanes one at a time.
   - **Columns View focus strip.** Queue in Columns View shows a one-row strip above the status
-    columns: **All**, **Pinned**, and one choice per open pinned milestone. **Pinned** shows tickets
-    in any milestone the strip shows. A milestone choice shows that milestone alone. The status
+    columns: **All**, **Pinned**, and one choice per shown milestone. **Pinned** appears only while
+    the viewer has an eligible pin, and shows tickets in the pinned milestones only, not the default
+    set (HS2-P7VXRC). A milestone choice shows that milestone alone. The status
     columns keep their pagination, and a focused column counts its loaded matches ("at least" while
     the status has more). The strip is centered while it fits and starts at its leading edge,
     scrolling sideways, when it does not. It sits at the board's top edge with an 8px space
     below it, so it reads apart from the column headers (HS2-PNQX7K). Backlog and Archive keep their single column without a
     strip. The browser remembers each project's choice across reloads. A choice whose milestone is no
-    longer eligible falls back to All, and returns if the milestone is pinned again.
-  - **Freshness.** Opening one of these views reads the viewer's pins once per project, and the
-    registry only when something is pinned. A pin changed in Settings applies at once, and
+    longer shown falls back to All, and returns once it is shown again; a remembered **Pinned** falls
+    back to All while nothing eligible is pinned, and returns with the next pin.
+  - **Freshness.** Opening one of these views reads the viewer's pins and the registry once per
+    project; the default set needs the registry even with nothing pinned (HS2-P7VXRC). A pin changed in Settings applies at once, and
     milestone change events refresh both. No view polls.
 - **Project Settings → General** gains the **Time Zone** select (§38.3, HS2-SZF152).
 - **Rows.** No new row element in v1: the shared summary-row contract stays as it is;

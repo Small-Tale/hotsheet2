@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   compareFocusMilestones,
+  DEFAULT_FOCUS_MILESTONE_COUNT,
+  defaultFocusMilestones,
   effectiveMilestoneFocus,
   type FocusMilestone,
+  focusMilestones,
   isMilestoneFocusView,
   loadMilestoneFocus,
   matchesMilestoneFocus,
@@ -150,50 +153,168 @@ describe('lane partitioning', () => {
   });
 });
 
-describe('Columns View focus strip and Pinned union', () => {
-  const queuePins = pinnedFocusMilestones(registry, ['m-next', 'm-later', 'm-shipped'], 'all');
+describe('default focus set (HS2-P7VXRC)', () => {
+  const dated = (id: string, due: string, state: FocusMilestone['state'] = 'open') => milestone(id, id, due, state);
+  const ids = (list: readonly FocusMilestone[]) => list.map(({ id }) => id);
 
-  it('offers All, Pinned, then each eligible pin in order, and nothing without pins', () => {
-    expect(milestoneFocusChoices(queuePins).map(({ value, label }) => [value, label])).toEqual([
+  it('takes every open milestone when fewer than three are open', () => {
+    expect(defaultFocusMilestones([])).toEqual([]);
+    expect(ids(defaultFocusMilestones([dated('a', '2030-01-01')]))).toEqual(['a']);
+    expect(ids(defaultFocusMilestones([dated('b', '2030-02-01'), dated('a', '2030-01-01')]))).toEqual(['a', 'b']);
+  });
+
+  it('takes the three open milestones due soonest', () => {
+    const five = ['2030-05-01', '2030-01-01', '2030-04-01', '2030-02-01', '2030-03-01'].map((due, index) =>
+      dated(`m${index}`, due),
+    );
+    expect(ids(defaultFocusMilestones(five))).toEqual(['m1', 'm3', 'm4']);
+    expect(ids(defaultFocusMilestones(five.slice(0, 3)))).toEqual(['m1', 'm2', 'm0']);
+    expect(DEFAULT_FOCUS_MILESTONE_COUNT).toBe(3);
+  });
+
+  it('never takes closed, conflicted, or unknown placeholder milestones', () => {
+    const list = [
+      dated('closed', '2029-01-01', 'closed'),
+      dated('conflicted', '2029-02-01', 'conflicted'),
+      milestone('unknown', 'unknown', undefined, 'unknown'),
+      dated('open', '2031-01-01'),
+    ];
+    expect(ids(defaultFocusMilestones(list))).toEqual(['open']);
+  });
+
+  it('fills with dated milestones before any undated one', () => {
+    const futureWork = milestone('future', 'Future Work'),
+      threeDated = [dated('c', '2030-03-01'), dated('a', '2030-01-01'), dated('b', '2030-02-01')];
+    expect(ids(defaultFocusMilestones([futureWork, ...threeDated, dated('d', '2030-04-01')]))).toEqual(['a', 'b', 'c']);
+    // One dated milestone and three undated: the two alphabetically first undated ones fill the set.
+    const undated = [milestone('u-z', 'zeta'), milestone('u-a', 'Alpha'), milestone('u-b', 'beta')];
+    expect(ids(defaultFocusMilestones([...undated, dated('only', '2030-06-01')]))).toEqual(['only', 'u-a', 'u-b']);
+  });
+
+  it('breaks equal due dates and undated ties by name, case-insensitively', () => {
+    const same = [milestone('x', 'beta', '2030-01-01'), milestone('y', 'Alpha', '2030-01-01')];
+    expect(ids(defaultFocusMilestones([...same, dated('later', '2031-01-01'), dated('last', '2032-01-01')]))).toEqual([
+      'y',
+      'x',
+      'later',
+    ]);
+    expect(ids(defaultFocusMilestones([milestone('q', 'b'), milestone('p', 'A'), milestone('r', 'c')]))).toEqual([
+      'p',
+      'q',
+      'r',
+    ]);
+  });
+});
+
+describe('shown milestones: the default set plus pins (HS2-P7VXRC)', () => {
+  const ids = (list: readonly FocusMilestone[]) => list.map(({ id }) => id);
+  const soon = milestone('m-soon', '0.9', '2029-10-01');
+
+  it('shows the default set with no pins, latest due date first, and nothing pinned', () => {
+    const { shown, pinned } = focusMilestones([...registry, soon], [], 'all');
+    expect(ids(shown)).toEqual(['m-next', 'm-stable', 'm-soon']);
+    expect(pinned).toEqual([]);
+  });
+
+  it('adds pins outside the default set and keeps pins inside it once', () => {
+    const { shown, pinned } = focusMilestones([...registry, soon], ['m-later', 'm-stable', 'm-docs'], 'all');
+    expect(ids(shown)).toEqual(['m-later', 'm-next', 'm-stable', 'm-soon', 'm-docs']);
+    expect(ids(pinned)).toEqual(['m-later', 'm-stable', 'm-docs']);
+  });
+
+  it('shows a closed pin in Archive only, and never a closed milestone by default', () => {
+    expect(ids(focusMilestones(registry, ['m-shipped'], 'archive').shown)).toEqual([
+      'm-later',
+      'm-next',
+      'm-stable',
+      'm-shipped',
+    ]);
+    expect(ids(focusMilestones(registry, ['m-shipped'], 'all').shown)).not.toContain('m-shipped');
+    expect(focusMilestones(registry, ['m-shipped'], 'backlog').pinned).toEqual([]);
+  });
+
+  it('shows undated milestones last in display order', () => {
+    const { shown } = focusMilestones([undatedB, undatedA, stable], [], 'backlog');
+    expect(ids(shown)).toEqual(['m-stable', 'm-api', 'm-docs']);
+  });
+
+  it('shows nothing outside Queue, Backlog, and Archive', () => {
+    expect(focusMilestones(registry, allPins, 'trash')).toEqual({ shown: [], pinned: [] });
+    expect(focusMilestones([], [], 'all')).toEqual({ shown: [], pinned: [] });
+  });
+});
+
+describe('Columns View focus strip and Pinned union', () => {
+  const queue = focusMilestones(registry, ['m-next', 'm-later', 'm-shipped'], 'all'),
+    unpinned = focusMilestones(registry, [], 'all');
+
+  it('offers All, Pinned, then each shown milestone, and nothing when no milestone is shown', () => {
+    expect(milestoneFocusChoices(queue).map(({ value, label }) => [value, label])).toEqual([
       ['all', 'All'],
       ['pinned', 'Pinned'],
       ['milestone:m-later', '1.2'],
       ['milestone:m-next', '1.1'],
+      ['milestone:m-stable', '1.0 Stable'],
     ]);
-    expect(milestoneFocusChoices([])).toEqual([]);
+    expect(milestoneFocusChoices({ shown: [], pinned: [] })).toEqual([]);
   });
 
-  it('treats Pinned as the union of the milestones shown in the strip', () => {
+  it('leaves Pinned out when nothing eligible is pinned', () => {
+    expect(milestoneFocusChoices(unpinned).map(({ value }) => value)).toEqual([
+      'all',
+      'milestone:m-later',
+      'milestone:m-next',
+      'milestone:m-stable',
+    ]);
+    // A closed pin is not eligible in Queue, so it adds no Pinned choice there.
+    expect(
+      milestoneFocusChoices(focusMilestones(registry, ['m-shipped'], 'all')).map(({ value }) => value),
+    ).not.toContain('pinned');
+  });
+
+  it('treats Pinned as the eligible pins only, not the default set', () => {
     const match = (milestoneId: string | undefined, focus: MilestoneFocus) =>
-      matchesMilestoneFocus(milestoneId ? { milestone: milestoneId } : {}, focus, queuePins);
+      matchesMilestoneFocus(milestoneId ? { milestone: milestoneId } : {}, focus, queue);
     expect(match('m-next', 'pinned')).toBe(true);
     expect(match('m-later', 'pinned')).toBe(true);
-    // A closed pin is not shown in the Queue strip, so its tickets are outside Pinned there.
+    // A default milestone is shown in the strip but is not pinned.
+    expect(match('m-stable', 'pinned')).toBe(false);
+    // A closed pin is not eligible in Queue, so its tickets are outside Pinned there.
     expect(match('m-shipped', 'pinned')).toBe(false);
     expect(match('m-docs', 'pinned')).toBe(false);
     expect(match(undefined, 'pinned')).toBe(false);
   });
 
   it('shows one milestone, or every ticket under All', () => {
-    expect(matchesMilestoneFocus({ milestone: 'm-next' }, 'milestone:m-next', queuePins)).toBe(true);
-    expect(matchesMilestoneFocus({ milestone: 'm-later' }, 'milestone:m-next', queuePins)).toBe(false);
-    expect(matchesMilestoneFocus({}, 'milestone:m-next', queuePins)).toBe(false);
-    expect(matchesMilestoneFocus({}, 'all', queuePins)).toBe(true);
-    expect(matchesMilestoneFocus({ milestone: 'm-docs' }, 'all', queuePins)).toBe(true);
+    expect(matchesMilestoneFocus({ milestone: 'm-stable' }, 'milestone:m-stable', unpinned)).toBe(true);
+    expect(matchesMilestoneFocus({ milestone: 'm-later' }, 'milestone:m-next', queue)).toBe(false);
+    expect(matchesMilestoneFocus({}, 'milestone:m-next', queue)).toBe(false);
+    expect(matchesMilestoneFocus({}, 'all', queue)).toBe(true);
+    expect(matchesMilestoneFocus({ milestone: 'm-docs' }, 'all', queue)).toBe(true);
   });
 
-  it('falls back to All when the remembered focus is no longer eligible', () => {
-    expect(effectiveMilestoneFocus(undefined, queuePins)).toBe('all');
-    expect(effectiveMilestoneFocus('pinned', queuePins)).toBe('pinned');
-    expect(effectiveMilestoneFocus('milestone:m-next', queuePins)).toBe('milestone:m-next');
-    expect(effectiveMilestoneFocus('milestone:m-docs', queuePins)).toBe('all');
-    expect(effectiveMilestoneFocus('milestone:m-shipped', queuePins)).toBe('all');
-    expect(effectiveMilestoneFocus('pinned', [])).toBe('all');
-    expect(effectiveMilestoneFocus('milestone:m-next', [])).toBe('all');
+  it('falls back to All when the remembered focus is no longer shown', () => {
+    expect(effectiveMilestoneFocus(undefined, queue)).toBe('all');
+    expect(effectiveMilestoneFocus('all', queue)).toBe('all');
+    expect(effectiveMilestoneFocus('pinned', queue)).toBe('pinned');
+    expect(effectiveMilestoneFocus('milestone:m-next', queue)).toBe('milestone:m-next');
+    // A default milestone is a valid choice with no pins at all.
+    expect(effectiveMilestoneFocus('milestone:m-stable', unpinned)).toBe('milestone:m-stable');
+    expect(effectiveMilestoneFocus('milestone:m-docs', queue)).toBe('all');
+    expect(effectiveMilestoneFocus('milestone:m-shipped', queue)).toBe('all');
+    expect(effectiveMilestoneFocus('milestone:m-next', { shown: [], pinned: [] })).toBe('all');
     // Pinning the milestone again restores the remembered choice.
-    expect(
-      effectiveMilestoneFocus('milestone:m-docs', pinnedFocusMilestones(registry, ['m-next', 'm-docs'], 'all')),
-    ).toBe('milestone:m-docs');
+    expect(effectiveMilestoneFocus('milestone:m-docs', focusMilestones(registry, ['m-docs'], 'all'))).toBe(
+      'milestone:m-docs',
+    );
+  });
+
+  it('falls back from Pinned to All when the last pin goes, and returns when one is pinned again', () => {
+    const remembered: MilestoneFocus = 'pinned';
+    expect(effectiveMilestoneFocus(remembered, focusMilestones(registry, ['m-next'], 'all'))).toBe('pinned');
+    expect(effectiveMilestoneFocus(remembered, unpinned)).toBe('all');
+    expect(effectiveMilestoneFocus(remembered, focusMilestones(registry, ['m-shipped'], 'all'))).toBe('all');
+    expect(effectiveMilestoneFocus(remembered, focusMilestones(registry, ['m-docs'], 'all'))).toBe('pinned');
   });
 
   it('parses only well-formed focus values', () => {

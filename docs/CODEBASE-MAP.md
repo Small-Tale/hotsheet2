@@ -1948,8 +1948,9 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
   toggle, double-click edit and Pin/Edit/Move/Delete menu, and the right-sidebar inspector selection
   (HS2-VNQ4AS, HS2-0QGM8S).
 - Milestone focus in ticket views (HS2-HC6CVE): `clients/web/src/milestone-focus.ts` is the pure
-  lane order, closed-pin eligibility per view, lane partitioning, the Columns View focus and its
-  Pinned union, and the remembered focus (`hotsheet.milestone-focus` in browser storage).
+  default set of open milestones due soonest and the shown set it forms with pins (`focusMilestones`,
+  HS2-P7VXRC), lane order, closed-pin eligibility per view, lane partitioning, the Columns View focus
+  and its Pinned union, and the remembered focus (`hotsheet.milestone-focus` in browser storage).
   `features/workspace-surface.tsx` turns Queue, Backlog and Archive List View into lanes and narrows
   Queue's status columns; `components/milestone-focus-strip.tsx` and
   `interactions/milestone-focus.ts` render and wire the strip; `app/runtime.tsx` loads pins and the
