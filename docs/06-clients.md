@@ -1047,8 +1047,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   budget. Ticket selection
   measures the immediate row response; its asynchronous detail fetch and inspector presentation
   are a follow-up rather than blocking the interaction sample. Optimistic list and inspector
-  ticket mutations are committed in one reactive batch. The
-  138-ticket browser profile enforces that budget for the primary paths. Render events include cumulative
+  ticket mutations are committed in one reactive batch. Every browser run of the
+  138-ticket profile pins that each primary path reports a budgeted sample; `npm run test:performance`
+  enforces the 100 ms update and paint budget on one worker as the median of three warm rounds
+  (HS2-WGZMQE), and HS2-T6KRJV tracks selection, Up Next and status paints near that budget. Render events include cumulative
   counters plus per-pass deltas so a captured storm distinguishes reactive rerenders
   from unrelated DOM activity. Project refreshes remain deferred while any
   Web Awesome select is open, including the new-ticket composer, so a background

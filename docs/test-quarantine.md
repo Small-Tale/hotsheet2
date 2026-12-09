@@ -57,12 +57,23 @@ user- or kernel-dropped, so under a backlog a change on a live stream can be los
 late (HS2-G64AHV). A Node smoke test therefore re-sends its change at the module's re-read
 interval until the stream reports it, rather than assuming one write is delivered.
 
+## Wall-clock budgets
+
+A latency budget is not a flake to quarantine either. The parallel browser suite shares a
+2-vCPU CI shard between two workers and the Vite server, so a single wall-clock sample there
+measures the runner as much as the app: the 138-ticket interaction profile painted in
+107-227 ms on a shard for a build that paints in 40-100 ms on one local worker (HS2-WGZMQE).
+The parallel suite therefore pins structure (every interaction reports its sample, render
+pass counts, no work inside the click), and `npm run test:performance` in `clients/web`
+enforces the budget on one worker as the median of repeated warm rounds, as the terminal
+grid does (HS2-9PDWMK). An interaction whose median misses the budget there is an app
+performance bug, not a test to loosen.
+
 ## Quarantined tests
 
 <!-- quarantine:begin -->
 
-| Ticket     | Tier       | File                                  | Test                                                               | Since      | Reason                                                                                          |
-| ---------- | ---------- | ------------------------------------- | ------------------------------------------------------------------ | ---------- | ----------------------------------------------------------------------------------------------- |
-| HS2-WGZMQE | Playwright | `clients/web/tests/providers.spec.ts` | keeps primary 138-ticket interactions within the painted UI budget | 2026-10-16 | 100 ms painted budget exceeded (107-227 ms) on a 2-vCPU `browser-full` shard in one of two runs |
+| Ticket | Tier | File | Test | Since | Reason |
+| ------ | ---- | ---- | ---- | ----- | ------ |
 
 <!-- quarantine:end -->

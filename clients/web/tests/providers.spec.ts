@@ -25343,9 +25343,7 @@ test('projects Up Next immediately and reconciles without a full project refresh
   await expect(row.getByRole('button', { name: 'Add to Up Next' })).toBeVisible();
 });
 
-test('keeps primary 138-ticket interactions within the painted UI budget @quarantine HS2-WGZMQE', async ({
-  page,
-}, testInfo) => {
+test('keeps primary 138-ticket interactions within the painted UI budget', async ({ page }, testInfo) => {
   const largeRows = [
     row,
     ...Array.from({ length: 137 }, (_, index) => ({
@@ -25439,14 +25437,19 @@ test('keeps primary 138-ticket interactions within the painted UI budget @quaran
     );
     await action();
     await expect
-      .poll(() =>
-        page.evaluate(
-          ({ name, before }) =>
-            ((window as typeof window & { __interactionTimings?: Array<{ name: string }> }).__interactionTimings ?? [])
-              .slice(before)
-              .find((item) => item.name === name),
-          { name, before },
-        ),
+      .poll(
+        () =>
+          page.evaluate(
+            ({ name, before }) =>
+              (
+                (window as typeof window & { __interactionTimings?: Array<{ name: string }> }).__interactionTimings ??
+                []
+              )
+                .slice(before)
+                .find((item) => item.name === name),
+            { name, before },
+          ),
+        { message: `${name} timing sample after ${before} earlier samples` },
       )
       .toBeTruthy();
     return page.evaluate(
@@ -25454,7 +25457,13 @@ test('keeps primary 138-ticket interactions within the painted UI budget @quaran
         (
           (
             window as typeof window & {
-              __interactionTimings?: Array<{ name: string; update_ms: number; paint_ms: number; over_budget: boolean }>;
+              __interactionTimings?: Array<{
+                name: string;
+                update_ms: number;
+                paint_ms: number;
+                budget_ms: number;
+                over_budget: boolean;
+              }>;
             }
           ).__interactionTimings ?? []
         )
@@ -25463,49 +25472,110 @@ test('keeps primary 138-ticket interactions within the painted UI budget @quaran
       { name, before },
     );
   };
-  const samples = [];
-  samples.push(await timing('project-change', () => page.getByRole('tab', { name: 'demo' }).click()));
-  for (let index = 0; index < 2; index += 1) {
-    await page.getByRole('tab', { name: 'other' }).click();
-    await page.getByRole('tab', { name: 'demo' }).click();
+  // The parallel suite pins that every primary interaction reports a budgeted sample. A single
+  // wall-clock sample on a shared 2-vCPU CI shard measured 107-227 ms for a build that paints in
+  // 40-100 ms on one worker, so only `npm run test:performance` enforces the 100 ms budget: one
+  // worker, a discarded warm-up round, and the median of three measured rounds (HS2-WGZMQE, as for
+  // the terminal grid in HS2-9PDWMK). The remaining headroom gap is tracked in HS2-T6KRJV.
+  const performanceGate = process.env.HOTSHEET_WEB_PERFORMANCE_GATE === '1',
+    rounds = performanceGate ? 4 : 1,
+    samples: Array<{ name: string; update_ms: number; paint_ms: number; budget_ms: number; over_budget: boolean }> = [],
+    measured: typeof samples = [];
+  const first = page.locator('[data-component="summary-row"][data-ticket-slug="HS2-DEMO01"]'),
+    statusBadge = page.locator('.ticket-status-menu [data-component="status-badge"]'),
+    statusMenu = page.locator('[data-inspector-status-menu]'),
+    statusTo = (status: 'completed' | 'started') => async () => {
+      await statusMenu.locator(':scope > button').click();
+      if (status === 'completed') return statusMenu.locator('[data-ticket-status="completed"]').click();
+      // Started opens its phase submenu; "No phase" restores the fixture's plain Started status.
+      await statusMenu.locator('[data-ticket-status="started"]').hover();
+      return statusMenu.locator('[data-started-phase=""]').click();
+    };
+  for (let round = 0; round < rounds; round += 1) {
+    const roundSamples: typeof samples = [];
+    if (round > 0) {
+      await page.getByRole('tab', { name: 'other' }).click();
+      await expect(page.getByRole('tab', { name: 'other' })).toHaveAttribute('aria-selected', 'true');
+    }
+    roundSamples.push(await timing('project-change', () => page.getByRole('tab', { name: 'demo' }).click()));
+    if (round === 0) {
+      for (let index = 0; index < 2; index += 1) {
+        await page.getByRole('tab', { name: 'other' }).click();
+        await page.getByRole('tab', { name: 'demo' }).click();
+      }
+      await page.getByRole('button', { name: 'Search tickets' }).click();
+      await page.getByRole('searchbox', { name: 'Search tickets' }).fill('PERF000');
+      await expect(page.locator('[data-ticket-slug="HS2-PERF000"]')).toBeVisible();
+      await page.getByRole('button', { name: 'Clear search' }).click();
+    }
+    await expect(first).toBeVisible();
+    roundSamples.push(await timing('ticket-view-change', () => page.getByRole('button', { name: /Backlog/ }).click()));
+    roundSamples.push(await timing('ticket-view-change', () => page.getByRole('button', { name: /Queue/ }).click()));
+    roundSamples.push(
+      await timing('workspace-mode-change', () => page.getByRole('button', { name: 'Columns View' }).click()),
+    );
+    roundSamples.push(
+      await timing('workspace-mode-change', () => page.getByRole('button', { name: 'List View' }).click()),
+    );
+    // Reselecting the already-selected ticket is no interaction, so a later round selects another first.
+    if (round > 0) {
+      await page.locator('[data-component="summary-row"][data-ticket-slug="HS2-PERF030"]').click();
+      await expect(page.locator('#app-right-rail')).toContainText('Performance ticket 31');
+    }
+    roundSamples.push(await timing('ticket-selection', () => first.click()));
+    roundSamples.push(
+      await timing('ticket-up-next-change', () => first.getByRole('button', { name: 'Remove from Up Next' }).click()),
+    );
+    roundSamples.push(
+      await timing('ticket-up-next-change', () => first.getByRole('button', { name: 'Add to Up Next' }).click()),
+    );
+    roundSamples.push(await timing('ticket-status-change', statusTo('completed')));
+    await expect(statusBadge).toHaveAttribute('data-status', 'completed');
+    // Restore the starting state so every round measures the same work.
+    roundSamples.push(await timing('ticket-status-change', statusTo('started')));
+    await expect(statusBadge).toHaveAttribute('data-status', 'started');
+    samples.push(...roundSamples);
+    if (rounds === 1 || round > 0) measured.push(...roundSamples);
   }
-  await page.getByRole('button', { name: 'Search tickets' }).click();
-  await page.getByRole('searchbox', { name: 'Search tickets' }).fill('PERF000');
-  await expect(page.locator('[data-ticket-slug="HS2-PERF000"]')).toBeVisible();
-  await page.getByRole('button', { name: 'Clear search' }).click();
-  await expect(page.locator('[data-ticket-slug="HS2-DEMO01"]')).toBeVisible();
-  samples.push(await timing('ticket-view-change', () => page.getByRole('button', { name: /Backlog/ }).click()));
-  samples.push(await timing('ticket-view-change', () => page.getByRole('button', { name: /Queue/ }).click()));
-  samples.push(await timing('workspace-mode-change', () => page.getByRole('button', { name: 'Columns View' }).click()));
-  samples.push(await timing('workspace-mode-change', () => page.getByRole('button', { name: 'List View' }).click()));
-  const first = page.locator('[data-component="summary-row"][data-ticket-slug="HS2-DEMO01"]');
-  samples.push(await timing('ticket-selection', () => first.click()));
-  samples.push(
-    await timing('ticket-up-next-change', () => first.getByRole('button', { name: 'Remove from Up Next' }).click()),
-  );
-  samples.push(
-    await timing('ticket-status-change', () =>
-      page
-        .locator('.ticket-status-menu [data-inspector-status-menu] > button')
-        .click()
-        .then(() => page.locator('[data-inspector-status-menu] [data-ticket-status="completed"]').click()),
-    ),
-  );
   await page.getByRole('button', { name: /Notifications View/ }).click();
-  samples.push(
-    await timing('permission-decision', () =>
-      page.locator('[data-component="notification-center"]').getByRole('button', { name: 'Allow Once' }).click(),
-    ),
+  const permission = await timing('permission-decision', () =>
+    page.locator('[data-component="notification-center"]').getByRole('button', { name: 'Allow Once' }).click(),
   );
+  samples.push(permission);
+  measured.push(permission);
   await testInfo.attach('138-ticket-interaction-profile.json', {
     body: Buffer.from(JSON.stringify(samples, null, 2)),
     contentType: 'application/json',
   });
   const profile = JSON.stringify(samples);
+  expect(new Set(samples.map((sample) => sample.name))).toEqual(
+    new Set([
+      'project-change',
+      'ticket-view-change',
+      'workspace-mode-change',
+      'ticket-selection',
+      'ticket-up-next-change',
+      'ticket-status-change',
+      'permission-decision',
+    ]),
+  );
   for (const sample of samples) {
-    expect(sample.update_ms, `${sample.name} state update; ${profile}`).toBeLessThan(100);
-    expect(sample.paint_ms, `${sample.name} painted UI; ${profile}`).toBeLessThan(100);
-    expect(sample.over_budget, `${sample.name} budget flag; ${profile}`).toBe(false);
+    expect(sample.update_ms, `${sample.name} state update; ${profile}`).toBeGreaterThanOrEqual(0);
+    expect(sample.paint_ms, `${sample.name} paints after its update; ${profile}`).toBeGreaterThanOrEqual(
+      sample.update_ms,
+    );
+    expect(sample.budget_ms, `${sample.name} budget; ${profile}`).toBe(100);
+    expect(sample.over_budget, `${sample.name} budget flag; ${profile}`).toBe(sample.paint_ms > sample.budget_ms);
+  }
+  if (performanceGate) {
+    const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+    for (const name of new Set(measured.map((sample) => sample.name))) {
+      const named = measured.filter((sample) => sample.name === name);
+      expect(median(named.map((sample) => sample.update_ms)), `${name} median state update; ${profile}`).toBeLessThan(
+        100,
+      );
+      expect(median(named.map((sample) => sample.paint_ms)), `${name} median painted UI; ${profile}`).toBeLessThan(100);
+    }
   }
 });
 
