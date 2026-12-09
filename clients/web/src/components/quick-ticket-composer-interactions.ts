@@ -1,6 +1,7 @@
 import { delegate, delegateCapture } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
+import { coalescedDraft } from '../draft-input-coalescing';
 import { routeFilePicker } from '../file-picker-routes';
 import { SEARCH_AND_COMPOSER_ACTIONS, SEARCH_AND_COMPOSER_TARGETS } from '../interaction-attrs/search-and-composer';
 import { type NewTicketDestination, newTicketDestinationValue } from './new-ticket-destination';
@@ -36,6 +37,12 @@ export interface QuickTicketComposerBindings {
   readonly closed: () => void;
   /** The composer closed after a close request and was not reopened: reset the draft. */
   readonly dismissed: () => void;
+  /**
+   * The title and details reach the app at typing pauses, not per keystroke (HS2-458QGG): the
+   * native field shows each key at once, and the draft catches up when typing pauses, the field
+   * loses focus, or the composer submits, minimizes, or closes. `flushDraftInputs()` publishes a
+   * pending draft for any other reader (session persistence, page hide).
+   */
   readonly setTitle: (title: string) => void;
   readonly setDetails: (details: string) => void;
   readonly setCategory: (category: string) => void;
@@ -59,7 +66,19 @@ export interface QuickTicketComposerBindings {
 /** Wire every QuickTicketComposer under `root`. */
 export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicketComposerBindings): () => void {
   const lifetime = createScope(),
-    draggingTickets = () => bindings.draggingTickets?.() ?? false;
+    draggingTickets = () => bindings.draggingTickets?.() ?? false,
+    // Writing a draft re-renders the app, which cost about 10 ms per keystroke (HS2-458QGG).
+    titleInput = coalescedDraft<string>((title) => {
+      bindings.setTitle(title);
+    }),
+    detailsInput = coalescedDraft<string>((details) => {
+      bindings.setDetails(details);
+    }),
+    flushText = () => {
+      titleInput.flush();
+      detailsInput.flush();
+    };
+  lifetime.add(flushText);
   lifetime.add(
     delegate(root, 'click', SEARCH_AND_COMPOSER_ACTIONS.expandTicketComposer.selector, (_event, target) => {
       bindings.expand(target as HTMLElement);
@@ -73,6 +92,7 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
   );
   lifetime.add(
     delegate(root, 'click', SEARCH_AND_COMPOSER_ACTIONS.minimizeTicketComposer.selector, () => {
+      flushText();
       bindings.minimize?.();
     }),
   );
@@ -80,7 +100,9 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
   // submit in flight refuses, so the panel pulses. Otherwise the open state clears in this turn, since
   // the controlled-open pass would reopen a dialog whose state still says open, and the draft resets
   // once the native dialog has closed. A reopen meanwhile clears `closing`, so a previous project's
-  // closing composer never discards a later draft (HS2-791W19).
+  // closing composer never discards a later draft (HS2-791W19). Typed text still waiting for its
+  // pause lands before a close request, and the dismissed draft drops any typed during the exit
+  // motion, so it never refills the reset draft (HS2-458QGG).
   lifetime.add(
     delegateCapture(root, 'kui-request-close', COMPOSER, (event, target) => {
       if (event.target !== target) return;
@@ -88,6 +110,7 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
         event.preventDefault();
         return;
       }
+      flushText();
       if (bindings.expanded()) bindings.closeRequested();
     }),
   );
@@ -95,19 +118,28 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
     delegateCapture(root, 'close', COMPOSER, (event, target) => {
       if (event.target !== target || !bindings.closing()) return;
       bindings.closed();
-      if (!bindings.expanded()) bindings.dismissed();
+      if (bindings.expanded()) return;
+      titleInput.cancel();
+      detailsInput.cancel();
+      bindings.dismissed();
     }),
   );
   lifetime.add(
     delegate(root, 'input', SEARCH_AND_COMPOSER_TARGETS.newTicketTitleField.selector, (_event, target) => {
-      bindings.setTitle((target as Control).value);
+      titleInput.schedule((target as Control).value);
     }),
   );
   lifetime.add(
     delegate(root, 'input', SEARCH_AND_COMPOSER_TARGETS.newTicketDetailsField.selector, (_event, target) => {
-      bindings.setDetails((target as Control).value);
+      detailsInput.schedule((target as Control).value);
     }),
   );
+  // A field that loses focus is no longer protected from a re-render, so its draft lands first.
+  for (const field of [
+    SEARCH_AND_COMPOSER_TARGETS.newTicketTitleField,
+    SEARCH_AND_COMPOSER_TARGETS.newTicketDetailsField,
+  ])
+    lifetime.add(delegate(root, 'focusout', field.selector, flushText));
   lifetime.add(
     delegate(root, 'change', SEARCH_AND_COMPOSER_TARGETS.newTicketCategoryField.selector, (_event, target) => {
       bindings.setCategory((target as Control).value);
@@ -184,6 +216,7 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
   lifetime.add(
     delegate(root, 'submit', SEARCH_AND_COMPOSER_ACTIONS.createTicketForm.selector, (event) => {
       event.preventDefault();
+      flushText();
       bindings.submit();
     }),
   );

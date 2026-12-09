@@ -3847,6 +3847,9 @@ export async function startHotSheetWebClient() {
     return `${kind}:${projectId}`;
   }
   function persistProjectSessionNow() {
+    // The saved session holds the typed text, including composer text still waiting for a typing
+    // pause (HS2-458QGG); this also lands it in the old project before a project switch resets it.
+    flushDraftInputs();
     if (initialProjectRestorePending.value) return;
     if (selectedProjectRestoreRoot.value) {
       saveActiveProjectRoot(

@@ -69,11 +69,13 @@ describe('dialog lifecycle event contracts', () => {
     );
     // HS2-CR912H: Kerf DialogSurface's close request refuses while submitting and otherwise clears the
     // open state at once; the native close then resets the draft unless the composer reopened.
+    // HS2-458QGG: typed text still waiting for its pause lands before the request, and text typed
+    // during the exit motion is dropped with the dismissed draft.
     expect(helper).toMatchSource(
-      /delegateCapture\(root,'kui-request-close',COMPOSER,[^\n]*!bindings\.canHide\(\)\)\{event\.preventDefault\(\);return;\}if\(bindings\.expanded\(\)\)bindings\.closeRequested\(\)/,
+      /delegateCapture\(root,'kui-request-close',COMPOSER,[^\n]*!bindings\.canHide\(\)\)\{event\.preventDefault\(\);return;\}flushText\(\);if\(bindings\.expanded\(\)\)bindings\.closeRequested\(\)/,
     );
     expect(helper).toMatchSource(
-      /delegateCapture\(root,'close',COMPOSER,[^\n]*!bindings\.closing\(\)\)return;bindings\.closed\(\);if\(!bindings\.expanded\(\)\)bindings\.dismissed\(\)/,
+      /delegateCapture\(root,'close',COMPOSER,[^\n]*!bindings\.closing\(\)\)return;bindings\.closed\(\);if\(bindings\.expanded\(\)\)return;titleInput\.cancel\(\);detailsInput\.cancel\(\);bindings\.dismissed\(\)/,
     );
     expect(helper).not.toMatch(/wa-(?:show|hide|after-hide)/);
     expect(source).not.toMatch(/if\(composerExpanded\.value\)resetTicketComposer\(\).*ticketContextMenu/);

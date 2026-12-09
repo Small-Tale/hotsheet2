@@ -3020,6 +3020,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     }
   }
   async function submitNewTicket() {
+    // Create sends the text the user typed, not a draft still waiting for its pause (HS2-458QGG).
+    flushDraftInputs();
     const origin = project(),
       target = newTicketSource(),
       // A non-default target must be named even when it is the only writable source.

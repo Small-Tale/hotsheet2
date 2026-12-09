@@ -325,6 +325,35 @@ Headless Chromium on a fast machine understates Safari and large live projects, 
 per-keystroke render scaled into the 50–100 ms the report describes. Run the profile on a quiet
 machine; concurrent builds shift the paint component by several milliseconds.
 
+## Typing latency in the new ticket dialog and other fields (HS2-458QGG)
+
+The profile now also types into the new ticket dialog, the inspector's tag editor, a settings
+field (Notifications' Link Origin) and the terminal drawer. It adds a sub-frame probe (each
+keystroke's synchronous task, from a window capture `keydown` to the next task), Chromium's
+renderer metrics split per key into script, style recalculation and layout while typing, and
+the main-thread cost after the last key (the deferred draft publish). `HOTSHEET_TYPING_CPU=<label>`
+prints a CPU profile's top self-time functions for one field. Same machine, 400 tickets, 2026-12-08:
+
+| Field              | Task p50 before → after | Script per key before → after | Keydowns over 16 ms before → after |
+| ------------------ | ----------------------- | ----------------------------- | ---------------------------------- |
+| New ticket title   | 11.5 ms → 2.6 ms        | 10.0 ms → 2.2 ms              | 27/43 → 2/43                       |
+| New ticket details | 11.4 ms → 2.5 ms        | 10.0 ms → 0.6 ms              | 23/43 → 2/43                       |
+
+Each key in the dialog wrote `composerTitle` or `composerDetails`, which `HotSheetApp` reads,
+so every key re-rendered and morphed the whole app. Style recalculation per key was only about
+0.1 ms on this path, so the Workbench custom-property churn (Kerf `KF-DS79PK`, `HS2-C6G9EJ`) was
+not the per-key cost here; it adds to each deferred render. The single deferred render after
+the pause now costs 15–32 ms of main-thread time once typing stops.
+
+Unchanged and already within a frame: the inspector title, details and new note, the linked
+reader, the settings field and the tag combobox (1.8–4.3 ms task p50; 0.4–1.6 ms script). The
+terminal drawer's keystrokes change no app state. The only DOM writes outside xterm are its
+viewport's own sizing-claim attributes, throttled to once a second. Its 0.6 ms of script per key
+is xterm's, and its frame time is xterm's own rendering. Search typing costs 2.0 ms task p50.
+Its occasional slow keys fall on the app renders a search causes: the first key, which starts
+searching, and arriving results. Those renders' cost is dominated by the forced layout in
+`syncTerminalDrawerMaximum` (`HS2-T6KRJV`).
+
 ## Rollout criteria
 
 First reduce the measured ticket and terminal rendering cost and capture

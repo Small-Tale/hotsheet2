@@ -1187,6 +1187,11 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   (HS2-EQTXTJ). Linked (link-opened) reader frames do the same for details, note, and
   blocked-reason drafts, coalesced per frame and note; closing a frame and reconciling a
   frame's save or conflict flush them first (HS2-WV0VPE).
+  The new ticket dialog's title and details fields do the same: each key shows in the native
+  field at once, and the composer draft (which every app render reads) catches up at a 150 ms
+  typing pause. Leaving a field, Enter or Create, Minimize, a close request, the project session
+  save (page hide, project switch, its timer), and `submitNewTicket` flush pending text first;
+  dismissing the draft drops text typed during the exit motion (HS2-458QGG).
   The workspace search field works the same way: plain typing reaches the app's search
   projection at a typing pause and then searches at once, while committing or removing a chip
   and the search becoming empty or non-empty publish immediately; opening the saved-view

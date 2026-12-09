@@ -574,7 +574,8 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/project-ticket-refresh.ts # Independent healthy/corrupt ticket loading so either result remains usable when the other request fails
     tests/project-sidebar-state.spec.ts # Atomic new-project activation, project-keyed sidebar count/trend isolation, and stale background-snapshot rejection
     tests/project-chat-scope.spec.ts # AI chat tabs and close-dialog chats stay scoped to the project whose root or store registered the connection (HS2-6GHSCY, HS2-5AGPWE)
-    tests/typing-latency-profile.spec.ts # Opt-in (HOTSHEET_TYPING_PROFILE=1) real-server per-keystroke Event Timing profile of the search, title, details, note, and linked-reader details editors (HS2-EQTXTJ, HS2-WV0VPE)
+    tests/typing-latency-profile.spec.ts # Opt-in (HOTSHEET_TYPING_PROFILE=1) real-server per-keystroke Event Timing, task, and script/style/layout profile of the search, new ticket dialog, tag, title, details, note, linked-reader, settings, and terminal fields (HS2-EQTXTJ, HS2-WV0VPE, HS2-458QGG)
+    tests/new-ticket-typing-coalescing.spec.ts # Real-server new ticket dialog typing at full speed: Enter, Create, minimize/restore, dismissal, page hide, and relaunch keep every key (HS2-458QGG)
     tests/settings-medium-width.spec.ts # Real-server regression: settled App Settings content stays inside its column at 1280, 1024, 600, and wide again (HS2-21E07Y)
     tests/toast-drawer-clearance.spec.ts # Real-server regression: the app toast rises above the collapsed terminal drawer's restore button at 1440, 760, 390, and wide again (HS2-T90WCZ)
     tests/archive-load-more.spec.ts # Real-server regression: rows appended by Load more survive a concurrent change's list refresh (HS2-9DF0DA)

@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { flushDraftInputs } from '../draft-input-coalescing';
 import { NEW_TICKET_ATTACHMENT_PICKER } from './quick-ticket-composer';
 import { wireQuickTicketComposer } from './quick-ticket-composer-interactions';
 import { wireTicketRowUpNextToggle } from './ticket-collection-interactions';
@@ -216,6 +217,127 @@ describe('wireQuickTicketComposer (HS2-NRW5ZR)', () => {
     expect(bindings.addFiles).toHaveBeenCalledTimes(2);
     handler('click', 'expand-ticket-composer')({}, target);
     expect(bindings.expand).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('wireQuickTicketComposer typing coalescing (HS2-458QGG)', () => {
+  const log: string[] = [];
+  let expanded = true,
+    closing = false;
+  const first = registrations.length;
+  wireQuickTicketComposer({} as HTMLElement, {
+    expand: () => {
+      expanded = true;
+      closing = false;
+      log.push('expand');
+    },
+    expanded: () => expanded,
+    canHide: () => true,
+    closeRequested: () => {
+      closing = true;
+      expanded = false;
+      log.push('closeRequested');
+    },
+    closing: () => closing,
+    closed: () => {
+      closing = false;
+    },
+    dismissed: () => log.push('dismissed'),
+    setTitle: (title) => log.push(`title:${title}`),
+    setDetails: (details) => log.push(`details:${details}`),
+    setCategory: () => undefined,
+    setSource: () => undefined,
+    toggleDestination: () => undefined,
+    setPriority: () => undefined,
+    setMilestone: () => undefined,
+    chooseDestination: () => undefined,
+    addFiles: () => undefined,
+    removeAttachment: () => undefined,
+    clearAttachments: () => undefined,
+    submit: () => log.push('submit'),
+    minimize: () => log.push('minimize'),
+  });
+  const own = (event: string, selector: string) =>
+    registrations.slice(first).find((item) => item.event === event && item.selector.includes(selector))!.handle;
+  const type = (field: 'title' | 'details', text: string) => {
+    for (let end = 1; end <= text.length; end += 1)
+      own('input', `new-ticket-${field}`)({}, { value: text.slice(0, end) });
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    log.length = 0;
+    expanded = true;
+    closing = false;
+  });
+  afterEach(() => {
+    flushDraftInputs();
+    vi.useRealTimers();
+  });
+
+  it('shows keys natively and publishes only the latest text once typing pauses', () => {
+    type('title', 'Fast');
+    vi.advanceTimersByTime(100);
+    type('title', 'Faster');
+    vi.advanceTimersByTime(100);
+    expect(log).toEqual([]);
+    vi.advanceTimersByTime(60);
+    expect(log).toEqual(['title:Faster']);
+    // An edit after the publish starts a new pause, and empty-then-refill publishes both.
+    own('input', 'new-ticket-title')({}, { value: '' });
+    vi.advanceTimersByTime(150);
+    type('title', 'Again');
+    vi.advanceTimersByTime(150);
+    expect(log).toEqual(['title:Faster', 'title:', 'title:Again']);
+  });
+
+  it('keeps title and details apart through interleaved typing', () => {
+    type('title', 'T');
+    type('details', 'D');
+    type('title', 'Ti');
+    vi.advanceTimersByTime(150);
+    expect(log.sort()).toEqual(['details:D', 'title:Ti']);
+  });
+
+  it('publishes pending text when a field loses focus, then nothing more at the pause', () => {
+    type('details', 'Body text');
+    own('focusout', 'new-ticket-details')({}, {});
+    expect(log).toEqual(['details:Body text']);
+    vi.advanceTimersByTime(500);
+    expect(log).toEqual(['details:Body text']);
+  });
+
+  it('flushes typed text before a submit, so type-then-Enter creates the whole title', () => {
+    type('title', 'Created at once');
+    type('details', 'With details');
+    own('submit', 'create-ticket-form')(cancelable(), {});
+    expect(log).toEqual(['title:Created at once', 'details:With details', 'submit']);
+  });
+
+  it('flushes before a minimize and before a close request', () => {
+    type('title', 'Kept while minimized');
+    own('click', 'minimize-ticket-composer')({}, {});
+    expect(log).toEqual(['title:Kept while minimized', 'minimize']);
+    log.length = 0;
+    const popup = {};
+    type('title', 'Typed then closed');
+    own('capture:kui-request-close', 'quick-ticket-composer')(cancelable({ target: popup }), popup);
+    expect(log).toEqual(['title:Typed then closed', 'closeRequested']);
+  });
+
+  it('drops text typed during the exit motion once the draft is dismissed', () => {
+    const popup = {};
+    own('capture:kui-request-close', 'quick-ticket-composer')(cancelable({ target: popup }), popup);
+    type('title', 'late');
+    own('capture:close', 'quick-ticket-composer')({ target: popup }, popup);
+    vi.advanceTimersByTime(500);
+    flushDraftInputs();
+    expect(log).toEqual(['closeRequested', 'dismissed']);
+  });
+
+  it('publishes pending text to any other reader through flushDraftInputs (session save, page hide)', () => {
+    type('title', 'Saved on hide');
+    flushDraftInputs();
+    expect(log).toEqual(['title:Saved on hide']);
   });
 });
 

@@ -2,9 +2,13 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { installTerminalFixture } from './terminal-feedback-fixture';
 
 // HS2-EQTXTJ profiling harness: per-keystroke Event Timing (input delay + handlers + next paint) while
 // typing into each text field of a realistically sized project. Opt-in: HOTSHEET_TYPING_PROFILE=1.
+// HS2-458QGG adds the new ticket dialog, tag editor, a settings field and the terminal, plus a
+// sub-frame probe: each keystroke's synchronous task (keydown through its input handlers and any
+// render they trigger) and its keydown-to-next-frame time, since Event Timing reports only >= 16 ms.
 test.skip(!process.env.HOTSHEET_TYPING_PROFILE, 'opt-in typing latency profile');
 
 interface KeyTiming {
@@ -17,6 +21,29 @@ interface KeyTiming {
 
 async function startRecording(page: Page) {
   await page.evaluate(() => {
+    const probe = window as typeof window & { __keyTasks?: number[]; __keyFrames?: number[]; __keyProbe?: boolean };
+    probe.__keyTasks = [];
+    probe.__keyFrames = [];
+    if (!probe.__keyProbe) {
+      probe.__keyProbe = true;
+      // A capture listener on window runs first; the 0 ms timeout queued from it runs once the
+      // keystroke's task (keydown, keypress, beforeinput, input and every handler) has finished.
+      window.addEventListener(
+        'keydown',
+        () => {
+          const start = performance.now();
+          setTimeout(() => {
+            probe.__keyTasks?.push(performance.now() - start);
+          }, 0);
+          requestAnimationFrame(() => {
+            setTimeout(() => {
+              probe.__keyFrames?.push(performance.now() - start);
+            }, 0);
+          });
+        },
+        true,
+      );
+    }
     const state = window as typeof window & { __keyTimings?: KeyTiming[]; __keyObserver?: PerformanceObserver };
     state.__keyTimings = [];
     state.__keyObserver?.disconnect();
@@ -36,16 +63,121 @@ async function startRecording(page: Page) {
   });
 }
 
-async function stopRecording(page: Page): Promise<KeyTiming[]> {
+interface Recording {
+  timings: KeyTiming[];
+  tasks: number[];
+  frames: number[];
+  /** Per-keystroke main-thread split from Chromium's Performance metrics (script vs style vs layout). */
+  /** Main-thread time after the last key: the deferred draft publish and whatever it renders. */
+  settle?: number;
+  split?: { task: number; script: number; style: number; styleCount: number; layout: number; layoutCount: number };
+}
+
+type Metrics = Record<string, number>;
+
+/**
+ * Chromium's cumulative renderer metrics (HS2-458QGG). The difference across a typing run, divided by
+ * the keystrokes, separates app script work from style recalculation and layout, such as the
+ * Workbench custom-property churn that HS2-T6KRJV traced to Kerf KF-DS79PK.
+ */
+const metricSessions = new WeakMap<Page, Promise<import('@playwright/test').CDPSession>>();
+async function rendererMetrics(page: Page): Promise<Metrics> {
+  let pending = metricSessions.get(page);
+  if (!pending) {
+    pending = page
+      .context()
+      .newCDPSession(page)
+      .then(async (session) => {
+        await session.send('Performance.enable');
+        return session;
+      });
+    metricSessions.set(page, pending);
+  }
+  const { metrics } = await (await pending).send('Performance.getMetrics');
+  return Object.fromEntries(metrics.map((metric) => [metric.name, metric.value]));
+}
+
+function metricSplit(before: Metrics, after: Metrics, keys: number): NonNullable<Recording['split']> {
+  const delta = (name: string) => (after[name] ?? 0) - (before[name] ?? 0);
+  return {
+    task: (delta('TaskDuration') * 1000) / keys,
+    script: (delta('ScriptDuration') * 1000) / keys,
+    style: (delta('RecalcStyleDuration') * 1000) / keys,
+    styleCount: delta('RecalcStyleCount') / keys,
+    layout: (delta('LayoutDuration') * 1000) / keys,
+    layoutCount: delta('LayoutCount') / keys,
+  };
+}
+
+async function stopRecording(page: Page): Promise<Recording> {
   await page.waitForTimeout(500);
   return page.evaluate(() => {
-    const state = window as typeof window & { __keyTimings?: KeyTiming[]; __keyObserver?: PerformanceObserver };
+    const state = window as typeof window & {
+      __keyTimings?: KeyTiming[];
+      __keyObserver?: PerformanceObserver;
+      __keyTasks?: number[];
+      __keyFrames?: number[];
+    };
     state.__keyObserver?.disconnect();
-    return state.__keyTimings ?? [];
+    return { timings: state.__keyTimings ?? [], tasks: state.__keyTasks ?? [], frames: state.__keyFrames ?? [] };
   });
 }
 
-function summarize(label: string, timings: KeyTiming[], keystrokes: number) {
+/**
+ * With HOTSHEET_TYPING_CPU naming a label, record a CPU profile around that run and print the
+ * functions with the most self time, to show what each keystroke triggers (HS2-458QGG).
+ */
+async function cpuProfile<T>(page: Page, label: string, run: () => Promise<T>): Promise<T> {
+  const wanted = process.env.HOTSHEET_TYPING_CPU;
+  if (!wanted || !label.includes(wanted)) return run();
+  const session = await page.context().newCDPSession(page);
+  await session.send('Profiler.enable');
+  await session.send('Profiler.setSamplingInterval', { interval: 100 });
+  await session.send('Profiler.start');
+  const result = await run();
+  const { profile } = await session.send('Profiler.stop');
+  await session.detach();
+  const self = new Map<string, number>(),
+    deltas = profile.timeDeltas ?? [],
+    byId = new Map(profile.nodes.map((node) => [node.id, node]));
+  const parents = new Map<number, number>();
+  for (const node of profile.nodes) for (const child of node.children ?? []) parents.set(child, node.id);
+  const name = (id: number | undefined) => {
+    const frame = id === undefined ? undefined : byId.get(id)?.callFrame;
+    return frame
+      ? `${frame.functionName || '(anonymous)'} ${frame.url.split('/').slice(-2).join('/')}:${frame.lineNumber + 1}`
+      : '?';
+  };
+  (profile.samples ?? []).forEach((id, index) => {
+    if (!byId.get(id)?.callFrame) return;
+    // Native leaves (layout reads, DOM queries) are named with their script caller chain.
+    let key = name(id);
+    if (key.endsWith(' :0') || key.includes(' :1'))
+      key = `${key} <- ${name(parents.get(id))} <- ${name(parents.get(parents.get(id) ?? -1))}`;
+    self.set(key, (self.get(key) ?? 0) + (deltas[index] ?? 0) / 1000);
+  });
+  const top = [...self.entries()]
+    .filter(([key]) => !key.startsWith('(idle)') && !key.startsWith('(program)'))
+    .sort((left, right) => right[1] - left[1])
+    .slice(0, 20);
+  console.log(`${label} CPU self time (ms):\n${top.map(([key, ms]) => `  ${ms.toFixed(1)} ${key}`).join('\n')}`);
+  return result;
+}
+
+const percentile = (values: number[], fraction: number) => {
+  const sorted = [...values].sort((left, right) => left - right);
+  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] ?? 0;
+};
+
+function summarize(label: string, { timings, tasks, frames, split, settle }: Recording, keystrokes: number) {
+  if (settle !== undefined) console.log(`${label} settle after the last key: ${settle.toFixed(1)} ms main-thread`);
+  if (split)
+    console.log(
+      `${label} while typing, per key: main-thread tasks ${split.task.toFixed(2)} ms, script ${split.script.toFixed(2)} ms, style ${split.style.toFixed(2)} ms (${split.styleCount.toFixed(1)} recalcs), layout ${split.layout.toFixed(2)} ms (${split.layoutCount.toFixed(1)} layouts)`,
+    );
+  console.log(
+    `${label} probe: task p50 ${percentile(tasks, 0.5).toFixed(1)} p90 ${percentile(tasks, 0.9).toFixed(1)} max ${percentile(tasks, 1).toFixed(1)} ms; next frame p50 ${percentile(frames, 0.5).toFixed(1)} p90 ${percentile(frames, 0.9).toFixed(1)} ms (${tasks.length} keys)`,
+  );
   const keydowns = timings.filter((entry) => entry.name === 'keydown'),
     sorted = [...keydowns].sort((left, right) => left.duration - right.duration),
     pick = (fraction: number) =>
@@ -120,8 +252,14 @@ test('profiles per-keystroke latency in every editor of a 400-ticket project', a
       await field.click();
       await page.waitForTimeout(300);
       await startRecording(page);
-      await page.keyboard.type(text, { delay: 60 });
-      summarize(label, await stopRecording(page), text.length);
+      const before = await rendererMetrics(page);
+      await cpuProfile(page, label, () => page.keyboard.type(text, { delay: 60 }));
+      // While typing only; the deferred sync after the last key is reported as the settle cost.
+      const typed = await rendererMetrics(page);
+      const recording = await stopRecording(page);
+      recording.split = metricSplit(before, typed, text.length);
+      recording.settle = metricSplit(typed, await rendererMetrics(page), 1).task;
+      summarize(label, recording, text.length);
     };
 
     // Search field.
@@ -135,8 +273,32 @@ test('profiles per-keystroke latency in every editor of a 400-ticket project', a
       .catch(() => undefined);
     await page.waitForTimeout(800);
 
+    // The new ticket dialog's title and details (HS2-458QGG); Escape dismisses the draft.
+    await page.locator('[data-component="quick-ticket-composer-launcher"]:visible').first().click();
+    const composer = page.locator('[data-dialog-component="quick-ticket-composer"]');
+    await type('new ticket title', composer.locator('input[name="new-ticket-title"]'));
+    await type('new ticket details', composer.locator('textarea[name="new-ticket-details"]'));
+    await page.keyboard.press('Escape');
+    await expect(composer.locator('input[name="new-ticket-title"]')).toBeHidden();
+    await page.waitForTimeout(800);
+
     // Select a ticket with notes and type into its title, details, and a new note.
     await rows.first().click();
+    // The inspector's tag editor (HS2-458QGG).
+    const tagTrigger = page.locator('#app-right-rail').getByRole('button', { name: 'Add tag' }),
+      tagInput = page.getByRole('combobox', { name: 'Tag Name' });
+    await page.waitForTimeout(800);
+    await tagTrigger.first().click();
+    if (
+      await tagInput
+        .waitFor({ state: 'visible', timeout: 5_000 })
+        .then(() => true)
+        .catch(() => false)
+    )
+      await type('tag', tagInput);
+    else console.log('tag: the Add tag popover did not open; not measured');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(800);
     const inspector = page.locator('#app-right-rail');
     await inspector.locator('[data-action="edit-ticket-title"]').first().dblclick();
     await expect(inspector.locator('[name="ticket-title"]').first()).toBeVisible();
@@ -169,7 +331,82 @@ test('profiles per-keystroke latency in every editor of a 400-ticket project', a
     const linkedSource = linked.locator('[name="markdown-source"]').first();
     await expect(linkedSource).toBeVisible();
     await type('linked details', linkedSource);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(800);
+
+    // A settings text field (HS2-458QGG): Notifications' Link Origin.
+    await page.getByLabel('Settings View').click();
+    await page
+      .getByRole('navigation', { name: 'App Settings' })
+      .getByRole('button', { name: 'Notifications', exact: true })
+      .click();
+    const linkOrigin = page.locator('[data-component="notification-settings"] input[name]').first();
+    await expect(linkOrigin).toBeVisible();
+    await type('settings field', linkOrigin);
   } finally {
     await server.stop(page);
   }
+});
+
+// HS2-458QGG: a keystroke in the terminal drawer should send input and paint, not render the app.
+test('profiles per-keystroke latency in the terminal drawer', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installTerminalFixture(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  // The drawer opens on its terminal tile; opening the tile gives an interactive, focused terminal.
+  const tile = page.locator('[data-component="terminal-drawer"] .terminal-tile__preview').first();
+  await expect(tile).toBeVisible({ timeout: 30_000 });
+  await tile.click();
+  const input = page.locator('[data-display-mode="interactive"]:not([inert]) .xterm-helper-textarea');
+  await expect(input.first()).toBeAttached({ timeout: 30_000 });
+  await input.first().focus();
+  await expect(input.first()).toBeFocused();
+  await page.waitForTimeout(800);
+  const text = 'the quick brown fox jumps over the lazy dog';
+  await startRecording(page);
+  const mutations = await page.evaluate(() => {
+    const app = document.getElementById('app') ?? document.body;
+    const state = window as typeof window & {
+      __appMutations?: number;
+      __appMutationKinds?: Record<string, number>;
+      __appMutationObserver?: MutationObserver;
+    };
+    state.__appMutations = 0;
+    state.__appMutationKinds = {};
+    state.__appMutationObserver = new MutationObserver((records) => {
+      for (const record of records) {
+        const element = record.target instanceof Element ? record.target : record.target.parentElement;
+        if (element?.closest('.xterm')) continue;
+        state.__appMutations! += 1;
+        const kind = `${element?.getAttribute('data-component') ?? element?.tagName.toLowerCase() ?? '?'} ${record.type} ${record.attributeName ?? ''}`;
+        state.__appMutationKinds![kind] = (state.__appMutationKinds![kind] ?? 0) + 1;
+      }
+    });
+    state.__appMutationObserver.observe(app, { subtree: true, childList: true, attributes: true, characterData: true });
+    return 0;
+  });
+  const before = await rendererMetrics(page);
+  await cpuProfile(page, 'terminal', () => page.keyboard.type(text, { delay: 60 }));
+  // While typing only; the deferred sync after the last key is reported as the settle cost.
+  const typed = await rendererMetrics(page);
+  const recording = await stopRecording(page);
+  recording.split = metricSplit(before, typed, text.length);
+  recording.settle = metricSplit(typed, await rendererMetrics(page), 1).task;
+  summarize('terminal', recording, text.length);
+  const outside = await page.evaluate(() => {
+    const state = window as typeof window & {
+      __appMutations?: number;
+      __appMutationKinds?: Record<string, number>;
+      __appMutationObserver?: MutationObserver;
+    };
+    state.__appMutationObserver?.disconnect();
+    return { count: state.__appMutations ?? 0, kinds: state.__appMutationKinds ?? {} };
+  });
+  console.log(
+    `terminal: ${outside.count - mutations} app mutations outside xterm while typing ${text.length} keys: ${JSON.stringify(outside.kinds)}`,
+  );
 });
