@@ -51,7 +51,6 @@ polling; test idle request rate and reconnection. Ticket editors never write
 while typing (HS2-RE1PS6); follow `docs/ui-design-philosophy.md` and cover
 rapid coalescing, focus moves, edits after save, and reload recovery.
 
-Visible changes follow the Visual QA and UI Evaluation rules below;
 `docs/manual-test-plan.md` owns manual UI checks. Use production components in
 `/ux-demo`, and extend each changed component's demo for new states. Keep
 application logic in pure modules with sibling tests; no import-time listeners,
@@ -61,21 +60,19 @@ timers, or polling. See `docs/12-code-organization-and-testing.md`.
 
 Push policy: `push-per-ticket`. The maintainer has authorized routine
 fast-forward pushes of verified ticket commits to `origin/main`; do not ask
-again. Preserve local edits in a clean worktree; the Git Commit and Push rule
-below owns commit shape and history safety. Use `scripts/check.sh --plan` to inspect affected checks and
-`scripts/check.sh` at the ticket/integration boundary. `scripts/push.sh`
-requires an exact-tree receipt outside the explicit deviations below. After a
-push, confirm the remote SHA and covering `main` CI with
-`node scripts/ci-gate.mjs status --covers <full-sha>`; keep the ticket in
-`final_testing` until its gate is green. A Platforms run is never a ticket's
-CI gate. The workflow skill and `docs/29-affected-local-verification.md`
+again. Preserve local edits in a clean worktree. Use `scripts/check.sh --plan`
+to inspect affected checks and `scripts/check.sh` at the ticket/integration
+boundary. `scripts/push.sh` requires an exact-tree receipt outside the explicit
+deviations below. Read covering `main` CI with
+`node scripts/ci-gate.mjs status --covers <full-sha>`. A Platforms run is
+never a ticket's CI gate. The workflow skill and `docs/29-affected-local-verification.md`
 own command details and risk selection.
 
 Tests use isolated homes, data directories, servers, and browser fixtures;
 build artifacts once per suite and wait for events or state rather than fixed
 delays. A flaky test needs a ticket and a retries-off load reproduction.
-Quarantine markers name that ticket. Rust and TypeScript lint and format checks
-are part of the root gate, with no warnings or silent suppressions: `cargo lint`,
+Quarantine markers name that ticket. The root gate's lint and format checks
+include `cargo lint`,
 `npm run kerf:check` in `clients/web`, `scripts/check-test-coverage.mjs`,
 `scripts/check-test-quarantine.mjs` and `scripts/sync-ai-playbook.mjs --check --fetch`
 (CI); Platforms adds `cargo lint-desktop`. See `docs/test-quarantine.md`,
@@ -110,7 +107,7 @@ CI First (HS2-ZGS7JP) applies only when the resolver reports `ci-first` and
 its budget, including T2; fix failures and leave unstarted checks to CI.
 `scripts/push.sh` may then push without a full-gate receipt but retains a clean
 checkout, main-writer reservation, fast-forward, and remote confirmation.
-Watch the covering `main` CI run. Attribute red CI to tickets since the last
+Attribute red CI to tickets since the last
 green run, fix forward, and report it in the ticket and session before completion.
 Other strategies still require the receipt.
 
