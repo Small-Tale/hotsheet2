@@ -76,7 +76,8 @@ jobs:
       - name: Verify popup anchor recovery in WebKit
         id: webkit-cases
         working-directory: clients/web
-        timeout-minutes: 5
+        # HS2-N0W6GX: about 8 s per case on the runner; 5 minutes stopped fitting at 32 cases.
+        timeout-minutes: 10
         run: npm run test:ci:webkit
 
       # HS2-FPRQFQ: keep each failed case's Playwright error context (name, location, errors, ARIA
