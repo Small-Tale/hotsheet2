@@ -19,6 +19,7 @@ import {
   normalizeTicketGroupName,
   ticketGroupDisplayName,
   ticketGroupKey,
+  ticketGroupNameChangesValidity,
   ticketGroupNameKey,
   ticketGroupNameProblem,
   type TicketGroupOption,
@@ -268,6 +269,14 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
     const dialog = ticketGroupDialog.value;
     if (dialog && dialog.name !== name) ticketGroupDialog.value = { ...dialog, name, error: undefined };
   }
+  /**
+   * Whether a typed name changes the dialog's error, submit state or a failed write's message, which
+   * the name field publishes at once instead of at its typing pause (HS2-VX4PW6).
+   */
+  function nameChangesValidity(name: string): boolean {
+    const dialog = ticketGroupDialog.peek();
+    return Boolean(dialog?.error) || (!!dialog && ticketGroupNameChangesValidity(dialog.name, name, dialog.groups));
+  }
   function closeDialog(): void {
     if (!ticketGroupDialog.value?.busy) ticketGroupDialog.value = undefined;
   }
@@ -438,6 +447,7 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
     openNewGroup,
     openRenameGroup,
     editDialogName,
+    nameChangesValidity,
     closeDialog,
     submitDialog,
     ungroup,

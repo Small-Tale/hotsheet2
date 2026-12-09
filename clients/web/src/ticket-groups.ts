@@ -133,6 +133,19 @@ export function ticketGroupNameError(problem: TicketGroupNameProblem | undefined
 }
 
 /**
+ * Whether typing `next` after `previous` changes what the group name dialog shows besides the field:
+ * its error or whether it can submit. The dialog publishes such a keystroke at once and coalesces the
+ * rest (HS2-VX4PW6).
+ */
+export function ticketGroupNameChangesValidity(previous: string, next: string, groups: readonly string[]): boolean {
+  const feedback = (name: string) => {
+    const problem = ticketGroupNameProblem(name, groups);
+    return `${problem ?? ''}:${ticketGroupNameError(problem, name) ?? ''}`;
+  };
+  return feedback(previous) !== feedback(next);
+}
+
+/**
  * Reorder sorted tickets so each group's members are contiguous: a group sits where its first
  * member sorts, and its members keep their sorted order. Ungrouped tickets keep their places.
  */

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { coalescedDraft, coalescedKeyedDraft, flushDraftInputs } from './draft-input-coalescing';
+import { coalescedDraft, coalescedKeyedDraft, flushDraftInputs, scheduleDraft } from './draft-input-coalescing';
 
 describe('draft input coalescing (HS2-EQTXTJ)', () => {
   beforeEach(() => {
@@ -40,6 +40,23 @@ describe('draft input coalescing (HS2-EQTXTJ)', () => {
     vi.advanceTimersByTime(500);
     expect(title).toEqual(['Title']);
     expect(note).toEqual(['No']);
+  });
+
+  it('publishes an urgent keystroke at once and the ordinary ones at the pause (HS2-VX4PW6)', () => {
+    const published: string[] = [];
+    const input = coalescedDraft<string>((value) => published.push(value));
+    scheduleDraft(input, 'a', true);
+    expect(published).toEqual(['a']);
+    scheduleDraft(input, 'ab');
+    scheduleDraft(input, 'abc', false);
+    expect(published).toEqual(['a']);
+    expect(input.pending()).toBe(true);
+    scheduleDraft(input, '', true);
+    expect(published).toEqual(['a', '']);
+    expect(input.pending()).toBe(false);
+    vi.advanceTimersByTime(500);
+    flushDraftInputs();
+    expect(published).toEqual(['a', '']);
   });
 
   it('drops a cancelled draft and keeps later edits flowing (empty-then-refill)', () => {

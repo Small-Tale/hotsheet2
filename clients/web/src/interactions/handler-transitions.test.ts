@@ -1083,6 +1083,90 @@ describe('HS2-VBFSZJ response input lifecycle', () => {
       dispose();
     }
   });
+  it('coalesces note metadata typing into its dialog draft, landing it before save and dropping it on close (HS2-VX4PW6)', () => {
+    vi.useFakeTimers();
+    const calls: string[] = [],
+      changeNoteMetadataDraft = vi.fn((mode: string, value: string) => calls.push(`${mode}:${value}`)),
+      saveNoteMetadata = vi.fn(() => {
+        calls.push('save');
+        return Promise.resolve();
+      }),
+      dismissNoteMetadata = vi.fn(() => calls.push('dismiss'));
+    const dispose = wireInspectorAndEditorInteractions({
+      linkedReaderStack: signal([]),
+      ticketBlockers: { search() {}, close() {}, open: () => false, dispose() {} },
+      changeNoteMetadataDraft,
+      saveNoteMetadata,
+      dismissNoteMetadata,
+    } as unknown as InspectorAndEditorInteractionsDependencies);
+    const field = (value: string) => ({ value }) as unknown as Element,
+      summary = handler('input', '[name="note-metadata-summary"]'),
+      confidence = handler('input', '[name="note-metadata-confidence"]'),
+      leave = registrations.find(
+        (item) => item.event === 'focusout' && item.selector.includes('note-metadata-summary'),
+      )!.handle;
+    try {
+      for (const value of ['S', 'Sh', 'Short']) summary(new Event('input'), field(value));
+      vi.advanceTimersByTime(149);
+      expect(calls).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(calls).toEqual(['summary:Short']);
+      // Save lands the typed text first; focus loss lands it too.
+      summary(new Event('input'), field('Short summary'));
+      handler('submit', '[data-action="save-note-metadata"]')({ preventDefault() {} } as Event, target({}));
+      confidence(new Event('input'), field('8'));
+      leave(new Event('focusout'), target({}));
+      // Cancel and the dialog's own close request drop a pending draft.
+      confidence(new Event('input'), field('85'));
+      handler('click', '[data-action="cancel-note-metadata"]')(new Event('click'), target({}));
+      confidence(new Event('input'), field('86'));
+      const dialog = target({});
+      handler('kui-request-close', '[data-dialog-component="note-metadata-dialog"]')(
+        { composedPath: () => [dialog] } as unknown as Event,
+        dialog,
+      );
+      vi.advanceTimersByTime(500);
+      flushDraftInputs();
+      expect(calls).toEqual(['summary:Short', 'summary:Short summary', 'save', 'confidence:8', 'dismiss', 'dismiss']);
+    } finally {
+      dispose();
+      vi.useRealTimers();
+    }
+  });
+  it('coalesces the desktop remote draft until focus loss or submit, and drops it on cancel (HS2-VX4PW6)', () => {
+    vi.useFakeTimers();
+    const calls: string[] = [],
+      form = { id: 'remote-form' } as unknown as HTMLFormElement,
+      deps = {
+        updateDesktopRemoteDraft: vi.fn(() => calls.push('draft')),
+        beginDesktopRemotePair: vi.fn(() => {
+          calls.push('pair');
+          return Promise.resolve();
+        }),
+        cancelDesktopRemoteForm: vi.fn(() => calls.push('cancel')),
+        closeDesktopRemoteDialog: vi.fn(() => calls.push('close')),
+      };
+    wireProjectLifecycleInteractions(deps as unknown as ProjectLifecycleInteractionsDependencies);
+    const field = { closest: () => form } as unknown as Element,
+      input = handler('input', '[data-desktop-remote-draft-field="true"]');
+    for (let key = 0; key < 4; key += 1) input(new Event('input'), field);
+    expect(calls).toEqual([]);
+    vi.advanceTimersByTime(150);
+    expect(calls).toEqual(['draft']);
+    input(new Event('input'), field);
+    handler('focusout', '[data-desktop-remote-draft-field="true"]')(new Event('focusout'), field);
+    input(new Event('input'), field);
+    handler('submit', '[data-action="begin-desktop-remote-pair"]')({ preventDefault() {} } as Event, form);
+    input(new Event('input'), field);
+    handler('click', '[data-action="cancel-desktop-remote-form"]')(new Event('click'), target({}));
+    input(new Event('input'), field);
+    handler('kui-request-close', '[data-desktop-remote-dialog]')(new Event('kui-request-close'), target({}));
+    vi.advanceTimersByTime(500);
+    flushDraftInputs();
+    expect(calls).toEqual(['draft', 'draft', 'draft', 'pair', 'cancel', 'close']);
+    expect(deps.updateDesktopRemoteDraft).toHaveBeenCalledWith(form);
+    vi.useRealTimers();
+  });
   it('publishes queued general text after inline metadata changes but refuses a closed/reopened owner', () => {
     vi.useFakeTimers();
     const request = { id: 'request', kind: 'feedback_needed', text: 'Synthetic request' } as const,

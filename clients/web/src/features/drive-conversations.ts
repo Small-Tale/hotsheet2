@@ -344,12 +344,22 @@ export function createDriveConversationsController(dependencies: DriveConversati
       drivePendingByProject.value = { ...drivePendingByProject.value, [current.id]: false };
     }
   }
-  /** Record what the person typed in the active conversation's composer (HS2-AJQKK0). */
-  function setConversationDraft(value: string) {
-    const connectionId = conversationConnectionId.value;
+  /**
+   * Record what the person typed in a conversation's composer (HS2-AJQKK0): the one it names, which
+   * a coalesced draft carries from its keystroke (HS2-VX4PW6), else the active conversation.
+   */
+  function setConversationDraft(value: string, connectionId = conversationConnectionId.value) {
     if (!connectionId) return;
     conversationHistoryCursors.delete(connectionId);
     conversationDrafts.value = { ...conversationDrafts.value, [connectionId]: value };
+  }
+  /**
+   * Whether a conversation's recorded draft is blank, which decides Send. The composer publishes a key
+   * that changes it at once (HS2-VX4PW6), so Send follows the text even after a send cleared the
+   * field directly or the composer switched conversations.
+   */
+  function conversationDraftIsBlank(connectionId = conversationConnectionId.peek()) {
+    return !connectionId || !(conversationDrafts.peek()[connectionId] ?? '').trim();
   }
   /** Step the active composer through its own conversation's sent messages (HS2-AJQKK0). */
   function recallConversationHistory(direction: ConversationHistoryDirection, currentValue: string) {
@@ -480,6 +490,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
     toggleSidebarDrive,
     openSidebarConversation,
     setConversationDraft,
+    conversationDraftIsBlank,
     recallConversationHistory,
     sendConversationTurn,
     stopConversation,

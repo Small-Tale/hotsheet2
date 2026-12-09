@@ -110,6 +110,13 @@ test('restores a terminal draft on reload and sends one paste to the real PTY (H
     await expect(viewport.locator('.xterm-rows')).toContainText('second prepared line');
     await prepare.click();
     await expect(field).toHaveValue('');
+    // HS2-VX4PW6: the text reaches app state at typing pauses. Send right after fast typing sends
+    // every key, and the first key enables Send at once.
+    await field.click();
+    await page.keyboard.type('typed fast then sent');
+    await dialog.getByRole('button', { name: 'Send Text' }).click();
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => input.at(-1)).toBe('typed fast then sent');
   } finally {
     await server.stop(page);
   }

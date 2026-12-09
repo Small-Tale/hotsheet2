@@ -1192,6 +1192,16 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   typing pause. Leaving a field, Enter or Create, Minimize, a close request, the project session
   save (page hide, project switch, its timer), and `submitNewTicket` flush pending text first;
   dismissing the draft drops text typed during the exit motion (HS2-458QGG).
+  The other dialogs over the ticket list do the same (HS2-VX4PW6): the New and Rename Group name,
+  the note metadata timeline summary and confidence, Prepare Terminal Text, the AI conversation
+  composer and the desktop remote address and device name. A key that changes another control
+  publishes at once, so it never lags the text: the first key or a key that empties or fills a field
+  enables or disables Create Group, Send or Send Text, and a key that reaches or leaves a
+  duplicate group name shows or clears its error. Focus loss, submit or Enter, each dialog action,
+  history recall and a close request flush pending text; Cancel and dismissal drop it. A pending
+  conversation draft lands in the conversation where it was typed. The Not Working note joins the
+  `flushDraftInputs()` registry, so the session save and page hide carry every typed key, and a
+  dismissed report drops text still waiting for its pause.
   The workspace search field works the same way: plain typing reaches the app's search
   projection at a typing pause and then searches at once, while committing or removing a chip
   and the search becoming empty or non-empty publish immediately; opening the saved-view

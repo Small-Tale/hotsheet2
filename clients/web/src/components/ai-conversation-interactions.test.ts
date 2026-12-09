@@ -202,6 +202,124 @@ describe('wireAiConversation (HS2-RWY78R)', () => {
     ]);
   });
 
+  describe('composer draft coalescing (HS2-VX4PW6)', () => {
+    const composer = (connection: string) => ({
+      value: '',
+      closest: () => ({ dataset: { selectionId: connection } }),
+    });
+    const type = (target: { value: string }, value: string) => {
+      target.value = value;
+      handler('input', '[name="conversation-draft"]')({} as Event, target as unknown as Element);
+    };
+    /** Bindings whose recorded drafts follow setDraft, like the app's conversationDrafts. */
+    const recording = () => {
+      const state = bindings(),
+        drafts = new Map<string, string>(),
+        order: string[] = [];
+      state.setDraft.mockImplementation((value: string, connection?: string) => {
+        drafts.set(connection ?? '', value);
+        order.push(`draft ${connection}:${value}`);
+      });
+      return {
+        state: { ...state, draftIsBlank: (connection?: string) => !(drafts.get(connection ?? '') ?? '').trim() },
+        drafts,
+        order,
+      };
+    };
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('publishes a key that blanks or fills the draft at once, the rest at the typing pause', () => {
+      const { state, order } = recording();
+      wireAiConversation({} as HTMLElement, state);
+      const field = composer('chat-a');
+      type(field, 'H');
+      expect(order).toEqual(['draft chat-a:H']);
+      for (const value of ['He', 'Hel', 'Hello']) type(field, value);
+      expect(order).toHaveLength(1);
+      vi.advanceTimersByTime(150);
+      expect(order.at(-1)).toBe('draft chat-a:Hello');
+      // Clearing the field disables Send at once; filling it again enables it at once.
+      type(field, '  ');
+      expect(order.at(-1)).toBe('draft chat-a:  ');
+      type(field, ' x');
+      expect(order.at(-1)).toBe('draft chat-a: x');
+      expect(order).toHaveLength(4);
+    });
+
+    it('enables Send at once after a send cleared the field directly, and without the predicate', () => {
+      const { state, drafts, order } = recording();
+      wireAiConversation({} as HTMLElement, state);
+      const field = composer('chat-a');
+      type(field, 'first turn');
+      // Send clears the recorded draft and the field itself, without an input event.
+      drafts.set('chat-a', '');
+      field.value = '';
+      type(field, 'second turn');
+      expect(order.at(-1)).toBe('draft chat-a:second turn');
+      registrations.length = 0;
+      const plain = bindings();
+      wireAiConversation({} as HTMLElement, plain);
+      type(field, 'every key');
+      type(field, 'every key publishes');
+      expect(plain.setDraft.mock.calls).toEqual([
+        ['every key', 'chat-a'],
+        ['every key publishes', 'chat-a'],
+      ]);
+    });
+
+    it('lands a pending draft before send, history recall and focus loss, in its own conversation', () => {
+      const { state, order } = recording();
+      state.send.mockImplementation(() => order.push('send'));
+      state.recallHistory.mockImplementation((_direction, value) => {
+        order.push(`recall ${value}`);
+        return undefined;
+      });
+      wireAiConversation({} as HTMLElement, state);
+      const first = composer('chat-a'),
+        second = composer('chat-b');
+      type(first, 'a');
+      type(first, 'ab');
+      handler('submit', '[data-action="send-conversation-turn"]')(
+        { preventDefault: vi.fn() } as unknown as Event,
+        {} as Element,
+      );
+      type(first, 'abc');
+      // Typing in another conversation lands the first one's pending text where it was typed.
+      type(second, 'z');
+      type(second, 'zy');
+      handler('keydown', '[name="conversation-draft"]')(
+        {
+          key: 'ArrowUp',
+          shiftKey: false,
+          altKey: false,
+          metaKey: false,
+          ctrlKey: false,
+          isComposing: false,
+          preventDefault: vi.fn(),
+        } as unknown as Event,
+        { ...second, selectionStart: 0, selectionEnd: 0, disabled: false, readOnly: false } as unknown as Element,
+      );
+      type(second, 'zyx');
+      handler('focusout', '[name="conversation-draft"]')({} as Event, second as unknown as Element);
+      vi.advanceTimersByTime(500);
+      expect(order).toEqual([
+        'draft chat-a:a',
+        'draft chat-a:ab',
+        'send',
+        'draft chat-a:abc',
+        'draft chat-b:z',
+        'draft chat-b:zy',
+        'recall zy',
+        'draft chat-b:zyx',
+      ]);
+    });
+  });
+
   describe('composer history recall (HS2-AJQKK0)', () => {
     const field = (value: string, caret = value.length, overrides: Partial<HTMLTextAreaElement> = {}) => {
         const element = {

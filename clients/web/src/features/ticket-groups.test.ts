@@ -257,8 +257,12 @@ describe('ticket groups controller (HS2-3XNTSD)', () => {
     await settle();
     // The server's list arrives while the dialog is open and extends the duplicate check.
     expect(ticketGroupDialog.value?.groups).toEqual(['Board', 'Unloaded']);
+    // The name field publishes a duplicate at once (HS2-VX4PW6); plain typing waits for its pause.
+    expect(controller.nameChangesValidity('unloaded')).toBe(true);
+    expect(controller.nameChangesValidity('')).toBe(false);
     controller.editDialogName('unloaded');
     expect(ticketGroupDialog.value?.name).toBe('unloaded');
+    expect(controller.nameChangesValidity('unloade')).toBe(true);
     await controller.submitDialog('unloaded');
     expect(api.createCheckoutGroup).not.toHaveBeenCalled();
     expect(ticketGroupDialog.value).toBeDefined();
@@ -285,6 +289,8 @@ describe('ticket groups controller (HS2-3XNTSD)', () => {
     await controller.submitDialog('Polish');
     expect(ticketGroupDialog.value).toMatchObject({ busy: false, error: 'invalid_group_name', name: 'Polish' });
     expect(executeBulkTicketAction).not.toHaveBeenCalled();
+    // The next key clears the failed write's message at once (HS2-VX4PW6).
+    expect(controller.nameChangesValidity('Polish!')).toBe(true);
   });
 
   it('gives each open its own session and closes on cancel', () => {
@@ -301,6 +307,7 @@ describe('ticket groups controller (HS2-3XNTSD)', () => {
     controller.closeDialog();
     controller.editDialogName('late');
     expect(ticketGroupDialog.value).toBeUndefined();
+    expect(controller.nameChangesValidity('late')).toBe(false);
   });
 
   it('renames a legacy group through the server, carries the collapse choice to its new id, and refreshes', async () => {

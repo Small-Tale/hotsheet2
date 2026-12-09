@@ -3,6 +3,7 @@ import { createScope } from 'kerfjs/scope';
 
 import { dismissClientUpdateNotice } from '../client-update-notice';
 import { type ExternalProviderKind } from '../components/provider-setup-form';
+import { coalescedDraft } from '../draft-input-coalescing';
 import { PROJECT_LIFECYCLE_ACTIONS, PROJECT_LIFECYCLE_TARGETS } from '../interaction-attrs/project-lifecycle';
 import { type MigrationJobClient } from '../migration-job-client';
 import { type MigrationJob } from '../migration-progress';
@@ -70,6 +71,14 @@ export interface ProjectLifecycleInteractionsDependencies {
 /** Register this group only when the application wiring owner invokes it. */
 export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleInteractionsDependencies) {
   const lifetime = createScope();
+  // The address and device name keep the live text; the dialog draft, which re-renders the app,
+  // catches up at a typing pause, focus loss or submit (HS2-VX4PW6). Pairing reads the form itself.
+  const desktopRemoteDraftInput = coalescedDraft<HTMLFormElement>((form) => {
+    updateDesktopRemoteDraft(form);
+  });
+  lifetime.add(() => {
+    desktopRemoteDraftInput.cancel();
+  });
   const {
     openProjectPicker,
     chooseLocalProject,
@@ -148,6 +157,7 @@ export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleI
   lifetime.add(
     delegate(document.body, 'submit', PROJECT_LIFECYCLE_ACTIONS.beginDesktopRemotePair.selector, (event, target) => {
       event.preventDefault();
+      desktopRemoteDraftInput.flush();
       void beginDesktopRemotePair(target as HTMLFormElement);
     }),
   );
@@ -164,7 +174,12 @@ export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleI
   lifetime.add(
     delegate(document.body, 'input', PROJECT_LIFECYCLE_TARGETS.desktopRemoteDraftField.selector, (_event, target) => {
       const form = target.closest('form');
-      if (form) updateDesktopRemoteDraft(form);
+      if (form) desktopRemoteDraftInput.schedule(form);
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'focusout', PROJECT_LIFECYCLE_TARGETS.desktopRemoteDraftField.selector, () => {
+      desktopRemoteDraftInput.flush();
     }),
   );
   lifetime.add(
@@ -202,6 +217,7 @@ export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleI
   );
   lifetime.add(
     delegate(document.body, 'click', PROJECT_LIFECYCLE_ACTIONS.cancelDesktopRemoteForm.selector, () => {
+      desktopRemoteDraftInput.cancel();
       cancelDesktopRemoteForm();
     }),
   );
@@ -215,11 +231,13 @@ export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleI
   );
   lifetime.add(
     delegate(document.body, 'click', PROJECT_LIFECYCLE_ACTIONS.cancelDesktopRemoteDialog.selector, () => {
+      desktopRemoteDraftInput.cancel();
       closeDesktopRemoteDialog();
     }),
   );
   lifetime.add(
     delegate(document.body, 'kui-request-close', '[data-desktop-remote-dialog]', () => {
+      desktopRemoteDraftInput.cancel();
       closeDesktopRemoteDialog();
     }),
   );

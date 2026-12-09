@@ -2,6 +2,7 @@ import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { type MenuTrigger, menuTriggerAnchor, viewportSafePointerPosition } from '../context-menu-position';
+import { coalescedDraft, scheduleDraft } from '../draft-input-coalescing';
 import { TICKET_GROUP_ACTIONS, TICKET_GROUP_TARGETS } from '../interaction-attrs/ticket-groups';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { closedPopupMenuRoot } from '../popup-menu-state';
@@ -34,8 +35,16 @@ export interface TicketGroupBindings {
   readonly ungroup: (group: string) => void;
   /** Merge every same-named duplicate group into this one (HS2-9KZSD4). */
   readonly merge: (group: string) => void;
-  /** The dialog's name field changed. */
+  /**
+   * The dialog's name field changed. The name reaches the app at a typing pause, focus loss, submit or
+   * close, not per keystroke (HS2-VX4PW6): writing it re-renders the whole app.
+   */
   readonly editName: (name: string) => void;
+  /**
+   * Whether `name` changes the dialog's validity (empty, or a duplicate name). Such a key publishes at
+   * once, so the submit button and the error never lag the text (HS2-VX4PW6).
+   */
+  readonly nameChangesValidity?: (name: string) => boolean;
   readonly submitName: (name: string) => void;
   /** Cancel, or the dialog hid by any other route. */
   readonly dismissDialog: () => void;
@@ -169,14 +178,27 @@ export function wireTicketGroups(root: HTMLElement, bindings: TicketGroupBinding
       if (group) bindings.merge(group);
     }),
   );
+  const nameInput = coalescedDraft<string>((name) => {
+    bindings.editName(name);
+  });
+  lifetime.add(() => {
+    nameInput.flush();
+  });
   lifetime.add(
     delegate(root, 'input', TICKET_GROUP_TARGETS.groupNameField.selector, (_event, target) => {
-      bindings.editName((target as HTMLInputElement).value);
+      const name = (target as HTMLInputElement).value;
+      scheduleDraft(nameInput, name, bindings.nameChangesValidity?.(name) ?? false);
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'focusout', TICKET_GROUP_TARGETS.groupNameField.selector, () => {
+      nameInput.flush();
     }),
   );
   lifetime.add(
     delegate(root, 'submit', TICKET_GROUP_ACTIONS.submitTicketGroupName.selector, (event, target) => {
       event.preventDefault();
+      nameInput.flush();
       bindings.submitName(
         target.querySelector<HTMLInputElement>(TICKET_GROUP_TARGETS.groupNameField.selector)?.value ?? '',
       );
@@ -184,6 +206,7 @@ export function wireTicketGroups(root: HTMLElement, bindings: TicketGroupBinding
   );
   lifetime.add(
     delegate(root, 'click', TICKET_GROUP_ACTIONS.cancelTicketGroupName.selector, () => {
+      nameInput.cancel();
       bindings.dismissDialog();
     }),
   );
@@ -191,6 +214,7 @@ export function wireTicketGroups(root: HTMLElement, bindings: TicketGroupBinding
     delegate(root, 'kui-request-close', TICKET_GROUP_TARGETS.groupNameDialog.selector, (event, target) => {
       // Only the dialog's own close request counts.
       if (event.target !== target) return;
+      nameInput.cancel();
       bindings.dismissDialog();
     }),
   );

@@ -354,6 +354,32 @@ Its occasional slow keys fall on the app renders a search causes: the first key,
 searching, and arriving results. Those renders' cost is dominated by the forced layout in
 `syncTerminalDrawerMaximum` (`HS2-T6KRJV`).
 
+## Typing latency in the remaining dialog fields (HS2-VX4PW6)
+
+A second opt-in profile test types into the fields of the dialogs that open over the ticket list,
+plus one settings field, in the same 400-ticket project (same machine, 2026-12-08, keys 60 ms
+apart, 43 keys per field):
+
+| Field                                | Task p50 before → after | Script per key before → after | Keydowns over 16 ms before → after |
+| ------------------------------------ | ----------------------- | ----------------------------- | ---------------------------------- |
+| New Group name                       | 12.4 ms → 2.4 ms        | 10.6 ms → 0.9 ms              | 43/43 → 2/43                       |
+| Note metadata timeline summary       | 13.1 ms → 2.9 ms        | 11.3 ms → 0.6 ms              | 43/43 → 0/43                       |
+| Prepare Terminal Text                | 12.4 ms → 2.7 ms        | 10.9 ms → 1.8 ms              | 43/43 → 2/43                       |
+| Not Working note (already coalesced) | 2.3 ms → 2.5 ms         | 0.5 ms → 1.9 ms               | 0/43 → 2/43                        |
+| Saved view name (already coalesced)  | 2.2 ms → 3.0 ms         | 0.5 ms → 0.7 ms               | 3/43 → 2/43                        |
+| Blocker search (already coalesced)   | 2.4 ms → 2.7 ms         | 0.5 ms → 0.6 ms               | 2/43 → 2/43                        |
+
+The three fields over a frame wrote a dialog signal that `HotSheetApp` reads, so each key
+re-rendered the app. They now publish through `coalescedDraft`; the remaining small differences
+in the already coalesced rows are run-to-run noise. A settings field (Project guidance's
+repository) costs 4.8 ms task p50 because the settings view does not render the ticket list; the
+other settings text fields (permission rules, commands, trash retention) are in the same view and
+were left as they are. The AI conversation composer writes `conversationDrafts`, which the app
+reads, the same way; it is coalesced the same way but needs an AI provider fixture to profile
+(`HS2-Q46GS8`). The permission card's pattern expression writes a plain `Map`, not a signal, and
+the Add Disk path is on the standby screen without a ticket list, so neither renders the app per
+key.
+
 ## Rollout criteria
 
 First reduce the measured ticket and terminal rendering cost and capture

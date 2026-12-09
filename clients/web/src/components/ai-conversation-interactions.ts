@@ -8,6 +8,7 @@ import { conversationContextMenu } from '../conversation-context-menu';
 import { type ConversationHistoryDirection, conversationHistoryDirection } from '../conversation-history';
 import { followConversationEnd } from '../conversation-scroll';
 import { type ConversationSelectionModifiers, conversationSelectionModifiers } from '../conversation-selection';
+import { coalescedKeyedDraft, scheduleDraft } from '../draft-input-coalescing';
 import { COMMANDS_AND_AI_ACTIONS, COMMANDS_AND_AI_TARGETS } from '../interaction-attrs/commands-and-ai';
 import { isConversationSurfaceLifecycleEvent } from './ai-conversation';
 import { wireContextMenuDismissal } from './context-menu-dismissal';
@@ -26,7 +27,17 @@ export interface AiConversationBindings {
   readonly contextMessageIds: (connectionId: string, messageId: string) => readonly string[];
   readonly copyMessages: (connectionId: string, messageIds: readonly string[]) => void;
   readonly downloadMessages: (connectionId: string, messageIds: readonly string[]) => void;
-  readonly setDraft: (value: string) => void;
+  /**
+   * Record the composer's text for `connectionId` (the active conversation when omitted). It arrives at
+   * a typing pause, focus loss, send, history recall or close, not per keystroke; a key that empties or
+   * fills the field publishes at once, so Send never lags the text (HS2-VX4PW6).
+   */
+  readonly setDraft: (value: string, connectionId?: string) => void;
+  /**
+   * Whether the app's recorded draft for `connectionId` is blank. A key that changes that publishes at
+   * once; without it every key publishes at once.
+   */
+  readonly draftIsBlank?: (connectionId?: string) => boolean;
   /**
    * Step the composer through this conversation's sent messages (HS2-AJQKK0). Returns the text
    * to show, or `undefined` when there is nowhere to go and the arrow key keeps its default.
@@ -185,17 +196,36 @@ export function wireAiConversation(root: HTMLElement, bindings: AiConversationBi
         toggleActivityGroup(target.closest<HTMLElement>('[data-selection-id]')?.dataset.selectionId, groupId);
     }),
   );
+  // Writing the draft re-renders the whole app (HS2-VX4PW6). Keyed by conversation, so a draft still
+  // waiting for its pause lands in its own conversation even when another one becomes active.
+  const draftInput = coalescedKeyedDraft<{ connectionId?: string; value: string }>(
+      ({ connectionId }) => connectionId ?? '',
+      ({ connectionId, value }) => {
+        bindings.setDraft(value, connectionId);
+      },
+    ),
+    flushDraft = () => {
+      draftInput.flush();
+    };
+  lifetime.add(flushDraft);
   lifetime.add(
     delegate(root, 'input', COMMANDS_AND_AI_TARGETS.conversationDraftField.selector, (_event, target) => {
-      bindings.setDraft((target as HTMLTextAreaElement).value);
+      const value = (target as HTMLTextAreaElement).value,
+        blank = !value.trim(),
+        connectionId = target.closest<HTMLElement>('[data-selection-id]')?.dataset.selectionId;
+      // A key that blanks or fills the recorded draft publishes at once, so Send follows the text.
+      scheduleDraft(draftInput, { connectionId, value }, bindings.draftIsBlank?.(connectionId) !== blank);
     }),
   );
+  lifetime.add(delegate(root, 'focusout', COMMANDS_AND_AI_TARGETS.conversationDraftField.selector, flushDraft));
   // Up/Down on the composer's first/last line browse sent messages like a shell (HS2-AJQKK0).
   lifetime.add(
     delegate(root, 'keydown', COMMANDS_AND_AI_TARGETS.conversationDraftField.selector, (event, target) => {
       const field = target as HTMLTextAreaElement,
         direction = conversationHistoryDirection(event as KeyboardEvent, field);
       if (!direction || field.disabled || field.readOnly) return;
+      // A typed draft lands before history replaces it, so it never overwrites the recalled text.
+      flushDraft();
       const value = bindings.recallHistory(direction, field.value);
       if (value === undefined) return;
       event.preventDefault();
@@ -217,6 +247,7 @@ export function wireAiConversation(root: HTMLElement, bindings: AiConversationBi
   lifetime.add(
     delegate(root, 'submit', COMMANDS_AND_AI_ACTIONS.sendConversationTurn.selector, (event) => {
       event.preventDefault();
+      flushDraft();
       bindings.send();
     }),
   );

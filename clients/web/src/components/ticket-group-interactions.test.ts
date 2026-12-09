@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { wireTicketGroups } from './ticket-group-interactions';
 
@@ -33,6 +33,7 @@ describe('wireTicketGroups (HS2-WZ3JGZ, HS2-TX17CM, HS2-8CDFKR)', () => {
     ungroup: vi.fn(),
     merge: vi.fn(),
     editName: vi.fn(),
+    nameChangesValidity: vi.fn((name: string) => name === '' || name === 'Search'),
     submitName: vi.fn(),
     dismissDialog: vi.fn(),
   };
@@ -249,8 +250,63 @@ describe('wireTicketGroups (HS2-WZ3JGZ, HS2-TX17CM, HS2-8CDFKR)', () => {
     expect(bindings.merge.mock.calls).toEqual([['7K3M9P2QXA']]);
   });
 
+  describe('the name field coalesces app writes (HS2-VX4PW6)', () => {
+    const input = (value: string) => {
+      handler('input', '[name="ticket-group-name"]')(fake(), { value } as unknown as Element);
+    };
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('publishes the latest name once typing pauses, not per keystroke', () => {
+      vi.useFakeTimers();
+      bindings.editName.mockClear();
+      for (const value of ['B', 'Bo', 'Boa', 'Boar']) input(value);
+      vi.advanceTimersByTime(149);
+      expect(bindings.editName).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(bindings.editName.mock.calls).toEqual([['Boar']]);
+    });
+
+    it('publishes a key that changes validity at once, with any typing before it', () => {
+      vi.useFakeTimers();
+      bindings.editName.mockClear();
+      input('Sea');
+      // A duplicate name disables Create Group right away; so does clearing the field.
+      input('Search');
+      expect(bindings.editName.mock.calls).toEqual([['Search']]);
+      input('');
+      expect(bindings.editName.mock.calls).toEqual([['Search'], ['']]);
+      vi.advanceTimersByTime(500);
+      expect(bindings.editName).toHaveBeenCalledTimes(2);
+    });
+
+    it('lands a pending name before submit, and drops it on cancel or close', () => {
+      vi.useFakeTimers();
+      bindings.editName.mockClear();
+      const order: string[] = [];
+      bindings.editName.mockImplementationOnce((name: string) => order.push(`edit ${name}`));
+      bindings.submitName.mockImplementationOnce((name: string) => order.push(`submit ${name}`));
+      input('Board polish');
+      handler('submit', '[data-action="submit-ticket-group-name"]')(fake(), {
+        querySelector: () => ({ value: 'Board polish' }),
+      } as unknown as Element);
+      expect(order).toEqual(['edit Board polish', 'submit Board polish']);
+      input('Discarded');
+      handler('click', '[data-action="cancel-ticket-group-name"]')(fake(), {} as Element);
+      input('Closed');
+      const dialog = {} as Element;
+      handler('kui-request-close', '[data-dialog-component="ticket-group-dialog"]')(fake({ target: dialog }), dialog);
+      vi.advanceTimersByTime(500);
+      expect(bindings.editName.mock.calls).toEqual([['Board polish']]);
+      bindings.submitName.mockClear();
+      bindings.dismissDialog.mockClear();
+    });
+  });
+
   it('reports typed names, submits the field’s live value, and dismisses', () => {
     handler('input', '[name="ticket-group-name"]')(fake(), { value: 'Boa' } as unknown as Element);
+    handler('focusout', '[name="ticket-group-name"]')(fake(), {} as Element);
     expect(bindings.editName).toHaveBeenCalledWith('Boa');
     const submit = fake();
     handler('submit', '[data-action="submit-ticket-group-name"]')(submit, {

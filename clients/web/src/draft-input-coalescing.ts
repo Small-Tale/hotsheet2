@@ -45,6 +45,16 @@ function tracked<T>(input: CoalescedInput<T>): CoalescedInput<T> {
   return coalesced;
 }
 
+/**
+ * Schedule a keystroke's value, or publish it at once when it is `urgent` (HS2-VX4PW6): a key that
+ * changes another control, such as enabling a dialog's submit button, renders right away, so that
+ * control never lags the text and an immediate Enter is never refused by a stale disabled button.
+ */
+export function scheduleDraft<T>(input: CoalescedInput<T>, value: T, urgent = false): void {
+  input.schedule(value);
+  if (urgent) input.flush();
+}
+
 /** Publish every editor draft still waiting for a typing pause. */
 export function flushDraftInputs(): void {
   for (const input of [...pending]) input.flush();

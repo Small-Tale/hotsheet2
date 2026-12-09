@@ -30,6 +30,7 @@ import { type MenuTrigger, menuTriggerAnchor } from '../context-menu-position';
 import { copyText } from '../copy-text';
 import { createCoalescedInput } from '../debounced-autosave';
 import { draftFiles } from '../draft-file-recovery';
+import { coalescedDraft } from '../draft-input-coalescing';
 import type { TicketGroupsController } from '../features/ticket-groups';
 import { routeFilePicker } from '../file-picker-routes';
 import { insideMilestoneSignals } from '../interaction-attrs/milestones';
@@ -181,7 +182,9 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
   const closeTargetSearchInput = createCoalescedInput<string>((query) => {
       searchTicketCloseTargets(query);
     }),
-    notWorkingNoteInput = createCoalescedInput<string>((note) => {
+    // A registered draft, so the session save, page hide and project switch publish a note still
+    // waiting for its pause (HS2-VX4PW6).
+    notWorkingNoteInput = coalescedDraft<string>((note) => {
       notWorkingNote.value = note;
       scheduleProjectSessionPersistence();
       presentNotWorkingDialog();
@@ -475,6 +478,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       editName: (name) => {
         ticketGroups.editDialogName(name);
       },
+      nameChangesValidity: (name) => ticketGroups.nameChangesValidity(name),
       submitName: (name) => {
         void ticketGroups.submitDialog(name);
       },
@@ -648,9 +652,12 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
   );
   lifetime.add(
     delegate(document.body, 'click', TICKET_SELECTION_ACTIONS.cancelNotWorking.selector, () => {
+      notWorkingNoteInput.cancel();
       closeNotWorking();
     }),
   );
+  // A dismissed report drops a note still waiting for its pause, so it never refills the reset draft
+  // or the saved session (HS2-VX4PW6).
   // Close and Escape ask Kerf's DialogSurface to close (HS2-9HDSJB). A submission in flight refuses (the
   // panel pulses) so its report and any failure stay on screen; otherwise the report closes in this
   // turn, so the controlled-open pass closes the dialog instead of reopening it.
@@ -665,6 +672,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
           event.preventDefault();
           return;
         }
+        notWorkingNoteInput.cancel();
         if (notWorkingTarget.value.slug) closeNotWorking();
       },
     ),

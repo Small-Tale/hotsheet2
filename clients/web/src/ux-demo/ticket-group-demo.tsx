@@ -14,7 +14,7 @@ import { wireTicketGroups } from '../components/ticket-group-interactions';
 import { listEdge } from '../components/ticket-list';
 import { TicketRow, type TicketRowProps } from '../components/ticket-row';
 import type { TriggeredMenuState } from '../context-menu-position';
-import { normalizeTicketGroupName, ticketGroupNameProblem } from '../ticket-groups';
+import { normalizeTicketGroupName, ticketGroupNameChangesValidity, ticketGroupNameProblem } from '../ticket-groups';
 import { DemoEvent } from './components/demo-event';
 import { selectDemo, selectedId } from './components/demo-state';
 import { DEMO_ACTIONS } from './demo-actions';
@@ -27,6 +27,7 @@ import {
   TICKET_GROUP_DEMO_GROUPS,
   TICKET_GROUP_DEMO_ID,
   ticketGroupDialogSettings,
+  ticketGroupDialogState,
 } from './ticket-group-dialog-demo';
 
 const INITIAL_NAME = 'Board drag & drop';
@@ -262,6 +263,14 @@ function wireTicketGroupDemo(root: HTMLElement): () => void {
       },
       editName: (name) => {
         ticketGroupDialogSettings.name.value = name;
+      },
+      nameChangesValidity: (name) => {
+        const { scenario, name: current, session } = ticketGroupDialogSettings;
+        return ticketGroupNameChangesValidity(
+          current.value,
+          name,
+          ticketGroupDialogState(scenario.value, current.value, session.value).groups,
+        );
       },
       submitName: (name) => {
         const renaming = ticketGroupDialogSettings.scenario.value.startsWith('rename');

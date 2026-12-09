@@ -152,7 +152,9 @@ export interface CommandAndAiInteractionsDependencies {
   readonly conversationExportDialog: Signal<ConversationExportDialogState | undefined>;
   readonly finishConversationExport: () => Promise<void>;
   readonly updateConversationExportDraft: (update: (draft: ConversationExportDraft) => ConversationExportDraft) => void;
-  readonly setConversationDraft: (value: string) => void;
+  readonly setConversationDraft: (value: string, connectionId?: string) => void;
+  /** Whether a conversation's recorded draft is blank (HS2-VX4PW6). */
+  readonly conversationDraftIsBlank: (connectionId?: string) => boolean;
   readonly recallConversationHistory: (
     direction: ConversationHistoryDirection,
     currentValue: string,
@@ -351,6 +353,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     finishConversationExport,
     updateConversationExportDraft,
     setConversationDraft,
+    conversationDraftIsBlank,
     recallConversationHistory,
     sendConversationTurn,
     stopConversation,
@@ -570,6 +573,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       },
       downloadMessages: downloadConversationMessages,
       setDraft: setConversationDraft,
+      draftIsBlank: conversationDraftIsBlank,
       recallHistory: recallConversationHistory,
       send: () => {
         void sendConversationTurn();

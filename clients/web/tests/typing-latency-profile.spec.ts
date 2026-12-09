@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { installTerminalFixture } from './terminal-feedback-fixture';
+import { printThenEcho } from './terminal-fixture-command';
 
 // HS2-EQTXTJ profiling harness: per-keystroke Event Timing (input delay + handlers + next paint) while
 // typing into each text field of a realistically sized project. Opt-in: HOTSHEET_TYPING_PROFILE=1.
@@ -195,72 +196,81 @@ function summarize(label: string, { timings, tasks, frames, split, settle }: Rec
   );
 }
 
+/**
+ * A 400-ticket project on a real server, opened in the real app (HS2-EQTXTJ). Returns the created
+ * tickets and a `type` that profiles typing one sentence into a field.
+ */
+async function openProfileProject(page: Page, server: Awaited<ReturnType<typeof realTicketServer>>) {
+  const created: Array<{ id: string; slug: string }> = [];
+  for (let start = 0; start < 400; start += 25)
+    created.push(
+      ...(await Promise.all(
+        Array.from({ length: 25 }, (_, offset) =>
+          server.request<{ id: string; slug: string }>('/tickets', 'POST', {
+            title: `Profile ticket ${start + offset} with a realistic, moderately long title`,
+            details: `Details for ticket ${start + offset}.\n\n- one\n- two\n\nSome **markdown** text.`,
+            tags: ['profile', `group-${(start + offset) % 7}`],
+          }),
+        ),
+      )),
+    );
+  // Each note links another ticket, so the profile can type into a stacked linked reader (HS2-WV0VPE).
+  for (const ticket of created.slice(0, 40))
+    await server.request(`/tickets/${ticket.id}`, 'PATCH', {
+      note: `An existing note with some text. See ${created[(created.indexOf(ticket) + 1) % created.length].slug}.`,
+    });
+  const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+  await page.routeWebSocket(/.*/, (route) => {
+    void route.close();
+  });
+  await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+    route.fulfill({
+      status: 201,
+      json: { id: server.checkoutId, root: server.root, name: 'profile', stores: [server.store], apiPath },
+    }),
+  );
+  await page.route(`**${apiPath}/**`, async (route) => {
+    const incoming = new URL(route.request().url()),
+      path = incoming.pathname.slice(apiPath.length);
+    try {
+      const response = await proxyFetch(route, {
+        url: `${server.url}${path}${incoming.search}`,
+        headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        timeout: 60_000,
+      });
+      await route.fulfill({ response });
+    } catch {
+      await route.abort().catch(() => undefined);
+    }
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const rows = page.locator('[data-action="select-ticket-row"]');
+  await expect(rows.first()).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  const text = 'the quick brown fox jumps over the lazy dog';
+  const type = async (label: string, field: ReturnType<Page['locator']>) => {
+    await field.click();
+    await page.waitForTimeout(300);
+    await startRecording(page);
+    const before = await rendererMetrics(page);
+    await cpuProfile(page, label, () => page.keyboard.type(text, { delay: 60 }));
+    // While typing only; the deferred sync after the last key is reported as the settle cost.
+    const typed = await rendererMetrics(page);
+    const recording = await stopRecording(page);
+    recording.split = metricSplit(before, typed, text.length);
+    recording.settle = metricSplit(typed, await rendererMetrics(page), 1).task;
+    summarize(label, recording, text.length);
+  };
+  return { created, rows, type };
+}
+
 test('profiles per-keystroke latency in every editor of a 400-ticket project', async ({ page }) => {
   test.setTimeout(300_000);
   const server = await realTicketServer();
   try {
-    const created: Array<{ id: string; slug: string }> = [];
-    for (let start = 0; start < 400; start += 25)
-      created.push(
-        ...(await Promise.all(
-          Array.from({ length: 25 }, (_, offset) =>
-            server.request<{ id: string; slug: string }>('/tickets', 'POST', {
-              title: `Profile ticket ${start + offset} with a realistic, moderately long title`,
-              details: `Details for ticket ${start + offset}.\n\n- one\n- two\n\nSome **markdown** text.`,
-              tags: ['profile', `group-${(start + offset) % 7}`],
-            }),
-          ),
-        )),
-      );
-    // Each note links another ticket, so the profile can type into a stacked linked reader (HS2-WV0VPE).
-    for (const ticket of created.slice(0, 40))
-      await server.request(`/tickets/${ticket.id}`, 'PATCH', {
-        note: `An existing note with some text. See ${created[(created.indexOf(ticket) + 1) % created.length].slug}.`,
-      });
-    const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
-    await page.routeWebSocket(/.*/, (route) => {
-      void route.close();
-    });
-    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
-      route.fulfill({
-        status: 201,
-        json: { id: server.checkoutId, root: server.root, name: 'profile', stores: [server.store], apiPath },
-      }),
-    );
-    await page.route(`**${apiPath}/**`, async (route) => {
-      const incoming = new URL(route.request().url()),
-        path = incoming.pathname.slice(apiPath.length);
-      try {
-        const response = await proxyFetch(route, {
-          url: `${server.url}${path}${incoming.search}`,
-          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
-          timeout: 60_000,
-        });
-        await route.fulfill({ response });
-      } catch {
-        await route.abort().catch(() => undefined);
-      }
-    });
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/');
-    await openMockedProject(page);
-    const rows = page.locator('[data-action="select-ticket-row"]');
-    await expect(rows.first()).toBeVisible({ timeout: 30_000 });
-    await page.waitForTimeout(1500);
-    const text = 'the quick brown fox jumps over the lazy dog';
-    const type = async (label: string, field: ReturnType<Page['locator']>) => {
-      await field.click();
-      await page.waitForTimeout(300);
-      await startRecording(page);
-      const before = await rendererMetrics(page);
-      await cpuProfile(page, label, () => page.keyboard.type(text, { delay: 60 }));
-      // While typing only; the deferred sync after the last key is reported as the settle cost.
-      const typed = await rendererMetrics(page);
-      const recording = await stopRecording(page);
-      recording.split = metricSplit(before, typed, text.length);
-      recording.settle = metricSplit(typed, await rendererMetrics(page), 1).task;
-      summarize(label, recording, text.length);
-    };
+    const { rows, type } = await openProfileProject(page, server);
 
     // Search field.
     const toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]');
@@ -344,6 +354,102 @@ test('profiles per-keystroke latency in every editor of a 400-ticket project', a
     const linkOrigin = page.locator('[data-component="notification-settings"] input[name]').first();
     await expect(linkOrigin).toBeVisible();
     await type('settings field', linkOrigin);
+  } finally {
+    await server.stop(page);
+  }
+});
+
+// HS2-VX4PW6: the remaining text fields whose input handler writes app state. A field whose dialog
+// fails to open is reported as not measured rather than failing the opt-in profile.
+test('profiles per-keystroke latency in the remaining dialog and settings fields', async ({ page }) => {
+  test.setTimeout(300_000);
+  const server = await realTicketServer();
+  try {
+    // A live terminal offers Prepare Terminal Text…
+    await server.request('/terminals', 'POST', {
+      id: 'profile',
+      ...printThenEcho('PROFILE READY\\r\\n'),
+      cwd: server.root,
+    });
+    const { created, rows, type } = await openProfileProject(page, server);
+    // A completed ticket offers Not Working…; a status change gives a ticket an activity note.
+    const completed = created[2];
+    await server.request(`/tickets/${completed.id}`, 'PATCH', { status: 'completed' });
+    await server.request(`/tickets/${created[0].id}`, 'PATCH', { status: 'started' });
+    await page.waitForTimeout(1500);
+    const measure = async (label: string, open: () => Promise<ReturnType<Page['locator']>>) => {
+      try {
+        const field = await open();
+        await expect(field).toBeVisible({ timeout: 10_000 });
+        await type(label, field);
+      } catch (error) {
+        console.log(`${label}: not measured (${String(error).split('\n')[0]})`);
+      }
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(800);
+    };
+    const contextMenu = page.locator('[data-context-menu="ticket"]');
+    const rowOf = (slug: string) => page.locator(`[data-action="select-ticket-row"][data-ticket-slug="${slug}"]`);
+
+    await measure('group name', async () => {
+      await rows.nth(5).click({ button: 'right' });
+      await contextMenu.getByRole('menuitem', { name: 'Add to Group' }).hover();
+      await contextMenu.getByRole('menuitem', { name: 'New Group…' }).click();
+      return page.locator('[data-dialog-component="ticket-group-dialog"]').getByLabel('Group Name');
+    });
+    await measure('not working note', async () => {
+      const row = (await rowOf(completed.slug).count()) ? rowOf(completed.slug) : rows.nth(2);
+      await row.first().click({ button: 'right' });
+      await contextMenu.getByRole('menuitem', { name: 'Not Working…' }).click();
+      return page.locator('textarea[name="not-working-note"]').first();
+    });
+    await measure('saved view name', async () => {
+      await page.locator('[data-action="add-view"]').first().click();
+      return page.locator('[name="saved-view-name"]').first();
+    });
+    await measure('blocker search', async () => {
+      await rows.first().click();
+      await page.locator('#app-right-rail [data-action="open-blocker-dialog"]').first().click();
+      return page.locator('[name="blocker-target-search"]').first();
+    });
+    await measure('note metadata summary', async () => {
+      await rows.first().click();
+      // The status change's activity note, the last note, has a timeline summary.
+      // Sub-budget action cap (HS2-4DCFMG): a profile step whose control never appears is reported as not measured.
+      await page
+        .locator('#app-right-rail')
+        .getByRole('button', { name: 'Note Actions' })
+        .last()
+        .click({ timeout: 5_000 });
+      // Sub-budget action cap (HS2-4DCFMG): the menu item must follow its menu's open.
+      await page.getByRole('menuitem', { name: 'Edit Timeline Summary' }).last().click({ timeout: 5_000 });
+      return page.locator('[name="note-metadata-summary"]').first();
+    });
+    // The Prepare Terminal Text dialog over the ticket list; Discard closes it.
+    await measure('terminal prepare text', async () => {
+      const show = page.getByRole('button', { name: 'Show Terminal Drawer' });
+      if (await show.isVisible()) await show.click();
+      const drawer = page.locator('[data-component="terminal-drawer"]');
+      // Sub-budget action cap (HS2-4DCFMG): a profile step whose control never appears is reported as not measured.
+      await drawer.locator('[data-tab-kind="terminal"][data-terminal-id="profile"]').click({ timeout: 10_000 });
+      await drawer.getByRole('button', { name: 'Prepare Terminal Text…' }).click({ timeout: 10_000 });
+      return page.getByRole('dialog', { name: 'Prepare Terminal Text' }).getByRole('textbox');
+    });
+    // Sub-budget action cap (HS2-4DCFMG): a profile step whose control never appears is reported as not measured.
+    await page
+      .getByRole('dialog', { name: 'Prepare Terminal Text' })
+      .getByRole('button', { name: 'Discard' })
+      .click({ timeout: 5_000 })
+      .catch(() => undefined);
+    await measure('guidance repository', async () => {
+      const hide = page.getByRole('button', { name: 'Hide Terminal Drawer' });
+      if (await hide.isVisible()) await hide.click();
+      // Sub-budget action cap (HS2-4DCFMG): a profile step whose control never appears is reported as not measured.
+      await page.getByLabel('Settings View').click({ timeout: 10_000 });
+      await page.getByRole('button', { name: 'Project guidance' }).click({ timeout: 10_000 });
+      return page.locator('input[name="guidance-repository"]').first();
+    });
   } finally {
     await server.stop(page);
   }

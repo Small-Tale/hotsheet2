@@ -7,6 +7,7 @@ project-lifecycle	delegate	document.body	'submit'	'[data-action="begin-desktop-r
 project-lifecycle	delegate	document.body	'click'	'[data-action="choose-desktop-remote-bundle"]'
 project-lifecycle	delegate	document.body	'click'	'[data-action="clear-desktop-remote-bundle"]'
 project-lifecycle	delegate	document.body	'input'	'[data-desktop-remote-draft-field="true"]'
+project-lifecycle	delegate	document.body	'focusout'	'[data-desktop-remote-draft-field="true"]'
 project-lifecycle	delegate	document.body	'click'	'[data-action="finish-desktop-remote-pair"]'
 project-lifecycle	delegate	document.body	'click'	'[data-action="discover-desktop-remote-server"]'
 project-lifecycle	delegate	document.body	'click'	'[data-action="open-desktop-remote-checkout"]'
@@ -494,6 +495,7 @@ inspector-and-editor	delegate	document.body	'change'	'[name="note-metadata-respo
 inspector-and-editor	delegate	document.body	'change'	'[name="note-metadata-kind"]'
 inspector-and-editor	delegate	document.body	'input'	'[name="note-metadata-summary"]'
 inspector-and-editor	delegate	document.body	'input'	'[name="note-metadata-confidence"]'
+inspector-and-editor	delegate	document.body	'focusout'	`${INSPECTOR_AND_EDITOR_TARGETS.noteMetadataSummaryField.selector}, ${INSPECTOR_AND_EDITOR_TARGETS.noteMetadataConfidenceField.selector}`
 inspector-and-editor	delegate	document.body	'click'	'[data-action="cancel-note-metadata"]'
 inspector-and-editor	delegate	document.body	'kui-request-close'	'[data-dialog-component="note-metadata-dialog"]'
 inspector-and-editor	delegate	document.body	'contextmenu'	'[data-component="note-card"][data-repairable="true"]'

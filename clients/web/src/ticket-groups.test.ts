@@ -10,6 +10,7 @@ import {
   ticketGroupDisplayName,
   ticketGroupDomId,
   ticketGroupKey,
+  ticketGroupNameChangesValidity,
   ticketGroupNameError,
   ticketGroupNameKey,
   ticketGroupNameProblem,
@@ -49,6 +50,24 @@ describe('ticket group names (HS2-PDSHNN)', () => {
     // Renaming a group to another casing of its own name is allowed; another group's name is not.
     expect(ticketGroupNameProblem('BOARD', groups, 'Board')).toBeUndefined();
     expect(ticketGroupNameProblem('search syntax', groups, 'Board')).toBe('duplicate');
+  });
+
+  it('flags only the keystrokes that change the dialog’s error or submit state (HS2-VX4PW6)', () => {
+    const groups = ['Board', 'Search syntax'];
+    // Filling or emptying the field toggles Create Group.
+    expect(ticketGroupNameChangesValidity('', 'B', groups)).toBe(true);
+    expect(ticketGroupNameChangesValidity('B', '', groups)).toBe(true);
+    // Ordinary typing inside a valid name changes nothing else.
+    expect(ticketGroupNameChangesValidity('Boa', 'Boar', groups)).toBe(false);
+    expect(ticketGroupNameChangesValidity('B', '  ', groups)).toBe(true);
+    // Reaching or leaving a duplicate changes the error, as does moving between duplicates.
+    expect(ticketGroupNameChangesValidity('Boar', 'Board', groups)).toBe(true);
+    expect(ticketGroupNameChangesValidity('Board', 'Board ', groups)).toBe(false);
+    expect(ticketGroupNameChangesValidity('Board', 'search syntax', groups)).toBe(true);
+    expect(ticketGroupNameChangesValidity('Board', 'Board!', groups)).toBe(true);
+    // A too-long name stays too long without a new error.
+    const long = 'x'.repeat(TICKET_GROUP_NAME_LIMIT + 1);
+    expect(ticketGroupNameChangesValidity(long, `${long}y`, groups)).toBe(false);
   });
 
   it('words only the problems worth an inline error', () => {

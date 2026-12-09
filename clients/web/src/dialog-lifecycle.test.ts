@@ -30,9 +30,10 @@ describe('dialog lifecycle event contracts', () => {
     expect(terminalWiring).toMatchSource(
       /delegate\(root,'kui-request-close','\[data-terminal-rename-dialog\]',\(event,target\)=>\{if\(event\.target!==target\)return;bindings\.dismiss\('hide'\)/,
     );
-    // A Not Working submission in flight refuses the request; otherwise the report closes at once.
+    // A Not Working submission in flight refuses the request; otherwise the report closes at once and
+    // drops a note still waiting for its typing pause (HS2-VX4PW6).
     expect(source).toMatchSource(
-      /delegateCapture\(document\.body,'kui-request-close',TICKET_SELECTION_TARGETS\.notWorkingDialog\.selector,\(event,dialog\)=>\{if\(event\.target!==dialog\)return;if\(notWorkingSubmitting\.value\)\{event\.preventDefault\(\);return;\}if\(notWorkingTarget\.value\.slug\)closeNotWorking\(\)/,
+      /delegateCapture\(document\.body,'kui-request-close',TICKET_SELECTION_TARGETS\.notWorkingDialog\.selector,\(event,dialog\)=>\{if\(event\.target!==dialog\)return;if\(notWorkingSubmitting\.value\)\{event\.preventDefault\(\);return;\}notWorkingNoteInput\.cancel\(\);if\(notWorkingTarget\.value\.slug\)closeNotWorking\(\)/,
     );
   });
 

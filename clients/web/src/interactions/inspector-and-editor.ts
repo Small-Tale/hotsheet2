@@ -1402,9 +1402,18 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
         beginNoteMetadataEdit(noteId, mode, linkedReaderFrame(target));
     }),
   );
+  // The summary and confidence fields keep the live text; the dialog state, which re-renders the
+  // app, catches up at a typing pause, focus loss, save or close (HS2-VX4PW6).
+  const noteMetadataInput = coalescedDraft<{ mode: 'summary' | 'confidence'; value: string }>(({ mode, value }) => {
+    changeNoteMetadataDraft(mode, value);
+  });
+  lifetime.add(() => {
+    noteMetadataInput.cancel();
+  });
   lifetime.add(
     delegate(document.body, 'submit', INSPECTOR_AND_EDITOR_ACTIONS.saveNoteMetadata.selector, (event, target) => {
       event.preventDefault();
+      noteMetadataInput.flush();
       void saveNoteMetadata(target as HTMLFormElement);
     }),
   );
@@ -1426,7 +1435,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
       'input',
       INSPECTOR_AND_EDITOR_TARGETS.noteMetadataSummaryField.selector,
       (_event, target) => {
-        changeNoteMetadataDraft('summary', (target as HTMLInputElement).value);
+        noteMetadataInput.schedule({ mode: 'summary', value: (target as HTMLInputElement).value });
       },
     ),
   );
@@ -1436,12 +1445,23 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
       'input',
       INSPECTOR_AND_EDITOR_TARGETS.noteMetadataConfidenceField.selector,
       (_event, target) => {
-        changeNoteMetadataDraft('confidence', (target as HTMLInputElement).value);
+        noteMetadataInput.schedule({ mode: 'confidence', value: (target as HTMLInputElement).value });
+      },
+    ),
+  );
+  lifetime.add(
+    delegate(
+      document.body,
+      'focusout',
+      `${INSPECTOR_AND_EDITOR_TARGETS.noteMetadataSummaryField.selector}, ${INSPECTOR_AND_EDITOR_TARGETS.noteMetadataConfidenceField.selector}`,
+      () => {
+        noteMetadataInput.flush();
       },
     ),
   );
   lifetime.add(
     delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.cancelNoteMetadata.selector, () => {
+      noteMetadataInput.cancel();
       dismissNoteMetadata();
     }),
   );
@@ -1452,7 +1472,9 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
       INSPECTOR_AND_EDITOR_TARGETS.noteMetadataDialog.selector,
       (event, target) => {
         // HS2-SC6TP0: a toast hosted inside the dialog can emit its own hide event.
-        if (event.composedPath()[0] === target) dismissNoteMetadata();
+        if (event.composedPath()[0] !== target) return;
+        noteMetadataInput.cancel();
+        dismissNoteMetadata();
       },
     ),
   );
