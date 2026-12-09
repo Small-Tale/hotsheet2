@@ -330,7 +330,7 @@ impl PluginHost {
     pub fn status(&self, id: &str) -> Option<PluginStatus> {
         let slot = lock(&self.slots).get(id).cloned()?;
         let state = lock(&slot.state);
-        Some(status_of(&state))
+        Some(status_of(&state, &self.config))
     }
 
     /// Waits up to `timeout` for `id`'s status to satisfy `done`, without polling.
@@ -346,7 +346,7 @@ impl PluginHost {
         let deadline = Instant::now() + timeout;
         let mut state = lock(&slot.state);
         loop {
-            if done(&status_of(&state)) {
+            if done(&status_of(&state, &self.config)) {
                 return true;
             }
             let now = Instant::now();
@@ -961,7 +961,7 @@ enum Launch {
     Failed(PluginError),
 }
 
-fn status_of(state: &SlotState) -> PluginStatus {
+fn status_of(state: &SlotState, config: &HostConfig) -> PluginStatus {
     if let Some(reason) = &state.circuit {
         return PluginStatus::CircuitOpen {
             reason: reason.clone(),
@@ -976,13 +976,29 @@ fn status_of(state: &SlotState) -> PluginStatus {
             };
         }
         // HS2-N2D8GH: closed on its own but not yet collected by its reader thread,
-        // which is about to record the crash. Report the backoff it will start rather
-        // than Stopped, which would invite a call the slot cannot take yet.
+        // which is about to record the crash. Report what `record_crash` will record
+        // (HS2-3AVZQE: the open circuit when this crash reaches the limit, else the
+        // backoff) rather than Stopped, which would invite a call the slot cannot take yet.
+        let reason = conn
+            .close_reason()
+            .unwrap_or_else(|| "it stopped".to_owned());
+        let now = Instant::now();
+        let recent = state
+            .crashes
+            .iter()
+            .filter(|t| now.duration_since(**t) <= config.circuit_window)
+            .count();
+        if recent + 1 >= config.circuit_crashes {
+            return PluginStatus::CircuitOpen { reason };
+        }
+        let retry_in = if conn.started_at.elapsed() >= config.backoff_max {
+            config.backoff_initial
+        } else {
+            state.next_backoff
+        };
         return PluginStatus::BackingOff {
-            retry_in: state.next_backoff,
-            last_error: conn
-                .close_reason()
-                .unwrap_or_else(|| "it stopped".to_owned()),
+            retry_in,
+            last_error: reason,
         };
     }
     if let Some(until) = state.backoff_until {

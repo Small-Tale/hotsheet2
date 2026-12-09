@@ -376,6 +376,28 @@ fn hs2_n2d8gh_a_call_right_after_a_crash_sees_the_backoff() {
     }
 }
 
+/// HS2-3AVZQE: in the same window, a crash that reaches the circuit limit already
+/// reports the open circuit, never the backoff it will not start.
+#[test]
+fn hs2_3avzqe_a_crash_that_opens_the_circuit_reports_it_at_once() {
+    let f = fixture();
+    let mut config = config(&f);
+    config.circuit_crashes = 1;
+    let host = host_with(&f, config, &[]);
+    for round in 0..200 {
+        echo(&host, "up").expect("start");
+        exit(&host);
+        let status = host.status(ID);
+        assert!(
+            matches!(status, Some(PluginStatus::CircuitOpen { .. })),
+            "round {round}: status right after the crash was {status:?}"
+        );
+        let refused = echo(&host, "x").expect_err("disabled");
+        assert!(refused.message.contains("disabled"), "{}", refused.message);
+        assert!(host.reset(ID), "reset closes the circuit");
+    }
+}
+
 #[test]
 fn hs2_xy0vtn_repeated_crashes_open_the_circuit_until_reset() {
     let f = fixture();
