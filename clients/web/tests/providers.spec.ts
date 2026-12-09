@@ -12582,26 +12582,35 @@ test('keeps a rename when a terminal snapshot requested before it lands after th
     if (response.request().method() === 'GET' && response.url().endsWith('/demo-checkout/terminals'))
       before ??= await response.json();
   });
-  // The second snapshot (the drawer's own read) was requested before the rename but answers after
-  // its write settled, as a slow server read would.
-  let reads = 0,
+  // Once armed, the next snapshot (the drawer's own read) is requested before the rename but
+  // answers after its write settled, as a slow server read would.
+  let armed = false,
     release!: () => void,
     stale: Request | undefined;
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
   await page.route(snapshots, async (route) => {
-    if (route.request().method() !== 'GET' || ++reads !== 2) return route.fallback();
+    if (route.request().method() !== 'GET' || !armed) return route.fallback();
+    armed = false;
     stale = route.request();
     await held;
     await route.fulfill({ json: before });
   });
   await page.goto('/');
   await openMockedProject(page);
+  // The client applies only its newest snapshot request, so holding a read issued while the
+  // project's boot read is still unapplied would leave the drawer empty. Let the drawer show a
+  // snapshot first, then hold the read its next opening issues (HS2-YAD8RH).
   await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
   const drawer = page.locator('[data-component="terminal-drawer"]');
   await expect(drawer.getByRole('tab', { name: /Tests/ })).toBeVisible();
-  await expect.poll(() => reads).toBe(2);
+  await drawer.getByRole('button', { name: 'Hide Terminal Drawer' }).click();
+  await expect(drawer).toHaveCount(0);
+  armed = true;
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  await expect.poll(() => stale).toBeDefined();
+  await expect(drawer.getByRole('tab', { name: /Tests/ })).toBeVisible();
   await drawer.getByRole('tab', { name: /Tests/ }).click({ button: 'right' });
   await page.locator('[data-context-menu="app-tab"]').getByText('Rename…').click();
   const dialog = page.locator('[data-terminal-rename-dialog]');
