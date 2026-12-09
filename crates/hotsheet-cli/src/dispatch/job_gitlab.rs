@@ -176,9 +176,7 @@ fn retry_after_ms(
 
 impl GithubApi for UreqGitlabApi {
     fn send(&mut self, request: &ApiRequest) -> Result<ApiResponse, ApiUnavailable> {
-        let unavailable = ApiUnavailable {
-            retry_after_ms: Some(NO_TOKEN_RETRY_MS),
-        };
+        let unavailable = ApiUnavailable::no_credentials(NO_TOKEN_RETRY_MS);
         let base = self.base.clone().ok_or(unavailable)?;
         let token = self.token(&base).ok_or(unavailable)?;
         let mut headers = vec![
@@ -199,9 +197,7 @@ impl GithubApi for UreqGitlabApi {
         let response = self
             .transport
             .request(method, &url, &headers, request.body.as_ref())
-            .map_err(|_| ApiUnavailable {
-                retry_after_ms: None,
-            })?;
+            .map_err(|_| ApiUnavailable::offline())?;
         if response.status == 401 {
             // A revoked or expired `glab` token is read again on the next request.
             self.glab = None;

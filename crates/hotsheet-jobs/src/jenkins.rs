@@ -405,11 +405,7 @@ impl<A: GithubApi> JenkinsSource<A> {
             if_none_match: None,
             body: None,
         };
-        self.api
-            .send(&request)
-            .map_err(|unavailable| WatchError::Transient {
-                retry_after_ms: unavailable.retry_after_ms,
-            })
+        self.api.send(&request).map_err(WatchError::from)
     }
 
     /// The page of the job whose builds count, with its path and whether it is a
@@ -513,12 +509,7 @@ impl<A: GithubApi> JenkinsSource<A> {
             if_none_match: None,
             body: None,
         };
-        let response = self
-            .api
-            .send(&request)
-            .map_err(|unavailable| WatchError::Transient {
-                retry_after_ms: unavailable.retry_after_ms,
-            })?;
+        let response = self.api.send(&request).map_err(WatchError::from)?;
         let stages = match response.status {
             200 => serde_json::from_str::<Describe>(&response.body)
                 .ok()

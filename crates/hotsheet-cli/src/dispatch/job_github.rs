@@ -121,9 +121,7 @@ fn retry_after_ms(
 
 impl GithubApi for UreqGithubApi {
     fn send(&mut self, request: &ApiRequest) -> Result<ApiResponse, ApiUnavailable> {
-        let unavailable = ApiUnavailable {
-            retry_after_ms: Some(NO_TOKEN_RETRY_MS),
-        };
+        let unavailable = ApiUnavailable::no_credentials(NO_TOKEN_RETRY_MS);
         let base = self.base.clone().ok_or(unavailable)?;
         let token = self.token().ok_or(unavailable)?;
         let cooldown = GitHubRateLimitState::at(&self.home, &base, token.expose());
@@ -154,9 +152,7 @@ impl GithubApi for UreqGithubApi {
         let response = self
             .transport
             .request(method, &url, &headers, request.body.as_ref())
-            .map_err(|_| ApiUnavailable {
-                retry_after_ms: None,
-            })?;
+            .map_err(|_| ApiUnavailable::offline())?;
         if response.status == 401 {
             // The token was revoked or expired; resolve it again on the next request.
             self.token = None;

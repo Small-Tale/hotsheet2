@@ -102,7 +102,8 @@ pub use model::{
 };
 pub use monitor::{
     CURRENT_STEP_KEY, CancelReply, Monitor, MonitorConfig, MonitorControl, MonitorExit,
-    Observation, Observed, Poll, Tick, WATCH_STATE_KEY, Wake, WatchError, WatchSource,
+    Observation, Observed, Poll, Tick, UNREACHABLE_REASON_KEY, UNREACHABLE_SINCE_KEY, Unreachable,
+    WATCH_STATE_KEY, Wake, WatchError, WatchSource,
 };
 pub use pipelines::{
     MAX_PIPELINE_ENTRIES, PIPELINE_REPOSITORIES_FILE, PIPELINE_REPOSITORY_REFRESH_MS,

@@ -185,11 +185,7 @@ impl RepositoryHosts {
             if_none_match: None,
             body: None,
         };
-        let response = api
-            .send(&request)
-            .map_err(|unavailable| WatchError::Transient {
-                retry_after_ms: unavailable.retry_after_ms,
-            })?;
+        let response = api.send(&request).map_err(WatchError::from)?;
         let relation = match (repository, response.status) {
             (HostRepository::Github(_), 200) => {
                 let comparison: Comparison =

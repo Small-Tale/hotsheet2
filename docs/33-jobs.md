@@ -176,7 +176,9 @@ or disabled one (HS2-JYXWZ1): owned processes write their stdout and stderr line
 and reported Jobs their `feed` reports, while CI watches never write a feed, so
 they never show Output.
 Producer latest-values appear under humanized labels ("Passed: 12", "Watch:
-retrying"), never raw keys. A CI watch's run identity (`current_step`,
+retrying"), never raw keys. A watch whose polls are failing shows one line,
+"Provider: unreachable since <date and time> (<reason>)", in place of the retry
+state and the two outage values below (HS2-SG75V9). A CI watch's run identity (`current_step`,
 `run_attempt`, `run_head_sha`, `run_id`, `run_status`) is left out of the details
 because it repeats the status, the active step bar and the run link; `job show`
 and MCP keep it (HS2-1ZVWK0).
@@ -397,7 +399,27 @@ seconds after a poll that saw a change, grows by half after each unchanged poll
 up to 2 minutes, and returns to 15 seconds on the next change. A failed poll
 doubles the delay up to 5 minutes, or waits as long as the provider asks when
 that is longer; the Job stays live and shows `latest.watch = retrying` until a
-poll succeeds. An operation that no longer exists fails the Job. Polling stops
+poll succeeds.
+
+**Unreachable provider (HS2-SG75V9).** A failed poll also records why and since
+when, with the same shape as an orchestration run's `unreachable` (§26,
+HS2-7QHWHJ): `latest.unreachable_since` is the outage start in epoch
+milliseconds and `latest.unreachable_reason` the reason code of the most recent
+failure. The start is set by the first failure and read back from the Job, so
+later failures and a new monitor keep it; a different reason replaces the code but
+keeps the start. The first poll that succeeds, including an unchanged one, clears
+all three values. The codes, shared by every CI source through one status
+classification:
+
+| Code           | Meaning                                                                       |
+| -------------- | ----------------------------------------------------------------------------- |
+| `offline`      | No answer: no network, a name that does not resolve, a timeout                |
+| `credentials`  | 401 or 403, Azure DevOps' 203 sign-in page, or no token or host is configured |
+| `rate_limited` | 429, or a 403 that names when a spent rate limit resets                       |
+| `server`       | Any other refused status, or an answer the source cannot read                 |
+
+Recording the outage changes no lifecycle: the Job stays live and is never given
+up. When a watch should stop retrying is HS2-405WN6's open policy decision. An operation that no longer exists fails the Job. Polling stops
 when the Job finishes, is cancelled, or is no longer held by this monitor.
 
 **Cancel and stop watching.** For a cancel request the monitor asks the source

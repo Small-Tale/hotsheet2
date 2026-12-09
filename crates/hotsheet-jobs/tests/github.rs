@@ -13,8 +13,8 @@ use hotsheet_jobs::{
     ApiMethod, ApiRequest, ApiResponse, ApiUnavailable, CiArtifact, CiRun, CiTarget,
     CiWatchOptions, GITHUB_ACTIONS_KIND, GateState, GithubActionsSource, GithubApi, JobError,
     Liveness, Monitor, MonitorConfig, NoProbe, Status, StepStatus, TicketLink,
-    UNKNOWN_COMMIT_LIMIT_MS, WATCH_STATE_KEY, ci_outcome, ensure_ci_watch, find_ci_watch,
-    gate_state, rewatch_ci, wait_for_gate_change,
+    UNKNOWN_COMMIT_LIMIT_MS, UNREACHABLE_REASON_KEY, UNREACHABLE_SINCE_KEY, WATCH_STATE_KEY,
+    ci_outcome, ensure_ci_watch, find_ci_watch, gate_state, rewatch_ci, wait_for_gate_change,
 };
 use serde_json::{Value, json};
 
@@ -108,9 +108,7 @@ impl GithubApi for FakeApi {
         let mut fake = self.0.lock().unwrap();
         fake.log.push(request.clone());
         if fake.down {
-            return Err(ApiUnavailable {
-                retry_after_ms: None,
-            });
+            return Err(ApiUnavailable::offline());
         }
         let Some(route) = fake.routes.get(&request.path).cloned() else {
             return Ok(ApiResponse {
@@ -767,6 +765,10 @@ fn provider_failures_are_retried_with_backoff_and_a_missing_repository_fails_the
     let retrying = fx.get(&job.id);
     assert_eq!(retrying.status, Status::Waiting);
     assert_eq!(retrying.latest[WATCH_STATE_KEY], "retrying");
+    // HS2-SG75V9: why, and since when.
+    let began = fx.store.now_ms().to_string();
+    assert_eq!(retrying.latest[UNREACHABLE_SINCE_KEY], began);
+    assert_eq!(retrying.latest[UNREACHABLE_REASON_KEY], "offline");
     assert_eq!(retrying.liveness(fx.store.now_ms()), Liveness::Live);
     assert_eq!(gate(&fx), GateState::Pending);
     assert!(tick.next_wake_ms <= fx.store.now_ms() + 2 * POLL_MS);
@@ -792,6 +794,9 @@ fn provider_failures_are_retried_with_backoff_and_a_missing_repository_fails_the
         assert_eq!(fx.get(&job.id).liveness(fx.store.now_ms()), Liveness::Live);
     }
     assert_eq!(api.count("actions/runs?"), limited);
+    let limited_job = fx.get(&job.id);
+    assert_eq!(limited_job.latest[UNREACHABLE_REASON_KEY], "rate_limited");
+    assert_eq!(limited_job.latest[UNREACHABLE_SINCE_KEY], began);
 
     api.serve_raw(
         RUNS,
@@ -805,7 +810,10 @@ fn provider_failures_are_retried_with_backoff_and_a_missing_repository_fails_the
     fx.clock.advance(10_000);
     monitor.tick().unwrap();
     assert_eq!(api.count("actions/runs?"), limited + 1);
-    assert_eq!(fx.get(&job.id).latest[WATCH_STATE_KEY], "retrying");
+    let unreadable = fx.get(&job.id);
+    assert_eq!(unreadable.latest[WATCH_STATE_KEY], "retrying");
+    assert_eq!(unreadable.latest[UNREACHABLE_REASON_KEY], "server");
+    assert_eq!(unreadable.latest[UNREACHABLE_SINCE_KEY], began);
 
     // Recovery clears the retry state.
     api.runs(vec![run(9, SHA, "in_progress", None)]);
@@ -814,7 +822,13 @@ fn provider_failures_are_retried_with_backoff_and_a_missing_repository_fails_the
     monitor.tick().unwrap();
     let recovered = fx.get(&job.id);
     assert_eq!(recovered.status, Status::Running);
-    assert!(!recovered.latest.contains_key(WATCH_STATE_KEY));
+    for key in [
+        WATCH_STATE_KEY,
+        UNREACHABLE_SINCE_KEY,
+        UNREACHABLE_REASON_KEY,
+    ] {
+        assert!(!recovered.latest.contains_key(key), "{key} is cleared");
+    }
 
     // The repository is gone, or these credentials cannot read it.
     api.serve(RUNS, 404, json!({"message": "Not Found"}));
@@ -830,6 +844,50 @@ fn provider_failures_are_retried_with_backoff_and_a_missing_repository_fails_the
     );
     // HS2-507DGZ: and nothing watches it any more, unlike a lost watch.
     assert!(gate_state(&fx.store, CHECKOUT, &target()).unwrap().ended);
+}
+
+/// HS2-SG75V9: each refused answer is recorded with the class of why. 401 and 403 are
+/// credentials, a 403 that names a reset is a spent rate limit, 429 is a rate limit, and
+/// a server error is the server's.
+#[test]
+fn hs2_sg75v9_a_refused_poll_records_why_by_status() {
+    for (status, retry_after_ms, reason) in [
+        (401, None, "credentials"),
+        (403, None, "credentials"),
+        (403, Some(60_000), "rate_limited"),
+        (429, Some(30_000), "rate_limited"),
+        (500, None, "server"),
+        (502, None, "server"),
+    ] {
+        let fx = fixture();
+        let api = FakeApi::default();
+        let job =
+            ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+        api.serve_raw(
+            RUNS,
+            Route {
+                status,
+                etag: None,
+                retry_after_ms,
+                body: json!({"message": "Synthetic refusal"}).to_string(),
+            },
+        );
+        monitor(&fx, &api).tick().unwrap();
+        let job = fx.get(&job.id);
+        assert_eq!(
+            job.latest[UNREACHABLE_REASON_KEY], reason,
+            "status {status}"
+        );
+        assert_eq!(
+            job.latest[UNREACHABLE_SINCE_KEY],
+            fx.store.now_ms().to_string()
+        );
+        assert_eq!(
+            job.status,
+            Status::Waiting,
+            "a refusal never fails the watch"
+        );
+    }
 }
 
 #[test]

@@ -11,7 +11,9 @@ use serde::Deserialize;
 
 use crate::feed::FeedLine;
 use crate::model::{Job, Outcome};
-use crate::monitor::{CancelReply, Observation, Observed, Poll, WatchError, WatchSource};
+use crate::monitor::{
+    CancelReply, Observation, Observed, Poll, Unreachable, WatchError, WatchSource,
+};
 use crate::steps::{FlatStep, tree_from_flat};
 
 /// The Job kind name and the `external.system` this source serves.
@@ -33,7 +35,8 @@ struct Operation {
     steps: Option<Vec<FlatStep>>,
     #[serde(default)]
     feed: Vec<String>,
-    /// `transient` or `gone` makes the poll fail that way.
+    /// `gone` fails the Job. `offline`, `credentials` or `rate_limited` fails the poll
+    /// with that reason (HS2-SG75V9); any other text fails it as a server error.
     #[serde(default)]
     error: Option<String>,
     /// How a cancel is answered: `requested`, `failed`, or anything else for unsupported.
@@ -85,14 +88,19 @@ impl WatchSource for FixtureWatchSource {
     }
 
     fn poll(&mut self, job: &Job, _now_ms: u64) -> Result<Poll, WatchError> {
-        let transient = WatchError::Transient {
+        let transient = |reason| WatchError::Transient {
             retry_after_ms: None,
+            reason,
         };
         // A file caught mid-rewrite reads as a transient failure and is retried.
-        let (name, operation) = self.operation(job).ok_or(transient)?;
+        let (name, operation) = self.operation(job).ok_or(transient(Unreachable::Server))?;
         match operation.error.as_deref() {
             Some("gone") => return Err(WatchError::Gone),
-            Some(_) => return Err(transient),
+            // HS2-SG75V9: an error naming a reason code fails with that reason.
+            Some("offline") => return Err(transient(Unreachable::Offline)),
+            Some("credentials") => return Err(transient(Unreachable::Credentials)),
+            Some("rate_limited") => return Err(transient(Unreachable::RateLimited)),
+            Some(_) => return Err(transient(Unreachable::Server)),
             None => {}
         }
         if self.seen.get(&job.id) == Some(&operation.etag) {
@@ -110,10 +118,10 @@ impl WatchSource for FixtureWatchSource {
             "succeeded" => Observed::Succeeded(outcome),
             "failed" => Observed::Failed(outcome),
             "cancelled" => Observed::Cancelled(outcome),
-            _ => return Err(transient),
+            _ => return Err(transient(Unreachable::Server)),
         };
         let steps = match operation.steps {
-            Some(flat) => Some(tree_from_flat(flat).map_err(|_| transient)?),
+            Some(flat) => Some(tree_from_flat(flat).map_err(|_| transient(Unreachable::Server))?),
             None => None,
         };
         self.seen.insert(job.id.clone(), operation.etag);

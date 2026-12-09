@@ -205,11 +205,7 @@ impl<A: GithubApi> GitlabCiSource<A> {
             if_none_match: etag,
             body: None,
         };
-        self.api
-            .send(&request)
-            .map_err(|unavailable| WatchError::Transient {
-                retry_after_ms: unavailable.retry_after_ms,
-            })
+        self.api.send(&request).map_err(WatchError::from)
     }
 
     /// Whether `head` contains the watched commit: their merge base is the commit.

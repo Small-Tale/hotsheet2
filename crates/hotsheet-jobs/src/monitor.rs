@@ -20,6 +20,16 @@ use crate::store::{Acquire, Change, JobStore, JobUpdate, stopped_watching_outcom
 /// The latest-value key that says the last poll failed and is being retried.
 pub const WATCH_STATE_KEY: &str = "watch";
 
+/// HS2-SG75V9: the latest-value key holding when the current outage began, in epoch
+/// milliseconds. Set on the first failed poll, kept across later failures and monitor
+/// restarts, and cleared by the first poll that succeeds. The same shape as an
+/// orchestration run's `unreachable.since_ms` (HS2-7QHWHJ).
+pub const UNREACHABLE_SINCE_KEY: &str = "unreachable_since";
+
+/// HS2-SG75V9: the latest-value key holding the [`Unreachable`] code of the most recent
+/// failed poll. Cleared with [`UNREACHABLE_SINCE_KEY`].
+pub const UNREACHABLE_REASON_KEY: &str = "unreachable_reason";
+
 /// The latest-value key naming the stage or step a running operation is in. A finished
 /// operation is in no step, so a final reading clears it unless it names one (HS2-HR83E5).
 pub const CURRENT_STEP_KEY: &str = "current_step";
@@ -69,11 +79,40 @@ impl Observation {
     }
 }
 
+/// HS2-SG75V9: why a provider could not be read. The stable code is recorded on the
+/// Job as [`UNREACHABLE_REASON_KEY`], like an orchestration run's unreachable reason.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Unreachable {
+    /// No answer at all: no network, a name that does not resolve, a timeout.
+    Offline,
+    /// The provider refused this machine's credentials (401 or 403), or none are set up.
+    Credentials,
+    /// The provider asked to wait (429, or a spent rate limit).
+    RateLimited,
+    /// A server error or an answer that could not be read.
+    Server,
+}
+
+impl Unreachable {
+    /// The stable code written to the Job.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Offline => "offline",
+            Self::Credentials => "credentials",
+            Self::RateLimited => "rate_limited",
+            Self::Server => "server",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WatchError {
     /// Try again later: a network error, a rate limit, a server error. `retry_after_ms`
-    /// is the provider's own delay when it gave one.
-    Transient { retry_after_ms: Option<u64> },
+    /// is the provider's own delay when it gave one; `reason` says which (HS2-SG75V9).
+    Transient {
+        retry_after_ms: Option<u64>,
+        reason: Unreachable,
+    },
     /// The external operation no longer exists. The Job fails.
     Gone,
 }
@@ -322,7 +361,7 @@ impl Monitor {
                 Some(Ok(repository)) => repository,
                 // A pipeline that is gone, or a source that cannot say, names none.
                 None | Some(Err(WatchError::Gone)) => None,
-                Some(Err(WatchError::Transient { retry_after_ms })) => {
+                Some(Err(WatchError::Transient { retry_after_ms, .. })) => {
                     let errors = self.pipeline_retry.get(&key).map_or(0, |retry| retry.1) + 1;
                     let backoff = self
                         .config
@@ -569,7 +608,7 @@ impl Monitor {
                     return true;
                 }
                 let update = JobUpdate {
-                    latest: BTreeMap::from([(WATCH_STATE_KEY.to_owned(), None)]),
+                    latest: recovered(),
                     ..JobUpdate::default()
                 };
                 let renewed = self.store.update(checkout, id, token, update).is_ok();
@@ -587,23 +626,43 @@ impl Monitor {
                 log_failure(finished, "finish", checkout, id);
                 return false;
             }
-            Err(WatchError::Transient { retry_after_ms }) => {
+            Err(WatchError::Transient {
+                retry_after_ms,
+                reason,
+            }) => {
                 watched.errors = watched.errors.saturating_add(1);
                 let doubled = config
                     .poll_ms
                     .saturating_mul(1_u64 << watched.errors.min(20))
                     .min(config.max_error_ms.max(config.poll_ms));
                 watched.next_poll_ms = now.saturating_add(doubled.max(retry_after_ms.unwrap_or(0)));
-                if retrying && now < watched.next_renew_ms {
+                // HS2-SG75V9: the outage start is read from the stored Job, so a repeated
+                // failure or a new monitor keeps when it began.
+                let since = job
+                    .latest
+                    .get(UNREACHABLE_SINCE_KEY)
+                    .filter(|since| since.parse::<u64>().is_ok());
+                let same_reason = job
+                    .latest
+                    .get(UNREACHABLE_REASON_KEY)
+                    .is_some_and(|code| code == reason.code());
+                if retrying && since.is_some() && same_reason && now < watched.next_renew_ms {
                     return true;
                 }
-                // The first failure is recorded once; it also renews the lease, because
-                // the monitor itself is alive.
+                // The first failure, or a new reason, is recorded once; it also renews the
+                // lease, because the monitor itself is alive.
                 let update = JobUpdate {
-                    latest: BTreeMap::from([(
-                        WATCH_STATE_KEY.to_owned(),
-                        Some("retrying".to_owned()),
-                    )]),
+                    latest: BTreeMap::from([
+                        (WATCH_STATE_KEY.to_owned(), Some("retrying".to_owned())),
+                        (
+                            UNREACHABLE_SINCE_KEY.to_owned(),
+                            Some(since.cloned().unwrap_or_else(|| now.to_string())),
+                        ),
+                        (
+                            UNREACHABLE_REASON_KEY.to_owned(),
+                            Some(reason.code().to_owned()),
+                        ),
+                    ]),
                     ..JobUpdate::default()
                 };
                 let renewed = self.store.update(checkout, id, token, update).is_ok();
@@ -622,7 +681,7 @@ impl Monitor {
             .into_iter()
             .map(|(key, value)| (key, Some(value)))
             .collect();
-        latest.insert(WATCH_STATE_KEY.to_owned(), None);
+        latest.extend(recovered());
         if !matches!(observation.state, Observed::Waiting | Observed::Running) {
             latest.entry(CURRENT_STEP_KEY.to_owned()).or_insert(None);
         }
@@ -668,6 +727,19 @@ impl Monitor {
             }
         }
     }
+}
+
+/// The latest values a successful poll clears: the retry state and the outage it
+/// recorded (HS2-SG75V9).
+fn recovered() -> BTreeMap<String, Option<String>> {
+    [
+        WATCH_STATE_KEY,
+        UNREACHABLE_SINCE_KEY,
+        UNREACHABLE_REASON_KEY,
+    ]
+    .into_iter()
+    .map(|key| (key.to_owned(), None))
+    .collect()
 }
 
 /// A provider's refusal text, cut to one bounded line for the record.

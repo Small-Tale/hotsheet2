@@ -76,13 +76,57 @@ export const CI_RUN_IDENTITY_KEYS: ReadonlySet<string> = new Set([
   'run_status',
 ]);
 
-/** Producer latest-values a reader acts on, under humanized labels rather than raw keys. */
-export function jobDetailFields(job: JobView): Array<{ key: string; label: string; value: string }> {
+/**
+ * HS2-SG75V9: the latest values a Job monitor writes while its polls fail: the retry state, when
+ * the outage began (epoch ms) and the reason code of the latest failure.
+ */
+export const WATCH_OUTAGE_KEYS = {
+  state: 'watch',
+  since: 'unreachable_since',
+  reason: 'unreachable_reason',
+} as const;
+
+const OUTAGE_REASONS: Readonly<Record<string, string>> = {
+  offline: 'offline',
+  credentials: 'credentials refused',
+  rate_limited: 'rate limited',
+  server: 'server error',
+};
+
+/** Date and time, because an outage can outlast a day. */
+export const jobDetailClock = (ms: number) =>
+  new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+const humanize = (key: string) => {
+  const words = key.replace(/[_-]+/gu, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/**
+ * Producer latest-values a reader acts on, under humanized labels rather than raw keys. HS2-SG75V9:
+ * a recorded outage reads as one "Provider: unreachable since <time> (<reason>)" line in place of
+ * the bare retry state, with the orchestration run's "Unreachable since" wording (HS2-7QHWHJ).
+ */
+export function jobDetailFields(
+  job: JobView,
+  clock: (ms: number) => string = jobDetailClock,
+): Array<{ key: string; label: string; value: string }> {
+  const since = Number(job.latest[WATCH_OUTAGE_KEYS.since]);
+  const outage = Number.isSafeInteger(since) && since > 0;
+  const reasonCode = job.latest[WATCH_OUTAGE_KEYS.reason];
   return Object.entries(job.latest)
     .filter(([key]) => !(job.kind.family === 'watch' && CI_RUN_IDENTITY_KEYS.has(key)))
+    .filter(([key]) => !(outage && (key === WATCH_OUTAGE_KEYS.since || key === WATCH_OUTAGE_KEYS.reason)))
     .map(([key, value]) => {
-      const words = key.replace(/[_-]+/gu, ' ').trim();
-      return { key, label: words.charAt(0).toUpperCase() + words.slice(1), value };
+      if (outage && key === WATCH_OUTAGE_KEYS.state) {
+        const reason = reasonCode ? (OUTAGE_REASONS[reasonCode] ?? humanize(reasonCode).toLowerCase()) : undefined;
+        return {
+          key,
+          label: 'Provider',
+          value: `unreachable since ${clock(since)}${reason ? ` (${reason})` : ''}`,
+        };
+      }
+      return { key, label: humanize(key), value };
     });
 }
 

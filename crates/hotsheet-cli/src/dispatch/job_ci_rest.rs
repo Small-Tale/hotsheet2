@@ -223,9 +223,7 @@ impl UreqCiRestApi {
 
 impl GithubApi for UreqCiRestApi {
     fn send(&mut self, request: &ApiRequest) -> Result<ApiResponse, ApiUnavailable> {
-        let unavailable = ApiUnavailable {
-            retry_after_ms: Some(NO_TOKEN_RETRY_MS),
-        };
+        let unavailable = ApiUnavailable::no_credentials(NO_TOKEN_RETRY_MS);
         let base = self.base.clone().ok_or(unavailable)?;
         let (header, value, _) = self.provider.authorization(env_value).ok_or(unavailable)?;
         let mut headers = vec![
@@ -246,9 +244,7 @@ impl GithubApi for UreqCiRestApi {
         let response = self
             .transport
             .request(method, &url, &headers, request.body.as_ref())
-            .map_err(|_| ApiUnavailable {
-                retry_after_ms: None,
-            })?;
+            .map_err(|_| ApiUnavailable::offline())?;
         Ok(ApiResponse {
             status: response.status,
             etag: response.headers.get("etag").cloned(),

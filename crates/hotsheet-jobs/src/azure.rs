@@ -225,11 +225,7 @@ impl<A: GithubApi> AzurePipelinesSource<A> {
             if_none_match: None,
             body: None,
         };
-        self.api
-            .send(&request)
-            .map_err(|unavailable| WatchError::Transient {
-                retry_after_ms: unavailable.retry_after_ms,
-            })
+        self.api.send(&request).map_err(WatchError::from)
     }
 
     /// A build's timeline. `None` when the build has none yet or it cannot be read;

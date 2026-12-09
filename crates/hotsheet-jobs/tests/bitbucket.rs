@@ -427,6 +427,32 @@ fn hs2_bwf72s_red_is_not_judged_again_until_rerun_and_stop_reaches_only_the_comm
     assert_eq!(gate(&fx), GateState::Cancelled);
 }
 
+/// HS2-SG75V9: a refused read is retried and records why, through the shared status
+/// classification every CI source uses.
+#[test]
+fn hs2_sg75v9_a_refused_read_records_why() {
+    for (status, reason) in [
+        (401, "credentials"),
+        (403, "credentials"),
+        (429, "rate_limited"),
+        (500, "server"),
+    ] {
+        let fx = fixture();
+        let api = FakeBitbucket::default();
+        let job =
+            ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+        api.serve(
+            &format!("{REPO}/pipelines/?target.ref_name=main&sort=-created_on&pagelen=30"),
+            status,
+            json!({"type": "error", "error": {"message": "synthetic"}}),
+        );
+        watcher(&fx, &api).tick().unwrap();
+        let seen = fx.get(&job.id);
+        assert_eq!(seen.latest["unreachable_reason"], reason, "{status}");
+        assert_eq!(seen.latest["watch"], "retrying", "{status}");
+    }
+}
+
 #[test]
 fn hs2_bwf72s_credentials_and_rate_limits_keep_the_last_observation_and_404_ends_it() {
     let fx = fixture();

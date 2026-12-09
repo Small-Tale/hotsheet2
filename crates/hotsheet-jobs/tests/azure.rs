@@ -390,6 +390,29 @@ fn hs2_jz1dd2_cancel_patches_only_the_commits_unfinished_build() {
     assert_eq!(gate(&fx), GateState::Cancelled);
 }
 
+/// HS2-SG75V9: a refused read is retried and records why, through the shared status
+/// classification every CI source uses.
+#[test]
+fn hs2_sg75v9_a_refused_read_records_why() {
+    for (status, reason) in [
+        (203, "credentials"),
+        (401, "credentials"),
+        (403, "credentials"),
+        (429, "rate_limited"),
+        (503, "server"),
+    ] {
+        let fx = fixture();
+        let api = FakeAzure::default();
+        let job =
+            ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+        api.serve(LIST, status, json!("<html>Sign in</html>"));
+        watcher(&fx, &api).tick().unwrap();
+        let seen = fx.get(&job.id);
+        assert_eq!(seen.latest["unreachable_reason"], reason, "{status}");
+        assert_eq!(seen.latest["watch"], "retrying", "{status}");
+    }
+}
+
 #[test]
 fn hs2_jz1dd2_credentials_and_rate_limits_keep_the_last_observation_and_404_ends_it() {
     let fx = fixture();

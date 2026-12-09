@@ -80,7 +80,17 @@ export function resetJobsDemo() {
         kind: { family: 'watch', name: 'github-actions' },
         job_key: 'github:synthetic/repo:main:ci.yml',
         created_ms: 1_800_000_000_000 + index,
-        latest: { run_id: '4776', run_attempt: '1' },
+        // HS2-SG75V9: the newer watch's polls are failing; its details show since when and why.
+        latest:
+          index === 1
+            ? {
+                run_id: '4776',
+                run_attempt: '1',
+                watch: 'retrying',
+                unreachable_since: String(1_800_000_000_000 - 3_600_000),
+                unreachable_reason: 'offline',
+              }
+            : { run_id: '4776', run_attempt: '1' },
         feed: { first_seq: 1, next_seq: 1 },
       }),
     ),

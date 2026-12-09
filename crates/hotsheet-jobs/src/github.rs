@@ -10,7 +10,9 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::model::{ExternalRef, Job, Outcome};
-use crate::monitor::{CancelReply, Observation, Observed, Poll, WatchError, WatchSource};
+use crate::monitor::{
+    CancelReply, Observation, Observed, Poll, Unreachable, WatchError, WatchSource,
+};
 use crate::steps::{Step, StepStatus};
 
 /// The Job kind name and the `external.system` of a CI watch.
@@ -510,6 +512,36 @@ pub struct ApiResponse {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ApiUnavailable {
     pub retry_after_ms: Option<u64>,
+    /// HS2-SG75V9: [`Unreachable::Offline`] when the request got no answer, or
+    /// [`Unreachable::Credentials`] when it was never sent for want of a token or host.
+    pub reason: Unreachable,
+}
+
+impl ApiUnavailable {
+    /// The request was sent and got no answer.
+    pub fn offline() -> Self {
+        Self {
+            retry_after_ms: None,
+            reason: Unreachable::Offline,
+        }
+    }
+
+    /// The request was not sent: no token or host is configured. Retried after `retry_after_ms`.
+    pub fn no_credentials(retry_after_ms: u64) -> Self {
+        Self {
+            retry_after_ms: Some(retry_after_ms),
+            reason: Unreachable::Credentials,
+        }
+    }
+}
+
+impl From<ApiUnavailable> for WatchError {
+    fn from(unavailable: ApiUnavailable) -> Self {
+        Self::Transient {
+            retry_after_ms: unavailable.retry_after_ms,
+            reason: unavailable.reason,
+        }
+    }
 }
 
 /// The only way this crate reaches GitHub. The CLI supplies the HTTP implementation;
@@ -795,11 +827,7 @@ impl<A: GithubApi> GithubActionsSource<A> {
             if_none_match: etag,
             body: None,
         };
-        self.api
-            .send(&request)
-            .map_err(|unavailable| WatchError::Transient {
-                retry_after_ms: unavailable.retry_after_ms,
-            })
+        self.api.send(&request).map_err(WatchError::from)
     }
 
     fn relation(
@@ -841,9 +869,20 @@ impl<A: GithubApi> GithubActionsSource<A> {
     }
 }
 
+/// An answer a source cannot use, as a failure to try again, classified by its status
+/// (HS2-SG75V9). Shared by every CI source. A spent rate limit answers 403 with a retry
+/// delay; a refused credential answers 401 or 403 without one.
 pub(crate) fn transient(response: &ApiResponse) -> WatchError {
+    let reason = match response.status {
+        429 => Unreachable::RateLimited,
+        403 if response.retry_after_ms.is_some() => Unreachable::RateLimited,
+        // Azure DevOps answers 203 with its sign-in page for a credential it refuses.
+        203 | 401 | 403 => Unreachable::Credentials,
+        _ => Unreachable::Server,
+    };
     WatchError::Transient {
         retry_after_ms: response.retry_after_ms,
+        reason,
     }
 }
 

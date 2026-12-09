@@ -282,11 +282,7 @@ impl<A: GithubApi> BuildkiteSource<A> {
             if_none_match: None,
             body: None,
         };
-        self.api
-            .send(&request)
-            .map_err(|unavailable| WatchError::Transient {
-                retry_after_ms: unavailable.retry_after_ms,
-            })
+        self.api.send(&request).map_err(WatchError::from)
     }
 }
 

@@ -153,6 +153,43 @@ describe('HS2-JR20NM Job boundary and presentation', () => {
         { key: 'watch', label: 'Watch', value: 'retrying' },
       ]);
     });
+    it('HS2-SG75V9 shows a recorded outage as one provider line with its start and reason', () => {
+      const clock = (ms: number) => `at ${ms}`;
+      const watch = demoJob({ kind: { family: 'watch', name: 'github-actions' }, latest: ciLatest });
+      const outage = (reason?: string) => ({
+        ...watch,
+        latest: {
+          ...ciLatest,
+          watch: 'retrying',
+          unreachable_since: '1800000000000',
+          ...(reason === undefined ? {} : { unreachable_reason: reason }),
+        },
+      });
+      for (const [code, text] of [
+        ['offline', 'offline'],
+        ['credentials', 'credentials refused'],
+        ['rate_limited', 'rate limited'],
+        ['server', 'server error'],
+        ['future_reason', 'future reason'],
+      ] as const)
+        expect(jobDetailFields(outage(code), clock)).toEqual([
+          { key: 'watch', label: 'Provider', value: `unreachable since at 1800000000000 (${text})` },
+        ]);
+      expect(jobDetailFields(outage(), clock)).toEqual([
+        { key: 'watch', label: 'Provider', value: 'unreachable since at 1800000000000' },
+      ]);
+      // A record from before HS2-SG75V9, or an unreadable start, keeps the bare retry state.
+      expect(jobDetailFields({ ...watch, latest: { watch: 'retrying', unreachable_since: 'soon' } }, clock)).toEqual([
+        { key: 'watch', label: 'Watch', value: 'retrying' },
+        { key: 'unreachable_since', label: 'Unreachable since', value: 'soon' },
+      ]);
+      // Recovery clears every key, so nothing is left to show.
+      expect(jobDetailFields(watch, clock)).toEqual([]);
+      // The default clock names the date, because an outage can outlast a day.
+      expect(jobDetailFields(outage('offline'))[0]?.value).toContain(
+        new Date(1_800_000_000_000).toLocaleString(undefined, { month: 'short', day: 'numeric' }),
+      );
+    });
     it('keeps other producer values under humanized labels, never raw snake_case keys', () => {
       const runner = demoJob({
         kind: { family: 'owned', name: 'vitest' },

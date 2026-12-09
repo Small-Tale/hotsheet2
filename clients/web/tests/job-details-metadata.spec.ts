@@ -103,3 +103,93 @@ test('HS2-1ZVWK0 an expanded CI watch Job shows no raw run metadata @ci-webkit',
     await server.stop(page);
   }
 });
+
+// HS2-SG75V9: a CI watch whose polls fail shows since when and why, in place of the bare
+// "Watch: retrying". Only a CI monitor writes these latest values, so the route presents the real
+// server's reported Job as a GitHub Actions watch whose provider has been offline for an hour.
+test('HS2-SG75V9 a retrying CI watch shows since when and why its provider is unreachable @ci-webkit', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const server = await realTicketServer({
+    seed: (fixture) => seedLocalGitTickets(fixture, [{ status: 'started', count: 1 }]).then(() => undefined),
+  });
+  const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+  const since = Date.now() - 3_600_000;
+  try {
+    const job = await server.request<JobView>(`/checkouts/${server.checkoutId}/jobs/report`, 'POST', {
+      action: 'start',
+      title: 'CI on main for 8c88cd7',
+      job_key: 'synthetic-ci',
+    });
+    await page.route(`**${apiPath}/**`, async (route) => {
+      const incoming = new URL(route.request().url());
+      const endpoint = incoming.pathname.slice(apiPath.length);
+      const response = await proxyFetch(route, {
+        url: `${server.url}${endpoint}${incoming.search}`,
+        headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        timeout: 60_000,
+      });
+      if (endpoint !== `/checkouts/${server.checkoutId}/jobs`) return route.fulfill({ response });
+      const jobs = (await response.json()) as JobsPage;
+      for (const item of jobs.jobs) {
+        item.kind = { family: 'watch', name: 'github-actions' };
+        item.latest = {
+          run_id: '47766293766',
+          run_status: 'in_progress',
+          watch: 'retrying',
+          unreachable_since: String(since),
+          unreachable_reason: 'offline',
+        };
+      }
+      return route.fulfill({ response, json: jobs });
+    });
+    await routeProjectChangeSocket(page, server, server.checkoutId);
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+      route.fulfill({
+        status: 201,
+        json: { id: server.checkoutId, root: server.root, name: 'Synthetic CI', stores: [server.store], apiPath },
+      }),
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByRole('button', { name: 'Columns View', exact: true }).click();
+    const summary = page.locator('[data-column-id="started"]').locator(`[data-job-id="${job.id}"]`);
+    await summary.getByRole('option').click();
+    const details = page.locator(`[data-job-inspector="${job.id}"]`);
+    const line = details.locator('[data-key="latest:watch"]');
+    const when = await page.evaluate(
+      (ms) =>
+        new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+      since,
+    );
+    await expect(line).toHaveText(`Provider: unreachable since ${when} (offline)`);
+    for (const raw of ['Watch: retrying', 'unreachable_since', 'unreachable_reason', String(since)])
+      await expect(details).not.toContainText(raw);
+
+    await page.mouse.move(2, 2);
+    let previousWidth = 1440;
+    for (const [label, width] of [
+      ['wide', 1440],
+      ['medium', 900],
+      ['narrow', 390],
+      ['wide-again', 1440],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      if (isMobileViewport(width) && !isMobileViewport(previousWidth)) await summary.getByRole('option').click();
+      previousWidth = width;
+      await expect(line).toBeInViewport();
+      await waitForSettledMotion(page);
+      await page.screenshot({ path: testInfo.outputPath(`unreachable-${label}-${width}.png`), animations: 'disabled' });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await details.screenshot({ path: testInfo.outputPath('unreachable-dark.png'), animations: 'disabled' });
+    expect(errors).toEqual([]);
+  } finally {
+    await server.stop(page);
+  }
+});

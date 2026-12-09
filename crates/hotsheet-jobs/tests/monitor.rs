@@ -12,7 +12,8 @@ use hotsheet_jobs::{
     CURRENT_STEP_KEY, CancelReply, Capabilities, ExternalRef, FIXTURE_KIND, FeedLine,
     FixtureWatchSource, Job, Liveness, Monitor, MonitorConfig, MonitorControl, MonitorExit,
     NoProbe, Observation, Observed, Outcome, Poll, ProducerFamily, Status, Step, StepStatus,
-    WATCH_STATE_KEY, Wake, WatchError, WatchSource,
+    UNREACHABLE_REASON_KEY, UNREACHABLE_SINCE_KEY, Unreachable, WATCH_STATE_KEY, Wake, WatchError,
+    WatchSource,
 };
 
 const POLL_MS: u64 = 100;
@@ -285,10 +286,12 @@ fn failed_polls_back_off_keep_the_lease_and_clear_when_the_source_recovers() {
     for _ in 0..6 {
         source.push(Err(WatchError::Transient {
             retry_after_ms: None,
+            reason: Unreachable::Server,
         }));
     }
     source.push(Err(WatchError::Transient {
         retry_after_ms: Some(5_000),
+        reason: Unreachable::RateLimited,
     }));
     source.observe(Observed::Running);
     let mut monitor = monitor(&fx, "monitor-a", &source);
@@ -312,6 +315,84 @@ fn failed_polls_back_off_keep_the_lease_and_clear_when_the_source_recovers() {
     let job = fx.get(&job.id);
     assert!(!job.latest.contains_key(WATCH_STATE_KEY));
     assert_eq!(job.lease.unwrap().generation, 1);
+}
+
+fn unreachable(reason: Unreachable) -> Result<Poll, WatchError> {
+    Err(WatchError::Transient {
+        retry_after_ms: None,
+        reason,
+    })
+}
+
+/// Step on the clock until the source has been polled once more.
+fn poll_once(fx: &Fixture, monitor: &mut Monitor, source: &Scripted) {
+    let polled = source.polls().len();
+    while source.polls().len() == polled {
+        let tick = monitor.tick().unwrap();
+        if source.polls().len() == polled {
+            fx.clock.set(tick.next_wake_ms.max(fx.store.now_ms() + 1));
+        }
+    }
+}
+
+/// HS2-SG75V9: an outage records when it began and why. Later failures and a new monitor
+/// keep the start, a new reason replaces the reason, and the first good poll clears both.
+#[test]
+fn hs2_sg75v9_an_outage_keeps_its_start_across_failures_and_restarts_until_a_poll_succeeds() {
+    let fx = fixture();
+    let source = Scripted::default();
+    let job = fx.create(ProducerFamily::Watch);
+    let outage = |fx: &Fixture| {
+        let job = fx.get(&job.id);
+        (
+            job.latest.get(UNREACHABLE_SINCE_KEY).cloned(),
+            job.latest.get(UNREACHABLE_REASON_KEY).cloned(),
+        )
+    };
+    source.observe(Observed::Running);
+    source.push(unreachable(Unreachable::Offline));
+    source.push(unreachable(Unreachable::Offline));
+    source.push(unreachable(Unreachable::Credentials));
+    let mut first = monitor(&fx, "monitor-a", &source);
+    first.tick().unwrap();
+    assert_eq!(outage(&fx), (None, None));
+
+    // The first failure sets the start.
+    poll_once(&fx, &mut first, &source);
+    let began = fx.store.now_ms().to_string();
+    assert_eq!(outage(&fx), (Some(began.clone()), Some("offline".into())));
+    assert_eq!(fx.get(&job.id).latest[WATCH_STATE_KEY], "retrying");
+
+    // A repeated failure keeps it; a new reason keeps it and replaces the reason.
+    poll_once(&fx, &mut first, &source);
+    assert_eq!(outage(&fx), (Some(began.clone()), Some("offline".into())));
+    poll_once(&fx, &mut first, &source);
+    assert_eq!(
+        outage(&fx),
+        (Some(began.clone()), Some("credentials".into()))
+    );
+
+    // A new monitor reads the start from the Job instead of restarting it.
+    first.release_all();
+    fx.clock.advance(POLL_MS);
+    source.push(unreachable(Unreachable::Server));
+    let mut second = monitor(&fx, "monitor-b", &source);
+    poll_once(&fx, &mut second, &source);
+    assert_eq!(fx.get(&job.id).lease.unwrap().owner, "monitor-b");
+    assert_eq!(outage(&fx), (Some(began), Some("server".into())));
+
+    // The first good poll, even an unchanged one, clears the outage.
+    poll_once(&fx, &mut second, &source);
+    assert_eq!(outage(&fx), (None, None));
+    assert!(!fx.get(&job.id).latest.contains_key(WATCH_STATE_KEY));
+
+    // A later outage starts afresh.
+    source.push(unreachable(Unreachable::Offline));
+    poll_once(&fx, &mut second, &source);
+    assert_eq!(
+        outage(&fx),
+        (Some(fx.store.now_ms().to_string()), Some("offline".into()))
+    );
 }
 
 #[test]
