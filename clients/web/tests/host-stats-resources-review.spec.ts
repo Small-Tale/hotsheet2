@@ -928,3 +928,106 @@ test('HS2-KJH8H0 holds the Storage and Network I/O numeric columns still while t
     await server.stop(page);
   }
 });
+
+/** Painted text extents of the Network I/O interface table: its headers and each row's Down and Up values. */
+async function networkColumns(card: Locator) {
+  return card.evaluate(async (root) => {
+    await document.fonts.ready;
+    const painted = (node: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const box = range.getBoundingClientRect();
+      return { left: box.left, right: box.right, text: node.textContent.trim() };
+    };
+    const grid = root.querySelector('.host-stats-page__network-grid')!;
+    const cells = [...grid.children];
+    const headers = cells.slice(0, 3).map(painted);
+    const rows = [];
+    for (let index = 3; index + 2 < cells.length; index += 3)
+      rows.push({
+        down: painted(cells[index + 1].querySelector('.stable-value__value')!),
+        up: painted(cells[index + 2].querySelector('.stable-value__value')!),
+        downSlot: cells[index + 1].getBoundingClientRect().right,
+        upSlot: cells[index + 2].getBoundingClientRect().right,
+      });
+    return { headers, rows, gap: Number.parseFloat(getComputedStyle(grid).columnGap) };
+  });
+}
+
+test('HS2-NKXKVY always keeps a visible gap between the Network I/O Down and Up values', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    // The reviewer's capture (`<0.1 MB/s` in both columns of en0), then mixes where each column's value is
+    // short, long or at the max-value template, on interfaces with short and long names.
+    const steps = [
+      { down: 20_000, up: 30_000 },
+      { down: 888_800_000, up: 888_800_000 },
+      { down: 20_000, up: 888_800_000 },
+      { down: 888_800_000, up: 0 },
+      { down: 1_200_000_000, up: 4_000 },
+    ];
+    const frame = (step: (typeof steps)[number]) => {
+      const hardware = demoHardwareFrame(now);
+      const link = { receive_bytes_per_second: step.down, transmit_bytes_per_second: step.up };
+      hardware.readings!.network = {
+        status: 'ready',
+        aggregate: link,
+        interfaces: [
+          { id: 'en0', name: 'en0', kind: 'ethernet', counted: true, rates: link },
+          {
+            id: 'bridge100',
+            name: 'bridge100-synthetic-long-name',
+            kind: 'virtual',
+            counted: true,
+            rates: { receive_bytes_per_second: step.up, transmit_bytes_per_second: step.down },
+          },
+        ],
+      };
+      return hardware;
+    };
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { host, publish } = await openHostStatsPage(page, server, {
+      snapshot: hostSnapshot(now),
+      hardware: frame(steps[0]),
+    });
+    const card = host.locator('[aria-label="Active network interfaces"]');
+    const firstValue = card.locator('.host-stats-page__network-grid .stable-value__value').first();
+    await expect(firstValue).toHaveText('<0.1 MB/s', { timeout: 30_000 });
+    let current = 0;
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [index, width] of WIDTHS.entries()) {
+        await showProjectSidebarAt(page, width);
+        await settled(page, host);
+        for (let turn = 0; turn < steps.length; turn++) {
+          const label = `${scheme} ${width} step ${current}`;
+          await expect(firstValue).toHaveText(formatByteRate(steps[current].down));
+          const { headers, rows, gap } = await networkColumns(card);
+          expect(gap, label).toBeGreaterThan(0);
+          expect(rows, label).toHaveLength(2);
+          for (const row of rows) {
+            // The painted Down value ends at least one column gap before the painted Up value starts.
+            expect(row.up.left - row.down.right, `${label} ${row.down.text}|${row.up.text}`).toBeGreaterThanOrEqual(
+              gap - 0.5,
+            );
+            // Each value stays inside its own column, end-aligned under its header.
+            expect(row.down.right, label).toBeLessThanOrEqual(row.downSlot + 0.5);
+            expect(row.up.right, label).toBeLessThanOrEqual(row.upSlot + 0.5);
+            expect(Math.abs(row.down.right - headers[1].right), `${label} Down`).toBeLessThanOrEqual(1);
+            expect(Math.abs(row.up.right - headers[2].right), `${label} Up`).toBeLessThanOrEqual(1);
+          }
+          await expectTextsInside(card, label);
+          if (current === 0)
+            await card.screenshot({ path: testInfo.outputPath(`hs2-nkxkvy-${scheme}-${index}-${width}.png`) });
+          current = (current + 1) % steps.length;
+          publish(frame(steps[current]));
+        }
+      }
+    }
+  } finally {
+    await server.stop(page);
+  }
+});

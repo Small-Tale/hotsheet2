@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import type { HostHardwareRow } from '../host-hardware-readings';
@@ -133,6 +136,21 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(markup).toContain('data-stable-template="888.8 MB/s"');
     expect(markup).not.toContain('data-stable-template="888.8 ops/s"');
     expect(markup).toMatch(/host-stats-page__operations"><\/span>/);
+  });
+
+  it("HS2-NKXKVY separates every interface row's Down and Up values by a column gap", () => {
+    const markup = String(HostStatsPage({ readings: hostGaugeDemoReadings }));
+    const grid = markup.slice(markup.indexOf('host-stats-page__network-grid'));
+    // Each row is a name cell then two end-aligned template-width value slots, one per column.
+    const slots = grid.match(/class="stable-value" data-align="end" data-stable-template="888\.8 MB\/s"/g) ?? [];
+    expect(slots).toHaveLength((grid.match(/data-network-interface=/g) ?? []).length * 2);
+    const css = readFileSync(resolve(import.meta.dirname, 'host-stats-page.css'), 'utf8');
+    const rule = css.slice(
+      css.indexOf('.host-stats-page__network-grid {'),
+      css.indexOf('}', css.indexOf('.host-stats-page__network-grid {')),
+    );
+    expect(rule).toContain('grid-template-columns: minmax(0, 1fr) max-content max-content;');
+    expect(rule).toMatch(/column-gap: var\(--kui-space-xs\);/);
   });
 
   it('HS2-1XG2G9 centers the Network I/O down/up totals on their own line under the title', () => {

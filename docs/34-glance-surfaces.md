@@ -252,7 +252,8 @@ final annotation: the host/update metadata shares the Resources header's left ed
   operations rate moves under its throughput (HS2-V16J2X). Each throughput, operations and interface
   Down/Up value is at least as wide as its column's widest expected value, `888.8 MB/s` or `888.8 ops/s`,
   with tabular digits, so the columns hold still as values change; a wider value still shows whole
-  (HS2-KJH8H0, `StableValue`). Network uses directional icons and fixed Interface/Down/Up columns;
+  (HS2-KJH8H0, `StableValue`). The Down and Up values of an interface row are always at least one column
+  gap apart, whatever their lengths (HS2-NKXKVY). Network uses directional icons and fixed Interface/Down/Up columns;
   interfaces whose real RX and TX rates are both zero are omitted (HS2-36NG1C, HS2-CS9NXD,
   HS2-TB428B). Under the Network heading its box is titled "I/O" (HS2-7NM16H), and its down/up totals are
   centered on their own line under the title, above the interface table (HS2-1XG2G9). Interfaces the
