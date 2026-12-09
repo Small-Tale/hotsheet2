@@ -8,6 +8,40 @@ export interface SearchProjectionState {
 }
 
 /**
+ * The search a projection state asks for: its trimmed text and its chips, with their offsets
+ * (HS2-BK1A5F). Whitespace the user adds or removes around the text leaves it unchanged.
+ */
+export function searchProjectionSignature(state: SearchProjectionState): string {
+  return JSON.stringify([state.query.trim(), state.tokens]);
+}
+
+/** The search last sent: its signature and the search generation it was sent under. */
+export interface IssuedSearch {
+  readonly signature: string;
+  readonly generation: number;
+}
+
+/**
+ * Whether the search already sent still answers a newly published state, so publishing it needs no
+ * new request (HS2-BK1A5F): it asks for the same search, nothing has superseded that search since
+ * (a sort, scope, or edit bumps the generation), and no other search is waiting to start. A search
+ * that was armed and then held off by typing bumped the generation, so it is never skipped.
+ */
+export function issuedSearchCovers(
+  issued: IssuedSearch | undefined,
+  next: SearchProjectionState,
+  generation: number,
+  searchArmed: boolean,
+): boolean {
+  return (
+    !searchArmed &&
+    issued !== undefined &&
+    issued.generation === generation &&
+    issued.signature === searchProjectionSignature(next)
+  );
+}
+
+/**
  * Whether a search edit changes what the rest of the app shows beyond the typed text: a chip was
  * committed, removed, or reordered, or the search text was cleared (HS2-X72PD6). These publish at
  * once; plain typing waits for a pause. The first character typed into an empty search is plain

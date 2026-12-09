@@ -5,6 +5,8 @@ import type { InlineSearchToken } from './inline-search';
 import {
   createSearchProjection,
   isStructuralSearchChange,
+  issuedSearchCovers,
+  searchProjectionSignature,
   type SearchProjectionState,
 } from './search-projection-coalescing';
 
@@ -163,5 +165,62 @@ describe('createSearchProjection (HS2-X72PD6)', () => {
     vi.advanceTimersByTime(500);
     expect(published).toEqual([]);
     expect(projection.pending()).toBe(false);
+  });
+});
+
+describe('issuedSearchCovers (HS2-BK1A5F)', () => {
+  const state = (query: string, tokens: InlineSearchToken[] = []): SearchProjectionState => ({ query, tokens });
+  const issued = (query: string, generation: number, tokens: InlineSearchToken[] = []) => ({
+    signature: searchProjectionSignature(state(query, tokens)),
+    generation,
+  });
+
+  it('keeps the sent search when only surrounding whitespace changed', () => {
+    expect(issuedSearchCovers(issued('QQRY00', 4), state('QQRY00 '), 4, false)).toBe(true);
+    expect(issuedSearchCovers(issued('QQRY00', 4), state('  QQRY00'), 4, false)).toBe(true);
+    expect(issuedSearchCovers(issued('QQRY00 ', 4), state('QQRY00'), 4, false)).toBe(true);
+    expect(issuedSearchCovers(issued('QQRY00', 4, [tag('x', 7)]), state('QQRY00 ', [tag('x', 7)]), 4, false)).toBe(
+      true,
+    );
+  });
+
+  it('sends a changed search: other text, chips, or a chip that moved', () => {
+    expect(issuedSearchCovers(issued('QQRY00', 4), state('QQRY0'), 4, false)).toBe(false);
+    expect(issuedSearchCovers(issued('QQRY00', 4), state('QQRY00 x'), 4, false)).toBe(false);
+    expect(issuedSearchCovers(issued('QQRY00', 4), state('QQRY00', [tag('x')]), 4, false)).toBe(false);
+    expect(issuedSearchCovers(issued('a', 4, [tag('x', 1)]), state('a', [tag('x', 0)]), 4, false)).toBe(false);
+    expect(issuedSearchCovers(issued('a', 4, [tag('x')]), state('a', [tag('y')]), 4, false)).toBe(false);
+  });
+
+  it('sends again once anything superseded the sent search, or with nothing sent yet', () => {
+    // A sort, scope switch, or an edit armed and then held off by typing moved the generation on.
+    expect(issuedSearchCovers(issued('QQRY00', 4), state('QQRY00 '), 5, false)).toBe(false);
+    expect(issuedSearchCovers(issued('QQRY00', 4), state('QQRY00 '), 4, true)).toBe(false);
+    expect(issuedSearchCovers(undefined, state('QQRY00'), 0, false)).toBe(false);
+  });
+
+  it('follows a repeated, reversed, and cleared sequence the way the workspace search runs it', () => {
+    let generation = 0,
+      sent: ReturnType<typeof issued> | undefined;
+    const requests: string[] = [];
+    // The workspace search's publish path: skip a covered state, else arm and send a new search.
+    const publish = (next: SearchProjectionState) => {
+      if (issuedSearchCovers(sent, next, generation, false)) return;
+      generation += 2; // scheduleTicketSearch, then refreshTicketSearch
+      sent = { signature: searchProjectionSignature(next), generation };
+      requests.push(next.query.trim());
+    };
+    publish(state('QQRY00'));
+    publish(state('QQRY00 '));
+    publish(state('QQRY00'));
+    publish(state('QQRY00  '));
+    expect(requests).toEqual(['QQRY00']);
+    publish(state('QQRY00 a'));
+    publish(state('QQRY00'));
+    expect(requests).toEqual(['QQRY00', 'QQRY00 a', 'QQRY00']);
+    publish(state(''));
+    publish(state('  '));
+    publish(state('QQRY00'));
+    expect(requests).toEqual(['QQRY00', 'QQRY00 a', 'QQRY00', '', 'QQRY00']);
   });
 });

@@ -36,7 +36,12 @@ import {
 import { restoreInlineSearchCaret } from '../inline-search-caret';
 import type { Project } from '../interactions/types';
 import { customViewSearch } from '../saved-views';
-import { createSearchProjection } from '../search-projection-coalescing';
+import {
+  createSearchProjection,
+  type IssuedSearch,
+  issuedSearchCovers,
+  searchProjectionSignature,
+} from '../search-projection-coalescing';
 import { projectTicketGroups, ticketGroupMatchesSearch, ticketGroupSearchNames } from '../ticket-group-state';
 import { ticketGroupValue } from '../ticket-groups';
 import { createTicketSearchModel, inlineSearchTokens } from '../ticket-search-model';
@@ -159,6 +164,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
 
   let searchTimer: number | undefined,
     searchGeneration = 0,
+    issuedSearch: IssuedSearch | undefined,
     searchPartialWarning = '',
     searchReplacedError = '';
   function updateSearchPartialWarning(message: string) {
@@ -198,6 +204,8 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
         searchTokens.value = [...tokens];
         if (committed) searchHelpOpen.value = false;
       });
+      // HS2-BK1A5F: whitespace that leaves the search unchanged keeps the results already asked for.
+      if (issuedSearchCovers(issuedSearch, { query, tokens }, searchGeneration, searchTimer !== undefined)) return;
       scheduleTicketSearch(coalesced ? 0 : undefined);
     },
   );
@@ -228,7 +236,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
   type EffectiveTicketSearch = ReturnType<typeof effectiveSearch>;
   const isLoneWaitingSearch = (search: EffectiveTicketSearch) =>
     search.text.trim().toLowerCase() === WAITING_ON_YOU_SEARCH;
-  const searchSignature = () => JSON.stringify([searchQuery.value.trim(), searchTokens.value]);
+  const searchSignature = () => searchProjectionSignature({ query: searchQuery.value, tokens: searchTokens.value });
   const searchScopeQuery = (view: TicketScope) => (customTicketViewKey(view) ? {} : ticketViewQuery(view));
   function sortedTicketQuery(query: CheckoutTicketQuery): CheckoutTicketQuery {
     const active = activeWorkspaceSort();
@@ -526,6 +534,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
       countSidebar = !workers && Boolean(barEffective.text || barEffective.tokens.length),
       signature = searchSignature(),
       generation = ++searchGeneration;
+    issuedSearch = { signature, generation };
     if (searchTimer !== undefined) {
       window.clearTimeout(searchTimer);
       searchTimer = undefined;

@@ -35572,26 +35572,44 @@ for (const width of [1280, 390]) {
 }
 
 test('searches indexed ticket details and notes without discarding the full project list', async ({ page }) => {
+  // Each search request as `text@scope`: the selected view's search plus the sidebar's Backlog and
+  // Archive counts (HS2-BK1A5F).
   const searchRequests: string[] = [];
   await mockProject(page);
   page.on('request', (request) => {
     const url = new URL(request.url());
     if (url.pathname.endsWith('/tickets') && url.searchParams.has('text'))
-      searchRequests.push(url.searchParams.get('text')!);
+      searchRequests.push(
+        `${url.searchParams.get('text')}@${url.searchParams.get('status') ?? url.searchParams.get('collection')}`,
+      );
   });
   await page.goto('/');
   await openMockedProject(page);
   await page.getByRole('button', { name: 'Search tickets' }).click();
-  await page.getByRole('searchbox', { name: 'Search tickets' }).fill('QQRY00');
+  const searchbox = page.getByRole('searchbox', { name: 'Search tickets' });
+  await searchbox.fill('QQRY00');
   await expect(page.locator('[data-ticket-slug="HS2-QQRY00"]')).toBeVisible();
   await expect(page.locator('[data-ticket-slug="HS2-SHG7YS"]')).toBeVisible();
   await expect(page.locator('[data-ticket-slug="HS2-DEMO01"]')).toHaveCount(0);
-  await expect.poll(() => searchRequests).toContain('QQRY00');
-  await page.waitForTimeout(250);
-  const settledRequests = searchRequests.length;
+  // HS2-BK1A5F: the sidebar counts follow the search's response, so wait for exactly the search and
+  // both counts rather than a fixed pause a loaded CI runner can outlast; any later request is extra.
+  const settledRequests = ['QQRY00@queue', 'QQRY00@backlog', 'QQRY00@archive'];
+  await expect.poll(() => searchRequests).toHaveLength(settledRequests.length);
+  expect([...searchRequests].sort()).toEqual([...settledRequests].sort());
+  // HS2-PDZE14: leaving the field issues no request; HS2-BK1A5F: nor does whitespace that leaves the
+  // search unchanged, once its typing pause and the search debounce have passed.
   await page.locator('.app-shell__work-area').focus();
   await page.waitForTimeout(250);
-  expect(searchRequests).toHaveLength(settledRequests);
+  expect(searchRequests).toHaveLength(settledRequests.length);
+  await searchbox.focus();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' ');
+  await page.waitForTimeout(500);
+  expect(searchRequests).toHaveLength(settledRequests.length);
+  await page.keyboard.press('Backspace');
+  await page.locator('.app-shell__work-area').focus();
+  await page.waitForTimeout(500);
+  expect(searchRequests).toHaveLength(settledRequests.length);
   await page.screenshot({ path: 'target/visual-captures/hs2-pdze14-search-blur-no-request.png', fullPage: true });
   await page.getByRole('button', { name: 'Clear search' }).click();
   await expect(page.locator('[data-ticket-slug="HS2-DEMO01"]')).toBeVisible();
