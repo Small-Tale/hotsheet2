@@ -4387,10 +4387,11 @@ connection. A project tab's bell counts only those requests, so a request pendin
 project, selected or not, badges that tab alone (HS2-H8TDMP). On a phone, where the
 tabs become the Project select, the same per-project count shows there (HS2-90JEXX). The
 closed select shows the selected project's bell and count beside its name. Each option
-with pending requests gets the bell icon and names its count, e.g. "beta — 2 pending
-notifications". An option that also needs attention keeps the attention icon and names both
-states. Kerf `Select` has no trailing count on a choice yet (`KF-CVW76R`), so the count is
-spelled in the option label until it does. A request that names no open
+with pending requests shows its count as a trailing warning choice badge with the bell glyph
+(Kerf `SelectChoice` `badge`, `KF-CVW76R`); the visible label stays the project name, and the
+option's accessible name spells the count, e.g. "beta — 2 pending notifications" (HS2-49NJRA).
+An option that also needs attention keeps the attention icon and words and its accessible name
+names both states. A request that names no open
 project still reaches every project (HS2-VA5MGY). A
 replayable `permission_resolved` event triggers the same reconciliation, so decisions made
 by another client or transport become history entries instead of silently disappearing;

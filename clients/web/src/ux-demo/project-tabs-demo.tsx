@@ -108,10 +108,11 @@ export function ProjectTabBarDemo() {
         <DemoEvent>{shellEvent.value}</DemoEvent>
       </CatalogExample>
       {/* Per-project pending notifications on the phone picker (HS2-90JEXX): the trigger shows the
-          selected project's bell and count, and each option names its own count. */}
+          selected project's bell and count, and each option shows its own count as a warning choice
+          badge whose meaning its accessible name spells (HS2-49NJRA). */}
       <CatalogExample
         label="Phone Picker Pending Notifications"
-        note="Open Project: Alpha has 1 pending notification, Beta 2, and Gamma needs attention with 3."
+        note="Open Project: Alpha has a 1 badge, Beta 2, and Gamma needs attention with 120, capped at 99+."
         viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}
       >
         <ProjectTabBar
@@ -124,7 +125,7 @@ export function ProjectTabBarDemo() {
               location: 'local',
               attention: true,
               attentionLabel: 'An AI session needs your attention',
-              notificationCount: 3,
+              notificationCount: 120,
             },
             { id: 'pending-demo-delta', name: 'Delta', location: 'local' },
           ]}

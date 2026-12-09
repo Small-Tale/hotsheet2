@@ -114,7 +114,8 @@ test('shows the project tab bell only on projects with their own pending permiss
 });
 
 // HS2-90JEXX: on a phone the project tabs become the Project select; each option and the closed
-// trigger carry the same per-project bell and count the tabs show at wide widths.
+// trigger carry the same per-project bell and count the tabs show at wide widths. Each option's
+// count is a warning choice badge, and its accessible name spells it (HS2-49NJRA).
 test('shows per-project pending permission bells in the phone Project select (HS2-90JEXX)', async ({
   context,
   baseURL,
@@ -159,6 +160,21 @@ test('shows per-project pending permission bells in the phone Project select (HS
       await page.keyboard.press('ArrowDown');
       await expect(option('drafts')).toHaveAccessibleName(drafts);
       await expect(option('other-project')).toHaveAccessibleName(otherProject);
+      for (const [name, accessible] of [
+        ['drafts', drafts],
+        ['other-project', otherProject],
+      ] as const) {
+        // The visible label stays the project name; the count shows only as the warning badge.
+        await expect(option(name)).not.toContainText('pending');
+        const count = / (\d+) pending notifications?$/u.exec(accessible)?.[1];
+        const badge = option(name).locator('.kui-select__option-badge');
+        if (count === undefined) await expect(badge).toHaveCount(0);
+        else {
+          await expect(badge).toBeVisible();
+          await expect(badge).toHaveAttribute('data-tone', 'warning');
+          await expect(badge).toHaveText(count);
+        }
+      }
       await page.keyboard.press('Escape');
       await expect(page.getByRole('listbox', { name: 'Project', exact: true })).toBeHidden();
     };
@@ -209,6 +225,15 @@ test('shows per-project pending permission bells in the phone Project select (HS
       else await expect(triggerBell).toHaveAttribute('data-project-notification-count', '2');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await page.screenshot({ path: testInfo.outputPath(`hs2-90jexx-${label}.png`), animations: 'disabled' });
+      if (isMobileViewport(width)) {
+        // Each picker width keeps the option badges beside their names (HS2-49NJRA).
+        await expectOptions('drafts — 1 pending notification', 'other-project — 2 pending notifications');
+        await select.focus();
+        await page.keyboard.press('ArrowDown');
+        await expect(option('other-project')).toBeVisible();
+        await page.screenshot({ path: testInfo.outputPath(`hs2-49njra-${label}-open.png`), animations: 'disabled' });
+        await page.keyboard.press('Escape');
+      }
     }
     // The phone popup covers the strip; ignoring each prompt uncovers the closed trigger's bell and count.
     const popup = page.locator('[data-component="permission-request-popup"]');
