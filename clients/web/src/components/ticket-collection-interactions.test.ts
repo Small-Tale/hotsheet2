@@ -46,7 +46,11 @@ function keyedRow(key: string, slug: string) {
   rows.set(key, element);
   return element;
 }
+/** Listeners the wiring adds on the root itself (the keyboard menu's `keyup` release, HS2-QF2D1F). */
+const rootListeners = new Map<string, () => void>();
 const root = {
+  addEventListener: (type: string, listener: () => void) => rootListeners.set(type, listener),
+  removeEventListener: (type: string) => rootListeners.delete(type),
   querySelector: (selector: string) => {
     const key = /data-ticket-key="([^"]+)"/.exec(selector)?.[1];
     if (key) return rows.get(key) ?? null;
@@ -92,6 +96,7 @@ function bindings(selected: string[] = []) {
 beforeEach(() => {
   registrations.length = 0;
   rows.clear();
+  rootListeners.clear();
   focused.length = 0;
   vi.stubGlobal('window', { innerWidth: 1440, innerHeight: 900 });
   vi.stubGlobal('CSS', { escape: (value: string) => value });
@@ -200,6 +205,65 @@ describe('wireTicketCollection (HS2-RWY78R)', () => {
       dataset: { contextAction: 'Copy ticket IDs' },
     } as unknown as Element);
     expect(state.onContextAction).toHaveBeenCalledWith('Copy ticket IDs', ['A', 'B'], 'A');
+  });
+
+  it('opens a focused row’s menu from Shift+F10 or the context-menu key, anchored to the row (HS2-QF2D1F)', () => {
+    const state = bindings(['B']);
+    const dispose = wireTicketCollection(root, state);
+    const keydown = handler('keydown', rowSelector),
+      contextmenu = handler('contextmenu', rowSelector),
+      box = { left: 40, top: 100, right: 400, bottom: 132, width: 360, height: 32 },
+      anchored = (slug: string) => Object.assign(row(slug), { getBoundingClientRect: () => box });
+    // An unselected row is selected first, as a secondary click does; the menu anchors to the row.
+    const keyPrevented = vi.fn(),
+      first = event('keydown', { key: 'F10', shiftKey: true, preventDefault: keyPrevented }),
+      a = anchored('A');
+    keydown(first, a);
+    expect(keyPrevented).toHaveBeenCalled();
+    expect(state.select).toHaveBeenCalledWith('A', {}, ['A', 'B', 'C'], a, first);
+    expect(state.setContextMenu).toHaveBeenCalledOnce();
+    expect(state.contextMenu()).toEqual({
+      x: 40,
+      y: 132,
+      trigger: { element: a, placement: 'bottom-start' },
+      ticketKey: 'A',
+    });
+    // Chromium's own contextmenu for the same key only suppresses the browser menu: no second open.
+    const echoPrevented = vi.fn();
+    contextmenu(event('contextmenu', { clientX: 60, clientY: 116, preventDefault: echoPrevented }), a);
+    expect(echoPrevented).toHaveBeenCalled();
+    expect(state.setContextMenu).toHaveBeenCalledOnce();
+    // WebKit sends none: the key coming back up re-arms pointer menus, so the next right-click opens.
+    keydown(event('keydown', { key: 'ContextMenu' }), anchored('B'));
+    expect(state.select).toHaveBeenCalledOnce();
+    expect(state.contextMenu()).toMatchObject({ ticketKey: 'B', trigger: { placement: 'bottom-start' } });
+    rootListeners.get('keyup')!();
+    contextmenu(event('contextmenu', { clientX: 10, clientY: 20 }), row('C'));
+    expect(state.setContextMenu).toHaveBeenCalledTimes(3);
+    expect(state.contextMenu()).toEqual({ x: 10, y: 20, ticketKey: 'C' });
+    // F10 alone, or Shift with another key, is not the menu key.
+    keydown(event('keydown', { key: 'F10' }), anchored('A'));
+    keydown(event('keydown', { key: 'a', shiftKey: true }), anchored('A'));
+    expect(state.setContextMenu).toHaveBeenCalledTimes(3);
+    dispose();
+    expect(rootListeners.has('keyup')).toBe(false);
+  });
+
+  it('keeps the keyboard menu off rows in a worker view and milestone inspector cards (HS2-QF2D1F)', () => {
+    const state = bindings();
+    wireTicketCollection(root, state);
+    const keydown = handler('keydown', rowSelector);
+    for (const marker of ['[data-worker-view]', '[data-milestone-signals="true"]']) {
+      const card = {
+        dataset: { ticketSlug: 'A' },
+        closest: (selector: string) => (selector === marker ? { dataset: { milestoneSignals: 'true' } } : null),
+      } as unknown as HTMLElement;
+      const prevented = vi.fn();
+      keydown(event('keydown', { key: 'F10', shiftKey: true, preventDefault: prevented }), card);
+      expect(prevented).not.toHaveBeenCalled();
+    }
+    expect(state.select).not.toHaveBeenCalled();
+    expect(state.setContextMenu).not.toHaveBeenCalled();
   });
 
   it('selects a whole column and opens the reader on double-click outside controls', () => {

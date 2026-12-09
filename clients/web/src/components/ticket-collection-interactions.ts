@@ -1,9 +1,10 @@
 import { batch, delegate, delegateCapture } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { viewportSafePointerPosition } from '../context-menu-position';
+import { type MenuTrigger, menuTriggerAnchor, viewportSafePointerPosition } from '../context-menu-position';
 import { insideMilestoneSignals } from '../interaction-attrs/milestones';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
+import { isContextMenuKey } from './live-ci-menu-interactions';
 import { insideOrchestrationView } from './orchestration-timeline-interactions';
 import {
   adjacentTicketSlug,
@@ -30,6 +31,8 @@ export interface TicketCollectionMenu {
   readonly ticketKey: string;
   /** HS2-9WXBGF: a menu opened on one ticket outside the collection acts on that ticket alone. */
   readonly qualifiedId?: string;
+  /** HS2-QF2D1F: a keyboard-opened menu anchors to its row and returns focus to it on dismissal. */
+  readonly trigger?: MenuTrigger;
 }
 /** A field a ticket context menu can set on its targets. */
 export type TicketContextField = 'category' | 'priority' | 'status';
@@ -177,18 +180,43 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
       bindings.openReader(keyOf(row), bindings.selectionOrder(row), row);
     }),
   );
+  // A row's menu opens like a secondary click: an unselected row is selected first (HS2-RWY78R).
+  const openRowMenu = (
+    row: HTMLElement,
+    event: MouseEvent | KeyboardEvent,
+    anchor: Omit<TicketCollectionMenu, 'ticketKey'>,
+  ) => {
+    const key = keyOf(row);
+    if (!bindings.selectedKeys().includes(key)) bindings.select(key, {}, bindings.selectionOrder(row), row, event);
+    bindings.setContextMenu({ ...anchor, ticketKey: key });
+  };
+  const ownsRowMenu = (target: Element) => !target.closest('[data-worker-view]') && !outsideCollection(target);
+  // HS2-QF2D1F: WebKit on macOS (and so the Mac app) fires no `contextmenu` for a key, so Shift+F10 and the
+  // context-menu key open the focused row's menu from `keydown`, anchored to the row. Chromium also sends a
+  // `contextmenu` for the key; until the key comes back up, that event only suppresses the browser menu.
+  // Interim app-side handler until Kerf ships a shared keyboard context-menu trigger (KF-0EKJS5).
+  let keyed = false;
+  const release = () => {
+    keyed = false;
+  };
+  root.addEventListener('keyup', release);
+  lifetime.add(() => {
+    root.removeEventListener('keyup', release);
+  });
   lifetime.add(
     delegate(root, 'contextmenu', rowSelector, (event, target) => {
-      if (target.closest('[data-worker-view]') || outsideCollection(target)) return;
+      if (!ownsRowMenu(target)) return;
       event.preventDefault();
-      const pointer = event as MouseEvent,
-        row = target as HTMLElement,
-        key = keyOf(row);
-      if (!bindings.selectedKeys().includes(key)) bindings.select(key, {}, bindings.selectionOrder(row), row, pointer);
-      bindings.setContextMenu({
-        ...viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
-        ticketKey: key,
-      });
+      if (keyed) {
+        keyed = false;
+        return;
+      }
+      const pointer = event as MouseEvent;
+      openRowMenu(
+        target as HTMLElement,
+        pointer,
+        viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
+      );
     }),
   );
   lifetime.add(
@@ -232,6 +260,13 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
       const keyboard = event as KeyboardEvent,
         row = target as HTMLElement,
         key = keyOf(row);
+      if (isContextMenuKey(keyboard)) {
+        if (!ownsRowMenu(row)) return;
+        event.preventDefault();
+        keyed = true;
+        openRowMenu(row, keyboard, menuTriggerAnchor(row, 'start'));
+        return;
+      }
       if (bindings.isSelectAll(keyboard)) {
         event.preventDefault();
         bindings.selectAll(row);

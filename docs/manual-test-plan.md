@@ -343,6 +343,14 @@ a flash to the top. Review the before/after captures attached to HS2-KTXBK2 for
 clipping, row alignment, and any unexpected jump. The browser regression asserts
 the scroll offsets; this visual review checks the rendered transition.
 
+### Ticket row menu from the keyboard in the Mac app (HS2-QF2D1F)
+
+In the Mac app (WKWebView), Tab to a ticket row in List View, in Columns View and in a milestone
+lane, and press Shift+F10, then the context-menu key on a keyboard that has one. Confirm one menu
+opens below the row at its leading edge, the row is selected, arrow keys move through the commands,
+and Escape returns focus to the row. Repeat once in Chromium. The browser regression covers Chromium
+and WebKit; this checks the native WebView and a physical context-menu key.
+
 ### Codex terminal MCP attribution (HS2-MRR6Z0)
 
 CI uses fake Codex parents; this checks an installed Codex against the user's own daemon, which automated runs must not start or stop.

@@ -258,7 +258,7 @@ test('HS2-HW6VED gate evidence annotates selected and deferred browser stages wi
   assert.equal(evidence.deferred.stages[0].defaultEngine, 'webkit');
   assert.match(
     evidence.deferred.summary,
-    /^webkit: drawer-tab-reveal, in-page-drags, milestone-lane-focus, native-prompt-replacements, note-click-reflow, project-live-section, providers, terminal-drawer, ticket-groups; grep @ci-webkit$/,
+    /^webkit: drawer-tab-reveal, in-page-drags, milestone-lane-focus, native-prompt-replacements, note-click-reflow, project-live-section, providers, terminal-drawer, ticket-groups, ticket-row-keyboard-menu; grep @ci-webkit$/,
   );
   assert.ok(evidence.ci.some((row) => row.job === 'browser-full' && row.files === null));
   assert.deepEqual(gateBrowserCoverage([], repo), { stages: [], summary: 'no Playwright tests' });

@@ -86,7 +86,11 @@ collection and its project cache before it is selected, so that first selected p
 can be dragged immediately without a deselect/reselect workaround (HS2-6E9RRS).
 Right-clicking either a list or board TicketRow preserves an existing multi-selection
 (or selects the clicked ticket when necessary) and opens the shared icon-bearing ticket
-menu. Pointer-opened ticket menus retain the raw viewport pointer anchor and delegate
+menu. Shift+F10 or the context-menu key on a focused list, board or milestone-lane TicketRow
+does the same in every engine, including WebKit and the Mac app, which send no keyboard
+`contextmenu` event: the menu opens below the row at its leading edge (above it when it does not fit), and Escape returns focus
+to the row. Chromium's own keyboard `contextmenu` for the same key never opens a second menu
+(HS2-QF2D1F; app-side until Kerf KF-0EKJS5). Pointer-opened ticket menus retain the raw viewport pointer anchor and delegate
 all measured popup flipping and shifting to Web Awesome; the app does not pre-clamp
 against an estimated menu size that can vary with ticket state. If a live ticket update
 replaces the popup or clears its inline anchor, the open menu restores its original
