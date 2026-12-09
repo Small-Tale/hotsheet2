@@ -74,18 +74,18 @@ preview does not execute or issue receipts for them.
 A public signature, generated contract, router, shared input, mixed path set,
 missing baseline, missing consumer, unresolved internal edge, or incomplete or
 ambiguous metadata reports `mode: broad` and keeps the existing gate.
-The `requiredGate` field explicitly says `unchanged
-pending HS2-DAA8AB`; `scripts/check.sh`, the push hook, and exact-input receipts
+The `requiredGate` field says the preview never replaces a selected stage
+(HS2-DAA8AB); `scripts/check.sh`, the push hook, and exact-input receipts
 still use the same required stage selection. Synthetic mutation tests pin both
 candidate paths and compare private, public-contract, and cross-package plans
 against the complete checked-in stage catalog. The measured required
 edit-to-green reduction is **0 seconds** at this stage because the preview does
 not execute; no missed failure has been observed in those plan tests.
-HS2-DAA8AB's quiet-host matched selected/full outcomes, cross-edge mutations,
-and independent flake check remain required before a policy change can shorten
-mandatory runs. CI continues
-its full regression. No measured edit-to-green saving is attributed to this
-preview until those runs exist.
+HS2-DAA8AB closed without promoting these candidates: CI First (HS2-ZGS7JP) made
+covering main CI the gate, so no local selection change needs a matched
+selected/full comparison first (see [Selection replay against CI escapes](#selection-replay-against-ci-escapes-2026-12-09)).
+CI continues its full regression. No measured edit-to-green saving is attributed to
+this preview.
 
 ## Browser engines in gate evidence (HS2-HW6VED)
 
@@ -345,8 +345,8 @@ the unchanged p75 stages gives a **36.373 s modeled sequential floor**, a
 **220.128 s (85.8%) reduction** for a narrow non-web change. This is a stage-cost
 comparison from different runs on one shared host, not a matched end-to-end
 edit-to-green result; affected Rust, typecheck, unit, browser, and other package
-stages still add their own time. HS2-DAA8AB owns the quiet-host selected/full
-outcome comparison before broader gate selection changes.
+stages still add their own time. No matched selected/full timing pair exists;
+HS2-DAA8AB closed it as superseded by CI First.
 
 ## Per-ticket time budget (HS2-GN06JT)
 
@@ -644,8 +644,8 @@ a receipt without runtime deferrals.
 Gate code and config
 changes still force the full fallback. The executor reports actual elapsed time
 beside the budget after success or failure. Covering main CI checks the deferred
-stages before completion. HS2-DAA8AB owns quiet-host selected-versus-full outcome
-comparison, and HS2-H86J3G owns live throughput measurement.
+stages before completion. HS2-H86J3G owns live throughput measurement; HS2-DAA8AB's
+selection replay is below.
 
 Run additional browser checks when an actual shared routing/rendering/state change,
 auth change, data format/migration, ambiguous dependency, or concrete failure needs
@@ -960,7 +960,45 @@ instruction tests pass. HS2-FCCRCK's prior historical model estimated about 70
 seconds per integration from package omission; this is not a measured throughput
 gain. The shared-host timings are indicative wall observations, without a CPU
 breakdown or a matched control. Claim-to-completion time and CI delay are recorded
-on HS2-RS0FFT after shipping. HS2-DAA8AB retains quiet-host comparisons and edge
-mutation validation; HS2-H86J3G retains independent-session throughput measurement.
-Neither synthetic selection proof nor a green CI run establishes zero missed
-regressions. No customer content was copied.
+on HS2-RS0FFT after shipping. HS2-H86J3G retains independent-session throughput
+measurement. Neither synthetic selection proof nor a green CI run establishes zero
+missed regressions. No customer content was copied.
+
+## Selection replay against CI escapes (2026-12-09)
+
+HS2-DAA8AB was meant to compare selected and full local gates on a quiet host
+before selection could shorten a required gate. CI First (HS2-ZGS7JP, 2026-11-23)
+settled that policy question the other way: the local gate is best effort and the
+covering main CI run is the gate. A local miss now costs a red main run and a fix
+forward. The quiet-host timing pairs and full-gate flake check therefore guard no
+decision and were not run.
+
+What was checked instead is whether today's planner selects the checks that real
+main CI escapes failed. For nine culprit commits from 2026-12-03 to 2026-12-09
+(each named by a later fix-forward commit), base and head were rebuilt as `C^` and
+`C` with the current `scripts/`, `clients/web/scripts/`, package manifests,
+lockfiles and `.hotsheet2/settings.json` overlaid on both, so the diff is the
+culprit's own. `scripts/check.sh --plan --base <base>` then ran in a scratch
+worktree. The failed tests came from each run's `gh run view --log-failed`. Failures
+from other commits in the same run were excluded.
+
+| Culprit                | Failed check                                                       | Today's plan                        |
+| ---------------------- | ------------------------------------------------------------------ | ----------------------------------- |
+| 70ff80cc9              | web `eslint-policy` one-entry-per-module                           | selected (`test:unit` floor)        |
+| d071235f7              | web `interaction-wiring.test.ts`                                   | selected (`test:unit` floor)        |
+| 3739d3d63 (Rust route) | web peer-gateway router coverage                                   | selected (`test:unit` floor)        |
+| c4acfee9e              | `ux-demo` Z3FMEZ specimen count                                    | selected (floor)                    |
+| ca911ea18              | `ux-demo` compact terminal ticket rail                             | selected (kept module case)         |
+| 71db32701              | `ux-demo` Z3FMEZ count; `providers` warm switch                    | selected; deferred (kept-case cap)  |
+| d1a04be2c              | `ux-demo` Z3FMEZ count; `ux-demo` chat model menu                  | selected; deferred (unknown cost)   |
+| 5b4f17b24              | `project-startup` aggregate counts                                 | deferred (unknown cost)             |
+| 6348ea8ae              | 1 `ux-demo` TicketSearchField case; 3 others; WorkspaceHeader help | selected; deferred; **not in plan** |
+
+Of 15 attributable failures, the plan selected 8 and listed 6 as deferred to CI,
+which is CI First working as designed (a selected stage can still be clock-deferred at
+run time). One was a real selection gap: a module
+that renders another block's BEM element (`ticket-search-field__help`) does not
+own that class as a hook. HS2-HPT7HX tracks it. The `dom-pilot` failure fixed by
+b7e666793 and the parallel-landing type error fixed by 8915ff9ac were not planner
+misses: `test:unit` runs every Vitest project, and the type check is a floor stage.
+This is a correctness replay, not a timing or flake measurement.

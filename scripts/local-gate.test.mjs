@@ -295,7 +295,7 @@ test('HS2-RS0FFT client selection omits unrelated Rust and keeps policy and real
   const p = prepare(f.repo, undefined, false, f.options.versions);
   assert.equal(p.mode, 'selected');
   assert.equal(p.edgePreview.mode, 'broad');
-  assert.equal(p.edgePreview.requiredGate, 'unchanged pending HS2-DAA8AB');
+  assert.equal(p.edgePreview.requiredGate, 'unchanged: the preview never replaces a selected stage (HS2-DAA8AB)');
   assert.ok(!p.checks.some((stage) => stage.command === 'cargo lint'));
   assert.ok(p.checks.some((stage) => stage.command.includes('contracts.spec.ts')));
   assert.ok(p.checks.some((stage) => stage.command.includes('check-test-coverage')));

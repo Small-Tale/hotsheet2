@@ -99,7 +99,7 @@ pilot_candidates:
       - cargo nextest run -p hotsheet-cli -E 'test(broken_pipe)' --status-level leak
       - cargo nextest run -p hotsheet-cli --test broken_pipe --status-level leak
     dependents_to_compile: [hotsheet-cli, hotsheet-mcp, hotsheet-server]
-    status: candidate_pending_HS2-DAA8AB_validation
+    status: candidate_advisory_HS2-DAA8AB_closed
   web:
     input: clients/web/src/trailing-task.ts
     constraint: Private timer implementation only; no exported type, delay contract, or runtime call-site change.
@@ -107,11 +107,11 @@ pilot_candidates:
       - npx vitest run src/trailing-task.test.ts
       - npx playwright test tests/providers.spec.ts --grep 'defers ticket refresh without hiding an open metadata popup'
     dependents_to_compile: [clients/web/src/app/runtime.tsx]
-    status: candidate_pending_HS2-DAA8AB_validation
+    status: candidate_advisory_HS2-DAA8AB_closed
 conservative_fallbacks:
   - Unknown, generated, renamed, deleted, or dynamically read inputs without a proven edge require the existing full affected selection.
   - Cargo or npm manifests, lockfiles, toolchains, gate code, hooks, CI, instruction sources, and this manifest require the existing full fallback.
   - Public API, wire schema, router, shared fixture, migration, auth, sync, index, and other T2 changes keep full affected suites and their real composition tests.
   - A missing or ambiguous baseline, dependency edge, test mapping, tool version, or receipt selects the existing full fallback; no empty selection is green.
   - The checked-in repository-wide floor remains mandatory, and every selected result stays bound to the exact committed tree.
-  - CI retains full browser, coverage, and platform checks; HS2-DAA8AB must validate selected-versus-full outcomes before any gate-policy change.
+  - CI retains full browser, coverage, and platform checks; under CI First (HS2-ZGS7JP) covering main CI is the gate, and HS2-DAA8AB closed without promoting these candidates.

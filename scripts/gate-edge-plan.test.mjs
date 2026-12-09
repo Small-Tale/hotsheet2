@@ -1,4 +1,4 @@
-// HS2-55MWQ9: candidate edges are explanatory until HS2-DAA8AB validates a required-gate change.
+// HS2-55MWQ9: candidate edges are explanatory; HS2-DAA8AB closed without promoting them (CI First).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -102,7 +102,7 @@ test('HS2-55MWQ9 private Rust body changes name direct tests and all Cargo consu
   assert.deepEqual(consumers, ['hotsheet-cli']);
   const plan = edgePreview({ changes: [rustPath], rustBefore: before, rustAfter: after, rustConsumers: consumers });
   assert.equal(plan.mode, 'candidate');
-  assert.equal(plan.requiredGate, 'unchanged pending HS2-DAA8AB');
+  assert.equal(plan.requiredGate, 'unchanged: the preview never replaces a selected stage (HS2-DAA8AB)');
   assert.ok(plan.suggestedStages.some((item) => item.command.includes('--test broken_pipe')));
   assert.ok(plan.suggestedStages.some((item) => consumers.every((name) => item.command.includes(`-p ${name}`))));
   assert.equal(

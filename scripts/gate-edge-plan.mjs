@@ -1,10 +1,13 @@
 // HS2-55MWQ9: source-proven candidate edges for the required gate's read-only plan.
-// HS2-DAA8AB still owns validation before any candidate can replace a required stage.
+// HS2-DAA8AB closed without promoting candidates: under CI First (HS2-ZGS7JP) covering main CI is
+// the gate, so the preview stays explanatory and never replaces a selected stage.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 
+/** What the preview means for the gate: it is advisory under every development strategy. */
+export const REQUIRED_GATE = 'unchanged: the preview never replaces a selected stage (HS2-DAA8AB)';
 const RUST_PRIVATE_PATH = 'crates/hotsheet-cli/src/broken_pipe.rs';
 const WEB_PRIVATE_PATH = 'clients/web/src/trailing-task-internal.ts';
 const WEB_PUBLIC_PATH = 'clients/web/src/trailing-task.ts';
@@ -84,7 +87,7 @@ const broad = (reason, rustConsumers = []) => ({
   reason,
   rustConsumers,
   suggestedStages: [],
-  requiredGate: 'unchanged pending HS2-DAA8AB',
+  requiredGate: REQUIRED_GATE,
 });
 
 /** Pure candidate selection: a mixed or unproved diff never gains a narrow stage. */
@@ -110,7 +113,7 @@ export function edgePreview({ changes, rustBefore, rustAfter, rustConsumers = []
           'shipped application consumer',
         ),
       ],
-      requiredGate: 'unchanged pending HS2-DAA8AB',
+      requiredGate: REQUIRED_GATE,
     };
   }
   if (path === RUST_PRIVATE_PATH) {
@@ -139,7 +142,7 @@ export function edgePreview({ changes, rustBefore, rustAfter, rustConsumers = []
           'CLI pipe composition test',
         ),
       ],
-      requiredGate: 'unchanged pending HS2-DAA8AB',
+      requiredGate: REQUIRED_GATE,
     };
   }
   return broad(
