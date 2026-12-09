@@ -1,5 +1,6 @@
 //! Transition coverage for `merge-pending/<SLUG>` pruning over a temp repo with a bare
 //! remote (HS2-ZTG8FD): merged, cherry-picked, partial, open, unknown, malformed, rerun.
+//! HS2-R91GM7 adds the named integration rules, including patches changed in cherry-pick.
 
 use super::*;
 use std::collections::BTreeMap;
@@ -52,9 +53,13 @@ impl Fixture {
     }
 
     fn commit(&self, file: &str, text: &str) -> String {
+        self.commit_as(file, text, file)
+    }
+
+    fn commit_as(&self, file: &str, text: &str, message: &str) -> String {
         std::fs::write(self.clone.join(file), text).unwrap();
         run(&self.clone, &["add", file]);
-        run(&self.clone, &["commit", "--quiet", "-m", file]);
+        run(&self.clone, &["commit", "--quiet", "-m", message]);
         run(&self.clone, &["rev-parse", "HEAD"]).trim().to_owned()
     }
 
@@ -75,6 +80,41 @@ impl Fixture {
             ],
         );
         commits
+    }
+
+    /// Create `merge-pending/<name>` from main with one `(file, subject)` commit each.
+    fn pending_as(&self, name: &str, commits: &[(&str, &str)]) -> Vec<String> {
+        run(
+            &self.clone,
+            &["checkout", "--quiet", "-B", name, "origin/main"],
+        );
+        let shas = commits
+            .iter()
+            .map(|(file, subject)| self.commit_as(file, &format!("{file} branch\n"), subject))
+            .collect();
+        run(
+            &self.clone,
+            &[
+                "push",
+                "--quiet",
+                "origin",
+                &format!("HEAD:refs/heads/{PREFIX}{name}"),
+            ],
+        );
+        shas
+    }
+
+    /// Ship `(file, subject)` commits whose content differs from the branch's, as a
+    /// cherry-pick whose patch changed while resolving a conflict (new patch-id).
+    fn ship_modified(&self, commits: &[(&str, &str)]) {
+        run(
+            &self.clone,
+            &["checkout", "--quiet", "-B", "ship", "origin/main"],
+        );
+        for (file, subject) in commits {
+            self.commit_as(file, &format!("{file} resolved\n"), subject);
+        }
+        run(&self.clone, &["push", "--quiet", "origin", "HEAD:main"]);
     }
 
     /// Put `commits` on the shipping branch by cherry-pick (new SHAs, same patches).
@@ -317,4 +357,156 @@ fn hs2_ztg8fd_rejects_a_shipping_ref_that_does_not_resolve() {
     };
     let error = prune(&options, &|_| Ok(None)).unwrap_err();
     assert!(error.to_string().contains("origin/no-such-branch"));
+}
+
+#[test]
+fn hs2_r91gm7_subject_rule_needs_the_exact_subject_led_by_the_own_slug() {
+    assert!(subject_leads_with_slug("HS-AB Fix it", "HS-AB"));
+    assert!(subject_leads_with_slug("HS-AB HS-CD Fix both", "HS-AB"));
+    for subject in [
+        "HS-ABC Fix it",
+        "HS-AB: Fix it",
+        "Fix HS-AB",
+        "",
+        "hs-ab Fix",
+    ] {
+        assert!(!subject_leads_with_slug(subject, "HS-AB"), "{subject}");
+    }
+}
+
+#[test]
+fn hs2_r91gm7_reports_the_rule_for_each_integration_shape() {
+    let fixture = Fixture::new();
+    // Cherry-picked with unchanged patches onto a moved main, so the SHAs are new.
+    let picked = fixture.pending_as(
+        "HS-PICKED",
+        &[
+            ("picked-a.txt", "HS-PICKED Pick a"),
+            ("picked-b.txt", "HS-PICKED Pick b"),
+        ],
+    );
+    // Partially integrated: one patch shipped, one never.
+    let partial = fixture.pending_as(
+        "HS-PARTIAL",
+        &[
+            ("partial-a.txt", "HS-PARTIAL Ship a"),
+            ("partial-b.txt", "HS-PARTIAL Keep b"),
+        ],
+    );
+    // Merged: every commit reachable from main.
+    fixture.pending_as("HS-MERGED", &[("merged.txt", "HS-MERGED Merge it")]);
+    fixture.ship_by_merge("HS-MERGED");
+    fixture.ship_by_cherry_pick(&picked);
+    fixture.ship_by_cherry_pick(&partial[..1]);
+    // Patch modified during cherry-pick, subject led by the branch's own slug.
+    fixture.pending_as(
+        "HS-MODIFIED-batch-1",
+        &[("modified.txt", "HS-MODIFIED Change during pick")],
+    );
+    fixture.ship_modified(&[("modified.txt", "HS-MODIFIED Change during pick")]);
+    // Not integrated at all, even though its subject is led by its own slug.
+    fixture.pending_as("HS-NEVER", &[("never.txt", "HS-NEVER Not shipped")]);
+    // Stacked branch: a changed patch of another ticket is never matched by subject.
+    fixture.pending_as(
+        "HS-STACKED",
+        &[
+            ("stack-base.txt", "HS-OTHER Base work"),
+            ("stack-top.txt", "HS-STACKED Top work"),
+        ],
+    );
+    fixture.ship_modified(&[
+        ("stack-base.txt", "HS-OTHER Base work"),
+        ("stack-top.txt", "HS-STACKED Top work"),
+    ]);
+    // Changed patch whose subject mentions, but is not led by, the slug.
+    fixture.pending_as("HS-LOOSE", &[("loose.txt", "Fix HS-LOOSE later")]);
+    fixture.ship_modified(&[("loose.txt", "Fix HS-LOOSE later")]);
+    // Subject match, but the ticket is still open.
+    fixture.pending_as("HS-OPEN", &[("open.txt", "HS-OPEN Still going")]);
+    fixture.ship_modified(&[("open.txt", "HS-OPEN Still going")]);
+
+    let statuses = BTreeMap::from([
+        ("HS-MERGED", Status::Completed),
+        ("HS-PICKED", Status::Completed),
+        ("HS-MODIFIED", Status::Archive),
+        ("HS-PARTIAL", Status::Completed),
+        ("HS-NEVER", Status::Completed),
+        ("HS-STACKED", Status::Completed),
+        ("HS-OTHER", Status::Completed),
+        ("HS-LOOSE", Status::Completed),
+        ("HS-OPEN", Status::Started),
+    ]);
+    let dry = fixture.prune(false, &statuses);
+    let summary = |branch| {
+        let verdict = verdict(&dry, branch);
+        (
+            verdict.action,
+            verdict.reason,
+            verdict.rule,
+            verdict.patch_equivalent,
+            verdict.subject_matched,
+            verdict.unintegrated,
+        )
+    };
+    use Action::{Kept, WouldDelete};
+    use IntegrationRule::{Ancestor, OwnSlugSubject, PatchId};
+    let unintegrated = Some(KeepReason::UnintegratedCommits);
+    assert_eq!(
+        summary("HS-MERGED"),
+        (WouldDelete, None, Some(Ancestor), 0, 0, 0)
+    );
+    assert_eq!(
+        summary("HS-PICKED"),
+        (WouldDelete, None, Some(PatchId), 2, 0, 0)
+    );
+    assert_eq!(
+        summary("HS-MODIFIED-batch-1"),
+        (WouldDelete, None, Some(OwnSlugSubject), 0, 1, 0)
+    );
+    assert_eq!(summary("HS-PARTIAL"), (Kept, unintegrated, None, 1, 0, 1));
+    assert_eq!(summary("HS-NEVER"), (Kept, unintegrated, None, 0, 0, 1));
+    assert_eq!(summary("HS-STACKED"), (Kept, unintegrated, None, 0, 1, 1));
+    assert_eq!(summary("HS-LOOSE"), (Kept, unintegrated, None, 0, 0, 1));
+    assert_eq!(
+        summary("HS-OPEN"),
+        (
+            Kept,
+            Some(KeepReason::TicketOpen),
+            Some(OwnSlugSubject),
+            0,
+            1,
+            0
+        )
+    );
+    // The unmatched commits are named for human review.
+    let partial_left = &verdict(&dry, "HS-PARTIAL").unintegrated_commits;
+    assert_eq!(partial_left.len(), 1);
+    assert!(
+        partial_left[0].ends_with(" HS-PARTIAL Keep b"),
+        "{partial_left:?}"
+    );
+    assert!(verdict(&dry, "HS-STACKED").unintegrated_commits[0].ends_with(" HS-OTHER Base work"));
+    assert_eq!(
+        fixture.remote_branches().len(),
+        8,
+        "a dry run deletes nothing"
+    );
+
+    // Apply deletes exactly the three integrated branches of closed tickets.
+    let applied = fixture.prune(true, &statuses);
+    let deleted: Vec<_> = applied
+        .branches
+        .iter()
+        .filter(|verdict| verdict.action == Action::Deleted)
+        .map(|verdict| verdict.branch.as_str())
+        .collect();
+    assert_eq!(
+        deleted,
+        [
+            "merge-pending/HS-MERGED",
+            "merge-pending/HS-MODIFIED-batch-1",
+            "merge-pending/HS-PICKED",
+        ]
+    );
+    assert_eq!(fixture.remote_branches().len(), 5);
 }

@@ -3458,13 +3458,21 @@ that the workflow requires for completed work not yet on the shipping branch
 (HS2-8HCBA1, HS2-ZTG8FD). It runs `git fetch --prune <remote>` (skipped with
 `--no-fetch`; a failed fetch is reported as `fetch_error` and the last fetched refs are
 used), then evaluates every `<remote>/merge-pending/*` branch against the shipping ref
-(`--shipping`, else `<remote>/HEAD`, else `<remote>/main`). `git cherry` counts commits
-that are neither on the shipping branch nor patch-equivalent there, so merged and
-cherry-picked branches both count as integrated. A branch is eligible only when that
-count is zero and its slug resolves to a completed, verified, archived or deleted
-ticket in the selected store. Otherwise it is kept with a reason:
-`malformed_name`, `unknown_slug`, `unintegrated_commits` (with the count), `ticket_open`
-or `ticket_moved`. The default is a dry run (`would_delete`); `--apply` runs
+(`--shipping`, else `<remote>/HEAD`, else `<remote>/main`). Each branch commit is
+integrated by one of three named rules, and the branch reports the weakest one it
+needed as `rule` (HS2-R91GM7): `ancestor` (on the shipping branch), `patch_id`
+(`git cherry` finds a patch-equivalent commit, as after a clean cherry-pick), or
+`own_slug_subject` (the patch changed during integration, for example by conflict
+resolution, but the commit subject's first token is the branch ticket's own slug and
+that exact subject is on a shipping-only commit). The subject rule never matches
+another ticket's commit, so a stacked or batch branch carrying other tickets' changed
+patches stays for review. `patch_equivalent` and `subject_matched` count the commits
+each fallback matched; `unintegrated` counts the rest and `unintegrated_commits` lists
+them as `<short sha> <subject>`. A branch is eligible only when no commit is
+unintegrated and its slug resolves to a completed, verified, archived or deleted
+ticket in the selected store; the closed ticket is what vouches for a subject match.
+Otherwise it is kept with a reason: `malformed_name`, `unknown_slug`,
+`unintegrated_commits`, `ticket_open` or `ticket_moved`. The default is a dry run (`would_delete`); `--apply` runs
 `git push <remote> --delete` and reports `deleted` or `delete_failed` with the Git
 error. The repository's `pre-push` hook lets a delete-only push of non-main branches
 skip the local gate, because it sends no code (HS2-12K3FN). It also lets a push that

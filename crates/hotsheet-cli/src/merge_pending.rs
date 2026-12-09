@@ -3,9 +3,15 @@
 //! The ai-playbook workflow (HS2-8HCBA1) keeps completed side-branch work on the remote
 //! under `merge-pending/<SLUG>[-<label>]` until its integration ticket lands it on the
 //! shipping branch. This headless step finds those branches and deletes one only when
-//! every commit it carries is already on the shipping branch, or patch-equivalent there
-//! (`git cherry`, since cherry-picking is an allowed integration), **and** its named
+//! every commit it carries is integrated by a named [`IntegrationRule`] **and** its named
 //! ticket is closed. It is a dry run unless `apply` is set, and a rerun is a no-op.
+//!
+//! A commit is integrated when it is already on the shipping branch, or patch-equivalent
+//! there (`git cherry`, since cherry-picking is an allowed integration), or (HS2-R91GM7)
+//! its subject starts with the branch ticket's own slug and that exact subject is on a
+//! shipping-only commit. The subject fallback covers cherry-picks whose patch changed
+//! during conflict resolution; it never matches another ticket's commit carried by a
+//! stacked or batch branch, so those branches stay for review.
 
 use std::path::{Path, PathBuf};
 
@@ -55,14 +61,36 @@ pub enum KeepReason {
     TicketMoved,
 }
 
+/// How a branch's commits reached the shipping branch (HS2-R91GM7). A branch reports the
+/// weakest rule any of its commits needed, in this order from strongest to weakest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IntegrationRule {
+    /// Every commit is reachable from the shipping branch (merge or fast-forward).
+    Ancestor,
+    /// Some commits were cherry-picked with new SHAs; `git cherry` matched their patch-ids.
+    PatchId,
+    /// Some patches changed during integration; their exact subject, led by the branch
+    /// ticket's own slug, is on the shipping branch and the closed ticket attests to it.
+    OwnSlugSubject,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct BranchVerdict {
     /// Remote branch name, for example `merge-pending/HS2-FZAE4Y-batch-2`.
     pub branch: String,
     pub slug: Option<String>,
     pub ticket_status: Option<Status>,
-    /// Commits `git cherry` reports as missing from the shipping branch.
+    /// The rule that showed every commit integrated; `None` while any commit is not.
+    pub rule: Option<IntegrationRule>,
+    /// Commits off the shipping branch that `git cherry` matched by patch-id.
+    pub patch_equivalent: usize,
+    /// Commits matched only by the own-slug subject rule.
+    pub subject_matched: usize,
+    /// Commits no rule matched.
     pub unintegrated: usize,
+    /// `<short sha> <subject>` of each unmatched commit, for human review.
+    pub unintegrated_commits: Vec<String>,
     pub action: Action,
     pub reason: Option<KeepReason>,
     pub error: Option<String>,
@@ -138,6 +166,89 @@ fn shipping_ref(options: &PruneOptions) -> Result<String> {
     Ok(shipping)
 }
 
+/// Per-branch commit classification by [`IntegrationRule`].
+#[derive(Debug, Default)]
+struct Integration {
+    patch_equivalent: usize,
+    subject_matched: usize,
+    unintegrated: Vec<String>,
+}
+
+impl Integration {
+    fn rule(&self) -> Option<IntegrationRule> {
+        if !self.unintegrated.is_empty() {
+            None
+        } else if self.subject_matched > 0 {
+            Some(IntegrationRule::OwnSlugSubject)
+        } else if self.patch_equivalent > 0 {
+            Some(IntegrationRule::PatchId)
+        } else {
+            Some(IntegrationRule::Ancestor)
+        }
+    }
+}
+
+/// Whether `subject` is led by exactly `slug` as its first whitespace-separated token.
+pub fn subject_leads_with_slug(subject: &str, slug: &str) -> bool {
+    subject.split_whitespace().next() == Some(slug)
+}
+
+/// Classify every commit of `branch` (a full ref) that is not on `shipping`.
+fn classify(
+    project: &Path,
+    shipping: &str,
+    branch: &str,
+    slug: Option<&str>,
+) -> Result<Integration> {
+    let mut integration = Integration::default();
+    let mut missing = Vec::new();
+    for line in git(project, &["cherry", "-v", shipping, branch])?.lines() {
+        let Some((sign, rest)) = line.split_once(' ') else {
+            continue;
+        };
+        match sign {
+            "-" => integration.patch_equivalent += 1,
+            "+" => {
+                let (sha, subject) = rest.split_once(' ').unwrap_or((rest, ""));
+                missing.push((sha.to_owned(), subject.to_owned()));
+            }
+            _ => {}
+        }
+    }
+    // HS2-R91GM7: only the branch ticket's own slug may vouch for a changed patch.
+    let candidates = slug.is_some_and(|slug| {
+        missing
+            .iter()
+            .any(|(_, subject)| subject_leads_with_slug(subject, slug))
+    });
+    let shipped_subjects: std::collections::HashSet<String> = if candidates {
+        git(
+            project,
+            &[
+                "log",
+                "--no-merges",
+                "--format=%s",
+                &format!("{branch}..{shipping}"),
+            ],
+        )?
+        .lines()
+        .map(str::to_owned)
+        .collect()
+    } else {
+        Default::default()
+    };
+    for (sha, subject) in missing {
+        let own = slug.is_some_and(|slug| subject_leads_with_slug(&subject, slug));
+        if own && shipped_subjects.contains(&subject) {
+            integration.subject_matched += 1;
+        } else {
+            let short: String = sha.chars().take(12).collect();
+            integration.unintegrated.push(format!("{short} {subject}"));
+        }
+    }
+    Ok(integration)
+}
+
 fn is_closed(status: Status) -> bool {
     matches!(
         status,
@@ -175,11 +286,9 @@ pub fn prune(
     let mut branches = Vec::new();
     for full in refs.lines().filter(|line| !line.is_empty()) {
         let branch = full.strip_prefix(&tracking).unwrap_or(full).to_owned();
-        let unintegrated = git(&options.project, &["cherry", &shipping, full])?
-            .lines()
-            .filter(|line| line.starts_with('+'))
-            .count();
         let slug = parse_slug(&branch);
+        let integration = classify(&options.project, &shipping, full, slug.as_deref())?;
+        let unintegrated = integration.unintegrated.len();
         let ticket_status = match &slug {
             Some(slug) => status_of(slug)?,
             None => None,
@@ -207,7 +316,11 @@ pub fn prune(
             branch,
             slug,
             ticket_status,
+            rule: integration.rule(),
+            patch_equivalent: integration.patch_equivalent,
+            subject_matched: integration.subject_matched,
             unintegrated,
+            unintegrated_commits: integration.unintegrated,
             action,
             reason,
             error,
