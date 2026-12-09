@@ -350,6 +350,7 @@ pub(crate) async fn run_ai(
                 occurrence_date: None,
                 prompt: None,
                 keep_status: false,
+                hold_claim: true,
                 now_ms: Timestamp::now().as_millisecond(),
             },
         )
@@ -410,6 +411,7 @@ pub(crate) async fn run_ai(
                 occurrence_date: None,
                 prompt: None,
                 keep_status: false,
+                hold_claim: true,
                 now_ms: Timestamp::now().as_millisecond(),
             };
             let result = wait_for_delivery(&state, &target, accepted, |tool| {
@@ -443,7 +445,8 @@ pub(crate) async fn run_ai(
 /// What an automation rule's session start reports (HS2-DFC0T3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TicketSessionStart {
-    /// A session claimed the ticket and accepted its turn, on this AI tool.
+    /// A session accepted its turn on this AI tool. HS2-0AK8SE: a background session holds no
+    /// work claim while it runs; a terminal session holds its terminal's claim.
     Started { tool: String },
     /// No session could take it; the reason is a stable delivery code.
     Failed { reason: &'static str },
@@ -516,6 +519,11 @@ pub(crate) async fn ticket_command(
 /// the session claims that exact ticket and receives `prompt`, through the same provider
 /// order, claim fence, backup and failure notes as a manual AI command run. `tool` narrows the
 /// candidates to one AI tool. Nothing is created: the rule's ticket is the one worked.
+///
+/// HS2-0AK8SE: the session holds no work claim while it runs. The launch claim only fences the
+/// start and is handed back before the turn is sent, so a worker can claim the ticket while the
+/// session sets a milestone or other fields. A started session also returns its turn's waiter,
+/// which ends with the turn after releasing any claim the session's worker took for itself.
 pub(crate) async fn start_ai_session_for_ticket(
     state: &AppState,
     reference: &str,
@@ -524,7 +532,7 @@ pub(crate) async fn start_ai_session_for_ticket(
     ticket_slug: &str,
     tool: Option<&str>,
     prompt: &str,
-) -> TicketSessionStart {
+) -> (TicketSessionStart, Option<tokio::task::JoinHandle<()>>) {
     let saved = source.is_saved();
     let TicketCommand {
         checkout,
@@ -534,7 +542,7 @@ pub(crate) async fn start_ai_session_for_ticket(
         candidates,
     } = match ticket_command(state, reference, source, tool).await {
         Ok(resolved) => resolved,
-        Err(reason) => return TicketSessionStart::Failed { reason },
+        Err(reason) => return (TicketSessionStart::Failed { reason }, None),
     };
     let target = DeliveryTarget {
         reference,
@@ -548,6 +556,7 @@ pub(crate) async fn start_ai_session_for_ticket(
         now_ms: Timestamp::now().as_millisecond(),
         prompt: Some(prompt),
         keep_status: true,
+        hold_claim: false,
     };
     let attempt = try_command_providers(state, &target, candidates.into_iter(), false).await;
     let (start, failure, pending) = match attempt {
@@ -605,7 +614,7 @@ pub(crate) async fn start_ai_session_for_ticket(
     if let Some(failure) = failure {
         note_manual_failure(state, reference, ticket_id, failure);
     }
-    if let Some(accepted) = pending {
+    let turn = pending.map(|accepted| {
         let state = state.clone();
         let reference = reference.to_owned();
         let ticket_id = ticket_id.to_owned();
@@ -625,6 +634,7 @@ pub(crate) async fn start_ai_session_for_ticket(
                 now_ms: Timestamp::now().as_millisecond(),
                 prompt: Some(&prompt),
                 keep_status: true,
+                hold_claim: false,
             };
             let result = wait_for_delivery(&state, &target, accepted, |tool| {
                 if let Some(id) = &run_id {
@@ -632,20 +642,26 @@ pub(crate) async fn start_ai_session_for_ticket(
                 }
             })
             .await;
-            if let Err((failure, claim)) = result {
-                if let Some(id) = run_id {
-                    state
-                        .commands
-                        .set_delivery_failure(&id, failure.diagnostic());
+            let worker = match result {
+                Ok(delivered) => Some(delivered.worker),
+                Err((failure, claim)) => {
+                    if let Some(id) = run_id {
+                        state
+                            .commands
+                            .set_delivery_failure(&id, failure.diagnostic());
+                    }
+                    note_manual_failure(&state, &reference, &ticket_id, failure);
+                    claim.map(|claim| claim.worker)
                 }
-                note_manual_failure(&state, &reference, &ticket_id, failure);
-                if let Some(claim) = claim {
-                    release_delivery_claim(&state, &reference, &ticket_id, &claim).await;
-                }
+            };
+            // HS2-0AK8SE: the turn is over, so nothing the session's worker still holds on the
+            // ticket may block a worker until its lease runs out.
+            if let Some(worker) = worker {
+                release_worker_claim(&state, &reference, &ticket_id, &worker).await;
             }
-        });
-    }
-    start
+        })
+    });
+    (start, turn)
 }
 
 fn note_manual_failure(
@@ -1048,6 +1064,21 @@ struct AcceptedDelivery {
     remaining: std::vec::IntoIter<CommandProvider>,
 }
 
+/// A delivered turn that ended: the AI tool that ran it and its session's worker id.
+struct DeliveredTurn {
+    tool: String,
+    worker: String,
+}
+
+impl DeliveredTurn {
+    fn of(tool: String, claim: DeliveryClaim) -> Self {
+        Self {
+            tool,
+            worker: claim.worker,
+        }
+    }
+}
+
 struct DeliveryClaim {
     worker: String,
     attempt: Ulid,
@@ -1239,6 +1270,11 @@ struct DeliveryTarget<'a> {
     /// HS2-QZVKDV: an automation rule's session claims without starting a Not Started
     /// ticket; its prompt tells it to start the ticket before working it.
     keep_status: bool,
+    /// HS2-0AK8SE: whether the session keeps the launch claim while its turn runs. An
+    /// automation rule's background session does not: the launch claim only fences the start
+    /// (no rule starts on a ticket a worker holds) and is released before the turn is sent, so
+    /// a worker's `claim` is never refused while the session sets a milestone or other fields.
+    hold_claim: bool,
 }
 
 /// HS2-QZVKDV: how a delivery claims its ticket. A rule session keeps the ticket's status,
@@ -1350,6 +1386,13 @@ async fn try_command_providers(
             };
         }
         fenced = true;
+        // HS2-0AK8SE: a rule session's claim only fenced the start; hand it back before the
+        // turn so the session holds no work claim while it runs.
+        if !target.hold_claim
+            && !release_worker_claim(state, target.reference, target.ticket_id, &claim.worker).await
+        {
+            return DeliveryAttempt::Failed(DeliveryFailure::uncertain());
+        }
         let prompt = target.prompt.map_or_else(
             || {
                 format!(
@@ -1386,8 +1429,7 @@ async fn try_command_providers(
                 });
             }
             Err(error) => {
-                if !release_delivery_claim(state, target.reference, target.ticket_id, &claim).await
-                {
+                if !release_launch_claim(state, target, &claim).await {
                     return DeliveryAttempt::Failed(DeliveryFailure::uncertain());
                 }
                 let candidate_unavailable = error.has_code(DRIVE_PREPARE_FAILED)
@@ -1409,12 +1451,14 @@ async fn wait_for_delivery(
     target: &DeliveryTarget<'_>,
     mut accepted: AcceptedDelivery,
     on_backup: impl Fn(&str),
-) -> Result<String, (DeliveryFailure, Option<DeliveryClaim>)> {
+) -> Result<DeliveredTurn, (DeliveryFailure, Option<DeliveryClaim>)> {
     loop {
         let limit = match accepted.completed.await {
-            Ok(DrivenTurnCompletion::Succeeded) => return Ok(accepted.tool),
+            Ok(DrivenTurnCompletion::Succeeded) => {
+                return Ok(DeliveredTurn::of(accepted.tool, accepted.claim));
+            }
             Ok(DrivenTurnCompletion::Interrupted) if target.occurrence_date.is_none() => {
-                return Ok(accepted.tool);
+                return Ok(DeliveredTurn::of(accepted.tool, accepted.claim));
             }
             Ok(DrivenTurnCompletion::Failed(limit)) => limit,
             _ => return Err((DeliveryFailure::uncertain(), Some(accepted.claim))),
@@ -1426,8 +1470,7 @@ async fn wait_for_delivery(
         {
             return Err((refusal, Some(accepted.claim)));
         }
-        if !release_delivery_claim(state, target.reference, target.ticket_id, &accepted.claim).await
-        {
+        if !release_launch_claim(state, target, &accepted.claim).await {
             return Err((refusal, None));
         }
         if !target.record_change(DeliveryChange::Continue) {
@@ -1449,7 +1492,9 @@ async fn wait_for_delivery(
             // A launch is in progress. Drain its completion but stop this candidate pass.
             let completion = accepted.completed.await;
             return match completion {
-                Ok(DrivenTurnCompletion::Succeeded) => Ok(accepted.tool),
+                Ok(DrivenTurnCompletion::Succeeded) => {
+                    Ok(DeliveredTurn::of(accepted.tool, accepted.claim))
+                }
                 _ => Err((DeliveryFailure::uncertain(), Some(accepted.claim))),
             };
         }
@@ -1471,6 +1516,55 @@ impl DeliveryTarget<'_> {
                 Ok(Some(_))
             )
         })
+    }
+}
+
+/// Release a delivery's launch claim after its turn failed or was refused. HS2-0AK8SE: a rule
+/// session's launch claim was already handed back before its turn, so only a claim its session
+/// worker took for itself is released.
+async fn release_launch_claim(
+    state: &AppState,
+    target: &DeliveryTarget<'_>,
+    claim: &DeliveryClaim,
+) -> bool {
+    if target.hold_claim {
+        release_delivery_claim(state, target.reference, target.ticket_id, claim).await
+    } else {
+        release_worker_claim(state, target.reference, target.ticket_id, &claim.worker).await
+    }
+}
+
+/// HS2-0AK8SE: release `worker`'s claim on the ticket, if it holds it, as that holder's own
+/// release. True when the ticket is left without `worker`'s claim; a claim someone else holds is
+/// never touched.
+async fn release_worker_claim(
+    state: &AppState,
+    reference: &str,
+    ticket_id: &str,
+    worker: &str,
+) -> bool {
+    let Ok((entry, native_id)) = claims::checkout_claim_entry(state, reference, ticket_id) else {
+        return false;
+    };
+    let Ok(Some(ticket)) = entry.resolve(&native_id) else {
+        return false;
+    };
+    if ticket.claimed_by.as_deref() != Some(worker) {
+        return true;
+    }
+    let store = entry.store.clone();
+    let holder = worker.to_owned();
+    let id = ticket.id;
+    let outcome = tokio::task::spawn_blocking(move || {
+        ops::release(&store, &id, crate::now(), &holder, false)
+    })
+    .await;
+    match outcome {
+        Ok(Ok(ticket)) => {
+            state.changed_in(&entry, "released", &ticket);
+            true
+        }
+        _ => false,
     }
 }
 
@@ -1868,6 +1962,7 @@ async fn deliver_pending_at(
                     occurrence_date: Some(&occurrence_date),
                     prompt: None,
                     keep_status: false,
+                    hold_claim: true,
                     now_ms,
                 },
             )
@@ -1938,6 +2033,7 @@ async fn deliver_pending_at(
                         occurrence_date: Some(&occurrence_date),
                         prompt: None,
                         keep_status: false,
+                        hold_claim: true,
                         now_ms,
                     };
                     let result = wait_for_delivery(&state, &target, accepted, |_| {
@@ -1945,13 +2041,13 @@ async fn deliver_pending_at(
                     })
                     .await;
                     match result {
-                        Ok(tool) => {
+                        Ok(delivered) => {
                             if let Ok(true) = mark_turn_completed(
                                 &settings,
                                 &command.id,
                                 &occurrence_date,
                                 &ticket_id,
-                                &tool,
+                                &delivered.tool,
                             ) {
                                 emit_changed(&state, &checkout_id, &command.id);
                             }
@@ -2094,6 +2190,9 @@ mod tests {
         Option<String>,
     );
 
+    /// HS2-0AK8SE: what the fake session does during its turn, given its store and worker id.
+    type TurnHook = Arc<dyn Fn(&FsStore, &str) + Send + Sync>;
+
     #[derive(Default, Clone)]
     struct ScheduledFakeDrive {
         temporary_root: Option<std::path::PathBuf>,
@@ -2106,6 +2205,7 @@ mod tests {
         fail_turn_once: Arc<AtomicBool>,
         limit_once: Arc<Mutex<Option<ProviderLimit>>>,
         lose_turn_once: Arc<AtomicBool>,
+        during_turn: Option<TurnHook>,
     }
 
     struct ScheduledPreparedDrive {
@@ -2115,6 +2215,9 @@ mod tests {
         fail_turn_once: Arc<AtomicBool>,
         limit_once: Arc<Mutex<Option<ProviderLimit>>>,
         lose_turn_once: Arc<AtomicBool>,
+        store_path: std::path::PathBuf,
+        worker: String,
+        during_turn: Option<TurnHook>,
     }
 
     impl ClientDriveBackend for ScheduledFakeDrive {
@@ -2148,6 +2251,16 @@ mod tests {
                     .push(guard.path().to_path_buf());
                 guard
             });
+            let worker = request
+                .env
+                .iter()
+                .find_map(|entry| {
+                    entry
+                        .strip_prefix(hotsheet_aitools::WORKER_ID_ENV)
+                        .and_then(|rest| rest.strip_prefix('='))
+                })
+                .unwrap_or_default()
+                .to_owned();
             Ok(Arc::new(ScheduledPreparedDrive {
                 _temporary: temporary,
                 tool: request.tool,
@@ -2155,6 +2268,9 @@ mod tests {
                 fail_turn_once: self.fail_turn_once.clone(),
                 limit_once: self.limit_once.clone(),
                 lose_turn_once: self.lose_turn_once.clone(),
+                store_path: request.store_path,
+                worker,
+                during_turn: self.during_turn.clone(),
             }))
         }
     }
@@ -2172,6 +2288,10 @@ mod tests {
             _on_event: &mut dyn FnMut(&hotsheet_aitools::TurnEvent),
         ) -> Result<hotsheet_aitools::TurnDone, String> {
             self.turns.lock().unwrap().push(request.prompt.into());
+            if let Some(during_turn) = &self.during_turn {
+                let store = FsStore::open(&self.store_path).map_err(|error| error.to_string())?;
+                during_turn(&store, &self.worker);
+            }
             if self.lose_turn_once.swap(false, Ordering::SeqCst) {
                 return Err("synthetic provider connection lost during turn".into());
             }
@@ -4421,6 +4541,177 @@ mod tests {
         )
         .await;
         assert_eq!(runs[0]["command_id"], "daily-summary");
+    }
+
+    /// HS2-0AK8SE: start an automation rule's background session ("Determine milestone") on a
+    /// new synthetic ticket and wait for its turn to end. Returns the ticket as it is afterwards.
+    async fn run_rule_session(
+        state: &AppState,
+        checkout: &str,
+        store: &FsStore,
+    ) -> hotsheet_model::Ticket {
+        let ticket = ops::create(
+            store,
+            Ulid::new(),
+            "SY",
+            crate::now(),
+            NewTicket {
+                title: "Synthetic new ticket".into(),
+                ..NewTicket::default()
+            },
+        )
+        .unwrap();
+        let qualified = format!("{}:{}", multistore::store_url_id(store), ticket.id);
+        let (start, turn) = start_ai_session_for_ticket(
+            state,
+            checkout,
+            CommandSource::Inline(Box::new(crate::automation::rule_command(
+                "milestone",
+                "Determine milestone",
+            ))),
+            &qualified,
+            &ticket.slug,
+            Some("codex"),
+            "Pick a milestone.",
+        )
+        .await;
+        assert_eq!(
+            start,
+            TicketSessionStart::Started {
+                tool: "codex".into()
+            }
+        );
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            turn.expect("turn waiter"),
+        )
+        .await
+        .expect("the rule turn ends")
+        .unwrap();
+        store.read_ticket(&ticket.id).unwrap()
+    }
+
+    /// HS2-0AK8SE: a milestone rule's background session holds no work claim while its turn
+    /// runs. A worker's `claim` during the turn succeeds; the session's milestone edit still
+    /// lands, attributed to the session; and no session or launch claim is left, while the
+    /// worker's claim is kept.
+    #[tokio::test]
+    async fn hs2_0ak8se_worker_claims_while_the_milestone_rule_session_runs() {
+        let (_root, state, checkout, _settings, store) = fixture();
+        let seen = Arc::new(Mutex::new(Vec::<(Option<String>, bool)>::new()));
+        let observed = seen.clone();
+        let backend = ScheduledFakeDrive {
+            during_turn: Some(Arc::new(move |store: &FsStore, worker: &str| {
+                let ticket = ops::query(store, &TicketQuery::default())
+                    .unwrap()
+                    .remove(0);
+                let at_turn = ticket.claimed_by.clone();
+                let now = crate::now();
+                let claimed = ops::claim(
+                    store,
+                    &ticket.id,
+                    &now,
+                    now.plus_minutes(30),
+                    "synthetic-worker",
+                    None,
+                )
+                .is_ok();
+                observed.lock().unwrap().push((at_turn, claimed));
+                ops::update(
+                    store,
+                    &ticket.id,
+                    crate::now(),
+                    ops::TicketPatch {
+                        milestone: Some(Some("2M0SYNTHMS".into())),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+                ops::add_note_with_metadata(
+                    store,
+                    &ticket.id,
+                    Ulid::new(),
+                    crate::now(),
+                    hotsheet_model::NoteKind::Regular,
+                    ops::NoteMetadataInput {
+                        summary: Some("Set the milestone".into()),
+                        actor: Some(hotsheet_model::NoteActor {
+                            role: hotsheet_model::AttachmentActorRole::Ai,
+                            id: Some(worker.to_owned()),
+                            on_behalf_of: None,
+                        }),
+                        ..ops::NoteMetadataInput::default()
+                    },
+                    "Set the milestone.".into(),
+                )
+                .unwrap();
+            })),
+            ..Default::default()
+        };
+        let state = with_scheduled_backend(state, backend.clone());
+        let after = run_rule_session(&state, &checkout, &store).await;
+        let session = hotsheet_aitools::session_worker_id(
+            "codex",
+            &format!(
+                "hotsheet-command-{}",
+                after.id.to_string().to_ascii_lowercase()
+            ),
+        );
+        // Not even while the session was being prepared did a claim remain.
+        assert_eq!(backend.preparations.lock().unwrap()[0].3, None);
+        assert_eq!(*seen.lock().unwrap(), [(None, true)]);
+        assert_eq!(after.claimed_by.as_deref(), Some("synthetic-worker"));
+        assert_eq!(after.milestone.as_deref(), Some("2M0SYNTHMS"));
+        let note = after
+            .notes
+            .iter()
+            .find(|note| note.text == "Set the milestone.")
+            .expect("the session's note");
+        assert_eq!(
+            note.actor.as_ref().and_then(|actor| actor.id.as_deref()),
+            Some(session.as_str())
+        );
+        // The worker's own claim started the ticket. The launch claim only fenced the start and
+        // was released at once, before the turn.
+        assert_eq!(after.status, hotsheet_model::Status::Started);
+        let session_events: Vec<_> = after
+            .claim_history
+            .iter()
+            .filter(|event| event.worker == session)
+            .map(|event| event.kind)
+            .collect();
+        assert_eq!(
+            session_events,
+            [
+                hotsheet_model::ClaimEventKind::Claim,
+                hotsheet_model::ClaimEventKind::Release
+            ]
+        );
+    }
+
+    /// HS2-0AK8SE: a claim the rule session takes for itself (to do the ticket's actual work) is
+    /// released when its turn ends, so it never outlives the session's work; with no worker
+    /// waiting, the ticket is left unclaimed.
+    #[tokio::test]
+    async fn hs2_0ak8se_rule_session_claim_is_released_when_its_turn_ends() {
+        let (_root, state, checkout, _settings, store) = fixture();
+        let backend = ScheduledFakeDrive {
+            during_turn: Some(Arc::new(|store: &FsStore, worker: &str| {
+                let ticket = ops::query(store, &TicketQuery::default())
+                    .unwrap()
+                    .remove(0);
+                assert_eq!(ticket.claimed_by, None);
+                let now = crate::now();
+                ops::claim(store, &ticket.id, &now, now.plus_minutes(30), worker, None).unwrap();
+            })),
+            ..Default::default()
+        };
+        let state = with_scheduled_backend(state, backend);
+        let after = run_rule_session(&state, &checkout, &store).await;
+        assert_eq!(after.claimed_by, None);
+        assert_eq!(after.claim_lease_expires_at, None);
+        // The session's own claim started the ticket; the release keeps that.
+        assert_eq!(after.status, hotsheet_model::Status::Started);
     }
 
     /// HS2-17Y2EC: a command without an action runs headlessly as Create Ticket Only, the

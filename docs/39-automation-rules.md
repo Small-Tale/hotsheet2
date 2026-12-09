@@ -47,7 +47,7 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
 - **One burst at a time.** New tickets are coalesced per store for 3 seconds. Each enabled rule
   then runs, in list order, on the new tickets its search matches.
 - **Every rule starts an AI session (HS2-V34WMB).** For each matching ticket the rule starts an
-  AI session that claims the ticket and works it. An `instructions` rule's session receives the
+  AI session that works the ticket. An `instructions` rule's session receives the
   rule's instructions, then a line naming the rule and the ticket. The session has the AI
   tool's full abilities, including Hot Sheet's tools, so it can do whatever the instructions ask:
   edit fields, split the ticket into new tickets, add notes, or change code. There is no reply
@@ -55,8 +55,10 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   prompt instead (below).
 - **Every matching rule runs, one at a time (HS2-EW11CA).** Each enabled rule whose search
   matches a new ticket runs on it, in list order. The next rule's session starts only after the
-  previous rule's session has released the ticket: it finished, failed, or its terminal closed.
-  A session whose claim lease lapses without a release also ends its turn at the lease's expiry.
+  previous rule's session is done: a background session's turn ended or failed (HS2-0AK8SE), or a
+  terminal session released the ticket or its terminal closed. A background turn that runs longer
+  than 30 minutes ends the rule's turn in the chain anyway, and a terminal session whose claim
+  lease lapses without a release ends its turn at the lease's expiry.
   When more than one rule matched, each rule's notes say where it is in the chain ("rule 2 of 3").
   - **Searched again.** When a later rule's turn comes, its search is evaluated again against the
     ticket as it is then, so an earlier rule's change can make it stop matching. Such a rule adds a
@@ -65,13 +67,14 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
     moved by then ends the chain; the remaining rules do nothing.
   - **Someone else's claim.** If another worker or a person holds the ticket's claim when a rule's
     turn comes, the remaining rules wait for its release, for up to one hour. After that, each
-    remaining rule adds a note saying that it started no session and who held the claim.
+    remaining rule adds a note saying that it started no session and who held the claim. This
+    includes a worker who claimed the ticket while a background rule session ran (HS2-0AK8SE).
   - **Failures.** A rule that cannot start its session, or whose delivery fails, notes why as
     below, and the chain goes on with the next rule.
   - **Prepared, not started.** With HS2-QZVKDV's claims, prepare-only rules leave the ticket Not
     Started (or Backlog, HS2-GC7T9C) across the whole chain.
-  - **No polling.** The chain advances on the ticket's change events (a claim's release) and on
-    its claim lease's expiry, never on a timer.
+  - **No polling.** The chain advances on the ticket's change events (a claim's release), a
+    background turn's end and a claim lease's expiry, never on a polling timer.
   - **Restart.** The waiting rules are kept in memory only. A server restart drops them, and the
     ticket is not offered to the rules again.
 - **Cost.** Each matching ticket gets its own session, so a broad search on a busy project starts
@@ -83,20 +86,30 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   the same path as running an AI command on a ticket. A `session` rule uses its saved AI command.
   An `instructions` rule uses an AI command named for the rule; that command is not added to the
   project's commands, so its session joins no command's run history. Both use the project's ordered tools with their backups (only the rule's AI tool when one is
-  set), and the same claim fence. The session claims that exact ticket and receives the rule's
+  set), and the same claim fence. The session receives the rule's
   instructions or the command's prompt, followed by a line naming the rule and the ticket
   (`$hotsheet` and that line when the command has no prompt). Nothing is created; the matched ticket is the one worked.
-- **Claimed, not started (HS2-QZVKDV).** Hot Sheet takes a rule session's claim without
-  starting the ticket, in the background and in a new terminal, so a prepare-only rule (such
-  as one that only picks a milestone) releases it still Not Started. Its line says so: start
-  the ticket (set its status, or record a started phase) before beginning the ticket's actual
-  work, and leave the status alone for a change that only prepares it. A Backlog match is
-  claimed the same way and stays Backlog: its claim survives the session's edits that leave
-  it there (HS2-GC7T9C). Manual AI command runs, schedules and `claim-next` still start the ticket.
+- **No work claim in the background (HS2-0AK8SE).** A background rule session never blocks a
+  worker. Hot Sheet takes the ticket's claim only to fence the start, so no rule starts on a
+  ticket someone already holds. The claim keeps the status and is released before the session's
+  turn is sent. While the session runs, a worker's `claim` succeeds at once, and the session's
+  edits (a milestone, tags, fields, notes) still land under its own actor, because edits need no
+  claim. The session's line says that Hot Sheet holds no claim for it: a change that only
+  prepares the ticket needs none and leaves its status alone, and before the ticket's actual
+  work the session claims the ticket itself, which starts it, and leaves the work to whoever
+  holds it. When the turn ends, whether it succeeded or failed, Hot Sheet releases any claim the
+  session's worker still holds on the ticket, so no rule session's claim waits out a lease.
+- **Claimed, not started in a terminal (HS2-QZVKDV).** Hot Sheet takes a terminal rule session's
+  claim without starting the ticket, so a prepare-only rule (such as one that only picks a
+  milestone) releases it still Not Started. Its line says so: start the ticket (set its status,
+  or record a started phase) before beginning the ticket's actual work, and leave the status
+  alone for a change that only prepares it. A Backlog match is claimed the same way and stays
+  Backlog: its claim survives the session's edits that leave it there (HS2-GC7T9C). Manual AI
+  command runs, schedules and `claim-next` still start the ticket.
 - **Notes.** A note from `hotsheet-automation` records that the rule started a session, naming
   the AI tool and the command (or "with the rule's instructions"), or that it could not, with the delivery's reason code (no AI tool, the
   ticket already claimed, and so on). Delivery failures after the session started are noted and
-  the claim is released, as for a manual AI command run.
+  the session's claim, if any, is released, as for a manual AI command run.
 - **Only AI commands.** A `session` rule naming a missing command or a program or shell command starts
   nothing and notes why. The dialog's Command list offers only AI commands.
 - **New Terminal (HS2-NEHY0F).** A rule saved with `mode: terminal` opens the session in a new,

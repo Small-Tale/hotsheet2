@@ -7,21 +7,25 @@
 //! store for [`auto_group::COALESCE`], and each ticket is considered at most once per server run,
 //! so the sessions' own writes never trigger the rules again.
 //!
-//! Every rule starts an AI session for each matching new ticket: the session claims that ticket
-//! and works it through the same provider order, claim fence and failure notes as a manual AI
-//! command run. An `instructions` rule's session receives the rule's own instructions and can do
-//! any work they ask for; Hot Sheet does not limit it to a field list (HS2-V34WMB). A `session`
-//! rule's session receives its saved AI command's prompt (HS2-DFC0T3). Either kind opens the
-//! session in a new, visible AI terminal instead of the background when its mode is `terminal`
-//! (HS2-NEHY0F, [`crate::routes::ticket_terminals`]).
+//! Every rule starts an AI session for each matching new ticket through the same provider order,
+//! claim fence and failure notes as a manual AI command run. A background session holds no work
+//! claim while it runs (HS2-0AK8SE): the launch claim only fences the start, so a worker's
+//! `claim` is never refused behind a rule that only sets a milestone or other fields. An
+//! `instructions` rule's session receives the rule's own instructions and can do any work they
+//! ask for; Hot Sheet does not limit it to a field list (HS2-V34WMB). A `session` rule's session
+//! receives its saved AI command's prompt (HS2-DFC0T3). Either kind opens the session in a new,
+//! visible AI terminal instead of the background when its mode is `terminal` (HS2-NEHY0F,
+//! [`crate::routes::ticket_terminals`]).
 //!
 //! Every matching rule runs on a ticket, in list order, one at a time (HS2-EW11CA): a ticket's
-//! chain starts the next rule's session only once the previous session has released the ticket.
+//! chain starts the next rule's session only once the previous session is done, when a
+//! background session's turn ends (HS2-0AK8SE) or a terminal session releases its claim.
 //! Each later rule's search is evaluated again against the ticket as it is then; a ticket that
 //! has ended ends the chain, and an outside claim makes the chain wait for its release, up to
-//! [`OUTSIDE_CLAIM_WAIT`]. The chain advances on the ticket's change events and on its claim
-//! lease's expiry, never on a polling timer. Chains live in memory only, so a server restart
-//! drops the rules still waiting. The built-in grouping rule stays in [`crate::auto_group`].
+//! [`OUTSIDE_CLAIM_WAIT`]. The chain advances on the ticket's change events, a background turn's
+//! end and its claim lease's expiry, never on a polling timer. Chains live in memory only, so a
+//! server restart drops the rules still waiting. The built-in grouping rule stays in
+//! [`crate::auto_group`].
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -115,7 +119,8 @@ pub const OUTSIDE_CLAIM_WAIT: Duration = Duration::from_secs(60 * 60);
 
 /// Starts one AI session; injectable for tests. It must not block: the default spawns the
 /// delivery on the server's runtime, records its outcome on the ticket, and then reports through
-/// [`Finished`] whether the session started (and so holds the ticket's claim).
+/// [`Finished`] whether the session holds the ticket's claim: a started terminal session does; a
+/// background session reports once its turn has ended, holding nothing (HS2-0AK8SE).
 pub type Launch = Arc<dyn Fn(SessionRequest, Finished) + Send + Sync>;
 
 /// What the rules worker receives.
@@ -130,7 +135,7 @@ enum Message {
     Finished {
         store: String,
         id: Ulid,
-        started: bool,
+        holding: bool,
     },
 }
 
@@ -143,17 +148,19 @@ pub struct Finished {
 }
 
 impl Finished {
-    /// Report whether the session started; a started session holds the ticket's claim.
-    pub fn report(mut self, started: bool) {
-        self.send(started);
+    /// Report whether the rule's session now holds the ticket's claim: a started terminal
+    /// session does, until its terminal ends; a background session whose turn ended, or a session
+    /// that never started, does not (HS2-0AK8SE).
+    pub fn report(mut self, holding: bool) {
+        self.send(holding);
     }
 
-    fn send(&mut self, started: bool) {
+    fn send(&mut self, holding: bool) {
         if let Some(sender) = self.sender.take() {
             let report = Message::Finished {
                 store: self.store.clone(),
                 id: self.id,
-                started,
+                holding,
             };
             let _ = sender.send(report); // reason: a closed channel means the rules worker stopped
         }
@@ -183,8 +190,8 @@ pub fn spawn_automation(state: AppState) -> tokio::task::JoinHandle<()> {
         Arc::new(move |request: SessionRequest, finished: Finished| {
             let state = launching.clone();
             runtime.spawn(async move {
-                let started = start_session(&state, request).await;
-                finished.report(started);
+                let holding = start_session(&state, request).await;
+                finished.report(holding);
             });
         }),
     )
@@ -295,8 +302,8 @@ fn work(state: &AppState, pending: &mpsc::Receiver<Message>, engine: &Engine) {
                     batch.1.push(id);
                 }
             }
-            Ok(Message::Finished { store, id, started }) => {
-                step(state, engine, &mut chains, (store, id), Some(started));
+            Ok(Message::Finished { store, id, holding }) => {
+                step(state, engine, &mut chains, (store, id), Some(holding));
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
@@ -408,8 +415,8 @@ fn run_rules(
     }
 }
 
-/// Advance one ticket's chain after an event, its session's start report (`finished`), or its
-/// wake time (HS2-EW11CA).
+/// Advance one ticket's chain after an event, its session's report (`finished`, whether the
+/// session holds the claim), or its wake time (HS2-EW11CA).
 fn step(
     state: &AppState,
     engine: &Engine,
@@ -425,9 +432,10 @@ fn step(
     }
 }
 
-/// Whether the chain goes on. The current rule's turn ends when its session reports that it did
-/// not start, or when the session's claim is gone; then a claim someone else holds makes the chain
-/// wait, and a free ticket gets the next rule that still matches.
+/// Whether the chain goes on. The current rule's turn ends when its session reports that it holds
+/// no claim (it did not start, or its background turn ended, HS2-0AK8SE), or when the session's
+/// claim is gone; then a claim someone else holds makes the chain wait, and a free ticket gets the
+/// next rule that still matches.
 fn advance(
     state: &AppState,
     engine: &Engine,
@@ -656,7 +664,8 @@ fn session_request(
         crate::multistore::store_url_id(&entry.store),
         ticket.id
     );
-    let prompt = session_prompt(&prompt, rule, &ticket.slug, &qualified);
+    let terminal = mode == SessionMode::Terminal;
+    let prompt = session_prompt(&prompt, rule, &ticket.slug, &qualified, terminal);
     Some(SessionRequest {
         reference: reference.to_owned(),
         rule_id: rule.id.clone(),
@@ -666,26 +675,37 @@ fn session_request(
         ticket_slug: ticket.slug.clone(),
         tool: rule.ai_tool.clone(),
         prompt,
-        terminal: mode == SessionMode::Terminal,
+        terminal,
         position,
     })
 }
 
 /// The turn a rule's session receives: the rule's instructions or its command's prompt, applied
-/// to the matched ticket.
+/// to the matched ticket. A `terminal` session holds its terminal's claim; a background session
+/// holds none (HS2-0AK8SE), so it claims only before the ticket's actual work.
 pub(crate) fn session_prompt(
     command_prompt: &str,
     rule: &AutomationRule,
     slug: &str,
     qualified_id: &str,
+    terminal: bool,
 ) -> String {
     let command_prompt = command_prompt.trim();
+    let claim = if terminal {
+        "The ticket is already claimed by this AI session. Hot Sheet claimed it without starting \
+it: if it is Not Started or Backlog, start it (set its status to started, or record a started \
+phase) before beginning the ticket's actual work; a change that only prepares the ticket leaves \
+its status as it is."
+    } else {
+        "Hot Sheet holds no claim on the ticket for this AI session, so a worker can claim it while \
+you run. A change that only prepares the ticket (its milestone, tags, fields or notes) needs no \
+claim and leaves its status as it is. Before beginning the ticket's actual work, claim it, which \
+starts it; if someone else holds its claim, leave the work to them. Hot Sheet releases this \
+session's claim when this turn ends."
+    };
     let target = format!(
         "Automation rule \"{}\" matched the new ticket {slug} (qualified id {qualified_id}). Apply \
-this to that exact ticket: read its full details and notes before acting. The ticket is already \
-claimed by this AI session. Hot Sheet claimed it without starting it: if it is Not Started or \
-Backlog, start it (set its status to started, or record a started phase) before beginning the ticket's actual \
-work; a change that only prepares the ticket leaves its status as it is.",
+this to that exact ticket: read its full details and notes before acting. {claim}",
         rule.name.trim().replace('"', "'")
     );
     if command_prompt.is_empty() {
@@ -695,12 +715,18 @@ work; a change that only prepares the ticket leaves its status as it is.",
     }
 }
 
+/// How long a ticket's chain waits for a background rule session's turn to end before it moves
+/// on: the launch claim's lease this wait replaced (HS2-0AK8SE).
+pub const RULE_TURN_LIMIT: Duration = Duration::from_secs(30 * 60);
+
 /// Start the session through the AI command delivery path and record the outcome on the ticket.
-/// True when the session started, and so holds the ticket's claim.
+/// True when the session holds the ticket's claim: a started terminal session. A background
+/// session holds none (HS2-0AK8SE); this returns once its turn has ended, or after
+/// [`RULE_TURN_LIMIT`], so the chain's next rule waits for it.
 async fn start_session(state: &AppState, request: SessionRequest) -> bool {
-    let start = if request.terminal {
+    let (start, turn) = if request.terminal {
         let claim_note = format!("Automation rule {}", request.rule_name);
-        crate::routes::ticket_terminals::start_ai_terminal_for_ticket(
+        let start = crate::routes::ticket_terminals::start_ai_terminal_for_ticket(
             state,
             crate::routes::ticket_terminals::TicketTerminalStart {
                 reference: &request.reference,
@@ -712,7 +738,8 @@ async fn start_session(state: &AppState, request: SessionRequest) -> bool {
                 claim_note: &claim_note,
             },
         )
-        .await
+        .await;
+        (start, None)
     } else {
         crate::routes::command_schedules::start_ai_session_for_ticket(
             state,
@@ -725,20 +752,35 @@ async fn start_session(state: &AppState, request: SessionRequest) -> bool {
         )
         .await
     };
+    let holding = request.terminal
+        && matches!(
+            start,
+            crate::routes::command_schedules::TicketSessionStart::Started { .. }
+        );
+    note_start(state, &request, start).await;
+    if let Some(turn) = turn {
+        // A lost waiter or a turn past the limit ends this rule's turn all the same.
+        let _ = tokio::time::timeout(RULE_TURN_LIMIT, turn).await;
+    }
+    holding
+}
+
+/// Note on the ticket whether the rule's session started.
+async fn note_start(
+    state: &AppState,
+    request: &SessionRequest,
+    start: crate::routes::command_schedules::TicketSessionStart,
+) {
     let place = if request.terminal {
         "in a new terminal"
     } else {
         "in the background"
     };
-    let started = matches!(
-        start,
-        crate::routes::command_schedules::TicketSessionStart::Started { .. }
-    );
     let Some((store, native)) = request.ticket_id.split_once(':') else {
-        return started;
+        return;
     };
     let (Some(entry), Ok(id)) = (state.host.get(store), native.parse::<Ulid>()) else {
-        return started;
+        return;
     };
     let runs = request.runs();
     let (summary, text) = match start {
@@ -766,7 +808,6 @@ async fn start_session(state: &AppState, request: SessionRequest) -> bool {
     let entry = entry.clone();
     let state = state.clone();
     let _ = tokio::task::spawn_blocking(move || add_note(&state, &entry, &id, summary, text)).await;
-    started
 }
 
 /// Add one note from the automation actor and announce the change.
@@ -1898,15 +1939,18 @@ args = ["--synthetic"]
              "action": {"kind": "session", "command_id": "ux-intake"}}
         ))
         .unwrap();
-        let prompt = session_prompt("  Do the thing.  ", &rule, "HS-1", "c:01X");
-        assert!(prompt.starts_with("Do the thing.\n\nAutomation rule \"UX 'intake'\" matched"));
-        assert!(prompt.contains("HS-1 (qualified id c:01X)"));
-        assert!(
-            session_prompt("", &rule, "HS-1", "c:01X").starts_with("$hotsheet Automation rule")
-        );
+        for terminal in [false, true] {
+            let prompt = session_prompt("  Do the thing.  ", &rule, "HS-1", "c:01X", terminal);
+            assert!(prompt.starts_with("Do the thing.\n\nAutomation rule \"UX 'intake'\" matched"));
+            assert!(prompt.contains("HS-1 (qualified id c:01X)"));
+            assert!(
+                session_prompt("", &rule, "HS-1", "c:01X", terminal)
+                    .starts_with("$hotsheet Automation rule")
+            );
+        }
     }
 
-    /// HS2-QZVKDV: a rule's session is told it was claimed without starting, and how a
+    /// HS2-QZVKDV: a rule's terminal session is told it was claimed without starting, and how a
     /// delivery claims: rules keep the ticket's status, Backlog included (HS2-GC7T9C), and
     /// everything else starts it.
     #[test]
@@ -1918,7 +1962,7 @@ args = ["--synthetic"]
              "action": {"kind": "session", "command_id": "milestone"}}
         ))
         .unwrap();
-        let prompt = session_prompt("Pick a milestone.", &rule, "HS-1", "c:01X");
+        let prompt = session_prompt("Pick a milestone.", &rule, "HS-1", "c:01X", true);
         assert!(
             prompt.contains("Hot Sheet claimed it without starting it"),
             "{prompt}"
@@ -1931,6 +1975,29 @@ args = ["--synthetic"]
         );
         assert_eq!(rule_claim_start(true), ClaimStart::Keep);
         assert_eq!(rule_claim_start(false), ClaimStart::Start);
+    }
+
+    /// HS2-0AK8SE: a background rule session is told that Hot Sheet holds no claim for it, so a
+    /// preparing edit such as a milestone needs none and real work claims first; it is never told
+    /// that the ticket is already claimed.
+    #[test]
+    fn hs2_0ak8se_background_rule_sessions_are_told_they_hold_no_claim() {
+        let rule: AutomationRule = serde_json::from_value(serde_json::json!(
+            {"id": "m", "name": "Determine milestone",
+             "action": {"kind": "instructions", "instructions": "Pick a milestone."}}
+        ))
+        .unwrap();
+        let prompt = session_prompt("Pick a milestone.", &rule, "HS-1", "c:01X", false);
+        assert!(
+            prompt.contains("Hot Sheet holds no claim on the ticket for this AI session"),
+            "{prompt}"
+        );
+        assert!(prompt.contains("needs no claim"), "{prompt}");
+        assert!(
+            prompt.contains("Before beginning the ticket's actual work, claim it"),
+            "{prompt}"
+        );
+        assert!(!prompt.contains("already claimed"), "{prompt}");
     }
 
     #[test]
