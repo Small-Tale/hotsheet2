@@ -858,6 +858,14 @@ The actor is also recorded (HS2-32QDZ3):
 - **What is stamped:** the author of every note appended through the git provider, and of
   the status-transition activity an edit or a completed close produces. It is stored as
   the `actor:` / `actor_id_hex:` note-marker tokens and exposed as `ApiNote.actor`.
+- **Claim start (HS2-0YMSNB):** the Started and Analyzing activity a starting claim writes
+  carries the claiming actor too: CLI `claim` / `claim-next` (`--actor-role` /
+  `--actor-id` or `HOTSHEET_ACTOR_ROLE` / `HOTSHEET_ACTOR_ID`), MCP `hotsheet_claim` /
+  `hotsheet_claim_next` (`actor_role` / `actor_id`), and the optional `actor` body on the
+  server's exact and claim-next routes, default store and checkout alike. A malformed
+  server `actor` is a 400 before anything is written. Claims Hot Sheet takes itself (rule
+  and AI command sessions, distributed work) give no actor, so their activity stays
+  unattributed.
 - **Ticket creator (HS2-9FPHWY):** a create through the CLI (`new`, `provider-new`), the
   server's ticket and provider create routes, or MCP `hotsheet_create` records its actor as
   the ticket's write-once `created_by` frontmatter, exposed as `created_by` on full tickets

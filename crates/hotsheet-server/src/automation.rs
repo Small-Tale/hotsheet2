@@ -1084,6 +1084,7 @@ mod tests {
             None,
             None,
             ops::ClaimStart::Keep,
+            None,
         )
         .unwrap();
         harness

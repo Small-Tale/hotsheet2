@@ -146,6 +146,8 @@ pub(crate) async fn start_ai_terminal_for_ticket(
             // HS2-QZVKDV: only automation rules start these sessions; they keep the status,
             // Backlog included (HS2-GC7T9C).
             crate::routes::command_schedules::rule_claim_start(true),
+            // HS2-0YMSNB: a rule session keeps the status, so it writes no activity.
+            None,
         ) {
             Ok(claimed) => state.changed_in(&entry, "claimed", &claimed),
             Err(ops::OpError::WrongWorker { .. } | ops::OpError::ClaimUnavailable { .. }) => {

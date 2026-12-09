@@ -33172,6 +33172,8 @@ components:
             HS2-QZVKDV. false leases the ticket without starting it; a Not Started ticket keeps its status and phase.
             Omitted or true starts it. A Backlog ticket refuses false (409).
           type: boolean
+        actor:
+          $ref: '#/components/schemas/Actor'
       additionalProperties: false
     ClaimNextTicket:
       type: object
@@ -33201,6 +33203,8 @@ components:
           description: HS2-NHEJ10. Select only tickets with no assignee.
           type: boolean
           default: false
+        actor:
+          $ref: '#/components/schemas/Actor'
       additionalProperties: false
     ReleaseTicket:
       type: object

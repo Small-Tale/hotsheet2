@@ -2,7 +2,8 @@
 //! socket, a claim starts a Backlog ticket unless it keeps the status (HS2-QZVKDV), a phase
 //! update keeps the claim, a phase on closed work is refused with 400 and writes nothing, and
 //! an update that ends a claim names it in `warnings`. Automatic claim-next skips Backlog
-//! (HS2-K6Q8TW). Synthetic tickets only.
+//! (HS2-K6Q8TW). A starting claim's activity names the claiming actor (HS2-0YMSNB).
+//! Synthetic tickets only.
 
 use hotsheet_mcp::{Backend, HttpBackend, handle_message};
 use hotsheet_server::{AppState, app};
@@ -399,6 +400,117 @@ async fn hs2_0r7xcr_provider_connection_patch_refuses_a_phase_and_names_a_releas
         let (status, titled) = request("PATCH", &uri, json!({"title": "renamed"}));
         assert_eq!(status, 200, "{titled}");
         assert!(titled.get("warnings").is_none(), "{titled}");
+    })
+    .await
+    .unwrap();
+}
+
+/// The text and actor of each stored note, read back over HTTP.
+fn activity(base: &str, slug: &str) -> Vec<(Value, Value)> {
+    let mut response = hotsheet_http::run(
+        &hotsheet_http::build(hotsheet_http::config()),
+        "GET",
+        &format!("{base}/tickets/{slug}"),
+        &[("x-hotsheet-secret", SECRET)],
+        None,
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let ticket: Value =
+        serde_json::from_str(&response.body_mut().read_to_string().unwrap()).unwrap();
+    ticket["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| (note["text"].clone(), note["actor"].clone()))
+        .collect()
+}
+
+fn start_activity(actor: &Value) -> Vec<(Value, Value)> {
+    vec![
+        (
+            json!("Status changed from Not Started to Started"),
+            actor.clone(),
+        ),
+        (
+            json!("Started phase changed from Unspecified to Analyzing"),
+            actor.clone(),
+        ),
+    ]
+}
+
+/// HS2-0YMSNB: over a real server socket, the Started and Analyzing activity a claim writes
+/// names the claiming actor: `POST /tickets/{id}/claim` and `POST /claim-next` with an
+/// `actor` body, and MCP `hotsheet_claim` through the HTTP backend with `actor_role` /
+/// `actor_id`. A claim without an actor stays unattributed, and a malformed actor is a 400
+/// that writes nothing.
+#[tokio::test]
+async fn hs2_0ymsnb_http_and_mcp_claim_activity_names_the_actor() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = FsStore::init_git(directory.path(), &StoreMetadata::new("HS")).unwrap();
+    let state = AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_default_codex_home(directory.path().join("no-codex-home"));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app(state)).await.unwrap() });
+
+    tokio::task::spawn_blocking(move || {
+        let ai = json!({"role": "ai", "id": "synthetic-worker"});
+        let create = |title: &str| {
+            let (status, created) =
+                request("POST", &format!("{base}/tickets"), json!({"title": title}));
+            assert_eq!(status, 201, "{created}");
+            created["slug"].as_str().unwrap().to_owned()
+        };
+
+        // A malformed actor is refused before the claim writes anything.
+        let refused = create("refused actor");
+        let (status, error) = request(
+            "POST",
+            &format!("{base}/tickets/{refused}/claim"),
+            json!({"worker": "w", "actor": {"role": "robot"}}),
+        );
+        assert_eq!(status, 400, "{error}");
+        assert!(activity(&base, &refused).is_empty());
+
+        let exact = create("exact claim");
+        let (status, claimed) = request(
+            "POST",
+            &format!("{base}/tickets/{exact}/claim"),
+            json!({"worker": "synthetic-worker", "actor": ai}),
+        );
+        assert_eq!(status, 200, "{claimed}");
+        assert_eq!(activity(&base, &exact), start_activity(&ai));
+
+        // The refused ticket is next in the queue; claim-next names the actor too.
+        let (status, next) = request(
+            "POST",
+            &format!("{base}/claim-next"),
+            json!({"worker": "synthetic-worker", "actor": ai}),
+        );
+        assert_eq!(status, 200, "{next}");
+        assert_eq!(next["slug"], refused.as_str());
+        assert_eq!(activity(&base, &refused), start_activity(&ai));
+
+        let over_mcp = create("mcp claim");
+        let (failed, claimed) = tool(
+            &HttpBackend::new(&base, SECRET),
+            "hotsheet_claim",
+            json!({"id": over_mcp, "worker": "synthetic-worker",
+                   "actor_role": "ai", "actor_id": "synthetic-worker"}),
+        );
+        assert!(!failed, "{claimed}");
+        assert_eq!(activity(&base, &over_mcp), start_activity(&ai));
+
+        // No actor: unattributed, as before.
+        let anonymous = create("no actor");
+        let (status, claimed) = request(
+            "POST",
+            &format!("{base}/tickets/{anonymous}/claim"),
+            json!({"worker": "w"}),
+        );
+        assert_eq!(status, 200, "{claimed}");
+        assert_eq!(activity(&base, &anonymous), start_activity(&Value::Null));
     })
     .await
     .unwrap();

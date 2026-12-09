@@ -231,6 +231,7 @@ fn hs2_av80c4_a_lost_selection_race_reselects_instead_of_reporting_empty() {
         "agent",
         None,
         None,
+        None,
     )
     .unwrap();
     assert!(lost.is_none());

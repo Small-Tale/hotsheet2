@@ -571,6 +571,10 @@ pub(crate) struct ClaimReq {
     /// Exact claims only: `false` leases the ticket without starting it (HS2-QZVKDV). Absent
     /// or `true` starts a Not Started ticket, as before. Claim-next refuses `false`.
     pub(crate) start: Option<bool>,
+    /// Who is claiming (HS2-RD4M29). It attributes the Started and Analyzing activity a
+    /// starting claim writes (HS2-0YMSNB); absent leaves that activity unattributed.
+    #[serde(default)]
+    pub(crate) actor: Option<ActorReq>,
 }
 
 impl ClaimReq {
@@ -584,6 +588,15 @@ impl ClaimReq {
             ));
         }
         Ok(())
+    }
+
+    /// HS2-0YMSNB: the note authorship of the claiming actor; a malformed actor is a 400.
+    pub(crate) fn note_actor(
+        &self,
+    ) -> Result<Option<hotsheet_model::NoteActor>, crate::api_error::ApiError> {
+        Ok(hotsheet_ticketing::actor::note_actor(
+            crate::api_error::parse_actor(self.actor.as_ref())?.as_ref(),
+        ))
     }
 }
 

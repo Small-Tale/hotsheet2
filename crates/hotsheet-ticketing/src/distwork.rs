@@ -152,7 +152,8 @@ fn record_local_claim(
                 None,
             );
             t.updated_at = now.clone();
-            ops::start_claimed_ticket(&mut t, now);
+            // HS2-0YMSNB: a distributed claim names only its worker, no actor.
+            ops::start_claimed_ticket(&mut t, now, None);
             store.write_ticket_committing(&t)?;
             Ok(())
         })

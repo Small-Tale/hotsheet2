@@ -259,6 +259,7 @@ fn keep_at(store: &FsStore, id: &Ulid, at: &str, worker: &str) -> Result<Ticket,
         Some("Automation rule".into()),
         None,
         ClaimStart::Keep,
+        None,
     )
 }
 
@@ -684,4 +685,134 @@ fn hs2_gc7t9c_a_kept_backlog_claim_survives_edits_that_keep_it_backlog() {
     )
     .unwrap();
     assert_eq!(parked.claimed_by, None);
+}
+
+fn ai(id: &str) -> hotsheet_model::NoteActor {
+    hotsheet_model::NoteActor {
+        role: hotsheet_model::AttachmentActorRole::Ai,
+        id: Some(id.into()),
+        on_behalf_of: None,
+    }
+}
+
+type Attributed = Vec<(String, Option<hotsheet_model::NoteActor>)>;
+
+/// The text and actor of each note a claim appended after the `before` ticket's notes.
+fn appended(before: &Ticket, after: &Ticket) -> Attributed {
+    after.notes[before.notes.len()..]
+        .iter()
+        .map(|note| (note.text.clone(), note.actor.clone()))
+        .collect()
+}
+
+fn start_activity(actor: Option<&hotsheet_model::NoteActor>) -> Attributed {
+    vec![
+        (
+            "Status changed from Not Started to Started".to_owned(),
+            actor.cloned(),
+        ),
+        (
+            "Started phase changed from Unspecified to Analyzing".to_owned(),
+            actor.cloned(),
+        ),
+    ]
+}
+
+/// HS2-0YMSNB: the Started and Analyzing activity a claim writes is attributed to the
+/// claiming actor on every claim path (exact, claim-next, and across stores); a caller that
+/// gives no actor leaves it unattributed, as before; a keep claim writes no activity.
+#[test]
+fn hs2_0ymsnb_a_starting_claim_attributes_its_activity_to_the_actor() {
+    let (_d, store) = store();
+    let (_e, other) = self::store();
+    let actor = ai("worker-1");
+    let now = ts("2026-11-26T01:00:00Z");
+    let lease = now.plus_minutes(30);
+
+    let exact = add(&store, 1, Status::NotStarted);
+    let claimed = claim_with_options(
+        &store,
+        &exact.id,
+        &now,
+        lease.clone(),
+        "worker-1",
+        None,
+        None,
+        ClaimStart::Start,
+        Some(&actor),
+    )
+    .unwrap();
+    assert_eq!(appended(&exact, &claimed), start_activity(Some(&actor)));
+    assert_eq!(store.read_ticket(&exact.id).unwrap(), claimed, "durable");
+
+    let next = add(&store, 2, Status::NotStarted);
+    let claimed = claim_next_for(
+        &store,
+        &now,
+        lease.clone(),
+        "worker-1",
+        None,
+        None,
+        &ClaimNextAssignee::Any,
+        Some(&actor),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(claimed.id, next.id);
+    assert_eq!(appended(&next, &claimed), start_activity(Some(&actor)));
+
+    let across = add(&other, 3, Status::NotStarted);
+    let (index, claimed) = claim_next_across_for(
+        &[&store, &other],
+        &now,
+        lease.clone(),
+        "worker-1",
+        None,
+        None,
+        &ClaimNextAssignee::Any,
+        Some(&actor),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!((index, claimed.id), (1, across.id));
+    assert_eq!(appended(&across, &claimed), start_activity(Some(&actor)));
+
+    // A Backlog ticket's exact claim names its own previous status.
+    let parked = add(&store, 4, Status::Backlog);
+    let claimed = claim_with_options(
+        &store,
+        &parked.id,
+        &now,
+        lease.clone(),
+        "worker-1",
+        None,
+        None,
+        ClaimStart::Start,
+        Some(&actor),
+    )
+    .unwrap();
+    let notes = appended(&parked, &claimed);
+    assert_eq!(notes[0].0, "Status changed from Backlog to Started");
+    assert!(notes.iter().all(|(_, by)| by.as_ref() == Some(&actor)));
+
+    // No actor given: unattributed, as before.
+    let anonymous = add(&store, 5, Status::NotStarted);
+    let claimed = claim_at(&store, &anonymous.id, "2026-11-26T02:00:00Z", "worker-2").unwrap();
+    assert_eq!(appended(&anonymous, &claimed), start_activity(None));
+
+    // A keep claim writes no activity, so it has nothing to attribute.
+    let kept = add(&store, 6, Status::NotStarted);
+    let claimed = claim_with_options(
+        &store,
+        &kept.id,
+        &now,
+        lease,
+        "worker-1",
+        None,
+        None,
+        ClaimStart::Keep,
+        Some(&actor),
+    )
+    .unwrap();
+    assert_eq!(appended(&kept, &claimed), Vec::new());
 }

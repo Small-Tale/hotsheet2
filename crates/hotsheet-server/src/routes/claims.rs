@@ -85,7 +85,17 @@ pub(crate) async fn claim_next_ticket(
         .as_deref()
         .map(|raw| ops::parse_claim_eta(&now, raw))
         .transpose()?;
-    let claimed = ops::claim_next_for(&entry.store, &now, lease, &worker, req.label, eta, &scope)?;
+    let actor = req.note_actor()?;
+    let claimed = ops::claim_next_for(
+        &entry.store,
+        &now,
+        lease,
+        &worker,
+        req.label,
+        eta,
+        &scope,
+        actor.as_ref(),
+    )?;
     if let Some(t) = &claimed {
         state.changed_in(&entry, "claimed", t);
     }
@@ -154,8 +164,17 @@ pub(crate) async fn claim_checkout_next_ticket(
         .as_deref()
         .map(|raw| ops::parse_claim_eta(&now, raw))
         .transpose()?;
-    let Some((index, claimed)) =
-        ops::claim_next_across_for(&stores, &now, lease, &worker, req.label, eta, &scope)?
+    let actor = req.note_actor()?;
+    let Some((index, claimed)) = ops::claim_next_across_for(
+        &stores,
+        &now,
+        lease,
+        &worker,
+        req.label,
+        eta,
+        &scope,
+        actor.as_ref(),
+    )?
     else {
         return Ok(Json(None));
     };
@@ -191,6 +210,7 @@ pub(crate) async fn claim_ticket(
         .as_deref()
         .map(|raw| ops::parse_claim_eta(&now, raw))
         .transpose()?;
+    let actor = req.note_actor()?;
     let claimed = ops::claim_with_options(
         &entry.store,
         &ticket.id,
@@ -200,6 +220,7 @@ pub(crate) async fn claim_ticket(
         req.label,
         eta,
         ops::ClaimStart::from_flag(req.start),
+        actor.as_ref(),
     )?;
     state.changed_in(&entry, "claimed", &claimed);
     Ok(Json(answer(
@@ -315,6 +336,7 @@ pub(crate) async fn claim_checkout_ticket(
         .as_deref()
         .map(|raw| ops::parse_claim_eta(&now, raw))
         .transpose()?;
+    let actor = req.note_actor()?;
     let claimed = ops::claim_with_options(
         &entry.store,
         &ticket.id,
@@ -324,6 +346,7 @@ pub(crate) async fn claim_checkout_ticket(
         req.label,
         eta,
         ops::ClaimStart::from_flag(req.start),
+        actor.as_ref(),
     )?;
     state.changed_in(&entry, "claimed", &claimed);
     let Json(resolved) = resolved_claim_ticket(&entry, &claimed)?;

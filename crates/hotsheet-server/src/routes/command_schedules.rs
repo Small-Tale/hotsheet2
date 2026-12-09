@@ -1314,6 +1314,8 @@ async fn try_command_providers(
             ),
             None,
             rule_claim_start(target.keep_status),
+            // HS2-0YMSNB: Hot Sheet claims for the session it launches; no caller actor.
+            None,
         ) {
             Ok(ticket) => {
                 state.changed_in(&entry, "claimed", &ticket);

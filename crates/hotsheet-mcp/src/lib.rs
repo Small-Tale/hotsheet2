@@ -2239,6 +2239,7 @@ mod core_backend {
             let worker = claim_worker(body)?;
             let label = str_field(body, "label");
             let eta = claim_eta(body, &now)?;
+            let actor = claim_note_actor(body)?;
             // Deliver the claim's ticket transition like a direct-to-disk CLI write.
             let home = hotsheet_home();
             let watches = stores
@@ -2253,6 +2254,7 @@ mod core_backend {
                 label,
                 eta,
                 &scope,
+                actor.as_ref(),
             )
             .map_err(store_err)?;
             let Some((index, ticket)) = claimed else {
@@ -4619,9 +4621,18 @@ mod core_backend {
                     let worker = claim_worker(body)?;
                     let label = str_field(body, "label");
                     let eta = claim_eta(body, &now)?;
-                    let claimed =
-                        ops::claim_next_for(&self.store, &now, lease, &worker, label, eta, &scope)
-                            .map_err(store_err)?;
+                    let actor = claim_note_actor(body)?;
+                    let claimed = ops::claim_next_for(
+                        &self.store,
+                        &now,
+                        lease,
+                        &worker,
+                        label,
+                        eta,
+                        &scope,
+                        actor.as_ref(),
+                    )
+                    .map_err(store_err)?;
                     Ok(match claimed {
                         Some(t) => self.with_provisional(self.api(&t)?, &t),
                         None => Value::Null,
@@ -4637,6 +4648,7 @@ mod core_backend {
                     // HS2-QZVKDV: `start: false` leases without starting, as over HTTP.
                     let start =
                         ops::ClaimStart::from_flag(body.get("start").and_then(Value::as_bool));
+                    let actor = claim_note_actor(body)?;
                     let claimed = ops::claim_with_options(
                         &self.store,
                         &t.id,
@@ -4646,6 +4658,7 @@ mod core_backend {
                         label,
                         eta,
                         start,
+                        actor.as_ref(),
                     )
                     .map_err(op_err)?;
                     Ok(self.with_provisional(self.api(&claimed)?, &claimed))
@@ -5223,6 +5236,14 @@ mod core_backend {
             status: Some(404),
             message: format!("no ticket matching '{id}'"),
         }
+    }
+
+    /// HS2-0YMSNB: the note authorship of a claim body's `actor`, which attributes the
+    /// activity a starting claim writes, as `POST .../claim` does on the server.
+    fn claim_note_actor(body: &Value) -> Result<Option<hotsheet_model::NoteActor>, BackendError> {
+        Ok(hotsheet_ticketing::actor::note_actor(
+            body_actor(body)?.as_ref(),
+        ))
     }
 
     /// The optional `actor` object of a mutating body, with the server's contract.
@@ -10493,6 +10514,52 @@ mod tests {
         assert_eq!(claimed["status"], "started");
     }
 
+    /// HS2-0YMSNB: serverless `hotsheet_claim` and `hotsheet_claim_next` attribute the
+    /// Started and Analyzing activity their claim writes to the call's actor.
+    #[test]
+    fn hs2_0ymsnb_corebackend_claim_activity_names_the_actor() {
+        let (_d, backend) = core();
+        let ai = json!({ "role": "ai", "id": "synthetic-worker" });
+        // The durable notes, read back from the store rather than the claim's answer.
+        let activity = |ticket: &Value| {
+            let stored = call(&backend, "hotsheet_get", json!({ "id": ticket["slug"] }));
+            stored["notes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|note| (note["text"].clone(), note["actor"].clone()))
+                .collect::<Vec<_>>()
+        };
+        let expected = vec![
+            (
+                json!("Status changed from Not Started to Started"),
+                ai.clone(),
+            ),
+            (
+                json!("Started phase changed from Unspecified to Analyzing"),
+                ai.clone(),
+            ),
+        ];
+        let exact = call(&backend, "hotsheet_create", json!({ "title": "exact" }));
+        let claimed = call(
+            &backend,
+            "hotsheet_claim",
+            json!({ "id": exact["slug"], "worker": "synthetic-worker",
+                    "actor_role": "ai", "actor_id": "synthetic-worker" }),
+        );
+        assert_eq!(claimed["status"], "started", "{claimed}");
+        assert_eq!(activity(&claimed), expected);
+        let next = call(&backend, "hotsheet_create", json!({ "title": "next" }));
+        let claimed = call(
+            &backend,
+            "hotsheet_claim_next",
+            json!({ "worker": "synthetic-worker",
+                    "actor_role": "ai", "actor_id": "synthetic-worker" }),
+        );
+        assert_eq!(claimed["slug"], next["slug"], "{claimed}");
+        assert_eq!(activity(&claimed), expected);
+    }
+
     /// HS2-K6KG1T: over serverless MCP, a claim starts a Backlog ticket, a phase update keeps
     /// the claim, a phase on closed work is refused, and an update that ends a claim says so.
     #[test]
@@ -10746,6 +10813,15 @@ mod tests {
         );
         assert_eq!(held["claimed_by"], "agent");
         assert_eq!(held["claim_count"], 1);
+        // HS2-0YMSNB: the checkout claim's start activity names the claiming actor.
+        let notes = held["notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 2, "{held}");
+        assert!(
+            notes
+                .iter()
+                .all(|note| note["actor"] == json!({"role":"ai","id":"agent"})),
+            "{held}"
+        );
     }
 
     /// HS2-NHEJ10: serverless `hotsheet_claim_next` takes the same `assignee` (`me`

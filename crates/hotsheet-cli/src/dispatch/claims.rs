@@ -31,6 +31,9 @@ fn lease(flag: Option<i64>) -> Result<i64> {
 
 pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
     let path = &ctx.path;
+    // HS2-0YMSNB: a starting claim's activity notes name the acting role and id.
+    let actor = hotsheet_ticketing::actor::note_actor(ctx.actor.as_ref());
+    let actor = actor.as_ref();
     match cmd {
         Cmd::ClaimNext {
             worker,
@@ -52,6 +55,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             label,
             lease(lease_minutes)?,
             eta.as_deref(),
+            actor,
         ),
         Cmd::ClaimNext {
             worker,
@@ -69,6 +73,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             lease(lease_minutes)?,
             eta.as_deref(),
             &ops::ClaimNextAssignee::from_request(assignee.as_deref(), unassigned, path)?,
+            actor,
         ),
         Cmd::Claim {
             id,
@@ -93,6 +98,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
                 } else {
                     ops::ClaimStart::Start
                 },
+                actor,
             },
         ),
         Cmd::Release {
@@ -368,6 +374,7 @@ fn await_renewal_with_clock(
     Ok(ticket)
 }
 
+#[allow(clippy::too_many_arguments)] // reason: the claim's inputs plus the caller's actor for its activity notes (HS2-0YMSNB)
 pub(crate) fn cmd_claim_next(
     path: &PathBuf,
     cwd: &Path,
@@ -376,13 +383,14 @@ pub(crate) fn cmd_claim_next(
     lease_minutes: i64,
     eta: Option<&str>,
     assignee: &ops::ClaimNextAssignee,
+    actor: Option<&hotsheet_model::NoteActor>,
 ) -> Result<()> {
     let store = FsStore::open(path)?;
     let now_dt = OffsetDateTime::now_utc();
     let now = Timestamp::from_datetime(now_dt);
     let lease = lease_until(now_dt, lease_minutes);
     let eta = eta.map(|raw| ops::parse_claim_eta(&now, raw)).transpose()?;
-    match ops::claim_next_for(&store, &now, lease, worker, label, eta, assignee)? {
+    match ops::claim_next_for(&store, &now, lease, worker, label, eta, assignee, actor)? {
         Some(ticket) => {
             println!(
                 "Claimed {} for {worker} (lease {lease_minutes}m{})",
@@ -420,6 +428,7 @@ pub(crate) struct CheckoutClaim<'a> {
 /// a project linking only provider sources fails with their unsupported-operation error.
 ///
 /// [`Checkout::claim_next_sources`]: hotsheet_ticketing::checkouts::Checkout::claim_next_sources
+#[allow(clippy::too_many_arguments)] // reason: the claim's inputs plus the caller's actor for its activity notes (HS2-0YMSNB)
 pub(crate) fn cmd_claim_next_in_checkout(
     registry: &Path,
     target: CheckoutClaim<'_>,
@@ -428,6 +437,7 @@ pub(crate) fn cmd_claim_next_in_checkout(
     label: Option<String>,
     lease_minutes: i64,
     eta: Option<&str>,
+    actor: Option<&hotsheet_model::NoteActor>,
 ) -> Result<()> {
     let CheckoutClaim {
         reference,
@@ -460,6 +470,7 @@ pub(crate) fn cmd_claim_next_in_checkout(
         label,
         eta,
         &scope,
+        actor,
     )?;
     match claimed {
         Some((index, ticket)) => {
@@ -486,6 +497,8 @@ pub(crate) struct ClaimRequest<'a> {
     pub(crate) lease_minutes: i64,
     pub(crate) eta: Option<&'a str>,
     pub(crate) start: ops::ClaimStart,
+    /// HS2-0YMSNB: who is claiming; attributes a starting claim's activity notes.
+    pub(crate) actor: Option<&'a hotsheet_model::NoteActor>,
 }
 
 pub(crate) fn cmd_claim(
@@ -500,6 +513,7 @@ pub(crate) fn cmd_claim(
         lease_minutes,
         eta,
         start,
+        actor,
     } = request;
     let store = FsStore::open(path)?;
     let ticket = resolve(&store, id)?;
@@ -507,8 +521,9 @@ pub(crate) fn cmd_claim(
     let now = Timestamp::from_datetime(now_dt);
     let lease = lease_until(now_dt, lease_minutes);
     let eta = eta.map(|raw| ops::parse_claim_eta(&now, raw)).transpose()?;
-    let claimed =
-        ops::claim_with_options(&store, &ticket.id, &now, lease, worker, label, eta, start)?;
+    let claimed = ops::claim_with_options(
+        &store, &ticket.id, &now, lease, worker, label, eta, start, actor,
+    )?;
     println!(
         "Claimed {} for {worker} (lease {lease_minutes}m{})",
         claimed.slug,

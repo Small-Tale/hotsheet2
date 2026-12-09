@@ -53,9 +53,18 @@ fn person(email: &str) -> ClaimNextAssignee {
 
 fn next(store: &FsStore, worker: &str, scope: &ClaimNextAssignee) -> Option<String> {
     let now = ts("2026-11-01T01:00:00Z");
-    claim_next_for(store, &now, now.plus_minutes(30), worker, None, None, scope)
-        .unwrap()
-        .map(|ticket| ticket.title)
+    claim_next_for(
+        store,
+        &now,
+        now.plus_minutes(30),
+        worker,
+        None,
+        None,
+        scope,
+        None,
+    )
+    .unwrap()
+    .map(|ticket| ticket.title)
 }
 
 fn next_across(stores: &[&FsStore], worker: &str, scope: &ClaimNextAssignee) -> Option<String> {
@@ -68,6 +77,7 @@ fn next_across(stores: &[&FsStore], worker: &str, scope: &ClaimNextAssignee) -> 
         None,
         None,
         scope,
+        None,
     )
     .unwrap()
     .map(|(_, ticket)| ticket.title)
@@ -158,6 +168,7 @@ fn hs2_nhej10_in_transaction_recheck_refuses_a_candidate_reassigned_after_select
         &now,
         now.plus_minutes(30),
         "w",
+        None,
         None,
         None,
     )

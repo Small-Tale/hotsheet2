@@ -1827,7 +1827,10 @@ Orchestration project plans name their tickets explicitly and are not automatic 
 selection. Every claim surface (CLI, MCP, HTTP) starts a Not Started or Backlog ticket in
 the claim's write unless an exact claim opts out with CLI `--no-start` or HTTP/MCP
 `start: false`, which leases a Not Started or Backlog ticket without starting it and is
-refused for claim-next (HS2-QZVKDV, HS2-GC7T9C). A started-phase edit starts a Not Started or
+refused for claim-next (HS2-QZVKDV, HS2-GC7T9C). The Started and Analyzing activity a
+starting claim writes names the claiming actor: CLI `--actor-role` / `--actor-id` (or
+`HOTSHEET_ACTOR_ROLE` / `HOTSHEET_ACTOR_ID`), MCP `actor_role` / `actor_id`, or the HTTP
+claim and claim-next body's optional `actor` (HS2-0YMSNB). A started-phase edit starts a Not Started or
 Backlog ticket at that phase, and on closed work is refused rather than ignored
 ([02](02-ticket-storage.md) "Started phases", HS2-K6KG1T, HS2-QZVKDV).
 Create requests may also carry an initial `status` of `not_started`, `started`, or

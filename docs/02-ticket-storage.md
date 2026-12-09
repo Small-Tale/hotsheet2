@@ -643,7 +643,8 @@ active state.
 It records the current kind of work, while a live claim records who is working now.
 A claim starts the work it leases: an exact claim on a Not Started or Backlog ticket, or
 claim-next on a Not Started one, moves it to Started at `analyzing` in the claim's own
-write (HS2-K6KG1T). An exact claim may opt out (HS2-QZVKDV: CLI `claim --no-start`, HTTP
+write (HS2-K6KG1T); its Started and Analyzing activity notes name the claiming actor when
+the caller gives one (HS2-0YMSNB). An exact claim may opt out (HS2-QZVKDV: CLI `claim --no-start`, HTTP
 and MCP `start: false`): it leases a Not Started or Backlog ticket and leaves its status,
 phase and activity notes unchanged, and the claim lasts through ordinary edits and release as
 any other. On Backlog, an edit that leaves the ticket Backlog keeps the claim, while moving

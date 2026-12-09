@@ -3376,6 +3376,7 @@ fn apply_next_claim(
     worker: &str,
     label: Option<String>,
     eta: Option<Timestamp>,
+    actor: Option<&hotsheet_model::NoteActor>,
 ) {
     t.claimed_by = Some(worker.to_string());
     t.claim_lease_expires_at = Some(lease_expires);
@@ -3393,7 +3394,7 @@ fn apply_next_claim(
         worker_label,
     );
     t.updated_at = now.clone();
-    start_claimed_ticket(t, now);
+    start_claimed_ticket(t, now, actor);
 }
 
 fn claim_next_queue<'a>(
@@ -3446,12 +3447,15 @@ pub fn claim_next_with_eta(
         label,
         eta,
         &ClaimNextAssignee::Any,
+        None,
     )
 }
 
 /// [`claim_next_with_eta`] scoped by human assignment (HS2-NHEJ10, docs/10 §10.4). The
 /// filter applies inside the store transaction, so a ticket reassigned away after an
-/// earlier read is never claimed.
+/// earlier read is never claimed. `actor` attributes the activity notes the claim's start
+/// writes (HS2-0YMSNB).
+#[allow(clippy::too_many_arguments)] // reason: the claim's inputs plus the caller's actor for its activity notes (HS2-0YMSNB)
 pub fn claim_next_for(
     store: &FsStore,
     now: &Timestamp,
@@ -3460,6 +3464,7 @@ pub fn claim_next_for(
     label: Option<String>,
     eta: Option<Timestamp>,
     assignee: &ClaimNextAssignee,
+    actor: Option<&hotsheet_model::NoteActor>,
 ) -> Result<Option<Ticket>, StoreError> {
     store.with_ticket_transaction(|| {
         let Some(gate) = claim_gate::ticket_gate(store)? else {
@@ -3468,7 +3473,7 @@ pub fn claim_next_for(
             else {
                 return Ok(None);
             };
-            apply_next_claim(&mut t, now, lease_expires, worker, label, eta);
+            apply_next_claim(&mut t, now, lease_expires, worker, label, eta, actor);
             store.write_ticket_committing(&t)?;
             return Ok(Some(t));
         };
@@ -3484,6 +3489,7 @@ pub fn claim_next_for(
                 worker,
                 label.clone(),
                 eta.clone(),
+                actor,
             );
             if gated_next_claim(store, &gate, &t, worker, now)? {
                 store.write_ticket_committing(&t)?;
@@ -3525,6 +3531,7 @@ struct NextCandidate<'a> {
 /// Claim the candidate for claim-next only while it is still eligible, and still in its
 /// assignment scope, inside the store transaction. `None` means another worker took it,
 /// or it otherwise left the queue, after it was selected; the caller selects again.
+#[allow(clippy::too_many_arguments)] // reason: the claim's inputs plus the caller's actor for its activity notes (HS2-0YMSNB)
 fn claim_next_candidate(
     store: &FsStore,
     candidate: NextCandidate<'_>,
@@ -3533,6 +3540,7 @@ fn claim_next_candidate(
     worker: &str,
     label: Option<String>,
     eta: Option<Timestamp>,
+    actor: Option<&hotsheet_model::NoteActor>,
 ) -> Result<Option<Ticket>, StoreError> {
     let NextCandidate { id, assignee } = candidate;
     store.with_ticket_transaction(|| {
@@ -3542,7 +3550,7 @@ fn claim_next_candidate(
         else {
             return Ok(None);
         };
-        apply_next_claim(&mut t, now, lease_expires, worker, label, eta);
+        apply_next_claim(&mut t, now, lease_expires, worker, label, eta, actor);
         if let Some(gate) = gate
             && !gated_next_claim(store, &gate, &t, worker, now)?
         {
@@ -3582,11 +3590,14 @@ pub fn claim_next_across_with_eta(
         label,
         eta,
         &ClaimNextAssignee::Any,
+        None,
     )
 }
 
 /// [`claim_next_across_with_eta`] scoped by human assignment (HS2-NHEJ10): every source,
-/// every re-selection and the contention fallback apply the same filter.
+/// every re-selection and the contention fallback apply the same filter. `actor`
+/// attributes the claimed ticket's start activity (HS2-0YMSNB).
+#[allow(clippy::too_many_arguments)] // reason: the claim's inputs plus the caller's actor for its activity notes (HS2-0YMSNB)
 pub fn claim_next_across_for(
     stores: &[&FsStore],
     now: &Timestamp,
@@ -3595,12 +3606,20 @@ pub fn claim_next_across_for(
     label: Option<String>,
     eta: Option<Timestamp>,
     assignee: &ClaimNextAssignee,
+    actor: Option<&hotsheet_model::NoteActor>,
 ) -> Result<Option<(usize, Ticket)>, StoreError> {
     if let [store] = stores {
-        return Ok(
-            claim_next_for(store, now, lease_expires, worker, label, eta, assignee)?
-                .map(|ticket| (0, ticket)),
-        );
+        return Ok(claim_next_for(
+            store,
+            now,
+            lease_expires,
+            worker,
+            label,
+            eta,
+            assignee,
+            actor,
+        )?
+        .map(|ticket| (0, ticket)));
     }
     for _ in 0..CLAIM_NEXT_ACROSS_ATTEMPTS {
         let mut best: Option<(usize, Ticket)> = None;
@@ -3630,6 +3649,7 @@ pub fn claim_next_across_for(
             worker,
             label.clone(),
             eta.clone(),
+            actor,
         )? {
             return Ok(Some((index, claimed)));
         }
@@ -3644,6 +3664,7 @@ pub fn claim_next_across_for(
             label.clone(),
             eta.clone(),
             assignee,
+            actor,
         )? {
             return Ok(Some((index, claimed)));
         }
@@ -3685,6 +3706,7 @@ pub fn claim_with_eta(
         label,
         eta,
         ClaimStart::Start,
+        None,
     )
 }
 
@@ -3712,8 +3734,9 @@ impl ClaimStart {
     }
 }
 
-/// [`claim_with_eta`] with an explicit [`ClaimStart`] (HS2-QZVKDV).
-#[allow(clippy::too_many_arguments)] // reason: claim_with_eta's arguments plus the start choice (HS2-QZVKDV)
+/// [`claim_with_eta`] with an explicit [`ClaimStart`] (HS2-QZVKDV) and the caller's actor,
+/// which attributes the activity notes a starting claim writes (HS2-0YMSNB).
+#[allow(clippy::too_many_arguments)] // reason: claim_with_eta's arguments plus the start choice (HS2-QZVKDV) and actor (HS2-0YMSNB)
 pub fn claim_with_options(
     store: &FsStore,
     id: &Ulid,
@@ -3723,6 +3746,7 @@ pub fn claim_with_options(
     label: Option<String>,
     eta: Option<Timestamp>,
     start: ClaimStart,
+    actor: Option<&hotsheet_model::NoteActor>,
 ) -> Result<Ticket, OpError> {
     store.with_ticket_transaction(|| {
         let (mut t, fresh) = prepare_claim(store, id, now, lease_expires, worker, label, eta)?;
@@ -3736,7 +3760,7 @@ pub fn claim_with_options(
             check_claim_outcome(store, &gate, &t, worker, now, outcome)?;
         }
         if start == ClaimStart::Start {
-            start_claimed_ticket(&mut t, now);
+            start_claimed_ticket(&mut t, now, actor);
         }
         store.write_ticket_committing(&t)?;
         Ok(t)
@@ -3783,7 +3807,14 @@ pub fn claim_and_start(
 /// A claim starts the work it leases: a Not Started or Backlog ticket moves to Started at
 /// `analyzing` in the claim's own write (HS2-K6KG1T). Backlog was once left as it was,
 /// which exposed a live claim on an inactive ticket that the next edit silently released.
-pub(crate) fn start_claimed_ticket(ticket: &mut Ticket, now: &Timestamp) {
+///
+/// HS2-0YMSNB: both activity notes carry the claiming caller's actor, like every other
+/// activity a mutation writes; `None` (a caller that gave no actor) leaves them unattributed.
+pub(crate) fn start_claimed_ticket(
+    ticket: &mut Ticket,
+    now: &Timestamp,
+    actor: Option<&hotsheet_model::NoteActor>,
+) {
     let previous = ticket.status;
     if !matches!(previous, Status::NotStarted | Status::Backlog) {
         return;
@@ -3791,7 +3822,9 @@ pub(crate) fn start_claimed_ticket(ticket: &mut Ticket, now: &Timestamp) {
     ticket.status = Status::Started;
     ticket.started_phase = Some(StartedPhase::Analyzing);
     append_status_transition(ticket, previous, Status::Started, now);
+    stamp_last_note_actor(ticket, actor);
     append_started_phase_transition(ticket, None, now);
+    stamp_last_note_actor(ticket, actor);
 }
 
 fn prepare_claim(
