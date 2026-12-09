@@ -25,6 +25,7 @@ import '@kerfjs/ui/document.css';
 import '../hot-sheet-tokens.css';
 import './style.css';
 
+import { closedPopupMenuRoot, isPopupMenuOpen } from '@kerfjs/ui/popup-menu';
 import { wirePinnablePopover } from '@kerfjs/ui/surface-scaffold';
 import { revealCatalogEntry, wireCatalog } from '@kerfjs/ui/wire-catalog';
 import { wireChoiceChips } from '@kerfjs/ui/wire-choice-chips';
@@ -42,7 +43,6 @@ import { eventTargetsContextMenu } from '../components/ticket-row-context-menu';
 import { type ContextPopupMenuElement, openContextPopupMenu } from '../context-menu-position';
 import { withControlledOpen } from '../controlled-open';
 import { allFeaturesOn, featureSettings } from '../feature-areas';
-import { closedPopupMenuRoot, isPopupMenuOpen } from '../popup-menu-state';
 import { wireTopLayerOverlays } from '../top-layer-overlay';
 import { wireTicketRailToolbarVisibility, wireWorkspaceToolbarVisibility } from '../workspace-toolbar-visibility';
 import { DemoApp } from './components/demo-app';

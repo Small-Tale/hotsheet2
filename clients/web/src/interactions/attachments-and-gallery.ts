@@ -70,7 +70,10 @@ import { data } from './dom';
 import { applyGalleryToolShortcut, toggleGalleryMarkupSession } from './gallery-shortcut-entry';
 import { type AttachmentMenu, type GallerySource, type Project } from './types';
 
-/** The shell's right rail while its panel shows the ticket inspector (not the terminal rail's list). */
+/**
+ * The shell's right rail while its panel shows the ticket inspector (not the terminal rail's list).
+ * Workbench panel content and the Pane header have no public hook yet (KF-MWMMTW, allowlisted by HS2-HJNN9T).
+ */
 export const INSPECTOR_RAIL_DROP_TARGET =
   '#app-right-rail:has(> .kui-workbench__panel-content > .kui-pane > .kui-pane__header [data-component="ticket-inspector-header"])';
 

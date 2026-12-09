@@ -276,7 +276,7 @@ describe('focusYieldsToNewTerminal (HS2-FB4DKM)', () => {
     expect(focusYieldsToNewTerminal(null, doc)).toBe(true);
     expect(focusYieldsToNewTerminal(body, doc)).toBe(true);
     expect(focusYieldsToNewTerminal(held(undefined, false), doc)).toBe(true);
-    for (const owner of ['.kui-popup-menu', '[role="menu"]', '[role="menuitem"]'])
+    for (const owner of ['[data-component="popup-menu"]', '[role="menu"]', '[role="menuitem"]'])
       expect(focusYieldsToNewTerminal(held(owner), doc)).toBe(true);
   });
   it('keeps focus in a real field the user moved to', () => {

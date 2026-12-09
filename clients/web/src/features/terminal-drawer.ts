@@ -303,7 +303,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
               ? drawer?.querySelector<HTMLElement>('[data-item-id="grid"]')
               : [...(drawer?.querySelectorAll<HTMLElement>('[data-tab-id]') ?? [])]
                   .find((item) => item.dataset.tabId === id)
-                  ?.querySelector<HTMLElement>('.kui-tab-bar-item__select');
+                  ?.querySelector<HTMLElement>('[role="tab"]');
         // The strip snaps to tab starts; align this tab's start rather than its nearest edge (HS2-R7ATJS).
         revealSnapTab(tab);
         if (drawerTabFocusRequestStillOwned(scheduled, document.activeElement, document.body)) tab?.focus();

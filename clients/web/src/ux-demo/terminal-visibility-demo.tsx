@@ -2,6 +2,7 @@ import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { List } from '@kerfjs/ui/list';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
+import { closedPopupMenuRoot } from '@kerfjs/ui/popup-menu';
 import { Switch } from '@kerfjs/ui/switch';
 import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
@@ -13,7 +14,6 @@ import {
   TerminalVisibilityNameDialog,
   type TerminalVisibilityNamePrompt,
 } from '../components/terminal-visibility-name-dialog';
-import { closedPopupMenuRoot } from '../popup-menu-state';
 import {
   activeTerminalVisibilityGroup,
   addTerminalVisibilityGroup,

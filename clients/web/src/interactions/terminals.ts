@@ -1,3 +1,4 @@
+import { closedPopupMenuRoot } from '@kerfjs/ui/popup-menu';
 import { placeSearchFieldCaret } from '@kerfjs/ui/search-field';
 import { type SearchFieldModel } from '@kerfjs/ui/search-field-model';
 import { delegate, delegateCapture, effect, type Signal } from 'kerfjs';
@@ -35,7 +36,6 @@ import { projectAttentionLabel } from '../halted-sessions';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
 import { isAppleShortcutPlatform } from '../keyboard-shortcuts';
 import { type MobileTerminalFocusState } from '../mobile-terminal-focus';
-import { closedPopupMenuRoot } from '../popup-menu-state';
 import { type DrawerAIChat } from '../project-drive';
 import {
   loadTerminalBulkDraft,
@@ -632,7 +632,10 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
     window.requestAnimationFrame(() => {
       const active = document.activeElement;
       const lost =
-        !active || active === document.body || !active.isConnected || Boolean(active.closest('.kui-popup-menu'));
+        !active ||
+        active === document.body ||
+        !active.isConnected ||
+        Boolean(active.closest('[data-component="popup-menu"]'));
       if (focus.isConnected && lost) focus.focus({ preventScroll: true });
     });
   };
@@ -1120,7 +1123,7 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
       // instead (HS2-SW2YAZ).
       if (
         (event.target as Element).closest(
-          'button, input, textarea, select, a, wa-button, .kui-popup-menu, [data-tab-kind="terminal"], ' +
+          'button, input, textarea, select, a, wa-button, [data-component="popup-menu"], [data-tab-kind="terminal"], ' +
             '[contenteditable="true"], [role="searchbox"], [data-component="search-field"], ' +
             '[data-component="toolbar-control-group"]',
         )

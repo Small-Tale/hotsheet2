@@ -2775,7 +2775,7 @@ Beta.106 (HS2-BH7NZ4) removed Hot Sheet's remaining dependence on Web Awesome in
   it by the dynamic viewport, so the actions stay in view on a 390x900 phone (HS2-QNKA3Z). Raw Web Awesome dialogs (ticket reader, Not Working, ticket source setup, terminal
   rename, HS1 migration) are unchanged.
 - **`PopupMenu` and `Select` are Kerf popovers.** Code reads a menu's state from its opener
-  (`src/popup-menu-state.ts`), opens one with `openPopupMenu`, and follows its close through the
+  (Kerf's exported `isPopupMenuOpen`, HS2-HJNN9T), opens one with `openPopupMenu`, and follows its close through the
   panel `toggle` event; a Select is a `kui-select` whose `value` and bubbling `change` are unchanged.
   The Web Awesome keyboard and reopen workarounds (`wireWorkspaceOverflowKeyboard`,
   `allowInterruptedDrawerPopupShow`) are gone, since Kerf's menus own keyboard opening and focus.

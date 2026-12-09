@@ -1,3 +1,4 @@
+import { closedPopupMenuRoot } from '@kerfjs/ui/popup-menu';
 import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
@@ -5,7 +6,6 @@ import { type MenuTrigger, menuTriggerAnchor, viewportSafePointerPosition } from
 import { coalescedDraft, scheduleDraft } from '../draft-input-coalescing';
 import { TICKET_GROUP_ACTIONS, TICKET_GROUP_TARGETS } from '../interaction-attrs/ticket-groups';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
-import { closedPopupMenuRoot } from '../popup-menu-state';
 import { insideOrchestrationView } from './orchestration-timeline-interactions';
 import type { TicketSelectionIntent } from './ticket-selection';
 

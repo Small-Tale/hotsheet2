@@ -63,6 +63,7 @@ describe('wireContextMenuDismissal (HS2-AFCWNG)', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it('closes only menus the press lands outside of, honoring ignored triggers', () => {
@@ -98,16 +99,24 @@ describe('wireContextMenuDismissal (HS2-AFCWNG)', () => {
     // A Kerf PopupMenu closes its top-level `.kui-popup-menu__menu` popover, whose `toggle` reports
     // `newState: "closed"` (Kerf UI beta.106); nested submenus are menus too, inside an item.
     class FakeElement {
+      panel: FakeElement | null = null;
       constructor(
         readonly classes: string[],
         readonly parentElement: FakeElement | null = null,
         readonly dataset: Record<string, string> = {},
-      ) {}
+      ) {
+        // Kerf's public `closedPopupMenuRoot` asks the root for its own top-level panel (HS2-HJNN9T).
+        if (parentElement && classes.includes('kui-popup-menu__menu')) parentElement.panel = this;
+      }
       matches(selector: string) {
         return selector.split(', ').some((part) => this.classes.includes(part.replace(/^\./, '')));
       }
+      querySelector() {
+        return this.panel;
+      }
     }
     vi.stubGlobal('HTMLElement', FakeElement);
+    vi.stubGlobal('Element', FakeElement);
     try {
       const root = fakeRoot(),
         hiding = menu('attachment', { hide: true }),
@@ -142,15 +151,23 @@ describe('wireContextMenuDismissal (HS2-AFCWNG)', () => {
 
   it('keeps a newly opened context menu when an older close timer runs', () => {
     class FakeElement {
+      panel: FakeElement | null = null;
       constructor(
         readonly className: string,
         readonly parentElement: FakeElement | null = null,
         readonly dataset: Record<string, string> = {},
-      ) {}
+      ) {
+        if (parentElement && className === 'kui-popup-menu__menu') parentElement.panel = this;
+      }
       matches(selector: string) {
         return selector === `.${this.className}`;
       }
+      querySelector() {
+        return this.panel;
+      }
     }
+    // Kerf's public `closedPopupMenuRoot` checks `instanceof Element` (HS2-HJNN9T).
+    vi.stubGlobal('Element', FakeElement);
     const root = fakeRoot(),
       oldState = { ticketKey: 'OLD' },
       newState = { ticketKey: 'NEW' };

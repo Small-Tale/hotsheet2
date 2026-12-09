@@ -122,15 +122,24 @@ describe('wireTicketGroups (HS2-WZ3JGZ, HS2-TX17CM, HS2-8CDFKR)', () => {
       run();
     });
     buttons.splice(0, buttons.length, other, button);
+    // Kerf's public `closedPopupMenuRoot` checks `instanceof Element` and asks the root for its own
+    // top-level panel (HS2-HJNN9T).
+    class FakeElement {
+      readonly fake = true;
+    }
+    vi.stubGlobal('Element', FakeElement);
     const menu = {
         matches: (selector: string) => selector === '[data-ticket-group-menu="true"]',
         contains: () => false,
       },
-      panel = {
+      panel: FakeElement & { matches: () => boolean; parentElement?: object } = Object.assign(new FakeElement(), {
         matches: () => true,
-        parentElement: { ...menu, matches: (s: string) => s === '.kui-popup-menu' || menu.matches(s) },
-      },
-      closed = (target: unknown = panel) => ({ type: 'toggle', newState: 'closed', target }) as unknown as Event,
+      });
+    panel.parentElement = Object.assign(new FakeElement(), menu, {
+      matches: (s: string) => s === '.kui-popup-menu' || menu.matches(s),
+      querySelector: () => panel,
+    });
+    const closed = (target: unknown = panel) => ({ type: 'toggle', newState: 'closed', target }) as unknown as Event,
       overflow = handler('click', '[data-action="open-ticket-group-menu"]'),
       close = (event: Event) => {
         for (const listener of listeners) listener(event);

@@ -2865,7 +2865,10 @@ checkout name>`, where the host is the machine name the peer last reported on th
   arrives as the cancelable `kui-request-close`, whose handler clears the app state in the same turn;
   work that must wait for the exit motion listens for the native `close` event. Kerf `PopupMenu` and
   `Select` are Kerf's own popovers rather than `wa-dropdown`/`wa-select`: a menu's open state is its
-  opener's `aria-expanded` and a closing menu fires its panel's `toggle` (`src/popup-menu-state.ts`),
+  opener's `aria-expanded` and a closing menu fires its panel's `toggle`, both read through Kerf's
+  exported `isPopupMenuOpen` and `closedPopupMenuRoot`; runtime code finds Kerf parts only through
+  public hooks (`[data-component]` roots, documented ARIA roles, app `data-action`s), never private
+  `.kui-*` classes, outside the allowlist `src/kerf-private-selector-policy.test.ts` pins (HS2-HJNN9T),
   while a Select is a form-associated `kui-select` (HS2-BH7NZ4).
   Since Kerf 5.0.0-beta.56 (KF-KQWZ8M) the morph likewise leaves a custom element's host `role` and
   `aria-*` alone when a template omits them, so conditional ARIA on a Web Awesome host always renders

@@ -1,4 +1,4 @@
-import { closePopupMenu } from '@kerfjs/ui/popup-menu';
+import { closePopupMenu, isPopupMenuOpen } from '@kerfjs/ui/popup-menu';
 import type { ListReorderTarget } from '@kerfjs/ui/wire-list-reorder';
 import type { Signal } from 'kerfjs';
 import { signal } from 'kerfjs';
@@ -30,7 +30,6 @@ import { syncControlledOpen } from '../controlled-open';
 import { conversationTranscriptMarkdown } from '../conversation-export';
 import { pinConversationsAfterSend } from '../conversation-scroll';
 import type { Control, Project } from '../interactions/types';
-import { isPopupMenuOpen } from '../popup-menu-state';
 import { compatibleAiEffort, type DrawerAIChat, keptEffort } from '../project-drive';
 
 export interface AiConfigurationDependencies {
@@ -447,7 +446,7 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
     // A model PopupMenu keeps its own open state (no signal); close an open one so it does not stay
     // open behind — and after — the modal manual-model dialog (HS2-0W8QD9).
     if (target === 'conversation' || target === 'command')
-      for (const menu of document.querySelectorAll<HTMLElement>('.kui-popup-menu'))
+      for (const menu of document.querySelectorAll<HTMLElement>('[data-component="popup-menu"]'))
         if (isPopupMenuOpen(menu)) closePopupMenu(menu);
     manualModelDialog.value = {
       target,

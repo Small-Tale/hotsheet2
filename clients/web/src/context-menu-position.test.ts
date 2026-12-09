@@ -113,16 +113,24 @@ describe('maintainContextPopupMenuAnchor', () => {
       readonly fake = true;
     }
     vi.stubGlobal('HTMLElement', FakeElement);
-    const menu = Object.assign(new FakeElement(), fakeMenuRoot(), {
+    // Kerf's public `closedPopupMenuRoot` checks `instanceof Element` (HS2-HJNN9T).
+    vi.stubGlobal('Element', FakeElement);
+    const fake = fakeMenuRoot();
+    const panel: FakeElement & { parentElement?: object; matches: (selector: string) => boolean } = Object.assign(
+      new FakeElement(),
+      {
+        matches: (selector: string) => selector === '.kui-popup-menu__menu',
+      },
+    );
+    const menu = Object.assign(new FakeElement(), fake, {
       isConnected: true,
       style: { setProperty: () => undefined },
       getAttribute: () => null,
       matches: (selector: string) => selector === '.kui-popup-menu',
+      // The root's own panel for Kerf's top-level check; its opener for every other query.
+      querySelector: (selector: string) => (selector.includes('__menu') ? panel : fake.opener),
     });
-    const panel = Object.assign(new FakeElement(), {
-      parentElement: menu,
-      matches: (selector: string) => selector === '.kui-popup-menu__menu',
-    });
+    panel.parentElement = menu;
     const root = { querySelector: () => menu } as unknown as ParentNode;
     maintainContextPopupMenuAnchor('[data-inspector-status-menu]', { x: 1, y: 2 }, () => true, root);
     expect(menu.opener.expanded).toBe(true);

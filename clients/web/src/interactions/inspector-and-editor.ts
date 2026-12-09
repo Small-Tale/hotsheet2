@@ -1,4 +1,4 @@
-import { openPopupMenuAt } from '@kerfjs/ui/popup-menu';
+import { isPopupMenuOpen, openPopupMenuAt } from '@kerfjs/ui/popup-menu';
 import { delegate, delegateCapture, type Signal } from 'kerfjs';
 import { type OverlayHandle } from 'kerfjs/overlay';
 import { createScope } from 'kerfjs/scope';
@@ -42,7 +42,6 @@ import { HostOnlyActionError } from '../host-only-actions';
 import { inlineEditorEscape } from '../inline-editor-escape';
 import { ATTACHMENTS_AND_GALLERY_TARGETS } from '../interaction-attrs/attachments-and-gallery';
 import { INSPECTOR_AND_EDITOR_ACTIONS, INSPECTOR_AND_EDITOR_TARGETS } from '../interaction-attrs/inspector-and-editor';
-import { isPopupMenuOpen } from '../popup-menu-state';
 import { manuallyResizedTicketEditorHeight, saveTicketEditorSize, ticketEditorKind } from '../ticket-editor-size';
 import { noteEditPatch, resolvedConflictPatch, type TicketFieldConflict } from '../ticket-field-reconciliation';
 import { type TicketPatch } from '../ticket-operations';
@@ -342,7 +341,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
     delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.openInspectorStatusMenu.selector, (event, target) => {
       if (!(event.target instanceof Element) || !event.target.closest('[data-inspector-status-menu] > button')) return;
       const root = target.closest('#app-right-rail, [data-component="ticket-reader"], [data-reader-part="header"]');
-      const menu = root?.querySelector('[data-inspector-status-menu]');
+      const menu = root?.querySelector<HTMLElement>('[data-inspector-status-menu]');
       if (!root || !menu || !isPopupMenuOpen(menu)) return;
       const rect = (target.querySelector('[data-inspector-status-menu] > button') ?? target).getBoundingClientRect();
       const ticketId = selectedTicket.peek()?.id;

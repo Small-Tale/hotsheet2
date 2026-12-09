@@ -1,6 +1,4 @@
-import { openPopupMenu, openPopupMenuAt } from '@kerfjs/ui/popup-menu';
-
-import { closedPopupMenuRoot, isPopupMenuOpen } from './popup-menu-state';
+import { closedPopupMenuRoot, isPopupMenuOpen, openPopupMenu, openPopupMenuAt } from '@kerfjs/ui/popup-menu';
 
 export interface ContextMenuPosition {
   x: number;

@@ -1,7 +1,7 @@
 import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { Checkbox } from '@kerfjs/ui/checkbox';
-import { openPopupMenuAt, type PopupMenuElement } from '@kerfjs/ui/popup-menu';
+import { isPopupMenuOpen, openPopupMenuAt, type PopupMenuElement } from '@kerfjs/ui/popup-menu';
 import { Select } from '@kerfjs/ui/select';
 import { wireNavStack } from '@kerfjs/ui/wire-nav-stack';
 import { wireSearchFields } from '@kerfjs/ui/wire-search-fields';
@@ -39,7 +39,6 @@ import { restoreInlineSearchCaret } from '../inline-search-caret';
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
 import { insertSearchSyntax, wireTicketSearchFields } from '../interactions/ticket-search-field';
 import { type PermissionDecision, PermissionInbox, type PermissionScope } from '../permission-notifications';
-import { isPopupMenuOpen } from '../popup-menu-state';
 import { keepSearchOpenForShadowTarget } from '../search-collapse';
 import { TERMINAL_SEARCH_FIELD_ID } from '../terminal-search';
 import { createTicketSearchModel, inlineSearchTokens } from '../ticket-search-model';

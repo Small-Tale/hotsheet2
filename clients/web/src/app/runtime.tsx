@@ -5711,7 +5711,7 @@ export async function startHotSheetWebClient() {
   // An open Select listbox or inspector status menu: Kerf popovers in the top layer (@kerfjs/ui beta.106).
   const openMetadataPopup = () =>
     document.querySelector<HTMLElement>(
-      'kui-select > .kui-select__popup:popover-open, [data-inspector-status-menu] > .kui-popup-menu__menu:popover-open',
+      'kui-select [popover]:popover-open, [data-inspector-status-menu] > [role="menu"]:popover-open',
     ) ?? undefined;
   function beginLocalTicketMutation() {
     // A refresh may already have passed the barrier and be waiting on an older

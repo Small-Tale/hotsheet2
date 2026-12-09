@@ -71,14 +71,17 @@ describe('controlled custom-element open (HS2-KMDJRH)', () => {
   });
 
   describe('Kerf DialogSurface (HS2-BH7NZ4)', () => {
-    /** A fake native `<dialog class="kui-dialog-surface">` whose `open` the pass must never toggle. */
+    /** A fake native `<dialog data-component="dialog-surface">` whose `open` the pass must never toggle. */
     function dialog(state: string, connected = true) {
-      const attributes = new Map<string, string>([[CONTROLLED_OPEN_ATTRIBUTE, state]]);
+      const attributes = new Map<string, string>([
+        [CONTROLLED_OPEN_ATTRIBUTE, state],
+        // Kerf's documented root hook, not its private class (HS2-HJNN9T).
+        ['data-component', 'dialog-surface'],
+      ]);
       return {
         localName: 'dialog',
         isConnected: connected,
         open: false,
-        classList: { contains: (name: string) => name === 'kui-dialog-surface' },
         getAttribute: (name: string) => attributes.get(name) ?? null,
         hasAttribute: (name: string) => attributes.has(name),
         toggleAttribute: vi.fn(),
@@ -163,9 +166,11 @@ describe('controlled custom-element open (HS2-KMDJRH)', () => {
       expect(surface.openDialog).toHaveBeenCalledTimes(3);
     });
 
-    it('treats a dialog without the Kerf surface class as an ordinary open-property element', () => {
+    it('treats a dialog without the Kerf surface root hook as an ordinary open-property element', () => {
       surface.openDialog.mockClear();
-      const plain = { ...dialog('true'), classList: { contains: () => false } };
+      const base = dialog('true');
+      base.attributes.delete('data-component');
+      const plain = { ...base };
       syncControlledOpen(rootWith(plain));
       expect(surface.openDialog).not.toHaveBeenCalled();
       expect(plain.open).toBe(true);

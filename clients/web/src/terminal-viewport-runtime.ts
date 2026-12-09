@@ -1,5 +1,6 @@
 import '@xterm/xterm/css/xterm.css';
 
+import { isPopupMenuOpen } from '@kerfjs/ui/popup-menu';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebglAddon } from '@xterm/addon-webgl';
@@ -11,7 +12,6 @@ import {
   MOBILE_TERMINAL_COLUMNS_CHANGE_EVENT,
   normalizeMobileTerminalColumns,
 } from './mobile-terminal-columns';
-import { isPopupMenuOpen } from './popup-menu-state';
 import { TERMINAL_CLEAR_EVENT } from './terminal-clear';
 import {
   TERMINAL_EDIT_MENU_EVENT,
@@ -1911,7 +1911,8 @@ function initializeTerminalViewport(
     // press or keystroke ends the window, so focus the user moves on purpose is never taken back.
     const reclaim = (event: FocusEvent) => {
         // Only a closed dropdown's restored trigger yields: a menu the user reopens keeps its focus.
-        const menu = event.target instanceof Element ? event.target.closest('.kui-popup-menu') : null;
+        const menu =
+          event.target instanceof Element ? event.target.closest<HTMLElement>('[data-component="popup-menu"]') : null;
         if (menu && !isPopupMenuOpen(menu)) focusIfCurrent(true);
       },
       stopReclaim = () => {

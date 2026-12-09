@@ -48,7 +48,7 @@ describe('wireWorkspaceHeaderActions (HS2-AAX2B5)', () => {
   it('cycles the sort from the menu and the overflow, flipping direction on a repeated choice', () => {
     // A click on a Kerf Select option (its value is `data-value`) picks the sort.
     expect(registrations.find((item) => item.event === 'click')?.selector).toBe(
-      'kui-select[name="workspace-sort"] .kui-select__option',
+      'kui-select[name="workspace-sort"] [role="option"]',
     );
     handler('click')({}, { dataset: { value: 'priority' } });
     const first = current;

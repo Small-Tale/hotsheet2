@@ -9,12 +9,25 @@ import { TERMINAL_DRAWER_TAB_BAR_ID } from '../components/terminal-drawer';
 import { reorderDrawerTabIds } from '../drawer-tab-order';
 import { statsOpenerEnabled } from '../feature-areas';
 import { NAVIGATION_AND_TABS_ACTIONS, NAVIGATION_AND_TABS_TARGETS } from '../interaction-attrs/navigation-and-tabs';
+import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
 import { saveProjectTabOrder } from '../project-tab-order';
 import { revealSnapTab } from '../snap-tab-reveal';
 import type { TabDropPosition } from '../tab-order';
 import { type TicketView } from '../ticket-views';
 import { data } from './dom';
 import { type Control, type Project } from './types';
+
+/**
+ * A tab's close button, found by the close action each app TabBarItem passes as `closeAction` rather than
+ * Kerf's private close-button class (HS2-HJNN9T).
+ */
+const TAB_CLOSE_BUTTON = [
+  TERMINALS_ACTIONS.closeProjectTab,
+  TERMINALS_ACTIONS.closeTerminalTab,
+  TERMINALS_ACTIONS.closeAiChatTab,
+]
+  .map((spec) => spec.selector)
+  .join(', ');
 
 /** Live application bindings used by this handler group. */
 export interface NavigationAndTabInteractionsDependencies {
@@ -135,10 +148,7 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
       if (event.defaultPrevented) return;
       if ((key === 'Delete' || key === 'Backspace') && target.closest('[data-tab-kind]')) {
         event.preventDefault();
-        target
-          .closest<HTMLElement>('[data-tab-kind]')
-          ?.querySelector<HTMLButtonElement>('.kui-tab-bar-item__close')
-          ?.click();
+        target.closest<HTMLElement>('[data-tab-kind]')?.querySelector<HTMLButtonElement>(TAB_CLOSE_BUTTON)?.click();
         return;
       }
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return;

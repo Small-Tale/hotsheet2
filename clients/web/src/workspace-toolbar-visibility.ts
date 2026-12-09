@@ -216,6 +216,7 @@ export function wireWorkspaceToolbarVisibility(
           measuredWidths.set(item, { width: visibleWidth, sizing: item.getAttribute('data-sizing') });
         return measuredWidths.get(item)?.width ?? visibleWidth;
       };
+      // Toolbar zones and ToolbarText's title text have no public hook yet (KF-MWMMTW, allowlisted by HS2-HJNN9T).
       const titleText = identity?.querySelector<HTMLElement>('.kui-toolbar-text__text');
       const titleStyle = identity ? getComputedStyle(identity) : null;
       let titleWidth = 0;

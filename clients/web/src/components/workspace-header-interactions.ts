@@ -36,7 +36,7 @@ export function wireWorkspaceHeaderActions(root: HTMLElement, bindings: Workspac
   };
   lifetime.add(
     // A click, not `change`, so choosing the current sort again still reverses its direction.
-    delegate(root, 'click', 'kui-select[name="workspace-sort"] .kui-select__option', (_event, target) => {
+    delegate(root, 'click', 'kui-select[name="workspace-sort"] [role="option"]', (_event, target) => {
       sortBy((target as HTMLElement).dataset.value as WorkspaceSort);
     }),
   );

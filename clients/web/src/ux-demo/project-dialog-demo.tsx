@@ -116,7 +116,7 @@ export function wireProjectDialogDemo(root: HTMLElement): () => void {
     ),
   );
   listeners.add(
-    delegate(root, 'kui-request-close', `${scope} dialog.kui-dialog-surface`, () => {
+    delegate(root, 'kui-request-close', `${scope} dialog[data-component="dialog-surface"]`, () => {
       open.value = false;
     }),
   );

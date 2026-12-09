@@ -22,7 +22,7 @@ export const CONTROLLED_OPEN_ATTRIBUTE = 'data-controlled-open';
 type OpenableElement = Element & { open?: boolean };
 
 const isDialogSurface = (element: Element): element is HTMLDialogElement =>
-  element.localName === 'dialog' && element.classList.contains('kui-dialog-surface');
+  element.localName === 'dialog' && element.getAttribute('data-component') === 'dialog-surface';
 
 /** Drive every marked element under `root` to its declared open state. */
 export function syncControlledOpen(root: ParentNode): void {
@@ -36,6 +36,7 @@ export function syncControlledOpen(root: ParentNode): void {
         // App morphs can remove Kerf's live aria-value* attributes from an unchanged resize
         // handle. Replacing that handle makes Kerf's own child observer rewire and restore them.
         if (element.getAttribute('data-presentation') === 'bottom-sheet' && element.hasAttribute('data-resizable')) {
+          // Kerf exposes no public hook for the sheet handle yet (KF-MWMMTW, allowlisted by HS2-HJNN9T).
           const handle = element.querySelector<HTMLElement>(':scope > .kui-dialog-surface__sheet-handle');
           if (handle && !handle.hasAttribute('aria-valuenow')) {
             const focused = element.ownerDocument.activeElement === handle;

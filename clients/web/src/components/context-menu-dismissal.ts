@@ -1,6 +1,6 @@
+import { closedPopupMenuRoot } from '@kerfjs/ui/popup-menu';
 import { createScope } from 'kerfjs/scope';
 
-import { closedPopupMenuRoot } from '../popup-menu-state';
 import { eventTargetsContextMenu } from './ticket-row-context-menu';
 
 /** One pointer-positioned context menu whose open state lives outside the PopupMenu element. */
