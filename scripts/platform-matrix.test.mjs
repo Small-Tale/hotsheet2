@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -354,11 +354,12 @@ test(
       mkdirSync(join(apt, 'apt.conf.d'));
       if (source) mkdirSync(join(apt, 'sources.list.d'));
       if (source !== null) writeFileSync(output, source ?? '');
-      const configureArchive = () => execFileSync(
-        'bash',
-        [
-          '-c',
-          `source "$1"
+      const configureArchive = () =>
+        execFileSync(
+          'bash',
+          [
+            '-c',
+            `source "$1"
           apt=$2 canonical_response=$3 azure_response=$4
           curl() {
             printf '%s\\n' "$*" >> "$apt/probes"
@@ -376,14 +377,14 @@ test(
           }
           sudo() { "$@"; }
           configure_ubuntu_archive "$apt" resolute`,
-          'fixture',
-          selector,
-          apt,
-          canonicalResponse,
-          azureResponse,
-        ],
-        { stdio: ['ignore', 'pipe', 'pipe'] },
-      );
+            'fixture',
+            selector,
+            apt,
+            canonicalResponse,
+            azureResponse,
+          ],
+          { stdio: ['ignore', 'pipe', 'pipe'] },
+        );
       if (source === null) {
         assert.throws(configureArchive, (error) => {
           assert.equal(error.status, 1);
@@ -394,10 +395,7 @@ test(
         return;
       }
       configureArchive();
-      assert.equal(
-        readFileSync(timeoutConfig, 'utf8'),
-        'Acquire::http::Timeout "8";\nAcquire::https::Timeout "8";\n',
-      );
+      assert.equal(readFileSync(timeoutConfig, 'utf8'), 'Acquire::http::Timeout "8";\nAcquire::https::Timeout "8";\n');
       return {
         configuration: readFileSync(output, 'utf8'),
         probes: readFileSync(join(apt, 'probes'), 'utf8').trim().split('\n'),
@@ -598,38 +596,42 @@ test('HS2-V1EKWV frees compiler-job disk after Nextest and before rebuilding iso
   assert.ok(check.includes("trap 'report_capacity after || true' EXIT"));
 });
 
-test('HS2-V1EKWV reclaim keeps named binaries, linker inputs, and JUnit', { skip: process.platform === 'win32' }, (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'hs2-reclaim-test-output-'));
-  t.after(() => rmSync(root, { force: true, recursive: true }));
-  const retired = ['target/clippy/check', 'target/debug/incremental/cache', 'target/debug/deps/test-abc'];
-  const kept = [
-    'target/debug/deps/libpeer.rlib',
-    'target/debug/deps/libpeer.rmeta',
-    'target/debug/deps/libpeer.so',
-    'target/debug/deps/libpeer.d',
-    'target/debug/build/fixture/output',
-    'target/nextest/default/junit.xml',
-  ];
-  for (const path of [...retired, ...kept]) {
-    const file = join(root, path);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, path);
-  }
-  for (const name of ['hotsheet-cli', 'hotsheet-server', 'hotsheet-migrate']) {
-    const hashed = `target/debug/deps/${name}-abc`;
-    const named = `target/debug/${name}`;
-    writeFileSync(join(root, hashed), name);
-    linkSync(join(root, hashed), join(root, named));
-    retired.push(hashed);
-  }
+test(
+  'HS2-V1EKWV reclaim keeps named binaries, linker inputs, and JUnit',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'hs2-reclaim-test-output-'));
+    t.after(() => rmSync(root, { force: true, recursive: true }));
+    const retired = ['target/clippy/check', 'target/debug/incremental/cache', 'target/debug/deps/test-abc'];
+    const kept = [
+      'target/debug/deps/libpeer.rlib',
+      'target/debug/deps/libpeer.rmeta',
+      'target/debug/deps/libpeer.so',
+      'target/debug/deps/libpeer.d',
+      'target/debug/build/fixture/output',
+      'target/nextest/default/junit.xml',
+    ];
+    for (const path of [...retired, ...kept]) {
+      const file = join(root, path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, path);
+    }
+    for (const name of ['hotsheet-cli', 'hotsheet-server', 'hotsheet-migrate']) {
+      const hashed = `target/debug/deps/${name}-abc`;
+      const named = `target/debug/${name}`;
+      writeFileSync(join(root, hashed), name);
+      linkSync(join(root, hashed), join(root, named));
+      retired.push(hashed);
+    }
 
-  const script = fileURLToPath(new URL('../.github/scripts/free-rust-test-output.sh', import.meta.url));
-  execFileSync('bash', [script], { cwd: root });
-  for (const path of retired) assert.equal(existsSync(join(root, path)), false, path);
-  for (const path of kept) assert.equal(readFileSync(join(root, path), 'utf8'), path);
-  for (const name of ['hotsheet-cli', 'hotsheet-server', 'hotsheet-migrate'])
-    assert.equal(readFileSync(join(root, 'target/debug', name), 'utf8'), name);
-});
+    const script = fileURLToPath(new URL('../.github/scripts/free-rust-test-output.sh', import.meta.url));
+    execFileSync('bash', [script], { cwd: root });
+    for (const path of retired) assert.equal(existsSync(join(root, path)), false, path);
+    for (const path of kept) assert.equal(readFileSync(join(root, path), 'utf8'), path);
+    for (const name of ['hotsheet-cli', 'hotsheet-server', 'hotsheet-migrate'])
+      assert.equal(readFileSync(join(root, 'target/debug', name), 'utf8'), name);
+  },
+);
 
 test('HS2-G172SG installs both Linux native dependency sets through the bounded retry helper', () => {
   const steps = workflow
@@ -666,47 +668,64 @@ test(
       ].join('\n'),
       { mode: 0o755 },
     );
-    const run = (codes, packages = ['libdav1d-dev', 'nasm']) => {
+    // HS2-5ZM1TR: an apt directory whose Ubuntu archive file is not named ubuntu.sources,
+    // beside a third-party feed the helper must leave out.
+    const aptDir = join(dir, 'etc-apt');
+    mkdirSync(join(aptDir, 'sources.list.d'), { recursive: true });
+    writeFileSync(
+      join(aptDir, 'sources.list.d', 'azure-ubuntu.sources'),
+      'Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: resolute\nComponents: main\n',
+    );
+    writeFileSync(
+      join(aptDir, 'sources.list.d', 'microsoft-prod.list'),
+      'deb https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n',
+    );
+    const run = (codes, packages = ['libdav1d-dev', 'nasm'], apt = aptDir) => {
       rmSync(join(dir, 'calls'), { force: true });
       writeFileSync(join(dir, 'codes'), `${codes.join('\n')}\n`);
-      let status = 0;
-      let stderr = '';
-      try {
-        execFileSync('bash', [script, ...packages], {
-          env: {
-            ...process.env,
-            APT_RETRY_SUDO: '',
-            APT_RETRY_APT_GET: fake,
-            APT_RETRY_BACKOFF_SECONDS: '0',
-            APT_RETRY_ATTEMPT_SECONDS: '1',
-            FAKE_DIR: dir,
-          },
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-      } catch (error) {
-        status = error.status;
-        stderr = error.stderr.toString();
-      }
-      const calls = existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n') : [];
-      return { status, stderr, calls, verbs: calls.map((call) => call.split(' ')[4]) };
+      const result = spawnSync('bash', [script, ...packages], {
+        env: {
+          ...process.env,
+          APT_RETRY_SUDO: '',
+          APT_RETRY_APT_GET: fake,
+          APT_RETRY_BACKOFF_SECONDS: '0',
+          APT_RETRY_ATTEMPT_SECONDS: '1',
+          APT_RETRY_APT_DIR: apt,
+          FAKE_DIR: dir,
+        },
+        encoding: 'utf8',
+      });
+      const raw = existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n') : [];
+      // The parts directory is a fresh temporary one; name it once so calls compare exactly.
+      const calls = raw.map((call) =>
+        call.replace(/^-o Dir::Etc::SourceList=(\S+)\/none\.list -o Dir::Etc::SourceParts=\1 /u, '<ubuntu-parts> '),
+      );
+      const verbs = calls.map((call) => call.replace(/^<ubuntu-parts> /u, '').split(' ')[0]);
+      return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls, verbs };
     };
-    const sources = '-o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=-';
+    const sources = '<ubuntu-parts>';
 
     const first = run([0, 0]);
     assert.equal(first.status, 0);
     assert.deepEqual(first.calls, [`${sources} update`, `${sources} install -y libdav1d-dev nasm`]);
 
-    assert.deepEqual(run([0, 100, 0, 0]), {
-      status: 0,
-      stderr: '',
-      calls: [
-        `${sources} update`,
-        `${sources} install -y libdav1d-dev nasm`,
-        `${sources} update`,
-        `${sources} install -y libdav1d-dev nasm`,
-      ],
-      verbs: ['update', 'install', 'update', 'install'],
-    });
+    const retried = run([0, 100, 0, 0]);
+    assert.match(retried.stdout, /Ubuntu apt sources: \S+\/azure-ubuntu\.sources\n/u);
+    assert.doesNotMatch(retried.stdout, /microsoft/u);
+    assert.equal(retried.stderr.match(/::warning::/gu)?.length, 1);
+    assert.deepEqual(
+      { status: retried.status, calls: retried.calls, verbs: retried.verbs },
+      {
+        status: 0,
+        calls: [
+          `${sources} update`,
+          `${sources} install -y libdav1d-dev nasm`,
+          `${sources} update`,
+          `${sources} install -y libdav1d-dev nasm`,
+        ],
+        verbs: ['update', 'install', 'update', 'install'],
+      },
+    );
     assert.deepEqual(run([100, 0, 0]).verbs, ['update', 'update', 'install']);
 
     const exhausted = run([0, 100, 0, 100, 0, 100]);
@@ -719,6 +738,14 @@ test(
     assert.equal(hung.status, 124);
     assert.deepEqual(hung.verbs, ['update', 'install']);
     assert.match(hung.stderr, /::error::apt-get timed out after 1s on attempt 1/u);
+
+    // HS2-5ZM1TR: with no Ubuntu archive file, the system sources are used, with a warning.
+    const bare = join(dir, 'bare-apt');
+    mkdirSync(join(bare, 'sources.list.d'), { recursive: true });
+    const fallback = run([0, 0], ['nasm'], bare);
+    assert.equal(fallback.status, 0);
+    assert.deepEqual(fallback.calls, ['update', 'install -y nasm']);
+    assert.match(fallback.stderr, /::warning::No Ubuntu archive source found/u);
 
     const empty = run([], []);
     assert.equal(empty.status, 2);
