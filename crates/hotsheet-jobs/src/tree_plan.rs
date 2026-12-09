@@ -113,6 +113,12 @@ pub(crate) enum Notice {
     Appeared(PathBuf),
     /// Whatever was here went away (removed, or renamed out).
     Gone(PathBuf),
+    /// HS2-QCF1ME: a watched directory reported its own move (inotify `IN_MOVE_SELF`) under
+    /// the path its watch was added for. Only a root depends on this: any other directory's
+    /// move already arrived as a rename-from on its watched parent. The kernel queues the
+    /// move-self after the parent's rename-to, so a directory renamed in and watched at once
+    /// can receive its own move-self at the new path; that must not forget it.
+    MovedSelf(PathBuf),
     /// Events were lost: rebuild the set from the tree.
     Rescan,
 }
@@ -133,6 +139,11 @@ pub(crate) fn notices(delivery: &Delivery) -> Vec<Notice> {
         EventKind::Create(CreateKind::File) => Vec::new(),
         EventKind::Create(_) => each(Notice::Appeared),
         EventKind::Remove(_) => each(Notice::Gone),
+        // notify tags a rename-from with the rename cookie; a watch's own move (inotify
+        // `IN_MOVE_SELF`) has none (HS2-QCF1ME).
+        EventKind::Modify(ModifyKind::Name(RenameMode::From)) if event.tracker().is_none() => {
+            each(Notice::MovedSelf)
+        }
         EventKind::Modify(ModifyKind::Name(RenameMode::From)) => each(Notice::Gone),
         EventKind::Modify(ModifyKind::Name(RenameMode::To)) => each(Notice::Appeared),
         // A paired rename repeats the `From` and `To` events reported before it.
@@ -265,6 +276,19 @@ impl TreePlan {
             self.watched.remove(dir);
         }
         doomed
+    }
+
+    /// A watched directory reported its own move at `path` (HS2-QCF1ME): forget it with
+    /// everything under it only when it is a root, whose parent is not watched. Any other
+    /// directory's move is followed through its parent's rename events, and a late move-self
+    /// may name the directory's new path once it is watched there. Returns the directories
+    /// forgotten, for the owner to unwatch.
+    pub(crate) fn moved_self(&mut self, path: &Path) -> Vec<PathBuf> {
+        if self.roots.iter().any(|root| root == path) {
+            self.gone(path)
+        } else {
+            Vec::new()
+        }
     }
 
     /// Forget every watched directory (events were lost); returns them for the owner to
@@ -664,6 +688,85 @@ mod tests {
     }
 
     /// Renames within the tree, out of it, into it, out of an excluded tree and into one.
+    /// HS2-QCF1ME: the kernel queues a renamed directory's own move-self after its new
+    /// parent's rename-to. The tree watcher watches a renamed-in directory as soon as the
+    /// rename-to arrives, so the move-self can land on that new watch and name the new path.
+    /// It must not forget the directory (CI once lost `src/later` this way); only a root,
+    /// whose parent is not watched, is forgotten through its own move-self.
+    #[test]
+    fn hs2_qcf1me_a_late_move_self_keeps_a_renamed_in_directory() {
+        let mut tree = checkout();
+        tree.mkdir("/outside/later/x");
+        let mut plan = plan(&["/r"], &EXCLUDED);
+        plan.start(&tree, accept(&mut Vec::new())).unwrap();
+        let before = watched(&plan);
+        let move_self = |path: &str| {
+            let mut event = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::From)));
+            event.paths = paths(&[path]);
+            notices(&Ok(event))
+        };
+        let apply = |plan: &mut TreePlan, tree: &FakeTree, notice: Notice| match notice {
+            Notice::Appeared(path) => {
+                plan.appeared(&path, tree, accept(&mut Vec::new())).unwrap();
+                Vec::new()
+            }
+            Notice::Gone(path) => plan.gone(&path),
+            Notice::MovedSelf(path) => plan.moved_self(&path),
+            Notice::Rescan => unreachable!("no rescan here"),
+        };
+
+        // Renamed in from outside (and from an excluded tree): rename-to, then the late
+        // move-self on the new watch, in kernel order.
+        for (from, to) in [
+            ("/outside/later", "/r/src/later"),
+            ("/r/target/debug", "/r/docs/debug"),
+        ] {
+            tree.rename(from, to);
+            let mut rename_to = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::To)));
+            rename_to.paths = paths(&[to]);
+            for notice in notices(&Ok(rename_to.set_tracker(3)))
+                .into_iter()
+                .chain(move_self(to))
+            {
+                assert!(apply(&mut plan, &tree, notice).is_empty(), "{to}");
+            }
+            assert!(plan.watched().contains(Path::new(to)), "{to}");
+        }
+        let mut expected = before.clone();
+        expected.extend(paths(&[
+            "/r/docs/debug",
+            "/r/docs/debug/deps",
+            "/r/src/later",
+            "/r/src/later/x",
+        ]));
+        expected.sort();
+        assert_eq!(watched(&plan), expected);
+
+        // Within the tree: rename-from, rename-to, then the move-self at the new path.
+        tree.rename("/r/src/later", "/r/src/a/moved");
+        let mut from = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::From)));
+        from.paths = paths(&["/r/src/later"]);
+        let mut to = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::To)));
+        to.paths = paths(&["/r/src/a/moved"]);
+        let sequence = [
+            notices(&Ok(from.set_tracker(4))),
+            notices(&Ok(to.set_tracker(4))),
+            move_self("/r/src/a/moved"),
+            // When it reaches the old watch first, it names the old path instead.
+            move_self("/r/src/later"),
+        ];
+        for notice in sequence.into_iter().flatten() {
+            apply(&mut plan, &tree, notice);
+        }
+        assert!(plan.watched().contains(Path::new("/r/src/a/moved/x")));
+        assert!(!plan.watched().iter().any(|d| d.starts_with("/r/src/later")));
+
+        // A root's own move still forgets the whole tree.
+        let forgotten = plan.moved_self(Path::new("/r"));
+        assert_eq!(forgotten.len(), expected.len());
+        assert!(plan.watched().is_empty());
+    }
+
     #[test]
     fn hs2_236xy3_renamed_directories_follow_their_new_paths() {
         let mut tree = checkout();
@@ -910,12 +1013,22 @@ mod tests {
                 at(EventKind::Remove(RemoveKind::File), &["/r/d"]),
                 vec![gone("/r/d")],
             ),
+            // A rename-from carries the rename cookie; a watch's own move does not
+            // (HS2-QCF1ME).
             (
                 at(
                     EventKind::Modify(ModifyKind::Name(RenameMode::From)),
                     &["/r/old"],
-                ),
+                )
+                .map(|event| event.set_tracker(7)),
                 vec![gone("/r/old")],
+            ),
+            (
+                at(
+                    EventKind::Modify(ModifyKind::Name(RenameMode::From)),
+                    &["/r/self"],
+                ),
+                vec![Notice::MovedSelf(PathBuf::from("/r/self"))],
             ),
             (
                 at(

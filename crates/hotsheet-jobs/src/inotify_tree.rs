@@ -201,6 +201,12 @@ fn manage(
                     }
                     Ok(Grown::default())
                 }
+                Notice::MovedSelf(path) => {
+                    for dir in plan.moved_self(&path) {
+                        let _ = watcher.unwatch(&dir); // a moved root's watch may already be gone; nothing to report
+                    }
+                    Ok(Grown::default())
+                }
                 Notice::Rescan => {
                     for dir in plan.reset() {
                         let _ = watcher.unwatch(&dir);

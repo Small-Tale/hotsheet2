@@ -476,6 +476,9 @@ small (`inotify_tree.rs`):
   watched; one renamed out of an excluded tree into a tracked directory is.
 - A directory removed or renamed away is forgotten with every watched directory under it, so a
   rename within the tree reports under the new path only. Removed and recreated, it is watched again.
+  A directory's own move-self event forgets it only when it is a root: any other directory's move
+  arrives on its watched parent, and the kernel queues the move-self after the rename-to, so a
+  directory renamed in and watched at once can receive it at its new path (HS2-QCF1ME).
 - A queue overflow drops every watch and walks the tree again, after the rescan event already tells
   the monitor to re-read.
 - A watch refused for a directory that vanished or cannot be read skips that subtree. Exhausting
