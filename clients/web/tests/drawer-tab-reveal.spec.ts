@@ -105,3 +105,60 @@ test('HS2-R7ATJS reveals the selected drawer tab whole after selection, resize a
   await expect.poll(() => visibility(last), '1000 px after strip scroll').toMatchObject(wholeInOverflowingStrip);
   await page.screenshot({ path: `target/visual-captures/hs2-r7atjs-${browserName}-1000-scrolled-end.png` });
 });
+
+// HS2-BS7N4T: Kerf's focus reveal (KF-YNJ6WK) scrolls a partly hidden drawer tab away from the pointer
+// on press, so the click or context menu lands on the strip. The interim fallback replays it on the
+// pressed tab. The mouse presses the tab's visible part directly, without Playwright's own scroll into
+// view, which would reveal the tab before the press and hide the defect.
+test('HS2-BS7N4T selects or opens the menu of a partly hidden drawer tab pressed at its visible part @ci-webkit', async ({
+  page,
+}) => {
+  // At 900 px the last tab straddles the strip's trailing edge in both Chromium and WebKit.
+  await page.setViewportSize({ width: 900, height: 900 });
+  await installNames(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  const drawer = page.locator('[data-component="terminal-drawer"]'),
+    items = drawer.locator('[data-tab-kind="terminal"]'),
+    menu = page.locator('[data-context-menu="app-tab"]');
+  await expect(items).toHaveCount(terminals.length);
+  // The scrolling strip is the tab items' own parent.
+  const strip = items.first().locator('xpath=..');
+  /** Scrolls the strip to its start and finds the tab its trailing edge cuts, with a point on its visible part. */
+  const clippedTab = async () => {
+    await strip.evaluate((element) => {
+      element.scrollLeft = 0;
+    });
+    await waitForSettledMotion(page);
+    await expect.poll(() => strip.evaluate((element) => Math.abs(element.scrollLeft))).toBeLessThanOrEqual(4);
+    const found = await strip.evaluate((element) => {
+      const right = element.getBoundingClientRect().left + element.clientLeft + element.clientWidth;
+      for (const item of element.querySelectorAll<HTMLElement>('[data-tab-kind="terminal"]')) {
+        const box = item.getBoundingClientRect();
+        if (box.left < right - 24 && box.right > right + 4)
+          return { id: item.dataset.terminalId!, x: (box.left + right) / 2, y: box.top + box.height / 2 };
+      }
+      return undefined;
+    });
+    expect(found, 'a drawer tab is cut by the strip edge').toBeDefined();
+    return found!;
+  };
+  await drawer.getByRole('button', { name: 'Project Grid' }).click();
+
+  // Right-click: the pressed tab's own menu opens.
+  const right = await clippedTab();
+  await page.mouse.click(right.x, right.y, { button: 'right' });
+  // The menu host is not itself a box; its Rename item shows the menu opened.
+  await expect(menu).toHaveAttribute('data-terminal-id', right.id);
+  await expect(menu.locator('[data-tab-action="rename"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+
+  // Left click: the pressed tab is selected.
+  const left = await clippedTab();
+  const pressed = drawer.locator(`[data-tab-kind="terminal"][data-terminal-id="${left.id}"]`);
+  await expect(pressed).not.toHaveAttribute('data-selected', 'true');
+  await page.mouse.click(left.x, left.y);
+  await expect(pressed).toHaveAttribute('data-selected', 'true');
+});

@@ -260,41 +260,73 @@ describe('extracted handlers retain live application bindings', () => {
     }
   });
 
-  it('HS2-FBK850 selects a pressed project tab whose click the strip took, and only then', () => {
-    const selectProjectTab = vi.fn();
-    const dispose = wireNavigationAndTabInteractions({
-      selectProjectTab,
-    } as unknown as NavigationAndTabInteractionsDependencies);
-    const strip = '[data-tab-bar-id="projects"]',
-      press = handler('pointerdown', strip, true),
-      click = handler('click', strip);
-    // A tab press: its button is inside the project tab that names the project.
-    const tabButton = {
-        closest: (selector: string) =>
-          selector === NAVIGATION_AND_TABS_ACTIONS.selectProjectTab.selector
-            ? { closest: () => ({ dataset: { projectId: 'two' } }) }
-            : selector.includes('role="tab"')
-              ? tabButton
-              : null,
+  it('HS2-FBK850 HS2-BS7N4T replays a missed click or context menu on the pressed project or drawer tab', () => {
+    const dispose = wireNavigationAndTabInteractions({} as unknown as NavigationAndTabInteractionsDependencies);
+    const strips = '[data-tab-bar-id="projects"], [data-tab-bar-id="terminal-drawer"]',
+      press = handler('pointerdown', strips, true),
+      click = handler('click', strips),
+      menu = handler('contextmenu', strips);
+    class FakeMouseEvent {
+      constructor(
+        readonly type: string,
+        readonly init: MouseEventInit,
+      ) {}
+    }
+    vi.stubGlobal('MouseEvent', FakeMouseEvent);
+    // A tab's select button (Kerf's role="tab"), still in the document and in the pressed strip.
+    const tab = {
+        isConnected: true,
+        click: vi.fn(),
+        dispatchEvent: vi.fn(),
+        closest: (selector: string) => (selector.includes('role="tab"') ? tab : null),
       },
-      background = { closest: () => null };
+      background = { closest: () => null },
+      strip = { contains: (node: unknown) => node === tab } as unknown as Element,
+      otherStrip = { contains: () => false } as unknown as Element;
     const event = (target: unknown) => ({ target }) as unknown as Event;
+    /** A context menu event on the given target; returns its preventDefault spy. */
+    const openMenu = (target: unknown, init: Partial<MouseEvent> = {}) => {
+      const preventDefault = vi.fn();
+      menu({ target, preventDefault, ...init } as unknown as Event, strip);
+      return preventDefault;
+    };
     try {
-      // The strip moved the tab: the click lands on the strip and selects the pressed tab once.
-      press(event(tabButton), tabButton as unknown as Element);
-      click(event(background), background as unknown as Element);
-      expect(selectProjectTab.mock.calls).toEqual([['two']]);
-      click(event(background), background as unknown as Element);
-      expect(selectProjectTab).toHaveBeenCalledTimes(1);
-      // A click that reaches the tab is the tab's own selection; the fallback stays out of it.
-      press(event(tabButton), tabButton as unknown as Element);
-      click(event(tabButton), tabButton as unknown as Element);
-      expect(selectProjectTab).toHaveBeenCalledTimes(1);
+      // The strip moved the tab: the click lands on the strip and clicks the pressed tab once.
+      press(event(tab), strip);
+      click(event(background), strip);
+      expect(tab.click).toHaveBeenCalledTimes(1);
+      click(event(background), strip);
+      expect(tab.click).toHaveBeenCalledTimes(1);
+      // A click that reaches the tab is the tab's own; the fallback stays out of it.
+      press(event(tab), strip);
+      click(event(tab), strip);
+      expect(tab.click).toHaveBeenCalledTimes(1);
       // A press on the strip's background forgets the earlier tab press.
-      press(event(tabButton), tabButton as unknown as Element);
-      press(event(background), background as unknown as Element);
-      click(event(background), background as unknown as Element);
-      expect(selectProjectTab).toHaveBeenCalledTimes(1);
+      press(event(tab), strip);
+      press(event(background), strip);
+      click(event(background), strip);
+      expect(tab.click).toHaveBeenCalledTimes(1);
+      // A missed right-click opens the pressed tab's menu at the pointer, once, without the browser menu.
+      press(event(tab), strip);
+      expect(openMenu(background, { clientX: 776, clientY: 40, altKey: true, button: 2 })).toHaveBeenCalledTimes(1);
+      expect(tab.dispatchEvent).toHaveBeenCalledTimes(1);
+      const replayed = tab.dispatchEvent.mock.calls[0][0] as unknown as FakeMouseEvent;
+      expect(replayed.type).toBe('contextmenu');
+      expect(replayed.init).toMatchObject({ bubbles: true, cancelable: true, clientX: 776, clientY: 40, altKey: true });
+      expect(openMenu(background)).not.toHaveBeenCalled();
+      expect(tab.dispatchEvent).toHaveBeenCalledTimes(1);
+      // A right-click that reaches the tab is the tab's own menu.
+      press(event(tab), strip);
+      expect(openMenu(tab)).not.toHaveBeenCalled();
+      // A pressed tab that left the document, or sits in another strip, is never replayed.
+      press(event(tab), strip);
+      click(event(background), otherStrip);
+      tab.isConnected = false;
+      press(event(tab), strip);
+      click(event(background), strip);
+      expect(openMenu(background)).not.toHaveBeenCalled();
+      expect(tab.click).toHaveBeenCalledTimes(1);
+      expect(tab.dispatchEvent).toHaveBeenCalledTimes(1);
     } finally {
       dispose();
     }

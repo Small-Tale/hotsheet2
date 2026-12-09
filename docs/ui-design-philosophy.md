@@ -144,11 +144,12 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   interim for Kerf gap KF-10VP2S). Kerf still fits a single tab wider than its whole strip
   to the strip with an ellipsis (KF-0M3ZPT); content-sized tabs are requested as KF-NC70QT.
   `kerf-ui-profile.test.ts # HS2-MDJCV9` pins the rule.
-- Interim, until Kerf KF-YNJ6WK ships (HS2-FBK850): Kerf beta.156's focus reveal scrolls a partly
-  hidden project tab away from the pointer on press, so its click lands on the strip. The project
-  strip remembers the pressed tab and selects it when the click misses every tab. The
-  workaround is events only, on the app's own `select-project-tab` action and the bar's public
-  `data-tab-bar-id`, with no Kerf styling. Remove it when KF-YNJ6WK ships.
+- Interim, until Kerf KF-YNJ6WK ships (HS2-FBK850, HS2-BS7N4T): Kerf beta.156's focus reveal
+  scrolls a partly hidden project or terminal drawer tab away from the pointer on press, so its
+  click or context menu lands on the strip. Both strips remember the pressed tab and replay a
+  click or context menu that misses every tab on it, so the tab's own selection and app-tab menu
+  act. The workaround is events only, on the bars' public `data-tab-bar-id` and Kerf's
+  `role="tab"` select button, with no Kerf styling. Remove it with HS2-6CJJDB when KF-YNJ6WK ships.
 
 - App Settings → General offers a **Theme** choice (HS2-EFTHS6): Auto (the default,
   following `prefers-color-scheme`), Light, or Dark, per browser in
