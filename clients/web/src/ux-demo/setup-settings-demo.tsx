@@ -4,6 +4,7 @@ import { openPopupMenuAt } from '@kerfjs/ui/popup-menu';
 import { attr, delegate, delegateCapture, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
+import { wireKeyboardSettings } from '../components/keyboard-settings-interactions';
 import {
   PERMISSION_RULE_BATCH_SIZE,
   type PermissionRuleEditorState,
@@ -31,6 +32,7 @@ import {
   changeDemoSwitchScenario,
   demoAutoGrouping,
   demoTerminalHistory,
+  settingsWorkspaceKeyboard,
   settingsWorkspaceSettings,
 } from './settings-workspace-demo';
 
@@ -380,6 +382,18 @@ function wireSetupSettingsDemo(root: HTMLElement): () => void {
   demoListeners.add(
     delegate(root, 'change', '[data-settings="settings-workspace"] [name="workspace-category"]', (_event, target) => {
       settingsWorkspaceSettings.category.value = (target as FormControl).value as SettingsCategory;
+    }),
+  );
+  // HS2-0DST65: the Keyboard category runs production's shortcut editor on its own in-memory state.
+  demoListeners.add(
+    wireKeyboardSettings(root, {
+      overrides: settingsWorkspaceKeyboard.overrides,
+      capturingId: settingsWorkspaceKeyboard.capturingId,
+      apple: () => true,
+      within: '[data-settings-workspace-demo]',
+      persist: () => {
+        // Demo rebindings stay in memory; nothing reaches device storage (HS2-0DST65).
+      },
     }),
   );
   demoListeners.add(

@@ -11913,3 +11913,62 @@ test('drives the KeyboardSettings demo through the production shortcut editor in
     await page.screenshot({ path: testInfo.outputPath(`hs2-60ya8a-keyboard-settings-${width}.png`) });
   }
 });
+
+test('records a shortcut in the SettingsWorkspace demo Keyboard category in isolation (HS2-0DST65)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/ux-demo?component=settings-workspace');
+  const workspace = page.locator('[data-settings-workspace-demo] [data-component="settings-workspace"]'),
+    category = page.locator('[data-settings="settings-workspace"] [name="workspace-category"]'),
+    row = (id: string) => workspace.locator(`li[data-shortcut-id="${id}"]`),
+    chord = (id: string) => row(id).locator('kbd'),
+    capture = workspace.locator('[data-shortcut-capture]');
+  await category.evaluate((control: HTMLElement & { value: string }) => {
+    control.value = 'keyboard';
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(workspace).toHaveAttribute('data-settings-category', 'keyboard');
+  await setDemoSettingsOpen(page, false);
+  await expect(chord('new-ticket')).toHaveText('C');
+
+  // One chord records through production's editor; a modifier alone keeps waiting.
+  await workspace.getByRole('button', { name: 'Change Shortcut for New Ticket' }).click();
+  await expect(row('new-ticket')).toHaveAttribute('data-capturing', 'true');
+  await expect(capture).toBeFocused();
+  await page.keyboard.press('Shift');
+  await expect(row('new-ticket')).toHaveAttribute('data-capturing', 'true');
+  await page.keyboard.press('Meta+Shift+U');
+  await expect(chord('new-ticket')).toHaveText('⌘⇧U');
+  await expect(row('new-ticket')).toHaveAttribute('data-overridden', 'true');
+  await expect(row('new-ticket')).toHaveAttribute('data-capturing', 'false');
+  await row('new-ticket').scrollIntoViewIfNeeded();
+  await waitForSettledMotion(page);
+  await page.screenshot({ path: 'target/visual-captures/claude/hs2-0dst65-settings-workspace-keyboard-1280.png' });
+
+  // Reset one, record again, then Reset All; nothing reaches the app's device storage.
+  await workspace.getByRole('button', { name: 'Reset New Ticket to Its Default' }).click();
+  await expect(chord('new-ticket')).toHaveText('C');
+  await workspace.getByRole('button', { name: 'Change Shortcut for Undo' }).click();
+  await expect(capture).toBeFocused();
+  await page.keyboard.press('Meta+Y');
+  await expect(chord('undo')).toHaveText('⌘Y');
+  await workspace.getByRole('button', { name: 'Reset All to Defaults' }).click();
+  await expect(chord('undo')).toHaveText('⌘Z');
+  await expect(workspace.getByRole('button', { name: 'Reset All to Defaults' })).toBeDisabled();
+  expect(await page.evaluate(() => localStorage.getItem('hotsheet.keyboard-shortcuts'))).toBeNull();
+
+  // The entry's Reset clears a recorded chord along with the category.
+  await workspace.getByRole('button', { name: 'Change Shortcut for Redo' }).click();
+  await page.keyboard.press('Meta+Alt+M');
+  await expect(chord('redo')).toHaveText('⌘⌥M');
+  await setDemoSettingsOpen(page, true);
+  await page.locator('[data-settings="settings-workspace"] [data-action="reset-settings"]').click();
+  await expect(workspace).toHaveAttribute('data-settings-category', 'sources');
+  await category.evaluate((control: HTMLElement & { value: string }) => {
+    control.value = 'keyboard';
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(chord('redo')).not.toHaveText('⌘⌥M');
+  await expect(workspace.locator('li[data-overridden="true"]')).toHaveCount(0);
+});

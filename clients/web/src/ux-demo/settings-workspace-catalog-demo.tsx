@@ -16,6 +16,7 @@ import {
   demoAutoGrouping,
   demoTerminalHistory,
   resetSettingsWorkspaceDemo,
+  settingsWorkspaceKeyboard,
   SettingsWorkspaceSettings,
   settingsWorkspaceSettings,
 } from './settings-workspace-demo';
@@ -23,7 +24,11 @@ import { ticketGroupSettingsWorkspaceFixture } from './ticket-group-settings-dem
 
 export function SettingsWorkspaceDemo() {
   return (
-    <CatalogExample label="Interactive" viewport={{ width: 'full' }}>
+    <CatalogExample
+      label="Interactive"
+      viewport={{ width: 'full' }}
+      rootAttributes={{ 'data-settings-workspace-demo': '' }}
+    >
       <SettingsWorkspace
         category={settingsWorkspaceSettings.category.value}
         sources={{ sources: DEMO_PROJECT_SOURCES.slice(0, 1) }}
@@ -84,7 +89,12 @@ export function SettingsWorkspaceDemo() {
           showLoadingActivity: settingsWorkspaceSettings.showLoadingActivity.value,
           theme: settingsWorkspaceSettings.theme.value,
         }}
-        keyboard={{ overrides: {}, apple: true }}
+        // HS2-0DST65: the Keyboard category records into its own demo-only signals.
+        keyboard={{
+          overrides: settingsWorkspaceKeyboard.overrides.value,
+          capturingId: settingsWorkspaceKeyboard.capturingId.value,
+          apple: true,
+        }}
         // HS2-ECXFFG: each remaining category shows its own catalog entry's synthetic fixture.
         orchestration={orchestrationSettingsWorkspaceFixture()}
         milestones={milestoneSettingsWorkspaceFixture()}

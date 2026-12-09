@@ -4,6 +4,7 @@ import { signal } from 'kerfjs';
 
 import { type SettingsCategory, settingsCategoryTitle } from '../components/settings-navigation';
 import { createProjectSwitchSetting } from '../features/project-switch-setting';
+import type { ShortcutChord } from '../keyboard-shortcuts';
 import type { PermissionAutomationAction } from '../permission-notifications';
 import type { ThemePreference } from '../theme-preference';
 import { DEMO_ACTIONS } from './demo-actions';
@@ -46,6 +47,16 @@ export const settingsWorkspaceSettings = {
   switchScenario: signal<'available' | 'read-refused' | 'save-refused'>('available'),
   theme: signal<ThemePreference>('auto'),
   showLoadingActivity: signal(true),
+};
+
+/**
+ * The Keyboard category's own shortcut editor state (HS2-0DST65). `wireSetupSettingsDemo` drives
+ * it through production's `wireKeyboardSettings`, scoped to this specimen; it never touches the
+ * app runtime's shortcut signals or browser storage.
+ */
+export const settingsWorkspaceKeyboard = {
+  overrides: signal<Record<string, ShortcutChord>>({}),
+  capturingId: signal<string | undefined>(undefined),
 };
 
 const demoSwitchProject = { id: 'settings-demo', apiPath: '' };
@@ -93,6 +104,8 @@ export function resetSettingsWorkspaceDemo(root: ParentNode): void {
   settingsWorkspaceSettings.guidanceSource.value = 'empty';
   settingsWorkspaceSettings.theme.value = 'auto';
   settingsWorkspaceSettings.showLoadingActivity.value = true;
+  settingsWorkspaceKeyboard.overrides.value = {};
+  settingsWorkspaceKeyboard.capturingId.value = undefined;
   changeDemoSwitchScenario('available');
   syncSettingsControls(root, 'settings-workspace', {
     values: {

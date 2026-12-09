@@ -2557,7 +2557,9 @@ so every setup dialog has one back affordance (HS2-WJ4JDW).
   app, in navigator order, each with its own catalog entry's synthetic fixture; a policy test
   pins the list to the navigator so a new category needs a demo fixture (HS2-ECXFFG). Its Permission automation
   setting (Off, Auto-allow, Auto-deny) shows the delay select disabled and enabled, and Reset
-  returns to Ticket sources with automation off (HS2-PS9BQV).
+  returns to Ticket sources with automation off (HS2-PS9BQV). Its Keyboard category records,
+  resets and resets all through `wireKeyboardSettings`, scoped to the specimen, with its own
+  in-memory signals and no storage writes; Reset clears them (HS2-0DST65).
 - `PermissionRulesSettings` — **production + demo built**: shows the latest three project
   answers in reverse arrival order. The exact action is a primary monospace title with no
   shaded code background; Expand action removes its two-line limit and Collapse action

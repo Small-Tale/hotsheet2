@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import { SETTINGS_CATEGORY_ORDER } from '../components/settings-navigation';
@@ -5,6 +7,7 @@ import { SettingsWorkspaceDemo } from './settings-workspace-catalog-demo';
 import {
   resetSettingsWorkspaceDemo,
   SETTINGS_WORKSPACE_DEMO_CATEGORIES,
+  settingsWorkspaceKeyboard,
   SettingsWorkspaceSettings,
   settingsWorkspaceSettings,
 } from './settings-workspace-demo';
@@ -62,5 +65,31 @@ describe('SettingsWorkspace demo settings (HS2-PS9BQV)', () => {
     expect(controls['workspace-permission-action'].value).toBe('off');
     expect(controls['workspace-guidance-source'].value).toBe('empty');
     expect(controls['workspace-switch-scenario'].value).toBe('available');
+  });
+
+  it('HS2-0DST65: renders the Keyboard category from its own editor state and resets it', () => {
+    settingsWorkspaceSettings.category.value = 'keyboard';
+    settingsWorkspaceKeyboard.overrides.value = { 'new-ticket': { key: 'u', mod: true, shift: true } };
+    settingsWorkspaceKeyboard.capturingId.value = 'undo';
+    const markup = String(SettingsWorkspaceDemo());
+    expect(markup).toContain('data-settings-workspace-demo');
+    expect(markup).toContain('⌘⇧U');
+    expect(markup).toMatch(
+      /data-shortcut-id="undo"[^>]*data-capturing="true"|data-capturing="true"[^>]*data-shortcut-id="undo"/u,
+    );
+    resetSettingsWorkspaceDemo({ querySelector: () => null } as unknown as ParentNode);
+    expect(settingsWorkspaceKeyboard.overrides.value).toEqual({});
+    expect(settingsWorkspaceKeyboard.capturingId.value).toBeUndefined();
+  });
+
+  it('HS2-0DST65: wires the workspace editor in isolation, never through the runtime store or storage', () => {
+    const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
+    const wiring = read('./setup-settings-demo.tsx');
+    expect(wiring).toContain("within: '[data-settings-workspace-demo]'");
+    expect(wiring).toContain('overrides: settingsWorkspaceKeyboard.overrides');
+    for (const file of ['./setup-settings-demo.tsx', './settings-workspace-demo.tsx']) {
+      expect(read(file), file).not.toMatch(/localStorage|sessionStorage|saveShortcutOverrides|loadShortcutOverrides/u);
+      expect(read(file), file).not.toMatch(/from '\.\.\/app\/runtime'/u);
+    }
   });
 });
