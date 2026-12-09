@@ -36164,6 +36164,7 @@ test('edits inline filters and exposes attachment, lifecycle-date, and syntax he
     'Types',
     'Milestones',
     'Git Branches',
+    'Creators', // HS2-F3WJ5Z, HS2-8RCS5A
     'Content',
     'Workflow',
     'Dates',

@@ -516,6 +516,7 @@ test('evaluates has: and date filters and lists them in the search syntax help',
     'Types',
     'Milestones',
     'Git Branches',
+    'Creators', // HS2-F3WJ5Z, HS2-8RCS5A
     'Content',
     'Workflow',
     'Dates',

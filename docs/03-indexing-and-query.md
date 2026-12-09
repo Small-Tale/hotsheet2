@@ -74,7 +74,8 @@ Relative minute, hour, day, and week values such as `updated-after:4h ago` are r
 search time.
 A native date/optional-time helper appears for lifecycle prefixes, and an adjacent help control
 opens the complete syntax guide without overloading the ordinary search placeholder. The guide
-groups compact, wrapping examples under Tags, Content, Creators, Workflow, and Dates, with boolean and
+groups compact, wrapping examples under Tags, Groups, Types, Milestones, Git Branches, Creators,
+Content, Workflow, and Dates, in that order (HS2-8RCS5A), with boolean and
 date rules summarized separately so the full syntax remains scannable instead of becoming one
 long vertical list.
 Created, updated, completed, and verified use their persisted timestamps. Because the v2
