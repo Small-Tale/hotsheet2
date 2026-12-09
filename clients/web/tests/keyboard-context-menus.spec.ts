@@ -29,16 +29,11 @@ async function openFromKey(page: Page, control: Locator, menu: Locator, key: str
   const controlBox = (await control.boundingBox())!,
     itemBox = (await item.boundingBox())!,
     width = page.viewportSize()!.width;
-  // Below the control (or above it when it does not fit), lined up with one of its edges, inside the viewport.
-  // The group menu opens at the control's leading edge; the saved view menu lines up with the sidebar row's
-  // trailing edge until HS2-7JYX6T settles one alignment.
+  // Below the control (or above it when it does not fit), at its leading edge, inside the viewport. HS2-7JYX6T:
+  // the saved view row starts 8 px from the viewport edge, inside Kerf's 10 px popup padding; its menu stays at
+  // the leading edge (shifted those 2 px), never flipped a whole menu width to the row's trailing edge.
   const menuBox = (await menu.locator('[role="menu"]').first().boundingBox())!;
-  expect(
-    Math.min(
-      Math.abs(menuBox.x - controlBox.x),
-      Math.abs(menuBox.x + menuBox.width - (controlBox.x + controlBox.width)),
-    ),
-  ).toBeLessThanOrEqual(8);
+  expect(Math.abs(menuBox.x - controlBox.x)).toBeLessThanOrEqual(4);
   expect(itemBox.y >= controlBox.y + controlBox.height - 4 || itemBox.y + itemBox.height <= controlBox.y + 4).toBe(
     true,
   );

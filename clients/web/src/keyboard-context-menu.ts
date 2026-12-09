@@ -1,7 +1,12 @@
 import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { type ContextMenuPosition, type MenuTrigger, menuTriggerAnchor } from './context-menu-position';
+import {
+  contextMenuAnchor,
+  type ContextMenuPosition,
+  type MenuTrigger,
+  menuTriggerAnchor,
+} from './context-menu-position';
 
 /** The context-menu key, or Shift+F10 where a keyboard has none (macOS). */
 export const isContextMenuKey = (event: Pick<KeyboardEvent, 'key' | 'shiftKey'>) =>
@@ -29,6 +34,32 @@ export function keyboardMenuTrigger(
   event: Pick<KeyboardEvent, 'target'>,
 ): ContextMenuPosition & { trigger: MenuTrigger } {
   return menuTriggerAnchor(keyboardMenuFocus(target, event), 'start');
+}
+
+/**
+ * The anchor of a keyboard-opened menu whose control starts at the viewport edge: the viewport point at
+ * the focused element's leading bottom corner, as a right-click menu opens at its pointer (HS2-7JYX6T).
+ *
+ * Kerf keeps a popup 10 px inside the viewport. Anchored to a control's box (`keyboardMenuTrigger`), a
+ * `bottom-start` menu whose control starts closer to the edge than that flips its alignment and lines up
+ * with the control's trailing edge, a whole menu width away (KF-449TPE). At a point, Kerf shifts it the
+ * few pixels instead, so it opens at the leading edge. Like a right-click menu it then stays put while the
+ * page scrolls, and it opens above the point when there is no room below. The focused control is still
+ * the named opener, so it takes focus back on dismissal.
+ *
+ * Interim until KF-449TPE ships; then these surfaces return to `keyboardMenuTrigger`.
+ */
+export function keyboardMenuPoint(
+  target: HTMLElement,
+  event: Pick<KeyboardEvent, 'target'>,
+): ContextMenuPosition & { trigger: MenuTrigger } {
+  const element = keyboardMenuFocus(target, event),
+    rect = element.getBoundingClientRect();
+  // The opener is named explicitly: a menu Kerf re-opens after a re-render no longer sees it as focused.
+  return {
+    ...contextMenuAnchor(rect.left, rect.bottom),
+    trigger: { element, placement: 'bottom-start', anchor: 'point' },
+  };
 }
 
 /**

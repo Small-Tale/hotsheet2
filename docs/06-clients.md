@@ -93,7 +93,10 @@ to the row. Chromium's own keyboard `contextmenu` for the same key never opens a
 (HS2-QF2D1F; app-side until Kerf KF-0EKJS5). The same keys open the context menu of a focused
 attachment row, chip or Markdown reference, a ticket group header control, a milestone inspector card,
 a saved view, a terminal visibility group tab and a terminal dashboard preview tile, below the focused
-control with focus returned to it on dismissal (HS2-PR3HXJ). Surfaces that also show a menu button
+control at its leading edge with focus returned to it on dismissal (HS2-PR3HXJ). A saved view's sidebar
+row starts inside Kerf's popup viewport padding, so its keyboard menu opens at the row's leading bottom
+corner as a point, which Kerf shifts the few pixels rather than flipping the menu to the row's trailing
+edge (HS2-7JYX6T; interim until Kerf KF-449TPE). Surfaces that also show a menu button
 (attachment rows, group headers, saved views, terminal tiles) keep that button as the visible keyboard
 route; the keys reach the same menu, so the context-menu route does not depend on the engine. A key in
 a text field (an editor, a live terminal) or inside an open menu is left to that field or menu. Pointer-opened ticket menus retain the raw viewport pointer anchor and delegate

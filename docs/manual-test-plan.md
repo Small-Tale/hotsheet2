@@ -356,7 +356,8 @@ and WebKit; this checks the native WebView and a physical context-menu key.
 In the Mac app, focus each of these and press Shift+F10: an attachment row's file name, a media chip,
 a ticket group header's collapse toggle, a milestone inspector card, a saved view in the sidebar, a
 custom group tab in the terminal visibility dialog, and a terminal dashboard preview tile. Confirm one
-menu opens below the focused control, and Escape returns focus to it. In a live terminal, confirm
+menu opens below the focused control at its leading edge (for the saved view, under its icon, not its
+More Actions button; HS2-7JYX6T), and Escape returns focus to it. In a live terminal, confirm
 Shift+F10 still reaches the terminal and opens no menu.
 
 ### Codex terminal MCP attribution (HS2-MRR6Z0)

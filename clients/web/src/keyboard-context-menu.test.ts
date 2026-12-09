@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import {
   isContextMenuKey,
   keyboardMenuFocus,
+  keyboardMenuPoint,
   keyboardMenuTrigger,
   wireKeyboardContextMenu,
 } from './keyboard-context-menu';
@@ -93,6 +94,19 @@ describe('keyboardMenuTrigger (HS2-PR3HXJ)', () => {
     expect(keyboardMenuFocus(outside, { target: control })).toBe(outside);
     expect(keyboardMenuFocus(target, { target: null })).toBe(target);
     expect(keyboardMenuTrigger(target, { target: null })).toMatchObject({ x: 40, y: 132 });
+  });
+});
+
+describe('keyboardMenuPoint (HS2-7JYX6T)', () => {
+  it('is the focused control’s leading bottom corner as a point, with no box for Kerf to flip', () => {
+    const target = element(),
+      control = element([], { left: 8, top: 498, right: 219, bottom: 542 });
+    expect(keyboardMenuPoint(target, { target: control })).toEqual({
+      x: 8,
+      y: 542,
+      trigger: { element: control, placement: 'bottom-start', anchor: 'point' },
+    });
+    expect(keyboardMenuPoint(target, { target: null })).toMatchObject({ x: 40, y: 132, trigger: { element: target } });
   });
 });
 
