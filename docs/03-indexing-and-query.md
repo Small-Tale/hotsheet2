@@ -806,17 +806,21 @@ query(filter, sort, text?, paging) -> TicketRow[]
   responses include `source_errors` when a provider could not be read; their `counts`
   then cover only successfully read sources, so the client shows a partial-data warning
   alongside the available tickets. Unpaged responses retain their array shape and set
-  `x-hotsheet-partial: true` when a source was omitted. MCP `hotsheet_query` preserves
+  `x-hotsheet-partial: true` when a source was omitted, plus
+  `x-hotsheet-source-errors`: a JSON array of the same `source_errors` entries a page
+  carries, with every character outside printable ASCII escaped as `\uXXXX` and each
+  entry capped at 512 characters (HS2-2MHFEB). MCP `hotsheet_query` preserves
   a complete unpaged checkout result as a plain array, but wraps a partial or
   truncated result in `{items, partial, truncated, warnings}`. The warning strings
-  identify omitted sources and a limit that cut rows. The HTTP backend reads both
-  response headers; without a server, the MCP backend marks a checkout partial
+  identify omitted sources and a limit that cut rows. The HTTP backend reads the
+  partial and truncated headers and copies `x-hotsheet-source-errors` into the
+  envelope's `source_errors` (an older server's missing or a malformed header leaves
+  the partial result unnamed); without a server, the MCP backend marks a checkout partial
   when it has enabled external sources that only the server can read (a disabled
   connection, or a `source=git` read, omits nothing, as on the server), and its
   envelope also carries `source_errors` naming each omitted source exactly as a
   serverless page does, so no serverless read is silently incomplete (HS2-C1E8Q4).
-  The HTTP backend's envelope cannot name them yet, because the server's unpaged
-  response only sets the header (HS2-2MHFEB). The serverless
+  Both backends therefore name omitted sources in the same envelope shape. The serverless
   backend detects truncation by reading one additional merged row. A fresh page after recovery
   includes the source again; callers restart pagination rather than continuing a
   partial cursor when they need the recovered source's older rows (HS2-190BAS).

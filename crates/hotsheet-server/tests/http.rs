@@ -27463,6 +27463,152 @@ async fn a_rate_limited_github_source_does_not_hide_local_tickets_and_recovers()
     assert!(recovered.get("source_errors").is_none());
 }
 
+/// HS2-2MHFEB: an unpaged checkout read that omits a failed source keeps its plain array
+/// body and names the source in `x-hotsheet-source-errors`, with the same entries a paged
+/// envelope's `source_errors` carries; a complete read sets neither header.
+#[tokio::test]
+async fn hs2_2mhfeb_unpaged_checkout_read_names_failed_sources() {
+    let (_primary, st) = state();
+    let workspace = tempfile::tempdir().unwrap();
+    let checkout = workspace.path().join("mixed");
+    std::fs::create_dir(&checkout).unwrap();
+    FsStore::init_git(
+        workspace.path().join("mixed.hs2"),
+        &StoreMetadata::new("MIX"),
+    )
+    .unwrap();
+    let registry = tempfile::tempdir().unwrap();
+    let rate_limited = || github_response(429, serde_json::json!({"message":"rate limit"}));
+    let transport = Arc::new(FakeGitHub {
+        responses: Mutex::new(
+            vec![
+                rate_limited(),
+                rate_limited(),
+                rate_limited(),
+                rate_limited(),
+            ]
+            .into(),
+        ),
+        requests: Mutex::new(Vec::new()),
+    });
+    let router = app(st
+        .with_checkout_registry(registry.path().join("checkouts.json"))
+        .with_ticket_provider(Arc::new(GitHubProvider::new(
+            GitHubConfig::new("github-mixed", "acme/repo", "fixture-token"),
+            transport.clone(),
+        ))));
+    let opened = body_json(
+        router
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/projects/open",
+                Some(&serde_json::json!({"root":checkout}).to_string()),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let checkout_id = opened["checkout"]["id"].as_str().unwrap().to_owned();
+    let create = router
+        .clone()
+        .oneshot(authed(
+            "POST",
+            &format!("/checkouts/{checkout_id}/tickets"),
+            Some(r#"{"title":"Local ticket"}"#),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(create.status(), StatusCode::CREATED);
+
+    // Git only: complete, so neither partial header is set.
+    let complete = router
+        .clone()
+        .oneshot(authed(
+            "GET",
+            &format!("/checkouts/{checkout_id}/tickets"),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(complete.status(), StatusCode::OK);
+    assert!(complete.headers().get("x-hotsheet-partial").is_none());
+    assert!(
+        complete
+            .headers()
+            .get(hotsheet_ticketing::checkout_page::SOURCE_ERRORS_HEADER)
+            .is_none()
+    );
+
+    let connection = serde_json::json!({
+        "id":"github-mixed","provider":"github","locator":"acme/repo","name":"Issues",
+        "default":false,"settings":{"credential":{"secret":"github-fixture"}}
+    });
+    for (method, uri, body) in [
+        (
+            "POST",
+            "/provider-connections".to_owned(),
+            connection.to_string(),
+        ),
+        (
+            "PUT",
+            format!("/checkouts/{checkout_id}/sources/github-mixed"),
+            r#"{"provider":"github","locator":"acme/repo","make_default":false}"#.to_owned(),
+        ),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(authed(method, &uri, Some(&body)))
+            .await
+            .unwrap();
+        assert!(
+            response.status().is_success(),
+            "{uri}: {}",
+            response.status()
+        );
+    }
+
+    let unpaged = router
+        .clone()
+        .oneshot(authed(
+            "GET",
+            &format!("/checkouts/{checkout_id}/tickets"),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(unpaged.status(), StatusCode::OK);
+    assert_eq!(unpaged.headers()["x-hotsheet-partial"], "true");
+    let named = hotsheet_ticketing::checkout_page::decode_source_errors_header(
+        unpaged.headers()[hotsheet_ticketing::checkout_page::SOURCE_ERRORS_HEADER]
+            .to_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let rows = body_json(unpaged).await;
+    let rows = rows
+        .as_array()
+        .unwrap_or_else(|| panic!("not an array: {rows}"));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["title"], "Local ticket");
+    assert_eq!(named.len(), 1, "{named:?}");
+    assert!(named[0].starts_with("github-mixed: "), "{named:?}");
+    assert!(named[0].contains("rate limited"), "{named:?}");
+
+    let page = body_json(
+        router
+            .oneshot(authed(
+                "GET",
+                &format!("/checkouts/{checkout_id}/tickets?page_size=50"),
+                None,
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(page["source_errors"], serde_json::json!(named), "{page}");
+}
+
 #[tokio::test]
 async fn linking_a_github_source_keeps_unqualified_git_ticket_ids_working() {
     // HS2-GKERTK: probing every linked source for a bare git ULID asked GitHub too, whose

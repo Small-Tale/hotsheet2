@@ -5701,6 +5701,22 @@ paths:
       responses:
         '200':
           description: Compact rows or bounded cursor page.
+          headers:
+            X-Hotsheet-Partial:
+              description: Unpaged arrays only. Present as true when a failed source was omitted.
+              schema:
+                type: string
+            X-Hotsheet-Truncated:
+              description: Unpaged arrays only. Present as true when an explicit limit omitted matching rows.
+              schema:
+                type: string
+            X-Hotsheet-Source-Errors:
+              description: >-
+                Unpaged arrays only, with X-Hotsheet-Partial. A JSON array of strings naming each omitted source, the
+                same entries a cursor page's source_errors carries, with characters outside printable ASCII escaped as
+                \uXXXX and each entry capped at 512 characters (HS2-2MHFEB).
+              schema:
+                type: string
           content:
             application/json:
               schema:

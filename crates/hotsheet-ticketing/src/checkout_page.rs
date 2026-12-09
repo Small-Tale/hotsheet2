@@ -569,6 +569,58 @@ pub fn source_error(connection_id: &str, message: &str) -> String {
     format!("{connection_id}: {message}")
 }
 
+/// Response header on an unpaged checkout array read naming the sources it omitted:
+/// the same `source_errors` entries a paged envelope carries, as a JSON array of
+/// strings (HS2-2MHFEB). The array body stays unchanged for older clients.
+pub const SOURCE_ERRORS_HEADER: &str = "x-hotsheet-source-errors";
+
+/// Longest entry, in characters, the header carries; a longer reason is cut and ends
+/// with `...` so one verbose provider message cannot exceed proxy header limits.
+pub const SOURCE_ERRORS_HEADER_ENTRY_MAX_CHARS: usize = 512;
+
+/// Encode `source_errors` for [`SOURCE_ERRORS_HEADER`]. The value is JSON with every
+/// character outside printable ASCII escaped as `\uXXXX`, so it is always a legal
+/// header value and decodes to the original (capped) entries.
+#[must_use]
+pub fn encode_source_errors_header(source_errors: &[String]) -> String {
+    use std::fmt::Write as _;
+    let capped: Vec<String> = source_errors
+        .iter()
+        .map(|entry| {
+            if entry.chars().count() <= SOURCE_ERRORS_HEADER_ENTRY_MAX_CHARS {
+                entry.clone()
+            } else {
+                let mut cut: String = entry
+                    .chars()
+                    .take(SOURCE_ERRORS_HEADER_ENTRY_MAX_CHARS - 3)
+                    .collect();
+                cut.push_str("...");
+                cut
+            }
+        })
+        .collect();
+    let json = serde_json::to_string(&capped).unwrap_or_else(|_| "[]".to_owned());
+    let mut out = String::with_capacity(json.len());
+    for character in json.chars() {
+        if (' '..='~').contains(&character) {
+            out.push(character);
+        } else {
+            let mut units = [0_u16; 2];
+            for unit in character.encode_utf16(&mut units) {
+                let _ = write!(out, "\\u{unit:04x}"); // writing to a String cannot fail
+            }
+        }
+    }
+    out
+}
+
+/// Decode a [`SOURCE_ERRORS_HEADER`] value; `None` when it is not a JSON string array,
+/// so a malformed header degrades to an unnamed partial result.
+#[must_use]
+pub fn decode_source_errors_header(value: &str) -> Option<Vec<String>> {
+    serde_json::from_str(value).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1026,5 +1078,46 @@ mod tests {
             Err("unreadable")
         );
         assert_eq!(source_error("gh-on", "offline"), "gh-on: offline");
+    }
+
+    /// HS2-2MHFEB: the unpaged header round-trips `source_errors` as printable ASCII,
+    /// caps a long entry, and rejects a malformed value.
+    #[test]
+    fn hs2_2mhfeb_source_errors_header_round_trips_as_ascii() {
+        let entries = vec![
+            source_error("gh-on", "rate limited \"quoted\" \\ path"),
+            source_error("jira-é", "Zeitüberschreitung 🚫\ttab\u{7f}"),
+        ];
+        let encoded = encode_source_errors_header(&entries);
+        assert!(
+            encoded.chars().all(|c| (' '..='~').contains(&c)),
+            "{encoded}"
+        );
+        assert_eq!(decode_source_errors_header(&encoded), Some(entries));
+        assert_eq!(encode_source_errors_header(&[]), "[]");
+        assert_eq!(decode_source_errors_header("[]"), Some(Vec::new()));
+
+        let long = format!(
+            "gh-on: {}",
+            "é".repeat(SOURCE_ERRORS_HEADER_ENTRY_MAX_CHARS)
+        );
+        let decoded =
+            decode_source_errors_header(&encode_source_errors_header(std::slice::from_ref(&long)))
+                .unwrap();
+        assert_eq!(
+            decoded[0].chars().count(),
+            SOURCE_ERRORS_HEADER_ENTRY_MAX_CHARS
+        );
+        assert!(decoded[0].ends_with("..."));
+        assert!(long.starts_with(decoded[0].trim_end_matches("...")));
+        let exact = "x".repeat(SOURCE_ERRORS_HEADER_ENTRY_MAX_CHARS);
+        assert_eq!(
+            decode_source_errors_header(&encode_source_errors_header(std::slice::from_ref(&exact))),
+            Some(vec![exact])
+        );
+
+        for malformed in ["", "true", "{\"a\":1}", "[1]", "[\"open"] {
+            assert_eq!(decode_source_errors_header(malformed), None, "{malformed}");
+        }
     }
 }

@@ -5514,11 +5514,23 @@ impl HttpBackend {
                 let partial = hotsheet_http::header(&resp, "x-hotsheet-partial") == Some("true");
                 let truncated =
                     hotsheet_http::header(&resp, "x-hotsheet-truncated") == Some("true");
+                // HS2-2MHFEB: the server names an unpaged read's failed sources in a
+                // header; an older server or a malformed value leaves them unnamed.
+                let source_errors = hotsheet_http::header(
+                    &resp,
+                    hotsheet_ticketing::checkout_page::SOURCE_ERRORS_HEADER,
+                )
+                .and_then(hotsheet_ticketing::checkout_page::decode_source_errors_header)
+                .unwrap_or_default();
                 let text = resp.body_mut().read_to_string().unwrap_or_default();
                 let value = serde_json::from_str(&text).unwrap_or(Value::Null);
                 if path.starts_with("/checkouts/") && path.ends_with("/tickets") {
-                    // The server's unpaged read names no failed source (HS2-2MHFEB).
-                    Ok(checkout_array_result(value, Vec::new(), partial, truncated))
+                    Ok(checkout_array_result(
+                        value,
+                        source_errors,
+                        partial,
+                        truncated,
+                    ))
                 } else {
                     Ok(value)
                 }
@@ -5954,6 +5966,64 @@ mod tests {
                 );
             } else {
                 assert_eq!(result[0]["slug"], "HS-ONE");
+            }
+            server.join().unwrap();
+        }
+    }
+
+    /// HS2-2MHFEB: the HTTP backend copies the server's `x-hotsheet-source-errors`
+    /// header into the partial envelope, in the shape the serverless backend returns;
+    /// an absent or malformed header leaves a partial read unnamed, and the header alone
+    /// marks the result partial.
+    #[test]
+    fn hs2_2mhfeb_http_checkout_query_names_failed_sources() {
+        use std::io::Write;
+
+        let named = vec![
+            "github-synthetic: GitHub rate limited the request".to_owned(),
+            "jira-synthetic: Zeitüberschreitung".to_owned(),
+        ];
+        let encoded = hotsheet_ticketing::checkout_page::encode_source_errors_header(&named);
+        for (partial_header, source_errors_header, expected) in [
+            (true, Some(encoded.clone()), Some(json!(named))),
+            (false, Some(encoded.clone()), Some(json!(named))),
+            (true, None, None),
+            (true, Some("not json".to_owned()), None),
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let header = source_errors_header
+                .as_ref()
+                .map(|value| {
+                    format!(
+                        "{}: {value}\r\n",
+                        hotsheet_ticketing::checkout_page::SOURCE_ERRORS_HEADER
+                    )
+                })
+                .unwrap_or_default();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                read_whole_request(&mut stream);
+                let body = r#"[{"slug":"HS-ONE"}]"#;
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nx-hotsheet-partial: {partial_header}\r\n{header}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            });
+            let backend = HttpBackend::new(format!("http://{addr}"), "synthetic-secret");
+            let result = call(
+                &backend,
+                "hotsheet_query",
+                json!({ "checkout": "synthetic" }),
+            );
+            assert_eq!(result["items"][0]["slug"], "HS-ONE", "{result}");
+            assert_eq!(result["partial"], true, "{result}");
+            assert_eq!(result["truncated"], false);
+            match expected {
+                Some(errors) => assert_eq!(result["source_errors"], errors),
+                None => assert!(result.get("source_errors").is_none(), "{result}"),
             }
             server.join().unwrap();
         }
@@ -6615,7 +6685,7 @@ mod tests {
                 .unwrap()
                 .contains("sources were omitted")
         );
-        // A partial read whose failed sources are unknown (the HTTP backend) stays unnamed.
+        // A partial read whose failed sources are unknown (an older server) stays unnamed.
         let unnamed = checkout_array_result(rows.clone(), Vec::new(), true, true);
         assert_eq!(unnamed["partial"], true);
         assert_eq!(unnamed["truncated"], true);

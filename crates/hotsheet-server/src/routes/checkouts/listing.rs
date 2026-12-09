@@ -41,6 +41,8 @@ pub(crate) const TRUNCATED_HEADER: &str = "x-hotsheet-truncated";
 /// `CHECKOUT_READ_MAX_ROWS` (HS2-CYXS0N): a caller's explicit `limit` truncates, flagged by
 /// `x-hotsheet-truncated: true`, while an implicit read that would exceed the bound fails
 /// with 400 so a large checkout is never serialized into one response or silently cut.
+/// A read that omitted a failed source sets `x-hotsheet-partial: true` and names each one
+/// in `x-hotsheet-source-errors`, the paged envelope's `source_errors` (HS2-2MHFEB).
 pub(crate) async fn list_checkout_tickets(
     State(state): State<AppState>,
     Path(reference): Path<String>,
@@ -96,6 +98,15 @@ pub(crate) async fn list_checkout_tickets(
             "x-hotsheet-partial",
             axum::http::HeaderValue::from_static("true"),
         );
+        // HS2-2MHFEB: name the omitted sources as a paged envelope does, so the HTTP
+        // MCP backend reports them; the encoding is printable ASCII by construction.
+        if let Ok(value) = axum::http::HeaderValue::from_str(
+            &checkout_page::encode_source_errors_header(&source_errors),
+        ) {
+            response
+                .headers_mut()
+                .insert(checkout_page::SOURCE_ERRORS_HEADER, value);
+        }
     }
     Ok(response)
 }
