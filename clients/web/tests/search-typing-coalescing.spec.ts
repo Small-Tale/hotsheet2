@@ -165,22 +165,34 @@ const ticketRows = (page: Page) => page.locator('[data-component="ticket-list"] 
 const badgeSlugs = ['HS2-BADGE1', 'HS2-BADGE2', 'HS2-BADGE3'];
 
 /**
- * Sample the drawn row count every frame from the next keydown, so a test can prove the first
- * keystroke left the list (and so the app render) alone until the typing pause.
+ * Sample the drawn row count and the app's render passes every frame from the next keydown, so a
+ * test can prove the first keystroke left the list and the app render alone until the typing pause.
  */
+interface RowSample {
+  at: number;
+  rows: number;
+  passes: number;
+}
+type SamplingWindow = typeof window & {
+  __rowSamples?: RowSample[];
+  __hotsheetRenderMetrics?: { reset(): void; snapshot(): { passes: number } };
+};
 async function sampleRowsFromNextKey(page: Page) {
   await page.evaluate(() => {
-    const probe = window as typeof window & { __rowSamples?: Array<{ at: number; rows: number }> };
+    const probe = window as SamplingWindow;
     probe.__rowSamples = [];
     window.addEventListener(
       'keydown',
       () => {
+        // Count from the key: the dev build's render metrics (HS2-X0A331) record each app render pass.
+        probe.__hotsheetRenderMetrics?.reset();
         const start = performance.now();
         const sample = () => {
           const at = performance.now() - start;
           probe.__rowSamples!.push({
             at,
             rows: document.querySelectorAll('[data-component="ticket-list"] [data-action="select-ticket-row"]').length,
+            passes: probe.__hotsheetRenderMetrics?.snapshot().passes ?? -1,
           });
           if (at < 1_000) requestAnimationFrame(sample);
         };
@@ -190,10 +202,7 @@ async function sampleRowsFromNextKey(page: Page) {
     );
   });
 }
-const rowSamples = (page: Page) =>
-  page.evaluate(
-    () => (window as typeof window & { __rowSamples?: Array<{ at: number; rows: number }> }).__rowSamples ?? [],
-  );
+const rowSamples = (page: Page) => page.evaluate(() => (window as SamplingWindow).__rowSamples ?? []);
 
 test('the first keystroke paints the field and leaves the list until the typing pause', async ({ page }) => {
   const { searched, search } = await mockProject(page);
@@ -210,6 +219,9 @@ test('the first keystroke paints the field and leaves the list until the typing 
   const beforePause = samples.filter((sample) => sample.at < 120);
   expect(beforePause.length).toBeGreaterThan(2);
   expect(beforePause.every((sample) => sample.rows === rows.length)).toBe(true);
+  // HS2-HDX7PW: nor did the app render. Kerf beta.158's SearchField binds its empty/non-empty chrome in
+  // place (KF-AYTQ2P), so the first character no longer re-renders the whole app.
+  expect(beforePause.map((sample) => sample.passes)).toEqual(beforePause.map(() => 0));
   expect(searched).toEqual(['b']);
 });
 

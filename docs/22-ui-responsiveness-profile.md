@@ -507,6 +507,20 @@ Three runs each, same machine, load average about 12, 2026-12-08:
   `model.structure.value`, whose `hasQuery` flips on the first character and re-renders the
   whole app. This is Kerf gap KF-AYTQ2P, and HS2-HDX7PW adopts the fix.
 
+Kerf 5.0.0-beta.158 (HS2-G63H0T) binds the field's empty/non-empty chrome in place (KF-AYTQ2P),
+so the first character no longer re-renders the app (HS2-HDX7PW). No app change was needed.
+Same profile, same machine, load average about 5.5, 2026-12-10, back to back:
+
+| Measure                                  | beta.157            | beta.158            |
+| ---------------------------------------- | ------------------- | ------------------- |
+| First key task, median of each run       | 22.8, 22.7, 23.7 ms | 6.3, 5.7, 6.1 ms    |
+| Later keys task p90                      | 4.4, 4.3, 4.3 ms    | 4.3, 4.5, 4.3 ms    |
+| Results drawn after the last key, median | 222.4, 223.3, 221.0 | 221.2, 222.9, 222.4 |
+
+The first key now fits well within a frame. `tests/search-typing-coalescing.spec.ts` pins it by
+structure: no app render pass inside the typing pause after the first key. That assertion fails on
+beta.157.
+
 ## Typing latency in the AI conversation composer (HS2-Q46GS8)
 
 Another opt-in profile test, `profiles per-keystroke latency in the AI conversation composer`,
