@@ -585,6 +585,8 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     tests/toast-drawer-clearance.spec.ts # Real-server regression: the app toast rises above the collapsed terminal drawer's restore button at 1440, 760, 390, and wide again (HS2-T90WCZ)
     tests/archive-load-more.spec.ts # Real-server regression: rows appended by Load more survive a concurrent change's list refresh (HS2-9DF0DA)
     tests/ticket-timeline-usage.spec.ts # Timeline gap labels carry tokens and models, rail labels share one edge, and the per-model breakdown table sums the ticket, at 1280 and 390 px (HS2-ZA7W6E, HS2-J14225)
+    src/realtime-protocol.ts # Shared real-time channel protocol (HS2-78H260, docs/40): message validators, topic patterns, and the resume cursor (epoch, sequence, latest versions)
+    src/realtime-channel.ts # RealtimeChannel: reference-counted topic subscriptions over /rt/{channel}/ws, long-poll fallback after failed opens, heartbeat liveness, bounded-backoff resume, reset to subscribers (HS2-78H260)
     src/project-change-poll.ts # Replay-safe per-open-project change transport (WebSocket-first, long-poll fallback, cursor and server epoch on `resume`, HS2-BMBWF9) plus the main-thread consumer it feeds (HS2-SH9179); ticket invalidation, overflow/reconnect recovery, onResync hook (initial/reconnect/overflow) that replaces permission polling (HS2-NKCXW4), and abortable lifecycle
     src/change-stream-server-integration.test.ts # Headless open-client replay across two real Rust servers with a persisted synthetic ticket changed offline (HS2-BMBWF9)
     src/bounded-backoff.ts # Shared bounded failure backoff (1 s doubling to 30 s, abortable) for the cursor long polls and `retryTransient` for one-shot reads that retry network, 5xx, 408 and 429 failures (HS2-JGFPG4)
@@ -974,6 +976,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/activity_capture.rs #  AppState::record_activity + optional deterministic activity distillation (and its tests)
       src/announcer_milestones.rs # Ticket writes into Announcer Highlights: bus subscriber, coalesced batches, claude CLI importance/wording, /announcer/settings (HS2-G3HJZH)
       src/events.rs          #   ChangeEvent/EventLog long-poll ring + AppState::emit/changed_many_in/removed_in, IndexRepairs queue shared with watchers: retried on the next write and on a bounded watcher backoff (HS2-JD7TK0, HS2-5BAEX9)
+      src/realtime/          #   Shared real-time channels (HS2-78H260, docs/40): mod.rs ChannelHub (must-deliver resend ring, latest values, topics) and Realtime publish API; routes.rs /rt/{channel}/ws and /rt/{channel}/poll; tests/realtime.rs over real TCP
       src/api_error.rs       #   ApiError ({ "error": ..., "code"? }) and its From conversions, including optional numeric Retry-After metadata (HS2-P6VGDC); `ticket_changed` code on stale expected tokens (HS2-9S8CV1); `write_behind_unavailable` code on the queued-batch refusal without a durable outbox (HS2-DEVEYE)
       src/dto.rs             #   request/response DTOs
       src/opencode_v2_terminal.rs # HS2-W42KWS: terminal-owned private OpenCode v2 serve/TUI lifecycle and selected-model session creation

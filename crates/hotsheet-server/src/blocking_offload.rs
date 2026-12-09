@@ -185,6 +185,8 @@ mod tests {
         for route in [
             "/ws/sync",
             "/ws/poll",
+            "/rt/{channel}/ws",
+            "/rt/{channel}/poll",
             "/terminals/{id}/attach",
             "/permissions/ask",
             "/github-auth/device/{session_id}",

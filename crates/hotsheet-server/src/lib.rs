@@ -57,6 +57,7 @@ pub mod provider_advisory_claims;
 mod provider_overlay;
 mod provider_usage;
 pub mod provider_write_behind;
+pub mod realtime;
 pub mod remote_auth;
 pub mod repository_browser;
 mod repository_watch_exclusions;
@@ -322,6 +323,8 @@ pub struct AppState {
     job_watch: Arc<job_watch::JobWatch>,
     /// Identity of this server's in-memory change ring (HS2-BMBWF9).
     change_epoch: Ulid,
+    /// The shared real-time channels (HS2-78H260): `/rt/{channel}/ws` and `/rt/{channel}/poll`.
+    realtime: Arc<realtime::Realtime>,
     /// Every store this machine server hosts (HS2-87). The primary `store` is registered
     /// here as the default entry; additional stores are added via `POST /stores`.
     host: StoreHost,
@@ -615,6 +618,12 @@ struct InstanceMeta {
 pub const UNSPECIFIED_LAUNCHER: &str = "unspecified";
 
 impl AppState {
+    /// The shared real-time channels producers publish on (HS2-78H260).
+    #[must_use]
+    pub fn realtime(&self) -> &realtime::Realtime {
+        &self.realtime
+    }
+
     /// State over a store + a prepared index, guarded by `secret`. The caller decides
     /// whether the index is in-memory or file-backed (`Index::open_reconciled`).
     pub fn with_index(store: FsStore, secret: String, index: Index) -> Self {
@@ -739,6 +748,7 @@ impl AppState {
             freshness,
             event_log,
             change_epoch: Ulid::new(),
+            realtime: Arc::default(),
             host,
             injected_providers: ProviderRegistry::default(),
             live_providers: Arc::default(),
@@ -1096,6 +1106,13 @@ impl AppState {
     /// A direct remote listener accepts the machine bearer only from an accepted loopback peer.
     pub fn with_remote_listener(mut self) -> Self {
         self.remote_listener = true;
+        self
+    }
+
+    /// Replace the real-time channels, for example with a short heartbeat in tests.
+    #[must_use]
+    pub fn with_realtime(mut self, realtime: realtime::Realtime) -> Self {
+        self.realtime = std::sync::Arc::new(realtime);
         self
     }
 
@@ -3338,6 +3355,9 @@ pub fn app(state: AppState) -> Router {
         // streams new PTY output + forwards the viewer's input. Query-param auth (a WS
         // upgrade can't set headers from a browser), like `/ws/sync`.
         .route("/terminals/{id}/attach", get(attach_terminal))
+        // The shared real-time channels (HS2-78H260); they authenticate like `/ws/sync`.
+        .route("/rt/{channel}/ws", get(realtime::routes::channel_socket))
+        .route("/rt/{channel}/poll", get(realtime::routes::channel_poll))
         .merge(protected)
         // Run every non-streaming handler on the blocking pool so sync store work (file I/O,
         // flock and mutex waits, SQLite) never occupies an async worker (HS2-9Z0Q8N).

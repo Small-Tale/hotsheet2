@@ -1,0 +1,504 @@
+//! `GET /rt/{channel}/ws` and `GET /rt/{channel}/poll` (HS2-78H260): one WebSocket, and one
+//! genuine long poll with the same semantics for clients whose WebSocket cannot connect.
+//!
+//! Both authenticate like `/ws/sync`: the machine secret (query `secret` or the
+//! `X-Hotsheet-Secret` header) from an allowed local peer, a device certificate, or a remote
+//! browser session, which is rechecked while a socket stays open.
+
+use super::{
+    ChannelHub, ChannelName, ClientMessage, Cursor, Delta, REALTIME_PROTOCOL, ServerMessage, Topics,
+};
+use crate::AppState;
+use axum::Extension;
+use axum::Json;
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code};
+use axum::extract::{ConnectInfo, Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use hotsheet_model::Ulid;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::time::Duration;
+
+/// How long a new socket may take to send `hello`.
+const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
+/// The default and largest long-poll wait.
+const POLL_DEFAULT_MS: u64 = 25_000;
+const POLL_MAX_MS: u64 = 55_000;
+
+/// Whether the caller is this machine (`true`) or a remote browser session (`false`).
+fn authenticate(
+    state: &AppState,
+    peer: Option<std::net::SocketAddr>,
+    certificate: bool,
+    params: &[(String, String)],
+    headers: &HeaderMap,
+    socket: bool,
+) -> Result<bool, Box<Response>> {
+    let query_secret = params
+        .iter()
+        .find(|(key, _)| key == "secret")
+        .map(|(_, value)| value.as_str());
+    let header_secret = headers
+        .get("x-hotsheet-secret")
+        .and_then(|value| value.to_str().ok());
+    let expected = Some(state.secret.expose());
+    let local = certificate
+        || ((query_secret == expected || header_secret == expected)
+            && state.local_bearer_allowed(peer));
+    if !local && crate::routes::remote_auth::session(state, headers, false, socket).is_err() {
+        return Err(Box::new(
+            (StatusCode::UNAUTHORIZED, "invalid remote session").into_response(),
+        ));
+    }
+    Ok(local)
+}
+
+fn channel(name: &str) -> Result<ChannelName, Box<Response>> {
+    ChannelName::parse(name).ok_or_else(|| {
+        Box::new((StatusCode::NOT_FOUND, "unknown real-time channel").into_response())
+    })
+}
+
+pub(crate) async fn channel_socket(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
+    certificate: Option<Extension<crate::tls::CertificateAuthenticated>>,
+    Query(params): Query<Vec<(String, String)>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let channel = match channel(&name) {
+        Ok(channel) => channel,
+        Err(response) => return *response,
+    };
+    let local = match authenticate(
+        &state,
+        peer.map(|info| info.0.0),
+        certificate.is_some(),
+        &params,
+        &headers,
+        true,
+    ) {
+        Ok(local) => local,
+        Err(response) => return *response,
+    };
+    ws.on_upgrade(move |socket| async move {
+        let remote = (!local).then_some(headers);
+        Connection::new(socket, &state, channel, remote).run().await;
+    })
+}
+
+/// One channel WebSocket after its upgrade.
+struct Connection<'a> {
+    socket: WebSocket,
+    state: &'a AppState,
+    hub: &'a ChannelHub,
+    /// A remote session's headers, rechecked while the socket is open.
+    remote: Option<HeaderMap>,
+    cursor: Cursor,
+    topics: Topics,
+    seen: HashMap<String, u64>,
+}
+
+/// Why a connection ends.
+enum End {
+    /// The peer went away or a send failed; nothing more to say.
+    Gone,
+    /// Close with this reason.
+    Close(String),
+    /// A malformed or refused client message: send `error`, then close.
+    Refuse(String),
+}
+
+impl<'a> Connection<'a> {
+    fn new(
+        socket: WebSocket,
+        state: &'a AppState,
+        channel: ChannelName,
+        remote: Option<HeaderMap>,
+    ) -> Self {
+        let hub = state.realtime.hub(channel);
+        Self {
+            socket,
+            state,
+            hub,
+            remote,
+            cursor: hub.cursor(),
+            topics: Topics::default(),
+            seen: HashMap::new(),
+        }
+    }
+
+    async fn run(mut self) {
+        let end = match self.serve().await {
+            Ok(()) | Err(End::Gone) => return,
+            Err(End::Close(reason)) => reason,
+            Err(End::Refuse(message)) => {
+                let _ = self // the peer may already be gone; the close follows either way
+                    .send(&ServerMessage::Error {
+                        message: message.clone(),
+                    })
+                    .await;
+                message
+            }
+        };
+        let _ = self // a closing socket whose peer left has nothing left to tell
+            .socket
+            .send(Message::Close(Some(CloseFrame {
+                code: close_code::POLICY,
+                reason: end.into(),
+            })))
+            .await;
+    }
+
+    async fn serve(&mut self) -> Result<(), End> {
+        let hello = tokio::select! {
+            message = tokio::time::timeout(HELLO_TIMEOUT, self.socket.recv()) => message,
+            () = self.state.stopping() => return Ok(()),
+        };
+        let Ok(Some(Ok(Message::Text(text)))) = hello else {
+            return Err(refuse("expected hello".into()));
+        };
+        let ClientMessage::Hello {
+            protocol,
+            resume,
+            topics,
+            seen,
+        } = serde_json::from_str(&text).map_err(|error| refuse(error.to_string()))?
+        else {
+            return Err(refuse("expected hello".into()));
+        };
+        if protocol != REALTIME_PROTOCOL {
+            self.send(&ServerMessage::Incompatible {
+                protocol: REALTIME_PROTOCOL,
+            })
+            .await?;
+            return Err(End::Close("incompatible protocol".into()));
+        }
+        self.topics = Topics::new(topics).map_err(refuse)?;
+        self.seen = seen;
+        // Subscribe before reading, so a publish in between wakes the loop below.
+        let mut wake = self.hub.subscribe_wake();
+        wake.mark_unchanged();
+        let delta = self.hub.delta(resume, &self.topics, &self.seen);
+        self.send(&ServerMessage::Welcome {
+            protocol: REALTIME_PROTOCOL,
+            epoch: self.hub.epoch(),
+            seq: delta.seq,
+            heartbeat_ms: u64::try_from(self.state.realtime.heartbeat().as_millis())
+                .unwrap_or(u64::MAX),
+        })
+        .await?;
+        self.deliver(delta).await?;
+        let every = self.state.realtime.heartbeat();
+        let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+        let mut recheck = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            tokio::select! {
+                changed = wake.changed() => {
+                    if changed.is_err() {
+                        return Ok(());
+                    }
+                    let delta = self.hub.delta(Some(self.cursor), &self.topics, &self.seen);
+                    if !delta.is_empty() {
+                        heartbeat.reset();
+                    }
+                    self.deliver(delta).await?;
+                }
+                message = self.socket.recv() => {
+                    let Some(Ok(message)) = message else { return Err(End::Gone) };
+                    match message {
+                        Message::Text(text) => self.handle(&text).await?,
+                        Message::Close(_) => return Err(End::Gone),
+                        // Axum answers pings itself; binary frames carry nothing here.
+                        _ => {}
+                    }
+                }
+                _ = heartbeat.tick() => {
+                    self.send(&ServerMessage::Heartbeat { seq: self.cursor.after }).await?;
+                }
+                _ = recheck.tick(), if self.remote.is_some() => {
+                    if let Some(headers) = &self.remote
+                        && crate::routes::remote_auth::session(self.state, headers, false, true).is_err()
+                    {
+                        return Err(End::Close("remote session revoked".into()));
+                    }
+                }
+                () = self.state.stopping() => return Err(End::Close("server stopping".into())),
+            }
+        }
+    }
+
+    /// A subscription change after the handshake.
+    async fn handle(&mut self, text: &str) -> Result<(), End> {
+        match serde_json::from_str(text).map_err(|error| refuse(error.to_string()))? {
+            ClientMessage::Hello { .. } => Err(refuse("hello was already sent".into())),
+            ClientMessage::Subscribe { topics } => {
+                // A (re)subscribed topic gets its current latest value again.
+                for topic in &topics {
+                    self.seen.remove(topic);
+                }
+                self.topics.add(topics).map_err(refuse)?;
+                let delta = self.hub.delta(Some(self.cursor), &self.topics, &self.seen);
+                self.deliver(delta).await
+            }
+            ClientMessage::Unsubscribe { topics } => {
+                for topic in &topics {
+                    self.seen.remove(topic);
+                }
+                self.topics.remove(topics);
+                Ok(())
+            }
+        }
+    }
+
+    async fn deliver(&mut self, delta: Delta) -> Result<(), End> {
+        if delta.reset {
+            self.send(&ServerMessage::Reset {
+                epoch: self.hub.epoch(),
+                seq: delta.seq,
+            })
+            .await?;
+        }
+        for event in &delta.events {
+            self.send(&ServerMessage::Event(event)).await?;
+        }
+        for latest in &delta.latest {
+            self.send(&ServerMessage::Latest(latest)).await?;
+            self.seen.insert(latest.topic.clone(), latest.version);
+        }
+        self.cursor = Cursor {
+            epoch: self.hub.epoch(),
+            after: delta.seq,
+        };
+        Ok(())
+    }
+
+    async fn send(&mut self, message: &ServerMessage<'_>) -> Result<(), End> {
+        let text = serde_json::to_string(message).map_err(|_| End::Gone)?;
+        self.socket
+            .send(Message::Text(text.into()))
+            .await
+            .map_err(|_| End::Gone)
+    }
+}
+
+fn refuse(message: String) -> End {
+    End::Refuse(message)
+}
+
+/// One long-poll reply: what the client had not seen, and where to resume.
+#[derive(Debug, Serialize)]
+struct PollReply {
+    protocol: u32,
+    epoch: Ulid,
+    seq: u64,
+    reset: bool,
+    events: Vec<super::MustEvent>,
+    latest: Vec<super::LatestEvent>,
+}
+
+impl PollReply {
+    fn new(hub: &ChannelHub, delta: Delta) -> Self {
+        Self {
+            protocol: REALTIME_PROTOCOL,
+            epoch: hub.epoch(),
+            seq: delta.seq,
+            reset: delta.reset,
+            events: delta.events,
+            latest: delta.latest,
+        }
+    }
+}
+
+/// The long poll's request, from repeated query keys: `protocol`, `epoch` and `after` (the
+/// cursor; both or neither), `topic` (repeated), `seen` as `<version>:<topic>` (repeated), and
+/// `wait_ms`.
+struct PollRequest {
+    protocol: Option<u32>,
+    cursor: Option<Cursor>,
+    topics: Topics,
+    seen: HashMap<String, u64>,
+    wait: Duration,
+}
+
+impl PollRequest {
+    fn parse(params: &[(String, String)]) -> Result<Self, String> {
+        let value = |key: &str| {
+            params
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value.as_str())
+        };
+        let number = |key: &str| {
+            value(key)
+                .map(|raw| raw.parse::<u64>().map_err(|_| format!("invalid {key}")))
+                .transpose()
+        };
+        let protocol = number("protocol")?
+            .map(|protocol| u32::try_from(protocol).map_err(|_| "invalid protocol".to_owned()))
+            .transpose()?;
+        let cursor = match (value("epoch"), number("after")?) {
+            (Some(epoch), Some(after)) => Some(Cursor {
+                epoch: epoch.parse().map_err(|_| "invalid epoch".to_owned())?,
+                after,
+            }),
+            (None, None) => None,
+            _ => return Err("epoch and after go together".into()),
+        };
+        let topics = Topics::new(
+            params
+                .iter()
+                .filter(|(key, _)| key == "topic")
+                .map(|(_, topic)| topic.clone()),
+        )?;
+        let mut seen = HashMap::new();
+        for (_, raw) in params.iter().filter(|(key, _)| key == "seen") {
+            let (version, topic) = raw
+                .split_once(':')
+                .and_then(|(version, topic)| Some((version.parse::<u64>().ok()?, topic)))
+                .ok_or_else(|| format!("invalid seen '{raw}'"))?;
+            seen.insert(topic.to_owned(), version);
+        }
+        let wait = Duration::from_millis(
+            number("wait_ms")?
+                .unwrap_or(POLL_DEFAULT_MS)
+                .min(POLL_MAX_MS),
+        );
+        Ok(Self {
+            protocol,
+            cursor,
+            topics,
+            seen,
+            wait,
+        })
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct ProtocolMismatch {
+    error: &'static str,
+    code: &'static str,
+    protocol: u32,
+}
+
+/// `GET /rt/{channel}/poll`: returns at once with anything the client has not seen, or with the
+/// handshake (no cursor yet); otherwise waits up to `wait_ms` for the next publish. A stopping
+/// server ends the wait with an empty reply.
+pub(crate) async fn channel_poll(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
+    certificate: Option<Extension<crate::tls::CertificateAuthenticated>>,
+    Query(params): Query<Vec<(String, String)>>,
+    headers: HeaderMap,
+) -> Response {
+    let channel = match channel(&name) {
+        Ok(channel) => channel,
+        Err(response) => return *response,
+    };
+    let local = match authenticate(
+        &state,
+        peer.map(|info| info.0.0),
+        certificate.is_some(),
+        &params,
+        &headers,
+        false,
+    ) {
+        Ok(local) => local,
+        Err(response) => return *response,
+    };
+    let request = match PollRequest::parse(&params) {
+        Ok(request) => request,
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": error })),
+            )
+                .into_response();
+        }
+    };
+    if request.protocol != Some(REALTIME_PROTOCOL) {
+        return (
+            StatusCode::CONFLICT,
+            Json(ProtocolMismatch {
+                error: "the client speaks another real-time protocol version",
+                code: "realtime_protocol_mismatch",
+                protocol: REALTIME_PROTOCOL,
+            }),
+        )
+            .into_response();
+    }
+    let hub = state.realtime.hub(channel);
+    let mut wake = hub.subscribe_wake();
+    wake.mark_unchanged();
+    let delta = hub.delta(request.cursor, &request.topics, &request.seen);
+    if request.cursor.is_none() || !delta.is_empty() || request.wait.is_zero() {
+        return Json(PollReply::new(hub, delta)).into_response();
+    }
+    tokio::select! {
+        _ = tokio::time::timeout(request.wait, wake.changed()) => {}
+        () = state.stopping() => {}
+    }
+    if !local && crate::routes::remote_auth::session(&state, &headers, false, false).is_err() {
+        return (StatusCode::UNAUTHORIZED, "remote session revoked").into_response();
+    }
+    let delta = hub.delta(request.cursor, &request.topics, &request.seen);
+    Json(PollReply::new(hub, delta)).into_response()
+}
+
+#[cfg(test)]
+mod poll_request_tests {
+    use super::*;
+
+    fn params(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn parses_cursor_topics_seen_and_caps_the_wait() {
+        let epoch = Ulid::new().to_string();
+        let request = PollRequest::parse(&params(&[
+            ("protocol", "1"),
+            ("epoch", &epoch),
+            ("after", "7"),
+            ("topic", "cpu"),
+            ("topic", "checkout:a/*"),
+            ("seen", "3:cpu"),
+            ("seen", "9:with:colon"),
+            ("wait_ms", "999999"),
+        ]))
+        .unwrap();
+        assert_eq!(request.protocol, Some(1));
+        assert_eq!(request.cursor.unwrap().after, 7);
+        assert!(request.topics.matches("cpu") && request.topics.matches("checkout:a/x"));
+        assert_eq!(request.seen.get("cpu"), Some(&3));
+        assert_eq!(request.seen.get("with:colon"), Some(&9));
+        assert_eq!(request.wait, Duration::from_millis(POLL_MAX_MS));
+        assert_eq!(
+            PollRequest::parse(&params(&[("protocol", "1")]))
+                .unwrap()
+                .wait,
+            Duration::from_millis(POLL_DEFAULT_MS)
+        );
+    }
+
+    #[test]
+    fn refuses_half_cursors_and_malformed_values() {
+        for bad in [
+            params(&[("after", "1")]),
+            params(&[("epoch", "nope"), ("after", "1")]),
+            params(&[("protocol", "x")]),
+            params(&[("seen", "cpu")]),
+            params(&[("topic", "a*b")]),
+            params(&[("topic", "")]),
+        ] {
+            assert!(PollRequest::parse(&bad).is_err(), "{bad:?}");
+        }
+    }
+}

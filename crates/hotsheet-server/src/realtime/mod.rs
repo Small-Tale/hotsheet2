@@ -1,0 +1,393 @@
+//! The shared real-time channel protocol (HS2-78H260, docs/40-realtime-channels.md).
+//!
+//! Three channels carry live state to clients: `tickets` (ticket and orchestration updates),
+//! `host` (stats, permissions and notifications), and `terminal`. Each is one [`ChannelHub`]:
+//!
+//! - **Must-deliver** messages get a channel sequence number and stay in a bounded resend
+//!   ring. A client resumes from the last number it saw; nothing is dropped or coalesced. A
+//!   cursor from another server run (epoch) or older than the ring gets an explicit `reset`,
+//!   after which the client re-reads its state.
+//! - **Latest-value** messages keep only the current value per topic, with a version. A slow
+//!   client gets the newest value when it catches up, never the stale ones in between, and
+//!   every (re)subscribe sends the current value. Nothing is resent.
+//!
+//! Clients subscribe to topics, so a surface receives traffic only while it is visible. A
+//! WebSocket (`GET /rt/{channel}/ws`) is the transport; `GET /rt/{channel}/poll` is a genuine
+//! long poll with the same semantics, used only when a WebSocket cannot connect. Producers
+//! publish through [`Realtime`]; each channel's ticket wires its own producers and consumers.
+
+pub(crate) mod routes;
+
+use hotsheet_model::Ulid;
+use hotsheet_sync::LockExt;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::Mutex;
+
+/// The protocol version a client and server must share. A client on another version is told
+/// `incompatible`; how it asks the person to rebuild is HS2-WY8QZX.
+pub(crate) const REALTIME_PROTOCOL: u32 = 1;
+
+/// How many must-deliver messages a channel keeps for resend.
+pub(crate) const RESEND_RING: usize = 1024;
+
+/// A topic name or a `prefix*` pattern a client subscribes to. Bounded so a client cannot make
+/// the server hold arbitrary state.
+pub(crate) const MAX_TOPIC_LEN: usize = 256;
+pub(crate) const MAX_TOPICS: usize = 256;
+
+/// The live channels (HS2-78H260). The path segment names one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ChannelName {
+    Tickets,
+    Host,
+    Terminal,
+}
+
+impl ChannelName {
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "tickets" => Some(Self::Tickets),
+            "host" => Some(Self::Host),
+            "terminal" => Some(Self::Terminal),
+            _ => None,
+        }
+    }
+}
+
+/// How long a quiet socket waits before a heartbeat. Clients treat two missed heartbeats as a
+/// dead connection.
+pub(crate) const HEARTBEAT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Every channel's hub, shared through `AppState`.
+#[derive(Debug)]
+pub struct Realtime {
+    tickets: ChannelHub,
+    host: ChannelHub,
+    terminal: ChannelHub,
+    heartbeat: std::time::Duration,
+}
+
+impl Default for Realtime {
+    fn default() -> Self {
+        Self::with_heartbeat(HEARTBEAT)
+    }
+}
+
+impl Realtime {
+    /// Hubs whose quiet sockets send a heartbeat every `heartbeat` (tests use a short one).
+    #[must_use]
+    pub fn with_heartbeat(heartbeat: std::time::Duration) -> Self {
+        Self {
+            tickets: ChannelHub::default(),
+            host: ChannelHub::default(),
+            terminal: ChannelHub::default(),
+            heartbeat,
+        }
+    }
+
+    pub(crate) fn heartbeat(&self) -> std::time::Duration {
+        self.heartbeat
+    }
+
+    pub(crate) fn hub(&self, channel: ChannelName) -> &ChannelHub {
+        match channel {
+            ChannelName::Tickets => &self.tickets,
+            ChannelName::Host => &self.host,
+            ChannelName::Terminal => &self.terminal,
+        }
+    }
+
+    /// Publish a must-deliver message on `channel`; returns its sequence number.
+    pub fn publish_must(&self, channel: ChannelName, topic: &str, data: serde_json::Value) -> u64 {
+        self.hub(channel).publish_must(topic, data)
+    }
+
+    /// Replace `topic`'s latest value on `channel`; returns its version.
+    pub fn publish_latest(
+        &self,
+        channel: ChannelName,
+        topic: &str,
+        data: serde_json::Value,
+    ) -> u64 {
+        self.hub(channel).publish_latest(topic, data)
+    }
+}
+
+/// A client's place in a channel's must-deliver sequence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Cursor {
+    pub(crate) epoch: Ulid,
+    pub(crate) after: u64,
+}
+
+/// One must-deliver message.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct MustEvent {
+    pub(crate) seq: u64,
+    pub(crate) topic: String,
+    pub(crate) data: serde_json::Value,
+}
+
+/// One topic's current latest value.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct LatestEvent {
+    pub(crate) topic: String,
+    pub(crate) version: u64,
+    pub(crate) data: serde_json::Value,
+}
+
+/// What a client has not seen yet: the must-deliver messages after its cursor and the latest
+/// values newer than the versions it holds, for its subscribed topics.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct Delta {
+    /// The cursor's sequence after this delta.
+    pub(crate) seq: u64,
+    /// The cursor was from another epoch or older than the ring: the client re-reads its state.
+    pub(crate) reset: bool,
+    pub(crate) events: Vec<MustEvent>,
+    pub(crate) latest: Vec<LatestEvent>,
+}
+
+impl Delta {
+    pub(crate) fn is_empty(&self) -> bool {
+        !self.reset && self.events.is_empty() && self.latest.is_empty()
+    }
+}
+
+/// The topics a client subscribes to: exact names, or `prefix*` patterns.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Topics(BTreeSet<String>);
+
+impl Topics {
+    /// Validated topics; `Err` names the first one refused.
+    pub(crate) fn new<I: IntoIterator<Item = String>>(topics: I) -> Result<Self, String> {
+        let mut set = Self::default();
+        set.add(topics)?;
+        Ok(set)
+    }
+
+    pub(crate) fn add<I: IntoIterator<Item = String>>(&mut self, topics: I) -> Result<(), String> {
+        for topic in topics {
+            if topic.is_empty()
+                || topic.len() > MAX_TOPIC_LEN
+                || topic.chars().any(char::is_control)
+                || topic.find('*').is_some_and(|at| at + 1 != topic.len())
+            {
+                return Err(format!("invalid topic '{topic}'"));
+            }
+            self.0.insert(topic);
+            if self.0.len() > MAX_TOPICS {
+                return Err(format!("more than {MAX_TOPICS} topics"));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn remove<I: IntoIterator<Item = String>>(&mut self, topics: I) {
+        for topic in topics {
+            self.0.remove(&topic);
+        }
+    }
+
+    pub(crate) fn matches(&self, topic: &str) -> bool {
+        self.0
+            .iter()
+            .any(|pattern| match pattern.strip_suffix('*') {
+                Some(prefix) => topic.starts_with(prefix),
+                None => pattern == topic,
+            })
+    }
+}
+
+/// One channel's sequence, resend ring and latest values.
+#[derive(Debug)]
+pub(crate) struct ChannelHub {
+    epoch: Ulid,
+    state: Mutex<HubState>,
+    /// Bumped on every publish, so waiting connections and long polls wake.
+    wake: tokio::sync::watch::Sender<u64>,
+}
+
+#[derive(Debug, Default)]
+struct HubState {
+    /// The last must-deliver sequence number assigned (0 before the first).
+    seq: u64,
+    ring: VecDeque<MustEvent>,
+    latest: BTreeMap<String, (u64, serde_json::Value)>,
+    /// The last latest-value version assigned, across topics.
+    version: u64,
+    /// Bumped on every publish.
+    generation: u64,
+}
+
+impl Default for ChannelHub {
+    fn default() -> Self {
+        Self {
+            epoch: Ulid::new(),
+            state: Mutex::default(),
+            wake: tokio::sync::watch::channel(0).0,
+        }
+    }
+}
+
+impl ChannelHub {
+    pub(crate) fn epoch(&self) -> Ulid {
+        self.epoch
+    }
+
+    /// The current end of the must-deliver sequence.
+    pub(crate) fn cursor(&self) -> Cursor {
+        Cursor {
+            epoch: self.epoch,
+            after: self.state.with_lock(|state| state.seq),
+        }
+    }
+
+    /// Wakes after any publish made after this call.
+    pub(crate) fn subscribe_wake(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.wake.subscribe()
+    }
+
+    /// Publish a must-deliver message; returns its sequence number.
+    pub(crate) fn publish_must(&self, topic: &str, data: serde_json::Value) -> u64 {
+        let (seq, generation) = self.state.with_lock(|state| {
+            state.seq += 1;
+            if state.ring.len() == RESEND_RING {
+                state.ring.pop_front();
+            }
+            state.ring.push_back(MustEvent {
+                seq: state.seq,
+                topic: topic.to_owned(),
+                data,
+            });
+            state.generation += 1;
+            (state.seq, state.generation)
+        });
+        self.wake.send_replace(generation);
+        seq
+    }
+
+    /// Replace a topic's latest value; returns its version.
+    pub(crate) fn publish_latest(&self, topic: &str, data: serde_json::Value) -> u64 {
+        let (version, generation) = self.state.with_lock(|state| {
+            state.version += 1;
+            state.latest.insert(topic.to_owned(), (state.version, data));
+            state.generation += 1;
+            (state.version, state.generation)
+        });
+        self.wake.send_replace(generation);
+        version
+    }
+
+    /// What a client with `cursor` and `seen` latest versions has not seen yet for `topics`.
+    /// Without a cursor (a first connection) the client starts at the current end and gets
+    /// every current latest value it subscribes to.
+    pub(crate) fn delta(
+        &self,
+        cursor: Option<Cursor>,
+        topics: &Topics,
+        seen: &HashMap<String, u64>,
+    ) -> Delta {
+        self.state.with_lock(|state| {
+            let oldest = state.ring.front().map_or(state.seq + 1, |event| event.seq);
+            let (reset, events) = match cursor {
+                None => (false, Vec::new()),
+                Some(cursor)
+                    if cursor.epoch != self.epoch
+                        || cursor.after > state.seq
+                        || cursor.after + 1 < oldest =>
+                {
+                    (true, Vec::new())
+                }
+                Some(cursor) => (
+                    false,
+                    state
+                        .ring
+                        .iter()
+                        .filter(|event| event.seq > cursor.after && topics.matches(&event.topic))
+                        .cloned()
+                        .collect(),
+                ),
+            };
+            let latest = state
+                .latest
+                .iter()
+                .filter(|(topic, (version, _))| {
+                    topics.matches(topic)
+                        && (reset || seen.get(*topic).is_none_or(|held| version > held))
+                })
+                .map(|(topic, (version, data))| LatestEvent {
+                    topic: topic.clone(),
+                    version: *version,
+                    data: data.clone(),
+                })
+                .collect();
+            Delta {
+                seq: state.seq,
+                reset,
+                events,
+                latest,
+            }
+        })
+    }
+}
+
+/// Messages a client sends on a channel WebSocket.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum ClientMessage {
+    /// The opening handshake: the protocol version, the cursor to resume from (absent on a
+    /// first connection), the topics, and the latest versions the client already holds.
+    Hello {
+        protocol: u32,
+        #[serde(default)]
+        resume: Option<Cursor>,
+        #[serde(default)]
+        topics: Vec<String>,
+        #[serde(default)]
+        seen: HashMap<String, u64>,
+    },
+    Subscribe {
+        topics: Vec<String>,
+    },
+    Unsubscribe {
+        topics: Vec<String>,
+    },
+}
+
+/// Messages the server sends on a channel WebSocket.
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum ServerMessage<'a> {
+    Welcome {
+        protocol: u32,
+        epoch: Ulid,
+        seq: u64,
+        heartbeat_ms: u64,
+    },
+    /// The client's cursor cannot be resumed; it re-reads its state and continues from `seq`.
+    Reset {
+        epoch: Ulid,
+        seq: u64,
+    },
+    Event(&'a MustEvent),
+    Latest(&'a LatestEvent),
+    /// Sent while the socket is otherwise quiet, so the client can tell a live connection
+    /// from a dead one; it carries the current sequence.
+    Heartbeat {
+        seq: u64,
+    },
+    /// The client speaks another protocol version; the socket closes after this.
+    Incompatible {
+        protocol: u32,
+    },
+    /// A malformed or refused client message; the socket closes after this.
+    Error {
+        message: String,
+    },
+}
+
+#[cfg(test)]
+mod tests;

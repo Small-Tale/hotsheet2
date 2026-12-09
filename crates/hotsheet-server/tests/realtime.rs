@@ -1,0 +1,365 @@
+//! HS2-78H260: the shared real-time channel protocol over a real TCP server: the WebSocket
+//! handshake, subscribe and unsubscribe, resend from a cursor across reconnects, resets,
+//! stale latest values dropped for a slow client, heartbeats on a quiet socket, and the
+//! long-poll fallback with the same semantics.
+
+use futures_util::{SinkExt, StreamExt};
+use hotsheet_server::realtime::{ChannelName, Realtime};
+use hotsheet_server::{AppState, app};
+use hotsheet_ticketing::{FsStore, StoreMetadata};
+use serde_json::{Value, json};
+use std::time::Duration;
+use tokio_tungstenite::tungstenite::Message as WsMessage;
+
+const SECRET: &str = "synthetic-realtime-secret";
+
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn serve(heartbeat: Duration) -> (tempfile::TempDir, AppState, std::net::SocketAddr) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init_git(dir.path().join("store"), &StoreMetadata::new("SYN")).unwrap();
+    let state = AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_machine_home(dir.path().join("home"))
+        .with_realtime(Realtime::with_heartbeat(heartbeat));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let router = app(state.clone());
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
+    (dir, state, addr)
+}
+
+async fn connect(addr: std::net::SocketAddr, channel: &str) -> Socket {
+    let url = format!("ws://{addr}/rt/{channel}/ws?secret={SECRET}");
+    tokio_tungstenite::connect_async(url).await.unwrap().0
+}
+
+async fn send(socket: &mut Socket, message: Value) {
+    socket
+        .send(WsMessage::Text(message.to_string().into()))
+        .await
+        .unwrap();
+}
+
+/// The next JSON message, skipping nothing; `None` once the socket closes.
+async fn next(socket: &mut Socket) -> Option<Value> {
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await
+            .expect("a frame within 10 s")?;
+        match frame.ok()? {
+            WsMessage::Text(text) => return Some(serde_json::from_str(&text).unwrap()),
+            WsMessage::Close(_) => return None,
+            _ => {}
+        }
+    }
+}
+
+/// Collect messages until `done` returns true for one; returns them all.
+async fn until(socket: &mut Socket, mut done: impl FnMut(&Value) -> bool) -> Vec<Value> {
+    let mut messages = Vec::new();
+    loop {
+        let message = next(socket).await.expect("socket open");
+        let finished = done(&message);
+        messages.push(message);
+        if finished {
+            return messages;
+        }
+    }
+}
+
+async fn hello(socket: &mut Socket, resume: Option<(&str, u64)>, topics: &[&str]) -> Value {
+    let resume = resume.map(|(epoch, after)| json!({"epoch": epoch, "after": after}));
+    send(
+        socket,
+        json!({"type": "hello", "protocol": 1, "resume": resume, "topics": topics}),
+    )
+    .await;
+    let welcome = next(socket).await.unwrap();
+    assert_eq!(welcome["type"], "welcome", "{welcome}");
+    assert_eq!(welcome["protocol"], 1);
+    welcome
+}
+
+#[tokio::test]
+async fn hs2_78h260_socket_subscribes_resumes_from_its_cursor_and_resets_a_stale_one() {
+    let (_dir, state, addr) = serve(Duration::from_secs(60)).await;
+    let realtime = state.realtime();
+    realtime.publish_latest(ChannelName::Tickets, "summary", json!({"open": 3}));
+
+    // A first connection starts at the end and gets the current latest value it subscribes to.
+    let mut socket = connect(addr, "tickets").await;
+    let welcome = hello(&mut socket, None, &["changes", "summary"]).await;
+    let epoch = welcome["epoch"].as_str().unwrap().to_owned();
+    assert_eq!(welcome["seq"], 0);
+    let latest = next(&mut socket).await.unwrap();
+    assert_eq!(
+        latest,
+        json!({"type": "latest", "topic": "summary", "version": 1, "data": {"open": 3}})
+    );
+
+    // Must-deliver messages arrive in order; an unsubscribed topic stays quiet.
+    realtime.publish_must(ChannelName::Tickets, "other", json!("skip"));
+    realtime.publish_must(ChannelName::Tickets, "changes", json!({"n": 1}));
+    let event = next(&mut socket).await.unwrap();
+    assert_eq!(
+        event,
+        json!({"type": "event", "seq": 2, "topic": "changes", "data": {"n": 1}})
+    );
+    // Subscribing to a topic with a latest value answers with it, which orders the test.
+    realtime.publish_latest(ChannelName::Tickets, "ack", json!(true));
+    send(
+        &mut socket,
+        json!({"type": "unsubscribe", "topics": ["changes"]}),
+    )
+    .await;
+    send(
+        &mut socket,
+        json!({"type": "subscribe", "topics": ["other", "ack"]}),
+    )
+    .await;
+    assert_eq!(next(&mut socket).await.unwrap()["topic"], "ack");
+    realtime.publish_must(ChannelName::Tickets, "changes", json!({"n": 2}));
+    realtime.publish_must(ChannelName::Tickets, "other", json!("seen"));
+    let event = next(&mut socket).await.unwrap();
+    assert_eq!(
+        (event["seq"].clone(), event["topic"].clone()),
+        (json!(4), json!("other"))
+    );
+    socket.close(None).await.unwrap();
+
+    // While disconnected, three messages are published; a reconnect resends them in order.
+    for n in 3..=5 {
+        realtime.publish_must(ChannelName::Tickets, "changes", json!({"n": n}));
+    }
+    let mut socket = connect(addr, "tickets").await;
+    let welcome = hello(&mut socket, Some((&epoch, 4)), &["changes"]).await;
+    assert_eq!(welcome["seq"], 7);
+    let resent = until(&mut socket, |message| message["seq"] == 7).await;
+    let numbers: Vec<Value> = resent
+        .iter()
+        .map(|event| event["data"]["n"].clone())
+        .collect();
+    assert_eq!(numbers, [json!(3), json!(4), json!(5)]);
+    socket.close(None).await.unwrap();
+
+    // A cursor from another server run is reset, and the latest values come again.
+    let mut socket = connect(addr, "tickets").await;
+    let foreign = hotsheet_model::Ulid::new().to_string();
+    hello(&mut socket, Some((&foreign, 2)), &["summary"]).await;
+    assert_eq!(
+        next(&mut socket).await.unwrap(),
+        json!({"type": "reset", "epoch": epoch, "seq": 7})
+    );
+    assert_eq!(next(&mut socket).await.unwrap()["type"], "latest");
+}
+
+/// A client that falls behind gets the newest value, never every stale one in between.
+#[tokio::test(flavor = "current_thread")]
+async fn hs2_78h260_a_slow_client_skips_stale_latest_values() {
+    let (_dir, state, addr) = serve(Duration::from_secs(60)).await;
+    let mut socket = connect(addr, "host").await;
+    hello(&mut socket, None, &["cpu", "marks"]).await;
+    // The connection task cannot run while this loop publishes without yielding.
+    for load in 0..500 {
+        state
+            .realtime()
+            .publish_latest(ChannelName::Host, "cpu", json!({"load": load}));
+    }
+    state
+        .realtime()
+        .publish_must(ChannelName::Host, "marks", json!("done"));
+    let messages = until(&mut socket, |message| message["topic"] == "cpu").await;
+    let cpu: Vec<&Value> = messages.iter().filter(|m| m["topic"] == "cpu").collect();
+    assert_eq!(cpu.len(), 1, "{messages:?}");
+    assert_eq!(cpu[0]["data"], json!({"load": 499}));
+    assert_eq!(cpu[0]["version"], 500);
+}
+
+#[tokio::test]
+async fn hs2_78h260_a_quiet_socket_sends_heartbeats_and_nothing_else() {
+    let (_dir, _state, addr) = serve(Duration::from_millis(150)).await;
+    let mut socket = connect(addr, "terminal").await;
+    let welcome = hello(&mut socket, None, &["anything"]).await;
+    assert_eq!(welcome["heartbeat_ms"], 150);
+    for _ in 0..3 {
+        assert_eq!(
+            next(&mut socket).await.unwrap(),
+            json!({"type": "heartbeat", "seq": 0})
+        );
+    }
+}
+
+#[tokio::test]
+async fn hs2_78h260_sockets_refuse_another_protocol_bad_messages_and_unknown_channels() {
+    let (_dir, _state, addr) = serve(Duration::from_secs(60)).await;
+    let mut socket = connect(addr, "tickets").await;
+    send(&mut socket, json!({"type": "hello", "protocol": 99})).await;
+    assert_eq!(
+        next(&mut socket).await.unwrap(),
+        json!({"type": "incompatible", "protocol": 1})
+    );
+    assert!(
+        next(&mut socket).await.is_none(),
+        "closed after incompatible"
+    );
+
+    let mut socket = connect(addr, "tickets").await;
+    send(&mut socket, json!({"type": "subscribe", "topics": ["x"]})).await;
+    assert_eq!(next(&mut socket).await.unwrap()["type"], "error");
+    assert!(next(&mut socket).await.is_none(), "hello must come first");
+
+    let mut socket = connect(addr, "tickets").await;
+    hello(&mut socket, None, &[]).await;
+    send(&mut socket, json!({"type": "subscribe", "topics": ["a*b"]})).await;
+    let error = next(&mut socket).await.unwrap();
+    assert_eq!(
+        error,
+        json!({"type": "error", "message": "invalid topic 'a*b'"})
+    );
+    assert!(next(&mut socket).await.is_none(), "an invalid topic closes");
+
+    let refused =
+        tokio_tungstenite::connect_async(format!("ws://{addr}/rt/sync/ws?secret={SECRET}")).await;
+    assert!(refused.is_err());
+    let unauthenticated =
+        tokio_tungstenite::connect_async(format!("ws://{addr}/rt/tickets/ws")).await;
+    assert!(unauthenticated.is_err());
+}
+
+async fn poll(addr: std::net::SocketAddr, query: &str) -> (u16, Value) {
+    http_get(&format!("http://{addr}/rt/host/poll?{query}")).await
+}
+
+/// A minimal HTTP GET over the test's TCP connection, so the test needs no HTTP client crate.
+async fn http_get(url: &str) -> (u16, Value) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let rest = url.strip_prefix("http://").unwrap();
+    let (host, path) = rest.split_once('/').unwrap();
+    let mut stream = tokio::net::TcpStream::connect(host).await.unwrap();
+    let request = format!(
+        "GET /{path} HTTP/1.1\r\nHost: {host}\r\nX-Hotsheet-Secret: {SECRET}\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).await.unwrap();
+    let text = String::from_utf8(raw).unwrap();
+    let status = text[9..12].parse().unwrap();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap();
+    let body = if head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        dechunk(body)
+    } else {
+        body.to_owned()
+    };
+    (
+        status,
+        serde_json::from_str(&body).unwrap_or(Value::String(body)),
+    )
+}
+
+fn dechunk(mut body: &str) -> String {
+    let mut out = String::new();
+    loop {
+        let (size, rest) = body.split_once("\r\n").unwrap();
+        let size = usize::from_str_radix(size.trim(), 16).unwrap();
+        if size == 0 {
+            return out;
+        }
+        out.push_str(&rest[..size]);
+        body = &rest[size + 2..];
+    }
+}
+
+#[tokio::test]
+async fn hs2_78h260_the_long_poll_fallback_has_the_socket_semantics() {
+    let (_dir, state, addr) = serve(Duration::from_secs(60)).await;
+    let realtime = state.realtime();
+    realtime.publish_latest(ChannelName::Host, "cpu", json!(1));
+
+    // The handshake returns at once with the cursor and the current latest values.
+    let (status, reply) = poll(addr, "protocol=1&topic=cpu&topic=permissions").await;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(reply["seq"], 0);
+    assert_eq!(reply["reset"], false);
+    assert_eq!(reply["latest"][0]["data"], 1);
+    let epoch = reply["epoch"].as_str().unwrap().to_owned();
+    let caught_up =
+        format!("protocol=1&epoch={epoch}&after=0&topic=cpu&topic=permissions&seen=1:cpu");
+
+    // Caught up, it genuinely waits: an empty reply only after the requested wait.
+    let started = std::time::Instant::now();
+    let (_, reply) = poll(addr, &format!("{caught_up}&wait_ms=300")).await;
+    assert!(
+        started.elapsed() >= Duration::from_millis(280),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(reply["events"], json!([]));
+    assert_eq!(reply["latest"], json!([]));
+
+    // A publish during the wait answers it at once with the must-deliver message.
+    let publisher = state.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        publisher.realtime().publish_must(
+            ChannelName::Host,
+            "permissions",
+            json!({"ask": "synthetic"}),
+        );
+    });
+    let started = std::time::Instant::now();
+    let (_, reply) = poll(addr, &format!("{caught_up}&wait_ms=20000")).await;
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert_eq!(reply["seq"], 1);
+    assert_eq!(reply["events"][0]["data"], json!({"ask": "synthetic"}));
+
+    // Latest values newer than the client's are returned; stale ones in between are not.
+    for load in 2..=6 {
+        realtime.publish_latest(ChannelName::Host, "cpu", json!(load));
+    }
+    let (_, reply) = poll(
+        addr,
+        &format!("protocol=1&epoch={epoch}&after=1&topic=cpu&seen=1:cpu"),
+    )
+    .await;
+    assert_eq!(
+        reply["latest"],
+        json!([{"topic": "cpu", "version": 6, "data": 6}])
+    );
+
+    // A foreign cursor resets; another protocol, a bad request, and a strange channel are refused.
+    let foreign = hotsheet_model::Ulid::new();
+    let (_, reply) = poll(
+        addr,
+        &format!("protocol=1&epoch={foreign}&after=0&topic=cpu&seen=6:cpu"),
+    )
+    .await;
+    assert_eq!(reply["reset"], true);
+    assert_eq!(reply["latest"][0]["version"], 6);
+    let (status, reply) = poll(addr, "protocol=2&topic=cpu").await;
+    assert_eq!(status, 409);
+    assert_eq!(reply["code"], "realtime_protocol_mismatch");
+    let (status, reply) = poll(addr, "protocol=1&after=3").await;
+    assert_eq!(status, 400);
+    assert!(
+        reply["error"].is_string(),
+        "a malformed query names its problem"
+    );
+    assert_eq!(
+        http_get(&format!("http://{addr}/rt/sync/poll?protocol=1"))
+            .await
+            .0,
+        404
+    );
+}

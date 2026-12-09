@@ -1,0 +1,216 @@
+/**
+ * The shared real-time channel protocol (HS2-78H260, docs/40-realtime-channels.md): message shapes,
+ * their validators, and the client's resume state. Pure; `realtime-channel.ts` runs the transport.
+ *
+ * Must-deliver messages carry a channel sequence number and are resent from the client's cursor
+ * after a reconnect. Latest-value messages carry a per-topic version; the server sends only the
+ * newest, and every (re)subscribe gets the current value. A `reset` means the cursor could not be
+ * resumed and the client re-reads its state.
+ */
+
+/** Must match `REALTIME_PROTOCOL` in `crates/hotsheet-server/src/realtime/mod.rs`. */
+export const REALTIME_PROTOCOL = 1;
+
+export type RealtimeChannelName = 'tickets' | 'host' | 'terminal';
+
+export interface RealtimeMustEvent {
+  seq: number;
+  topic: string;
+  data: unknown;
+}
+
+export interface RealtimeLatestEvent {
+  topic: string;
+  version: number;
+  data: unknown;
+}
+
+export type RealtimeServerMessage =
+  | { type: 'welcome'; protocol: number; epoch: string; seq: number; heartbeat_ms: number }
+  | { type: 'reset'; epoch: string; seq: number }
+  | ({ type: 'event' } & RealtimeMustEvent)
+  | ({ type: 'latest' } & RealtimeLatestEvent)
+  | { type: 'heartbeat'; seq: number }
+  | { type: 'incompatible'; protocol: number }
+  | { type: 'error'; message: string };
+
+/** One long-poll reply (`GET /rt/{channel}/poll`). */
+export interface RealtimePollReply {
+  protocol: number;
+  epoch: string;
+  seq: number;
+  reset: boolean;
+  events: RealtimeMustEvent[];
+  latest: RealtimeLatestEvent[];
+}
+
+/** Whether a subscription (`name`, or `prefix*`) covers `topic`, as the server's `Topics::matches`. */
+export function topicMatches(pattern: string, topic: string): boolean {
+  return pattern.endsWith('*') ? topic.startsWith(pattern.slice(0, -1)) : pattern === topic;
+}
+
+const covered = (topics: readonly string[], topic: string) => topics.some((pattern) => topicMatches(pattern, topic));
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const count = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+const text = (value: unknown): value is string => typeof value === 'string';
+
+function mustEvent(value: unknown): RealtimeMustEvent | undefined {
+  return record(value) && count(value.seq) && text(value.topic) && 'data' in value
+    ? { seq: value.seq, topic: value.topic, data: value.data }
+    : undefined;
+}
+
+function latestEvent(value: unknown): RealtimeLatestEvent | undefined {
+  return record(value) && count(value.version) && text(value.topic) && 'data' in value
+    ? { topic: value.topic, version: value.version, data: value.data }
+    : undefined;
+}
+
+/** A server WebSocket frame, or `undefined` when it is not one this protocol defines. */
+export function parseServerMessage(raw: string): RealtimeServerMessage | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (!record(value)) return undefined;
+  switch (value.type) {
+    case 'welcome':
+      return count(value.protocol) && text(value.epoch) && count(value.seq) && count(value.heartbeat_ms)
+        ? {
+            type: 'welcome',
+            protocol: value.protocol,
+            epoch: value.epoch,
+            seq: value.seq,
+            heartbeat_ms: value.heartbeat_ms,
+          }
+        : undefined;
+    case 'reset':
+      return text(value.epoch) && count(value.seq) ? { type: 'reset', epoch: value.epoch, seq: value.seq } : undefined;
+    case 'event': {
+      const event = mustEvent(value);
+      return event && { type: 'event', ...event };
+    }
+    case 'latest': {
+      const latest = latestEvent(value);
+      return latest && { type: 'latest', ...latest };
+    }
+    case 'heartbeat':
+      return count(value.seq) ? { type: 'heartbeat', seq: value.seq } : undefined;
+    case 'incompatible':
+      return count(value.protocol) ? { type: 'incompatible', protocol: value.protocol } : undefined;
+    case 'error':
+      return text(value.message) ? { type: 'error', message: value.message } : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** A long-poll reply, or `undefined` when its shape is wrong. */
+export function parsePollReply(value: unknown): RealtimePollReply | undefined {
+  if (
+    !record(value) ||
+    !count(value.protocol) ||
+    !text(value.epoch) ||
+    !count(value.seq) ||
+    typeof value.reset !== 'boolean' ||
+    !Array.isArray(value.events) ||
+    !Array.isArray(value.latest)
+  )
+    return undefined;
+  const events = value.events.map(mustEvent),
+    latest = value.latest.map(latestEvent);
+  if (events.some((event) => !event) || latest.some((item) => !item)) return undefined;
+  return {
+    protocol: value.protocol,
+    epoch: value.epoch,
+    seq: value.seq,
+    reset: value.reset,
+    events: events as RealtimeMustEvent[],
+    latest: latest as RealtimeLatestEvent[],
+  };
+}
+
+/**
+ * Where a client stands in one channel: its cursor (absent before the first handshake) and the
+ * latest version it holds per topic. It survives reconnects, so a new socket or poll resumes.
+ */
+export class RealtimeCursor {
+  epoch: string | undefined;
+  seq: number | undefined;
+  readonly seen = new Map<string, number>();
+
+  /**
+   * A connection opened. Without a cursor the client starts at `seq`. With one, it keeps it: the
+   * server follows with the resent messages (numbered up to `seq`) or, when it cannot resume
+   * (another epoch, a cursor older than its ring), with a `reset`.
+   */
+  welcome(epoch: string, seq: number): void {
+    if (this.epoch !== undefined && this.seq !== undefined) return;
+    this.epoch = epoch;
+    this.seq = seq;
+  }
+
+  /** Everything through `seq` was delivered (a heartbeat, or a long-poll reply). */
+  advance(seq: number): void {
+    if (this.seq === undefined || seq > this.seq) this.seq = seq;
+  }
+
+  /** The server could not resume; every latest value comes again. */
+  reset(epoch: string, seq: number): void {
+    this.epoch = epoch;
+    this.seq = seq;
+    this.seen.clear();
+  }
+
+  /** Whether a must-deliver message is new, recording it when it is. */
+  acceptEvent(seq: number): boolean {
+    if (this.seq !== undefined && seq <= this.seq) return false;
+    this.seq = seq;
+    return true;
+  }
+
+  /** Whether a latest value is newer than the one held, recording it when it is. */
+  acceptLatest(topic: string, version: number): boolean {
+    const held = this.seen.get(topic);
+    if (held !== undefined && version <= held) return false;
+    this.seen.set(topic, version);
+    return true;
+  }
+
+  /**
+   * A subscription ended; topics no remaining subscription covers get their current value again on
+   * a later subscribe.
+   */
+  forget(pattern: string, remaining: readonly string[]): void {
+    for (const topic of [...this.seen.keys()])
+      if (topicMatches(pattern, topic) && !covered(remaining, topic)) this.seen.delete(topic);
+  }
+
+  /** The socket's opening message for `topics`. */
+  hello(topics: readonly string[]): string {
+    return JSON.stringify({
+      type: 'hello',
+      protocol: REALTIME_PROTOCOL,
+      resume: this.epoch !== undefined && this.seq !== undefined ? { epoch: this.epoch, after: this.seq } : null,
+      topics,
+      seen: Object.fromEntries([...this.seen].filter(([topic]) => covered(topics, topic))),
+    });
+  }
+
+  /** The long poll's query for `topics`; without a cursor it is the handshake. */
+  pollQuery(topics: readonly string[], waitMs: number): URLSearchParams {
+    const query = new URLSearchParams({ protocol: String(REALTIME_PROTOCOL) });
+    if (this.epoch !== undefined && this.seq !== undefined) {
+      query.set('epoch', this.epoch);
+      query.set('after', String(this.seq));
+    }
+    for (const topic of topics) query.append('topic', topic);
+    for (const [topic, version] of this.seen) if (covered(topics, topic)) query.append('seen', `${version}:${topic}`);
+    query.set('wait_ms', String(waitMs));
+    return query;
+  }
+}

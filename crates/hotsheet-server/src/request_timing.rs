@@ -72,7 +72,7 @@ pub(crate) const LONG_WAIT_ROUTES: &[&str] = &[
 
 /// Classify a matched route template (for example `/checkouts/{reference}/tickets/{id}`).
 pub(crate) fn classify(route: &str) -> RequestClass {
-    if route.starts_with("/ws/") || route.ends_with("/attach") {
+    if route.starts_with("/ws/") || route.starts_with("/rt/") || route.ends_with("/attach") {
         RequestClass::Streaming
     } else if LONG_WAIT_ROUTES.contains(&route) {
         RequestClass::LongWait

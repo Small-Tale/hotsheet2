@@ -1,0 +1,175 @@
+//! The channel hub's resend and latest-value rules (HS2-78H260).
+
+use super::*;
+use serde_json::json;
+
+fn topics(names: &[&str]) -> Topics {
+    Topics::new(names.iter().map(|name| (*name).to_owned())).unwrap()
+}
+
+fn seqs(delta: &Delta) -> Vec<u64> {
+    delta.events.iter().map(|event| event.seq).collect()
+}
+
+#[test]
+fn hs2_78h260_a_first_connection_starts_at_the_end_with_current_latest_values() {
+    let hub = ChannelHub::default();
+    hub.publish_must("tickets", json!(1));
+    hub.publish_latest("cpu", json!({"load": 1}));
+    hub.publish_latest("cpu", json!({"load": 2}));
+    hub.publish_latest("memory", json!(3));
+    let delta = hub.delta(None, &topics(&["tickets", "cpu"]), &HashMap::new());
+    assert_eq!(delta.seq, 1);
+    assert!(!delta.reset);
+    assert!(delta.events.is_empty(), "no backlog without a cursor");
+    assert_eq!(
+        delta.latest,
+        vec![LatestEvent {
+            topic: "cpu".into(),
+            version: 2,
+            data: json!({"load": 2}),
+        }]
+    );
+}
+
+#[test]
+fn hs2_78h260_must_deliver_messages_resend_from_the_cursor_in_order_for_subscribed_topics() {
+    let hub = ChannelHub::default();
+    let start = hub.cursor();
+    for n in 0..5 {
+        hub.publish_must(if n % 2 == 0 { "a" } else { "b" }, json!(n));
+    }
+    let delta = hub.delta(Some(start), &topics(&["a"]), &HashMap::new());
+    assert_eq!(seqs(&delta), [1, 3, 5]);
+    assert_eq!(delta.seq, 5);
+    // The cursor advances past topics the client does not follow; a repeat read is empty.
+    let caught_up = Cursor {
+        epoch: hub.epoch(),
+        after: delta.seq,
+    };
+    assert!(
+        hub.delta(Some(caught_up), &topics(&["a", "b"]), &HashMap::new())
+            .is_empty()
+    );
+    // Resuming from the middle resends exactly what follows, never coalesced.
+    let middle = Cursor {
+        epoch: hub.epoch(),
+        after: 2,
+    };
+    assert_eq!(
+        seqs(&hub.delta(Some(middle), &topics(&["a", "b"]), &HashMap::new())),
+        [3, 4, 5]
+    );
+}
+
+#[test]
+fn hs2_78h260_a_cursor_the_ring_cannot_serve_gets_a_reset_with_every_latest_value() {
+    let hub = ChannelHub::default();
+    hub.publish_latest("cpu", json!(1));
+    let seen = HashMap::from([("cpu".to_owned(), 1)]);
+    let subscribed = topics(&["*"]);
+    for n in 0..(RESEND_RING + 3) {
+        hub.publish_must("t", json!(n));
+    }
+    let stale = Cursor {
+        epoch: hub.epoch(),
+        after: 1,
+    };
+    let foreign = Cursor {
+        epoch: Ulid::new(),
+        after: 5,
+    };
+    let ahead = Cursor {
+        epoch: hub.epoch(),
+        after: u64::MAX,
+    };
+    for cursor in [stale, foreign, ahead] {
+        let delta = hub.delta(Some(cursor), &subscribed, &seen);
+        assert!(delta.reset, "{cursor:?}");
+        assert!(delta.events.is_empty());
+        assert_eq!(delta.seq, (RESEND_RING + 3) as u64);
+        // A reset re-sends latest values even when the client held them.
+        assert_eq!(delta.latest.len(), 1);
+    }
+    // The oldest message still in the ring resumes normally.
+    let oldest = Cursor {
+        epoch: hub.epoch(),
+        after: 3,
+    };
+    let delta = hub.delta(Some(oldest), &subscribed, &seen);
+    assert!(!delta.reset);
+    assert_eq!(delta.events.len(), RESEND_RING);
+}
+
+#[test]
+fn hs2_78h260_latest_values_skip_stale_versions_and_send_only_newer_ones() {
+    let hub = ChannelHub::default();
+    let cursor = hub.cursor();
+    for load in 0..10 {
+        hub.publish_latest("cpu", json!(load));
+    }
+    // A slow client that held version 2 gets the current value only, not the eight between.
+    let seen = HashMap::from([("cpu".to_owned(), 2)]);
+    let delta = hub.delta(Some(cursor), &topics(&["cpu"]), &seen);
+    assert_eq!(delta.latest.len(), 1);
+    assert_eq!(delta.latest[0].version, 10);
+    assert_eq!(delta.latest[0].data, json!(9));
+    assert!(
+        delta.events.is_empty(),
+        "latest values are not resent as events"
+    );
+    let current = HashMap::from([("cpu".to_owned(), 10)]);
+    assert!(
+        hub.delta(Some(cursor), &topics(&["cpu"]), &current)
+            .is_empty()
+    );
+}
+
+#[test]
+fn hs2_78h260_topics_match_exact_names_and_trailing_prefix_patterns() {
+    let subscribed = topics(&["cpu", "checkout:a/*"]);
+    assert!(subscribed.matches("cpu"));
+    assert!(!subscribed.matches("cpu2"));
+    assert!(subscribed.matches("checkout:a/tickets"));
+    assert!(!subscribed.matches("checkout:b/tickets"));
+    let mut changing = Topics::default();
+    changing.add(["x".to_owned()]).unwrap();
+    changing.remove(["x".to_owned()]);
+    assert!(!changing.matches("x"));
+    for bad in ["", "a*b", "*x", "tab\tname"] {
+        assert!(Topics::new([bad.to_owned()]).is_err(), "{bad:?}");
+    }
+    assert!(Topics::new(["é*".to_owned()]).is_ok());
+    assert!(Topics::new(["a".repeat(MAX_TOPIC_LEN + 1)]).is_err());
+    assert!(Topics::new((0..=MAX_TOPICS).map(|n| n.to_string())).is_err());
+}
+
+#[test]
+fn hs2_78h260_every_publish_wakes_waiting_readers() {
+    let hub = ChannelHub::default();
+    let mut wake = hub.subscribe_wake();
+    wake.mark_unchanged();
+    hub.publish_latest("cpu", json!(1));
+    assert!(wake.has_changed().unwrap());
+    wake.mark_unchanged();
+    hub.publish_must("t", json!(1));
+    assert!(wake.has_changed().unwrap());
+}
+
+#[test]
+fn hs2_78h260_channel_names_parse_from_the_path() {
+    assert_eq!(ChannelName::parse("tickets"), Some(ChannelName::Tickets));
+    assert_eq!(ChannelName::parse("host"), Some(ChannelName::Host));
+    assert_eq!(ChannelName::parse("terminal"), Some(ChannelName::Terminal));
+    assert_eq!(ChannelName::parse("sync"), None);
+    let realtime = Realtime::default();
+    assert_ne!(
+        realtime.hub(ChannelName::Tickets).epoch(),
+        realtime.hub(ChannelName::Host).epoch()
+    );
+    assert_eq!(realtime.publish_must(ChannelName::Host, "t", json!(1)), 1);
+    assert_eq!(
+        realtime.publish_latest(ChannelName::Host, "cpu", json!(1)),
+        1
+    );
+}

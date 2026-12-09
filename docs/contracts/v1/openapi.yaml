@@ -21813,6 +21813,144 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /rt/{channel}/ws:
+    parameters:
+      - name: channel
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [tickets, host, terminal]
+    get:
+      operationId: channel_socket
+      description:
+        Real-time channel WebSocket (HS2-78H260, docs/40-realtime-channels.md). Authenticates like /ws/sync. The client
+        sends hello first, then subscribe and unsubscribe; the server sends welcome, event, latest, reset, heartbeat,
+        incompatible and error frames.
+      security:
+        - HotsheetSecret: []
+        - HotsheetQuerySecret: []
+      parameters:
+        - name: secret
+          in: query
+          schema:
+            type: string
+      responses:
+        '101':
+          description: WebSocket upgrade; JSON text frames follow docs/40-realtime-channels.md section 40.3.
+        '401':
+          description: Not authenticated.
+        '404':
+          description: Unknown channel.
+  /rt/{channel}/poll:
+    parameters:
+      - name: channel
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [tickets, host, terminal]
+    get:
+      operationId: channel_poll
+      description:
+        Long-poll fallback for a real-time channel with the WebSocket's semantics. Without epoch and after it is the
+        handshake and returns at once; with them it waits up to wait_ms for unseen messages.
+      security:
+        - HotsheetSecret: []
+        - HotsheetQuerySecret: []
+      parameters:
+        - name: protocol
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: epoch
+          in: query
+          schema:
+            type: string
+        - name: after
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+        - name: topic
+          in: query
+          schema:
+            type: array
+            items:
+              type: string
+          explode: true
+        - name: seen
+          in: query
+          description: '<version>:<topic> for each latest value already held.'
+          schema:
+            type: array
+            items:
+              type: string
+          explode: true
+        - name: wait_ms
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 55000
+      responses:
+        '200':
+          description: Channel delta.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [protocol, epoch, seq, reset, events, latest]
+                properties:
+                  protocol:
+                    type: integer
+                  epoch:
+                    type: string
+                  seq:
+                    type: integer
+                    minimum: 0
+                  reset:
+                    type: boolean
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      required: [seq, topic, data]
+                      properties:
+                        seq:
+                          type: integer
+                        topic:
+                          type: string
+                        data: {}
+                  latest:
+                    type: array
+                    items:
+                      type: object
+                      required: [topic, version, data]
+                      properties:
+                        topic:
+                          type: string
+                        version:
+                          type: integer
+                        data: {}
+        '400':
+          description: Malformed query.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Not authenticated.
+        '404':
+          description: Unknown channel.
+        '409':
+          description: Another protocol version (code realtime_protocol_mismatch).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:

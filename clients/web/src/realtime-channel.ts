@@ -1,0 +1,350 @@
+/**
+ * One real-time channel connection (HS2-78H260, docs/40-realtime-channels.md). Surfaces subscribe
+ * to topics while they are visible; the channel holds a WebSocket only while some topic is
+ * subscribed, and falls back to the channel's genuine long poll only when the WebSocket cannot
+ * connect. Reconnects use the shared bounded backoff and resume from the cursor, so must-deliver
+ * messages are never lost; a `reset` tells subscribers to re-read their state.
+ *
+ * Nothing runs at import time. While connected the only timer is the local liveness check (two
+ * missed heartbeats close the socket); while idle there is no timer and no request.
+ */
+import { abortableDelay, type BackoffDelay, boundedBackoffMs } from './bounded-backoff';
+import {
+  parsePollReply,
+  parseServerMessage,
+  REALTIME_PROTOCOL,
+  type RealtimeChannelName,
+  RealtimeCursor,
+  type RealtimeLatestEvent,
+  type RealtimeMustEvent,
+  topicMatches,
+} from './realtime-protocol';
+
+/** What a subscriber receives for its topic. */
+export interface RealtimeSubscriber {
+  /** A must-deliver message, in sequence order, exactly once. */
+  onEvent?: (event: RealtimeMustEvent) => void;
+  /** The topic's newest value; stale values in between may never arrive. */
+  onLatest?: (latest: RealtimeLatestEvent) => void;
+  /** The cursor could not be resumed: messages may be missing, so re-read the state. */
+  onReset?: () => void;
+}
+
+/** `idle`: nothing subscribed. `incompatible`: the server speaks another protocol (HS2-WY8QZX). */
+export type RealtimeStatus = 'idle' | 'connecting' | 'open' | 'polling' | 'incompatible';
+
+/** The parts of a browser WebSocket the channel uses. */
+export interface RealtimeSocket {
+  readonly readyState: number;
+  onopen: ((event: Event) => void) | null;
+  onmessage: ((event: MessageEvent) => void) | null;
+  onclose: ((event: CloseEvent) => void) | null;
+  onerror: ((event: Event) => void) | null;
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+}
+
+/** A long-poll request failure that names the protocol mismatch (HTTP 409). */
+export class RealtimeIncompatibleError extends Error {}
+
+export interface RealtimeChannelOptions {
+  channel: RealtimeChannelName;
+  /** Open the channel WebSocket (`/rt/{channel}/ws`, authenticated like `/ws/sync`). */
+  openSocket: (channel: RealtimeChannelName) => RealtimeSocket;
+  /**
+   * One long poll (`GET /rt/{channel}/poll?<query>`): resolves with the parsed JSON body, rejects
+   * with {@link RealtimeIncompatibleError} on a 409 protocol mismatch, and otherwise on failure.
+   */
+  poll: (channel: RealtimeChannelName, query: URLSearchParams, signal: AbortSignal) => Promise<unknown>;
+  delay?: BackoffDelay;
+  setTimer?: (callback: () => void, ms: number) => number;
+  clearTimer?: (timer: number) => void;
+  /** Consecutive failed socket opens before the channel uses the long poll. */
+  socketFailuresBeforePoll?: number;
+  pollWaitMs?: number;
+}
+
+const SOCKET_OPEN = 1;
+const DEFAULT_SOCKET_FAILURES_BEFORE_POLL = 2;
+const DEFAULT_POLL_WAIT_MS = 25_000;
+/** Reads `aborted` afresh: an abort can land during any `await`, which narrowing cannot see. */
+const isAborted = (signal: AbortSignal) => signal.aborted;
+
+/** Extra time past two heartbeats before a quiet socket counts as dead. */
+const LIVENESS_GRACE_MS = 5_000;
+
+export class RealtimeChannel {
+  readonly cursor = new RealtimeCursor();
+  private readonly subscribers = new Map<string, Set<RealtimeSubscriber>>();
+  private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
+  private currentStatus: RealtimeStatus = 'idle';
+  private socket: RealtimeSocket | undefined;
+  private run: AbortController | undefined;
+  private pollWake: AbortController | undefined;
+  private liveness: number | undefined;
+  /** Ends the current socket session as if it closed (the liveness check). */
+  private endSocket: (() => void) | undefined;
+  private heartbeatMs = 0;
+  private readonly delay: BackoffDelay;
+  private readonly setTimer: (callback: () => void, ms: number) => number;
+  private readonly clearTimer: (timer: number) => void;
+
+  constructor(private readonly options: RealtimeChannelOptions) {
+    this.delay = options.delay ?? abortableDelay;
+    this.setTimer = options.setTimer ?? ((callback, ms) => window.setTimeout(callback, ms));
+    this.clearTimer =
+      options.clearTimer ??
+      ((timer) => {
+        window.clearTimeout(timer);
+      });
+  }
+
+  get status(): RealtimeStatus {
+    return this.currentStatus;
+  }
+
+  onStatus(listener: (status: RealtimeStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    return () => this.statusListeners.delete(listener);
+  }
+
+  /** The topics with at least one subscriber. */
+  get topics(): string[] {
+    return [...this.subscribers.keys()];
+  }
+
+  /** Follow `topic` until the returned function is called. */
+  subscribe(topic: string, subscriber: RealtimeSubscriber): () => void {
+    let set = this.subscribers.get(topic);
+    const added = !set;
+    if (!set) this.subscribers.set(topic, (set = new Set()));
+    set.add(subscriber);
+    if (added) this.topicsChanged({ subscribe: [topic] });
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      const current = this.subscribers.get(topic);
+      current?.delete(subscriber);
+      if (current?.size === 0) {
+        this.subscribers.delete(topic);
+        this.cursor.forget(topic, this.topics);
+        this.topicsChanged({ unsubscribe: [topic] });
+      }
+    };
+  }
+
+  /** Stop everything; later subscribes start again. */
+  close(): void {
+    this.stop('idle');
+  }
+
+  private topicsChanged(change: { subscribe?: string[]; unsubscribe?: string[] }): void {
+    if (this.currentStatus === 'incompatible') return;
+    if (!this.subscribers.size) {
+      this.stop('idle');
+      return;
+    }
+    if (!this.run) {
+      this.start();
+      return;
+    }
+    if (this.socket?.readyState === SOCKET_OPEN && this.currentStatus === 'open') {
+      if (change.subscribe) this.socket.send(JSON.stringify({ type: 'subscribe', topics: change.subscribe }));
+      if (change.unsubscribe) this.socket.send(JSON.stringify({ type: 'unsubscribe', topics: change.unsubscribe }));
+    }
+    // A waiting long poll is reissued with the new topics.
+    this.pollWake?.abort();
+  }
+
+  private setStatus(status: RealtimeStatus): void {
+    if (status === this.currentStatus) return;
+    this.currentStatus = status;
+    for (const listener of [...this.statusListeners]) listener(status);
+  }
+
+  private stop(status: RealtimeStatus): void {
+    this.run?.abort();
+    this.run = undefined;
+    this.pollWake?.abort();
+    this.pollWake = undefined;
+    this.dropSocket();
+    this.setStatus(status);
+  }
+
+  private dropSocket(): void {
+    if (this.liveness !== undefined) this.clearTimer(this.liveness);
+    this.liveness = undefined;
+    this.endSocket = undefined;
+    const socket = this.socket;
+    this.socket = undefined;
+    if (!socket) return;
+    socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
+    socket.close();
+  }
+
+  private start(): void {
+    const run = new AbortController();
+    this.run = run;
+    void this.loop(run.signal);
+  }
+
+  private async loop(signal: AbortSignal): Promise<void> {
+    const limit = this.options.socketFailuresBeforePoll ?? DEFAULT_SOCKET_FAILURES_BEFORE_POLL;
+    let failures = 0,
+      openFailures = 0;
+    while (!signal.aborted) {
+      this.setStatus('connecting');
+      const outcome = openFailures < limit ? await this.socketSession(signal) : await this.pollSession(signal);
+      if (isAborted(signal)) return;
+      if (outcome === 'incompatible') {
+        this.stop('incompatible');
+        return;
+      }
+      if (outcome === 'opened') {
+        failures = 0;
+        openFailures = 0;
+      } else {
+        failures += 1;
+        if (outcome === 'unopened') openFailures += 1;
+      }
+      // Reconnect after a bounded backoff; a session that was open retries after the first step.
+      this.setStatus('connecting');
+      await this.delay(boundedBackoffMs(Math.max(failures, 1)), signal);
+    }
+  }
+
+  /** One socket from open to close: `opened` if it got its welcome, `unopened` if it never opened. */
+  private socketSession(signal: AbortSignal): Promise<'opened' | 'unopened' | 'failed' | 'incompatible'> {
+    return new Promise((resolve) => {
+      let socket: RealtimeSocket;
+      try {
+        socket = this.options.openSocket(this.options.channel);
+      } catch {
+        resolve('unopened');
+        return;
+      }
+      this.socket = socket;
+      let opened = false,
+        welcomed = false;
+      const finish = (outcome: 'opened' | 'unopened' | 'failed' | 'incompatible') => {
+        signal.removeEventListener('abort', aborted);
+        if (this.socket === socket) this.dropSocket();
+        resolve(outcome);
+      };
+      const aborted = () => {
+        finish('failed');
+      };
+      signal.addEventListener('abort', aborted, { once: true });
+      this.endSocket = () => {
+        finish(welcomed ? 'opened' : 'failed');
+      };
+      socket.onopen = () => {
+        opened = true;
+        socket.send(this.cursor.hello(this.topics));
+      };
+      socket.onerror = () => undefined;
+      socket.onclose = () => {
+        finish(welcomed ? 'opened' : opened ? 'failed' : 'unopened');
+      };
+      socket.onmessage = (event) => {
+        const message = typeof event.data === 'string' ? parseServerMessage(event.data) : undefined;
+        if (!message) return;
+        this.armLiveness(socket);
+        switch (message.type) {
+          case 'welcome':
+            welcomed = true;
+            this.heartbeatMs = message.heartbeat_ms;
+            this.armLiveness(socket);
+            this.cursor.welcome(message.epoch, message.seq);
+            this.setStatus('open');
+            break;
+          case 'reset':
+            this.reset(message.epoch, message.seq);
+            break;
+          case 'event':
+            this.deliverEvent(message);
+            break;
+          case 'latest':
+            this.deliverLatest(message);
+            break;
+          case 'heartbeat':
+            this.cursor.advance(message.seq);
+            break;
+          case 'incompatible':
+            finish('incompatible');
+            break;
+          case 'error':
+            break;
+        }
+      };
+    });
+  }
+
+  private armLiveness(socket: RealtimeSocket): void {
+    if (!this.heartbeatMs || this.socket !== socket) return;
+    if (this.liveness !== undefined) this.clearTimer(this.liveness);
+    // Two missed heartbeats: the connection is dead even if the browser has not noticed.
+    this.liveness = this.setTimer(
+      () => {
+        if (this.socket === socket) this.endSocket?.();
+      },
+      this.heartbeatMs * 2 + LIVENESS_GRACE_MS,
+    );
+  }
+
+  /** Long polls until one fails: `opened` after any successful reply. */
+  private async pollSession(signal: AbortSignal): Promise<'opened' | 'failed' | 'incompatible'> {
+    let answered = false;
+    while (!signal.aborted) {
+      const wake = new AbortController();
+      this.pollWake = wake;
+      const abortWake = () => {
+        wake.abort();
+      };
+      signal.addEventListener('abort', abortWake, { once: true });
+      try {
+        const query = this.cursor.pollQuery(this.topics, this.options.pollWaitMs ?? DEFAULT_POLL_WAIT_MS);
+        const reply = parsePollReply(await this.options.poll(this.options.channel, query, wake.signal));
+        if (!reply || reply.protocol !== REALTIME_PROTOCOL) return 'failed';
+        answered = true;
+        this.setStatus('polling');
+        if (reply.reset) this.reset(reply.epoch, reply.seq);
+        else this.cursor.welcome(reply.epoch, reply.seq);
+        for (const event of reply.events) this.deliverEvent(event);
+        for (const latest of reply.latest) this.deliverLatest(latest);
+        this.cursor.advance(reply.seq);
+      } catch (reason) {
+        if (reason instanceof RealtimeIncompatibleError) return 'incompatible';
+        // A topic change aborts the wait; poll again at once with the new topics.
+        if (isAborted(wake.signal) && !isAborted(signal)) continue;
+        return answered ? 'opened' : 'failed';
+      } finally {
+        signal.removeEventListener('abort', abortWake);
+        if (this.pollWake === wake) this.pollWake = undefined;
+      }
+    }
+    return answered ? 'opened' : 'failed';
+  }
+
+  private reset(epoch: string, seq: number): void {
+    this.cursor.reset(epoch, seq);
+    for (const set of [...this.subscribers.values()]) for (const subscriber of [...set]) subscriber.onReset?.();
+  }
+
+  /** Every subscriber whose topic or `prefix*` pattern covers `topic`. */
+  private matching(topic: string): RealtimeSubscriber[] {
+    return [...this.subscribers].flatMap(([pattern, set]) => (topicMatches(pattern, topic) ? [...set] : []));
+  }
+
+  private deliverEvent(event: RealtimeMustEvent): void {
+    if (!this.cursor.acceptEvent(event.seq)) return;
+    for (const subscriber of this.matching(event.topic)) subscriber.onEvent?.(event);
+  }
+
+  private deliverLatest(latest: RealtimeLatestEvent): void {
+    const subscribers = this.matching(latest.topic);
+    if (!subscribers.length || !this.cursor.acceptLatest(latest.topic, latest.version)) return;
+    for (const subscriber of subscribers) subscriber.onLatest?.(latest);
+  }
+}
