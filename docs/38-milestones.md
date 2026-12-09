@@ -597,7 +597,8 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
     whether the change came from its menu (pointer or keyboard) or from elsewhere, so Cmd/Ctrl+Z
     and arrow keys keep working on it; its lane scrolls it into view. A dialog opened from the row
     returns focus to the row when it closes. Focus stays wherever the person put it after leaving
-    the row.
+    the row; focus that other code moves while the row is still settling into its lane, such as a
+    reopened sidebar handing focus to its own control, does not count as leaving it.
   - **Columns View focus strip.** Queue in Columns View shows a one-row strip above the status
     columns: **All**, **Pinned**, and one choice per shown milestone. **Pinned** appears only while
     the viewer has an eligible pin, and shows tickets in the pinned milestones only, not the default

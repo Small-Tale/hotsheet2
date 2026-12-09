@@ -100,6 +100,20 @@ describe('ticketRowFocusTarget (HS2-Z974RD)', () => {
     expect(ticketRowFocusTarget(document, followed)).toBeUndefined();
     expect(ticketRowFocusTarget(document, followed, true)).toBeUndefined();
   });
+
+  it('treats focus that code displaced as fallen, except inside a transient surface', () => {
+    const old = drawRow('a', 'one'),
+      followed = { key: 'a', row: old },
+      moved = moveRow(old, 'a', 'two'),
+      control = document.createElement('button');
+    document.body.append(control);
+    control.focus();
+    expect(ticketRowFocusTarget(document, followed, true)).toBeUndefined();
+    expect(ticketRowFocusTarget(document, followed, true, true)).toBe(moved);
+    const { button } = dialog();
+    button.focus();
+    expect(ticketRowFocusTarget(document, followed, true, true)).toBeUndefined();
+  });
 });
 
 describe('createTicketRowFocusContinuity (HS2-Z974RD)', () => {
@@ -224,6 +238,69 @@ describe('createTicketRowFocusContinuity (HS2-Z974RD)', () => {
     settle();
     await flush();
     expect(document.activeElement).toBe(document.body);
+    dispose();
+  });
+
+  // Linux WebKit CI: Kerf's reopened rail took focus while the undone row waited behind its motion.
+  it('takes focus back from code that moved it while the row waited, again on a repeat', async () => {
+    const { continuity, dispose, settle } = setup();
+    let row = drawRow('a', 'one');
+    const control = document.createElement('button');
+    document.body.append(control);
+    row.focus();
+    for (const lane of ['two', 'one']) {
+      row = moveRow(row, 'a', lane);
+      const refuse = vi.spyOn(row, 'focus').mockImplementation(() => undefined);
+      continuity.sync();
+      refuse.mockRestore();
+      control.focus();
+      // Later renders while the row waits neither end the wait nor move focus.
+      continuity.sync();
+      expect(document.activeElement).toBe(control);
+      settle();
+      await flush();
+      expect(document.activeElement).toBe(row);
+    }
+    dispose();
+  });
+
+  it('leaves focus where the person moved it by key while the row waited', async () => {
+    const { continuity, dispose, settle } = setup();
+    let row = drawRow('a', 'one');
+    const control = document.createElement('button');
+    document.body.append(control);
+    row.focus();
+    row = moveRow(row, 'a', 'two');
+    const refuse = vi.spyOn(row, 'focus').mockImplementation(() => undefined);
+    continuity.sync();
+    refuse.mockRestore();
+    // Tab: the key press comes first, then the focus it moves.
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    control.focus();
+    settle();
+    await flush();
+    expect(document.activeElement).toBe(control);
+    // The follow ended with that move, so a later render leaves focus there too.
+    control.blur();
+    moveRow(row, 'a', 'one');
+    continuity.sync();
+    expect(document.activeElement).toBe(document.body);
+    dispose();
+  });
+
+  it('leaves focus in a transient surface that code opened while the row waited', async () => {
+    const { continuity, dispose, settle } = setup();
+    let row = drawRow('a', 'one');
+    row.focus();
+    row = moveRow(row, 'a', 'two');
+    const refuse = vi.spyOn(row, 'focus').mockImplementation(() => undefined);
+    continuity.sync();
+    refuse.mockRestore();
+    const { button } = dialog();
+    button.focus();
+    settle();
+    await flush();
+    expect(document.activeElement).toBe(button);
     dispose();
   });
 

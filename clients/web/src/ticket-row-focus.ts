@@ -12,6 +12,12 @@
  * The follow ends as soon as the person focuses or presses anything other than a ticket row or a
  * transient surface (a dialog, popover, or menu) opened from it, so a later render never takes
  * focus back from somewhere they chose.
+ *
+ * While the drawn row waits for ticket motion to finish, other code can move focus off the page
+ * without the person acting. Kerf's workbench rail does this: a rail that a layout change reopened
+ * records the focused row as its opener and, once that row's node is removed, hands focus to the
+ * rail's own control (KF-SDRK72). Such a script move neither ends the follow nor keeps focus from
+ * the row; only the person's press, click, or a transient surface does.
  */
 import { TICKET_SELECTION_ACTIONS } from './interaction-attrs/ticket-selection';
 import { waitForTicketMotionSettled } from './ticket-motion';
@@ -49,16 +55,19 @@ export function nextFollowedTicketRow(
 /**
  * The drawn row to give focus back to, or undefined. Focus moves only when it has fallen to the
  * page (`body` or nothing), and, after a render, only when the followed node itself was removed;
- * `returning` (a dialog closed) also restores it onto a row that stayed in place.
+ * `returning` (a dialog closed) also restores it onto a row that stayed in place. `displaced` says
+ * code, not the person, moved focus while the row waited, so focus outside a transient surface
+ * counts as fallen too.
  */
 export function ticketRowFocusTarget(
   document: Pick<Document, 'activeElement' | 'body' | 'querySelectorAll'>,
   followed: FollowedTicketRow | undefined,
   returning = false,
+  displaced = false,
 ): HTMLElement | undefined {
   if (!followed) return undefined;
   const active = document.activeElement;
-  if (active && active !== document.body) return undefined;
+  if (active && active !== document.body && !(displaced && !active.closest(TRANSIENT_SELECTOR))) return undefined;
   if (!returning && followed.row.isConnected) return undefined;
   for (const row of document.querySelectorAll<HTMLElement>(ROW_SELECTOR)) if (rowKey(row) === followed.key) return row;
   return undefined;
@@ -94,6 +103,8 @@ export function createTicketRowFocusContinuity(
   settled: () => Promise<void> = waitForTicketMotionSettled,
 ): TicketRowFocusContinuity {
   let followed: FollowedTicketRow | undefined;
+  /** The follow whose drawn row waits for ticket motion, and whether the person pressed or clicked since. */
+  let waiting: { readonly followed: FollowedTicketRow; personActed: boolean } | undefined;
   const focus = (row: HTMLElement) => {
     row.focus({ preventScroll: true });
     if (document.activeElement !== row) return false;
@@ -102,12 +113,15 @@ export function createTicketRowFocusContinuity(
   };
   const restore = (returning: boolean) => {
     const row = ticketRowFocusTarget(document, followed, returning);
-    if (!row || focus(row)) return;
-    const waiting = followed;
+    if (!row || !followed || focus(row)) return;
+    if (waiting?.followed !== followed) waiting = { followed, personActed: false };
+    const wait = waiting;
     void settled().then(() => {
       // The person may have moved on, or a later render may have drawn the row again, meanwhile.
-      if (followed !== waiting) return;
-      const current = ticketRowFocusTarget(document, followed, true);
+      if (waiting !== wait) return;
+      waiting = undefined;
+      if (followed !== wait.followed) return;
+      const current = ticketRowFocusTarget(document, followed, true, !wait.personActed);
       if (current) focus(current);
     });
   };
@@ -115,7 +129,16 @@ export function createTicketRowFocusContinuity(
     wire(root) {
       const owner = root.ownerDocument,
         follow = (event: Event) => {
-          followed = nextFollowedTicketRow(followed, event.target);
+          if (event.type !== 'focusin' && waiting) waiting.personActed = true;
+          const next = nextFollowedTicketRow(followed, event.target);
+          // Code that moves focus off the page while the row waits does not end the follow.
+          if (event.type === 'focusin' && !next && waiting && !waiting.personActed) return;
+          if (next !== followed) waiting = undefined;
+          followed = next;
+        },
+        // A key the person presses while the row waits is their own move; focus it lands is theirs.
+        pressed = () => {
+          if (waiting) waiting.personActed = true;
         },
         // The browser has already returned focus to the dialog's opener when `close` fires.
         closed = (event: Event) => {
@@ -123,12 +146,15 @@ export function createTicketRowFocusContinuity(
         };
       owner.addEventListener('focusin', follow, true);
       owner.addEventListener('pointerdown', follow, true);
+      owner.addEventListener('keydown', pressed, true);
       owner.addEventListener('close', closed, true);
       return () => {
         owner.removeEventListener('focusin', follow, true);
         owner.removeEventListener('pointerdown', follow, true);
+        owner.removeEventListener('keydown', pressed, true);
         owner.removeEventListener('close', closed, true);
         followed = undefined;
+        waiting = undefined;
       };
     },
     sync() {
