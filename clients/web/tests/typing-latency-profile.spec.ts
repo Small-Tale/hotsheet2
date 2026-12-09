@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, type Route, test } from '@playwright/test';
 
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
@@ -200,7 +200,11 @@ function summarize(label: string, { timings, tasks, frames, split, settle }: Rec
  * A 400-ticket project on a real server, opened in the real app (HS2-EQTXTJ). Returns the created
  * tickets and a `type` that profiles typing one sentence into a field.
  */
-async function openProfileProject(page: Page, server: Awaited<ReturnType<typeof realTicketServer>>) {
+async function openProfileProject(
+  page: Page,
+  server: Awaited<ReturnType<typeof realTicketServer>>,
+  intercept?: (route: Route, path: string, url: URL) => Promise<boolean>,
+) {
   const created: Array<{ id: string; slug: string }> = [];
   for (let start = 0; start < 400; start += 25)
     created.push(
@@ -232,6 +236,7 @@ async function openProfileProject(page: Page, server: Awaited<ReturnType<typeof 
   await page.route(`**${apiPath}/**`, async (route) => {
     const incoming = new URL(route.request().url()),
       path = incoming.pathname.slice(apiPath.length);
+    if (intercept && (await intercept(route, path, incoming))) return;
     try {
       const response = await proxyFetch(route, {
         url: `${server.url}${path}${incoming.search}`,
@@ -451,6 +456,243 @@ test('profiles per-keystroke latency in the remaining dialog and settings fields
       return page.locator('input[name="guidance-repository"]').first();
     });
   } finally {
+    await server.stop(page);
+  }
+});
+
+/**
+ * A scripted Codex drive connection for the conversation composer profile (HS2-Q46GS8). `hs-fake-agent`
+ * emulates terminal PTY output, not a drive provider, so this layers the drive routes and turn
+ * events of `providers.spec.ts`'s mock project over the real 400-ticket server: the AI catalog and
+ * settings, connection create and turns, and the `/ws/poll` long poll that carries `drive_updated`
+ * and `turn_event` (the page's WebSockets are closed). Every other request still reaches the real
+ * server, so the ticket list and inspector that the composer's renders include are real.
+ */
+function conversationDriveFixture(store: string) {
+  type Connection = {
+    id: string;
+    tool: 'codex';
+    project: string;
+    role: 'main';
+    busy: boolean;
+    actions: Array<'send_turn' | 'interrupt'>;
+    model: string;
+    effort: string;
+    session_id?: string;
+  };
+  type DriveEvent = { cursor: number; kind: string; id: string; slug: string; turn?: Record<string, unknown> };
+  let connections: Connection[] = [],
+    cursor = 0,
+    turns = 0,
+    streaming: { connection: Connection; turnId?: string } | undefined;
+  const events: DriveEvent[] = [],
+    waiters = new Set<() => void>();
+  const push = (event: Omit<DriveEvent, 'cursor'>) => {
+    cursor += 1;
+    events.push({ cursor, ...event });
+    for (const wake of [...waiters]) wake();
+  };
+  const updated = (connection: Connection) => {
+    push({ kind: 'drive_updated', id: connection.id, slug: connection.tool });
+  };
+  const turn = (connection: Connection, event: Record<string, unknown>, turnId?: string) => {
+    push({
+      kind: 'turn_event',
+      id: connection.id,
+      slug: connection.tool,
+      turn: { connection_id: connection.id, ...(turnId ? { turn_id: turnId } : {}), event },
+    });
+  };
+  const replace = (connection: Connection) => {
+    connections = connections.map((item) => (item.id === connection.id ? connection : item));
+    return connection;
+  };
+  // A realistic reply: paragraphs, a list and a code block, so the transcript renders Markdown.
+  const reply = (index: number) =>
+    `Turn ${index}: I read the ticket list boundary and the event stream remains authoritative.\n\n` +
+    'The composer keeps its own text while the app renders, and the draft catches up at a typing pause.\n\n' +
+    '- the list renders 400 rows\n- the inspector shows the selected ticket\n- the drawer hosts this chat\n\n' +
+    '```ts\nconst pending = new Set<CoalescedInput<unknown>>();\nflushDraftInputs();\n```\n\n' +
+    'Next I would measure the per-key cost again and compare it with the frame budget.';
+  const fulfill = (route: Route, json: unknown, status = 200) => route.fulfill({ status, json }).then(() => true);
+  const finishStream = () => {
+    if (!streaming) return;
+    const idle = replace({ ...streaming.connection, busy: false });
+    turn(idle, { type: 'done', reason: 'completed' }, streaming.turnId);
+    updated(idle);
+    streaming = undefined;
+  };
+  return {
+    /** Stream one more chunk into the running turn, as a provider does while it answers. */
+    streamChunk() {
+      if (streaming)
+        turn(
+          streaming.connection,
+          { type: 'output', content: ' and another streamed phrase', truncated: false },
+          streaming.turnId,
+        );
+    },
+    finishStream,
+    async handle(route: Route, path: string, url: URL): Promise<boolean> {
+      const method = route.request().method();
+      if (path === '/ai-tools' && method === 'GET')
+        return fulfill(route, [
+          {
+            id: 'codex',
+            display_name: 'Codex',
+            models: [{ id: 'gpt-6-astra', label: 'GPT-6 Astra', effort_levels: ['low', 'medium', 'high'] }],
+            default_model: 'gpt-6-astra',
+            default_effort: 'medium',
+            actions: ['change_model', 'change_effort'],
+          },
+        ]);
+      if (path === '/ai-settings') return fulfill(route, { tool: 'codex', model: 'gpt-6-astra', effort: 'medium' });
+      if (path === '/connections' && method === 'GET') return fulfill(route, connections);
+      if ((path === '/drive/sessions' || path === '/permissions') && method === 'GET') return fulfill(route, []);
+      if (path === '/drive/connections' && method === 'POST') {
+        const body = route.request().postDataJSON() as { connection_id?: string };
+        const created: Connection = {
+          id: body.connection_id ?? `profile-chat-${connections.length + 1}`,
+          tool: 'codex',
+          project: store,
+          role: 'main',
+          busy: false,
+          actions: ['send_turn', 'interrupt'],
+          model: 'gpt-6-astra',
+          effort: 'medium',
+        };
+        connections = [...connections.filter((item) => item.id !== created.id), created];
+        updated(created);
+        return fulfill(route, created, 201);
+      }
+      const turnPath = /^\/drive\/connections\/([^/]+)\/turns$/u.exec(path);
+      if (turnPath && method === 'POST') {
+        const id = decodeURIComponent(turnPath[1]),
+          body = route.request().postDataJSON() as { content?: string; turn_id?: string },
+          current = connections.find((item) => item.id === id);
+        if (!current) return fulfill(route, { error: `no connection ${id}` }, 404);
+        const running = replace({ ...current, busy: true });
+        updated(running);
+        if (body.content?.startsWith('Stream')) {
+          // Left running: the test streams chunks while it types, then finishes the turn.
+          streaming = { connection: running, turnId: body.turn_id };
+          turn(running, { type: 'output', content: 'Streaming the answer', truncated: false }, body.turn_id);
+          return fulfill(route, running, 202);
+        }
+        turns += 1;
+        turn(running, { type: 'output', content: reply(turns), truncated: false }, body.turn_id);
+        const idle = replace({ ...running, busy: false, session_id: `profile-thread-${id}` });
+        turn(idle, { type: 'done', reason: 'completed' }, body.turn_id);
+        updated(idle);
+        return fulfill(route, idle, 202);
+      }
+      if (/^\/drive\/connections\/[^/]+\/interrupt$/u.test(path) && method === 'POST') {
+        await route.fulfill({ status: 202, json: streaming?.connection ?? {} });
+        finishStream();
+        return true;
+      }
+      if (path === '/ws/poll' && method === 'GET') {
+        const rawSince = url.searchParams.get('since');
+        if (rawSince === null) return fulfill(route, { cursor, events: [], overflow: false });
+        const since = Number(rawSince),
+          respond = () => {
+            const ready = events.filter((event) => event.cursor > since);
+            return { cursor: ready.length ? cursor : since, events: ready, overflow: false };
+          };
+        const timeoutMs = Math.min(Number(url.searchParams.get('timeout_ms') ?? 25_000), 25_000);
+        if (respond().events.length || !(timeoutMs > 0)) return fulfill(route, respond());
+        // Held until an event arrives or the client's timeout runs out, like the server (HS2-6H4M85).
+        await new Promise<void>((resolve) => {
+          const wake = () => {
+            clearTimeout(timer);
+            waiters.delete(wake);
+            resolve();
+          };
+          const timer = setTimeout(wake, timeoutMs);
+          waiters.add(wake);
+        });
+        await route.fulfill({ json: respond() }).catch(() => undefined);
+        return true;
+      }
+      return false;
+    },
+    /** Release held polls so the page can close. */
+    close() {
+      for (const wake of [...waiters]) wake();
+    },
+  };
+}
+
+// HS2-Q46GS8: the AI conversation composer, in the drawer chat and the sidebar dialog chat, each over a
+// transcript of 20 answered turns. A chat's composer is disabled while its own turn runs, so the
+// streaming case types into the dialog chat while the drawer chat, still mounted behind it
+// (HS2-YNCQ36), streams an answer chunk by chunk.
+test('profiles per-keystroke latency in the AI conversation composer', async ({ page }) => {
+  test.setTimeout(420_000);
+  const server = await realTicketServer(),
+    drive = conversationDriveFixture(server.store);
+  let streamTimer: ReturnType<typeof setInterval> | undefined;
+  try {
+    const { type } = await openProfileProject(page, server, (route, path, url) => drive.handle(route, path, url));
+    const seed = async (conversation: ReturnType<Page['locator']>, composer: ReturnType<Page['locator']>) => {
+      const messages = conversation.locator('[data-message-id]');
+      for (let index = 1; index <= 20; index += 1) {
+        await composer.fill(`Question ${index}: how does the composer keep up with the transcript?`);
+        await composer.press('Enter');
+        await expect(messages).toHaveCount(index * 2, { timeout: 15_000 });
+      }
+      await page.waitForTimeout(800);
+    };
+
+    // The drawer chat: New Drawer Item › AI Chat.
+    await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+    const drawer = page.locator('[data-component="terminal-drawer"]');
+    await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+    await drawer.locator('[data-terminal-drawer-create]').getByText('AI Chat').click();
+    const embedded = drawer.locator('[data-component="ai-conversation"][data-presentation="embedded"]'),
+      embeddedComposer = embedded.getByRole('textbox', { name: 'Message Codex' });
+    await expect(embeddedComposer).toBeVisible({ timeout: 15_000 });
+    await seed(embedded, embeddedComposer);
+    await type('drawer chat composer', embeddedComposer);
+    await embeddedComposer.fill('');
+
+    // The dialog chat: the project sidebar's Open Codex Conversation.
+    const openDialog = page.getByRole('button', { name: /^Open Codex Conversation/u }).first();
+    await openDialog.click();
+    const dialog = page.locator('[data-dialog-component="ai-conversation"]'),
+      dialogComposer = dialog.getByRole('textbox', { name: 'Message Codex' });
+    await expect(dialogComposer).toBeVisible({ timeout: 15_000 });
+    await seed(dialog, dialogComposer);
+    await type('dialog chat composer', dialogComposer);
+    await dialogComposer.fill('');
+    await page.keyboard.press('Escape');
+    await expect(dialogComposer).toBeHidden();
+
+    // Start the drawer chat's long answer, then type in the dialog chat while it streams. Reselecting
+    // the drawer tab makes the drawer chat the active conversation again; its Send otherwise sends
+    // the dialog chat's draft after the dialog closes (HS2-TZ88ZS).
+    await drawer.getByRole('tab', { name: 'Codex chat' }).click();
+    await embeddedComposer.fill('Stream a long answer');
+    await embeddedComposer.press('Enter');
+    await expect(embedded.getByText('Streaming the answer')).toBeVisible();
+    await openDialog.click();
+    await expect(dialogComposer).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(800);
+    await type('dialog chat composer, drawer chat turn running', dialogComposer);
+    await dialogComposer.fill('');
+    await page.waitForTimeout(500);
+    // A chunk every 100 ms into the drawer chat while the sentence is typed; `finally` clears it.
+    streamTimer = setInterval(() => {
+      drive.streamChunk();
+    }, 100);
+    await type('dialog chat composer, drawer chat streaming', dialogComposer);
+    clearInterval(streamTimer);
+    streamTimer = undefined;
+    drive.finishStream();
+  } finally {
+    if (streamTimer) clearInterval(streamTimer);
+    drive.close();
     await server.stop(page);
   }
 });

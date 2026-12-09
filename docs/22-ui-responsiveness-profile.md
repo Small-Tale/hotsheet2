@@ -441,6 +441,39 @@ Three runs each, same machine, load average about 12, 2026-12-08:
   `model.structure.value`, whose `hasQuery` flips on the first character and re-renders the
   whole app. This is Kerf gap KF-AYTQ2P, and HS2-HDX7PW adopts the fix.
 
+## Typing latency in the AI conversation composer (HS2-Q46GS8)
+
+Another opt-in profile test, `profiles per-keystroke latency in the AI conversation composer`,
+types into the composer of the drawer chat (New Drawer Item › AI Chat) and of the dialog chat
+(the project sidebar's Open Codex Conversation). `hs-fake-agent` emulates terminal output, not a
+drive provider, so the test layers a scripted Codex drive (the AI catalog and settings,
+connection create and turns, and the `/ws/poll` long poll that carries `drive_updated` and
+`turn_event`) over the real 400-ticket server, in the shapes of `providers.spec.ts`. Each chat
+first gets 20 answered turns of Markdown (40 messages). A chat's composer is disabled while its
+own turn runs, so the last two rows type into the dialog chat while the drawer chat, still
+mounted behind it, has a turn running, first silent and then streaming a chunk every 100 ms.
+
+Same machine, 2026-12-08, keys 60 ms apart, 43 keys. "Before" publishes the draft on every key
+(the composer before HS2-VX4PW6); "after" is the shipped `scheduleDraft` coalescing:
+
+| Composer                           | Task p50 before → after | Script per key before → after | Keydowns over 16 ms before → after          |
+| ---------------------------------- | ----------------------- | ----------------------------- | ------------------------------------------- |
+| Drawer chat                        | 13.1 ms → 2.5 ms        | 11.7 ms → 0.9 ms              | 42/43 → 2/43                                |
+| Dialog chat                        | 13.8 ms → 2.4 ms        | 12.7 ms → 1.0 ms              | 43/43 → 4/43                                |
+| Dialog chat, drawer turn running   | 14.6 ms → 10.5 ms       | 13.3 ms → 2.2 ms              | 43/43 (p50 32 ms) → 28-43/43 (p50 16-32 ms) |
+| Dialog chat, drawer turn streaming | 35.6 ms → 11.6 ms       | 29.2 ms → 9.0 ms              | 43/43 (p50 48 ms) → 43/43 (p50 32 ms)       |
+
+Style and layout stay under 0.3 ms per key in every idle row. The running-turn row varied between
+two runs of the shipped code (28/43 and 43/43 over 16 ms); the other rows were stable. The composer itself is now well
+under a frame, so it needs no further change. Two costs remain outside it:
+
+- Each streamed output chunk writes `conversationStates`, which `HotSheetApp` reads, so every
+  chunk re-renders the whole app and its 400-row list (about 15 ms of script per chunk). Any text
+  field then misses frames while a chat answers (`HS2-G2AN7J`).
+- A running turn with no output adds about 7 ms of non-script main-thread time per key interval
+  (the probe's task p50 rises from 2.4 ms to 10.5 ms while script stays at 2.2 ms); `HS2-G2AN7J`
+  identifies it in the same pass.
+
 ## Rollout criteria
 
 First reduce the measured ticket and terminal rendering cost and capture
