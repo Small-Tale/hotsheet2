@@ -621,6 +621,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/keyboard-shortcuts.ts #  Complete keyboard-shortcut registry (editable global/view/panel/tab-cycling chords + fixed system shortcuts), device-local override persistence, and chord match/format/capture/conflict helpers (HS2-QT6PGR, HS2-9SHYWD)
     src/tab-cycle.ts # Pure next/previous wrap-around cycling over an ordered tab-id list, shared by the project-tab and drawer-tab keyboard shortcuts (HS2-9SHYWD)
     src/components/keyboard-settings.tsx # App Settings → Keyboard screen: grouped shortcut reference with per-chord rebinding, reset, and conflict warnings
+    src/components/keyboard-settings-interactions.ts # wireKeyboardSettings: record/commit/cancel/reset gestures shared by App Settings → Keyboard and its /ux-demo entry (HS2-60YA8A)
     src/components/terminal-memory-settings.tsx # App Settings → Terminal memory: history, server replay buffer, and warm-terminal limit selects with memory-derived defaults (HS2-Y5DYC0)
     src/components/standby-screen.tsx # Standby night display: dark-red gauge, SVG clock and count numerals, project strip, amber callouts, freshness line; top-layer overlay or inline catalog stage (HS2-EQVZTZ)
     src/components/away-digest-dialog.tsx # While you were away dialog on leaving standby: range, Completed/Need you/Tokens tiles, event rows with Open/Answer, Dismiss and Show What Needs Me (HS2-JJ9RYN)

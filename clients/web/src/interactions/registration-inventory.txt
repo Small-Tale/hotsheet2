@@ -297,11 +297,7 @@ commands-and-ai	delegate	document.body	'change'	'select[name="guidance-rule-vers
 commands-and-ai	delegate	document.body	'click'	'[data-action="preview-guidance-rule"]'
 commands-and-ai	delegate	document.body	'change'	'[data-action="toggle-guidance-skill"]'
 commands-and-ai	delegate	document.body	'click'	'[data-action="apply-guidance"]'
-commands-and-ai	delegate	document.body	'click'	'[data-action="edit-shortcut"]'
-commands-and-ai	delegate	document.body	'click'	'[data-action="cancel-shortcut-capture"]'
-commands-and-ai	delegate	document.body	'click'	'[data-action="reset-shortcut"]'
-commands-and-ai	delegate	document.body	'click'	'[data-action="reset-all-shortcuts"]'
-commands-and-ai	delegate	document.body	'keydown'	'[data-shortcut-capture]'
+commands-and-ai	wireKeyboardSettings	document.body
 commands-and-ai	delegate	document.body	'change'	'kui-select[name="ai-default-tool"]'
 commands-and-ai	delegate	document.body	'change'	'kui-select[name^="ai-provider-model-"]'
 commands-and-ai	delegate	document.body	'change'	'kui-select[name^="ai-provider-effort-"]'

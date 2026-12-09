@@ -11816,3 +11816,100 @@ test('answers the shared ConfirmationDialog demo through production wiring, one 
   await page.keyboard.press('Escape');
   await expect(reader).toHaveCount(0);
 });
+
+test('drives the KeyboardSettings demo through the production shortcut editor in isolation (HS2-60YA8A)', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/ux-demo?component=keyboard-settings');
+  const demo = page.locator('[data-keyboard-settings-demo]'),
+    event = page.locator('[data-demo-event]'),
+    row = (id: string) => demo.locator(`li[data-shortcut-id="${id}"]`),
+    chord = (id: string) => row(id).locator('kbd'),
+    capture = demo.locator('[data-shortcut-capture]');
+  await expect(chord('open-search')).toHaveText('⌘K');
+  await expect(chord('new-ticket')).toHaveText('C');
+
+  // Record: modifier-only keys keep waiting on the focused capture control; a real key commits.
+  await demo.getByRole('button', { name: 'Change Shortcut for New Ticket' }).click();
+  await expect(row('new-ticket')).toHaveAttribute('data-capturing', 'true');
+  await expect(capture).toBeFocused();
+  await expect(event).toHaveText('Recording a new shortcut for New Ticket');
+  await page.keyboard.press('Meta');
+  await expect(row('new-ticket')).toHaveAttribute('data-capturing', 'true');
+  await expect(event).toHaveText('Still recording New Ticket: add a non-modifier key');
+  await page.keyboard.press('Meta+Shift+U');
+  await expect(chord('new-ticket')).toHaveText('⌘⇧U');
+  await expect(row('new-ticket')).toHaveAttribute('data-overridden', 'true');
+  await expect(event).toHaveText('Set New Ticket to ⌘⇧U (demo only, not saved)');
+
+  // Conflict: Open Search onto the same chord warns on both rows.
+  await demo.getByRole('button', { name: 'Change Shortcut for Open Search' }).click();
+  await expect(capture).toBeFocused();
+  await page.keyboard.press('Meta+Shift+U');
+  await expect(row('open-search').locator('[role="status"]')).toHaveText(/Also used by “New Ticket”/);
+  await expect(row('new-ticket').locator('[role="status"]')).toHaveText(/Also used by “Open Search”/);
+  await page.screenshot({ path: testInfo.outputPath('hs2-60ya8a-keyboard-settings-conflict-1280.png') });
+
+  // Cancel by Escape and by the Cancel button keeps the chord, then edits again.
+  await demo.getByRole('button', { name: 'Change Shortcut for Undo' }).click();
+  await expect(capture).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(row('undo')).toHaveAttribute('data-capturing', 'false');
+  await expect(event).toHaveText('Kept the Undo shortcut');
+  await demo.getByRole('button', { name: 'Change Shortcut for Undo' }).click();
+  await demo.getByRole('button', { name: 'Cancel Editing Undo' }).click();
+  await expect(chord('undo')).toHaveText('⌘Z');
+
+  // Reset one, then all; nothing reaches the app's device storage.
+  await demo.getByRole('button', { name: 'Reset Open Search to Its Default' }).click();
+  await expect(chord('open-search')).toHaveText('⌘K');
+  await expect(row('new-ticket').locator('[role="status"]')).toHaveCount(0);
+  await expect(event).toHaveText('Reset Open Search to its default (demo only, not saved)');
+  await demo.getByRole('button', { name: 'Reset All to Defaults' }).click();
+  await expect(chord('new-ticket')).toHaveText('C');
+  await expect(demo.getByRole('button', { name: 'Reset All to Defaults' })).toBeDisabled();
+  expect(await page.evaluate(() => localStorage.getItem('hotsheet.keyboard-shortcuts'))).toBeNull();
+
+  // Platform projection: Ctrl is the primary modifier off Apple, for display and recording.
+  await setDemoSettingsOpen(page, true);
+  const platform = page.locator('[data-settings="keyboard-settings"] [name="platform"]'),
+    preset = page.locator('[data-settings="keyboard-settings"] [name="preset"]');
+  await platform.evaluate((control: HTMLElement & { value: string }) => {
+    control.value = 'other';
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(chord('open-search')).toHaveText('Ctrl+K');
+  await demo.getByRole('button', { name: 'Change Shortcut for Undo' }).click();
+  await expect(capture).toBeFocused();
+  await page.keyboard.press('Control+Y');
+  await expect(chord('undo')).toHaveText('Ctrl+Y');
+
+  // The conflicting starting binding, then Reset restores the defaults in state and live controls.
+  await preset.evaluate((control: HTMLElement & { value: string }) => {
+    control.value = 'conflict';
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(row('toggle-left-sidebar').locator('[role="status"]')).toHaveText(/Also used by “Open Search”/);
+  await expect(chord('undo')).toHaveText('Ctrl+Z');
+  await page.locator('[data-settings="keyboard-settings"] [data-action="reset-settings"]').click();
+  await expect(platform).toHaveJSProperty('value', 'apple');
+  await expect(preset).toHaveJSProperty('value', 'defaults');
+  await expect(chord('open-search')).toHaveText('⌘K');
+  await expect(demo.locator('[role="status"]')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('hotsheet.keyboard-shortcuts'))).toBeNull();
+
+  // Narrow: the same editor records without horizontal overflow, and survives wide → narrow → wide.
+  await setDemoSettingsOpen(page, false);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await demo.getByRole('button', { name: 'Change Shortcut for Redo' }).click();
+    await expect(capture).toBeFocused();
+    await page.keyboard.press(`Meta+Alt+${width === 390 ? 'N' : 'M'}`);
+    await expect(chord('redo')).toHaveText(width === 390 ? '⌘⌥N' : '⌘⌥M');
+    const box = await demo.boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: testInfo.outputPath(`hs2-60ya8a-keyboard-settings-${width}.png`) });
+  }
+});

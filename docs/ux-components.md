@@ -2590,6 +2590,12 @@ so every setup dialog has one back affordance (HS2-WJ4JDW).
   The `provider-icon` UX demo shows every kind at both sizes.
 - `ToolPluginSettings`
 - `NotificationSettings`
+- `KeyboardSettings` — **production + demo built** (HS2-QT6PGR, HS2-60YA8A): App Settings →
+  Keyboard. Both the app and the `keyboard-settings` UX demo drive it through
+  `wireKeyboardSettings` (`components/keyboard-settings-interactions.ts`). The demo owns its own
+  signals and saves nothing; its settings switch the Apple (⌘) or Windows and Linux (Ctrl)
+  projection and offer a conflicting starting binding, and its event line reports record,
+  modifier-only waiting, commit, cancel, and reset.
 - `StandbySettings` — **demo built** (HS2-EQVZTZ): App Settings → General → Standby. A Kerf
   `Switch` turns idle entry on or off and a `Select` picks the idle threshold (presets plus any
   value set from the CLI); both save at once to the machine-wide `PUT /standby-settings`.

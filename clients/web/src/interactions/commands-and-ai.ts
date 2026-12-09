@@ -26,6 +26,7 @@ import { wireCommandScheduleDialog } from '../components/command-schedule-dialog
 import { COMMAND_EDITOR_DIALOG_ID } from '../components/command-settings-editor';
 import { wireCommandSettingsEditor } from '../components/command-settings-editor-interactions';
 import { type ConversationExportDialogState } from '../components/conversation-export-dialog';
+import { wireKeyboardSettings } from '../components/keyboard-settings-interactions';
 import { type ManualModelDialogState } from '../components/manual-model-dialog';
 import { wireOrchestrationSettings } from '../components/orchestration-settings-interactions';
 import { wireOrchestrationTemplateEditor } from '../components/orchestration-template-editor-interactions';
@@ -56,7 +57,7 @@ import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import { beginInteractionTiming } from '../interaction-performance';
-import { chordFromEvent, saveShortcutOverrides, type ShortcutChord, shortcutDef } from '../keyboard-shortcuts';
+import { saveShortcutOverrides, type ShortcutChord } from '../keyboard-shortcuts';
 import { loadLucideCatalog } from '../lucide-catalog';
 import {
   AUTOMATION_SCOPED_KEYS,
@@ -1216,7 +1217,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
         guidanceRecommendationsOpen.value = false;
         guidanceUpdatesOpen.value = false;
       }
-      if (category !== 'keyboard') setCapturingShortcut(undefined);
+      if (category !== 'keyboard') capturingShortcutId.value = undefined;
       setSettingsCategory(current.id, category);
       if (category === 'sources') void refreshProviderConnections();
       if (category === 'accounts') void refreshProviderAccounts();
@@ -1526,62 +1527,15 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       if (!guidanceLoading.value) void updateGuidance({ action: 'apply' });
     }),
   );
-  function setCapturingShortcut(id: string | undefined) {
-    capturingShortcutId.value = id;
-    if (id !== undefined)
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() =>
-          document.querySelector<HTMLElement>(`[data-shortcut-capture="${CSS.escape(id)}"]`)?.focus(),
-        ),
-      );
-  }
-  function persistShortcutOverrides(next: Record<string, ShortcutChord>) {
-    keyboardShortcutOverrides.value = next;
-    saveShortcutOverrides(next, localStorage);
-  }
+  // App Settings → Keyboard: the shared shortcut editor, saved on this device (HS2-60YA8A).
   lifetime.add(
-    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.editShortcut.selector, (_event, target) => {
-      const id = data(target).shortcutId;
-      if (id && shortcutDef(id)?.editable) setCapturingShortcut(id);
-    }),
-  );
-  lifetime.add(
-    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.cancelShortcutCapture.selector, () => {
-      setCapturingShortcut(undefined);
-    }),
-  );
-  lifetime.add(
-    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.resetShortcut.selector, (_event, target) => {
-      const id = data(target).shortcutId;
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
-      if (!id || !keyboardShortcutOverrides.value[id]) return;
-      persistShortcutOverrides(
-        Object.fromEntries(Object.entries(keyboardShortcutOverrides.value).filter(([entryId]) => entryId !== id)),
-      );
-      if (capturingShortcutId.value === id) setCapturingShortcut(undefined);
-    }),
-  );
-  lifetime.add(
-    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.resetAllShortcuts.selector, () => {
-      persistShortcutOverrides({});
-      setCapturingShortcut(undefined);
-    }),
-  );
-  lifetime.add(
-    delegate(document.body, 'keydown', '[data-shortcut-capture]', (event, target) => {
-      const keyboard = event as KeyboardEvent,
-        id = data(target).shortcutCapture;
-      if (!id || capturingShortcutId.value !== id || !shortcutDef(id)?.editable) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (keyboard.key === 'Escape') {
-        setCapturingShortcut(undefined);
-        return;
-      }
-      const chord = chordFromEvent(keyboard, appleShortcutPlatform);
-      if (!chord) return;
-      persistShortcutOverrides({ ...keyboardShortcutOverrides.value, [id]: chord });
-      setCapturingShortcut(undefined);
+    wireKeyboardSettings(document.body, {
+      overrides: keyboardShortcutOverrides,
+      capturingId: capturingShortcutId,
+      apple: () => appleShortcutPlatform,
+      persist: (next) => {
+        saveShortcutOverrides(next, localStorage);
+      },
     }),
   );
   // Project Settings → AI tools (HS2-EK24KF): the default provider, then each provider's own model
