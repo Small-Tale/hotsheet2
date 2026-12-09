@@ -454,18 +454,20 @@ jobs:
 
   # The full Playwright suite, sharded (HS2-D95TXJ). Locally agents run only the specs a
   # ticket affects; this job verifies the whole browser suite during the `final_testing`
-  # handoff. `--fully-parallel` balances shards at the test level (the suite has no
-  # serial or beforeAll-coupled tests). Required (HS2-6H4M85): a failing shard fails the run.
+  # handoff. Shards split the suite at the test level by measured duration (HS2-ZZ17V8; the
+  # suite has no serial or beforeAll-coupled tests). Required (HS2-6H4M85): a failing shard fails the run.
   # Bounded retries keep a rare flake from blocking while listing it for a follow-up (HS2-8YHY6V).
   browser-full:
-    name: Full Playwright suite (shard ${{ matrix.shard }}/5)
+    name: Full Playwright suite (shard ${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         # HS2-BQ86NN: the heaviest four-way shard used 33.5 of its 35 minutes even when green.
-        shard: [1, 2, 3, 4, 5]
+        # HS2-ZZ17V8: count-based five-way shards reached 35 minutes too; six duration-balanced
+        # shards planned about 24 minutes each from the measured timings.
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v5
 
@@ -555,6 +557,22 @@ jobs:
           cp .github/fontconfig/fonts.conf ~/.config/fontconfig/fonts.conf
           fc-match system-ui | grep -q 'Liberation Sans'
 
+      # HS2-ZZ17V8: Playwright's own `--shard` splits by test count in file order, so slow specs
+      # that sort together overloaded one shard. List the suite and assign tests by measured
+      # duration; the last shard inverts every other list so an undescribable or new test still
+      # runs exactly once. Refresh the timings as docs/29 describes.
+      - name: Plan shard ${{ matrix.shard }} by measured test duration
+        id: plan
+        working-directory: clients/web
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/playwright-list.json
+        run: |
+          npx playwright test --list --reporter=json > /dev/null
+          node ../../scripts/playwright-shard-plan.mjs plan --list "$PLAYWRIGHT_JSON_OUTPUT_FILE" \
+            --timings ../../.github/playwright-shard-timings.json --total 6 --shard ${{ matrix.shard }} \
+            --out "$RUNNER_TEMP/playwright-shard-${{ matrix.shard }}.txt" \
+            --summary "$GITHUB_STEP_SUMMARY" --github-output "$GITHUB_OUTPUT"
+
       - name: Run shard ${{ matrix.shard }} of the full suite
         working-directory: clients/web
         timeout-minutes: 35
@@ -564,9 +582,12 @@ jobs:
           # every test that needed one, and each gets a follow-up ticket (docs/test-quarantine.md).
           HOTSHEET_PLAYWRIGHT_RETRIES: '2'
           HOTSHEET_PLAYWRIGHT_PROGRESS_FILE: ${{ runner.temp }}/playwright-progress-${{ matrix.shard }}.jsonl
+          # Without `--shard` the blob reporter names its file after a command hash; keep the
+          # per-shard name that verify-playwright-shards.mjs requires (HS2-ZZ17V8).
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.shard }}.zip
         run: >-
           dbus-run-session -- bash ../../.github/scripts/with-secret-service.sh npx playwright test
-          --shard=${{ matrix.shard }}/5 --fully-parallel --workers=2
+          ${{ steps.plan.outputs.selection }} --fully-parallel --workers=2
           --reporter=blob,../../scripts/playwright-shard-progress.mjs
 
       - name: Upload the shard's blob report
@@ -614,7 +635,7 @@ jobs:
           path: clients/web/all-blob-reports
 
       - name: Require every browser shard report
-        run: node scripts/verify-playwright-shards.mjs clients/web/all-blob-reports clients/web/verified-blob-reports 5
+        run: node scripts/verify-playwright-shards.mjs clients/web/all-blob-reports clients/web/verified-blob-reports 6
 
       - name: Merge the shard reports
         working-directory: clients/web
@@ -650,6 +671,15 @@ jobs:
           path: clients/web/playwright-report
           retention-days: 14
           if-no-files-found: ignore
+
+      # HS2-ZZ17V8: the duration plan must still run every listed test exactly once.
+      - name: Require every listed browser test exactly once
+        working-directory: clients/web
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/playwright-list.json
+        run: |
+          npx playwright test --list --reporter=json > /dev/null
+          node ../../scripts/playwright-shard-plan.mjs verify --list "$PLAYWRIGHT_JSON_OUTPUT_FILE" --report playwright-report.json
 
   # HS2-2ZE24K: the vitest suites that drive the real local servers run only with
   # HOTSHEET_LIVE_SERVER=1, so the check job skips them and they drifted unnoticed (HS2-NTCH1J).

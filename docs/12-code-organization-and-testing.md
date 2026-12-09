@@ -1345,18 +1345,38 @@ fast for an idle client. Two rules follow:
   for its own failure or file a prioritized bug for an independent failure. No local
   last-green file or repeated per-ticket full-suite run is needed.
 - **Full browser suite in CI (HS2-D95TXJ).** The `browser-full` job runs all Playwright
-  specs in Chromium, plus WebKit inside the specs that launch it, in five parallel shards
-  (browser engine matrix, HS2-HW6VED). Each shard
-  runs `--shard=<i>/5 --fully-parallel --workers=2` and writes a blob report and
+  specs in Chromium, plus WebKit inside the specs that launch it, in six parallel shards
+  (browser engine matrix, HS2-HW6VED). Shards are balanced by measured test duration
+  (HS2-ZZ17V8). Playwright's own `--shard` cuts the file-ordered list into runs of equal
+  test count. On 2026-12-09 that gave five shards of 362-363 tests whose first-attempt work
+  differed by up to 1.5x, and the shard holding the orchestration and project specs
+  reached its 35-minute step limit with no failed attempt. Each shard now lists the suite
+  (`--list --reporter=json`). `scripts/playwright-shard-plan.mjs` weights every test from
+  `.github/playwright-shard-timings.json`, using the median first-attempt milliseconds per
+  Playwright test ID. A test without a measurement uses its file's median, or else the
+  suite median. Longest-first greedy assignment with fixed tie breaks gives every runner
+  the same plan. Shards 1-5 run `--test-list`, and shard 6 runs `--test-list-invert`
+  of the other five lists. A test the plan cannot name therefore runs exactly once, in
+  shard 6. Unnameable tests include titles containing Playwright's `›` delimiter and tests
+  added after the list. Tests that one test-list entry would select together, by title-path
+  prefix, share a shard.
+  Before writing a list, the planner proves with Playwright's matching rule that every
+  listed test runs exactly once. Each shard
+  runs its selection with `--fully-parallel --workers=2` and writes a blob report
+  (`PLAYWRIGHT_BLOB_OUTPUT_NAME=report-<i>.zip`) and
   a separate incremental progress log. Failed or timed-out attempts include a
   test-root-relative failure file and line when Playwright supplies one
   (HS2-H9TT1R). The artifact excludes exception details, stacks and snippets.
-  The fifth shard gives the longest group
-  more headroom within the same 35-minute test step (HS2-BQ86NN). Test-level sharding
-  keeps the large `providers.spec.ts` from serializing one shard; the suite has no serial
-  or `beforeAll`-coupled tests. `browser-full-report` merges the shard blobs into one HTML
+  The step limit stays 35 minutes (HS2-BQ86NN). From the five measured runs, six balanced
+  shards plan about 24 minutes each, and a leave-one-out replay put the slowest shard at
+  21.5-25.6 minutes. Test-level sharding keeps the large `providers.spec.ts` from
+  serializing one shard; the suite has no serial or `beforeAll`-coupled tests.
+  `browser-full-report` merges the shard blobs into one HTML
   report (artifact `playwright-report-full`) and prints the slowest browser tests via
-  `scripts/test-profile.mjs`. The shards install only Chromium and WebKit, cached under
+  `scripts/test-profile.mjs`. It then lists the suite again and requires every listed test
+  exactly once in the merged report (`playwright-shard-plan.mjs verify`). Refresh the timings
+  as [29](29-affected-local-verification.md) describes when the plan summary warns that over
+  10% of tests are unmeasured. The shards install only Chromium and WebKit, cached under
   `~/.cache/ms-playwright` per Playwright version, with three bounded install attempts.
   An attempt that times out ends the job because a privileged `apt-get` child can survive
   `npx` and hold the dpkg lock; ordinary failures still retry. The full-shard timeout is

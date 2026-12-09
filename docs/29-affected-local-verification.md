@@ -840,6 +840,25 @@ identifies work still in flight when the runner stopped. A run end records
 whether Playwright finalized and how long the shard ran. The progress file
 is diagnostic evidence alongside the blob report.
 
+The same progress files feed the duration-balanced shard plan (HS2-ZZ17V8,
+[12](12-code-organization-and-testing.md)). Refresh
+`.github/playwright-shard-timings.json` when a shard's plan summary warns
+that over 10% of browser tests lack measurements, or when green shard times
+drift more than a few minutes apart. Download every shard's progress from
+several recent green `main` runs, then regenerate:
+
+```sh
+gh run download <run-id> -p 'playwright-progress-*' -D target/shard-timings/<run-id>
+node scripts/playwright-shard-plan.mjs timings target/shard-timings \
+  --source 'median first-attempt duration from main CI runs <run-ids>' \
+  --out .github/playwright-shard-timings.json
+```
+
+The file is generated data: the shard guard test rejects hand edits,
+non-canonical ordering and non-positive durations. Stale timings only
+unbalance the shards. Coverage stays complete because the last shard runs
+everything that the other shards do not name.
+
 Before installing the Linux browser prerequisites, including the native build
 packages, a bounded InRelease probe ranks the Ubuntu archive mirrors for that
 runner (HS2-VK3FC7). Canonical remains first when its signed index is reachable.

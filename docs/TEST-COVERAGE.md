@@ -208,6 +208,17 @@ finalizes. The workflow uploads each progress artifact independently of the
 five blob reports. HS2-H9TT1R verifies that failed attempts retain only the first
 valid test-root-relative failure file and line. External locations, error contents
 and successful retries leave no failure location in the progress record.
+HS2-ZZ17V8 moves the workflow to six duration-balanced shards. The same test file
+requires six report ZIPs. It pins the matrix, plan step, `--test-list` selection,
+blob name, verifier count and merged-report check. Synthetic list reports cover
+duration balance against a count-based split, an identical plan from identical input,
+exactly-once proof, and title-path prefix grouping. They also cover titles that contain
+the delimiter going to the inverted last shard, medians for unmeasured tests, the
+canonical checked-in timings, and merged-report missing, repeated and extra tests.
+`clients/web/scripts/playwright-webkit-guard.test.mjs` keeps a test-list path from
+being read as a spec filter. A real `--test-list` and `--test-list-invert` listing of all
+six plans covered the 1829 current tests exactly once. The first main CI run measures
+real shard times.
 
 HS2-VK3FC7 exercises the actual Ubuntu archive configuration script with
 isolated APT files and deterministic index responses. The healthy primary,

@@ -14,6 +14,22 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 
 import ShardProgressReporter from './playwright-shard-progress.mjs';
+import {
+  assignShards,
+  checkManifest,
+  describable,
+  describe,
+  formatManifest,
+  listedTests,
+  matches,
+  parseDescription,
+  planShards,
+  proveSelections,
+  shardSelection,
+  timingManifest,
+  timingModel,
+  verifyMergedReport,
+} from './playwright-shard-plan.mjs';
 import { verifyPlaywrightShards } from './verify-playwright-shards.mjs';
 
 function fixture(shards) {
@@ -59,13 +75,43 @@ test('HS2-6CK09C refuses a wrong or extra report inside a named shard', (context
   assert.equal(existsSync(destination), false);
 });
 
-test('HS2-BQ86NN keeps the workflow label, Playwright split and preflight on the same five shards', () => {
+test('HS2-ZZ17V8 accepts exactly six separate browser shard artifacts', (context) => {
+  const { root, artifacts, destination } = fixture([1, 2, 3, 4, 5, 6]);
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const reports = [1, 2, 3, 4, 5, 6].map((shard) => `report-${shard}.zip`);
+  assert.deepEqual(verifyPlaywrightShards(artifacts, destination, 6), reports);
+  const fiveOnly = fixture([1, 2, 3, 4, 5]);
+  context.after(() => rmSync(fiveOnly.root, { recursive: true, force: true }));
+  assert.throws(() => verifyPlaywrightShards(fiveOnly.artifacts, fiveOnly.destination, 6), /playwright-blob-6/);
+  assert.equal(existsSync(fiveOnly.destination), false);
+});
+
+test('HS2-ZZ17V8 keeps the workflow label, duration plan and preflight on the same six shards', () => {
   const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const localGate = readFileSync(new URL('./check-full.sh', import.meta.url), 'utf8');
   const gatePlan = readFileSync(new URL('./gate-plan.mjs', import.meta.url), 'utf8');
-  assert.match(workflow, /shard: \[1, 2, 3, 4, 5\]/);
-  assert.match(workflow, /name: Full Playwright suite \(shard \$\{\{ matrix\.shard \}\}\/5\)/);
-  assert.match(workflow, /--shard=\$\{\{ matrix\.shard \}\}\/5 --fully-parallel --workers=2/);
+  assert.match(workflow, /shard: \[1, 2, 3, 4, 5, 6\]/);
+  assert.match(workflow, /name: Full Playwright suite \(shard \$\{\{ matrix\.shard \}\}\/6\)/);
+  // Playwright's count-based `--shard` is gone; each shard runs its duration-planned selection.
+  assert.doesNotMatch(workflow, /--shard=/);
+  assert.match(
+    workflow,
+    /playwright-shard-plan\.mjs plan --list "\$PLAYWRIGHT_JSON_OUTPUT_FILE" \\\n\s+--timings \.\.\/\.\.\/\.github\/playwright-shard-timings\.json --total 6 --shard \$\{\{ matrix\.shard \}\}/,
+  );
+  assert.match(workflow, /\$\{\{ steps\.plan\.outputs\.selection \}\} --fully-parallel --workers=2/);
+  assert.match(workflow, /PLAYWRIGHT_BLOB_OUTPUT_NAME: report-\$\{\{ matrix\.shard \}\}\.zip/);
+  assert.ok(
+    workflow.indexOf('name: Run shard ${{ matrix.shard }} of the full suite') >
+      workflow.indexOf('name: Plan shard ${{ matrix.shard }} by measured test duration'),
+  );
+  assert.ok(
+    workflow.indexOf('name: Require every listed browser test exactly once') >
+      workflow.indexOf('name: Merge the shard reports'),
+  );
+  assert.match(
+    workflow,
+    /playwright-shard-plan\.mjs verify --list "\$PLAYWRIGHT_JSON_OUTPUT_FILE" --report playwright-report\.json/,
+  );
   assert.ok(
     workflow.indexOf('name: Require every browser shard report') >
       workflow.indexOf('name: Download the shard blob reports'),
@@ -75,7 +121,7 @@ test('HS2-BQ86NN keeps the workflow label, Playwright split and preflight on the
   );
   assert.match(
     workflow,
-    /verify-playwright-shards\.mjs clients\/web\/all-blob-reports clients\/web\/verified-blob-reports 5/,
+    /verify-playwright-shards\.mjs clients\/web\/all-blob-reports clients\/web\/verified-blob-reports 6/,
   );
   assert.doesNotMatch(workflow, /merge-multiple: true/);
   assert.match(workflow, /run: node --test scripts\/verify-playwright-shards\.test\.mjs/);
@@ -191,4 +237,173 @@ test('HS2-BQ86NN uploads each progress file separately from blob report merging'
   assert.match(workflow, /name: Upload the shard's incremental progress\s+if: always\(\)/);
   assert.match(workflow, /name: playwright-progress-\$\{\{ matrix\.shard \}\}/);
   assert.match(workflow, /pattern: playwright-blob-\*/);
+});
+
+// HS2-ZZ17V8: duration-balanced shard plans. Synthetic Playwright list reports only.
+function listReport(files) {
+  const spec = (file, title, id) => ({ title, file, id, tests: [{ projectName: '', results: [] }] });
+  return {
+    suites: Object.entries(files).map(([file, entries]) => ({
+      title: file,
+      file,
+      specs: entries
+        .filter((entry) => typeof entry === 'string')
+        .map((title, index) => spec(file, title, `${file}-${index}`)),
+      suites: entries
+        .filter((entry) => typeof entry !== 'string')
+        .map((group) => ({
+          title: group.describe,
+          specs: group.tests.map((title) => spec(file, title, `${file}-${group.describe}-${title}`)),
+        })),
+    })),
+  };
+}
+const manifestFor = (durations) => {
+  const files = {};
+  for (const [key, ms] of Object.entries(durations)) {
+    const file = key.slice(0, key.indexOf('.spec.ts') + '.spec.ts'.length);
+    (files[file] ??= {})[key] = ms;
+  }
+  return { version: 1, source: 'synthetic', files };
+};
+const shardOf = (plan, title) =>
+  plan.shards.find((shard) => shard.units.some((unit) => unit.tests.some((test) => test.titlePath.at(-1) === title)))
+    ?.index;
+
+test('HS2-ZZ17V8 balances shards by measured duration rather than test count', () => {
+  // Count-based sharding would give shard 1 both slow tests; duration balance separates them.
+  const list = listReport({
+    'a.spec.ts': ['slow one', 'slow two', 'quick one', 'quick two', 'quick three', 'quick four'],
+  });
+  const manifest = manifestFor({
+    'a.spec.ts-0': 30_000,
+    'a.spec.ts-1': 30_000,
+    'a.spec.ts-2': 7_000,
+    'a.spec.ts-3': 7_000,
+    'a.spec.ts-4': 8_000,
+    'a.spec.ts-5': 8_000,
+  });
+  const plan = planShards(list, manifest, 2);
+  assert.notEqual(shardOf(plan, 'slow one'), shardOf(plan, 'slow two'));
+  assert.deepEqual(
+    plan.shards.map((shard) => shard.weightMs),
+    [45_000, 45_000],
+  );
+  assert.deepEqual(plan.coverage, { measured: 6, estimated: 0 });
+});
+
+test('HS2-ZZ17V8 plans identically from the same list and runs every test exactly once', () => {
+  const list = listReport({
+    'b.spec.ts': ['one', 'two', { describe: 'group', tests: ['three', 'four'] }],
+    'c.spec.ts': ['five', 'six', 'seven'],
+  });
+  const manifest = manifestFor({ 'b.spec.ts-0': 4_000, 'c.spec.ts-1': 9_000 });
+  const first = planShards(list, manifest, 3);
+  const second = planShards(structuredClone(list), structuredClone(manifest), 3);
+  for (let shard = 1; shard <= 3; shard += 1)
+    assert.deepEqual(shardSelection(first.shards, shard), shardSelection(second.shards, shard));
+  assert.equal(proveSelections(first.tests, first.shards).size, 7);
+  assert.deepEqual(first.coverage, { measured: 2, estimated: 5 });
+  // Shards 1..N-1 name their tests; the last inverts every other shard's list.
+  assert.equal(shardSelection(first.shards, 1).option, '--test-list');
+  assert.equal(shardSelection(first.shards, 3).option, '--test-list-invert');
+  assert.match(shardSelection(first.shards, 1).lines.join('\n'), /^(b|c)\.spec\.ts › /m);
+  assert.throws(() => shardSelection(first.shards, 4), /outside 1\.\.3/);
+});
+
+test('HS2-ZZ17V8 estimates unmeasured tests from their file median, then the suite median', () => {
+  const model = timingModel(
+    manifestFor({ 'd.spec.ts-0': 2_000, 'd.spec.ts-1': 4_000, 'd.spec.ts-2': 30_000, 'e.spec.ts-0': 1_000 }),
+  );
+  assert.equal(model.weightMs({ file: 'd.spec.ts', id: 'd.spec.ts-1' }), 4_000);
+  assert.equal(model.weightMs({ file: 'd.spec.ts', id: 'renamed' }), 4_000);
+  assert.equal(model.weightMs({ file: 'new.spec.ts', id: 'new' }), 3_000);
+  assert.deepEqual(model.coverage(), { measured: 1, estimated: 2 });
+  assert.equal(timingModel(undefined).weightMs({ file: 'x', id: 'y' }), 10_000);
+});
+
+test('HS2-ZZ17V8 keeps prefix-matching tests together and leaves undescribable titles to the inverted shard', () => {
+  // A test-list entry selects every test whose title path it prefixes: a test titled "group"
+  // beside a describe "group" must share a shard. A title containing the delimiter cannot be named.
+  const list = listReport({
+    'f.spec.ts': ['group', 'Settings › Automation edits rules', 'alone', { describe: 'group', tests: ['inner'] }],
+  });
+  const manifest = manifestFor({ 'f.spec.ts-0': 20_000, 'f.spec.ts-1': 20_000, 'f.spec.ts-2': 20_000 });
+  const plan = planShards(list, manifest, 3);
+  assert.equal(shardOf(plan, 'group'), shardOf(plan, 'inner'));
+  assert.equal(shardOf(plan, 'Settings › Automation edits rules'), 3);
+  for (let shard = 1; shard <= 3; shard += 1)
+    assert.doesNotMatch(shardSelection(plan.shards, shard).lines.join('\n'), /Automation edits rules/);
+  assert.equal(proveSelections(plan.tests, plan.shards).size, 4);
+  assert.equal(describable('f.spec.ts', [' padded']), false);
+  assert.equal(describable('f.spec.ts', ['two\nlines']), false);
+  assert.equal(describable('f.spec.ts:12', ['x']), false);
+  assert.equal(describable('f.spec.ts', ['a > b']), true);
+});
+
+test('HS2-ZZ17V8 refuses a plan that would run a test twice', () => {
+  const tests = listedTests(listReport({ 'g.spec.ts': ['one', 'two'] }));
+  const unit = (test) => ({ lines: [describe(test)], tests: [test], weightMs: 1 });
+  const valid = [
+    { index: 1, units: [unit(tests[0]), unit(tests[1])] },
+    { index: 2, units: [] },
+  ];
+  const both = [
+    { index: 1, units: [unit(tests[0])] },
+    { index: 2, units: [unit(tests[0])] },
+    { index: 3, units: [] },
+  ];
+  assert.equal(proveSelections(tests, valid).size, 2);
+  assert.throws(() => proveSelections(tests, both), /runs "g\.spec\.ts › one" in shards 1 and 2/);
+  assert.ok(matches(parseDescription('g.spec.ts › one'), tests[0]));
+  assert.ok(!matches(parseDescription('g.spec.ts › on'), tests[0]));
+  assert.ok(matches(parseDescription('g.spec.ts > one'), tests[0]));
+  assert.throws(() => assignShards([], 1), /at least two shards/);
+  assert.throws(() => planShards({ suites: [] }, undefined, 2), /no tests/);
+});
+
+test('HS2-ZZ17V8 builds canonical timings from first attempts and rejects hand-edited ones', () => {
+  const progress = [
+    { event: 'attempt-end', id: 'z', file: 'b.spec.ts', retry: 0, status: 'passed', durationMs: 1_049 },
+    { event: 'attempt-end', id: 'z', file: 'b.spec.ts', retry: 1, status: 'passed', durationMs: 90_000 },
+    { event: 'attempt-start', id: 'a', file: 'a.spec.ts', retry: 0 },
+    { event: 'attempt-end', id: 'a', file: 'a.spec.ts', retry: 0, status: 'timedOut', durationMs: 60_000 },
+    { event: 'attempt-end', id: 'a', file: 'a.spec.ts', retry: 0, status: 'passed', durationMs: 5_000 },
+    { event: 'attempt-end', id: 'a', file: 'a.spec.ts', retry: 0, status: 'passed', durationMs: 7_000 },
+    { event: 'attempt-end', id: 'q', file: 'a.spec.ts', retry: 0, status: 'skipped', durationMs: 3 },
+  ].map((record) => JSON.stringify(record));
+  const manifest = timingManifest([progress.slice(0, 4).join('\n'), progress.slice(4).join('\n')], 'synthetic runs');
+  assert.deepEqual(manifest, {
+    version: 1,
+    source: 'synthetic runs',
+    files: { 'a.spec.ts': { a: 6_000, q: 100 }, 'b.spec.ts': { z: 1_000 } },
+  });
+  const text = formatManifest(manifest);
+  assert.equal(checkManifest(text).files['a.spec.ts'].a, 6_000);
+  assert.throws(() => checkManifest(text.replace('"q": 100', '"q": 0')), /Invalid duration/);
+  assert.throws(() => checkManifest(JSON.stringify(manifest)), /generated form/);
+  const reordered = formatManifest({
+    ...manifest,
+    files: { 'b.spec.ts': manifest.files['b.spec.ts'], 'a.spec.ts': manifest.files['a.spec.ts'] },
+  });
+  assert.throws(() => checkManifest(reordered), /generated form/);
+});
+
+test('HS2-ZZ17V8 checks in canonical timings for the browser suite', () => {
+  const text = readFileSync(new URL('../.github/playwright-shard-timings.json', import.meta.url), 'utf8');
+  const manifest = checkManifest(text);
+  const measured = Object.values(manifest.files).reduce((sum, tests) => sum + Object.keys(tests).length, 0);
+  assert.ok(measured > 1_000, `only ${measured} measured browser tests`);
+});
+
+test('HS2-ZZ17V8 requires every listed test exactly once in the merged report', () => {
+  const list = listReport({ 'h.spec.ts': ['one', 'two', { describe: 'group', tests: ['three'] }] });
+  assert.equal(verifyMergedReport(list, list), 3);
+  const missing = listReport({ 'h.spec.ts': ['one', { describe: 'group', tests: ['three'] }] });
+  assert.throws(() => verifyMergedReport(list, missing), /1 listed browser tests are missing.*h\.spec\.ts › two/);
+  const repeated = structuredClone(list);
+  repeated.suites[0].specs[0].tests.push({ projectName: '', results: [] });
+  assert.throws(() => verifyMergedReport(list, repeated), /ran in more than one shard.*h\.spec\.ts › one/);
+  const extra = listReport({ 'h.spec.ts': ['one', 'two', 'four', { describe: 'group', tests: ['three'] }] });
+  assert.throws(() => verifyMergedReport(list, extra), /1 merged-report tests were not in the list/);
 });

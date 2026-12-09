@@ -76,6 +76,12 @@ test('HS2-HW6VED a command resolves npm scripts and ignores non-test Playwright 
   assert.equal(playwrightInvocation('npm run test:fixtures', scripts), null);
   assert.equal(playwrightInvocation('npm run missing', scripts), null);
   assert.equal(playwrightInvocation('npx playwright merge-reports --reporter=html ./blobs'), null);
+  // HS2-ZZ17V8: the shard plan's listing runs no test.
+  assert.equal(playwrightInvocation('npx playwright test --list --reporter=json > /dev/null'), null);
+  assert.equal(
+    playwrightInvocation('npx playwright test --test-list=/tmp/shard-1.txt --workers=2'),
+    'playwright test --test-list=/tmp/shard-1.txt --workers=2',
+  );
   assert.equal(
     playwrightInvocation('dbus-run-session -- bash wrap.sh npx playwright test --shard=1/4 && echo done'),
     'playwright test --shard=1/4',

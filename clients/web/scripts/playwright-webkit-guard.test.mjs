@@ -61,6 +61,11 @@ describe('local WebKit repeat guard (HS2-CKHSM5)', () => {
     ]);
     // `--grep safari` is an option value, not a file filter.
     expect(localWebkitUse({ args: ['providers', '--grep', 'safari'], env: {}, specs }).webkit).toEqual([]);
+    // HS2-ZZ17V8: a shard's test-list path is an option value too, so every WebKit spec stays counted.
+    for (const option of ['--test-list', '--test-list-invert'])
+      expect(localWebkitUse({ args: [option, 'shard-1.txt'], env: {}, specs }).webkit).toEqual([
+        'tests/terminal-safari.spec.ts',
+      ]);
   });
 
   it('finds the real spec-launched WebKit files in this package', () => {

@@ -70,6 +70,9 @@ export function localWebkitUse({ args, env, specs }) {
     '--output',
     '--max-failures',
     '--shard',
+    // A test-list path is not a spec filter (HS2-ZZ17V8).
+    '--test-list',
+    '--test-list-invert',
     '--global-timeout',
     '--trace',
     '--update-snapshots',

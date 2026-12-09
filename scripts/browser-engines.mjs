@@ -133,7 +133,8 @@ export function words(command) {
 
 /**
  * The Playwright invocation inside a command, resolving `npm run <script>` through package.json.
- * Returns null for a command that runs no Playwright tests (for example `merge-reports`).
+ * Returns null for a command that runs no Playwright tests (for example `merge-reports`, or the
+ * `--list` that plans the duration-balanced shards, HS2-ZZ17V8).
  */
 export function playwrightInvocation(command, scripts = {}) {
   const npm = /\bnpm run ([\w:.-]+)/.exec(command);
@@ -144,6 +145,7 @@ export function playwrightInvocation(command, scripts = {}) {
   const start = command.search(/\b(?:npx )?playwright test\b/);
   if (start < 0) return null;
   const tail = command.slice(start).split(/\s*(?:&&|\|\||;)\s*/)[0];
+  if (words(tail).includes('--list')) return null;
   return tail.replace(/^npx /, '');
 }
 
