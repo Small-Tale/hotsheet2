@@ -109,9 +109,13 @@ test.describe('new ticket dialog typing coalescing (HS2-458QGG)', () => {
       await app.projectRemembered();
       await title(page).click();
       await page.keyboard.type('Saved by the page hide');
-      // The first session write after the hide is the hide's own: it must already hold the last key.
+      // The first project-session write after the hide is the hide's own: it must already hold the last
+      // key. Other desktop-storage writes, such as the active project root, can land first (HS2-RQHKZH).
       const next = page.waitForResponse(
-        (response) => response.url().endsWith('/__hotsheet/desktop-storage') && response.request().method() === 'PUT',
+        (response) =>
+          response.url().endsWith('/__hotsheet/desktop-storage') &&
+          response.request().method() === 'PUT' &&
+          (response.request().postData() ?? '').includes('hotsheet.workspace.project-session.v1.'),
       );
       await page.evaluate(() => {
         window.dispatchEvent(new PageTransitionEvent('pagehide'));
