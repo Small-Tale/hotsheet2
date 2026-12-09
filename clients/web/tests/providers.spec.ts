@@ -3558,6 +3558,16 @@ async function mockProject(
         driveEvent(idle);
         return route.fulfill({ status: 202, json: idle });
       }
+      // HS2-EHPCG4: routed chat turns answer and finish, so each one's reply shows which conversation
+      // it reached. Any other text falls through to the permission-pausing default below.
+      if (typeof body.content === 'string' && /^(Drawer|Dialog) turn \w+\.$/.test(body.content)) {
+        turnEvent(running, { type: 'output', content: `Answered: ${body.content}`, truncated: false }, body.turn_id);
+        const idle = { ...running, busy: false };
+        toolConnections = toolConnections.map((item) => (item.id === id ? idle : item));
+        turnEvent(idle, { type: 'done', reason: 'completed' }, body.turn_id);
+        driveEvent(idle);
+        return route.fulfill({ status: 202, json: { ...running, turn_id: body.turn_id } });
+      }
       if (body.content !== '$hotsheet') {
         turnEvent(running, {
           type: 'output',
