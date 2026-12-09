@@ -4357,7 +4357,11 @@ later operation generation. A step runs a pass:
 A change that publishes events and also moves the marker publishes first: defining a
 plan step writes its readiness events, then moves the marker (HS2-1JFVCJ). A follower
 woken by the marker before the event existed ran its pass as a `signal`, and the
-`event` pass that followed decided the same and logged nothing.
+`event` pass that followed decided the same and logged nothing. Each step reads the
+marker before the journal (HS2-XB8ABT), so a write that lands between its two reads
+is found by its event too, and the pass is the event's. A pass also takes the marker
+as it stands when the pass begins, since the pass reads everything written before
+that; a marker moved during the reads causes no second pass.
 
 Otherwise it waits on the journal and the marker themselves. There is no interval.
 A failed pass, such as an executor that cannot list its sessions, backs off from one

@@ -2059,6 +2059,64 @@ fn hs2_1jfvcj_planning_new_work_wakes_a_waiting_follower_with_its_event() {
     );
 }
 
+/// HS2-XB8ABT: work planned between a follower step's two reads, after the step read
+/// the wake marker and before it read the run event stream. The planner publishes its
+/// event before it moves the marker, so reading the marker first means a follower that
+/// sees the new marker also finds the event: the pass is the event's, and the marker
+/// it moved causes no second pass. Read the other way round, the step missed the event,
+/// saw the marker, and logged the new work as a `signal`.
+#[test]
+fn hs2_xb8abt_work_planned_between_a_follower_steps_reads_is_its_event() {
+    tx!(tx);
+    let s = setup(false, &mut tx);
+    let owner = s.owner();
+    set_policy(&s.m, policy(true), &mut tx);
+    let mut state = SchedulerFollowState::default();
+    let step = |state: &mut SchedulerFollowState, tx: &mut Transaction<'_>| {
+        s.m.runtime
+            .scheduler_follow_step(&owner, state, 0, tx)
+            .trigger
+    };
+    assert_eq!(step(&mut state, &mut tx), Some("start"));
+    assert_eq!(step(&mut state, &mut tx), None);
+    let logged = s.log().len();
+    let (reached, between) = std::sync::mpsc::channel::<()>();
+    let (planned, resume) = std::sync::mpsc::channel::<()>();
+    let woken = std::thread::scope(|scope| {
+        let follower = scope.spawn(|| {
+            let mut rng = Rng(901);
+            let mut tx = Transaction {
+                clock: &Clock,
+                rng: &mut rng,
+            };
+            // The step stops between its reads until the work is planned.
+            crate::orchestration::scheduler::BETWEEN_FOLLOW_READS.with(|hook| {
+                *hook.borrow_mut() = Some(Box::new(move || {
+                    reached.send(()).unwrap();
+                    resume.recv().unwrap();
+                }));
+            });
+            let first = step(&mut state, &mut tx);
+            (first, step(&mut state, &mut tx))
+        });
+        between.recv().unwrap();
+        s.ready("Planned between the follower's reads", &mut tx);
+        planned.send(()).unwrap();
+        follower.join().unwrap()
+    });
+    assert_eq!(woken, (Some("event"), None));
+    let log = s.log();
+    assert!(log.len() > logged);
+    assert!(
+        log[logged..].iter().all(|record| record.trigger == "event"),
+        "{:?}",
+        log[logged..]
+            .iter()
+            .map(|record| &record.trigger)
+            .collect::<Vec<_>>()
+    );
+}
+
 /// HS2-AH8CRS: an applied pass acts on what reconciliation stored. A `retry_dispatch`
 /// run is dispatched again under its own operation id, at most three times for one
 /// stored outcome; a paused run is left alone; a `needs_attention` run gets one

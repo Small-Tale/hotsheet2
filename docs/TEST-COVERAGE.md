@@ -5646,7 +5646,10 @@ HS2-Y3N3PH` opens an added project's detail in the real shell against the real
   `tests/scheduler.rs # hs2_1jfvcj` plans a step while a follower waits and shows it
   is woken by the step's readiness event, never by the wake marker first, so the pass
   that reads the new work is logged as `event` (HS2-1JFVCJ; it failed 3 of 3 before
-  the fix).
+  the fix). `tests/scheduler.rs # hs2_xb8abt` plans the work between a step's
+  wake-marker read and its journal read, through a test-only hook, and shows the
+  pass is the event's with no second pass (HS2-XB8ABT; the old read order gave
+  `signal` then `event`, deterministically).
 - `remote_servers/scheduler.rs` uses the owned CLI process with no server running
   (capacity unknown, dry by default, applied with backoff under an automatic
   policy), then a real server behind its bearer: the routes, the loop starting when

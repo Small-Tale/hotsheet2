@@ -42,6 +42,14 @@ pub const MAX_SCHEDULER_WAIT_MS: u64 = 25_000;
 const MAX_DECISION_PAGE: usize = 200;
 pub const WAKE_DIRECTORY: &str = "orchestration-scheduler-wake";
 
+#[cfg(test)]
+thread_local! {
+    /// HS2-XB8ABT: a test's write between a follower step's wake-marker read and its
+    /// journal read, the window a concurrent writer can land in.
+    pub(super) static BETWEEN_FOLLOW_READS: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        std::cell::RefCell::new(None);
+}
+
 // ---- Requests and views ----
 
 /// `plan` takes no member of its own; an unknown one is refused.
@@ -2017,6 +2025,16 @@ impl OrchestrationRuntime {
             std::time::Instant::now() + Duration::from_millis(wait_ms.min(MAX_SCHEDULER_WAIT_MS));
         loop {
             let mut trigger = (!state.started).then_some("start");
+            // HS2-XB8ABT: the marker is read before the run event stream. A writer
+            // publishes its events before it moves the marker (HS2-1JFVCJ), so a step
+            // that sees a moved marker also finds the events, and their pass is the
+            // events'. Read after the stream, a write landing between the two reads
+            // was found only by its marker, and its pass was logged as a `signal`.
+            let wake = self.wake_token();
+            #[cfg(test)]
+            if let Some(write) = BETWEEN_FOLLOW_READS.with(|hook| hook.borrow_mut().take()) {
+                write();
+            }
             loop {
                 let Ok(page) = journal.read(state.cursor, 500, None) else {
                     step.failed = true;
@@ -2037,7 +2055,6 @@ impl OrchestrationRuntime {
                     break;
                 }
             }
-            let wake = self.wake_token();
             if wake != state.wake {
                 state.wake = wake;
                 trigger = trigger.or(Some("signal"));
@@ -2062,6 +2079,9 @@ impl OrchestrationRuntime {
                 trigger = trigger.or(Some("retry"));
             }
             if let Some(trigger) = trigger {
+                // HS2-XB8ABT: the pass below reads everything written before this
+                // read, so a marker moved since the read above needs no pass of its own.
+                state.wake = self.wake_token();
                 // HS2-VRC0CQ: a step that waited while its server began stopping is
                 // woken by the successor's writes to the same home. It must not run
                 // that pass: its host refuses every start, and the start it placed
