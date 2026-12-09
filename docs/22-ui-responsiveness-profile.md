@@ -254,6 +254,38 @@ arrived, left, or changed column, and reads computed border radius once per row
 class. In three repeated runs, project changes fell to 77–84 ms desktop and
 69–72 ms narrow, and selection measured 65–73 ms desktop and 78–85 ms narrow.
 
+### Restore-clearance restyle on every render (HS2-T6KRJV, 2026-12-08)
+
+The 138-ticket `test:performance` gate (HS2-WGZMQE) runs on one worker, discards a warm-up round,
+and takes the median of three repeats. On `@kerfjs/ui` 5.0.0-beta.156 it measured these medians,
+with the update time in brackets:
+
+- Ticket selection: 88 ms paint (11 ms).
+- Up Next toggle: 75 ms (12 ms).
+- Inspector status change: 75 ms (39 ms).
+
+A Chromium trace with invalidation tracking (`devtools.timeline`,
+`disabled-by-default-devtools.timeline.stack` and
+`disabled-by-default-devtools.timeline.invalidationTracking`, around each click) shows two
+style recalculations of the whole main region in every one of these interactions:
+
+1. About 30–35 ms over roughly 4,300 elements. It lands on the first layout read after the
+   render: `syncTerminalDrawerMaximum`, ticket scroll memory's `clampPosition`, or Kerf's morph
+   `removeChild`.
+2. About 27–30 ms over roughly 3,900 elements in the next animation frame, which Kerf's tab-bar
+   `measure` pays for.
+
+Both come from Kerf `KF-DS79PK`. The morph removes `.kui-workbench__main`'s inline `style`, which
+carries the inherited `--_kui-workbench-restore-block-end` restore clearance, and Kerf's clearance
+wiring re-adds it one frame later. Each change restyles every descendant.
+
+A local experiment suppressed that property, so the morph had nothing to remove, and measured
+these medians: selection 40 ms (11 ms), Up Next 24 ms (13 ms) and status change 28 ms (16 ms).
+Without the churn, the app's own post-render reads cost 3–14 ms, because they only pay the one
+recalculation the frame needs anyway. Batching or deferring those reads would not shorten the
+paint, so they are unchanged. The fix is on Kerf main but in no release yet. `HS2-C6G9EJ` adopts
+it and records the after numbers here.
+
 The app's measured project click-to-next-paint ranged roughly 52–92 ms
 before terminal and AI activity. Returning to the large project with
 activity present took 103 ms on desktop and 100 ms on narrow screens.
