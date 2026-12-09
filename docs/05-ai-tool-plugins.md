@@ -974,7 +974,11 @@ mid-write by another process, is skipped rather than aborting every other releas
   environment and the detached broker reports it. On startup the server resumes the monitors
   of terminals that survived in the broker: an AI terminal gets its busy feed and exit
   release back, a shell terminal its exit release. A terminal hosted by a broker too old to
-  report the id still relies on lease expiry.
+  report the id still relies on lease expiry. These startup broker round trips run before
+  the server's listener binds, so each is bounded to 5 seconds (HS2-RSRATT): a broker that
+  accepts but does not answer in time skips that resume (lease expiry covers its terminals)
+  or that terminal's push-state restore, and never delays the bind. The server logs each
+  startup step's elapsed time and the total at bind at INFO.
 - **AI chat drives:** a client-owned drive (`POST /drive/connections`) gives its tool
   `<tool>-<connection id>`. The session spans turns, so the claims are released when the
   drive is closed: at once for an idle drive, or when the interrupted turn finishes for a

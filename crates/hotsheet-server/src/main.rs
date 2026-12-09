@@ -169,6 +169,8 @@ const DEFAULT_SHUTDOWN_DRAIN_MS: u64 = 5_000;
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // HS2-RSRATT: time each startup step up to the listener's bind.
+    let mut startup = hotsheet_server::startup_timing::StartupSteps::start();
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--opencode-v2-terminal"))
     {
         return opencode_v2_terminal::run(std::env::args_os().skip(2));
@@ -445,18 +447,21 @@ async fn main() -> Result<()> {
     // Detached terminal hosting is the default: normal server stops/restarts disconnect from
     // the broker without killing its PTYs. `--no-terminal-broker` is an explicit diagnostic
     // escape hatch for environments where the sibling broker binary cannot run.
+    startup.step("store and state setup");
     if terminal_broker_enabled(cli.no_terminal_broker) {
         state = state.with_terminal_broker()?;
         println!("terminals: detached broker (survives restart)");
     } else if cfg!(not(unix)) {
         println!("terminals: in-process (detached broker unavailable on this platform)");
     }
+    startup.step("terminal broker attach");
 
     // Auto-host any stores configured in ${HOTSHEET_HOME}/stores.json (HS2-87 discovery).
     let extra = state.host_configured_stores_deferred();
     if extra > 0 {
         println!("hosting {extra} configured store(s) from stores.json");
     }
+    startup.step("configured stores");
     // HS2-5TE2TG: record deliveries journaled before this restart (the primary store included;
     // a configured store also reconciles as it is hosted).
     {
@@ -466,24 +471,30 @@ async fn main() -> Result<()> {
     // Terminals that survived a restart in the broker get their session monitors back, so an
     // ended session still releases its claims (HS2-RXWXQ8).
     hotsheet_server::resume_broker_terminal_sessions(&state).await;
+    startup.step("broker terminal session resume");
     // Names of terminals that did not survive (no broker, or a crashed broker) must not carry
     // over to a later terminal reusing the id (HS2-8A0FYR).
     let pruned = hotsheet_server::prune_orphaned_terminal_names(&state).await;
     if !pruned.is_empty() {
         println!("forgot {} saved name(s) of ended terminals", pruned.len());
     }
+    startup.step("terminal name prune");
     // Chat drives do not survive a restart; release what their ended sessions still hold.
     hotsheet_server::release_orphaned_drive_sessions(&state).await;
+    startup.step("chat drive release");
 
     // Keep the index fresh + broadcast external edits. Held for the run.
     let _watch = hotsheet_server::spawn_watcher(state.clone())?;
+    startup.step("store watcher");
     state.start_job_watcher()?;
+    startup.step("job watcher");
     // Write each finished Job's result note on its spawning ticket (HS2-BDH12X). Held for
     // the run.
     let _job_results = hotsheet_server::job_results::spawn_job_results(state.clone());
     // Deliver matching bus events to configured notifier channels (HS2-R5HTZN).
     let _notify =
         hotsheet_server::notification_router::spawn_notification_router(state.clone()).await;
+    startup.step("notification router");
     // Say ticket milestones (started with initial thoughts, questions, follow-ups, completion)
     // through the announcer's activity stream (HS2-G3HJZH). Held for the run.
     let _milestones =
@@ -511,7 +522,9 @@ async fn main() -> Result<()> {
     let _jira_dispatch =
         hotsheet_server::provider_write_behind::spawn_jira_dispatch_loop(state.clone());
 
+    startup.step("background loops");
     let listener = TcpListener::bind(addr).await?;
+    startup.bound();
     let bound = listener.local_addr()?;
     let remote_url = format!("{scheme}://{bound}");
     // HS2-QPJQ7A: a remote listener (mTLS needs a client certificate on every handshake,

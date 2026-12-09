@@ -182,7 +182,7 @@ async fn open_terminal_with(
                     register_broker_terminal_connection(&state, &id, tool, &project, tb.clone());
                 }
                 if session_messages::adapter(&state, &id).is_none() {
-                    restore_broker_push(&state, &id, tb).await;
+                    restore_broker_push(&state, &id, tb, BROKER_RESUME_CALL_LIMIT).await;
                 }
             }
         }
@@ -1261,17 +1261,37 @@ pub async fn release_orphaned_drive_sessions(state: &AppState) -> Vec<String> {
     .unwrap_or_default()
 }
 
+/// The bound on each detached-broker round trip server startup makes before its listener binds
+/// (HS2-RSRATT). A broker that accepts but does not answer in time costs one startup pass of
+/// [`resume_broker_terminal_sessions`] or [`prune_orphaned_terminal_names`], never the bind.
+/// Opening a surviving AI terminal before that resume ran bounds its push restore the same way.
+pub const BROKER_RESUME_CALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// After a restart, resume the session monitors of terminals that survived in the broker: an
 /// AI terminal gets its busy feed and exit release back, a shell terminal its exit release.
 /// Terminals from a broker too old to report a worker id keep relying on lease expiry.
+/// Each broker round trip is bounded by [`BROKER_RESUME_CALL_LIMIT`].
 pub async fn resume_broker_terminal_sessions(state: &AppState) {
+    resume_broker_terminal_sessions_within(state, BROKER_RESUME_CALL_LIMIT).await;
+}
+
+/// [`resume_broker_terminal_sessions`] with each broker round trip bounded by `limit`
+/// (HS2-RSRATT). A `List` past the bound skips the resume, as an unreachable broker does;
+/// those sessions keep relying on lease expiry. A `PushInfo` past it skips that push restore.
+pub async fn resume_broker_terminal_sessions_within(state: &AppState, limit: std::time::Duration) {
     let Some(broker) = state.terminal_broker.clone() else {
         return;
     };
-    let Ok(hotsheet_terminals::BrokerResponse::List { terminals }) =
-        broker.call(hotsheet_terminals::BrokerRequest::List).await
-    else {
-        return;
+    let terminals = match broker
+        .call_within(hotsheet_terminals::BrokerRequest::List, limit)
+        .await
+    {
+        Ok(hotsheet_terminals::BrokerResponse::List { terminals }) => terminals,
+        Ok(_) => return,
+        Err(error) => {
+            tracing::warn!(%error, "resuming broker terminal sessions skipped");
+            return;
+        }
     };
     let alive: Vec<String> = terminals
         .iter()
@@ -1303,19 +1323,31 @@ pub async fn resume_broker_terminal_sessions(state: &AppState) {
                     &project,
                     broker.clone(),
                 );
-                restore_broker_push(state, &info.id, &broker).await;
+                restore_broker_push(state, &info.id, &broker, limit).await;
             }
             _ => watch_broker_terminal_session_exit(state, &info.id, worker, broker.clone()),
         }
     }
 }
 
-async fn restore_broker_push(state: &AppState, id: &str, broker: &terminal_broker::TerminalBroker) {
-    if let Ok(hotsheet_terminals::BrokerResponse::PushInfo { push }) = broker
-        .call(hotsheet_terminals::BrokerRequest::PushInfo { id: id.to_string() })
+async fn restore_broker_push(
+    state: &AppState,
+    id: &str,
+    broker: &terminal_broker::TerminalBroker,
+    limit: std::time::Duration,
+) {
+    match broker
+        .call_within(
+            hotsheet_terminals::BrokerRequest::PushInfo { id: id.to_string() },
+            limit,
+        )
         .await
     {
-        session_messages::restore_broker_push(state, id, push);
+        Ok(hotsheet_terminals::BrokerResponse::PushInfo { push }) => {
+            session_messages::restore_broker_push(state, id, push);
+        }
+        Ok(_) => {}
+        Err(error) => tracing::warn!(%id, %error, "restoring a terminal's push state skipped"),
     }
 }
 
@@ -1324,14 +1356,32 @@ async fn restore_broker_push(state: &AppState, id: &str, broker: &terminal_broke
 /// /terminals/{id}` — the in-process manager lost it in a restart, or the broker crashed and a
 /// fresh one was spawned — must not lend its name to a later terminal reusing the id. Pruning
 /// needs an authoritative live list, so an unreachable broker skips it rather than wiping every
-/// name; `GET /terminals` never prunes. Returns the pruned ids.
+/// name; `GET /terminals` never prunes. Returns the pruned ids. The broker's `List` is bounded
+/// by [`BROKER_RESUME_CALL_LIMIT`].
 pub async fn prune_orphaned_terminal_names(state: &AppState) -> Vec<String> {
+    prune_orphaned_terminal_names_within(state, BROKER_RESUME_CALL_LIMIT).await
+}
+
+/// [`prune_orphaned_terminal_names`] with the broker's `List` bounded by `limit`
+/// (HS2-RSRATT). A broker that does not answer in time is treated as unreachable: nothing is
+/// pruned.
+pub async fn prune_orphaned_terminal_names_within(
+    state: &AppState,
+    limit: std::time::Duration,
+) -> Vec<String> {
     let live: Vec<String> = if let Some(broker) = &state.terminal_broker {
-        match broker.call(hotsheet_terminals::BrokerRequest::List).await {
+        match broker
+            .call_within(hotsheet_terminals::BrokerRequest::List, limit)
+            .await
+        {
             Ok(hotsheet_terminals::BrokerResponse::List { terminals }) => {
                 terminals.into_iter().map(|info| info.id).collect()
             }
-            _ => return Vec::new(),
+            Ok(_) => return Vec::new(),
+            Err(error) => {
+                tracing::warn!(%error, "pruning saved terminal names skipped");
+                return Vec::new();
+            }
         }
     } else {
         state

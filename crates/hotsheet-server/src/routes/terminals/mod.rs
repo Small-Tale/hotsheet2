@@ -12,6 +12,8 @@ pub(crate) mod launch;
 pub(crate) mod provider_usage;
 mod replay;
 mod signals;
+#[cfg(all(test, unix))]
+mod startup_broker_tests;
 pub(crate) mod usage_store;
 
 pub(crate) use attach::attach_terminal;

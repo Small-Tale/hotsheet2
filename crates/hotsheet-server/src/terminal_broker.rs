@@ -147,6 +147,28 @@ impl TerminalBroker {
         client.request(&req).await
     }
 
+    /// [`Self::call`] bounded by `limit`: past it the round trip is dropped and the result is a
+    /// `TimedOut` error (HS2-RSRATT). Server startup uses this so a broker that accepts but
+    /// answers slowly cannot hold the listener's bind.
+    pub async fn call_within(
+        &self,
+        req: BrokerRequest,
+        limit: std::time::Duration,
+    ) -> std::io::Result<BrokerResponse> {
+        tokio::time::timeout(limit, self.call(req))
+            .await
+            .unwrap_or_else(|_| {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!(
+                        "terminal broker on {} did not answer within {} ms",
+                        self.socket.display(),
+                        limit.as_millis()
+                    ),
+                ))
+            })
+    }
+
     /// A terminal's state without its scrollback, `None` when the broker has no such terminal
     /// (HS2-7RRAA8). Status pollers call this twice a second per terminal, so it uses the small
     /// `info` op. A broker that predates `info` (it outlives server upgrades, so the maintainer's

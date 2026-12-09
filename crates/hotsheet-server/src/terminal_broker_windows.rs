@@ -40,6 +40,14 @@ impl TerminalBroker {
         Err(unsupported())
     }
 
+    pub async fn call_within(
+        &self,
+        _req: BrokerRequest,
+        _limit: std::time::Duration,
+    ) -> std::io::Result<BrokerResponse> {
+        Err(unsupported())
+    }
+
     pub async fn info(&self, _id: &str) -> std::io::Result<Option<BrokerTermInfo>> {
         Err(unsupported())
     }

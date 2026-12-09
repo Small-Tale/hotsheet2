@@ -81,6 +81,7 @@ mod request_timing;
 mod routes;
 pub mod source_revision;
 pub mod standby_saver;
+pub mod startup_timing;
 mod store_watch_scope;
 pub mod stuck_causes;
 pub mod sync_ai;

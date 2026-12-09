@@ -5151,7 +5151,8 @@ reload, a project restore, and a server restart, and never renames the PTY ident
 terminal forgets its name so a reused id starts fresh. A terminal can also disappear without
 that kill (a restart without the broker, or a crashed broker replaced by a fresh one), so server
 startup prunes saved names whose ids are not in the live terminal list (HS2-8A0FYR); an
-unreachable broker skips the prune rather than wiping every name, and `GET /terminals` never
+unreachable broker, or one that does not list its terminals within 5 seconds (HS2-RSRATT),
+skips the prune rather than wiping every name, and `GET /terminals` never
 prunes. The browser keeps a rename locally only
 while its write is in flight (or after a failed write, retried by the next terminal refresh),
 and uploads renames saved locally before names moved to the server once, then drops them. A
