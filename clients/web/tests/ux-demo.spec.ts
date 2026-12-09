@@ -5005,7 +5005,8 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
   await expect(
     page.getByRole('group', { name: 'Workspace board' }).locator('[data-component="summary-row"]'),
   ).toHaveCount(20);
-  await expect(clearSearch).toHaveCount(0);
+  // An empty query hides Clear; Kerf 5.0.0-beta.158 keeps it in the markup.
+  await expect(clearSearch).toBeHidden();
   await search.fill('long-tag-example');
   await header.getByRole('button', { name: 'Columns View' }).focus();
   await expect(search).toBeVisible();
@@ -5319,7 +5320,10 @@ test('centers search controls on the first line while the query wraps', async ({
         group: { top: group.top, bottom: group.bottom, height: group.height, center: (group.top + group.bottom) / 2 },
         search: box('.kui-search-field__editor'),
         icon: box('.kui-search-field__leading'),
-        clear: node.querySelector('.kui-search-field__clear') ? box('.kui-search-field__clear') : undefined,
+        // Kerf 5.0.0-beta.158 keeps an empty query's Clear in the markup, hidden.
+        clear: node.querySelector('.kui-search-field__clear:not([hidden])')
+          ? box('.kui-search-field__clear:not([hidden])')
+          : undefined,
         help: box('[data-action="toggle-ticket-search-help"]'),
       };
     });
@@ -8142,9 +8146,14 @@ test('catalogs the terminal drawer search states with settings and reset (HS2-17
     await expectInsideDrawer(field, hide, ...(phone ? [] : [count]));
 
     // Kerf's clear empties the real model, which clears the count as production's search does.
+    const typed = drawer.locator(
+      '[data-search-field-editor="terminal-search"] [data-search-field-text]:not([data-empty="true"])',
+    );
+    await expect(typed).toHaveCount(1);
     await drawer.getByRole('button', { name: 'Clear Terminal Search' }).click();
     await expect(count).toHaveCount(0);
-    await expect(drawer.locator('[data-search-field-editor="terminal-search"]:not(:empty)')).toHaveCount(0);
+    // The editor stays mounted (Kerf 5.0.0-beta.158); its text marks itself empty.
+    await expect(typed).toHaveCount(0);
 
     // Reset restores the collapsed state and the live Settings control.
     await setState('count');
