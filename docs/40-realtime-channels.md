@@ -212,5 +212,14 @@ client wants its topic.
   long poll asked within its idle window or a client follows `host_cpu`, and a new follower
   starts it. A slow client gets the newest frame and never the stale ones.
 
-The Stats page still reads `GET /host-health/cpu`. Moving it, and the hardware and machine-capacity
-feeds, onto the `host` channel and removing those long polls are the next stages of HS2-5K3XFW.
+- A host without a per-core reader never samples, so a new follower gets the `unsupported` frame the
+  long poll answers with, once.
+- **Client.** `createRealtimeChannels` (`clients/web/src/realtime-channels.ts`) keeps one
+  `RealtimeChannel` per server and channel, opened through `Api.realtimeWebSocketUrl` and
+  `Api.realtimePoll`; a 409 `realtime_protocol_mismatch` becomes `RealtimeIncompatibleError`.
+  `createChannelHostCpuFeed` (`clients/web/src/host-channel-feed.ts`) follows `host_cpu` while started,
+  with the same shape as the long-poll feed, and falls back to the long poll on an incompatible server.
+
+The Stats page, the sidebar CPU and the Systems screen still read `GET /host-health/cpu`. HS2-A6AYZ7
+switches them to `createChannelHostCpuFeed`. Moving the hardware and machine-capacity feeds onto the
+`host` channel and removing those long polls are later stages of HS2-5K3XFW.

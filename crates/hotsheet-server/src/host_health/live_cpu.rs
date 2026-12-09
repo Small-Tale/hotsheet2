@@ -186,7 +186,7 @@ impl LiveCpu {
         });
     }
 
-    fn has_source(&self) -> bool {
+    pub(crate) fn has_source(&self) -> bool {
         self.source.with_lock(|slot| slot.is_some())
     }
 
@@ -256,9 +256,18 @@ pub(crate) fn follow_channel_demand(state: AppState) {
         let mut demand = state
             .realtime()
             .subscribe_demand(crate::realtime::ChannelName::Host);
+        // Without a per-core reader nothing samples, so a follower would wait for a first frame
+        // forever: give it the `unsupported` frame the long poll answers with, once.
+        let mut unsupported_sent = false;
         loop {
             if watched(&state) {
-                ensure_running(&state);
+                if state.host_health.live_cpu.has_source() {
+                    ensure_running(&state);
+                } else if !unsupported_sent {
+                    unsupported_sent = true;
+                    let mut mirrored = u64::MAX;
+                    mirror_frame(&state, &mut mirrored);
+                }
             }
             tokio::select! {
                 changed = demand.changed() => if changed.is_err() { return },

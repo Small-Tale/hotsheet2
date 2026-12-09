@@ -9,6 +9,7 @@ import {
   TurnStreamReplayGuard,
   withHumanActor,
 } from './api';
+import { RealtimeIncompatibleError } from './realtime-channel';
 import { serverInFlightCount } from './server-busy';
 
 /** A full ticket in the server's `ApiTicket` wire shape (crates/hotsheet-ticketing/src/wire.rs). */
@@ -1216,6 +1217,43 @@ it('allocates distinct transfer operation IDs on LAN HTTP, including failure the
     fetchMock.mockRestore();
     vi.unstubAllGlobals();
   }
+});
+
+describe('real-time channel transport (HS2-5K3XFW)', () => {
+  it('builds the channel socket URL under the same project path', () => {
+    expect(new Api('/__hotsheet/project-api/p').realtimeWebSocketUrl('host')).toBe(
+      'ws://localhost/__hotsheet/project-api/p/rt/host/ws',
+    );
+  });
+  it('long-polls the channel and maps a protocol mismatch to RealtimeIncompatibleError', async () => {
+    const reply = { protocol: 1, epoch: 'e', seq: 3, events: [], latest: [], reset: false };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(reply), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'other protocol', code: 'realtime_protocol_mismatch', protocol: 2 }), {
+          status: 409,
+        }),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'busy', code: 'other' }), { status: 409 }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const api = new Api('/api'),
+        query = new URLSearchParams({ topics: 'host_cpu' }),
+        abort = new AbortController();
+      await expect(api.realtimePoll('host', query, abort.signal)).resolves.toMatchObject({ seq: 3 });
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        '/api/rt/host/poll?topics=host_cpu',
+        expect.objectContaining({ signal: abort.signal }),
+      );
+      await expect(api.realtimePoll('host', query, abort.signal)).rejects.toBeInstanceOf(RealtimeIncompatibleError);
+      const other = api.realtimePoll('host', query, abort.signal);
+      await expect(other).rejects.toBeInstanceOf(ApiHttpError);
+      await expect(other).rejects.not.toBeInstanceOf(RealtimeIncompatibleError);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('project session close (HS2-ARJ9J1)', () => {

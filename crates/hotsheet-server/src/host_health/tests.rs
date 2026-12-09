@@ -1550,6 +1550,32 @@ mod server {
     }
 
     #[tokio::test]
+    async fn hs2_5k3xfw_a_follower_without_a_core_reader_gets_the_unsupported_frame() {
+        use crate::realtime::{ChannelName, Topics};
+        use std::time::Duration;
+        let (_dir, state) = state();
+        assert!(!state.host_health.live_cpu.has_source());
+        crate::host_health::live_cpu::follow_channel_demand(state.clone());
+        let topic = crate::host_health::live_cpu::HOST_CPU_TOPIC.to_owned();
+        let hub = state.realtime().hub(ChannelName::Host);
+        hub.demand().hold([&topic]);
+        let topics = Topics::new([topic]).unwrap();
+        let unsupported = async {
+            loop {
+                if let Some(latest) = hub.delta(None, &topics, &Default::default()).latest.first() {
+                    return latest.clone();
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let latest = tokio::time::timeout(Duration::from_secs(5), unsupported)
+            .await
+            .expect("a follower is told the host cannot sample");
+        assert_eq!(latest.data["status"], "unsupported");
+        assert!(!state.host_health.live_cpu.running());
+    }
+
+    #[tokio::test]
     async fn hs2_5k3xfw_a_host_channel_subscriber_alone_runs_the_cpu_sampler() {
         use crate::realtime::{ChannelName, Topics};
         use std::time::Duration;

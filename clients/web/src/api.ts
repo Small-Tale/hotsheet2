@@ -33,6 +33,8 @@ import type {
 } from './permission-notifications';
 import { prioritiesToWire } from './priority-wire';
 import { parseProviderUsageSnapshot } from './provider-allowances';
+import { RealtimeIncompatibleError } from './realtime-channel';
+import { parseRealtimePollReply, type RealtimeChannelName } from './realtime-protocol';
 import { observeRequest } from './request-observer';
 import { beginServerRequest, describeServerRequest, endServerRequest } from './server-busy';
 import {
@@ -4377,6 +4379,28 @@ export class Api {
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     url.searchParams.set('client', CHANGE_STREAM_CLIENT_ID);
     return url.toString();
+  };
+  /** A real-time channel's WebSocket (HS2-5K3XFW, docs/40); the web host bridges it like `/ws/sync`. */
+  realtimeWebSocketUrl = (channel: RealtimeChannelName) => {
+    const url = new URL(
+      `${this.origin}/rt/${channel}/ws`,
+      typeof location === 'undefined' ? 'http://localhost' : location.href,
+    );
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    return url.toString();
+  };
+  /**
+   * One real-time channel long poll (docs/40 §40.5). A server on another protocol version answers
+   * 409 `realtime_protocol_mismatch`, which rejects with {@link RealtimeIncompatibleError}.
+   */
+  realtimePoll = async (channel: RealtimeChannelName, query: URLSearchParams, signal: AbortSignal) => {
+    try {
+      return await this.parsed(parseRealtimePollReply, `/rt/${channel}/poll?${query}`, { signal }, false);
+    } catch (error) {
+      if (error instanceof ApiHttpError && error.status === 409 && error.code === 'realtime_protocol_mismatch')
+        throw new RealtimeIncompatibleError(error.message);
+      throw error;
+    }
   };
   pollEvents = (since?: number, signal?: AbortSignal, timeoutMs = 25_000) =>
     this.parsed(

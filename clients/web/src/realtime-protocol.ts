@@ -8,6 +8,8 @@
  * resumed and the client re-reads its state.
  */
 
+import { type ResponseParser, ServerResponseShapeError } from './server-response-parsers';
+
 /** Must match `REALTIME_PROTOCOL` in `crates/hotsheet-server/src/realtime/mod.rs`. */
 export const REALTIME_PROTOCOL = 1;
 
@@ -133,6 +135,13 @@ export function parsePollReply(value: unknown): RealtimePollReply | undefined {
     latest: latest as RealtimeLatestEvent[],
   };
 }
+
+/** {@link parsePollReply} as an API response parser: a wrong shape is a server response error. */
+export const parseRealtimePollReply: ResponseParser<RealtimePollReply> = (value) => {
+  const reply = parsePollReply(value);
+  if (!reply) throw new ServerResponseShapeError('real-time poll');
+  return reply;
+};
 
 /**
  * Where a client stands in one channel: its cursor (absent before the first handshake) and the
