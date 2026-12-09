@@ -172,7 +172,9 @@ describe.skipIf(!live)('HS2-HFEZ96 remote-mode renewal, revoked and host-not-ans
     return context;
   }
 
-  const captures = process.env.HOTSHEET_CAPTURE_DIR ?? tmpdir();
+  // HS2-FTHRV5: captures land in this file's own workspace (removed in afterAll) unless
+  // HOTSHEET_CAPTURE_DIR asks to keep them, never loose in the shared temp root.
+  const captureDir = () => process.env.HOTSHEET_CAPTURE_DIR ?? join(workspace, 'captures');
 
   /** Wide, medium, narrow and wide again, in light and dark: the screen must hold at every step. */
   async function captureEverywhere(page: Page, name: string, visible: () => Promise<void>) {
@@ -192,7 +194,10 @@ describe.skipIf(!live)('HS2-HFEZ96 remote-mode renewal, revoked and host-not-ans
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         );
         expect(overflow, `${name} ${label} ${scheme} scrolls sideways`).toBeLessThanOrEqual(0);
-        await page.screenshot({ path: join(captures, `hs2-hfez96-${name}-${label}-${scheme}.png`), fullPage: true });
+        await page.screenshot({
+          path: join(captureDir(), `hs2-hfez96-${name}-${label}-${scheme}.png`),
+          fullPage: true,
+        });
       }
     }
     await page.emulateMedia({ colorScheme: 'light' });

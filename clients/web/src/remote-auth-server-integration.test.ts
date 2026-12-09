@@ -56,6 +56,9 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
   let host: Server | undefined;
   let previousHome: string | undefined;
   let previousMode: string | undefined;
+  // HS2-FTHRV5: captures land in this file's own workspace (removed in afterAll) unless
+  // HOTSHEET_CAPTURE_DIR asks to keep them, never loose in the shared temp root.
+  const captureDir = () => process.env.HOTSHEET_CAPTURE_DIR ?? join(workspace, 'captures');
 
   beforeAll(async () => {
     previousHome = process.env.HOTSHEET_HOME;
@@ -275,11 +278,11 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       page.on('requestfailed', (request) => errors.push(`${request.url()}: ${request.failure()?.errorText}`));
       await page.goto(origin);
       await page.getByRole('heading', { name: 'Pair this browser with Hot Sheet' }).waitFor();
-      await page.screenshot({ path: join(tmpdir(), 'hs2-7dbjms-pairing-wide.png'), fullPage: true });
+      await page.screenshot({ path: join(captureDir(), 'hs2-7dbjms-pairing-wide.png'), fullPage: true });
       await page.setViewportSize({ width: 768, height: 900 });
-      await page.screenshot({ path: join(tmpdir(), 'hs2-7dbjms-pairing-medium.png'), fullPage: true });
+      await page.screenshot({ path: join(captureDir(), 'hs2-7dbjms-pairing-medium.png'), fullPage: true });
       await page.setViewportSize({ width: 375, height: 812 });
-      await page.screenshot({ path: join(tmpdir(), 'hs2-7dbjms-pairing-narrow.png'), fullPage: true });
+      await page.screenshot({ path: join(captureDir(), 'hs2-7dbjms-pairing-narrow.png'), fullPage: true });
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.getByRole('textbox', { name: 'Device name' }).fill('Synthetic browser UI');
       await page.getByRole('button', { name: 'Request Access' }).click();
@@ -290,7 +293,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       });
       await page.getByRole('button', { name: 'Continue After Approval' }).click();
       await page.waitForTimeout(1_000);
-      await page.screenshot({ path: join(tmpdir(), 'hs2-7dbjms-after-approval.png'), fullPage: true });
+      await page.screenshot({ path: join(captureDir(), 'hs2-7dbjms-after-approval.png'), fullPage: true });
       await page
         .getByText('Open a Hot Sheet Project')
         .waitFor({ timeout: 10_000 })
@@ -308,7 +311,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       await page.locator(`[data-checkout-root="${checkoutRoot}"]`).click();
       await page.getByText('Open a Hot Sheet Project').waitFor({ state: 'detached', timeout: 20_000 });
       expect(opens).toEqual([201]);
-      await page.screenshot({ path: join(tmpdir(), 'hs2-3hc9ht-remote-project-open.png'), fullPage: true });
+      await page.screenshot({ path: join(captureDir(), 'hs2-3hc9ht-remote-project-open.png'), fullPage: true });
     } finally {
       await browser.close();
     }
@@ -485,7 +488,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
   it('HS2-DXM0YN shows App Settings → Devices to a local admin and explains it to a plain session', async () => {
     expect(granted.host).toBeDefined();
     const browser = await chromium.launch({ headless: true });
-    const captures = process.env.HOTSHEET_CAPTURE_DIR ?? tmpdir();
+    const captures = captureDir();
     const capture = (name: string) => join(captures, `hs2-dxm0yn-${name}.png`);
     const signedIn = async (who: { session: string; csrf: string }) => {
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -578,7 +581,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
     const reader = granted.plain;
 
     const browser = await chromium.launch({ headless: true });
-    const captures = process.env.HOTSHEET_CAPTURE_DIR ?? tmpdir();
+    const captures = captureDir();
     const capture = (name: string) => join(captures, `hs2-bzhmev-${name}.png`);
     /** One signed-in page with the project open, recording every change event and device-list read. */
     const openAs = async (who: { session: string; csrf: string }) => {
@@ -681,7 +684,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
         env: { ...process.env, HOTSHEET_HOME: home },
       });
     const browser = await chromium.launch({ headless: true });
-    const captures = process.env.HOTSHEET_CAPTURE_DIR ?? tmpdir();
+    const captures = captureDir();
     const capture = (name: string) => join(captures, `hs2-a3tdnh-${name}.png`);
     try {
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });

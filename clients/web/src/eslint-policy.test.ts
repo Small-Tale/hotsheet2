@@ -736,6 +736,30 @@ describe('web ESLint policy', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('HS2-FTHRV5 keeps test captures out of the shared temp root', () => {
+    // Fixed-name screenshots written straight into tmpdir() piled up there and overwrote each other
+    // across concurrent runs. A capture goes to an opt-in directory or the test's own mkdtemp
+    // workspace, which its teardown removes.
+    const loose = [
+      /(?:\?\?|\|\|)\s*(?:os\.)?tmpdir\(\)/,
+      /\bjoin\(\s*(?:os\.)?tmpdir\(\)\s*,\s*['"\x60][^'"\x60]*\.(?:png|jpe?g|webp|webm|zip)['"\x60]/,
+    ];
+    const root = join(import.meta.dirname, '..');
+    const offenders: string[] = [];
+    const scan = (directory: string) => {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) scan(path);
+        else if (/\.(?:test|spec)\.[cm]?[jt]s$/.test(entry.name)) {
+          const source = readFileSync(path, 'utf8').replace(/^\s*(?:\/\/|\*).*$/gm, '');
+          if (loose.some((pattern) => pattern.test(source))) offenders.push(relative(root, path).split(sep).join('/'));
+        }
+      }
+    };
+    for (const directory of ['src', 'tests', 'scripts']) scan(join(root, directory));
+    expect(offenders).toEqual([]);
+  });
+
   it('HS2-1K6122 gives an action outcome through the toast, never an inline status line', () => {
     // The maintainer's rule (docs/ui-design-philosophy.md): a pressed action's success or failure is
     // announced through the app's toast. A component keeps a live region only for loading, a read
