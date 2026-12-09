@@ -84,7 +84,7 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(bar).toBeLessThan(free);
     expect(free).toBeLessThan(readings);
     // Each ops/s reading sits in its own placement cell so a narrow card can move it under its rate.
-    expect(card).toMatch(/host-stats-page__operations">\s*<span[^>]*>42 ops\/s</);
+    expect(card).toMatch(/host-stats-page__operations">\s*<span class="stable-value"[^>]*>.*?>42 ops\/s</s);
     const unknown = String(
       HostStatsPage({
         readings: { ...hostGaugeDemoReadings, disks: [{ ...hostGaugeDemoReadings.disks![0], free_bytes: null }] },
@@ -92,6 +92,47 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     );
     expect(unknown).toContain('Capacity unavailable');
     expect(unknown).not.toContain('host-stats-page__capacity');
+  });
+
+  it('HS2-KJH8H0 reserves a max-value template width for every storage and interface rate column', () => {
+    const markup = String(HostStatsPage({ readings: hostGaugeDemoReadings }));
+    const card = markup.slice(markup.indexOf('aria-label="External SSD storage statistics"'));
+    const readings = card.slice(
+      card.indexOf('host-stats-page__readings"'),
+      card.indexOf('data-host-hardware="network"'),
+    );
+    // Read and Write each hold a rate cell and an ops/s cell, each sized from its own template.
+    expect(readings.match(/data-stable-template="888\.8 MB\/s"/g)).toHaveLength(2);
+    expect(readings.match(/data-stable-template="888\.8 ops\/s"/g)).toHaveLength(2);
+    const grid = markup.slice(markup.indexOf('host-stats-page__network-grid'));
+    const interfaces = (grid.match(/data-network-interface=/g) ?? []).length;
+    expect(interfaces).toBeGreaterThan(0);
+    // Down and Up on every interface row; the header cells stay plain labels.
+    expect(grid.match(/data-stable-template="888\.8 MB\/s"/g)).toHaveLength(interfaces * 2);
+    expect(grid).toMatch(/data-align="end">\s*Down\s*</);
+  });
+
+  it('HS2-KJH8H0 leaves the ops/s cell empty when a storage card has no operation readings', () => {
+    const markup = String(
+      HostStatsPage({
+        readings: {
+          ...hostGaugeDemoReadings,
+          disks: undefined,
+          hardware: [
+            {
+              kind: 'disk',
+              name: 'Disk I/O',
+              status: 'ready',
+              summary: [{ label: 'Read', value: '3.8 MB/s', raw: 3.8e6 }],
+              devices: [],
+            },
+          ],
+        },
+      }),
+    );
+    expect(markup).toContain('data-stable-template="888.8 MB/s"');
+    expect(markup).not.toContain('data-stable-template="888.8 ops/s"');
+    expect(markup).toMatch(/host-stats-page__operations"><\/span>/);
   });
 
   it('HS2-1XG2G9 centers the Network I/O down/up totals on their own line under the title', () => {

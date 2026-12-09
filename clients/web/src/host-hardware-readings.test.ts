@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { type HostHardwareReadings, parseHostHardwareFrame } from './host-hardware-feed';
-import { formatByteRate, hostHardwareRows } from './host-hardware-readings';
+import {
+  BYTE_RATE_TEMPLATE,
+  formatByteRate,
+  hostHardwareRows,
+  OPERATION_RATE_TEMPLATE,
+} from './host-hardware-readings';
 import { demoHardwareFrame } from './ux-demo/host-gauge-fixtures';
 
 const now = Date.UTC(2026, 5, 1);
@@ -24,6 +29,36 @@ describe('I/O speeds in MB/s and GB/s only (HS2-NEJFE1)', () => {
       '2.5 GB/s',
       '5,000 GB/s',
     ]);
+  });
+});
+
+describe('max-value column templates (HS2-KJH8H0)', () => {
+  // Tabular digits draw every digit as wide as 8; a template is the widest shape its column expects.
+  const shape = (text: string) => text.replace(/\d/g, '8');
+  const fits = (text: string, template: string) => shape(text).length <= template.length;
+
+  it('covers every transfer rate below a thousand megabytes and every gigabyte rate below a hundred', () => {
+    expect(BYTE_RATE_TEMPLATE).toBe('888.8 MB/s');
+    for (const rate of [0, 1, 49_999, 5e4, 1.23e6, 99.95e6, 123.4e6, 888.8e6, 999.9e6, 1e9, 12.3e9, 99.9e9]) {
+      const text = formatByteRate(rate);
+      expect(fits(text, BYTE_RATE_TEMPLATE), text).toBe(true);
+    }
+  });
+
+  it('covers operation rates below a thousand a second, including the trickle floor', () => {
+    expect(OPERATION_RATE_TEMPLATE).toBe('888.8 ops/s');
+    const frame = demoHardwareFrame(now);
+    const readings = frame.readings!;
+    const disk = readings.disk.devices[0];
+    for (const ops of [0, 0.05, 1, 42.25, 888.8, 999.9]) {
+      const device = { ...disk, rates: { ...disk.rates, read_operations_per_second: ops } };
+      const rows = hostHardwareRows(
+        { frame: { ...frame, readings: { ...readings, disk: { ...readings.disk, devices: [device] } } } },
+        now,
+      );
+      const text = rows[0].devices[0].operations![0].value;
+      expect(fits(text, OPERATION_RATE_TEMPLATE), text).toBe(true);
+    }
   });
 });
 

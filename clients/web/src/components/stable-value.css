@@ -1,0 +1,25 @@
+/* HS2-KJH8H0: the value and an invisible max-value template share one grid cell, so the slot is never
+   narrower than the template. Tabular digits keep equal-length values the same width; Text inherits them. */
+.stable-value {
+  display: inline-grid;
+  min-inline-size: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.stable-value[data-align='end'] {
+  justify-items: end;
+}
+
+.stable-value[data-align='start'] {
+  justify-items: start;
+}
+
+.stable-value__template,
+.stable-value__value {
+  grid-area: 1 / 1;
+  min-inline-size: 0;
+}
+
+.stable-value__template {
+  visibility: hidden;
+}

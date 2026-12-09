@@ -15,13 +15,20 @@ import { ArrowDown, ArrowUp, Box, EthernetPort, HardDrive, type IconNode, Networ
 import { gpuDeviceGrid } from '../gpu-device-cells';
 import type { HostGaugeReadings } from '../host-gauges';
 import type { HostNetworkKind } from '../host-hardware-feed';
-import { HOST_HARDWARE_STATUS_LABELS, type HostHardwareReading, type HostHardwareRow } from '../host-hardware-readings';
+import {
+  BYTE_RATE_TEMPLATE,
+  HOST_HARDWARE_STATUS_LABELS,
+  type HostHardwareReading,
+  type HostHardwareRow,
+  OPERATION_RATE_TEMPLATE,
+} from '../host-hardware-readings';
 import { formatGlanceDuration, type HostCallout, type ProjectLiveSummary } from '../project-live-summary';
 import { formatBytes } from '../stats-this-mac';
 import { AiAllowanceSummary, type AiAllowanceSummaryProps } from './ai-allowance-summary';
 import { HostCallouts } from './host-callouts';
 import { HostResourceDial } from './host-resource-dial';
 import { HostResourceSummary } from './host-resource-summary';
+import { StableValue } from './stable-value';
 
 function paired(readings: readonly HostHardwareReading[] | undefined, label: string): HostHardwareReading | undefined {
   return readings?.find((reading) => reading.label === label);
@@ -30,6 +37,7 @@ function paired(readings: readonly HostHardwareReading[] | undefined, label: str
 /**
  * HS2-V16J2X: the Read and Write rows own their columns, independent of the drive name above. While
  * the card is wide enough each row reads label, rate, ops/s; a narrow card moves ops/s under its rate.
+ * HS2-KJH8H0: each rate and ops/s value is at least as wide as its max-value template, so the columns hold still.
  */
 function readingGrid(rates: readonly HostHardwareReading[] = [], operations: readonly HostHardwareReading[] = []) {
   const labels = [...new Set([...rates, ...operations].map((reading) => reading.label))];
@@ -40,13 +48,15 @@ function readingGrid(rates: readonly HostHardwareReading[] = [], operations: rea
           <Text variant="span" size="compact" tone="quiet">
             {label}
           </Text>,
-          <Text variant="span" size="compact" align="end" wrap="nowrap">
-            {paired(rates, label)?.value ?? '—'}
-          </Text>,
+          <StableValue value={paired(rates, label)?.value ?? '—'} template={BYTE_RATE_TEMPLATE} />,
           <span class="host-stats-page__operations">
-            <Text variant="span" size="compact" tone="quiet" wrap="nowrap">
-              {paired(operations, label)?.value ?? ''}
-            </Text>
+            {paired(operations, label) && (
+              <StableValue
+                value={paired(operations, label)?.value ?? ''}
+                template={OPERATION_RATE_TEMPLATE}
+                tone="quiet"
+              />
+            )}
           </span>,
         ])}
       </div>
@@ -294,12 +304,16 @@ function NetworkCard({ row }: { row: HostHardwareRow }) {
                     {device.name}
                   </Text>
                 </Row>,
-                <Text variant="span" size="compact" tone={tone} align="end" wrap="nowrap">
-                  {paired(device.readings, 'RX')?.value ?? '—'}
-                </Text>,
-                <Text variant="span" size="compact" tone={tone} align="end" wrap="nowrap">
-                  {paired(device.readings, 'TX')?.value ?? '—'}
-                </Text>,
+                <StableValue
+                  value={paired(device.readings, 'RX')?.value ?? '—'}
+                  template={BYTE_RATE_TEMPLATE}
+                  tone={tone}
+                />,
+                <StableValue
+                  value={paired(device.readings, 'TX')?.value ?? '—'}
+                  template={BYTE_RATE_TEMPLATE}
+                  tone={tone}
+                />,
               ];
             })}
           </div>

@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import type { HostCpuFrame } from '../src/host-cpu-feed';
 import type { HostHardwareFrame, HostNetworkKind } from '../src/host-hardware-feed';
+import { formatByteRate } from '../src/host-hardware-readings';
 import type { HostHealthSnapshot } from '../src/host-health';
 import { demoHardwareFrame } from '../src/ux-demo/host-gauge-fixtures';
 import { demoHostHealth } from '../src/ux-demo/live-section-fixtures';
@@ -117,7 +118,11 @@ async function expectTextsInside(card: Locator, label: string) {
   const boxes = await card.evaluate(async (root) => {
     await document.fonts.ready;
     const frame = root.getBoundingClientRect();
-    const texts = Array.from(root.querySelectorAll('[data-component="text"]')).map((node) => {
+    // A StableValue's invisible width template (HS2-KJH8H0) is not painted text.
+    const painted = Array.from(root.querySelectorAll('[data-component="text"]')).filter(
+      (node) => getComputedStyle(node).visibility !== 'hidden',
+    );
+    const texts = painted.map((node) => {
       const range = document.createRange();
       range.selectNodeContents(node);
       // A truncated name paints only inside its own box, ellipsis included.
@@ -814,6 +819,110 @@ test('HS2-5KN88Q shows several GPUs as cells: a dial over a VRAM bar, two per ro
       await expectTwoPerRow(4, `dials ${width}`);
       await expectTextsInside(devices, `dials ${width}`);
       await devices.screenshot({ path: testInfo.outputPath(`hs2-5kn88q-dials-dark-${step}-${width}.png`) });
+    }
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-KJH8H0 holds the Storage and Network I/O numeric columns still while their values change', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const snapshot = hostSnapshot(now);
+    snapshot.disks = [
+      {
+        id: 'disk-internal',
+        label: 'Macintosh HD',
+        mount: '/synthetic/volumes/internal',
+        store: false,
+        manual: false,
+        decision: 'included',
+        present: true,
+        status: 'normal',
+        reason: null,
+        free_bytes: 45 * GIB,
+        total_bytes: 460 * GIB,
+        consumption_bytes_per_hour: 0,
+        hours_to_full: null,
+      },
+    ];
+    // The reviewer's capture (1 MB/s over 36.1 MB/s, `<0.1 MB/s` interface rates), then frames whose values
+    // change length in every column.
+    const steps = [
+      { read: 1_000_000, write: 36_100_000, readOps: 55.3, writeOps: 59.8, down: 20_000, up: 30_000 },
+      { read: 123_400_000, write: 40_000, readOps: 9, writeOps: 0, down: 888_800_000, up: 5_400_000 },
+      { read: 0, write: 7_200_000, readOps: 888.8, writeOps: 170.2, down: 1_200_000, up: 0 },
+    ];
+    const frame = (step: (typeof steps)[number]) => {
+      const hardware = demoHardwareFrame(now);
+      const disk = {
+        read_bytes_per_second: step.read,
+        write_bytes_per_second: step.write,
+        read_operations_per_second: step.readOps,
+        write_operations_per_second: step.writeOps,
+      };
+      hardware.readings!.disk = {
+        status: 'ready',
+        aggregate: disk,
+        devices: [{ id: 'disk-internal', name: 'disk3', rates: disk }],
+      };
+      const link = { receive_bytes_per_second: step.down, transmit_bytes_per_second: step.up };
+      hardware.readings!.network = {
+        status: 'ready',
+        aggregate: link,
+        interfaces: [{ id: 'en0', name: 'en0', kind: 'ethernet', counted: true, rates: link }],
+      };
+      return hardware;
+    };
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { host, publish } = await openHostStatsPage(page, server, { snapshot, hardware: frame(steps[0]) });
+    const storage = host.locator('[aria-label="Macintosh HD storage statistics"]');
+    const network = host.locator('[aria-label="Active network interfaces"]');
+    await expect(storage.getByText('36.1 MB/s', { exact: true })).toBeVisible({ timeout: 30_000 });
+
+    /** Each numeric slot's left and right edge from its card's left edge, in reading order. The paged view
+     * can rest a subpixel off between frames; only movement inside the card is a column shift. */
+    const slots = (card: Locator) =>
+      card.evaluate((root) => {
+        const origin = root.getBoundingClientRect().left;
+        return [...root.querySelectorAll('.stable-value')].map((node) => {
+          const box = node.getBoundingClientRect();
+          return [Math.round((box.left - origin) * 2) / 2, Math.round((box.right - origin) * 2) / 2];
+        });
+      });
+    let current = 0;
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [index, width] of WIDTHS.entries()) {
+        await showProjectSidebarAt(page, width);
+        await settled(page, host);
+        const label = `${scheme} ${width}`;
+        const before = { storage: await slots(storage), network: await slots(network) };
+        expect(before.storage, label).toHaveLength(4);
+        expect(before.network, label).toHaveLength(2);
+        for (let turn = 0; turn < steps.length; turn++) {
+          current = (current + 1) % steps.length;
+          const step = steps[current];
+          publish(frame(step));
+          const values = storage.locator('.stable-value__value');
+          await expect(values.first()).toHaveText(formatByteRate(step.read));
+          await expect(network.locator('.stable-value__value').first()).toHaveText(formatByteRate(step.down));
+          // Every slot keeps its edges whatever the value: nothing in either card moves.
+          expect(await slots(storage), `${label} step ${current}`).toEqual(before.storage);
+          expect(await slots(network), `${label} step ${current}`).toEqual(before.network);
+          await expectTextsInside(storage, `${label} step ${current}`);
+          await expectTextsInside(network, `${label} step ${current}`);
+          await storage.screenshot({
+            path: testInfo.outputPath(`hs2-kjh8h0-${scheme}-${index}-${width}-storage-step${current}.png`),
+          });
+        }
+        await network.screenshot({ path: testInfo.outputPath(`hs2-kjh8h0-${scheme}-${index}-${width}-network.png`) });
+      }
     }
   } finally {
     await server.stop(page);

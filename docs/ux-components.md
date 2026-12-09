@@ -413,6 +413,13 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   whether an unavailable reading reads "Unavailable" or "N/A". A long caption can truncate with the
   full name as its title.
 
+- `StableValue` — **shipped** (HS2-KJH8H0, `components/stable-value.tsx`). A compact numeric
+  reading drawn over an invisible max-value template (`888.8 MB/s`, `888.8 ops/s`, from
+  `host-hardware-readings.ts`) in the same Kerf `Text` size, with tabular digits, so its slot never
+  narrows as the value changes. The template is hidden from assistive technology. A wider value
+  still shows whole. Host Stats uses it for the Storage rate and ops/s columns and the Network I/O
+  Down/Up columns.
+
 - `HostStatsPage` — **shipped** (HS2-NJE8DW, `components/host-stats-page.tsx`). The project
   sidebar's second `PagedView` page: Resources, a capacity card per present disk (HS2-TB428B), and
   active network interfaces in an "I/O" box with a fixed Interface/Down/Up grid (HS2-36NG1C,

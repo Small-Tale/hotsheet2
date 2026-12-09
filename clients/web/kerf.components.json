@@ -920,6 +920,71 @@
       }
     },
     {
+      "id": "stable-value",
+      "name": "StableValue",
+      "kind": "component",
+      "purpose": "A compact numeric reading whose slot is at least as wide as a max-value template (888.8 MB/s, 888.8 ops/s) in the same type, with tabular digits, so changing values never move neighboring columns (HS2-KJH8H0).",
+      "source": "src/components/stable-value.tsx",
+      "publicExports": [
+        {
+          "name": "StableValue"
+        }
+      ],
+      "sourceLinks": ["src/components/stable-value.tsx", "src/components/host-stats-page.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["feedback"],
+          "geometry": {
+            "margin": "none",
+            "border": "none",
+            "padding": "none"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": ["Hide the template from assistive technology; only the current value is read."]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/stable-value.tsx",
+        "composition": "src/components/stable-value.tsx"
+      },
+      "selection": {
+        "useWhen": [
+          "A frequently changing numeric reading sits in a grid column or beside other values that must not shift."
+        ],
+        "avoidWhen": ["The value is static copy or a label; use Kerf Text."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "ai-allowance-summary",
       "name": "AiAllowanceSummary",
       "kind": "component",

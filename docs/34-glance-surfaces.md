@@ -249,7 +249,10 @@ final annotation: the host/update metadata shares the Resources header's left ed
   included, present disk: the drive name on its own line, a compact usage bar with the free space beside
   it, vertically centered on the bar, and Read/Write rows of throughput and operations whose columns
   follow the card's own width, independent of the drive name; on a card too narrow for both, each
-  operations rate moves under its throughput (HS2-V16J2X). Network uses directional icons and fixed Interface/Down/Up columns;
+  operations rate moves under its throughput (HS2-V16J2X). Each throughput, operations and interface
+  Down/Up value is at least as wide as its column's widest expected value, `888.8 MB/s` or `888.8 ops/s`,
+  with tabular digits, so the columns hold still as values change; a wider value still shows whole
+  (HS2-KJH8H0, `StableValue`). Network uses directional icons and fixed Interface/Down/Up columns;
   interfaces whose real RX and TX rates are both zero are omitted (HS2-36NG1C, HS2-CS9NXD,
   HS2-TB428B). Under the Network heading its box is titled "I/O" (HS2-7NM16H), and its down/up totals are
   centered on their own line under the title, above the interface table (HS2-1XG2G9). Interfaces the

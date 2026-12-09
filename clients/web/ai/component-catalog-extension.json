@@ -3081,6 +3081,27 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "stable-value",
+      "name": "StableValue",
+      "kind": "component",
+      "purpose": "A compact numeric reading whose slot is at least as wide as a max-value template (888.8 MB/s, 888.8 ops/s) in the same type, with tabular digits, so changing values never move neighboring columns (HS2-KJH8H0).",
+      "useWhen": [
+        "A frequently changing numeric reading sits in a grid column or beside other values that must not shift."
+      ],
+      "avoidWhen": [
+        "The value is static copy or a label; use Kerf Text."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/stable-value.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "none",
+        "padding": "none"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "standby-screen",
       "name": "StandbyScreen",
       "kind": "component",

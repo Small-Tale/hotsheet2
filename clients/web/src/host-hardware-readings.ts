@@ -50,6 +50,13 @@ export function formatByteRate(rate: number): string {
 
 const bytesPerSecond = formatByteRate;
 
+/**
+ * HS2-KJH8H0: the widest transfer and operation rates a reading column is expected to show, the reviewer's
+ * `888.8 MB/s` and `888.8 ops/s`. Each numeric column is at least this wide, so it holds still as values change.
+ */
+export const BYTE_RATE_TEMPLATE = '888.8 MB/s';
+export const OPERATION_RATE_TEMPLATE = '888.8 ops/s';
+
 function reading(label: string, value: number | null, format: (value: number) => string): HostHardwareReading[] {
   return value === null ? [] : [{ label, value: format(value), raw: value }];
 }

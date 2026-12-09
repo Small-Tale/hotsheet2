@@ -141,6 +141,7 @@ import { demoModule as settingsWorkspace } from './settings-workspace-catalog-de
 import { demoModule as setupSettings } from './setup-settings-demo';
 import { demoModule as shellBanner } from './shell-banner-demo';
 import { demoModule as sourceStaleNoticeBanner } from './source-stale-notice-banner-demo';
+import { demoModule as stableValue } from './stable-value-demo';
 import { demoModule as standby } from './standby-demo';
 import { demoModule as standbySettings } from './standby-settings-demo';
 import { demoModule as statsDashboard } from './stats-dashboard-demo';
@@ -259,6 +260,7 @@ export const demoModules: readonly DemoModule[] = [
   projectSidebar,
   projectSummary,
   hostResourceDial,
+  stableValue,
   hostResourceSummary,
   hostStatsPage,
   aiAllowanceSummary,

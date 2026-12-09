@@ -397,7 +397,11 @@ test('HS2-7NM16H keeps the Network I/O box readings inside the box without overl
       const boxes = await card.evaluate(async (root) => {
         await document.fonts.ready;
         const frame = root.getBoundingClientRect();
-        const texts = Array.from(root.querySelectorAll('[data-component="text"]')).map((node) => {
+        // A StableValue's invisible width template (HS2-KJH8H0) is not painted text.
+        const painted = Array.from(root.querySelectorAll('[data-component="text"]')).filter(
+          (node) => getComputedStyle(node).visibility !== 'hidden',
+        );
+        const texts = painted.map((node) => {
           const range = document.createRange();
           range.selectNodeContents(node);
           // A truncated name paints only inside its own box, ellipsis included.
@@ -2515,7 +2519,10 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
         await expect(disk.getByText('42 ops/s', { exact: true })).toBeVisible();
         const [bytes, readOps, writeOps] = await disk.locator('.host-stats-page__readings').evaluate((grid) =>
           ['2 MB/s', '42 ops/s', '0 ops/s'].map((reading) => {
-            const cell = [...grid.children].find((item) => item.textContent.trim() === reading)!;
+            // Each rate is a StableValue; measure its painted value, not the width template (HS2-KJH8H0).
+            const cell = [...grid.querySelectorAll('.stable-value__value')].find(
+              (item) => item.textContent.trim() === reading,
+            )!;
             const text = document.createRange();
             text.selectNodeContents(cell);
             const { x, y, right } = text.getBoundingClientRect();
