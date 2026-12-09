@@ -143,7 +143,11 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
 
   it("HS2-NKXKVY separates every interface row's Down and Up values by a column gap", () => {
     const markup = String(HostStatsPage({ readings: hostGaugeDemoReadings }));
-    const grid = markup.slice(markup.indexOf('host-stats-page__network-grid'));
+    // Stop at the next section: Memory Bandwidth reuses the same MB/s slots (HS2-SR9AM4).
+    const start = markup.indexOf('host-stats-page__network-grid'),
+      end = markup.indexOf('Memory Bandwidth', start);
+    expect(end).toBeGreaterThan(start);
+    const grid = markup.slice(start, end);
     // Each row is a name cell then two end-aligned template-width value slots, one per column.
     const slots = grid.match(/class="stable-value" data-align="end" data-stable-template="888\.8 MB\/s"/g) ?? [];
     expect(slots).toHaveLength((grid.match(/data-network-interface=/g) ?? []).length * 2);
