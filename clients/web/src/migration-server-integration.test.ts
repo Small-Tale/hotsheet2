@@ -230,7 +230,13 @@ describe.skipIf(process.env.HOTSHEET_LIVE_SERVER !== '1')('background migration 
     } finally {
       for (const name of await readdir(resolve(home, 'instances')).catch(() => [] as string[])) {
         if (!name.endsWith('.json')) continue;
-        const instance = JSON.parse(await readFile(resolve(home, 'instances', name), 'utf8')) as { pid?: number };
+        // A server that is shutting down removes its own file between the listing and this read (HS2-KKQQZT).
+        const text = await readFile(resolve(home, 'instances', name), 'utf8').catch((error: unknown) => {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+          throw error;
+        });
+        if (text === undefined) continue;
+        const instance = JSON.parse(text) as { pid?: number };
         if (instance.pid) {
           try {
             process.kill(instance.pid, 'SIGTERM');
