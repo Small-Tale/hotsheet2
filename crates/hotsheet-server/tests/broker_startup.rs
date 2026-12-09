@@ -334,14 +334,39 @@ fn leaked_pipe() -> (std::os::fd::OwnedFd, std::os::fd::OwnedFd) {
     (read, write)
 }
 
-/// End of file on the read end: no process holds a writer any more.
-fn no_writer_left(read: &std::os::fd::OwnedFd) -> Result<(), std::io::Error> {
+/// End of file on the read end within `bound`: no process holds a writer any more.
+///
+/// HS2-PGA8Z8: the server's own short-lived children (a `git` it ran) inherit the pipe too
+/// and may still be exiting when the server has; under load one was seen still holding it
+/// right after the server stopped. They close it within moments, while the long-lived
+/// broker never would, so wait for the end of file (woken by it, no polling) rather than
+/// reading once.
+fn no_writer_left(read: &std::os::fd::OwnedFd, bound: Duration) -> Result<(), std::io::Error> {
     use std::os::fd::AsRawFd;
-    let mut byte = 0u8;
-    // SAFETY: reads at most one byte into a local buffer from a descriptor the test owns.
-    match unsafe { libc::read(read.as_raw_fd(), (&raw mut byte).cast(), 1) } {
-        0 => Ok(()),
-        _ => Err(std::io::Error::last_os_error()),
+    let deadline = Instant::now() + bound;
+    loop {
+        let mut byte = 0u8;
+        // SAFETY: reads at most one byte into a local buffer from a descriptor the test owns.
+        match unsafe { libc::read(read.as_raw_fd(), (&raw mut byte).cast(), 1) } {
+            0 => return Ok(()),
+            _ => {
+                let error = std::io::Error::last_os_error();
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if error.kind() != std::io::ErrorKind::WouldBlock || remaining.is_zero() {
+                    return Err(error);
+                }
+                let mut ready = libc::pollfd {
+                    fd: read.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                let wait_ms = i32::try_from(remaining.as_millis())
+                    .unwrap_or(i32::MAX)
+                    .max(1);
+                // SAFETY: one valid pollfd for a descriptor the test owns.
+                unsafe { libc::poll(&raw mut ready, 1, wait_ms) };
+            }
+        }
     }
 }
 
@@ -357,7 +382,7 @@ fn the_detached_broker_inherits_no_descriptor_from_the_server() {
     FsStore::init_git(&store, &StoreMetadata::new("HS")).unwrap();
     let project = hotsheet_tls::project_id(&store);
     let socket = hotsheet_terminals::broker_socket::socket_path(&home, &project).unwrap();
-    let _socket_files = SocketFiles(socket);
+    let socket_files = SocketFiles(socket);
     let binary = fixture.path().join("hotsheet-server");
     fs::copy(workspace_bin::path("hotsheet-server"), &binary).unwrap();
     // A fresh copy is a new executable to macOS: launch it once before `ready()` times it.
@@ -375,8 +400,29 @@ fn the_detached_broker_inherits_no_descriptor_from_the_server() {
         )["alive"],
         true
     );
+    let group = server.child.id();
     server.stop_server_only();
-    no_writer_left(&read).expect("the detached broker holds the server's descriptor");
+    let waited = no_writer_left(&read, Duration::from_secs(10));
+    // The broker, still hosting its terminal, outlived the wait: had it kept the pipe, the
+    // end of file never came.
+    assert_eq!(broker_identity(&socket_files.0)["terminals"], 1);
+    if let Err(error) = waited {
+        // Name what still runs in the server's process group, which holds every child.
+        let ps = Command::new("ps")
+            .args(["-A", "-o", "pid=,ppid=,pgid=,etime=,command="])
+            .output()
+            .unwrap();
+        let group = group.to_string();
+        let members: Vec<String> = String::from_utf8_lossy(&ps.stdout)
+            .lines()
+            .filter(|line| line.split_whitespace().nth(2) == Some(group.as_str()))
+            .map(str::to_owned)
+            .collect();
+        panic!(
+            "the detached broker holds the server's descriptor: {error:?}\n{}",
+            members.join("\n")
+        );
+    }
 }
 
 /// The `identity` the live broker on `socket` reports (HS2-H0WFJG).
