@@ -159,7 +159,7 @@ unavailable source, expired role generation and no live dispatcher each report a
 specific blocker. Reviewed shared document sections may run concurrently only
 after the integrator's schema-five publication. End and restart the dispatcher;
 the durable backlog and old source worktrees must remain available without a
-chat cue. HS2-K1QNGC owns this connected pilot and its measured throughput result;
+chat cue. HS2-K1QNGC recorded this connected pilot on 2026-12-09; HS2-H86J3G owns the measured throughput result;
 automated role/setup checks in HS2-7E5R4A do not substitute for it.
 
 ### Multi-collaborator attachment compaction recovery (HS2-RFJ1GN)

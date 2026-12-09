@@ -1,7 +1,7 @@
 # Integrator throughput baseline (2026-10-27)
 
 HS2-34PWSK measures existing workflow evidence. It does not establish an advantage over one
-terminal with background agents. That comparison belongs to HS2-K1QNGC. The original report's
+terminal with background agents. That comparison belongs to HS2-H86J3G (follow-up of HS2-K1QNGC). The original report's
 1.34 tickets/hour and bottleneck rankings were invalidated by Review return
 01M5YA13B4BVS4F62CTH7Z182Q: same-slug commits and later correction claims were joined to the
 wrong operations, and integrated commits were counted without completion and covering green CI.

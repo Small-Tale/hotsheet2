@@ -212,7 +212,7 @@ defines the affected package/browser gate, receipt invalidation, and full CI bou
 (HS2-RS0FFT). Configured development strategies require a reviewed, exact-tree
 test plan with selected checks, explicit deferrals, and receipt binding
 (HS2-RRNZYN). Controlled throughput and defect-detection validation remains
-HS2-DAA8AB/HS2-K1QNGC.
+HS2-DAA8AB/HS2-H86J3G.
 The measured browser-like test investigation is
 [dom-test-pilot-2026-11-10.md](dom-test-pilot-2026-11-10.md) (HS2-3FQNGT).
 The macOS file watcher start cost behind slow `coordination wait` readiness, and the
@@ -384,7 +384,7 @@ REST and MCP policy actions ship (HS2-7J2ZSE), as do provisional plan rows,
 An optional dispatcher can own assignment while the integrator keeps review, integration
 and CI, behind an explicit schema-four authority switch that fences older artifacts
 (HS2-TWZW7X); the three role skills and shared headless/GUI setup ship in HS2-7E5R4A,
-while the connected live rollout remains HS2-K1QNGC. Integrator-reviewed shared documents let independent work
+with the connected Claude/Codex pilot recorded in HS2-K1QNGC and throughput comparison in HS2-H86J3G. Integrator-reviewed shared documents let independent work
 declare distinct sections behind a schema-five fence, and code handoffs are checked against
 their declared scope (HS2-YHYNJ6).
 Real Codex/Claude continuous-loop acceptance is tracked in HS2-AJ7FJY.

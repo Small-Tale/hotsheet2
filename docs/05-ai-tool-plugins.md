@@ -3371,12 +3371,12 @@ HS2-VBFSZJ, and one codebase-map section edited by both HS2-MFYYJ9 and HS2-DEVEY
   schema five.
 
 The real-process tests prove this contract with separate CLI processes in disposable
-repositories; they are not the connected multi-session AI pilot, which HS2-K1QNGC owns, and
-no live pool is upgraded here.
+repositories; they are not the connected multi-session AI pilot, which HS2-K1QNGC recorded on
+2026-12-09 in a private synthetic fixture, and no live pool is upgraded here.
 
 The worker read model (HS2-DBECD0) consumes this authority. The tentative next
-plan (HS2-XCMAVT) uses the same coordination artifact; the live multi-session
-rollout (HS2-K1QNGC) remains separate work.
+plan (HS2-XCMAVT) uses the same coordination artifact; the connected multi-session
+pilot is HS2-K1QNGC, and ordinary-ticket throughput comparison is HS2-H86J3G.
 
 **Tentative worker next plan (HS2-XCMAVT).** An authority may replace an ordered
 plan through `coordination plan-replace`, authenticated

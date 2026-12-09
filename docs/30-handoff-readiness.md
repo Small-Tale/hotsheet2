@@ -59,8 +59,8 @@ note, release and mailbox Handoff steps in the shared worker skill.
 ## Measurement
 
 The frozen HS2-34PWSK cohort found 11 matched review returns among 55 matched
-handoffs (20%). It did not classify all omission causes. The HS2-K1QNGC live
-rollout will record counts of preflight failures by classification, repairs before
+handoffs (20%). It did not classify all omission causes. The HS2-H86J3G live
+measurement will record counts of preflight failures by classification, repairs before
 publication, published handoffs and downstream review-return rounds, then compare
 the matched return rate and latency to that bounded baseline. This implementation
 has synthetic transition tests, not live post-rollout observations; no throughput

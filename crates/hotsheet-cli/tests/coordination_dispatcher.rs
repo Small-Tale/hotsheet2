@@ -1476,3 +1476,215 @@ fn hs2_pwdxb6_legacy_integrator_assign_refuses_open_dependencies_and_names_them(
         Phase::Offered
     );
 }
+
+/// Reserves `ticket` for an exact worker generation under dispatcher authority.
+fn dispatch_to(
+    f: &Fixture,
+    worker: (&str, &str),
+    operation: &str,
+    ticket: &hotsheet_model::Ticket,
+    base: &str,
+    scope: &str,
+) -> std::process::Output {
+    let connection = git_connection_id(&f.store);
+    let native = ticket.id.to_string();
+    let args = f.coord(&[
+        "assign",
+        "--id",
+        "dispatcher",
+        "--session",
+        "dispatch-one",
+        "--worker",
+        worker.0,
+        "--worker-session",
+        worker.1,
+        "--operation",
+        operation,
+        "--connection",
+        &connection,
+        "--native-id",
+        &native,
+        "--slug",
+        &ticket.slug,
+        "--base",
+        base,
+        "--scope",
+        scope,
+    ]);
+    f.command(&args.iter().map(String::as_str).collect::<Vec<_>>())
+        .output()
+        .unwrap()
+}
+
+/// HS2-K1QNGC pilot conventions: two late workers each receive exactly one assignment;
+/// a worker that leaves before accepting is replaced only through inspected recovery,
+/// whose fenced reservation keeps its scope until the integrator retires it with mailbox
+/// `done`; then the replacement generation is refilled without any chat cue.
+#[test]
+fn hs2_k1qngc_recovered_reservation_holds_scope_until_retired_then_replacement_refills() {
+    let f = Fixture::new();
+    let first = f.ticket();
+    let second = f.ticket();
+    let base = git(&f.project, &["rev-parse", "HEAD"]);
+    enable_dispatcher(&f, &base);
+    register_with_lease(&f, "dispatcher", "dispatcher", "dispatch-one", "600");
+    let mut late_a = f.waiting(&[
+        "next",
+        "--role",
+        "worker",
+        "--id",
+        "wa",
+        "--session",
+        "wa-one",
+    ]);
+    let mut late_b = f.waiting(&[
+        "next",
+        "--role",
+        "worker",
+        "--id",
+        "wb",
+        "--session",
+        "wb-one",
+    ]);
+    succeeded(&dispatch_to(
+        &f,
+        ("wa", "wa-one"),
+        "op-a",
+        &first,
+        &base,
+        "a.txt",
+    ));
+    succeeded(&dispatch_to(
+        &f,
+        ("wb", "wb-one"),
+        "op-b",
+        &second,
+        &base,
+        "b.txt",
+    ));
+    for (waiting, worker, operation) in [(&mut late_a, "wa", "op-a"), (&mut late_b, "wb", "op-b")] {
+        let offered = waiting.result();
+        let active: Vec<_> = offered
+            .state
+            .assignments
+            .values()
+            .filter(|a| a.worker == worker && matches!(a.phase, Phase::Offered | Phase::Accepted))
+            .map(|a| a.id.clone())
+            .collect();
+        assert_eq!(active, [operation]);
+    }
+    // A worker holding an assignment gets no second one.
+    refused(
+        &dispatch_to(&f, ("wa", "wa-one"), "op-a2", &second, &base, "c.txt"),
+        "worker already has an active assignment",
+    );
+
+    // wa leaves before accepting; its replacement generation cannot register over the
+    // stale reservation until an inspected recovery fences it.
+    f.run(&[
+        "leave",
+        "--role",
+        "worker",
+        "--id",
+        "wa",
+        "--session",
+        "wa-one",
+    ]);
+    let replacement_register = f.coord(&[
+        "register",
+        "--role",
+        "worker",
+        "--id",
+        "wa",
+        "--session",
+        "wa-two",
+        "--lease-seconds",
+        "600",
+    ]);
+    refused(
+        &f.command(
+            &replacement_register
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+        )
+        .output()
+        .unwrap(),
+        "stale assignment requires explicit recovery",
+    );
+    let inspection = f.root.path().join("inspection.md");
+    fs::write(
+        &inspection,
+        "## Recovery inspection\n\nop-a was never accepted; no worktree or commit exists.\n",
+    )
+    .unwrap();
+    f.cli(&[
+        "edit",
+        &first.slug,
+        "--note-file",
+        inspection.to_str().unwrap(),
+    ]);
+    let evidence = f
+        .store
+        .read_ticket(&first.id)
+        .unwrap()
+        .notes
+        .last()
+        .unwrap()
+        .id
+        .to_string();
+    let recovered = integrator(
+        &f,
+        "recover",
+        &[
+            "--assignment",
+            "op-a",
+            "--evidence-note",
+            &evidence,
+            "--inspected",
+        ],
+    );
+    assert_eq!(recovered.state.assignments["op-a"].phase, Phase::Blocked);
+    register_with_lease(&f, "worker", "wa", "wa-two", "600");
+    // Recovery fences the reservation but keeps its scope until it is explicitly retired.
+    refused(
+        &dispatch_to(
+            &f,
+            ("wa", "wa-two"),
+            "op-a-replacement",
+            &first,
+            &base,
+            "a.txt",
+        ),
+        "held by pending assignment op-a",
+    );
+    integrator(&f, "mark", &["--assignment", "op-a", "--phase", "done"]);
+    let mut replacement = f.waiting(&[
+        "next",
+        "--role",
+        "worker",
+        "--id",
+        "wa",
+        "--session",
+        "wa-two",
+    ]);
+    succeeded(&dispatch_to(
+        &f,
+        ("wa", "wa-two"),
+        "op-a-replacement",
+        &first,
+        &base,
+        "a.txt",
+    ));
+    let refilled = replacement.result();
+    let assignment = refilled.state.active_assignment("wa").unwrap();
+    assert_eq!(assignment.id, "op-a-replacement");
+    assert_eq!(assignment.generation, "wa-two");
+    // The original record is preserved for audit, never rewritten.
+    assert_eq!(refilled.state.assignments["op-a"].phase, Phase::Done);
+    assert_eq!(
+        refilled.state.assignments["op-a"].recovery_note.as_deref(),
+        Some(evidence.as_str())
+    );
+    assert_eq!(refilled.state.assignments["op-b"].phase, Phase::Offered);
+}

@@ -645,7 +645,7 @@ Gate code and config
 changes still force the full fallback. The executor reports actual elapsed time
 beside the budget after success or failure. Covering main CI checks the deferred
 stages before completion. HS2-DAA8AB owns quiet-host selected-versus-full outcome
-comparison, and HS2-K1QNGC owns live throughput measurement.
+comparison, and HS2-H86J3G owns live throughput measurement.
 
 Run additional browser checks when an actual shared routing/rendering/state change,
 auth change, data format/migration, ambiguous dependency, or concrete failure needs
@@ -961,6 +961,6 @@ seconds per integration from package omission; this is not a measured throughput
 gain. The shared-host timings are indicative wall observations, without a CPU
 breakdown or a matched control. Claim-to-completion time and CI delay are recorded
 on HS2-RS0FFT after shipping. HS2-DAA8AB retains quiet-host comparisons and edge
-mutation validation; HS2-K1QNGC retains independent-session throughput measurement.
+mutation validation; HS2-H86J3G retains independent-session throughput measurement.
 Neither synthetic selection proof nor a green CI run establishes zero missed
 regressions. No customer content was copied.
