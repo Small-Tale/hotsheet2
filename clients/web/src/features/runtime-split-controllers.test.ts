@@ -816,7 +816,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions: noop,
         serverResolvedPermission: vi.fn(),
