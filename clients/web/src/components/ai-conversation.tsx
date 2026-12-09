@@ -383,7 +383,7 @@ export function embeddedComposerLayout(availableHeight: number | undefined): {
  * turn is doing and for how long, refreshed by the app's local render clock. After a bounded
  * silence it becomes a warning banner with the Stop action. The ticking line is not a live
  * region, so assistive technology is not interrupted every second; the stuck banner is a polite
- * status whose title changes at most once a minute. `compact` (a short drawer chat, HS2-SZZGC6)
+ * status whose title and detail change at most once a minute (HS2-2F5K7F). `compact` (a short drawer chat, HS2-SZZGC6)
  * gives the banner its one-line short form, still with the Stop action.
  */
 function ConversationTurnProgressLine({

@@ -3054,7 +3054,10 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   conversation state, so a tick updates only those text nodes, not the app (HS2-AP0W1V,
   `clients/web/src/turn-clock-text.ts`). A tick renders the app only when something a Kerf UI prop
   takes as a plain string changed: the progress state (for example a turn becoming stuck), the
-  stuck banner's title and detail, and the conversation dialog header's short progress.
+  stuck banner's title and detail, and the conversation dialog header's short progress. The stuck
+  banner's text is in whole units, so a stuck turn renders the app at most when a minute rolls
+  over; the dialog header still does once a second during the dialog chat's own turn's first
+  minute until Kerf text props accept a bound value (HS2-2F5K7F, KF-DV0HVG, HS2-STQPAD).
   "Now" is the project's server clock (HS2-GA5ASE): every stamped stream envelope samples
   `at_ms` against the browser's monotonic clock, the largest anchor seen (the least-delayed
   delivery) estimates the server's time, and it applies only when it differs from the browser
@@ -3068,9 +3071,10 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   errs low like any other sample; a response without a usable `Date` yields no sample, so no
   server version needs a new field.
   After 120 s without a stream event (300 s while a tool call is open) the pill becomes a warning
-  `StateBanner`, "No activity for 2m — may be stuck", naming what the turn was doing, with the
-  same Stop action as the toolbar when the drive can be interrupted. The pill is not a live
-  region; the stuck banner is a polite status whose title changes at most once a minute. The
+  `StateBanner`, "No activity for 2m — may be stuck", naming what the turn was doing in whole
+  units ("Running Bash · 5m"), with the same Stop action as the toolbar when the drive can be
+  interrupted. The pill is not a live region; the stuck banner is a polite status whose title and
+  detail change at most once a minute (HS2-2F5K7F). The
   dialog header, the drawer tab summary, and the terminal-grid chat tile show the short form
   ("Running Bash · 2m", "May be stuck · no activity for 2m"). In both presentations the
   transcript clears the floating composer (pill or stuck banner plus a draft of up to six rows) by

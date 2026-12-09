@@ -539,6 +539,30 @@ script is the per-chunk bubble morph. The keydowns over 16 ms in both rows are s
 `advances a running turn clock without re-rendering the app each second` pins zero app render
 passes over three ticks, and the HS2-G2AN7J spec now pins zero over twelve chunks.
 
+## A stuck turn's banner changes once a minute (HS2-2F5K7F)
+
+After HS2-AP0W1V, a turn that may be stuck still rendered the whole app once a second. Kerf UI
+5.0.0-beta.157's `StateBanner` takes `title` and `detail` only as plain strings, and the detail
+named what the turn was doing to the second (`Running Bash · 6m 2s`). The detail now uses whole
+units like its title (`Running Bash · 6m`). The banner is a polite `role="status"`, so this also
+stops its text changing, and being re-announced, every second. A stuck turn now renders the app
+only when a minute rolls over. The dialog header's `ToolbarText` description still renders the
+app once a second during the dialog chat's own turn's first minute. That waits on Kerf gap
+KF-DV0HVG (bound-value text props), adopted by HS2-STQPAD.
+
+Same profile, with a new row: the drawer chat's turn has been silent for 200 s, so its stuck
+banner shows while the dialog chat's composer is typed into (the fixture's `Stall` turn).
+2026-12-08, base HS2-AP0W1V. Idle dialog typing was 0.87-0.93 ms of script per key in all runs:
+
+| Dialog chat composer row | Measure                   | Before  | After (two runs) |
+| ------------------------ | ------------------------- | ------- | ---------------- |
+| Drawer turn stuck        | Script per key            | 1.54 ms | 0.70, 0.53 ms    |
+| Drawer turn stuck        | Main-thread tasks per key | 4.45 ms | 3.59, 3.13 ms    |
+
+The browser spec `keeps a stuck dialog turn from re-rendering the app each second` counts app
+render passes over ten clock ticks inside one minute: 10 before, 0 after. It also checks that the
+title, detail and header still advance when the minute rolls over.
+
 ## Rollout criteria
 
 First reduce the measured ticket and terminal rendering cost and capture

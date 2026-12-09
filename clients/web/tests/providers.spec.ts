@@ -28235,7 +28235,8 @@ async function runLongTurnUntilStuck(
     await expect(line).toContainText('May be stuck · no activity for 5m');
   } else {
     await expect(line).toContainText('may be stuck');
-    await expect(line).toContainText(/Running Bash · 5m \d+s/);
+    // The stuck detail is whole-unit (HS2-2F5K7F).
+    await expect(line).toContainText(/Running Bash · 5m(?! \d)/);
   }
   for (const width of widths) {
     await page.setViewportSize({ width, height: width < 640 ? 844 : 800 });
@@ -28834,7 +28835,8 @@ for (const [server, content] of [
     if ((await line.getAttribute('data-density')) === 'compact') {
       await expect(line).toContainText('May be stuck · no activity for 5m');
     } else {
-      await expect(line).toContainText(/Running Bash · 5m \d+s/);
+      // The stuck detail is whole-unit (HS2-2F5K7F).
+      await expect(line).toContainText(/Running Bash · 5m(?! \d)/);
     }
     await line.getByRole('button', { name: 'Stop Codex' }).click();
     await page
@@ -28978,6 +28980,50 @@ test('shows a conversation dialog turn working, then may-be-stuck with Stop (HS2
   const host = page.locator('[data-dialog-component="ai-conversation"]');
   await expect(host).toBeVisible();
   await runLongTurnUntilStuck(page, host, 'dialog', [1280, 390]);
+});
+
+// HS2-2F5K7F: a stuck turn's banner title and detail, and the dialog header's short progress, are
+// plain Kerf UI strings in whole units, so the turn clock no longer re-renders the app each second
+// while a turn may be stuck. It still renders it when a minute rolls over, and the text stays right.
+test('keeps a stuck dialog turn from re-rendering the app each second (HS2-2F5K7F)', async ({ page }) => {
+  await page.clock.install({ time: XV1VCR_T0 });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockProject(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
+  await page.getByRole('button', { name: 'Open Codex Conversation' }).click();
+  const host = page.locator('[data-dialog-component="ai-conversation"]');
+  await expect(host).toBeVisible();
+  await host.getByRole('textbox', { name: 'Message Codex' }).fill('Run the long test suite.');
+  const delivered = stampedToolEventDelivered(page);
+  await host.getByRole('textbox', { name: 'Message Codex' }).press('Enter');
+  const line = host.locator('.ai-conversation__composer .ai-conversation__turn-progress'),
+    banner = line.locator('[data-component="state-banner"]'),
+    header = host.locator('.kui-toolbar-text__description');
+  await expect(line).toHaveAttribute('data-state', 'tool');
+  await delivered;
+  await page.clock.runFor(305_000);
+  await expect(line).toHaveAttribute('data-state', 'stuck');
+  await expect(line).not.toHaveAttribute('data-density', 'compact');
+  const shown = async () => ({ banner: (await banner.innerText()).trim(), header: (await header.innerText()).trim() });
+  await expect(banner).toContainText('No activity for 5m — may be stuck');
+  await expect(banner).toContainText(/Running Bash · 5m(?! \d)/);
+  await expect(header).toHaveText('May be stuck · no activity for 5m');
+  const before = await shown();
+  await resetRenderMetrics(page, true);
+  // Ten clock ticks inside the same minute: before HS2-2F5K7F each one rendered the whole app.
+  for (let tick = 0; tick < 10; tick += 1) await page.clock.runFor(1_000);
+  expect(await renderPassOrigins(page)).toEqual([]);
+  expect((await renderMetrics(page))?.passes).toBe(0);
+  expect(await shown()).toEqual(before);
+  // The minute rolls over: the banner and header advance, which takes an app render.
+  await page.clock.runFor(60_000);
+  await expect(banner).toContainText('No activity for 6m — may be stuck');
+  await expect(banner).toContainText(/Running Bash · 6m(?! \d)/);
+  await expect(header).toHaveText('May be stuck · no activity for 6m');
+  expect((await renderMetrics(page))?.passes).toBeGreaterThan(0);
+  await page.screenshot({ path: 'target/visual-captures/hs2-2f5k7f-dialog-stuck-1280.png' });
 });
 
 test('sending from the conversation dialog clears its own draft, not the drawer chat draft (HS2-FC8G3P)', async ({

@@ -9554,7 +9554,8 @@ for (const value of [
     if (value === 'stuck') {
       await expect(turnProgress).toHaveAttribute('data-state', 'stuck');
       await expect(turnProgress).toContainText('No activity for 6m — may be stuck');
-      await expect(turnProgress).toContainText('Running Bash · 7m 53s');
+      // Whole units, like the title (HS2-2F5K7F).
+      await expect(turnProgress).toContainText(/Running Bash · 7m(?! \d)/);
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 900 });
         await expect(turnProgress.getByRole('button', { name: 'Stop Codex' })).toBeInViewport({ ratio: 1 });

@@ -479,6 +479,9 @@ function conversationDriveFixture(store: string) {
     model: string;
     effort: string;
     session_id?: string;
+    turn_id?: string;
+    turn_started_at_ms?: number;
+    last_event_at_ms?: number;
   };
   type DriveEvent = { cursor: number; kind: string; id: string; slug: string; turn?: Record<string, unknown> };
   let connections: Connection[] = [],
@@ -573,6 +576,20 @@ function conversationDriveFixture(store: string) {
         if (!current) return fulfill(route, { error: `no connection ${id}` }, 404);
         const running = replace({ ...current, busy: true });
         updated(running);
+        if (body.content?.startsWith('Stall')) {
+          // HS2-2F5K7F: a turn already silent past the stuck bound, so the chat shows its stuck banner at
+          // once. Left running without output; the test finishes it like a stream.
+          const silentSince = Date.now() - 200_000,
+            stalled = replace({
+              ...running,
+              turn_id: body.turn_id,
+              turn_started_at_ms: silentSince,
+              last_event_at_ms: silentSince,
+            });
+          updated(stalled);
+          streaming = { connection: stalled, turnId: body.turn_id };
+          return fulfill(route, stalled, 202);
+        }
         if (body.content?.startsWith('Stream')) {
           // Left running: the test streams chunks while it types, then finishes the turn.
           streaming = { connection: running, turnId: body.turn_id };
@@ -686,6 +703,24 @@ test('profiles per-keystroke latency in the AI conversation composer', async ({ 
     await type('dialog chat composer, drawer chat streaming', dialogComposer);
     clearInterval(streamTimer);
     streamTimer = undefined;
+    drive.finishStream();
+
+    // HS2-2F5K7F: type in the dialog chat while the drawer chat's turn may be stuck. Its banner's text
+    // is whole-unit, so the turn clock does not render the app each second.
+    await expect(dialog.locator('.ai-conversation__turn-progress')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(dialogComposer).toBeHidden();
+    await expect(embeddedComposer).toBeEnabled({ timeout: 15_000 });
+    await embeddedComposer.fill('Stall without output');
+    await embeddedComposer.press('Enter');
+    await expect(embedded.locator('.ai-conversation__turn-progress')).toHaveAttribute('data-state', 'stuck', {
+      timeout: 15_000,
+    });
+    await openDialog.click();
+    await expect(dialogComposer).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(800);
+    await type('dialog chat composer, drawer chat turn stuck', dialogComposer);
+    await dialogComposer.fill('');
     drive.finishStream();
   } finally {
     if (streamTimer) clearInterval(streamTimer);

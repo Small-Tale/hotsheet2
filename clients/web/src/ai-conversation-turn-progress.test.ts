@@ -102,18 +102,58 @@ describe('running turn timing (HS2-XV1VCR)', () => {
       state: 'stuck',
       label: 'No activity for 2m — may be stuck',
       short: 'May be stuck · no activity for 2m',
-      detail: 'Working · 2m 0s',
+      detail: 'Working · 2m',
     });
 
     const withTool = applyConversationEvent(state, output, 'turn-1', { at_ms: T0, in_flight_tool: bash });
     expect(conversationTurnProgress(withTool, connection(), T0 + TURN_STUCK_AFTER_MS)?.state).toBe('tool');
     expect(conversationTurnProgress(withTool, connection(), T0 + TOOL_STUCK_AFTER_MS)).toMatchObject({
       state: 'stuck',
-      detail: 'Running Bash · 4m 50s',
+      detail: 'Running Bash · 4m',
     });
     // A new event clears the stuck state.
     const resumed = applyConversationEvent(withTool, output, 'turn-1', { at_ms: T0 + TOOL_STUCK_AFTER_MS });
     expect(conversationTurnProgress(resumed, connection(), T0 + TOOL_STUCK_AFTER_MS + 1_000)?.state).toBe('working');
+  });
+
+  // HS2-2F5K7F: the stuck banner's title and detail are plain StateBanner strings and a polite status,
+  // so every text a stuck turn shows changes only when a minute rolls over, never at each clock tick.
+  it('keeps a stuck turn in whole units, changing only at the minute', () => {
+    const state = applyConversationEvent(
+      beginConversationTurn(EMPTY_CONVERSATION, 'turn-1', 'Hi', T0),
+      output,
+      'turn-1',
+      { at_ms: T0, in_flight_tool: bash },
+    );
+    const shown = (now: number) => {
+      const progress = conversationTurnProgress(state, connection(), now);
+      return (
+        progress && { state: progress.state, label: progress.label, short: progress.short, detail: progress.detail }
+      );
+    };
+    const first = shown(T0 + TOOL_STUCK_AFTER_MS);
+    expect(first).toEqual({
+      state: 'stuck',
+      label: 'No activity for 5m — may be stuck',
+      short: 'May be stuck · no activity for 5m',
+      detail: 'Running Bash · 4m',
+    });
+    // Every second up to the next minute boundary of either duration shows the same text.
+    for (let second = 1; second < 10; second += 1)
+      expect(shown(T0 + TOOL_STUCK_AFTER_MS + second * 1_000)).toEqual(first);
+    // The tool started 10 s into the turn, so its minute rolls over 10 s after the idle time's.
+    expect(shown(T0 + TOOL_STUCK_AFTER_MS + 10_000)?.detail).toBe('Running Bash · 5m');
+    expect(shown(T0 + TOOL_STUCK_AFTER_MS + 60_000)).toMatchObject({
+      label: 'No activity for 6m — may be stuck',
+      detail: 'Running Bash · 5m',
+    });
+    // Without a timed start, the detail names what the turn was doing and no duration.
+    const untimed = { ...EMPTY_CONVERSATION, turnTiming: { turnId: 'turn-1', lastEventAt: T0 } };
+    expect(conversationTurnProgress(untimed, connection(), T0 + TURN_STUCK_AFTER_MS)).toMatchObject({
+      state: 'stuck',
+      detail: 'Working',
+      timed: false,
+    });
   });
 
   it('waits for permission instead of becoming stuck', () => {

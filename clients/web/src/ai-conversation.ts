@@ -420,7 +420,10 @@ export interface ConversationTurnProgress {
   label: string;
   /** A tab or tile summary, for example `Running Bash · 2m`. */
   short: string;
-  /** For a stuck turn, what it was doing, for example `Running Bash · 6m 2s`. */
+  /**
+   * For a stuck turn, what it was doing in whole units, for example `Running Bash · 6m`: the stuck
+   * banner is a polite status, so its text changes at most once a minute (HS2-2F5K7F).
+   */
   detail?: string;
   /** Milliseconds since the turn's last stream event. */
   idleMs: number;
@@ -500,7 +503,9 @@ export function conversationTurnProgress(
       state: 'stuck',
       label: `No activity for ${formatTurnDurationShort(idleMs)} — may be stuck`,
       short: `May be stuck · no activity for ${formatTurnDurationShort(idleMs)}`,
-      detail,
+      // Whole units like the title: the banner's detail is a plain StateBanner string, so a
+      // per-second detail would re-render the app and re-announce the status each second (HS2-2F5K7F).
+      detail: short,
       idleMs,
       timed,
     };
