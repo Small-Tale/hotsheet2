@@ -630,3 +630,100 @@ test('HS2-V1EKWV reclaim keeps named binaries, linker inputs, and JUnit', { skip
   for (const name of ['hotsheet-cli', 'hotsheet-server', 'hotsheet-migrate'])
     assert.equal(readFileSync(join(root, 'target/debug', name), 'utf8'), name);
 });
+
+test('HS2-G172SG installs both Linux native dependency sets through the bounded retry helper', () => {
+  const nativeApt = workflow
+    .split('\n')
+    .filter((line) => /\bapt-get\b/u.test(line) && !line.includes('fonts-liberation'));
+  assert.deepEqual(nativeApt, [], 'native dependency steps call .github/scripts/apt-install-retry.sh');
+  const steps = workflow.split(/\n(?= {6}- name: )/u).filter((step) => step.includes('apt-install-retry.sh'));
+  assert.equal(steps.length, 2, 'the core and Tauri Linux legs both use the helper');
+  for (const step of steps) {
+    assert.match(step, /if: matrix\.os == 'linux'/u);
+    assert.match(step, /timeout-minutes: 30\n/u);
+    assert.match(step, /run: bash \.github\/scripts\/apt-install-retry\.sh libdav1d-dev /u);
+  }
+});
+
+test(
+  'HS2-G172SG re-runs apt-get update between bounded attempts and stops on a timeout',
+  { skip: process.platform === 'win32' || !['/usr/bin/timeout', '/bin/timeout'].some((path) => existsSync(path)) },
+  (t) => {
+    const script = fileURLToPath(new URL('../.github/scripts/apt-install-retry.sh', import.meta.url));
+    const dir = mkdtempSync(join(tmpdir(), 'hotsheet-apt-retry-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const fake = join(dir, 'apt-get');
+    // The fake records each call and answers from a per-call list of exit codes,
+    // reproducing the 404 (exit 100) a mid-publish mirror returns after a fresh update.
+    writeFileSync(
+      fake,
+      [
+        '#!/usr/bin/env bash',
+        'n=$(( $(wc -l < "$FAKE_DIR/calls" 2>/dev/null || echo 0) + 1 ))',
+        `printf '%s\\n' "$*" >> "$FAKE_DIR/calls"`,
+        'code=$(sed -n "${n}p" "$FAKE_DIR/codes")',
+        'if [[ "$code" == hang ]]; then sleep 30; fi',
+        'exit "${code:-0}"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    const run = (codes, packages = ['libdav1d-dev', 'nasm']) => {
+      rmSync(join(dir, 'calls'), { force: true });
+      writeFileSync(join(dir, 'codes'), `${codes.join('\n')}\n`);
+      let status = 0;
+      let stderr = '';
+      try {
+        execFileSync('bash', [script, ...packages], {
+          env: {
+            ...process.env,
+            APT_RETRY_SUDO: '',
+            APT_RETRY_APT_GET: fake,
+            APT_RETRY_BACKOFF_SECONDS: '0',
+            APT_RETRY_ATTEMPT_SECONDS: '1',
+            FAKE_DIR: dir,
+          },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+      } catch (error) {
+        status = error.status;
+        stderr = error.stderr.toString();
+      }
+      const calls = existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n') : [];
+      return { status, stderr, calls, verbs: calls.map((call) => call.split(' ')[4]) };
+    };
+    const sources = '-o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=-';
+
+    const first = run([0, 0]);
+    assert.equal(first.status, 0);
+    assert.deepEqual(first.calls, [`${sources} update`, `${sources} install -y libdav1d-dev nasm`]);
+
+    assert.deepEqual(run([0, 100, 0, 0]), {
+      status: 0,
+      stderr: '',
+      calls: [
+        `${sources} update`,
+        `${sources} install -y libdav1d-dev nasm`,
+        `${sources} update`,
+        `${sources} install -y libdav1d-dev nasm`,
+      ],
+      verbs: ['update', 'install', 'update', 'install'],
+    });
+    assert.deepEqual(run([100, 0, 0]).verbs, ['update', 'update', 'install']);
+
+    const exhausted = run([0, 100, 0, 100, 0, 100]);
+    assert.equal(exhausted.status, 1);
+    assert.deepEqual(exhausted.verbs, ['update', 'install', 'update', 'install', 'update', 'install']);
+    assert.match(exhausted.stderr, /::error::apt-get install failed after three bounded attempts: libdav1d-dev nasm/u);
+    assert.equal(exhausted.stderr.match(/::warning::/gu)?.length, 3);
+
+    const hung = run([0, 'hang', 0, 0]);
+    assert.equal(hung.status, 124);
+    assert.deepEqual(hung.verbs, ['update', 'install']);
+    assert.match(hung.stderr, /::error::apt-get timed out after 1s on attempt 1/u);
+
+    const empty = run([], []);
+    assert.equal(empty.status, 2);
+    assert.deepEqual(empty.calls, []);
+  },
+);

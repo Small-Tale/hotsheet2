@@ -126,11 +126,11 @@ jobs:
       - name: Install cargo-nextest
         uses: taiki-e/install-action@nextest
 
+      # HS2-G172SG: a mid-publish Ubuntu mirror can 404 on freshly indexed packages; retry with a re-update.
       - name: Install native build and Secret Service dependencies (Linux)
         if: matrix.os == 'linux'
-        run: |
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- update
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- install -y libdav1d-dev meson ninja-build cmake nasm libsecret-tools gnome-keyring dbus-user-session
+        timeout-minutes: 30
+        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm libsecret-tools gnome-keyring dbus-user-session
 
       - name: Install native build dependencies (macOS)
         if: matrix.os == 'macos'
@@ -437,9 +437,8 @@ jobs:
 
       - name: Install native build and WebKitGTK dependencies (Linux)
         if: matrix.os == 'linux'
-        run: |
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- update
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- install -y libdav1d-dev meson ninja-build cmake nasm libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+        timeout-minutes: 30
+        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
 
       - name: Install native build dependencies (macOS)
         if: matrix.os == 'macos'
