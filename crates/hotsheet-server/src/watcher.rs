@@ -4267,6 +4267,8 @@ mod freshness_tests {
     }
 
     fn wait_for_native_rearm(what: &str, mut done: impl FnMut() -> bool) {
+        // HS2-JP9ZBH: a saturated `fseventsd` fails here, named; the deadline starts after.
+        crate::require_fsevents_round_trip();
         let deadline = Instant::now() + native_deadline();
         while !done() {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
@@ -5094,6 +5096,11 @@ mod freshness_tests {
         hooks: super::StartupHooks,
         stream: Option<&InProcessStream>,
     ) -> super::WatchHandle {
+        // HS2-JP9ZBH: on the platform stream, a saturated `fseventsd` fails here, named,
+        // before the stream starts.
+        if stream.is_none() {
+            crate::require_fsevents_round_trip();
+        }
         super::spawn_watcher_in_scope_with_startup_hooks(
             target,
             WatcherBackend::Recommended,
@@ -5148,6 +5155,11 @@ mod freshness_tests {
         parent_monitor: bool,
         stream: Option<&InProcessStream>,
     ) -> (super::WatchHandle, crate::multistore::StoreEntry) {
+        // HS2-JP9ZBH: on the platform stream, a saturated `fseventsd` fails here, named,
+        // before the stream starts.
+        if stream.is_none() {
+            crate::require_fsevents_round_trip();
+        }
         let target = super::default_watch_target(state);
         let entry = target.entry.clone();
         let handle = super::spawn_watcher_in_scope_with_startup_hooks(
@@ -6579,6 +6591,8 @@ mod store_root_scope_tests {
     // `fseventsd` backlog the native proof came minutes late; the shared real-stream bound
     // only fails one that never comes.
     fn wait_for_native_rearm(what: &str, mut done: impl FnMut() -> bool) {
+        // HS2-JP9ZBH: a saturated `fseventsd` fails here, named; the deadline starts after.
+        crate::require_fsevents_round_trip();
         let deadline = Instant::now()
             + if cfg!(target_os = "macos") {
                 hotsheet_jobs::watch::REAL_STREAM_TEST_BOUND
@@ -6706,6 +6720,11 @@ mod store_root_scope_tests {
 
     /// Start the store watcher (on `stream` when given, HS2-70RN33) without waiting.
     fn start_store(root: &Path, watch_root: bool, stream: Option<&InProcessStream>) -> Watched {
+        // HS2-JP9ZBH: on the platform stream, a saturated `fseventsd` fails here, named,
+        // before the stream starts.
+        if stream.is_none() {
+            crate::require_fsevents_round_trip();
+        }
         let store = FsStore::open(root).unwrap();
         let state = crate::AppState::new(store, "secret".into()).unwrap();
         let events = state.events.subscribe();

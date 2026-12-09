@@ -754,6 +754,8 @@ mod tests {
     /// delivery that never comes; a backlogged `fseventsd` delivered minutes late.
     #[test]
     fn hs2_vn96j5_a_root_scoped_watch_records_only_ticket_files() {
+        // HS2-JP9ZBH: a saturated `fseventsd` fails here, named, before the stream starts.
+        crate::require_fsevents_round_trip();
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("linked");
         let shard = root.join("tickets").join("AB");

@@ -1203,6 +1203,27 @@ mod tests {
     /// backlog the test fails naming the stalled stage well inside the runner's limit.
     const REAL_STREAM_SMOKE_BOUND: std::time::Duration = std::time::Duration::from_secs(150);
 
+    /// HS2-JP9ZBH (HS2-9GGNQQ): fail at once with an `fseventsd saturated:` message when one
+    /// round trip through a raw `notify` FSEvents stream (not the shared watcher, so a
+    /// regression of ours is never blamed on the host) is over its cap. Returns at once off
+    /// macOS.
+    fn preflight() {
+        use notify::Watcher;
+        crate::fsevents_preflight::require_healthy(|dir, events| {
+            let mut watcher =
+                notify::recommended_watcher(move |delivery: notify::Result<notify::Event>| {
+                    if let Ok(event) = delivery {
+                        let _ = events.send(event.paths); // the probe may have finished
+                    }
+                })
+                .map_err(|error| error.to_string())?;
+            watcher
+                .watch(dir, notify::RecursiveMode::Recursive)
+                .map_err(|error| error.to_string())?;
+            Ok(watcher)
+        });
+    }
+
     /// The smoke test's shared deadline and the paths its real stream reported, each with
     /// when it was reported, for the stages' checks and the diagnostic a stalled stage fails
     /// with (HS2-7DXD4Y).
@@ -1213,7 +1234,10 @@ mod tests {
     }
 
     impl Smoke {
+        /// HS2-JP9ZBH: the deadline starts after `fseventsd` has answered one round trip
+        /// within its cap ([`preflight`]).
         fn new() -> Self {
+            preflight();
             let started = std::time::Instant::now();
             Self {
                 started,

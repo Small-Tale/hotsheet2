@@ -52,6 +52,9 @@ time.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# HS2-JP9ZBH: the FSEvents pre-flight probes through a raw `notify` stream, never our own
+# watcher, so a regression of ours is never blamed on the host.
+notify.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

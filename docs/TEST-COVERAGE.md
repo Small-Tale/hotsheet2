@@ -7400,8 +7400,13 @@ took N s (cap 30 s); real-stream watcher results on this host are not product ev
 skips. The bounds above are unchanged and start after the probe. Callers: `watch.rs` `Bound::new`
 (every test listed above except `hs2_y1xjdd_*`, which needs no stream), and in `hotsheet-server`
 the `hs2_bn9mmj_smoke_*` tests in `code_ref_watch.rs` and `watcher.rs` and
-`hs2_vn96j5_smoke_root_scope_*`. The decision and the probe loop are unit-tested with fake streams
-(`hs2_9ggnqq_*` in the helper, run by both crates); off macOS the probe returns at once.
+`hs2_vn96j5_smoke_root_scope_*`. HS2-JP9ZBH adds the remaining real-stream waits: in
+`watcher.rs`, `wait_for_native_rearm` (both test modules) and, on the platform stream only,
+`spawn_scoped`, `live_store_watcher` and `start_store`; `target_store_watch.rs`
+`hs2_vn96j5_a_root_scoped_watch_records_only_ticket_files`; and `hotsheet-aitools`
+`claude_transcript_usage.rs` `Smoke::new` (`hs2_jw6n67_*`). The decision and the probe loop are
+unit-tested with fake streams (`hs2_9ggnqq_*` in the helper, run by all three crates); off macOS
+the probe returns at once.
 
 Repro evidence: see the HS2-BN9MMJ status note for quiet and four-loop churn runs, retries off.
 

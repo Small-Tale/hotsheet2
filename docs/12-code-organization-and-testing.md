@@ -1104,14 +1104,17 @@ hotsheet-aitools/test-permission-vault`, then run `cargo nextest run -p hotsheet
 100 s, and a fresh stream sometimes received nothing for 300 s. The real-stream watcher tests then
 failed at their bound in a way that read like a product regression. Each macOS real-stream test
 (`hotsheet-jobs` `watch.rs` `Bound::new`; `hotsheet-server` `code_ref_watch.rs` and `watcher.rs`
-smoke tests) therefore first calls `crates/test-support/fsevents_preflight.rs`. It starts a raw
+smoke tests, the `watcher.rs` native-rearm waits and platform-stream starts, and the
+`target_store_watch.rs` real-stream test; `hotsheet-aitools` `claude_transcript_usage.rs`
+`Smoke::new`, HS2-JP9ZBH) therefore first calls `crates/test-support/fsevents_preflight.rs`. It starts a raw
 `notify` stream on a fresh temporary directory, not Hot Sheet's `PathWatcher`, so a regression of
 ours is never blamed on the host. It writes a marker at once and every second, and times the first
 delivery. A healthy round trip takes 0.3-1.3 s. Over the 30 s cap, or with no delivery or no
 stream, the test fails at once with `fseventsd saturated: first delivery took N s (cap 30 s);
 real-stream watcher results on this host are not product evidence`. We chose to fail rather than
 skip: a skip would let the gate pass without evidence, and the message keeps the failure from
-reading as a regression. The test's own bound (300 s, 150 s for the server's push smoke test) is
+reading as a regression. The test's own bound (300 s; 150 s for the server's push smoke test and
+the transcript smoke test) is
 unchanged and starts after the probe. Off macOS the probe returns at once, so Linux CI is
 unaffected. The probe is measured once per test process and removes its temporary directory.
 

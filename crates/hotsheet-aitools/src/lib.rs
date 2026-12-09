@@ -19,6 +19,10 @@ pub mod claude_transcript_usage;
 pub mod codex;
 pub mod codex_rollout_watch;
 pub mod drive;
+/// HS2-JP9ZBH (HS2-9GGNQQ): the FSEvents round-trip pre-flight of the real-stream smoke test.
+#[cfg(test)]
+#[path = "../../test-support/fsevents_preflight.rs"]
+mod fsevents_preflight;
 pub mod host;
 pub mod launch_safety;
 pub mod launched_env;
