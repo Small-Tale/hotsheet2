@@ -7458,6 +7458,9 @@ Repro evidence: see the HS2-BN9MMJ status note for quiet and four-loop churn run
 - HS2-E6642S verifies that a queued removal notification cannot confirm the replacement vnode.
   The transition test waits for the callback to observe and hold the exact replacement before
   renaming it, then verifies that the parent is registered while the root is absent.
+- HS2-ET0TWJ: ten rounds each of the grandparent and the great-grandparent moved away and straight
+  back are reported with the root and parent registrations intact, while 100 entries created and
+  removed in the grandparent run no handler of their own;
 - a watch started before its directory and parent exist reports their creation, and a dropped watch
   reports nothing more;
 - `hs2_azfcb6_measure_records_routed_with_and_without_the_parent_stream` (ignored) counts the
@@ -7472,8 +7475,8 @@ HS2-PR9X5H runs it) through its public
 API: churn beside and inside the root reports nothing before the next move; the root moved away and
 back, removed and recreated; the parent removed, recreated and a store created inside it, then
 moved inside the new parent (the watch re-anchored); the parent moved away and back; the
-grandparent removed and the chain recreated at once; on Linux the grandparent flipped away and
-back; ten rounds each of root flips, parent flips and parent removal with recreation without
+grandparent removed and the chain recreated at once; on Linux and macOS (HS2-ET0TWJ) the
+grandparent flipped away and back; ten rounds each of root flips, parent flips and parent removal with recreation without
 waiting; a dropped watch reports nothing more.
 
 ### Root watch plan off macOS (HS2-CRXWR9)

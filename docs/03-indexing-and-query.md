@@ -238,9 +238,14 @@ folder on a development Mac) to the server only to be dropped. Instead a root wa
 (`hotsheet_jobs::watch::RootWatch`) holds kqueue vnode filters on the store root (removed, renamed,
 revoked) and on its parent's entries (`NOTE_WRITE` fires for an entry added, removed or renamed,
 never for anything deeper), plus the parent being moved or removed; while the parent is missing it
-watches the nearest existing ancestor's entries. It reports only when the directory object at the
-store path changed (device and inode, or present and absent) or the root or its parent moved, so
-churn beside the store delivers nothing. Each wake registers again while the old registration stays
+watches the nearest existing ancestor's entries. Every ancestor above that anchor is held for its own
+removal, rename or revoke only (HS2-ET0TWJ), so a grandparent moved away and straight back, which
+leaves the root and parent objects in place while FSEvents drops the writes made meanwhile, is
+reported as well. It reports only when the directory object at the store path changed (device and
+inode, or present and absent) or the root or one of its ancestors moved, so churn beside the store
+delivers nothing. The object it compares is the one the current registration holds, not a later
+lookup, so a path that changes again while a registration is renewed is still reported once the
+registration catches up (HS2-ET0TWJ). Each wake registers again while the old registration stays
 in place and collects events raised in between, so a move away and straight back is still reported.
 FSEvents' own `kFSEventStreamCreateFlagWatchRoot` was measured first and rejected: it dropped about
 one in six root-changed notices when the store or its parent moved away and back, sometimes several

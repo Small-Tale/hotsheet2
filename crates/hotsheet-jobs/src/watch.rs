@@ -2401,9 +2401,9 @@ mod tests {
     /// and recreated; its parent removed, recreated and a store created inside it; the
     /// parent moved away and back; the grandparent removed and the whole chain recreated;
     /// and rapid flips of each, are all reported, and the watch keeps reporting afterwards
-    /// (it re-anchored on the new parent). On Linux the grandparent moved away and back is
-    /// reported too (macOS kqueue and Windows watch no higher than the grandparent's
-    /// entries).
+    /// (it re-anchored on the new parent). On Linux and macOS (HS2-ET0TWJ) the grandparent
+    /// moved away and back is reported too (Windows watches no higher than the
+    /// grandparent's entries).
     #[test]
     fn hs2_crxwr9_a_root_watch_follows_its_path_through_its_ancestors() {
         if !RootWatch::supported() {
@@ -2468,7 +2468,7 @@ mod tests {
         fs::rename(&away, &root).unwrap();
         watched.reports("moved back after the chain returned");
 
-        if cfg!(target_os = "linux") {
+        if cfg!(any(target_os = "linux", target_os = "macos")) {
             let grandparent_away = base.join("g-away");
             fs::rename(&grandparent, &grandparent_away).unwrap();
             fs::rename(&grandparent_away, &grandparent).unwrap();

@@ -18,6 +18,11 @@
 //! - its parent's entries (`NOTE_WRITE` on a directory fires when an entry is added,
 //!   removed or renamed, never for changes deeper down), and the parent being deleted or
 //!   renamed. While the parent is missing, the nearest existing ancestor's entries.
+//! - every ancestor above that one being deleted, renamed or revoked (HS2-ET0TWJ): a
+//!   grandparent moved away and straight back leaves every other watched object in place,
+//!   while the path-based stream drops the writes made while it was away. Only the
+//!   ancestors' own leave notices are registered, never their entries, so churn beside the
+//!   parent stays silent.
 //!
 //! After every wake the path is resolved again and the registrations are renewed while the
 //! old ones stay in place, collecting any event raised in between, so a move away and
@@ -149,11 +154,18 @@ impl Drop for Held {
 }
 
 /// What one registration watches: the parent's entries (or, while the parent is missing,
-/// the nearest existing ancestor's) and the directory itself when it exists.
+/// the nearest existing ancestor's), the directory itself when it exists, and every
+/// ancestor above the anchor for its own move or removal (HS2-ET0TWJ).
 struct Registration {
     anchor: Option<(PathBuf, Held)>,
     root: Option<Held>,
+    /// The anchor's ancestors that could be registered; one that cannot be opened (no
+    /// search permission, say) is left out rather than failing the whole watch.
+    ancestors: Vec<(PathBuf, Held)>,
 }
+
+/// The vnode notices that mean a directory left its path.
+const LEFT_ITS_PATH: u32 = libc::NOTE_DELETE | libc::NOTE_RENAME | libc::NOTE_REVOKE;
 
 impl Registration {
     fn open(kq: libc::c_int, root: &Path) -> Self {
@@ -162,12 +174,19 @@ impl Registration {
                 libc::NOTE_WRITE | libc::NOTE_DELETE | libc::NOTE_RENAME | libc::NOTE_REVOKE;
             Held::open(kq, &path, fflags).map(|held| (path, held))
         });
-        let root = Held::open(
-            kq,
+        let ancestors = anchor
+            .iter()
+            .flat_map(|(path, _)| path.ancestors().skip(1))
+            .filter_map(|path| {
+                Held::open(kq, path, LEFT_ITS_PATH).map(|held| (path.to_path_buf(), held))
+            })
+            .collect();
+        let root = Held::open(kq, root, LEFT_ITS_PATH);
+        Self {
+            anchor,
             root,
-            libc::NOTE_DELETE | libc::NOTE_RENAME | libc::NOTE_REVOKE,
-        );
-        Self { anchor, root }
+            ancestors,
+        }
     }
 
     /// Whether the registered objects are still the ones at their paths. A change that
@@ -186,20 +205,27 @@ impl Registration {
             Some(held) => identity(root) == Some(held.identity),
             None => !root.exists(),
         };
-        anchor_current && root_current
+        // The ancestors follow from the anchor's path, so only their objects can differ.
+        let ancestors_current = self
+            .ancestors
+            .iter()
+            .all(|(path, held)| identity(path) == Some(held.identity));
+        anchor_current && root_current && ancestors_current
     }
 
     /// Whether `event` means the directory left its path, even if it is back by now: the
-    /// directory itself or the ancestor holding its path was renamed, removed or revoked.
+    /// directory itself or any ancestor holding its path was renamed, removed or revoked.
     /// New entries in the parent (`NOTE_WRITE`) are not: the path is compared instead.
     fn moved_the_root(&self, event: &libc::kevent) -> bool {
         if event.filter != libc::EVFILT_VNODE {
             return false;
         }
         let is = |held: &Held| event.ident == held.fd as usize;
-        let moved = event.fflags & (libc::NOTE_DELETE | libc::NOTE_RENAME | libc::NOTE_REVOKE);
+        let moved = event.fflags & LEFT_ITS_PATH != 0;
         self.root.as_ref().is_some_and(is)
-            || (moved != 0 && self.anchor.as_ref().is_some_and(|(_, held)| is(held)))
+            || (moved
+                && (self.anchor.as_ref().is_some_and(|(_, held)| is(held))
+                    || self.ancestors.iter().any(|(_, held)| is(held))))
     }
 }
 
@@ -294,21 +320,27 @@ fn run(
     ready: std::sync::mpsc::Sender<()>,
     #[cfg(test)] mut report: Option<ReportObserver>,
 ) {
-    let mut last = identity(root);
     let Some((mut registration, mut moved)) = reregister(kq, root, None) else {
         return;
     };
+    // HS2-ET0TWJ: the object at the path is the one the registration validated, never a
+    // later lookup. A lookup made after the path changed again would record the new object
+    // as seen while the registration still holds the old one; the wake that re-registers on
+    // the new object would then compare equal and report nothing.
+    let held_root =
+        |registration: &Registration| registration.root.as_ref().map(|root| root.identity);
+    let mut last = held_root(&registration);
     let _ = ready.send(()); // the receiver may be gone; nothing to tell
     loop {
-        let now = identity(root);
+        let now = held_root(&registration);
         if moved || now != last {
             last = now;
             handler();
             #[cfg(test)]
             if let Some(report) = &mut report {
                 report(ReportedVnodes {
-                    root: now,
-                    held_root: registration.root.as_ref().map(|root| root.identity),
+                    root: identity(root),
+                    held_root: now,
                     held_anchor: registration
                         .anchor
                         .as_ref()
@@ -634,6 +666,50 @@ mod tests {
             fs::rename(&moved_parent, &parent).unwrap();
             watched.reports(&format!("parent flip {round}"));
         }
+    }
+
+    /// HS2-ET0TWJ: a grandparent (or a higher ancestor) moved away and straight back leaves
+    /// the root and its parent in place, yet it is reported, every time; entries created and
+    /// removed in the grandparent are not.
+    #[test]
+    fn hs2_et0twj_an_ancestor_moved_away_and_back_is_reported() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = hotsheet_sync::paths::canonicalize(temp.path()).unwrap();
+        let great = base.join("great");
+        let grand = great.join("grand");
+        let parent = grand.join("projects");
+        let store = parent.join("store.hs2");
+        fs::create_dir_all(store.join("tickets")).unwrap();
+        let (root_identity, anchor) = (identity(&store).unwrap(), identity(&parent).unwrap());
+        let watched = watch(&store);
+
+        for index in 0..100 {
+            let entry = grand.join(format!("entry-{index}"));
+            fs::create_dir(&entry).unwrap();
+            fs::remove_dir(&entry).unwrap();
+        }
+        let grand_away = great.join("grand-away");
+        let great_away = base.join("great-away");
+        for round in 0..10 {
+            fs::rename(&grand, &grand_away).unwrap();
+            fs::rename(&grand_away, &grand).unwrap();
+            watched.reports_registration(
+                &format!("grandparent flip {round}"),
+                Some(root_identity),
+                anchor,
+            );
+            fs::rename(&great, &great_away).unwrap();
+            fs::rename(&great_away, &great).unwrap();
+            watched.reports_registration(
+                &format!("great-grandparent flip {round}"),
+                Some(root_identity),
+                anchor,
+            );
+        }
+        // The churn ran no handler of its own: each flip above ran it once or twice (the
+        // rename away and, when it lands after the re-registration, the one back).
+        let count = watched.count.load(Ordering::SeqCst);
+        assert!((20..=40).contains(&count), "{count} handler runs");
     }
 
     /// HS2-AZFCB6: a watch can start before its directory or parent exists, and dropping it
