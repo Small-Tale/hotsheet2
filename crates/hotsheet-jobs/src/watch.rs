@@ -1034,7 +1034,8 @@ mod tests {
     /// service can start a stream late, and a write made before that is never reported,
     /// while a rewrite after the start is. Every write a test checks against a marker was
     /// made before the marker's first write, so the ordering argument (HS2-BN9MMJ) holds.
-    /// A stalled stage fails with its name, the time spent and the last paths seen.
+    /// A stalled stage fails with its name, the time spent and the last paths seen. A
+    /// directory cannot be rewritten, so waiting for one fails at once (HS2-Y1XJDD).
     /// The platform calls a backlog holds up (a stream's start, restart and stop) run on
     /// their own thread within the same deadline ([`Bound::call`]).
     struct Bound {
@@ -1162,6 +1163,15 @@ mod tests {
             content_only: bool,
             stage: &str,
         ) -> Vec<PathBuf> {
+            // HS2-Y1XJDD: a directory's event cannot be made again, and a loaded `fseventsd`
+            // sometimes never delivered a new directory's creation, so such a wait ran to the
+            // bound. A test waits for a file in it, or through a marker, instead.
+            assert!(
+                !awaited.is_dir(),
+                "{stage}: {} is a directory, whose event cannot be rewritten; wait for a file \
+                 or through a marker instead",
+                awaited.display()
+            );
             let mut seen: Vec<PathBuf> = Vec::new();
             loop {
                 match receiver.recv_timeout(self.remaining().min(Duration::from_secs(1))) {
@@ -1182,7 +1192,6 @@ mod tests {
                     }
                     Ok(Err(_)) => {}
                     Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < self.deadline => {
-                        // A directory is awaited without a rewrite.
                         if let Ok(contents) = fs::read(awaited) {
                             fs::write(awaited, contents).unwrap();
                         }
@@ -1393,16 +1402,18 @@ mod tests {
         let bound = Bound::new();
         let (_watcher, receiver) =
             bound.watching("the start", &[(&root, RecursiveMode::Recursive)]);
-        // HS2-6PCZ7V: the directory's creation cannot be rewritten, so the stream is proven
-        // live first.
+        // HS2-6PCZ7V: the stream is proven live first, so the directory is created after
+        // the start.
         bound.live(&receiver, &root, "the first delivery");
         let created = root.join("later/deeper");
         fs::create_dir_all(&created).unwrap();
-        // Linux adds the watch of a new directory when it sees the directory appear.
-        bound.sees(&receiver, &root.join("later"), "the created directory");
         let file = created.join("file");
         // Each attempt ends at a marker in the watched root (HS2-BN9MMJ: ordered delivery,
-        // not a quiet window); Linux may miss a write made before the new watch is armed.
+        // not a quiet window). Linux adds the watch of a new directory when it sees the
+        // directory appear, and may miss a write made before that watch is armed; the next
+        // attempt's write is reported. HS2-Y1XJDD: there is no separate wait for the
+        // directory's own event. A loaded `fseventsd` took over 100 s per delivery and
+        // sometimes never delivered that creation, so each sequential wait risked the bound.
         for attempt in 0.. {
             fs::write(&file, attempt.to_string()).unwrap();
             let marker = root.join(format!("marker-{attempt}"));
@@ -1415,6 +1426,43 @@ mod tests {
             }
             assert!(attempt < 20, "no event under a directory created later");
         }
+    }
+
+    /// HS2-Y1XJDD: a wait for a directory fails at once, naming its stage, instead of
+    /// running to the bound on a creation event the platform may never deliver. No stream
+    /// is needed: the check comes before the first receive.
+    #[test]
+    fn hs2_y1xjdd_a_wait_for_a_directory_fails_at_once() {
+        let root = tempfile::tempdir().unwrap();
+        let root = real(root.path());
+        let (_sender, receiver) = mpsc::channel::<Delivery>();
+        let bound = Bound::new();
+        for content_only in [true, false] {
+            let started = Instant::now();
+            let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                bound.wait(&receiver, &root, content_only, "the directory");
+            }))
+            .expect_err("a wait for a directory must fail");
+            assert!(started.elapsed() < Duration::from_secs(1));
+            let message = failure
+                .downcast_ref::<String>()
+                .expect("a formatted failure");
+            assert!(
+                message.starts_with("the directory: ") && message.contains("is a directory"),
+                "{message}"
+            );
+        }
+        // A file still waits for its event (here: the channel's first delivery).
+        let file = root.join("file");
+        fs::write(&file, b"x").unwrap();
+        let (sender, receiver) = mpsc::channel::<Delivery>();
+        sender
+            .send(Ok(Event::new(EventKind::Modify(
+                backend::event::ModifyKind::Any,
+            ))
+            .add_path(file.clone())))
+            .unwrap();
+        assert_eq!(bound.through(&receiver, &file, "the file"), vec![file]);
     }
 
     #[test]

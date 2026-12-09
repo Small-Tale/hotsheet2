@@ -7362,6 +7362,15 @@ and `hs2_n1qdzw_a_directory_created_*` were still running at 200 s; the new ones
 stage. The kqueue/inotify root-watch test (`hs2_crxwr9_a_root_watch_*`) and the Linux tree-watcher
 test keep their own waits.
 
+HS2-Y1XJDD: `hs2_n1qdzw_a_directory_created_after_the_start_reports_its_files` failed at its
+300 s bound waiting for the new directory's own creation event. A loaded `fseventsd` took over
+100 s per delivery and sometimes never delivered that creation, and a directory cannot be
+rewritten the way an awaited file is. A fresh stream started during such a silence received
+nothing either, so this is service-wide latency, not one stalled stream. The test now waits only
+for the directory's file through its retrying marker attempts, one sequential delivery fewer, and
+a `Bound` wait for a directory fails at once with its stage
+(`hs2_y1xjdd_a_wait_for_a_directory_fails_at_once`).
+
 Repro evidence: see the HS2-BN9MMJ status note for quiet and four-loop churn runs, retries off.
 
 ### Store root watch without the parent stream (HS2-AZFCB6)
