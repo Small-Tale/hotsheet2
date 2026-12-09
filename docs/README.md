@@ -315,11 +315,13 @@ HS2-F9062F makes the shared Hot Sheet worker, dispatcher and integrator skills
 resolve that policy at safe boundaries while retaining mandatory gates.
 HS2-BZ36JS adds an opt-in cooperative Git publication fence for this checkout's
 `origin/main` and `origin/integration`. Offline editing, verification, and
-handoff preparation remain available. HS2-7J9J01 tracks cross-store ticket
-completion fencing. Its Git ticket-store protocol includes live-claim admission,
-owner handover, atomic finalization, and receipt recovery. Wiring it into serial
-completion and recovering staged and batch projections remain HS2-RZ7DB9 and
-HS2-Q0SN8S.
+handoff preparation remain available. HS2-7J9J01 ships cross-store ticket
+completion fencing (default-inactive). Its Git ticket-store protocol includes
+live-claim admission, owner handover, atomic finalization, and receipt recovery;
+serial completion is wired through HS2-RZ7DB9. Staged and batch projection
+recovery (HS2-Q0SN8S), pre-publication object loss (HS2-09V69C), live
+commissioning on a protected receiving remote (HS2-K4NXF9) and a two-machine
+witness (HS2-69HVE7) remain open.
 The portable staged anchor inspector (HS2-91NE78) and deterministic local
 producer (HS2-MRBG0T) verify original ranges and qualified store bindings.
 Production custody and projection are covered by HS2-Q0SN8S.

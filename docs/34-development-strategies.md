@@ -43,7 +43,7 @@ Keep using `scripts/push.sh` with the selected strategy. It reserves the local w
 
 Edits, commits, verification, and local handoff preparation are available offline. Parking a reviewed handoff on `merge-pending/*` remains available when the remote is reachable. The managed hook refuses direct writes to the protected refs before applying any normal exemption. Registry-only auto-publication therefore leaves the commit local and reports the hook failure. The designated owner can publish it through the managed wrapper. Changes to ordinary working branches retain their existing hook checks.
 
-This fence is cooperative. Keep all participating clones on compatible hooks, and use server-side branch protection where available for unmanaged writers. A Git transaction cannot also write an independent coordination ledger or ticket store. After a lost connection or owner transfer, reconcile current refs, exact covering CI and prior ticket updates before recording a batch or completing tickets. HS2-7J9J01 tracks cross-store completion fencing.
+This fence is cooperative. Keep all participating clones on compatible hooks, and use server-side branch protection where available for unmanaged writers. A Git transaction cannot also write an independent coordination ledger or ticket store. After a lost connection or owner transfer, reconcile current refs, exact covering CI and prior ticket updates before recording a batch or completing tickets. The ticket-store completion reservation below (HS2-7J9J01) fences the ticket side of that boundary.
 
 Managed publication, supervised handover and serial completion require a full Git history without local graft metadata (HS2-556ABR). Linked worktrees share this requirement through their common Git directory. Use a complete reviewed checkout for these operations if the existing checkout has a shallow boundary or graft file. Ordinary unmanaged Git operations retain their existing repository rules.
 
@@ -237,7 +237,7 @@ acquisition still exist. A missing initial anchor cannot establish an operation.
 Older readers refuse the sealed pairing. Once the first epoch is Ready, ordinary
 successor handover follows the existing paired authority rules. The two origin
 comparisons remain cooperative and independent. Live commissioning requires
-the trusted receiver contract under HS2-7J9J01. Pre-publication object loss
+the protected receiving remote tracked by HS2-K4NXF9. Pre-publication object loss
 remains under HS2-09V69C.
 
 The native paired continuation (HS2-6S70BY) keeps the version 2 code association
