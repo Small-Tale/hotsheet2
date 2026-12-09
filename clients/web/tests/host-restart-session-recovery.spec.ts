@@ -73,6 +73,12 @@ async function installHost(page: Page, target: typeof project = project) {
     session: true,
     /** When set, reopening the root fails with this message (a folder that is gone). */
     openFailure: undefined as string | undefined,
+    /** HS2-QKYMNJ: the open answers success but the host still holds no session for the project. */
+    openWithoutSession: false,
+    /** When each change read (multiplexed poll or socket subscription) arrived, in `Date.now()` ms. */
+    changeReads: [] as number[],
+    /** When each `orchestration/project-type` read arrived (a reopen reads it with the providers). */
+    projectTypeReads: [] as number[],
     socket: undefined as WebSocketRoute | undefined,
     opens: [] as unknown[],
     /** Reviewed remote opens, with the body each carried (HS2-NEABX6). */
@@ -98,6 +104,7 @@ async function installHost(page: Page, target: typeof project = project) {
         subscription: number;
       };
       if (command.type !== 'subscribe') return;
+      host.changeReads.push(Date.now());
       if (host.session) host.subscribed += 1;
       socket.send(
         JSON.stringify({
@@ -121,7 +128,7 @@ async function installHost(page: Page, target: typeof project = project) {
       host.opens.push(request.postDataJSON());
       if (remote) return route.fulfill({ status: 400, json: { error: 'A remote tab is not a local folder.' } });
       if (host.openFailure) return route.fulfill({ status: 400, json: { error: host.openFailure } });
-      host.session = true;
+      if (!host.openWithoutSession) host.session = true;
       return route.fulfill({ status: 201, json: project });
     }
     // The host's remote routes (dev-server.ts): the registry, the remembered selection, this
@@ -139,6 +146,7 @@ async function installHost(page: Page, target: typeof project = project) {
       return route.fulfill({ status: 201, json: remoteProject });
     }
     if (path === MUX) {
+      host.changeReads.push(Date.now());
       const polls = (request.postDataJSON() as { polls: { project: string; since?: number; timeout_ms: number }[] })
         .polls;
       if (host.session && polls.every((poll) => poll.since !== undefined && poll.timeout_ms > 0))
@@ -156,6 +164,7 @@ async function installHost(page: Page, target: typeof project = project) {
         })
         .catch(() => undefined);
     }
+    if (path.endsWith('/orchestration/project-type')) host.projectTypeReads.push(Date.now());
     if (path.startsWith(target.apiPath)) {
       if (host.restarted) host.afterRestart.push(`${host.session ? 'served' : '404'} ${request.method()} ${path}`);
       if (!host.session) return route.fulfill({ status: 404, json: { error: LOST } });
@@ -324,4 +333,71 @@ test('a host restart under an open remote tab reopens it through the reviewed re
     });
   }
   expect(host.opens).toEqual([]);
+});
+
+test('a reopen that does not restore the session backs off instead of spinning, then recovers (HS2-QKYMNJ)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const host = await installHost(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await expect(page.getByRole('heading', { name: 'Queue', level: 1 })).toBeVisible();
+
+  // Count each futile-reopen notice as it appears, so one that has already timed out still counts.
+  const futile = `Could not reconnect Restart after the host restarted: The host reopened ${project.root}, but the project session is still not open.`;
+  await page.evaluate((text) => {
+    const state = window as unknown as { futileNotices: number };
+    state.futileNotices = 0;
+    const seen = new WeakSet<Element>();
+    new MutationObserver(() => {
+      for (const toast of document.querySelectorAll('wa-toast-item'))
+        if (!seen.has(toast) && toast.textContent.includes(text)) {
+          seen.add(toast);
+          state.futileNotices += 1;
+        }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }, futile);
+  const futileNotices = () => page.evaluate(() => (window as unknown as { futileNotices: number }).futileNotices);
+
+  // The host answers every reopen as a success but never holds the session again. Before the fix
+  // each futile reopen woke the stream, which reset its backoff: about 260 opens, change reads and
+  // project-type reads a second.
+  host.openWithoutSession = true;
+  const opensBefore = host.opens.length;
+  await restartHost(host);
+  await expect.poll(() => host.opens.length, { timeout: 30_000 }).toBeGreaterThan(opensBefore);
+  const notice = page.locator('wa-toast-item').getByText(futile);
+  await expect(notice).toBeVisible({ timeout: 30_000 });
+  for (const [index, width] of [1440, 1024, 390, 1440].entries()) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await expect(notice).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({
+      path: `target/visual-captures/hs2-qkymnj-futile-reopen-${index === 3 ? 'restored-' : ''}${width}.png`,
+      animations: 'disabled',
+    });
+  }
+  const windowStart = Date.now(),
+    opensAtStart = host.opens.length;
+  await page.waitForTimeout(8_000);
+  const inWindow = (times: number[]) => times.filter((at) => at >= windowStart).length;
+  // Bounded backoff (1 s doubling) allows a handful of reopens in eight seconds; a spin makes thousands.
+  expect(host.opens.length - opensAtStart).toBeLessThanOrEqual(6);
+  expect(inWindow(host.projectTypeReads)).toBeLessThanOrEqual(6);
+  // The stream's own backoff (500 ms doubling) paces its change reads.
+  expect(inWindow(host.changeReads)).toBeLessThanOrEqual(20);
+  // The futile reopen is reported once, not per retry (a toast that already timed out still counts).
+  expect(await futileNotices()).toBe(1);
+
+  // The host holds the session again on the next reopen: the page recovers without a reload.
+  host.openWithoutSession = false;
+  const served = host.afterRestart.length;
+  await expect
+    .poll(() => host.afterRestart.slice(served).some((line) => /^served GET .*\/tickets$/u.test(line)), {
+      timeout: 60_000,
+    })
+    .toBe(true);
+  await expect(projectTab(page, 'Restart')).toBeVisible();
 });

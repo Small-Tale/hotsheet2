@@ -2346,6 +2346,12 @@ checkout name>`, where the host is the machine name the peer last reported on th
   project, and the stream's bounded backoff paces retries; nothing polls on a timer. When the
   reopen fails, a toast says "Could not reconnect <project> after the host restarted: <reason>"
   once per lost episode, and later retries continue silently until one succeeds.
+  A reopen the host reports as successful wakes the stream only once per lost episode
+  (HS2-QKYMNJ): when the stream finds the session lost again before it was live, the reopen was
+  futile, so the page shows the same toast once ("The host reopened <root>, but the project
+  session is still not open."), does not wake the stream (which would reset its backoff), and
+  waits 1 s doubling to 30 s between further reopens while the stream's own backoff paces its
+  retries. The stream going live ends the episode, so a later restart recovers at once again.
   Remote-binding tabs (`remote:<binding>:<checkout>`) live in the same in-memory registry and
   recover the same way (HS2-NEABX6): their stream's lost-session answer reopens the checkout
   through the host's reviewed remote open, `POST /__hotsheet/remotes/<binding>/projects/<checkout>/open`,

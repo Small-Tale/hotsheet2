@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiHttpError } from './api';
 import {
   createProjectSessionRecovery,
+  futileReopenMessage,
   isProjectSessionLost,
   PROJECT_SESSION_LOST_MESSAGE,
+  projectSessionReopenDue,
   type ProjectSessionReopenResult,
   reopenProjectSession,
 } from './project-session-recovery';
@@ -52,7 +54,8 @@ describe('project session recovery (HS2-6DPA11)', () => {
     pending[0].resolve({ ok: true, id: project.id });
     await settle();
     expect(recovered).toHaveBeenCalledExactlyOnceWith(project);
-    // The host restarts again later: a new episode reopens again.
+    // The stream comes back live, then the host restarts again later: a new episode reopens again.
+    recovery.confirmed(project.id);
     recovery.lost(project);
     expect(reopen).toHaveBeenCalledTimes(2);
     pending[1].resolve({ ok: true, id: project.id });
@@ -83,6 +86,8 @@ describe('project session recovery (HS2-6DPA11)', () => {
     recovery.lost(project);
     await settle();
     expect(recovered).toHaveBeenCalledExactlyOnceWith(project);
+    // The stream is live again; a later restart finds the folder gone and reports a new episode.
+    recovery.confirmed(project.id);
     recovery.lost(project);
     await settle();
     expect(failed).toHaveBeenLastCalledWith(project, 'The folder is gone.');
@@ -125,6 +130,107 @@ describe('project session recovery (HS2-6DPA11)', () => {
     expect(reopen).toHaveBeenCalledTimes(1);
     expect(recovered).not.toHaveBeenCalled();
     expect(failed).not.toHaveBeenCalled();
+  });
+});
+
+describe('futile reopen backoff (HS2-QKYMNJ)', () => {
+  it('reopens at once for a new episode and backs off 1 s doubling to 30 s after each futile reopen', () => {
+    expect(projectSessionReopenDue(undefined, 0)).toBe(true);
+    expect(projectSessionReopenDue({ unconfirmed: 0, lastReopenAt: 5_000 }, 5_000)).toBe(true);
+    expect(projectSessionReopenDue({ unconfirmed: 1, lastReopenAt: 5_000 }, 5_999)).toBe(false);
+    expect(projectSessionReopenDue({ unconfirmed: 1, lastReopenAt: 5_000 }, 6_000)).toBe(true);
+    expect(projectSessionReopenDue({ unconfirmed: 2, lastReopenAt: 5_000 }, 6_999)).toBe(false);
+    expect(projectSessionReopenDue({ unconfirmed: 2, lastReopenAt: 5_000 }, 7_000)).toBe(true);
+    expect(projectSessionReopenDue({ unconfirmed: 6, lastReopenAt: 0 }, 29_999)).toBe(false);
+    expect(projectSessionReopenDue({ unconfirmed: 6, lastReopenAt: 0 }, 30_000)).toBe(true);
+    // The wait never grows past the bounded backoff's ceiling.
+    expect(projectSessionReopenDue({ unconfirmed: 40, lastReopenAt: 0 }, 30_000)).toBe(true);
+  });
+
+  it('wakes the stream only for the first successful reopen, reports a futile one once, and backs off', async () => {
+    let clock = 10_000;
+    const reopen = vi.fn(() => Promise.resolve<ProjectSessionReopenResult>({ ok: true, id: project.id }));
+    const recovered = vi.fn(),
+      failed = vi.fn();
+    const recovery = createProjectSessionRecovery({ reopen, recovered, failed, now: () => clock });
+    recovery.lost(project);
+    await settle();
+    expect(recovered).toHaveBeenCalledExactlyOnceWith(project);
+    // The woken stream finds the session still lost right away: no reopen inside the first backoff step.
+    clock += 10;
+    recovery.lost(project);
+    await settle();
+    expect(reopen).toHaveBeenCalledTimes(1);
+    // After the step the stream's retry reopens again; the host says it worked, but this reopen is
+    // futile: no second wake, one notice.
+    clock = 11_000;
+    recovery.lost(project);
+    await settle();
+    expect(reopen).toHaveBeenCalledTimes(2);
+    expect(recovered).toHaveBeenCalledTimes(1);
+    expect(failed).toHaveBeenCalledExactlyOnceWith(project, futileReopenMessage(project.root));
+    // The next wait doubles (2 s from the last reopen).
+    clock = 12_500;
+    recovery.lost(project);
+    await settle();
+    expect(reopen).toHaveBeenCalledTimes(2);
+    clock = 13_000;
+    recovery.lost(project);
+    await settle();
+    expect(reopen).toHaveBeenCalledTimes(3);
+    expect(recovered).toHaveBeenCalledTimes(1);
+    expect(failed).toHaveBeenCalledTimes(1);
+    // The session returns and the stream goes live: the next loss is a new episode that recovers at once.
+    recovery.confirmed(project.id);
+    clock += 1;
+    recovery.lost(project);
+    await settle();
+    expect(reopen).toHaveBeenCalledTimes(4);
+    expect(recovered).toHaveBeenCalledTimes(2);
+    expect(failed).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds reopens when a stream retries without delay for a minute against a futile reopen', async () => {
+    let clock = 0;
+    const reopen = vi.fn(() => Promise.resolve<ProjectSessionReopenResult>({ ok: true, id: project.id }));
+    const recovered = vi.fn(),
+      failed = vi.fn();
+    const recovery = createProjectSessionRecovery({ reopen, recovered, failed, now: () => clock });
+    // The worst case: every millisecond a request finds the session lost.
+    for (; clock < 60_000; clock += 50) {
+      recovery.lost(project);
+      await settle();
+    }
+    // 1 + 1 s + 2 s + 4 s + 8 s + 16 s + 30 s steps: at most eight reopens in a minute, one wake, one notice.
+    expect(reopen.mock.calls.length).toBeLessThanOrEqual(8);
+    expect(recovered).toHaveBeenCalledTimes(1);
+    expect(failed).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reopen that fails outright creates no episode, and forget or dispose ends one', async () => {
+    let clock = 0;
+    const answers: ProjectSessionReopenResult[] = [
+      { ok: false, error: 'Could not open project.' },
+      { ok: true, id: project.id },
+      { ok: true, id: project.id },
+    ];
+    const reopen = vi.fn(() => Promise.resolve(answers[reopen.mock.calls.length - 1]));
+    const recovered = vi.fn(),
+      failed = vi.fn();
+    const recovery = createProjectSessionRecovery({ reopen, recovered, failed, now: () => clock });
+    recovery.lost(project);
+    await settle();
+    // A refused reopen is not futile: the stream's next failure reopens at once and recovers.
+    recovery.lost(project);
+    await settle();
+    expect(recovered).toHaveBeenCalledTimes(1);
+    // Closing the tab forgets the episode: reopening it later starts fresh and wakes again.
+    recovery.forget(project.id);
+    clock += 1;
+    recovery.lost(project);
+    await settle();
+    expect(recovered).toHaveBeenCalledTimes(2);
+    expect(reopen).toHaveBeenCalledTimes(3);
   });
 });
 

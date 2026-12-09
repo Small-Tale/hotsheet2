@@ -6086,6 +6086,8 @@ export async function startHotSheetWebClient() {
       standby.streamHealth(projectId, live);
       remoteStreamHealth(projectId, live);
       if (live === false) providerQueue.disconnected(projectId);
+      // A live stream proves the project's session is back, ending any lost episode (HS2-QKYMNJ).
+      if (live === true) projectSessionRecovery.confirmed(projectId);
       if (live === undefined) {
         providerQueue.forget(projectId);
         projectSessionRecovery.forget(projectId);
