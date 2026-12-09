@@ -517,7 +517,10 @@ test.describe('standby (HS2-EQVZTZ)', () => {
       await page.setViewportSize({ width, height });
       // Let the dialog's enter motion finish before measuring and capturing.
       await page.clock.runFor(1_000);
-      await digest.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((item) => item.finished)));
+      // A cancelled motion rejects `finished` (HS2-BJ4H04).
+      await digest.evaluate((node) =>
+        Promise.all(node.getAnimations({ subtree: true }).map((item) => item.finished.catch(() => undefined))),
+      );
       const box = await digest.boundingBox();
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(width);

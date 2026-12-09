@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import type { FullTicket } from '../src/api';
 import { desktopApp, dialog, openNewTicket, openNotWorking } from './desktop-draft-files-fixture';
+import { waitForSettledMotion } from './settled-motion';
 
 // HS2-VX4PW6: text fields that wrote app state per keystroke now show each key natively and reach
 // app state at typing pauses. These flows type at full speed and act at once, inside the pause, to
@@ -98,9 +99,8 @@ test.describe('text field typing coalescing (HS2-VX4PW6)', () => {
       for (const [index, width] of [1280, 900, 390, 1280].entries()) {
         await page.setViewportSize({ width, height: 900 });
         await expect(surface.getByLabel('Group Name')).toBeInViewport();
-        await surface.evaluate((element) =>
-          Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)),
-        );
+        // A cancelled motion rejects `finished`; wait on settled state instead (HS2-BJ4H04).
+        await waitForSettledMotion(page);
         await page.screenshot({ path: test.info().outputPath(`hs2-vx4pw6-group-name-${index}-${width}.png`) });
       }
       await page.keyboard.press('Escape');

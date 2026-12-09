@@ -21,7 +21,8 @@ test('the settings scope chip moves a setting between scopes and resets it', asy
   await expect(menu).toContainText('.hotsheet2/settings.json, committed');
   // The menu fades in; capture it settled.
   await menu.evaluate((node) =>
-    Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+    // A cancelled motion rejects `finished` (HS2-BJ4H04).
+    Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => undefined))),
   );
   await page.screenshot({ path: test.info().outputPath('hs2-8d5s9e-menu-1280.png') });
   // Moving it wider removes the narrower value, so the new scope supplies it.

@@ -177,6 +177,34 @@ describe('proxying specs stop without waiting on route invocations (HS2-4GR8VH)'
   });
 });
 
+/**
+ * A motion that ends early is cancelled, and a cancelled animation rejects `finished` with
+ * AbortError. Kerf ends a dialog's enter motion on a timer that can cancel the animation, so
+ * waiting on a bare `finished` inside `Promise.all` makes the test fail at random (HS2-BJ4H04).
+ * Specs wait with `waitForSettledMotion`, or with `finished.catch(...)` or `Promise.allSettled`.
+ */
+const BARE_FINISHED_WAIT = /Promise\.all\([^;]*?=>\s*\w+\.finished\s*\)/su;
+
+describe('animation waits tolerate a cancelled motion (HS2-BJ4H04)', () => {
+  it('hs2_bj4h04_no_bare_animation_finished_wait in tests/', () => {
+    const tests = new URL('../tests/', import.meta.url);
+    const offenders = readdirSync(tests)
+      .filter((name) => name.endsWith('.ts'))
+      .filter((name) => BARE_FINISHED_WAIT.test(readFileSync(new URL(name, tests), 'utf8')));
+    expect(offenders).toEqual([]);
+  });
+
+  it('hs2_bj4h04_detector flags a bare finished wait and accepts a tolerant one', () => {
+    expect(BARE_FINISHED_WAIT.test('Promise.all(node.getAnimations().map((animation) => animation.finished))')).toBe(
+      true,
+    );
+    expect(
+      BARE_FINISHED_WAIT.test('Promise.all(node.getAnimations().map((item) => item.finished.catch(() => undefined)))'),
+    ).toBe(false);
+    expect(BARE_FINISHED_WAIT.test('Promise.allSettled(found.map((animation) => animation.finished))')).toBe(false);
+  });
+});
+
 describe('Playwright action caps stay within the test budget (HS2-4DCFMG)', () => {
   it('hs2_4dcfmg_no_uncommented_sub_budget_action_caps in tests/', () => {
     const tests = new URL('../tests/', import.meta.url),

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { desktopApp, dialog, openNewTicket, sessionSaved } from './desktop-draft-files-fixture';
+import { waitForSettledMotion } from './settled-motion';
 
 // HS2-458QGG: the new ticket dialog's title and details show each key natively and reach app state
 // at typing pauses. These flows type at full speed and act at once, inside the pause, to prove no
@@ -80,10 +81,9 @@ test.describe('new ticket dialog typing coalescing (HS2-458QGG)', () => {
       for (const [index, width] of [1280, 900, 390, 1280].entries()) {
         await page.setViewportSize({ width, height: 900 });
         await expect(title(page)).toBeVisible();
-        // The restore motion settles before the capture.
-        await dialog(page).evaluate((element) =>
-          Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)),
-        );
+        // The restore motion settles before the capture. Kerf ends the dialog's enter motion on a
+        // timer that can cancel the animation, so wait on state, not `finished` (HS2-BJ4H04).
+        await waitForSettledMotion(page);
         await page.screenshot({ path: test.info().outputPath(`hs2-458qgg-composer-${index}-${width}.png`) });
       }
       // Typing on and closing at once dismisses the draft: the late text never refills it.

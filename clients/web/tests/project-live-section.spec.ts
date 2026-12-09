@@ -1265,7 +1265,10 @@ test('HS2-7PSBHQ clears one CI run from the Live section context menu', async ({
       // The menu fades in; capture it settled.
       if (await menu.count())
         await menu.evaluate((node) =>
-          Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+          // A cancelled motion rejects `finished` (HS2-BJ4H04).
+          Promise.all(
+            node.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => undefined)),
+          ),
         );
       await page.screenshot({ path: `target/visual-captures/hs2-d3jj49-${browserName}-${name}.png` });
     };
