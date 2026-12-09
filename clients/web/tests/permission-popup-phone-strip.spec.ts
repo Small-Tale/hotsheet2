@@ -40,7 +40,9 @@ test('keeps the phone Project select tappable while a permission request is pend
       return controller;
     };
     const popup = page.locator('[data-component="permission-request-popup"][data-layer="top"]');
-    const select = page.getByRole('combobox', { name: 'Project', exact: true });
+    // The closed trigger adds the selected project's pending count to its base name once that project
+    // owns a request, e.g. "Project: drafts — 1 pending notification" (HS2-49NJRA, HS2-NSJ884).
+    const select = page.getByRole('combobox', { name: /^Project(: .+)?$/u });
     const strip = page.locator('.app-shell__main [data-component="project-tab-bar"]');
     // Captures wait for finite transitions (listbox fade, color-scheme change) to settle.
     const capture = async (name: string) => {
@@ -75,12 +77,14 @@ test('keeps the phone Project select tappable while a permission request is pend
     await expectBelowStrip('narrow');
     await capture('narrow');
     await expect(select).toContainText('other-project');
+    await expect(select).toHaveAccessibleName('Project');
     await select.tap();
     const option = page.getByRole('option', { name: 'drafts' });
     await expect(option).toBeVisible();
     await capture('narrow-select-open');
     await option.tap();
     await expect(select).toContainText('drafts');
+    await expect(select).toHaveAccessibleName('Project: drafts — 1 pending notification');
     // The request is still pending and still answerable after the switch.
     await expect(popup).toContainText('synthetic phone strip');
     await expectBelowStrip('after the project switch');
@@ -112,6 +116,7 @@ test('keeps the phone Project select tappable while a permission request is pend
     await expect(page.getByRole('option', { name: 'other-project' })).toBeVisible();
     await page.getByRole('option', { name: 'other-project' }).tap();
     await expect(select).toContainText('other-project');
+    await expect(select).toHaveAccessibleName('Project');
     await popup.getByRole('button', { name: 'Deny', exact: true }).tap();
     await expect(popup).toHaveCount(0);
     await page.setViewportSize({ width: 1280, height: 900 });

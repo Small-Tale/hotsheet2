@@ -4387,7 +4387,8 @@ checkout permission identity (`checkout:<id>`), id, root, or store, from the req
 connection. A project tab's bell counts only those requests, so a request pending in one
 project, selected or not, badges that tab alone (HS2-H8TDMP). On a phone, where the
 tabs become the Project select, the same per-project count shows there (HS2-90JEXX). The
-closed select shows the selected project's bell and count beside its name. Each option
+closed select shows the selected project's bell and count beside its name, and its accessible
+name adds the selected option's, e.g. "Project: beta — 2 pending notifications" (HS2-NSJ884). Each option
 with pending requests shows its count as a trailing warning choice badge with the bell glyph
 (Kerf `SelectChoice` `badge`, `KF-CVW76R`); the visible label stays the project name, and the
 option's accessible name spells the count, e.g. "beta — 2 pending notifications" (HS2-49NJRA).

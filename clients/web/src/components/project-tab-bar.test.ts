@@ -158,6 +158,8 @@ describe('ProjectTabBar actions (HS2-402AXQ, HS2-PNCDAE)', () => {
         'u',
       ).exec(markup)?.[0] ?? '';
     const badges = (markup: string) => markup.match(/kui-select__option-badge/g) ?? [];
+    // Kerf names the closed trigger from the selected choice's own accessible name (HS2-NSJ884).
+    const triggerName = (markup: string) => /role="combobox"[^>]*aria-label="([^"]*)"/u.exec(markup)?.[1];
     // An inactive project's request shows on its own option as a warning badge, not on the trigger.
     const first = render({ beta: 2 }, 'alpha');
     const beta = option(first, 'beta');
@@ -173,6 +175,7 @@ describe('ProjectTabBar actions (HS2-402AXQ, HS2-PNCDAE)', () => {
     expect(option(first, 'alpha')).not.toContain('aria-label=');
     expect(badges(first)).toHaveLength(1);
     expect(trigger(first)).not.toContain('data-project-notification-count');
+    expect(triggerName(first)).toBe('Project');
     // The selected project's own requests show its bell and count on the closed trigger too.
     const selected = render({ alpha: 1, beta: 2 }, 'alpha');
     expect(option(selected, 'alpha')).toContain('aria-label="alpha — 1 pending notification"');
@@ -181,6 +184,7 @@ describe('ProjectTabBar actions (HS2-402AXQ, HS2-PNCDAE)', () => {
     expect(trigger(selected)).toContain('data-project-notification-count="1"');
     expect(trigger(selected)).toContain('aria-label="1 pending notification"');
     expect(trigger(selected)).toContain('data-lucide="bell"');
+    expect(triggerName(selected)).toBe('Project: alpha — 1 pending notification');
     // Attention keeps its leading icon and visible words; the badge and accessible name add the count.
     const both = render({ beta: 3 }, 'alpha', ['beta']);
     const attentionOption = option(both, 'beta');
@@ -194,6 +198,7 @@ describe('ProjectTabBar actions (HS2-402AXQ, HS2-PNCDAE)', () => {
     expect(badges(cleared)).toHaveLength(0);
     expect(cleared).not.toContain('data-lucide="bell"');
     expect(cleared).not.toContain('data-has-icon="true"');
+    expect(triggerName(cleared)).toBe('Project');
     const refilled = render({ gamma: 1 }, 'alpha');
     expect(option(refilled, 'gamma')).toContain('aria-label="gamma — 1 pending notification"');
     expect(badges(refilled)).toHaveLength(1);
