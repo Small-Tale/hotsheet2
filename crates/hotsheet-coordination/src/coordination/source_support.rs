@@ -83,7 +83,12 @@ fn describe(connection: &ProviderConnection) -> SourceSupport {
         connection_id: connection.id.clone(),
         provider: connection.provider.clone(),
         configuration: SourceConfiguration::Ready,
-        capabilities: descriptor.ok().map(|d| d.capabilities),
+        // Write-behind depends on the host's outbox, which this report cannot see; `/providers`
+        // reports the effective value (HS2-15RTJ9, the HS2-50WV61 serverless rule).
+        capabilities: descriptor.ok().map(|d| ProviderCapabilities {
+            write_behind: false,
+            ..d.capabilities
+        }),
         native_query: false,
         evidence_read: false,
         queue_observed: false,

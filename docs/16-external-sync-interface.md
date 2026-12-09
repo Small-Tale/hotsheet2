@@ -195,6 +195,10 @@ can project queued edits; the server accepts them only with its durable outbox
 and MCP `hotsheet_providers` therefore report `write_behind: true` only when the source
 declares it and the outbox is configured, and the serverless `hotsheet-cli providers`
 (with or without `--linked`) always reports `false` because that process has no outbox.
+The coordination `source_support` report (CLI `coordination snapshot` and `workers`,
+`GET /checkouts/{reference}/workers`, MCP `hotsheet_workers`) has no host context, so it
+always reports `write_behind: false`; `/providers` is the one place for the effective value
+(HS2-15RTJ9).
 Clients queue edits only when the reported flag is `true`; the queued route keeps its
 409 `write_behind_unavailable` refusal for a client that raced a configuration change.
 

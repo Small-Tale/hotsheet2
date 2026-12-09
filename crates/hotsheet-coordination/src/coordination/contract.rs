@@ -481,7 +481,8 @@ pub struct SourceSupport {
     pub connection_id: String,
     pub provider: String,
     pub configuration: SourceConfiguration,
-    /// Canonical descriptor capabilities; None means metadata could not be validated.
+    /// Canonical descriptor capabilities minus the host-dependent `write_behind`, which is always
+    /// false here (HS2-15RTJ9); None means metadata could not be validated.
     pub capabilities: Option<hotsheet_ticketing::ProviderCapabilities>,
     /// Implemented reads only: does not prove credentials, reachability or queue contents.
     pub native_query: bool,

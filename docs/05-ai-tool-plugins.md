@@ -3212,7 +3212,8 @@ Its checkout-qualified read and source-change subscription are independent of th
 local mailbox, the uncovered-source list and the drained predicate.
 Its native claim and authenticated event/setup prerequisites are HS2-BPKM76 and
 HS2-SGQ183. Additive `source_support` snapshot entries expose registry-only implementation
-support (HS2-FG7ZMF): canonical provider capabilities, native query/evidence-read support,
+support (HS2-FG7ZMF): canonical provider capabilities (with the host-dependent
+`write_behind` always false, HS2-15RTJ9), native query/evidence-read support,
 current queue/claim/event verification support, configuration state and explicit reasons.
 These entries never resolve an adapter, credential or external ticket, and do not prove
 remote availability or authorize a mailbox transition. Disabled, missing, invalid and

@@ -46,7 +46,12 @@ fn hs2_fg7zmf_metadata_support_uses_canonical_capabilities_without_claim_or_even
         let canonical = hotsheet_extsync::descriptor(connection)
             .unwrap()
             .capabilities;
-        assert_eq!(entry.capabilities.as_ref(), Some(&canonical));
+        // Canonical, minus the host-dependent write-behind (HS2-15RTJ9).
+        let reported = hotsheet_ticketing::ProviderCapabilities {
+            write_behind: false,
+            ..canonical.clone()
+        };
+        assert_eq!(entry.capabilities.as_ref(), Some(&reported));
         assert!(entry.native_query && entry.evidence_read);
         assert!(!canonical.claims && !canonical.watch);
         assert!(!entry.queue_observed && !entry.claim_verification && !entry.event_subscription);
@@ -310,4 +315,20 @@ fn hs2_83kfb5_coverage_gaps_name_each_source_once_with_a_reason() {
     );
     // Nothing uncovered, nothing reported.
     assert!(coverage_gaps(&[], &support, &connections, &checkouts, &store_ids).is_empty());
+}
+
+#[test]
+fn hs2_15rtj9_jira_write_behind_is_never_reported_without_host_context() {
+    let path = tempfile::tempdir().unwrap();
+    let jira = connection("jira", "jira");
+    assert!(
+        hotsheet_extsync::descriptor(&jira)
+            .unwrap()
+            .capabilities
+            .write_behind,
+        "the canonical Jira descriptor still declares write-behind"
+    );
+    let report = reports(Some("selected"), path.path(), &[jira], &[]);
+    let entry = report.iter().find(|r| r.connection_id == "jira").unwrap();
+    assert!(!entry.capabilities.as_ref().unwrap().write_behind);
 }
