@@ -168,7 +168,11 @@ temporary machine home: idempotent start and stop, four racing starts, a watch
 Job reported to its outcome followed by idle exit, a monitor killed with
 `SIGKILL` whose Job goes stalled then `lost` and is reattached by a new monitor,
 release and immediate resume across stop and start, a monitor that exits once its
-machine home is deleted (HS2-J8ZVCY), and the read commands. The
+machine home is deleted (HS2-J8ZVCY), a monitor holding a never-finishing watch that
+exits and releases its lease when its killed test owner dies, a dead or invalid test
+owner that claims nothing (HS2-PGA8Z8), and the read commands. The CLI and server
+test fixtures pass their own process id as the monitor's test owner, and the browser
+fixture passes its worker's. The
 process tests passed 20 consecutive runs with retries disabled. Fixtures use
 synthetic data only.
 

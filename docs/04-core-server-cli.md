@@ -872,7 +872,10 @@ A Job monitor the server started on demand (HS2-DVJTQN) is a detached process, s
 outlives the server. The browser fixture's `stop()` therefore runs `hotsheet-cli job watch
 stop` against the fixture home after the server exits and before it removes the home
 (HS2-A15HW5). If the owner is killed before `stop()`, the monitor exits once the
-fixture home is deleted (HS2-J8ZVCY, [33](33-jobs.md) §33.8).
+fixture home is deleted (HS2-J8ZVCY, [33](33-jobs.md) §33.8). A runner killed before
+its cleanup usually leaves the home behind as well, so the fixture also sets
+`HOTSHEET_TEST_SERVER_OWNER_PID` (below) to its worker PID. The monitor inherits it
+from the server and exits when that worker does (HS2-PGA8Z8).
 
 The flag is safe even when the dead owner also held the server's stdout and stderr:
 shutdown diagnostics never panic on a broken pipe, and the reader begins stopping

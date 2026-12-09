@@ -195,6 +195,12 @@ impl Fixture {
             .env("HOTSHEET_HOME", self.home.path())
             .env("HOTSHEET_GITHUB_API_URL", &self.provider.url)
             .env("GH_TOKEN", TOKEN)
+            // HS2-PGA8Z8: a monitor started here exits with this test process, even when
+            // the test is killed before `Drop` stops it.
+            .env(
+                "HOTSHEET_TEST_SERVER_OWNER_PID",
+                std::process::id().to_string(),
+            )
             .env_remove("GITHUB_TOKEN")
             .env_remove("HOTSHEET_ACTOR_ROLE")
             .env_remove("HOTSHEET_ACTOR_ID");

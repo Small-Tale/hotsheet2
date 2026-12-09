@@ -156,6 +156,9 @@ export async function realTicketServer(
       // load the real default policy (90% CPU, 2 GB free memory) refused a template's planner. Admission
       // files and policy limits still apply; a spec that needs the real readings sets this to '0'.
       HOTSHEET_TEST_ROOMY_CAPACITY: '1',
+      // HS2-PGA8Z8: the server, its terminal broker and any Job monitor it starts exit with this
+      // worker. A worker killed before `stop()` otherwise left a detached monitor running for days.
+      ...(process.platform === 'win32' ? {} : { HOTSHEET_TEST_SERVER_OWNER_PID: String(process.pid) }),
       ...options.env,
       HOTSHEET_HOME: resolve(directory, 'home'),
     };

@@ -153,7 +153,12 @@ pub(super) fn with_monitor(source: &Path, home: &Path, url: &str) -> Orchestrati
                 .map(String::from),
             )
             .env("HOTSHEET_GITHUB_API_URL", url)
-            .env("GH_TOKEN", TOKEN),
+            .env("GH_TOKEN", TOKEN)
+            // HS2-PGA8Z8: the monitor exits with this test process, even a killed one.
+            .env(
+                "HOTSHEET_TEST_SERVER_OWNER_PID",
+                std::process::id().to_string(),
+            ),
     ))
 }
 

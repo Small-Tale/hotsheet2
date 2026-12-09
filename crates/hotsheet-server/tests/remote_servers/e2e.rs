@@ -59,6 +59,11 @@ fn loopback_monitor(provider_url: &str) -> DetachedJobMonitor {
         )
         .env("HOTSHEET_GITHUB_API_URL", provider_url)
         .env("GH_TOKEN", TOKEN)
+        // HS2-PGA8Z8: the monitor exits with this test process, even a killed one.
+        .env(
+            "HOTSHEET_TEST_SERVER_OWNER_PID",
+            std::process::id().to_string(),
+        )
         .env("HOTSHEET_BUILDKITE_API_URL", provider_url)
         .env("BUILDKITE_API_TOKEN", TOKEN)
         .env("HOTSHEET_CIRCLECI_API_URL", provider_url)

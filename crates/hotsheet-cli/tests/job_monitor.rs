@@ -53,18 +53,28 @@ impl Fixture {
     }
 
     fn cli(&self, args: &[&str]) -> Output {
-        Command::new(workspace_bin::path("hotsheet-cli"))
+        self.command(args).output().unwrap()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(workspace_bin::path("hotsheet-cli"));
+        command
             .args(args)
             .env("HOTSHEET_HOME", self.home.path())
             .env("HOTSHEET_JOB_WATCH_FIXTURES", self.operations.path())
+            // HS2-PGA8Z8: a monitor started here exits with this test process, even when
+            // the test is killed before `Drop` stops it.
+            .env(
+                "HOTSHEET_TEST_SERVER_OWNER_PID",
+                std::process::id().to_string(),
+            )
             // HS2-RTEQ7R: no GitLab credential is looked up: the developer's own
             // `GITLAB_TOKEN` or `glab` sign-in is never read by a test.
             .env_remove("GITLAB_TOKEN")
             .env("HOTSHEET_GITLAB_API_URL", "http://gitlab.invalid")
             .env_remove("HOTSHEET_ACTOR_ROLE")
-            .env_remove("HOTSHEET_ACTOR_ID")
-            .output()
-            .unwrap()
+            .env_remove("HOTSHEET_ACTOR_ID");
+        command
     }
 
     fn json(&self, args: &[&str]) -> Value {
@@ -259,6 +269,116 @@ fn hs2_j8zvcy_a_monitor_exits_when_its_machine_home_is_deleted() {
     }
     // It gave up the slot without recreating it.
     assert!(!fx.slot.dir().join(".monitor.json").exists());
+}
+
+/// Whether process `pid` still exists.
+fn process_alive(pid: &str) -> bool {
+    Command::new("kill")
+        .args(["-0", pid])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
+/// A stand-in test runner: a child this test can kill outright, as a runner is killed.
+fn owner_process() -> std::process::Child {
+    Command::new("sleep").arg("600").spawn().unwrap()
+}
+
+/// HS2-PGA8Z8: a test killed before its cleanup (a nextest timeout, a cancelled run)
+/// leaves its home and a watch Job whose provider died with it. Neither the deleted-home
+/// nor the idle exit fires, so the monitor it started ran for days. A monitor that
+/// belongs to a test runner exits when the runner does, and frees the Job for the next.
+#[test]
+fn hs2_pga8z8_a_monitor_exits_when_its_test_owner_dies() {
+    let fx = Fixture::new();
+    // A watch the provider never finishes, as against a loopback provider that is gone.
+    fx.operation("never-ends", json!({"etag": "1", "state": "running"}));
+    let job = fx.watch_job("never-ends");
+    let mut owner = owner_process();
+    let output = fx
+        .command(&[
+            "job",
+            "watch",
+            "start",
+            "--poll-ms",
+            "30",
+            "--max-poll-ms",
+            MAX_POLL_MS,
+            "--idle-exit-ms",
+            "600000",
+        ])
+        .env("HOTSHEET_TEST_SERVER_OWNER_PID", owner.id().to_string())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let started: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let pid = started["monitor"]["pid"].as_u64().unwrap().to_string();
+    let attached = fx.until_job(&job.id, "the monitor to attach", |job| {
+        job.status == Status::Running
+    });
+    let lease = attached.lease.unwrap();
+    assert!(process_alive(&pid));
+
+    // Killed and reaped: none of the owner's cleanup runs.
+    owner.kill().unwrap();
+    owner.wait().unwrap();
+    let deadline = Instant::now() + DEADLINE;
+    while process_alive(&pid) {
+        assert!(
+            Instant::now() < deadline,
+            "the monitor outlived its test owner"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(fx.slot.state().unwrap(), SlotState::Free);
+    // It gave the Job up for the next monitor rather than reporting an outcome.
+    let left = fx.job(&job.id);
+    assert_eq!(left.status, Status::Running);
+    let released = left.lease.unwrap();
+    assert_eq!(released.owner, lease.owner);
+    assert!(released.expires_ms < lease.expires_ms);
+}
+
+/// HS2-PGA8Z8: a monitor started for a test runner that is already gone, or with an
+/// owner that is no process id, claims nothing. The invalid value is refused as a
+/// test-owned server refuses it.
+#[test]
+fn hs2_pga8z8_a_monitor_without_a_live_test_owner_claims_nothing() {
+    let fx = Fixture::new();
+    let mut owner = owner_process();
+    let dead = owner.id().to_string();
+    owner.kill().unwrap();
+    owner.wait().unwrap();
+    let output = fx
+        .command(&["job", "monitor", "--idle-exit-ms", "600000"])
+        .env("HOTSHEET_TEST_SERVER_OWNER_PID", &dead)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fx.slot.state().unwrap(), SlotState::Free);
+
+    let invalid = fx
+        .command(&["job", "monitor", "--idle-exit-ms", "600000"])
+        .env("HOTSHEET_TEST_SERVER_OWNER_PID", "host")
+        .output()
+        .unwrap();
+    assert!(!invalid.status.success());
+    assert!(
+        String::from_utf8_lossy(&invalid.stderr).contains("HOTSHEET_TEST_SERVER_OWNER_PID"),
+        "{}",
+        String::from_utf8_lossy(&invalid.stderr)
+    );
+    assert_eq!(fx.slot.state().unwrap(), SlotState::Free);
 }
 
 #[test]

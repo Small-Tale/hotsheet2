@@ -25,6 +25,58 @@ use super::{Ctx, misrouted};
 const MONITOR_ANSWER: Duration = Duration::from_secs(15);
 /// File events arrive in bursts; one short pause folds a burst into one monitor step.
 const EVENT_SETTLE: Duration = Duration::from_millis(25);
+/// HS2-PGA8Z8: how often a test-owned monitor checks that its owner still runs, the
+/// cadence of a test-owned server (HS2-BNGHKM).
+const TEST_OWNER_CHECK: Duration = Duration::from_millis(250);
+/// HS2-BNGHKM: the test runner a detached test process belongs to. A test-owned server
+/// and terminal broker stop when it exits; HS2-PGA8Z8: so does a Job monitor, which
+/// inherits the variable from the server or CLI that starts it. Never set in production.
+const TEST_OWNER_ENV: &str = "HOTSHEET_TEST_SERVER_OWNER_PID";
+
+/// HS2-PGA8Z8: the test runner a Job monitor belongs to. A fixture killed before its
+/// cleanup (a timeout, a cancelled gate) leaves its home and its never-finishing watch
+/// Jobs behind, so neither the deleted-home nor the idle exit would ever fire.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct TestOwner(i32);
+
+impl TestOwner {
+    fn from_env() -> Result<Option<Self>> {
+        Self::parse(std::env::var(TEST_OWNER_ENV).ok().as_deref())
+    }
+
+    /// Rejects what a test-owned server rejects: anything but a process id other than
+    /// init and this process.
+    fn parse(value: Option<&str>) -> Result<Option<Self>> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        if !cfg!(unix) {
+            return Ok(None);
+        }
+        let pid: i32 = value
+            .parse()
+            .with_context(|| format!("invalid {TEST_OWNER_ENV} {value:?}"))?;
+        anyhow::ensure!(
+            pid > 1 && u32::try_from(pid).ok() != Some(std::process::id()),
+            "invalid {TEST_OWNER_ENV} {pid}"
+        );
+        Ok(Some(Self(pid)))
+    }
+
+    #[cfg(unix)]
+    fn alive(self) -> bool {
+        // SAFETY: signal 0 only checks that the process exists; nothing is delivered.
+        let result = unsafe { libc::kill(self.0, 0) };
+        result == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+
+    /// Off Unix no owner is ever parsed.
+    #[cfg(not(unix))]
+    fn alive(self) -> bool {
+        let Self(_) = self;
+        true
+    }
+}
 
 #[derive(Subcommand)]
 pub(crate) enum JobCmd {
@@ -618,6 +670,18 @@ struct ProcessControl {
     outcomes: hotsheet_notify::jobs::JobOutcomes,
     /// HS2-BDH12X: result notes of the watch Jobs this monitor finishes.
     results: hotsheet_launch::job_results::ResultDeliverer,
+    /// HS2-PGA8Z8: the test runner this monitor belongs to, if any.
+    owner: Option<TestOwner>,
+}
+
+impl ProcessControl {
+    /// HS2-J8ZVCY: a monitor whose machine home was deleted stops instead of serving a
+    /// slot another monitor may now hold. HS2-PGA8Z8: so does one whose test runner died.
+    fn must_stop(&self) -> bool {
+        self.claim.stop_requested()
+            || self.claim.slot_lost()
+            || self.owner.is_some_and(|owner| !owner.alive())
+    }
 }
 
 impl MonitorControl for ProcessControl {
@@ -625,19 +689,23 @@ impl MonitorControl for ProcessControl {
         self.outcomes.step();
         self.results.step(SystemClock.now_ms());
         loop {
-            // HS2-J8ZVCY: a monitor whose machine home was deleted stops instead of serving
-            // a slot another monitor may now hold.
-            if self.claim.stop_requested() || self.claim.slot_lost() {
+            if self.must_stop() {
                 return Wake::Stop;
             }
             let now = SystemClock.now_ms();
             if now >= wake_ms {
                 return Wake::Continue;
             }
-            if self.waiter.wait(Duration::from_millis(wake_ms - now)) {
+            let mut wait = Duration::from_millis(wake_ms - now);
+            // HS2-PGA8Z8: an owner's death raises no file event, so a test-owned monitor
+            // looks at its owner between short waits, as a test-owned server does.
+            if self.owner.is_some() {
+                wait = wait.min(TEST_OWNER_CHECK);
+            }
+            if self.waiter.wait(wait) {
                 std::thread::sleep(EVENT_SETTLE);
                 self.waiter.wait(Duration::ZERO);
-                return if self.claim.stop_requested() || self.claim.slot_lost() {
+                return if self.must_stop() {
                     Wake::Stop
                 } else {
                     Wake::Continue
@@ -648,6 +716,11 @@ impl MonitorControl for ProcessControl {
 }
 
 fn monitor(home: &Path, args: MonitorArgs) -> Result<()> {
+    let owner = TestOwner::from_env()?;
+    // HS2-PGA8Z8: a monitor started for a test runner that is already gone serves nobody.
+    if owner.is_some_and(|owner| !owner.alive()) {
+        return Ok(());
+    }
     let slot = MonitorSlot::at(home);
     let info = MonitorInfo {
         owner: format!("monitor:{}", ulid::Ulid::new()),
@@ -679,6 +752,7 @@ fn monitor(home: &Path, args: MonitorArgs) -> Result<()> {
         waiter,
         outcomes: hotsheet_notify::jobs::JobOutcomes::new(home),
         results,
+        owner,
     })?;
     Ok(())
 }
@@ -738,5 +812,32 @@ fn register_sources(monitor: &mut Monitor, home: &Path) {
     #[cfg(debug_assertions)]
     if let Some(dir) = std::env::var_os("HOTSHEET_JOB_WATCH_FIXTURES") {
         monitor.register(Box::new(hotsheet_jobs::FixtureWatchSource::new(dir)));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod test_owner_tests {
+    use super::TestOwner;
+
+    /// HS2-PGA8Z8: the monitor accepts the owner a test-owned server accepts.
+    #[test]
+    fn hs2_pga8z8_a_test_owner_is_a_live_process_other_than_this_one() {
+        assert_eq!(TestOwner::parse(None).unwrap(), None);
+        for invalid in ["host", "", "-4", "0", "1"] {
+            assert!(TestOwner::parse(Some(invalid)).is_err(), "{invalid:?}");
+        }
+        let own = std::process::id().to_string();
+        assert!(TestOwner::parse(Some(&own)).is_err());
+
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id().to_string();
+        let owner = TestOwner::parse(Some(&pid)).unwrap().unwrap();
+        assert!(owner.alive());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!owner.alive());
     }
 }

@@ -367,6 +367,14 @@ A monitor also stops once its lock file is removed or replaced, for example when
 its machine home is deleted under it (HS2-J8ZVCY). It checks each time it wakes,
 and a change in the Job directory wakes it. Another monitor may already hold the
 new slot, so the old one leaves the slot's files alone.
+A monitor started by a test fixture also stops, and releases its leases, when the
+test runner named by `HOTSHEET_TEST_SERVER_OWNER_PID` exits (HS2-PGA8Z8, the
+test-owner convention of [04](04-core-server-cli.md), HS2-BNGHKM). It inherits the
+variable from the server or CLI that starts it and checks the owner every 250 ms
+while it waits. A monitor whose owner is already gone claims nothing, and an
+invalid value is refused. A fixture killed before its cleanup leaves its home and
+its never-finishing watch Jobs behind, so without this neither the deleted-home
+exit nor the idle exit fires. Production hosts never set the variable.
 `job list` and `job show` print Jobs as JSON with their derived liveness,
 progress, and ETA; `job list` first turns expired producers into `lost` and
 applies retention. The launch of the monitor is recorded in the process journal
