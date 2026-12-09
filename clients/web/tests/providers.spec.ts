@@ -9939,14 +9939,35 @@ test('keeps a scrolled-back transcript in place while selecting a message range'
     node.scrollIntoView({ block: 'center' });
   });
   await settle();
+  // HS2-6WYXV6: macOS CI has found the transcript back at its end here and after selecting. The
+  // failure message carries the scroller geometry and whether a turn was still in flight, so the next
+  // occurrence names its cause (local Chromium has not reproduced it).
+  const scrollDiagnostics = () =>
+    conversation.evaluate((element) => {
+      const node = element.querySelector<HTMLElement>('.ai-conversation__transcript')!;
+      return JSON.stringify({
+        scrollTop: node.scrollTop,
+        clientHeight: node.clientHeight,
+        scrollHeight: node.scrollHeight,
+        clientWidth: node.clientWidth,
+        offset: node.getBoundingClientRect().top - (node.parentElement?.getBoundingClientRect().top ?? 0),
+        awaiting: element.querySelectorAll('.ai-conversation__awaiting').length,
+        turnProgress: element.querySelectorAll('.ai-conversation__turn-progress').length,
+        clearance: element.style.cssText,
+      });
+    });
   const readingTop = await scrollTop();
   let readingY = await messages.nth(anchorIndex).evaluate((node) => node.getBoundingClientRect().top);
   expect(readingTop).toBeGreaterThan(40);
-  expect(await transcript.evaluate((node) => node.scrollTop + node.clientHeight < node.scrollHeight - 32)).toBe(true);
+  expect(
+    await transcript.evaluate((node) => node.scrollTop + node.clientHeight < node.scrollHeight - 32),
+    `scrolled back after scrollIntoView: ${await scrollDiagnostics()}`,
+  ).toBe(true);
   const expectReadingPosition = async (index: number) => {
-    expect(await transcript.evaluate((node) => node.scrollTop + node.clientHeight >= node.scrollHeight - 32)).toBe(
-      false,
-    );
+    expect(
+      await transcript.evaluate((node) => node.scrollTop + node.clientHeight >= node.scrollHeight - 32),
+      `still scrolled back at message ${index}: ${await scrollDiagnostics()}`,
+    ).toBe(false);
     const anchorY = await messages.nth(index).evaluate((node) => node.getBoundingClientRect().top);
     expect(Math.abs(anchorY - readingY)).toBeLessThanOrEqual(24);
   };
