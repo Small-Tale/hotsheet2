@@ -1,0 +1,309 @@
+import { expect, type Page, test } from '@playwright/test';
+
+import { appRequests } from './app-requests';
+import { openMockedProject } from './open-mocked-project';
+
+// HS2-XQ3FZW: typing into the workspace search paints the field at once and leaves the app alone
+// until the typing pause, the first character included; Enter ends the pause, clearing is
+// immediate, and no typed text or result is lost. Synthetic data only.
+
+const capabilities = {
+  create: true,
+  update: true,
+  close: true,
+  notes: true,
+  note_edit: true,
+  note_delete: true,
+  attachments: true,
+  assignment: true,
+  review_requests: true,
+  dependencies: true,
+  up_next: true,
+  close_reasons: true,
+  claims: true,
+  atomic_batch: true,
+  not_working_report: true,
+  offline_mutation: true,
+  history: true,
+  watch: true,
+  provider_idempotency: true,
+  query_fields: [],
+};
+const project = {
+  id: 'demo',
+  root: '/work/demo',
+  name: 'Demo',
+  stores: ['/work/demo.hs2'],
+  apiPath: '/__hotsheet/project-api/demo',
+  needsTicketSetup: false,
+  needsHs1Migration: false,
+  hs1ImportCompleted: false,
+  hs1CleanupEligible: false,
+};
+const row = (slug: string, title: string) => ({
+  connection_id: 'git-local',
+  native_id: slug,
+  qualified_id: `git-local:${slug}`,
+  id: slug,
+  slug,
+  title,
+  category: 'feature',
+  priority: 'default',
+  status: 'not_started',
+  up_next: false,
+  feedback_needed: false,
+  tags: [],
+  blocked_by: [],
+  claim_count: 0,
+  created_at: '2026-09-01T00:00:00Z',
+  updated_at: '2026-09-14T00:00:00Z',
+});
+const rows = [
+  row('HS2-BADGE1', 'Badge spacing in the queue'),
+  row('HS2-BADGE2', 'Badge contrast on dark rows'),
+  row('HS2-BADGE3', 'Badge color for blocked work'),
+  row('HS2-OTHER1', 'Unrelated queue work'),
+  row('HS2-OTHER2', 'Another unrelated idea'),
+  row('HS2-OTHER3', 'Sidebar width memory'),
+];
+
+/** Mock one project whose ticket endpoint filters titles by `text`, recording each searched text. */
+async function mockProject(page: Page) {
+  const searched: string[] = [];
+  await page.route(appRequests, async (route) => {
+    const request = route.request(),
+      url = new URL(request.url()),
+      path = url.pathname;
+    if (/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path)) return route.fulfill({ status: 201, json: project });
+    if (path === '/__hotsheet/folders/choose') return route.fulfill({ json: { path: '/work/demo' } });
+    if (path.endsWith('/providers'))
+      return route.fulfill({
+        json: [
+          {
+            connection_id: 'git-local',
+            provider: 'git',
+            display_name: 'Hot Sheet Git',
+            locator: '/tickets',
+            default: true,
+            capabilities,
+          },
+        ],
+      });
+    const ticketId = decodeURIComponent(path).match(/\/tickets\/([^/]+)$/)?.[1];
+    if (ticketId && request.method() === 'GET') {
+      const ticket = rows.find((item) => [item.id, item.native_id, item.qualified_id].includes(ticketId));
+      return ticket
+        ? route.fulfill({
+            json: {
+              ...ticket,
+              store: ticket.connection_id,
+              details: 'Synthetic search typing ticket details.',
+              blocked_reason: null,
+              concurrency_token: `token-${ticket.id}`,
+              notes: [],
+              attachments: [],
+            },
+          })
+        : route.fulfill({ status: 404, json: { error: 'Synthetic ticket not found' } });
+    }
+    if (path.endsWith('/tickets') && request.method() === 'GET') {
+      const text = url.searchParams.get('text') ?? '';
+      // The result page reads 200 rows; the sidebar's per-view counts read their own 500-row pages.
+      if (text && url.searchParams.get('page_size') === '200') searched.push(text);
+      const items = rows.filter((ticket) => ticket.title.toLowerCase().includes(text.toLowerCase()));
+      return route.fulfill({
+        json: {
+          items,
+          counts: {
+            total: rows.length,
+            queued: rows.length,
+            backlog: 0,
+            archive: 0,
+            trash: 0,
+            open: rows.length,
+            up_next: 0,
+            active: 0,
+            started: 0,
+            completed_today: 0,
+            completion_trend: [0, 0, 0, 0, 0, 0, 0],
+          },
+        },
+      });
+    }
+    if (path.endsWith('/views')) return route.fulfill({ json: [] });
+    if (path.endsWith('/repository/status'))
+      return route.fulfill({
+        json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
+      });
+    if (path.endsWith('/ws/poll')) {
+      if (url.searchParams.get('since') === null)
+        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
+      return;
+    }
+    if (
+      path.endsWith('/terminals') ||
+      path.endsWith('/connections') ||
+      path.endsWith('/commands') ||
+      path.endsWith('/command-runs') ||
+      path.endsWith('/corrupt-tickets')
+    )
+      return route.fulfill({ json: [] });
+    return route.continue();
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  await expect(ticketRows(page)).toHaveCount(rows.length);
+  const toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]');
+  await toolbar.getByRole('button', { name: 'Search tickets' }).click();
+  const search = toolbar.getByRole('searchbox', { name: 'Search tickets' });
+  await expect(search).toBeFocused();
+  return { searched, search };
+}
+
+const ticketRows = (page: Page) => page.locator('[data-component="ticket-list"] [data-action="select-ticket-row"]');
+const badgeSlugs = ['HS2-BADGE1', 'HS2-BADGE2', 'HS2-BADGE3'];
+
+/**
+ * Sample the drawn row count every frame from the next keydown, so a test can prove the first
+ * keystroke left the list (and so the app render) alone until the typing pause.
+ */
+async function sampleRowsFromNextKey(page: Page) {
+  await page.evaluate(() => {
+    const probe = window as typeof window & { __rowSamples?: Array<{ at: number; rows: number }> };
+    probe.__rowSamples = [];
+    window.addEventListener(
+      'keydown',
+      () => {
+        const start = performance.now();
+        const sample = () => {
+          const at = performance.now() - start;
+          probe.__rowSamples!.push({
+            at,
+            rows: document.querySelectorAll('[data-component="ticket-list"] [data-action="select-ticket-row"]').length,
+          });
+          if (at < 1_000) requestAnimationFrame(sample);
+        };
+        sample();
+      },
+      { capture: true, once: true },
+    );
+  });
+}
+const rowSamples = (page: Page) =>
+  page.evaluate(
+    () => (window as typeof window & { __rowSamples?: Array<{ at: number; rows: number }> }).__rowSamples ?? [],
+  );
+
+test('the first keystroke paints the field and leaves the list until the typing pause', async ({ page }) => {
+  const { searched, search } = await mockProject(page);
+  await sampleRowsFromNextKey(page);
+  await page.keyboard.type('b');
+  // The field paints the typed character at once.
+  await expect(search).toHaveText('b');
+  // The pause publishes it and searches; the matching rows (three badges and the sidebar one) replace the list.
+  await expect(ticketRows(page)).toHaveCount(4);
+  await expect(page.locator('[data-ticket-slug="HS2-OTHER1"]')).toHaveCount(0);
+  await expect.poll(() => rowSamples(page).then((samples) => samples.at(-1)?.at ?? 0)).toBeGreaterThan(1_000);
+  const samples = await rowSamples(page);
+  // Inside the 150 ms typing pause the list was never replaced by the searching state.
+  const beforePause = samples.filter((sample) => sample.at < 120);
+  expect(beforePause.length).toBeGreaterThan(2);
+  expect(beforePause.every((sample) => sample.rows === rows.length)).toBe(true);
+  expect(searched).toEqual(['b']);
+});
+
+test('fast typing then Enter searches the whole text once, at once', async ({ page }) => {
+  const { searched, search } = await mockProject(page);
+  // A paused clock separates "at once" from "at the 150 ms pause" without timing the machine.
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await page.keyboard.type('badge');
+  await expect(search).toHaveText('badge');
+  await page.keyboard.press('Enter');
+  // Enter ends the pause: only the 0 ms search timer has to run, far short of the pause.
+  await page.clock.runFor(1);
+  await expect.poll(() => searched).toEqual(['badge']);
+  await page.clock.resume();
+  await expect(ticketRows(page)).toHaveCount(3);
+  for (const slug of badgeSlugs) await expect(page.locator(`[data-ticket-slug="${slug}"]`).first()).toBeVisible();
+  // Typing again after Enter coalesces as before and keeps every character. The pause that Enter
+  // ended never searches 'badge' a second time, which would show up before this search.
+  await page.keyboard.type(' contrast');
+  await page.keyboard.press('Enter');
+  await expect(search).toHaveText('badge contrast');
+  await expect(ticketRows(page)).toHaveCount(1);
+  await expect(page.locator('[data-ticket-slug="HS2-BADGE2"]').first()).toBeVisible();
+  expect(searched).toEqual(['badge', 'badge contrast']);
+});
+
+test('clearing restores the full list at once, and typing again starts a new search', async ({ page }) => {
+  const { searched, search } = await mockProject(page);
+  await page.keyboard.type('badge');
+  await expect(ticketRows(page)).toHaveCount(3);
+  // Clearing with the keyboard and with the field's clear control, twice, then refilling.
+  for (const clear of ['keyboard', 'control', 'keyboard'] as const) {
+    if (clear === 'keyboard') {
+      await page.keyboard.press('ControlOrMeta+A');
+      await page.keyboard.press('Backspace');
+    } else await page.getByRole('button', { name: 'Clear search' }).click();
+    await expect(ticketRows(page)).toHaveCount(rows.length);
+    await search.click();
+    await page.keyboard.type('unrelated');
+    await expect(search).toHaveText('unrelated');
+    await expect(ticketRows(page)).toHaveCount(2);
+  }
+  // A first character erased inside its pause never searches. The paused clock runs well past
+  // the pause; the next real search would come after any search the erased character made.
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.press('Backspace');
+  await expect(ticketRows(page)).toHaveCount(rows.length);
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await page.keyboard.type('x');
+  await page.keyboard.press('Backspace');
+  await page.clock.runFor(1_000);
+  await page.clock.resume();
+  await expect(ticketRows(page)).toHaveCount(rows.length);
+  await page.keyboard.type('sidebar');
+  await expect(ticketRows(page)).toHaveCount(1);
+  expect(searched).toEqual(['badge', 'unrelated', 'unrelated', 'unrelated', 'sidebar']);
+});
+
+test('Escape right after fast typing keeps the text and its results', async ({ page }) => {
+  const { searched, search } = await mockProject(page);
+  await page.keyboard.type('badge');
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveText('badge');
+  await expect(ticketRows(page)).toHaveCount(3);
+  expect(searched).toEqual(['badge']);
+  // Escape on the cleared field collapses it and the full list returns.
+  await search.click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('searchbox', { name: 'Search tickets' })).toHaveCount(0);
+  await expect(ticketRows(page)).toHaveCount(rows.length);
+});
+
+test('arrow keys move through the search results after fast typing', async ({ page }) => {
+  const { search } = await mockProject(page);
+  await page.keyboard.type('badge');
+  await page.keyboard.press('Enter');
+  await expect(ticketRows(page)).toHaveCount(3);
+  const ordered = await ticketRows(page).evaluateAll((items) =>
+    items.map((item) => item.closest('[data-ticket-slug]')?.getAttribute('data-ticket-slug')),
+  );
+  expect([...ordered].sort()).toEqual(badgeSlugs);
+  await ticketRows(page).first().click();
+  const selected = page.locator('[data-component="ticket-list"] [aria-selected="true"][data-ticket-slug]');
+  await expect(selected).toHaveAttribute('data-ticket-slug', ordered[0]!);
+  await page.keyboard.press('ArrowDown');
+  await expect(selected).toHaveAttribute('data-ticket-slug', ordered[1]!);
+  await page.keyboard.press('ArrowDown');
+  await expect(selected).toHaveAttribute('data-ticket-slug', ordered[2]!);
+  // The last result is the end: no unrelated ticket is reachable.
+  await page.keyboard.press('ArrowDown');
+  await expect(selected).toHaveAttribute('data-ticket-slug', ordered[2]!);
+  await expect(search).toHaveText('badge');
+});

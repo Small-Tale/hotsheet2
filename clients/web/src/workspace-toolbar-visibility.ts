@@ -103,6 +103,16 @@ function searchSizingStyle(root: HTMLElement, selector: string): { style: CSSSty
   };
 }
 
+/**
+ * Whether a mutation happened inside the search field's own subtree: a typed query adds or removes
+ * its clear control or a chip (HS2-XQ3FZW). The slot keeps its measured width, and the slot's own
+ * size change still reaches the ResizeObserver after layout, so refitting the toolbar here would
+ * only force a synchronous layout on the first keystroke.
+ */
+export function insideSearchField(target: Pick<Element, 'closest'>): boolean {
+  return target.closest('[data-component="search-field"]') !== null;
+}
+
 export function wireWorkspaceToolbarVisibility(
   root: HTMLElement,
   selector = `.workspace-header[data-component="toolbar"], [data-component="toolbar"][aria-label="${WORKSPACE_TOOLBAR_LABEL}"]`,
@@ -298,7 +308,7 @@ export function wireWorkspaceToolbarVisibility(
       records.some(
         (record) =>
           record.target === root ||
-          (record.target instanceof Element && header?.contains(record.target)) ||
+          (record.target instanceof Element && header?.contains(record.target) && !insideSearchField(record.target)) ||
           [...record.addedNodes, ...record.removedNodes].some(
             (node) => node instanceof Element && (node.matches(ITEM) || Boolean(node.querySelector(ITEM))),
           ),

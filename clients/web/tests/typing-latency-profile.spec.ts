@@ -516,3 +516,75 @@ test('profiles per-keystroke latency in the terminal drawer', async ({ page }) =
     `terminal: ${outside.count - mutations} app mutations outside xterm while typing ${text.length} keys: ${JSON.stringify(outside.kinds)}`,
   );
 });
+
+// HS2-XQ3FZW: the workspace search's first keystroke (empty to non-empty) used to publish the query
+// at once and render the whole app mid-typing. Each round clears the search, types a query that
+// matches one ticket, and reports the first key apart from the rest, plus the time from the last key
+// until the single matching row is drawn, so moving that render must not make results feel late.
+test('profiles the workspace search first keystroke and result latency', async ({ page }) => {
+  test.setTimeout(300_000);
+  const server = await realTicketServer();
+  try {
+    const { rows } = await openProfileProject(page, server);
+    const toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]');
+    await toolbar.getByRole('button', { name: 'Search tickets' }).click();
+    const field = toolbar.getByRole('searchbox', { name: 'Search tickets' });
+    const query = 'realistic title 237';
+    const first: number[] = [],
+      firstFrame: number[] = [],
+      rest: number[] = [],
+      results: number[] = [];
+    for (let round = 0; round < 6; round += 1) {
+      await field.click();
+      await page.keyboard.press('ControlOrMeta+A');
+      await page.keyboard.press('Backspace');
+      await expect(rows.nth(1)).toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(800);
+      await startRecording(page);
+      await page.evaluate(() => {
+        const probe = window as typeof window & { __lastKeyAt?: number; __lastKeyProbe?: boolean };
+        if (probe.__lastKeyProbe) return;
+        probe.__lastKeyProbe = true;
+        window.addEventListener(
+          'keydown',
+          () => {
+            probe.__lastKeyAt = performance.now();
+          },
+          true,
+        );
+      });
+      // HOTSHEET_TYPING_CPU=search-first profiles what the first key alone runs.
+      await cpuProfile(page, `search-first round ${round}`, () => page.keyboard.type(query[0]));
+      await page.waitForTimeout(60);
+      await page.keyboard.type(query.slice(1), { delay: 60 });
+      const settled = await page.waitForFunction(
+        () => {
+          const drawn = document.querySelectorAll('[data-action="select-ticket-row"]');
+          if (drawn.length !== 1 || !drawn[0].textContent.includes('237')) return false;
+          return performance.now() - ((window as typeof window & { __lastKeyAt?: number }).__lastKeyAt ?? 0);
+        },
+        undefined,
+        { polling: 'raf', timeout: 30_000 },
+      );
+      const recording = await stopRecording(page);
+      // The first round warms the search path; report the rest.
+      if (round === 0) continue;
+      first.push(recording.tasks[0] ?? 0);
+      firstFrame.push(recording.frames[0] ?? 0);
+      rest.push(...recording.tasks.slice(1));
+      results.push(Number(await settled.jsonValue()));
+    }
+    const median = (values: number[]) => percentile(values, 0.5).toFixed(1);
+    console.log(
+      `search first key: task median ${median(first)} max ${percentile(first, 1).toFixed(1)} ms; next frame median ${median(firstFrame)} max ${percentile(firstFrame, 1).toFixed(1)} ms (${first.length} rounds)`,
+    );
+    console.log(
+      `search later keys: task p50 ${median(rest)} p90 ${percentile(rest, 0.9).toFixed(1)} max ${percentile(rest, 1).toFixed(1)} ms (${rest.length} keys)`,
+    );
+    console.log(
+      `search results drawn after the last key: median ${median(results)} max ${percentile(results, 1).toFixed(1)} ms`,
+    );
+  } finally {
+    await server.stop(page);
+  }
+});

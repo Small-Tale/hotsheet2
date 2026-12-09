@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 
 import {
   applyWorkspaceSearchSizing,
+  insideSearchField,
   retargetIdentityTextObserver,
   workspaceSearchFit,
   workspaceToolbarHidden,
@@ -82,4 +83,19 @@ it('follows the title through replacement, repeat, removal, and return to remeas
     'disconnect',
     `observe queue-title ${options}`,
   ]);
+});
+
+it('leaves mutations inside the search field to the slot ResizeObserver, not a forced refit (HS2-XQ3FZW)', () => {
+  const asked: string[] = [];
+  const node = (insideField: boolean) => ({
+    closest(selector: string) {
+      asked.push(selector);
+      return insideField ? ({} as Element) : null;
+    },
+  });
+  // The first typed character adds the clear control inside the field: no refit.
+  expect(insideSearchField(node(true))).toBe(true);
+  // The header's own groups, the slot's data-search-open, and the title still refit.
+  expect(insideSearchField(node(false))).toBe(false);
+  expect(asked).toEqual(['[data-component="search-field"]', '[data-component="search-field"]']);
 });

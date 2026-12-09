@@ -1202,10 +1202,13 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   conversation draft lands in the conversation where it was typed. The Not Working note joins the
   `flushDraftInputs()` registry, so the session save and page hide carry every typed key, and a
   dismissed report drops text still waiting for its pause.
-  The workspace search field works the same way: plain typing reaches the app's search
-  projection at a typing pause and then searches at once, while committing or removing a chip
-  and the search becoming empty or non-empty publish immediately; opening the saved-view
-  dialog, restoring a saved view, and switching projects flush pending text first. A project
+  The workspace search field works the same way: plain typing, including the first character
+  typed into an empty search, reaches the app's search projection at a typing pause and then
+  searches at once, so the field paints each key immediately and the list keeps its rows until
+  the pause (HS2-XQ3FZW). Enter ends the pause and searches at once; committing or removing a
+  chip and clearing the search publish immediately; opening the saved-view dialog, restoring a
+  saved view, and switching projects flush pending text first. Edits inside the search field
+  do not refit the workspace toolbar; the search slot's own resize does. A project
   switch restores that project's visible search editor with its search state before its
   asynchronous refresh, so neither an old query nor a delayed restore can overwrite an edit
   in the newly selected project (HS2-RDFY4A). A saved non-empty query always restores with

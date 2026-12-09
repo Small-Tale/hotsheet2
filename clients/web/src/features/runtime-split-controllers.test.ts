@@ -1,4 +1,4 @@
-import { signal } from 'kerfjs';
+import { effect, signal } from 'kerfjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiHttpError, type CheckoutTicketQuery, type TicketRow } from '../api';
@@ -1265,6 +1265,85 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     expect(ticketNextCursor.value).toBeUndefined();
     expect(ticketPageQuery.value).toEqual({});
     expect(refreshProject).toHaveBeenCalledWith({ showLoading: false });
+  });
+  it('HS2-XQ3FZW typed search text, first character included, reaches app state once at the typing pause', async () => {
+    const searchQuery = signal(''),
+      searchTokens = signal<InlineSearchToken[]>([]),
+      searchMatchKeys = signal<Set<string> | undefined>(undefined),
+      fetchMock = vi.fn<typeof fetch>(async () => Response.json({ items: [], next_cursor: null })),
+      searches = () =>
+        fetchMock.mock.calls.filter(
+          (call): call is [string, RequestInit?] => typeof call[0] === 'string' && call[0].includes('/tickets'),
+        ),
+      appWrites: string[] = [];
+    vi.stubGlobal('fetch', fetchMock);
+    const owner = createWorkspaceSearchController({
+      searchQuery,
+      searchTokens,
+      searchHelpOpen: signal(false),
+      searchMatchKeys,
+      sidebarSearchCounts: signal<SidebarSearchCounts | undefined>(undefined),
+      selectedView: signal<TicketView>('all'),
+      searchAllTickets: signal(false),
+      error: signal(''),
+      ticketPageQuery: signal<CheckoutTicketQuery>({}),
+      ticketNextCursor: signal<string | undefined>(undefined),
+      tickets: signal<TicketRow[]>([]),
+      ticketRowsByProject: signal({}),
+      project: () => project('a'),
+      customViewFor: () => undefined,
+      customViewsFor: () => [],
+      activeWorkspaceSort: () => ({ sort: 'priority', sortDirection: 'descending' }),
+      ticketSearchKey: (ticket) => `${ticket.connection_id}:${ticket.native_id}`,
+      mergeTicketLinkRows: (_existing, incoming) => [...incoming],
+      refreshProject: vi.fn(async () => undefined),
+      resetBoardColumnPages: vi.fn(),
+      resetProgressiveTicketRendering: vi.fn(),
+      scheduleProjectSessionPersistence: vi.fn(),
+    });
+    const stop = effect(() => {
+      appWrites.push(searchQuery.value);
+    });
+    appWrites.length = 0;
+    const type = (text: string) => {
+      owner.workspaceSearchModel.edit({ query: text, tokens: [] });
+    };
+    // Typing from empty leaves the app (and its list) alone until the pause.
+    type('f');
+    type('fo');
+    await vi.advanceTimersByTimeAsync(100);
+    type('fox');
+    expect(appWrites).toEqual([]);
+    expect(owner.searchBarActive()).toBe(false);
+    expect(searchMatchKeys.value).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(149);
+    expect(appWrites).toEqual([]);
+    expect(searches()).toHaveLength(0);
+    // At the pause one publish, and the search request goes out at once.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(appWrites).toEqual(['fox']);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(searches()).toHaveLength(1);
+    expect(searches()[0][0]).toContain('text=fox');
+    // Clearing publishes immediately and searches nothing.
+    type('');
+    expect(appWrites).toEqual(['fox', '']);
+    expect(owner.searchBarActive()).toBe(false);
+    // A flush (Enter, a project switch, the session save) publishes pending first-key text at once.
+    type('b');
+    expect(appWrites).toEqual(['fox', '']);
+    owner.flushWorkspaceSearch();
+    expect(appWrites).toEqual(['fox', '', 'b']);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(searches()).toHaveLength(2);
+    // A first character erased inside its pause never reaches the app.
+    type('');
+    type('z');
+    type('');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(appWrites).toEqual(['fox', '', 'b', '']);
+    expect(searches()).toHaveLength(2);
+    stop();
   });
   it('HS2-N7T4HV Workers search reads every Started page in all collections, ignoring the selected shared view', async () => {
     const searchQuery = signal(''),

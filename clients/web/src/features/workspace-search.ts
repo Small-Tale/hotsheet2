@@ -187,8 +187,8 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
       searchHelpOpen.value = false;
     },
   });
-  // Plain typing reaches the projections at a typing pause, then searches at once; chips and
-  // empty/non-empty changes publish immediately (HS2-X72PD6).
+  // Plain typing, including the first character, reaches the projections at a typing pause, then
+  // searches at once; chips and clearing publish immediately (HS2-X72PD6, HS2-XQ3FZW).
   const searchProjection = createSearchProjection(
     () => ({ query: searchQuery.peek(), tokens: searchTokens.peek() }),
     ({ query, tokens }, coalesced) => {

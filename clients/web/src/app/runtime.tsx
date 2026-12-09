@@ -9400,6 +9400,7 @@ export async function startHotSheetWebClient() {
     workspaceSearchTokenOffset,
     searchHelpOpen,
     focusWorkspaceSearch,
+    flushWorkspaceSearch,
     openWorkspaceSearchShortcut,
     searchQuery,
     searchTokens,

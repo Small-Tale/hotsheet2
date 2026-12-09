@@ -478,9 +478,11 @@ test('evaluates is: filters and boolean expressions in the workspace search', as
 test('evaluates has: and date filters and lists them in the search syntax help', async ({ page }) => {
   const { search, ticketQueries } = await openSearchDemo(page);
   await search.fill('NOT has:attachment');
+  // The unfiltered list stays drawn until the typing pause publishes the first text (HS2-XQ3FZW),
+  // so wait for the search itself before reading its rows.
+  await expect.poll(() => ticketQueries.some((url) => url.searchParams.get('has_attachment') === 'true')).toBe(true);
   await expect(page.locator('[data-ticket-slug="HS2-ACTIVE"]')).toBeVisible();
   await expect(page.locator('[data-ticket-slug="HS2-DONE"]')).toHaveCount(0);
-  expect(ticketQueries.some((url) => url.searchParams.get('has_attachment') === 'true')).toBe(true);
   await search.fill('has:attachment OR is:open');
   await page.getByRole('button', { name: 'All Tickets' }).click();
   await expect(page.locator('[data-ticket-slug="HS2-DONE"]')).toBeVisible();
@@ -500,9 +502,9 @@ test('evaluates has: and date filters and lists them in the search syntax help',
   await page.setViewportSize({ width: 1800, height: 800 });
   await expect(page.locator('[data-ticket-slug="HS2-DONE"]')).toBeVisible();
   await search.fill('created-after:2026-01-01 AND is:open');
+  await expect.poll(() => ticketQueries.some((url) => url.searchParams.has('created_after'))).toBe(true);
   await expect(page.locator('[data-ticket-slug="HS2-ACTIVE"]')).toBeVisible();
   await expect(page.locator('[data-ticket-slug="HS2-DONE"]')).toHaveCount(0);
-  expect(ticketQueries.some((url) => url.searchParams.has('created_after'))).toBe(true);
   await page.getByRole('button', { name: 'Clear search' }).click();
   await page.setViewportSize({ width: 680, height: 720 });
   await page.screenshot({ path: 'target/visual-captures/hs2-m2zxjc-0y96fm-duplicate-narrow.png', fullPage: true });

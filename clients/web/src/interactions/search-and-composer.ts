@@ -61,6 +61,8 @@ export interface SearchAndComposerInteractionsDependencies {
   readonly searchHelpOpen: Signal<boolean>;
   readonly savedViewHelpOpen: Signal<boolean>;
   readonly focusWorkspaceSearch: (offset?: number) => void;
+  /** Publish workspace search text still waiting for its typing pause, which then searches at once (HS2-XQ3FZW). */
+  readonly flushWorkspaceSearch: () => void;
   readonly searchQuery: Signal<string>;
   readonly searchTokens: Signal<InlineSearchToken[]>;
   readonly scheduleTicketSearch: () => void;
@@ -126,6 +128,7 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
     searchHelpOpen,
     savedViewHelpOpen,
     focusWorkspaceSearch,
+    flushWorkspaceSearch,
     searchQuery,
     searchTokens,
     scheduleTicketSearch,
@@ -259,7 +262,9 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
       keepOpenOn: keepSearchOpenForShadowTarget,
     },
     // Enter commits a trailing filter through the model; the rebuilt editor gets its caret back at the end.
+    // Enter also ends the workspace search's typing pause, so its results are fetched at once (HS2-XQ3FZW).
     onSubmit: ({ id }) => {
+      if (id === 'workspace-search') flushWorkspaceSearch();
       focusField(id);
     },
   });

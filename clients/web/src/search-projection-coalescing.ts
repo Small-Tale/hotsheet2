@@ -9,11 +9,13 @@ export interface SearchProjectionState {
 
 /**
  * Whether a search edit changes what the rest of the app shows beyond the typed text: a chip was
- * committed, removed, or reordered, or the search became empty or non-empty (HS2-X72PD6). These
- * publish at once; plain typing waits for a pause.
+ * committed, removed, or reordered, or the search text was cleared (HS2-X72PD6). These publish at
+ * once; plain typing waits for a pause. The first character typed into an empty search is plain
+ * typing too: publishing it at once rendered the whole app mid-typing (HS2-XQ3FZW). Its search
+ * starts at the pause, as it did before, so results arrive no later.
  */
 export function isStructuralSearchChange(previous: SearchProjectionState, next: SearchProjectionState): boolean {
-  if (Boolean(previous.query.trim()) !== Boolean(next.query.trim())) return true;
+  if (previous.query.trim() && !next.query.trim()) return true;
   if (previous.tokens.length !== next.tokens.length) return true;
   return previous.tokens.some((token, index) => token.raw !== next.tokens[index].raw);
 }
@@ -21,8 +23,9 @@ export function isStructuralSearchChange(previous: SearchProjectionState, next: 
 /**
  * Coalesce the workspace search model's per-keystroke state into the app's `searchQuery` and
  * `searchTokens` projections (HS2-X72PD6). Writing them re-renders the whole workspace, so plain
- * typing publishes when typing pauses (the ticket search request was already debounced), while
- * structural edits, and programmatic replacements passed as `immediate`, publish immediately.
+ * typing, including the first character, publishes when typing pauses (the ticket search request
+ * was already debounced), while structural edits, and programmatic replacements passed as
+ * `immediate`, publish immediately.
  * The pending text joins the editor drafts, so `flushDraftInputs()` (or `flush()`) publishes it
  * before logic reads the projection.
  */

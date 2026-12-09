@@ -412,6 +412,35 @@ reads, the same way; it is coalesced the same way but needs an AI provider fixtu
 the Add Disk path is on the standby screen without a ticket list, so neither renders the app per
 key.
 
+## Workspace search's first keystroke (HS2-XQ3FZW)
+
+`HOTSHEET_TYPING_PROFILE=1 npx playwright test tests/typing-latency-profile.spec.ts -g "first keystroke"`
+clears the workspace search and types a query matching one of 400 tickets, six rounds with the
+first round discarded. It reports the first key apart from the rest, and the time from the last
+key until the single matching row is drawn. `HOTSHEET_TYPING_CPU=search-first` profiles the first
+key alone.
+
+Before the change, the first character counted as a structural edit. It published `searchQuery`
+at once, which swapped the list for the searching state in the middle of typing. That render
+also spilled into the second key. Now the first character waits for the typing pause like any
+other key. Enter ends the pause, and clearing still publishes at once. Edits inside the search
+field no longer make the workspace toolbar refit, which forced a synchronous layout.
+
+Three runs each, same machine, load average about 12, 2026-12-08:
+
+| Measure                                  | Before                 | After                  |
+| ---------------------------------------- | ---------------------- | ---------------------- |
+| First key task, median of each run       | 38.6, 37.0, 39.4 ms    | 20.6, 24.8, 33.2 ms    |
+| Later keys task p90                      | 16.9, 10.5, 14.6 ms    | 4.5, 5.0, 5.7 ms       |
+| Later keys task max                      | 139.9, 152.9, 117.8 ms | 20.7, 8.1, 142.5 ms    |
+| Results drawn after the last key, median | 210.0, 210.3, 224.6 ms | 218.1, 216.7, 239.0 ms |
+
+- Results still arrive at the typing pause plus one server round trip. The difference is within
+  run-to-run noise under this load.
+- What the first key still costs is Kerf's `SearchField`. Its render reads
+  `model.structure.value`, whose `hasQuery` flips on the first character and re-renders the
+  whole app. This is Kerf gap KF-AYTQ2P, and HS2-HDX7PW adopts the fix.
+
 ## Rollout criteria
 
 First reduce the measured ticket and terminal rendering cost and capture
