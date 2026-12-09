@@ -1,12 +1,21 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
+import YAML from 'yaml';
 
 import type { CompatibilityAssessment } from '../src/compatibility';
 import { releaseBinaryEnvironment } from '../src/local-host';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
-import { ticketsJson } from './ticket-page-fixture';
+import {
+  answerFor,
+  projectInitializationAnswers,
+  projectInitializationRoutes,
+  serverPathOf,
+} from './project-initialization-fixture';
 
 test('selects current local server, CLI, and migrator binaries from the real checkout', () => {
   const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -24,30 +33,87 @@ test('selects current local server, CLI, and migrator binaries from the real che
   expect(selected.HOT_SHEET_BUILD_REVISION).toMatch(/^source-sha256:[0-9a-f]{64}$/);
 });
 
+const contractFile = (name: string) => fileURLToPath(new URL(`../../../docs/contracts/v1/${name}`, import.meta.url));
+
+test('HS2-RYHPJB answers each project initialization read with its OpenAPI response shape', () => {
+  const openapi = YAML.parse(readFileSync(contractFile('openapi.yaml'), 'utf8')) as {
+      paths: Partial<
+        Record<
+          string,
+          { get?: { responses: Partial<Record<string, { content?: Record<string, { schema: object }> }>> } }
+        >
+      >;
+      components: object;
+    },
+    ajv = new Ajv2020({ strict: false, allErrors: true });
+  addFormats(ajv, ['date', 'date-time', 'int64']);
+  ajv.addSchema(JSON.parse(readFileSync(contractFile('change-event.schema.json'), 'utf8')) as object);
+  ajv.addSchema(JSON.parse(readFileSync(contractFile('poll-envelope.schema.json'), 'utf8')) as object);
+  const answers = projectInitializationAnswers('skew', '/work/skew');
+  for (const answer of answers) {
+    const schema = openapi.paths[answer.contract]?.get?.responses['200']?.content?.['application/json']?.schema;
+    expect(schema, `GET ${answer.contract} has a 200 JSON schema`).toBeDefined();
+    const ref = (schema as { $ref?: string }).$ref,
+      validate =
+        ref && !ref.startsWith('#')
+          ? ajv.getSchema(`https://raw.githubusercontent.com/Small-Tale/hotsheet2/main/docs/contracts/v1/${ref}`)!
+          : ajv.compile({ ...schema, components: openapi.components }),
+      body =
+        typeof answer.body === 'function' ? (answer.body as (request: undefined) => unknown)(undefined) : answer.body;
+    expect(validate(body), `GET ${answer.contract}: ${JSON.stringify(validate.errors)}`).toBe(true);
+  }
+  // Each browser path resolves to its contract route through the bridge's own path mapping.
+  for (const [browserPath, contract] of [
+    ['/ai-settings', '/checkouts/{reference}/ai-settings'],
+    ['/commands', '/checkouts/{reference}/commands'],
+    ['/checkouts/skew/orchestration/timeline', '/checkouts/{owner}/orchestration/timeline'],
+    ['/ws/poll', '/ws/poll'],
+    ['/host-health/cpu', '/host-health/cpu'],
+  ])
+    expect(answerFor(answers, serverPathOf('skew', browserPath))?.contract).toBe(contract);
+  expect(answerFor(answers, serverPathOf('skew', '/checkouts/skew/not-an-initialization-route'))).toBeUndefined();
+});
+
+/**
+ * Fake the project-api reads of an opened project (HS2-RYHPJB) so a spec sees only its own
+ * scenario. `unanswered` is checked after each test: a new initialization read needs a fixture.
+ */
+let initialization: ReturnType<typeof projectInitializationRoutes> | undefined;
+
+function routeInitialization(): ReturnType<typeof projectInitializationRoutes> {
+  initialization = projectInitializationRoutes();
+  return initialization;
+}
+
+test.afterEach(async ({ page }, testInfo) => {
+  const routes = initialization;
+  initialization = undefined;
+  if (!routes || testInfo.status !== testInfo.expectedStatus) return;
+  expect(routes.unanswered, 'project-api reads without an HS2-RYHPJB fixture').toEqual([]);
+  await expect(page.getByText('Project session is not open')).toHaveCount(0);
+});
+
+const openAnswer = (id: string, compatibility: CompatibilityAssessment, project: Record<string, unknown> = {}) => ({
+  id,
+  root: `/work/${id}`,
+  name: id,
+  stores: [`/work/${id}.hs2`],
+  apiPath: `/__hotsheet/project-api/${id}`,
+  compatibility,
+  ...project,
+});
+
 async function openWithCompatibility(
-  page: import('@playwright/test').Page,
+  page: Page,
   compatibility: CompatibilityAssessment,
   project: Record<string, unknown> = {},
 ) {
-  await page.route(appRequests, (route) => {
+  const routes = routeInitialization();
+  await page.route(appRequests, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path))
-      return route.fulfill({
-        status: 201,
-        json: {
-          id: 'skew',
-          root: '/work/skew',
-          name: 'skew',
-          stores: ['/work/skew.hs2'],
-          apiPath: '/__hotsheet/project-api/skew',
-          compatibility,
-          ...project,
-        },
-      });
-    if (path.endsWith('/providers')) return route.fulfill({ json: [] });
-    if (path.endsWith('/tickets')) return route.fulfill({ json: ticketsJson(route.request(), []) });
-    if (path.endsWith('/repository/status'))
-      return route.fulfill({ json: { ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0 } });
+      return route.fulfill({ status: 201, json: openAnswer('skew', compatibility, project) });
+    if (await routes.handle(route)) return;
     return route.continue();
   });
   await page.goto('/');
@@ -189,17 +255,7 @@ test('presents newer local source as a globally dismissible info notice, not an 
   await openWithCompatibility(page, current.compatibility);
   // Registered after the helper's catch-all so reloads see each step's project and build pair.
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
-    route.fulfill({
-      status: 201,
-      json: {
-        id: current.id,
-        root: `/work/${current.id}`,
-        name: current.id,
-        stores: [`/work/${current.id}.hs2`],
-        apiPath: `/__hotsheet/project-api/${current.id}`,
-        compatibility: current.compatibility,
-      },
-    }),
+    route.fulfill({ status: 201, json: openAnswer(current.id, current.compatibility) }),
   );
   const notice = page.locator('[data-component="source-stale-notice-banner"]');
   await expect(page.locator('[data-project-dialog]')).toBeHidden();
@@ -242,28 +298,16 @@ test('keeps dismissed source differences quiet across project tabs (HS2-P54NS2)'
     localStorage.setItem('hotsheet.open-projects', JSON.stringify(['/work/first', '/work/second']));
     localStorage.setItem('hotsheet.workspace.active-project-root.v1', '/work/first');
   });
-  await page.route(appRequests, (route) => {
+  const routes = routeInitialization();
+  await page.route(appRequests, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path)) {
       const root = (route.request().postDataJSON() as { root: string }).root;
       const project = projects.find((entry) => root === `/work/${entry.id}`);
       if (!project) return route.fulfill({ status: 404, json: { error: 'Unknown synthetic project' } });
-      return route.fulfill({
-        status: 201,
-        json: {
-          id: project.id,
-          root,
-          name: project.id,
-          stores: [`${root}.hs2`],
-          apiPath: `/__hotsheet/project-api/${project.id}`,
-          compatibility: project.compatibility,
-        },
-      });
+      return route.fulfill({ status: 201, json: openAnswer(project.id, project.compatibility) });
     }
-    if (path.endsWith('/providers')) return route.fulfill({ json: [] });
-    if (path.endsWith('/tickets')) return route.fulfill({ json: ticketsJson(route.request(), []) });
-    if (path.endsWith('/repository/status'))
-      return route.fulfill({ json: { ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0 } });
+    if (await routes.handle(route)) return;
     return route.continue();
   });
   await page.setViewportSize({ width: 1280, height: 844 });

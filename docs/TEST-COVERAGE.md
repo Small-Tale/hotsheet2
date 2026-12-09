@@ -2724,6 +2724,11 @@ HS2-NRYAXT checks native Windows `.exe` selection and current-checkout identity 
 `clients/web/src/migration-lock.test.ts`, and `clients/web/src/project-bridge.test.ts`. The real-checkout
 `clients/web/tests/compatibility.spec.ts` requires a matching server, CLI, and migrator on
 each host platform; native Windows Platforms remains the shipping proof.
+HS2-RYHPJB answers every project-api read of the compatibility flows from
+`clients/web/tests/project-initialization-fixture.ts`. The same spec validates each fixture
+body against its route's `200` schema in `docs/contracts/v1/openapi.yaml`, fails a flow that
+makes a project-api read without a fixture, and asserts that no "Project session is not open"
+error appears.
 
 HS2-0XGJ5K covers separate Cargo target paths in `vitest-build-binaries.test.mjs`,
 `project-bridge.test.ts`, and `migration-lock.test.ts`. The real HS1 backup and
