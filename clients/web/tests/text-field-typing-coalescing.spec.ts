@@ -47,9 +47,13 @@ test.describe('text field typing coalescing (HS2-VX4PW6)', () => {
       const report = await openNotWorking(page, ticket);
       await report.getByRole('textbox').click();
       await page.keyboard.type('Synthetic note saved by the page hide');
-      // The first session write after the hide is the hide's own: it must already hold the last key.
+      // The first project-session write after the hide is the hide's own: it must already hold the last
+      // key. Other desktop-storage writes, such as the active project root, can land first (HS2-952T49).
       const next = page.waitForResponse(
-        (response) => response.url().endsWith('/__hotsheet/desktop-storage') && response.request().method() === 'PUT',
+        (response) =>
+          response.url().endsWith('/__hotsheet/desktop-storage') &&
+          response.request().method() === 'PUT' &&
+          (response.request().postData() ?? '').includes('hotsheet.workspace.project-session.v1.'),
       );
       await page.evaluate(() => {
         window.dispatchEvent(new PageTransitionEvent('pagehide'));
