@@ -487,6 +487,8 @@ function conversationDriveFixture(store: string) {
   let connections: Connection[] = [],
     cursor = 0,
     turns = 0,
+    chunks = 0,
+    streamKind: 'text' | 'activity' = 'text',
     streaming: { connection: Connection; turnId?: string } | undefined;
   const events: DriveEvent[] = [],
     waiters = new Set<() => void>();
@@ -526,14 +528,27 @@ function conversationDriveFixture(store: string) {
     streaming = undefined;
   };
   return {
+    /**
+     * HS2-ZJERE6: `activity` streams a tool-using turn, rotating output text, a native activity
+     * (a changed progress line) and a usage update, as a provider reports while it works.
+     */
+    setStreamKind(kind: 'text' | 'activity') {
+      streamKind = kind;
+    },
     /** Stream one more chunk into the running turn, as a provider does while it answers. */
     streamChunk() {
-      if (streaming)
-        turn(
-          streaming.connection,
-          { type: 'output', content: ' and another streamed phrase', truncated: false },
-          streaming.turnId,
-        );
+      if (!streaming) return;
+      chunks += 1;
+      const step = streamKind === 'activity' ? chunks % 3 : 0;
+      turn(
+        streaming.connection,
+        step === 1
+          ? { type: 'native_activity', source: 'codex', payload: { summary: `Running tool step ${chunks}` } }
+          : step === 2
+            ? { type: 'usage', model: 'gpt-6-astra', tokens_in: 120, tokens_out: 40 }
+            : { type: 'output', content: ' and another streamed phrase', truncated: false },
+        streaming.turnId,
+      );
     },
     finishStream,
     async handle(route: Route, path: string, url: URL): Promise<boolean> {
@@ -859,6 +874,324 @@ test('profiles the workspace search first keystroke and result latency', async (
       `search results drawn after the last key: median ${median(results)} max ${percentile(results, 1).toFixed(1)} ms`,
     );
   } finally {
+    await server.stop(page);
+  }
+});
+
+/**
+ * HS2-ZJERE6: the owner of each sampled CPU millisecond. A leaf frame in Kerf is named by the Kerf
+ * phase on its stack (morph, `each()` reconcile, mount render, signals); a leaf in app source is app
+ * work; a native leaf (DOM write, layout read) belongs to its nearest script caller.
+ */
+interface ProfileNode {
+  id: number;
+  callFrame: { functionName: string; url: string };
+  children?: number[];
+}
+/**
+ * Vite's prebundled dependency chunks mix packages; esbuild marks each module with a
+ * `// node_modules/<package>/...` comment, so a frame's line names its package.
+ */
+async function chunkPackages(page: Page, profile: { nodes: ProfileNode[] }) {
+  const owners = new Map<string, string[]>();
+  for (const url of new Set(profile.nodes.map((node) => node.callFrame.url)))
+    if (url.includes('/.vite/deps/') || url.includes('/deps/chunk-')) {
+      const source = await page.request
+        .get(url)
+        .then((response) => response.text())
+        .catch(() => '');
+      let current = '';
+      owners.set(
+        url,
+        source.split('\n').map((line) => {
+          const marker = /^\/\/ node_modules\/((?:@[^/]+\/)?[^/]+)/u.exec(line);
+          if (marker) current = marker[1];
+          return current;
+        }),
+      );
+    }
+  return (url: string, line: number) => owners.get(url)?.[line] ?? '';
+}
+
+function attributeProfile(
+  profile: {
+    nodes: Array<ProfileNode & { callFrame: { lineNumber?: number } }>;
+    samples?: number[];
+    timeDeltas?: number[];
+  },
+  packageAt: (url: string, line: number) => string = () => '',
+) {
+  const byId = new Map(profile.nodes.map((node) => [node.id, node]));
+  const parents = new Map<number, number>();
+  for (const node of profile.nodes) for (const child of node.children ?? []) parents.set(child, node.id);
+  const lineOf = new Map<string, number>();
+  for (const node of profile.nodes)
+    lineOf.set(`${node.callFrame.url}#${node.callFrame.functionName}`, node.callFrame.lineNumber ?? 0);
+  const owner = (url: string, functionName = '') => {
+    if (/kerfjs|@kerfjs/u.test(url)) return 'kerf';
+    if (/\/src\//u.test(url)) return 'app';
+    if (!url) return '';
+    return /kerfjs/u.test(packageAt(url, lineOf.get(`${url}#${functionName}`) ?? 0)) ? 'kerf' : 'library';
+  };
+  const kerfPhase = (stack: Array<{ functionName: string; url: string }>) => {
+    const names = stack
+      .filter((frame) => owner(frame.url, frame.functionName) === 'kerf')
+      .map((frame) => frame.functionName);
+    if (names.some((name) => name.startsWith('morph'))) return 'kerf morph';
+    if (names.some((name) => /reconcile|^each|renderRow|deriveListRenderState/u.test(name)))
+      return 'kerf each() reconcile';
+    if (names.some((name) => /runSubsequentRender|runFirstRender|^mount|renderStaticPhase/u.test(name)))
+      return 'kerf mount render (own code)';
+    return 'kerf signals/other';
+  };
+  const buckets = new Map<string, number>(),
+    appFunctions = new Map<string, number>(),
+    inclusive = new Map<string, number>();
+  const deltas = profile.timeDeltas ?? [];
+  (profile.samples ?? []).forEach((id, index) => {
+    const ms = (deltas[index] ?? 0) / 1000;
+    const leaf = byId.get(id)?.callFrame;
+    if (!leaf || leaf.functionName === '(idle)' || leaf.functionName === '(program)') return;
+    if (leaf.functionName === '(garbage collector)') {
+      buckets.set('garbage collection', (buckets.get('garbage collection') ?? 0) + ms);
+      return;
+    }
+    const stack: Array<{ functionName: string; url: string }> = [];
+    for (let cursor: number | undefined = id; cursor !== undefined; cursor = parents.get(cursor)) {
+      const frame = byId.get(cursor)?.callFrame;
+      if (frame) stack.push({ functionName: frame.functionName, url: frame.url });
+    }
+    const scripted = stack.find((frame) => frame.url);
+    const who = scripted ? owner(scripted.url, scripted.functionName) : '';
+    // Under a Kerf render, an app view function is template work that the render asked for.
+    const underRender = stack.some(
+      (frame) =>
+        owner(frame.url, frame.functionName) === 'kerf' &&
+        /runSubsequentRender|runFirstRender/u.test(frame.functionName),
+    );
+    const bucket =
+      who === 'kerf'
+        ? kerfPhase(stack)
+        : who === 'app'
+          ? underRender
+            ? 'app view functions (inside kerf render)'
+            : 'app handlers/state'
+          : who === 'library'
+            ? 'other libraries'
+            : 'native/unattributed';
+    buckets.set(bucket, (buckets.get(bucket) ?? 0) + ms);
+    if (who === 'app' && scripted) {
+      const key = `${scripted.functionName || '(anonymous)'} ${scripted.url.split('/src/')[1] ?? scripted.url}`;
+      appFunctions.set(key, (appFunctions.get(key) ?? 0) + ms);
+    }
+    const seen = new Set<string>();
+    for (const frame of stack) {
+      if (!frame.url) continue;
+      const key = `${frame.functionName || '(anonymous)'} ${frame.url.split('/src/')[1] ?? frame.url.split('/').slice(-1).join('')}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      inclusive.set(key, (inclusive.get(key) ?? 0) + ms);
+    }
+  });
+  const top = (map: Map<string, number>, count: number) =>
+    [...map.entries()].sort((left, right) => right[1] - left[1]).slice(0, count);
+  return { buckets: top(buckets, 20), appFunctions: top(appFunctions, 15), inclusive: top(inclusive, 30) };
+}
+
+interface LongFrame {
+  duration: number;
+  blocking: number;
+  styleAndLayout: number;
+  scripts: Array<{ invoker: string; source: string; duration: number; forced: number }>;
+}
+
+// HS2-ZJERE6: type into the ticket details editor and the search field while the drawer chat's turn
+// streams a chunk every HOTSHEET_TYPING_CHUNK_MS (default 50 ms), with Event Timing, Long Animation
+// Frames and an attributed CPU profile. HOTSHEET_TYPING_TRACE_DIR names a directory for Chromium
+// Performance traces of the synthetic project; HOTSHEET_TYPING_ONLY picks runs by label.
+test('profiles typing in ticket editors while an AI turn streams', async ({ page, browser }) => {
+  test.setTimeout(600_000);
+  const server = await realTicketServer(),
+    drive = conversationDriveFixture(server.store);
+  let streamTimer: ReturnType<typeof setInterval> | undefined;
+  const chunkMs = Number(process.env.HOTSHEET_TYPING_CHUNK_MS ?? 50);
+  try {
+    const { rows } = await openProfileProject(page, server, (route, path, url) => drive.handle(route, path, url));
+    await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+    const drawer = page.locator('[data-component="terminal-drawer"]');
+    await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+    await drawer.locator('[data-terminal-drawer-create]').getByText('AI Chat').click();
+    const embedded = drawer.locator('[data-component="ai-conversation"][data-presentation="embedded"]'),
+      composer = embedded.getByRole('textbox', { name: 'Message Codex' });
+    await expect(composer).toBeVisible({ timeout: 15_000 });
+    const messages = embedded.locator('[data-message-id]');
+    for (let index = 1; index <= 10; index += 1) {
+      await composer.fill(`Question ${index}: how does the composer keep up with the transcript?`);
+      await composer.press('Enter');
+      await expect(messages).toHaveCount(index * 2, { timeout: 15_000 });
+    }
+    await rows.first().click();
+    await page.waitForTimeout(800);
+    const inspector = page.locator('#app-right-rail');
+    const text = 'the quick brown fox jumps over the lazy dog and keeps typing';
+    // HOTSHEET_TYPING_THROTTLE=4 slows the renderer's CPU 4x to approximate a slower machine.
+    const throttle = Number(process.env.HOTSHEET_TYPING_THROTTLE ?? 1);
+    if (throttle > 1)
+      await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: throttle });
+
+    const installLoaf = () =>
+      page.evaluate(() => {
+        type Script = {
+          invoker: string;
+          sourceURL: string;
+          sourceFunctionName: string;
+          duration: number;
+          forcedStyleAndLayoutDuration: number;
+        };
+        type Frame = PerformanceEntry & { blockingDuration: number; styleAndLayoutStart: number; scripts: Script[] };
+        const state = window as typeof window & {
+          __loaf?: Array<Record<string, unknown>>;
+          __loafObserver?: PerformanceObserver;
+        };
+        state.__loaf = [];
+        state.__loafObserver?.disconnect();
+        state.__loafObserver = new PerformanceObserver((list) => {
+          for (const entry of list.getEntries() as Frame[])
+            state.__loaf!.push({
+              duration: entry.duration,
+              blocking: entry.blockingDuration,
+              styleAndLayout: entry.startTime + entry.duration - entry.styleAndLayoutStart,
+              scripts: entry.scripts.map((script) => ({
+                invoker: script.invoker,
+                source: `${script.sourceFunctionName} ${script.sourceURL.split('/').slice(-2).join('/')}`,
+                duration: script.duration,
+                forced: script.forcedStyleAndLayoutDuration,
+              })),
+            });
+        });
+        state.__loafObserver.observe({ type: 'long-animation-frame', buffered: false });
+      });
+    const readLoaf = () =>
+      page.evaluate(() => {
+        const state = window as typeof window & { __loaf?: unknown[]; __loafObserver?: PerformanceObserver };
+        state.__loafObserver?.disconnect();
+        return (state.__loaf ?? []) as LongFrame[];
+      });
+
+    const measure = async (label: string, field: ReturnType<Page['locator']>, streaming: boolean) => {
+      await field.click();
+      await page.waitForTimeout(300);
+      if (streaming) {
+        streamTimer = setInterval(() => {
+          drive.streamChunk();
+        }, chunkMs);
+        await page.waitForTimeout(500);
+      }
+      await startRecording(page);
+      await installLoaf();
+      const session = await page.context().newCDPSession(page);
+      await session.send('Profiler.enable');
+      await session.send('Profiler.setSamplingInterval', { interval: 200 });
+      const traceDir = process.env.HOTSHEET_TYPING_TRACE_DIR;
+      if (traceDir)
+        await browser.startTracing(page, {
+          path: `${traceDir}/${label.replace(/[^a-z0-9]+/giu, '-')}.json`,
+          categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'v8.execute', 'blink.user_timing'],
+        });
+      await session.send('Profiler.start');
+      const before = await rendererMetrics(page);
+      await page.keyboard.type(text, { delay: 60 });
+      const typed = await rendererMetrics(page);
+      const { profile } = await session.send('Profiler.stop');
+      if (traceDir) await browser.stopTracing();
+      await session.detach();
+      if (streamTimer) clearInterval(streamTimer);
+      streamTimer = undefined;
+      const recording = await stopRecording(page);
+      const loaf = await readLoaf();
+      recording.split = metricSplit(before, typed, text.length);
+      summarize(label, recording, text.length);
+      // The probe's keydown-to-next-frame covers every key, including those under Event Timing's 16 ms.
+      console.log(
+        `${label} keydown-to-next-frame (${recording.frames.length} keys): p50 ${percentile(recording.frames, 0.5).toFixed(1)} p95 ${percentile(recording.frames, 0.95).toFixed(1)} max ${percentile(recording.frames, 1).toFixed(1)} ms`,
+      );
+      const long = loaf.filter((frame) => frame.duration >= 50).sort((left, right) => right.duration - left.duration);
+      console.log(
+        `${label} long animation frames >=50ms: ${long.length}, total ${long.reduce((sum, frame) => sum + frame.duration, 0).toFixed(0)} ms, blocking ${long.reduce((sum, frame) => sum + frame.blocking, 0).toFixed(0)} ms`,
+      );
+      const invokers = new Map<string, { count: number; ms: number }>();
+      for (const frame of long)
+        for (const script of frame.scripts) {
+          const key = `${script.invoker} -> ${script.source}`;
+          const entry = invokers.get(key) ?? { count: 0, ms: 0 };
+          entry.count += 1;
+          entry.ms += script.duration;
+          invokers.set(key, entry);
+        }
+      console.log(
+        `${label} long-frame scripts by invoker:\n${[...invokers.entries()]
+          .sort((left, right) => right[1].ms - left[1].ms)
+          .slice(0, 10)
+          .map(([key, value]) => `  ${value.ms.toFixed(0)} ms x${value.count} ${key}`)
+          .join('\n')}`,
+      );
+      for (const frame of long.slice(0, 3))
+        console.log(
+          `${label} top frame ${frame.duration.toFixed(0)} ms (style+layout ${frame.styleAndLayout.toFixed(0)}): ${frame.scripts
+            .map((script) => `${script.invoker} ${script.duration.toFixed(0)}ms forced ${script.forced.toFixed(0)}`)
+            .join('; ')}`,
+        );
+      const attributed = attributeProfile(profile, await chunkPackages(page, profile));
+      console.log(
+        `${label} CPU by owner (ms):\n${attributed.buckets.map(([key, ms]) => `  ${ms.toFixed(0)} ${key}`).join('\n')}`,
+      );
+      console.log(
+        `${label} app self time (ms):\n${attributed.appFunctions.map(([key, ms]) => `  ${ms.toFixed(0)} ${key}`).join('\n')}`,
+      );
+      console.log(
+        `${label} inclusive (ms):\n${attributed.inclusive.map(([key, ms]) => `  ${ms.toFixed(0)} ${key}`).join('\n')}`,
+      );
+    };
+
+    const details = async () => {
+      const source = inspector.locator('[name="markdown-source"]').first();
+      if (!(await source.isVisible())) await inspector.locator('[data-action="edit-markdown"]').first().click();
+      await expect(source).toBeVisible();
+      return source;
+    };
+    const which = process.env.HOTSHEET_TYPING_ONLY;
+    // Start the long-running streamed answer; chunks arrive only while a run streams.
+    await composer.fill('Stream a long answer');
+    await composer.press('Enter');
+    await expect(embedded.getByText('Streaming the answer')).toBeVisible();
+    for (const [label, streaming] of [
+      ['details turn running, no chunks', undefined],
+      ['details streaming text', 'text'],
+      ['details streaming tool activity', 'activity'],
+    ] as const) {
+      if (which && !label.includes(which)) continue;
+      drive.setStreamKind(streaming ?? 'text');
+      await measure(label, await details(), streaming !== undefined);
+      await page.waitForTimeout(800);
+    }
+    await inspector
+      .locator('[name="markdown-source"]')
+      .first()
+      .evaluate((field) => {
+        (field as HTMLTextAreaElement).blur();
+      })
+      .catch(() => undefined);
+    if (!which || 'search streaming tool activity'.includes(which)) {
+      const toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]');
+      await toolbar.getByRole('button', { name: 'Search tickets' }).click();
+      drive.setStreamKind('activity');
+      await measure('search streaming tool activity', toolbar.getByRole('searchbox', { name: 'Search tickets' }), true);
+    }
+    drive.finishStream();
+  } finally {
+    if (streamTimer) clearInterval(streamTimer);
+    drive.close();
     await server.stop(page);
   }
 });

@@ -674,6 +674,34 @@ The browser spec `keeps a stuck dialog turn from re-rendering the app each secon
 render passes over ten clock ticks inside one minute: 10 before, 0 after. It also checks that the
 title, detail and header still advance when the minute rolls over.
 
+## Typing while an AI turn streams tool activity (HS2-ZJERE6)
+
+Measured 2026-12-09 with the opt-in spec's `profiles typing in ticket editors while an AI turn
+streams` run (Vite dev build, real Chromium, synthetic 400-ticket project). The drawer chat's
+scripted turn sends an event every 50 ms (`HOTSHEET_TYPING_CHUNK_MS`). The run types 60 keys at
+60 ms into the inspector's details editor and the workspace search field. `HOTSHEET_TYPING_THROTTLE=4`
+slows the renderer's CPU 4x. The run reports Event Timing, a keydown-to-next-frame probe, Long
+Animation Frames by script invoker, and a sampled CPU profile bucketed into Kerf phases and app code.
+`HOTSHEET_TYPING_TRACE_DIR` also saves Chromium Performance traces.
+
+Text-only `output` chunks keep the HS2-G2AN7J bubble path and add almost nothing. A tool-using
+turn rotates `native_activity`, `usage` and `output`. Each non-text event schedules the 80 ms
+conversation render, which renders the whole app while a chat is open (HS2-BWXC69):
+
+| Typing in (4x CPU)            | Keydown-to-next-frame p50 / p95 / max | Long frames ≥50 ms | Render scheduler flush time |
+| ----------------------------- | ------------------------------------- | ------------------ | --------------------------- |
+| Details, turn running, idle   | 14.8 / 23.4 / 28.1 ms                 | 1                  | 0                           |
+| Details, text-only stream     | 16.0 / 24.1 / 25.4 ms                 | 1                  | 0                           |
+| Details, tool-activity stream | 17.8 / 26.2 / 28.8 ms                 | 35 (2159 ms)       | 1888 ms over 34 passes      |
+| Search, tool-activity stream  | 20.7 / 121.4 / 221.8 ms               | 39 (4362 ms)       | 3090 ms over 32 passes      |
+
+The same search run without throttling: p95 20.1 ms, max 34.6 ms, and about 15 ms per pass. In
+the 4x search run's CPU profile, Kerf `morph` takes 1231 ms (KF-D1C1ME), and Kerf template building
+(`jsx`, segments, `scanStatic`) takes 918 ms (KF-6YWB4V). App code takes 1218 ms. Of that, the
+400 rebuilt `TicketRow`s are HS2-49RW6Q, and the post-render layout reads (`syncTerminalDrawerMaximum`
+287 ms, `followConversationEnd` 238 ms) are HS2-4MBA30. A title-clip observer on `document.body` also
+re-measures titles on every stream chunk (HS2-8R0NV7).
+
 ## Server CPU on the maintainer host (HS2-MWZWGZ)
 
 Measured 2026-12-08 on the maintainer's own `hotsheet-server` (local-host-snapshot launcher),
