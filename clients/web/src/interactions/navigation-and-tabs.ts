@@ -1,5 +1,5 @@
 import { type TabBarFit, wireTabBars } from '@kerfjs/ui/wire-tab-bars';
-import { delegate, delegateCapture, type Signal } from 'kerfjs';
+import { delegate, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { type CorruptTicket, type FullTicket } from '../api';
@@ -252,68 +252,6 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
     delegate(document.body, 'click', NAVIGATION_AND_TABS_ACTIONS.selectProjectTab.selector, (_event, target) => {
       selectProjectTab(data(target.closest<HTMLElement>('[data-tab-kind="project"]')!).projectId!);
     }),
-  );
-  // HS2-FBK850 and HS2-BS7N4T, interim until Kerf KF-YNJ6WK ships (remove with HS2-6CJJDB): beta.156
-  // reveals a focused snap tab on focusin, so a mouse press on a partly hidden project or terminal
-  // drawer tab scrolls it out from under the pointer and the click or context menu lands on the strip
-  // instead of the tab. Replay the missed event on the pressed tab, so its own delegates select it or
-  // open its menu; a drag never clicks, and a press elsewhere in the strip forgets it.
-  let pressedTab: HTMLElement | undefined;
-  const missedPressedTab = (event: Event, strip: Element) => {
-    const pressed = pressedTab;
-    pressedTab = undefined;
-    if (!pressed?.isConnected || !strip.contains(pressed)) return undefined;
-    return (event.target as Element).closest('[role="tab"], button, a, [role="menuitem"]') ? undefined : pressed;
-  };
-  lifetime.add(
-    delegateCapture(
-      document.body,
-      'pointerdown',
-      `[data-tab-bar-id="${PROJECT_TAB_BAR_ID}"], [data-tab-bar-id="${TERMINAL_DRAWER_TAB_BAR_ID}"]`,
-      (event) => {
-        pressedTab = (event.target as Element).closest<HTMLElement>('[role="tab"]') ?? undefined;
-      },
-    ),
-  );
-  lifetime.add(
-    delegate(
-      document.body,
-      'click',
-      `[data-tab-bar-id="${PROJECT_TAB_BAR_ID}"], [data-tab-bar-id="${TERMINAL_DRAWER_TAB_BAR_ID}"]`,
-      (event, strip) => {
-        missedPressedTab(event, strip)?.click();
-      },
-    ),
-  );
-  lifetime.add(
-    delegate(
-      document.body,
-      'contextmenu',
-      `[data-tab-bar-id="${PROJECT_TAB_BAR_ID}"], [data-tab-bar-id="${TERMINAL_DRAWER_TAB_BAR_ID}"]`,
-      (event, strip) => {
-        const pressed = missedPressedTab(event, strip);
-        if (!pressed) return;
-        event.preventDefault();
-        const pointer = event as MouseEvent;
-        pressed.dispatchEvent(
-          new MouseEvent('contextmenu', {
-            bubbles: true,
-            cancelable: true,
-            composed: true,
-            clientX: pointer.clientX,
-            clientY: pointer.clientY,
-            screenX: pointer.screenX,
-            screenY: pointer.screenY,
-            button: pointer.button,
-            buttons: pointer.buttons,
-            altKey: pointer.altKey,
-            ctrlKey: pointer.ctrlKey,
-            metaKey: pointer.metaKey,
-            shiftKey: pointer.shiftKey,
-          }),
-        );
-      },
-    ),
   );
   lifetime.add(
     delegate(document.body, 'change', 'kui-select[name="mobile-project"]', (_event, target) => {

@@ -106,9 +106,9 @@ test('HS2-R7ATJS reveals the selected drawer tab whole after selection, resize a
   await page.screenshot({ path: `target/visual-captures/hs2-r7atjs-${browserName}-1000-scrolled-end.png` });
 });
 
-// HS2-BS7N4T: Kerf's focus reveal (KF-YNJ6WK) scrolls a partly hidden drawer tab away from the pointer
-// on press, so the click or context menu lands on the strip. The interim fallback replays it on the
-// pressed tab. The mouse presses the tab's visible part directly, without Playwright's own scroll into
+// HS2-BS7N4T: Kerf's focus reveal once scrolled a partly hidden drawer tab away from the pointer on
+// press, so the click or context menu landed on the strip. Kerf beta.158 keeps the pressed tab under
+// the pointer (KF-YNJ6WK, KF-A0JF2K), so no app fallback remains (HS2-6CJJDB). The mouse presses the tab's visible part directly, without Playwright's own scroll into
 // view, which would reveal the tab before the press and hide the defect.
 test('HS2-BS7N4T selects or opens the menu of a partly hidden drawer tab pressed at its visible part @ci-webkit', async ({
   page,

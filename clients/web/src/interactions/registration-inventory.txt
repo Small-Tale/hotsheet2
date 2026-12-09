@@ -90,9 +90,6 @@ navigation-and-tabs	delegate	document.body	'change'	'kui-select[name="mobile-vie
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="select-systems-machine"]'
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="open-project-stats"]'
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="select-project-tab"]'
-navigation-and-tabs	delegateCapture	document.body	'pointerdown'	`[data-tab-bar-id="${PROJECT_TAB_BAR_ID}"], [data-tab-bar-id="${TERMINAL_DRAWER_TAB_BAR_ID}"]`
-navigation-and-tabs	delegate	document.body	'click'	`[data-tab-bar-id="${PROJECT_TAB_BAR_ID}"], [data-tab-bar-id="${TERMINAL_DRAWER_TAB_BAR_ID}"]`
-navigation-and-tabs	delegate	document.body	'contextmenu'	`[data-tab-bar-id="${PROJECT_TAB_BAR_ID}"], [data-tab-bar-id="${TERMINAL_DRAWER_TAB_BAR_ID}"]`
 navigation-and-tabs	delegate	document.body	'change'	'kui-select[name="mobile-project"]'
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="retry-project-restore"]'
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="retry-remote-project"]'
