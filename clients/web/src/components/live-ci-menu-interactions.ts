@@ -4,7 +4,7 @@ import { createScope } from 'kerfjs/scope';
 import { type CiClearTarget, ciClearTargetOf } from '../ci-presentation';
 import { revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
-import { isContextMenuKey } from '../keyboard-context-menu';
+import { isContextMenuKey, keyboardMenuFocus, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { wireContextMenuDismissal } from './context-menu-dismissal';
 import type { LiveCiMenuState } from './live-ci-context-menu';
 
@@ -53,37 +53,24 @@ export function liveCiMenuTargets(section: HTMLElement, pressed: EventTarget | n
  */
 export function wireLiveCiMenu(root: HTMLElement, { menu, clear }: LiveCiMenuBindings): () => void {
   const lifetime = createScope();
-  // A key that opened the menu may also send a native contextmenu event; that event only suppresses the
-  // browser menu (HS2-VWB4KK).
-  let keyed = false;
+  // HS2-VWB4KK, HS2-XT3BA1: the key opens the menu itself in every engine, through the shared helper. Its
+  // echo guard stops the native contextmenu Chromium also sends for that key before the pointer handler
+  // below can open a second menu, so that event only suppresses the browser menu.
   lifetime.add(
-    delegate(root, 'keydown', SECTION, (event, target) => {
-      const key = event as KeyboardEvent;
-      if (!isContextMenuKey(key)) return;
-      const element = target as HTMLElement,
-        pressed = key.target as HTMLElement | null,
-        focused = pressed && element.contains(pressed) ? pressed : element,
+    wireKeyboardContextMenu(root, SECTION, (element, key) => {
+      const focused = keyboardMenuFocus(element, key),
         targets = liveCiMenuTargets(element, focused);
-      if (!targets.length) return;
-      key.preventDefault();
-      keyed = true;
-      // HS2-VWB4KK: the keyboard menu anchors below the focused control in every engine, not where a key
-      // event happens to report a position.
+      if (!targets.length) return false;
+      // The keyboard menu anchors below the focused control in every engine, not where a key event happens
+      // to report a position.
       const rect = focused.getBoundingClientRect();
       menu.value = {
         targets,
         ...viewportSafePointerPosition(rect.left, rect.bottom, window.innerWidth, window.innerHeight),
       };
+      return true;
     }),
   );
-  // The opened menu takes focus, so the key comes back up outside the section.
-  const release = () => {
-    keyed = false;
-  };
-  root.addEventListener('keyup', release);
-  lifetime.add(() => {
-    root.removeEventListener('keyup', release);
-  });
   // HS2-3AC8AS: a secondary press selected the chip's label behind this menu. WebKit starts that selection
   // with a `selectstart` after the press even when the press's default is prevented, so a press that will
   // open the menu cancels both, until the press ends or the menu opens.
@@ -116,10 +103,6 @@ export function wireLiveCiMenu(root: HTMLElement, { menu, clear }: LiveCiMenuBin
       if (!targets.length) return;
       event.preventDefault();
       menuPress = false;
-      if (keyed) {
-        keyed = false;
-        return;
-      }
       const pointer = event as MouseEvent,
         // A key this section did not see reports no pointer: anchor below the focused control instead.
         keyboard = pointer.clientX === 0 && pointer.clientY === 0,

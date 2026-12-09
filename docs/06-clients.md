@@ -99,7 +99,11 @@ corner as a point, which Kerf shifts the few pixels rather than flipping the men
 edge (HS2-7JYX6T; interim until Kerf KF-449TPE). Surfaces that also show a menu button
 (attachment rows, group headers, saved views, terminal tiles) keep that button as the visible keyboard
 route; the keys reach the same menu, so the context-menu route does not depend on the engine. A key in
-a text field (an editor, a live terminal) or inside an open menu is left to that field or menu. Pointer-opened ticket menus retain the raw viewport pointer anchor and delegate
+a text field (an editor, a live terminal) or inside an open menu is left to that field or menu. Project and
+drawer tabs, milestone settings cards, repairable note cards, permission rules, orchestration project rows,
+AI conversation messages and the Live CI section open their menus from these keys through the same shared
+opener, each at its existing keyboard anchor, so every surface has one Chromium echo guard and one text-field
+rule; no source outside that opener checks the keys itself (HS2-XT3BA1). Pointer-opened ticket menus retain the raw viewport pointer anchor and delegate
 all measured popup flipping and shifting to Web Awesome; the app does not pre-clamp
 against an estimated menu size that can vary with ticket state. If a live ticket update
 replaces the popup or clears its inline anchor, the open menu restores its original

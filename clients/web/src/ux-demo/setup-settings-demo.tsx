@@ -20,6 +20,7 @@ import {
   NOTIFICATIONS_AND_LINKS_ACTIONS,
   NOTIFICATIONS_AND_LINKS_TARGETS,
 } from '../interaction-attrs/notifications-and-links';
+import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { type PermissionAutomationAction, type PermissionRule, permissionRuleKey } from '../permission-notifications';
 import { createPermissionRuleEditorFocus } from '../permission-rule-editor-focus';
 import { parseThemePreference } from '../theme-preference';
@@ -646,18 +647,15 @@ function wireSetupSettingsDemo(root: HTMLElement): () => void {
       });
     }),
   );
+  // HS2-XT3BA1: the same shared keyboard menu helper as production's permission rules.
   demoListeners.add(
-    delegate(
+    wireKeyboardContextMenu(
       root,
-      'keydown',
       `[data-demo-permission-rules] ${NOTIFICATIONS_AND_LINKS_ACTIONS.selectPermissionRuleRow.selector}`,
-      (event, target) => {
-        const keyboard = event as KeyboardEvent;
-        if (keyboard.key !== 'ContextMenu' && !(keyboard.shiftKey && keyboard.key === 'F10')) return;
+      (target) => {
         const row = target.closest<HTMLElement>('[data-permission-rule]');
         const key = row?.getAttribute('data-permission-rule');
-        if (!row || !key) return;
-        event.preventDefault();
+        if (!row || !key) return false;
         if (row.getAttribute('data-rule-selected') !== 'true')
           updateDemoSelection(row, (state) => ({ ...state, selected: [key], selectionAnchor: key }));
         const rect = target.getBoundingClientRect();
@@ -672,6 +670,7 @@ function wireSetupSettingsDemo(root: HTMLElement): () => void {
           const menu = current?.querySelector<HTMLElement>('[data-permission-rule-menu]');
           if (menu) openPopupMenuAt(menu, rect.left + 20, rect.top + 20);
         });
+        return true;
       },
     ),
   );

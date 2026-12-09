@@ -42,6 +42,7 @@ import { HostOnlyActionError } from '../host-only-actions';
 import { inlineEditorEscape } from '../inline-editor-escape';
 import { ATTACHMENTS_AND_GALLERY_TARGETS } from '../interaction-attrs/attachments-and-gallery';
 import { INSPECTOR_AND_EDITOR_ACTIONS, INSPECTOR_AND_EDITOR_TARGETS } from '../interaction-attrs/inspector-and-editor';
+import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { manuallyResizedTicketEditorHeight, saveTicketEditorSize, ticketEditorKind } from '../ticket-editor-size';
 import { noteEditPatch, resolvedConflictPatch, type TicketFieldConflict } from '../ticket-field-reconciliation';
 import { type TicketPatch } from '../ticket-operations';
@@ -1486,15 +1487,14 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
       openPopupMenuAt(menu, pointer.clientX, pointer.clientY);
     }),
   );
+  // HS2-XT3BA1: Shift+F10 or the context-menu key through the shared helper (one echo guard, one text-field rule).
   lifetime.add(
-    delegate(document.body, 'keydown', '[data-component="note-card"][data-repairable="true"]', (event, target) => {
-      const keyboard = event as KeyboardEvent;
-      if (keyboard.key !== 'ContextMenu' && !(keyboard.shiftKey && keyboard.key === 'F10')) return;
+    wireKeyboardContextMenu(document.body, '[data-component="note-card"][data-repairable="true"]', (target) => {
       const menu = target.querySelector<HTMLElement>('[data-note-actions-menu]');
-      if (!menu) return;
-      event.preventDefault();
+      if (!menu) return false;
       const rect = target.getBoundingClientRect();
       openPopupMenuAt(menu, rect.left + 20, rect.top + 20);
+      return true;
     }),
   );
   lifetime.add(

@@ -14,6 +14,7 @@ import {
   TerminalVisibilityNameDialog,
   type TerminalVisibilityNamePrompt,
 } from '../components/terminal-visibility-name-dialog';
+import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 import {
   activeTerminalVisibilityGroup,
   addTerminalVisibilityGroup,
@@ -308,6 +309,17 @@ function wireTerminalVisibilityDemo(root: HTMLElement): () => void {
         (event as MouseEvent).clientX,
         (event as MouseEvent).clientY,
       );
+    }),
+  );
+  // HS2-XT3BA1: Shift+F10 or the context-menu key on a focused group tab opens the same menu below it, through
+  // the shared helper production uses for these tabs (HS2-PR3HXJ).
+  demoListeners.add(
+    wireKeyboardContextMenu(root, '[data-visibility-group-id]', (target) => {
+      const id = target.dataset.visibilityGroupId ?? '';
+      if (!id || id === 'default') return false;
+      const rect = target.getBoundingClientRect();
+      showTerminalVisibilityDemoContextMenu(id, rect.left, rect.bottom);
+      return true;
     }),
   );
   demoListeners.add(

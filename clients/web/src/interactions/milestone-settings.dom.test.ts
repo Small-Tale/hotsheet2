@@ -4,6 +4,19 @@ import type { MilestoneSummary } from '../api';
 import { MilestoneSettings } from '../components/milestone-settings';
 import { wireMilestoneSettings } from './milestone-settings';
 
+/** The real popup-menu opener, observed so a test can count how often a card menu opens (HS2-XT3BA1). */
+const opened = vi.hoisted(() => [] as { x: number; y: number }[]);
+vi.mock('@kerfjs/ui/popup-menu', async (original) => {
+  const actual = await original<typeof import('@kerfjs/ui/popup-menu')>();
+  return {
+    ...actual,
+    openPopupMenuAt: (...args: Parameters<typeof actual.openPopupMenuAt>) => {
+      opened.push({ x: args[1], y: args[2] });
+      actual.openPopupMenuAt(...args);
+    },
+  };
+});
+
 function summary(id: string, title: string): MilestoneSummary {
   return {
     id,
@@ -146,6 +159,34 @@ describe('Settings › Milestones card keyboard menu', () => {
     expect(press({ key: 'F10' })).toBe(false);
     expect(press({ key: 'F10', shiftKey: true })).toBe(true);
     expect(press({ key: 'ContextMenu' })).toBe(true);
+    dispose();
+  });
+
+  it('HS2-XT3BA1 opens once when Chromium echoes the key as a contextmenu, and a later right-click opens again', () => {
+    const { card, dispose } = mount();
+    opened.length = 0;
+    card('beta').focus();
+    card('beta').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }),
+    );
+    expect(opened).toHaveLength(1);
+    // Chromium's own contextmenu for that key, reported at the card: it only blocks the browser menu.
+    const echo = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 });
+    card('beta').dispatchEvent(echo);
+    expect(echo.defaultPrevented).toBe(true);
+    expect(opened).toHaveLength(1);
+    // The next pointer press ends the echo window: a right-click opens the menu at the pointer.
+    card('beta').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    card('beta').dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 60 }),
+    );
+    expect(opened).toEqual([expect.anything(), { x: 50, y: 60 }]);
+    // A key from inside a text field in the card stays the field's own.
+    const field = document.createElement('input');
+    card('beta').append(field);
+    const typed = new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true });
+    field.dispatchEvent(typed);
+    expect(typed.defaultPrevented).toBe(false);
     dispose();
   });
 });

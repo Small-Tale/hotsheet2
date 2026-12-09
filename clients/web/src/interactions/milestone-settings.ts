@@ -7,6 +7,7 @@ import { createScope } from 'kerfjs/scope';
 import type { MilestoneOrderMove } from '../api';
 import { milestoneOrderMoves } from '../features/milestone-settings';
 import { MILESTONE_SETTINGS_ACTIONS } from '../interaction-attrs/milestone-settings';
+import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 
 interface Bindings {
   projectKey: () => string | undefined;
@@ -78,13 +79,12 @@ export function wireMilestoneSettings(root: HTMLElement, bindings: Bindings): ()
       if (openMenu(card, keyboard ? undefined : { x: event.clientX, y: event.clientY })) event.preventDefault();
     }),
   );
+  // HS2-XT3BA1: the key path goes through the shared helper, whose echo guard keeps Chromium's keyboard
+  // `contextmenu` from reaching the pointer handler above.
   lifetime.add(
-    delegate(root, 'keydown', CARD, (event, target) => {
-      if (!(target instanceof HTMLElement) || !owns(target) || !(event instanceof KeyboardEvent)) return;
-      const card = target.closest<HTMLElement>(CARD)!;
-      if (event.target !== card) return;
-      if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return;
-      if (openMenu(card)) event.preventDefault();
+    wireKeyboardContextMenu(root, CARD, (card, event) => {
+      if (!owns(card) || event.target !== card) return false;
+      return openMenu(card);
     }),
   );
   lifetime.add(

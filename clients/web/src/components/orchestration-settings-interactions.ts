@@ -7,6 +7,7 @@ import { createScope } from 'kerfjs/scope';
 import type { ProjectType } from '../api';
 import type { OrchestrationSettings } from '../features/orchestration-settings';
 import { ORCHESTRATION_SETTINGS_ACTIONS as ACTIONS } from '../interaction-attrs/orchestration-settings';
+import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { targetOfNode } from '../orchestration-project-tree';
 import { ORCHESTRATION_PATTERN_COMMIT } from './app-combobox-wiring';
 import { OrchestrationLimitsHelp } from './orchestration-limits-help';
@@ -139,12 +140,11 @@ export function wireOrchestrationSettings(
         event.preventDefault();
     }),
   );
+  // HS2-XT3BA1: Shift+F10 or the context-menu key through the shared helper (one echo guard, one text-field rule).
   lifetime.add(
-    delegate(root, 'keydown', `${PROJECT_ROW},${PROJECT_GROUP}`, (event, target) => {
-      const keyboard = event as KeyboardEvent;
-      if (keyboard.key !== 'ContextMenu' && !(keyboard.shiftKey && keyboard.key === 'F10')) return;
+    wireKeyboardContextMenu(root, `${PROJECT_ROW},${PROJECT_GROUP}`, (target) => {
       const rect = target.getBoundingClientRect();
-      if (openProjectMenu(target, rect.left + 24, rect.bottom)) event.preventDefault();
+      return openProjectMenu(target, rect.left + 24, rect.bottom);
     }),
   );
   lifetime.add(

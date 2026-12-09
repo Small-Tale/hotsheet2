@@ -173,7 +173,7 @@ terminals	delegate	document.body	'click'	'[data-action="close-all-project-resour
 terminals	delegate	document.body	'click'	'[data-action="close-terminal-tab"]'
 terminals	delegate	document.body	'click'	'[data-action="close-ai-chat-tab"]'
 terminals	delegate	document.body	'contextmenu'	'[data-tab-kind]'
-terminals	delegate	document.body	'keydown'	'[data-tab-kind]'
+terminals	wireKeyboardContextMenu	document.body
 terminals	delegate	document.body	'click'	'[data-action="project-tab-context-action"], [data-action="terminal-tab-context-action"]'
 terminals	wireTerminalRenameDialog	document.body
 ticket-selection	wireTicketCollection	document.body
@@ -363,7 +363,7 @@ notifications-and-links	delegate	document.body	'click'	'[data-action="cancel-rem
 notifications-and-links	delegate	document.body	'click'	'[data-action="copy-permission-rule-action"]'
 notifications-and-links	delegate	document.body	'click'	'[data-action="copy-selected-permission-rule-actions"]'
 notifications-and-links	delegate	document.body	'contextmenu'	'[data-permission-rule]'
-notifications-and-links	delegate	document.body	'keydown'	'[data-permission-rule] [data-action="select-permission-rule-row"]'
+notifications-and-links	wireKeyboardContextMenu	document.body
 notifications-and-links	delegate	document.body	'dblclick'	'[data-action="select-permission-rule-row"]'
 notifications-and-links	delegate	document.body	'click'	'[data-action="revoke-permission-rule"]'
 notifications-and-links	delegate	document.body	'click'	'[data-action="change-permission-rule-decision"]'
@@ -497,7 +497,7 @@ inspector-and-editor	delegate	document.body	'focusout'	`${INSPECTOR_AND_EDITOR_T
 inspector-and-editor	delegate	document.body	'click'	'[data-action="cancel-note-metadata"]'
 inspector-and-editor	delegate	document.body	'kui-request-close'	'[data-dialog-component="note-metadata-dialog"]'
 inspector-and-editor	delegate	document.body	'contextmenu'	'[data-component="note-card"][data-repairable="true"]'
-inspector-and-editor	delegate	document.body	'keydown'	'[data-component="note-card"][data-repairable="true"]'
+inspector-and-editor	wireKeyboardContextMenu	document.body
 inspector-and-editor	delegate	document.body	'click'	'[data-action="load-next-ticket-page"]'
 inspector-and-editor	wireBlockedReasonEditor	document.body
 inspector-and-editor	delegate	document.body	'pointerup'	'textarea[name="markdown-source"], textarea[name="blocked-reason"], textarea[name="note-body"], textarea[name="new-ticket-details"]'

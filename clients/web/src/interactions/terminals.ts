@@ -1322,15 +1322,15 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
       );
     }),
   );
+  // HS2-XT3BA1: through the shared helper, which also stops Chromium's keyboard `contextmenu` echo
+  // from opening the menu a second time at the pointer handler above.
   lifetime.add(
-    delegate(document.body, 'keydown', '[data-tab-kind]', (event, target) => {
-      const keyboard = event as KeyboardEvent;
-      if (keyboard.key !== 'ContextMenu' && !(keyboard.shiftKey && keyboard.key === 'F10')) return;
+    wireKeyboardContextMenu(document.body, '[data-tab-kind]', (target, keyboard) => {
       // Only the focused tab itself, not a control nested in a tab (its close button keeps its own keys).
-      const tab = (event.target as HTMLElement).closest<HTMLElement>('[role="tab"]');
-      if (!tab || !target.contains(tab)) return;
-      event.preventDefault();
+      const tab = (keyboard.target as HTMLElement).closest<HTMLElement>('[role="tab"]');
+      if (!tab || !target.contains(tab)) return false;
       openAppTabMenu(target, menuTriggerAnchor(tab, 'start'), 'right');
+      return true;
     }),
   );
   lifetime.add(

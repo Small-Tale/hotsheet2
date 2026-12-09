@@ -265,6 +265,37 @@ describe('web ESLint policy', () => {
     expect(profile).toContain('lastVisibleChurnSlug');
   });
 
+  it('HS2-XT3BA1 opens keyboard context menus only through the shared Shift+F10 helper', () => {
+    // A surface that checks the context-menu key or Shift+F10 itself skips the shared Chromium echo guard and
+    // text-field rule (HS2-PR3HXJ), so it may open twice or take an editor's or terminal's own key. Wire
+    // `wireKeyboardContextMenu`, or call `isContextMenuKey`, from `src/keyboard-context-menu.ts` instead.
+    const src = new URL('.', import.meta.url).pathname;
+    // The helper owns the one key definition. Add an entry only with the ticket that needs it.
+    const allowed = new Set(['keyboard-context-menu.ts']);
+    const offenders: string[] = [];
+    const visit = (directory: string) => {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) visit(path);
+        else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
+          const name = relative(src, path).split(sep).join('/');
+          if (allowed.has(name)) continue;
+          readFileSync(path, 'utf8')
+            .split('\n')
+            .forEach((line, index) => {
+              if (/['"`](?:ContextMenu|F10|Shift\+F10)['"`]/.test(line)) offenders.push(`${name}:${index + 1}`);
+            });
+        }
+      }
+    };
+    visit(src);
+    expect(offenders).toEqual([]);
+    // The helper still defines both keys, so the allowlist entry stays meaningful.
+    const helper = readFileSync(join(src, 'keyboard-context-menu.ts'), 'utf8');
+    expect(helper).toMatch(/event\.key === 'ContextMenu'/);
+    expect(helper).toMatch(/event\.key === 'F10'/);
+  });
+
   // HS2-X3JM3J: each proof runs the real ESLint route; a typed lint of a src/ path builds the
   // TypeScript program inside its case (2-13 s on a loaded gate host). The budget covers that work;
   // no lint result is cached.

@@ -11,6 +11,7 @@ import { followConversationEnd } from '../conversation-scroll';
 import { type ConversationSelectionModifiers, conversationSelectionModifiers } from '../conversation-selection';
 import { coalescedKeyedDraft, scheduleDraft } from '../draft-input-coalescing';
 import { COMMANDS_AND_AI_ACTIONS, COMMANDS_AND_AI_TARGETS } from '../interaction-attrs/commands-and-ai';
+import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { isConversationSurfaceLifecycleEvent } from './ai-conversation';
 import { wireContextMenuDismissal } from './context-menu-dismissal';
 import { wireEmbeddedComposerClearance } from './embedded-composer-clearance';
@@ -180,15 +181,16 @@ export function wireAiConversation(root: HTMLElement, bindings: AiConversationBi
       if (connectionId && messageId) bindings.pickMessage(connectionId, messageId, modifiers);
     }),
   );
+  // HS2-XT3BA1: Shift+F10 or the context-menu key on the focused message, through the shared helper, whose
+  // echo guard keeps Chromium's keyboard `contextmenu` from reopening the menu at the pointer handler.
   lifetime.add(
-    delegate(root, 'keydown', COMMANDS_AND_AI_ACTIONS.pickConversationMessage.selector, (event, target) => {
-      const keyboard = event as KeyboardEvent;
-      if (event.target !== target || !(keyboard.key === 'ContextMenu' || (keyboard.shiftKey && keyboard.key === 'F10')))
-        return;
-      event.preventDefault();
-      if (keyboard.repeat) return;
+    wireKeyboardContextMenu(root, COMMANDS_AND_AI_ACTIONS.pickConversationMessage.selector, (target, keyboard) => {
+      if (keyboard.target !== target) return false;
+      // A held key keeps the open menu, and still takes the key from the browser.
+      if (keyboard.repeat) return true;
       const rect = target.getBoundingClientRect();
       openMessageMenu(target, rect.left + 20, rect.top + 20);
+      return true;
     }),
   );
   // A click anywhere in an activity group toggles it collapsed/expanded, except on its nested

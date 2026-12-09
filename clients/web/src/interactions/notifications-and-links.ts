@@ -27,6 +27,7 @@ import {
   NOTIFICATIONS_AND_LINKS_ACTIONS,
   NOTIFICATIONS_AND_LINKS_TARGETS,
 } from '../interaction-attrs/notifications-and-links';
+import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 import {
   parsePermissionAutomation,
   type PermissionAutomation,
@@ -612,19 +613,16 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
       });
     }),
   );
+  // HS2-XT3BA1: Shift+F10 or the context-menu key through the shared helper (one echo guard, one text-field rule).
   lifetime.add(
-    delegate(
+    wireKeyboardContextMenu(
       document.body,
-      'keydown',
       '[data-permission-rule] [data-action="select-permission-rule-row"]',
-      (event, target) => {
-        const keyboard = event as KeyboardEvent;
-        if (keyboard.key !== 'ContextMenu' && !(keyboard.shiftKey && keyboard.key === 'F10')) return;
+      (target) => {
         const menu = target
           .closest('[data-permission-rule]')
           ?.querySelector<HTMLElement>('[data-permission-rule-menu]');
-        if (!menu) return;
-        event.preventDefault();
+        if (!menu) return false;
         const row = target.closest<HTMLElement>('[data-permission-rule]');
         const key = row?.getAttribute('data-permission-rule');
         if (key && row && row.getAttribute('data-rule-selected') !== 'true')
@@ -643,6 +641,7 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
           const currentMenu = current?.querySelector<HTMLElement>('[data-permission-rule-menu]');
           if (currentMenu) openPopupMenuAt(currentMenu, rect.left + 20, rect.top + 20);
         });
+        return true;
       },
     ),
   );
