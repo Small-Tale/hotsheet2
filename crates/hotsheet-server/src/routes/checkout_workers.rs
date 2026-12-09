@@ -45,13 +45,136 @@ pub(crate) async fn checkout_workers(
     RoutePath(reference): RoutePath<String>,
     Query(query): Query<WorkerQuery>,
 ) -> Result<Json<WorkerView>, ApiError> {
+    // HS2-EDX523: a waiting request (an `after` cursor) runs on an async worker, not the
+    // request pool, so every registry and store read below runs in `spawn_blocking`.
+    let resolved = {
+        let state = state.clone();
+        let connection_id = query.connection_id;
+        blocking(move || resolve_source(&state, &reference, connection_id)).await?
+    };
+    let ResolvedSource {
+        checkout,
+        source_id,
+        source_locator,
+        project,
+        source,
+        registry_home,
+    } = resolved;
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let wait_ms = query.wait_ms.unwrap_or(30_000);
+    if wait_ms > 30_000 || query.after.as_ref().is_some_and(|after| after.len() > 160) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid worker cursor or wait_ms",
+        ));
+    }
+    let after = query.after;
+    // Subscribe before sampling both authorities so a registration between reads
+    // remains visible to the following wait.
+    let mut connection_changes = state.drive_registry.lock_or_recover().subscribe_changes();
+    let mut terminal_changes = state.subscribe();
+    let (coordinator, snapshot) = blocking(move || {
+        let coordinator =
+            Coordinator::open_with_registry_home(Path::new(&project), &source, registry_home)
+                .map_err(worker_error)?;
+        let snapshot = coordinator.snapshot(now).map_err(worker_error)?;
+        Ok((Arc::new(coordinator), snapshot))
+    })
+    .await?;
+    let (observations, _) = observe_connections(&state, &checkout).await?;
+    let project = if query.include_past {
+        WorkerView::from_snapshot_including_past
+    } else {
+        WorkerView::from_snapshot
+    };
+    let view = project(&snapshot, now, &observations, true);
+    if after.as_deref() != Some(&view.cursor) || wait_ms == 0 {
+        revalidate(&state, &checkout, &source_id, &source_locator).await?;
+        return Ok(Json(view));
+    }
+    let after = after.expect("checked above");
+    let coordinator_for_wait = coordinator.clone();
+    let coordination_cursor = WorkerView::coordination_cursor(&after).to_owned();
+    let cancellation = CancelWatch(Arc::new(AtomicBool::new(false)));
+    let flag = cancellation.0.clone();
+    let mut coordination_wait = tokio::task::spawn_blocking(move || {
+        coordinator_for_wait.watch_worker_snapshot_with_cancel(
+            &coordination_cursor,
+            std::time::Duration::from_millis(wait_ms),
+            Some(&flag),
+        )
+    });
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(wait_ms);
+    loop {
+        let (_, busy_expiry) = observe_connections(&state, &checkout).await?;
+        let busy_delay = busy_expiry.map_or(std::time::Duration::from_millis(wait_ms), |at| {
+            std::time::Duration::from_millis(at.saturating_sub(now_millis()))
+        });
+        let wake = tokio::select! {
+            result = &mut coordination_wait => {
+                result.map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+                    .map_err(worker_error)?;
+                0
+            },
+            result = connection_changes.changed() => if result.is_ok() { 1 } else { 3 },
+            result = terminal_changes.recv() => match result {
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => 1,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => 3,
+            },
+            () = tokio::time::sleep(busy_delay) => 2,
+            () = tokio::time::sleep_until(deadline) => 3,
+        };
+        if wake == 3 {
+            revalidate(&state, &checkout, &source_id, &source_locator).await?;
+            return Ok(Json(view));
+        }
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let snapshot = {
+            let coordinator = coordinator.clone();
+            blocking(move || coordinator.snapshot(now).map_err(worker_error)).await?
+        };
+        let (observations, _) = observe_connections(&state, &checkout).await?;
+        let updated = project(&snapshot, now, &observations, true);
+        if updated.cursor != after || wake == 0 {
+            revalidate(&state, &checkout, &source_id, &source_locator).await?;
+            return Ok(Json(updated));
+        }
+    }
+}
+
+/// Run a step of synchronous registry or store work on the blocking pool (HS2-EDX523).
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+}
+
+/// The checkout and linked Git source a Workers read names.
+struct ResolvedSource {
+    checkout: hotsheet_ticketing::checkouts::Checkout,
+    source_id: String,
+    source_locator: String,
+    project: String,
+    source: std::path::PathBuf,
+    registry_home: std::path::PathBuf,
+}
+
+/// Resolve the Workers read's checkout and verify its Git source. Reads the registry and the
+/// store, so call it on a blocking thread.
+fn resolve_source(
+    state: &AppState,
+    reference: &str,
+    connection_id: Option<String>,
+) -> Result<ResolvedSource, ApiError> {
     // The request supplies only a registered checkout reference and linked source id.
     // Never accept caller-provided filesystem paths for this read.
     let checkout = state
         .checkout_registry
-        .resolve(&reference)
+        .resolve(reference)
         .map_err(checkout_lookup_error)?;
-    let source_id = match query.connection_id {
+    let source_id = match connection_id {
         Some(id) => id,
         None => checkout
             .default_source
@@ -97,86 +220,29 @@ pub(crate) async fn checkout_workers(
             )
         })?
         .to_path_buf();
-    let now = time::OffsetDateTime::now_utc().unix_timestamp();
-    let wait_ms = query.wait_ms.unwrap_or(30_000);
-    if wait_ms > 30_000 || query.after.as_ref().is_some_and(|after| after.len() > 160) {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid worker cursor or wait_ms",
-        ));
-    }
-    let after = query.after;
-    // Subscribe before sampling both authorities so a registration between reads
-    // remains visible to the following wait.
-    let mut connection_changes = state.drive_registry.lock_or_recover().subscribe_changes();
-    let mut terminal_changes = state.subscribe();
-    let coordinator = tokio::task::spawn_blocking(move || {
-        Coordinator::open_with_registry_home(Path::new(&project), &source, registry_home)
+    Ok(ResolvedSource {
+        checkout,
+        source_id,
+        source_locator,
+        project,
+        source,
+        registry_home,
     })
-    .await
-    .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-    .map_err(worker_error)?;
-    let coordinator = std::sync::Arc::new(coordinator);
-    let snapshot = coordinator.snapshot(now).map_err(worker_error)?;
-    let (observations, _) = observe_connections(&state, &checkout).await?;
-    let project = if query.include_past {
-        WorkerView::from_snapshot_including_past
-    } else {
-        WorkerView::from_snapshot
-    };
-    let view = project(&snapshot, now, &observations, true);
-    if after.as_deref() != Some(&view.cursor) || wait_ms == 0 {
-        revalidate(&state, &checkout, &source_id, &source_locator)?;
-        return Ok(Json(view));
-    }
-    let after = after.expect("checked above");
-    let coordinator_for_wait = coordinator.clone();
-    let coordination_cursor = WorkerView::coordination_cursor(&after).to_owned();
-    let cancellation = CancelWatch(Arc::new(AtomicBool::new(false)));
-    let flag = cancellation.0.clone();
-    let mut coordination_wait = tokio::task::spawn_blocking(move || {
-        coordinator_for_wait.watch_worker_snapshot_with_cancel(
-            &coordination_cursor,
-            std::time::Duration::from_millis(wait_ms),
-            Some(&flag),
-        )
-    });
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(wait_ms);
-    loop {
-        let (_, busy_expiry) = observe_connections(&state, &checkout).await?;
-        let busy_delay = busy_expiry.map_or(std::time::Duration::from_millis(wait_ms), |at| {
-            std::time::Duration::from_millis(at.saturating_sub(now_millis()))
-        });
-        let wake = tokio::select! {
-            result = &mut coordination_wait => {
-                result.map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-                    .map_err(worker_error)?;
-                0
-            },
-            result = connection_changes.changed() => if result.is_ok() { 1 } else { 3 },
-            result = terminal_changes.recv() => match result {
-                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => 1,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => 3,
-            },
-            () = tokio::time::sleep(busy_delay) => 2,
-            () = tokio::time::sleep_until(deadline) => 3,
-        };
-        if wake == 3 {
-            revalidate(&state, &checkout, &source_id, &source_locator)?;
-            return Ok(Json(view));
-        }
-        let now = time::OffsetDateTime::now_utc().unix_timestamp();
-        let snapshot = coordinator.snapshot(now).map_err(worker_error)?;
-        let (observations, _) = observe_connections(&state, &checkout).await?;
-        let updated = project(&snapshot, now, &observations, true);
-        if updated.cursor != after || wake == 0 {
-            revalidate(&state, &checkout, &source_id, &source_locator)?;
-            return Ok(Json(updated));
-        }
-    }
 }
 
-fn revalidate(
+/// Confirm, on a blocking thread, that the checkout still links the same Git source.
+async fn revalidate(
+    state: &AppState,
+    original: &hotsheet_ticketing::checkouts::Checkout,
+    source_id: &str,
+    source_locator: &str,
+) -> Result<(), ApiError> {
+    let (state, original) = (state.clone(), original.clone());
+    let (source_id, source_locator) = (source_id.to_owned(), source_locator.to_owned());
+    blocking(move || revalidate_now(&state, &original, &source_id, &source_locator)).await
+}
+
+fn revalidate_now(
     state: &AppState,
     original: &hotsheet_ticketing::checkouts::Checkout,
     source_id: &str,

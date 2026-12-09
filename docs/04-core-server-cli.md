@@ -1902,8 +1902,16 @@ deadline. The shared
   follower waits up to 8 s) and `GET /host-health/cpu` / `GET /host-health/hardware` (wait for
   the sampler's next frame). They no longer log false slow-request warnings or hold an API slot
   while they wait. A policy test pins every source that reads a `wait_ms` or `timeout_ms`
-  parameter to its routes. Long polls that are still timed are listed there until HS2-EDX523
-  classifies them. Any number of pending prompts therefore leaves all 256 API slots free. The pending permission ask also waits asynchronously on the bridge, so it parks
+  parameter to its routes. Routes that serve both ordinary requests and long polls are
+  classified per request (HS2-EDX523): the orchestration target waits, run events, timeline,
+  target lines and target capacity, `GET /checkouts/{reference}/workers`,
+  `GET /terminals/{id}/question` and `POST /remote-auth/redeem` are long waits only when the
+  request asks to wait (`wait_ms` in the query or, for redeem and the POST capacity read, the
+  JSON body; a Workers `after` cursor). The same route without the wait is still a timed,
+  offloaded API request. The timing layer classifies each request once and the offload layer
+  reads that class. To read a body wait it buffers only a declared body of at most 16 KiB.
+  Handlers that now wait on an async worker run their registry, store and catalog work in
+  `spawn_blocking`. Any number of pending prompts therefore leaves all 256 API slots free. The pending permission ask also waits asynchronously on the bridge, so it parks
   no blocking-pool thread either (HS2-43YT58): more open hooks than the 512-thread pool still
   leave offloaded requests prompt. A hook that disconnects drops the wait, which withdraws its
   prompt as a one-time deny; tool threads keep the synchronous `request_blocking` API. When the pool is saturated anyway, a request that waited for a slot carries a

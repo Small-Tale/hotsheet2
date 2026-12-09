@@ -19,11 +19,19 @@
 //!   (HS2-V3S89Q, HS2-PHTZ5Y). A policy test pins every source that reads a long-poll wait
 //!   parameter to its classified routes.
 //!
+//! A route that serves both ordinary requests and long polls is classified per request
+//! (HS2-EDX523): [`CONDITIONAL_LONG_WAITS`] names its method, template and wait signal
+//! (`wait_ms` in the query or the JSON body, or a cursor). Only a request that asks to wait is
+//! a [`RequestClass::LongWait`]; the same route without the wait stays a timed, offloaded API
+//! request. [`time_request`] classifies once and stores the class on the request, so
+//! [`crate::blocking_offload::offload`] always agrees with the timing.
+//!
 //! A request that had to wait for an API offload slot (the blocking pool was saturated) is
 //! also reported, with a `queue` entry in `Server-Timing` and a warning naming the wait and
 //! the slots in use (HS2-V3S89Q).
 
 use axum::{
+    body::Body,
     extract::{MatchedPath, Request},
     http::{HeaderName, HeaderValue, Method},
     middleware::Next,
@@ -92,6 +100,204 @@ pub(crate) fn classify(route: &str) -> RequestClass {
     }
 }
 
+/// How a request on a [`CONDITIONAL_LONG_WAITS`] route asks to wait (HS2-EDX523).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WaitSignal {
+    /// A positive `wait_ms` query parameter.
+    QueryWaitMs,
+    /// A positive `wait_ms` field in the JSON body.
+    BodyWaitMs,
+    /// An `after` cursor in the query, with `wait_ms` absent (the route's default wait) or
+    /// positive.
+    QueryCursor,
+}
+
+/// A route whose requests are long polls only when they ask to wait.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ConditionalLongWait {
+    pub(crate) method: &'static str,
+    pub(crate) route: &'static str,
+    pub(crate) signal: WaitSignal,
+}
+
+const fn conditional(
+    method: &'static str,
+    route: &'static str,
+    signal: WaitSignal,
+) -> ConditionalLongWait {
+    ConditionalLongWait {
+        method,
+        route,
+        signal,
+    }
+}
+
+/// HS2-EDX523: long polls on routes that also serve ordinary requests. A waiting request is a
+/// [`RequestClass::LongWait`] (untimed, never offloaded); without the wait it stays Api. Each
+/// handler keeps its synchronous work in its own `spawn_blocking`, because a waiting request
+/// runs on an async worker.
+pub(crate) const CONDITIONAL_LONG_WAITS: &[ConditionalLongWait] = &[
+    // Orchestration reads: `routes::orchestration::execute` runs the runtime, and with it the
+    // bounded wait, in `spawn_blocking`.
+    conditional(
+        "GET",
+        "/checkouts/{checkout}/target-resource-wait",
+        WaitSignal::QueryWaitMs,
+    ),
+    conditional(
+        "GET",
+        "/checkouts/{checkout}/target-capacity",
+        WaitSignal::QueryWaitMs,
+    ),
+    conditional(
+        "GET",
+        "/checkouts/{checkout}/target-deployments",
+        WaitSignal::QueryWaitMs,
+    ),
+    conditional(
+        "GET",
+        "/checkouts/{checkout}/target-gates",
+        WaitSignal::QueryWaitMs,
+    ),
+    conditional(
+        "GET",
+        "/checkouts/{checkout}/target-branch-head",
+        WaitSignal::QueryWaitMs,
+    ),
+    conditional(
+        "GET",
+        "/checkouts/{checkout}/target-validations",
+        WaitSignal::QueryWaitMs,
+    ),
+    conditional(
+        "GET",
+        "/checkouts/{owner}/orchestration/run-events",
+        WaitSignal::QueryWaitMs,
+    ),
+    conditional(
+        "GET",
+        "/checkouts/{owner}/orchestration/timeline",
+        WaitSignal::QueryWaitMs,
+    ),
+    conditional(
+        "GET",
+        "/checkouts/{owner}/orchestration/target-lines",
+        WaitSignal::QueryWaitMs,
+    ),
+    conditional(
+        "GET",
+        "/remotes/{id}/checkouts/{checkout}/orchestration/target-lines",
+        WaitSignal::QueryWaitMs,
+    ),
+    conditional(
+        "GET",
+        "/checkouts/{owner}/orchestration/targets/{target}/capacity",
+        WaitSignal::QueryWaitMs,
+    ),
+    // The same capacity read for adapters that send the actor in a body (CLI, MCP).
+    conditional(
+        "POST",
+        "/checkouts/{owner}/orchestration/targets/{target}/capacity",
+        WaitSignal::BodyWaitMs,
+    ),
+    // The Workers view: an `after` cursor waits up to `wait_ms` (default 30 s). Its store
+    // reads run in `spawn_blocking`.
+    conditional(
+        "GET",
+        "/checkouts/{reference}/workers",
+        WaitSignal::QueryCursor,
+    ),
+    // The hook's wait for a question answer (HS2-6D7454); in-memory only.
+    conditional("GET", "/terminals/{id}/question", WaitSignal::QueryWaitMs),
+    // Headless pairing waits for the host's approval (HS2-GQNA1G); its catalog file work runs
+    // in `spawn_blocking`.
+    conditional("POST", "/remote-auth/redeem", WaitSignal::BodyWaitMs),
+];
+
+/// The largest body [`classify_incoming`] buffers to read a [`WaitSignal::BodyWaitMs`].
+pub(crate) const PEEKED_BODY_LIMIT: usize = 16 * 1024;
+
+/// The wait signal of a conditional long-wait route, if `method` and `route` name one.
+pub(crate) fn conditional_wait(method: &str, route: &str) -> Option<WaitSignal> {
+    CONDITIONAL_LONG_WAITS
+        .iter()
+        .find(|entry| entry.method == method && entry.route == route)
+        .map(|entry| entry.signal)
+}
+
+/// The raw value of the first `key` parameter in a query string.
+fn query_param<'a>(query: Option<&'a str>, key: &str) -> Option<&'a str> {
+    query?.split('&').find_map(|pair| {
+        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+        (name == key).then_some(value)
+    })
+}
+
+fn positive(value: Option<&str>) -> bool {
+    value
+        .and_then(|value| value.parse::<u64>().ok())
+        .is_some_and(|ms| ms > 0)
+}
+
+impl WaitSignal {
+    /// Whether a request with this query and (for a body signal) buffered body asks to wait.
+    pub(crate) fn waits(self, query: Option<&str>, body: Option<&[u8]>) -> bool {
+        match self {
+            Self::QueryWaitMs => positive(query_param(query, "wait_ms")),
+            Self::QueryCursor => {
+                query_param(query, "after").is_some()
+                    && query_param(query, "wait_ms").is_none_or(|wait| positive(Some(wait)))
+            }
+            Self::BodyWaitMs => body
+                .and_then(|body| serde_json::from_slice::<serde_json::Value>(body).ok())
+                .and_then(|body| body.get("wait_ms").and_then(serde_json::Value::as_u64))
+                .is_some_and(|ms| ms > 0),
+        }
+    }
+}
+
+/// Classify one request: its route template, then, on a [`CONDITIONAL_LONG_WAITS`] route,
+/// whether it asks to wait (HS2-EDX523). `body` is the buffered body of a body-signal route.
+pub(crate) fn classify_request(
+    method: &str,
+    route: &str,
+    query: Option<&str>,
+    body: Option<&[u8]>,
+) -> RequestClass {
+    let class = classify(route);
+    match conditional_wait(method, route) {
+        Some(signal) if class == RequestClass::Api && signal.waits(query, body) => {
+            RequestClass::LongWait
+        }
+        _ => class,
+    }
+}
+
+/// Classify an incoming request. On a [`WaitSignal::BodyWaitMs`] route a body known to be at
+/// most [`PEEKED_BODY_LIMIT`] bytes is buffered, read and restored for the handler; a chunked
+/// or larger body is left alone and the request stays Api.
+pub(crate) async fn classify_incoming(request: Request, route: &str) -> (Request, RequestClass) {
+    let method = request.method().as_str().to_owned();
+    let body_signal = conditional_wait(&method, route) == Some(WaitSignal::BodyWaitMs);
+    // A declared `Content-Length` (or an in-memory body) bounds the body before it is read.
+    let bounded = axum::body::HttpBody::size_hint(request.body())
+        .upper()
+        .is_some_and(|length| length <= PEEKED_BODY_LIMIT as u64);
+    if !body_signal || !bounded {
+        let class = classify_request(&method, route, request.uri().query(), None);
+        return (request, class);
+    }
+    let (parts, body) = request.into_parts();
+    match axum::body::to_bytes(body, PEEKED_BODY_LIMIT).await {
+        Ok(bytes) => {
+            let class = classify_request(&method, route, parts.uri.query(), Some(&bytes));
+            (Request::from_parts(parts, Body::from(bytes)), class)
+        }
+        // The client broke off its body; the handler rejects the empty body it now sees.
+        Err(_) => (Request::from_parts(parts, Body::empty()), RequestClass::Api),
+    }
+}
+
 /// A request that exceeded its budget.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SlowRequest {
@@ -106,10 +312,11 @@ pub(crate) struct SlowRequest {
 pub(crate) fn evaluate(
     method: &Method,
     route: &str,
+    class: RequestClass,
     status: u16,
     elapsed: Duration,
 ) -> Option<SlowRequest> {
-    let budget = classify(route).budget()?;
+    let budget = class.budget()?;
     (elapsed > budget).then(|| SlowRequest {
         method: method.clone(),
         route: route.to_string(),
@@ -149,11 +356,14 @@ pub(crate) async fn time_request(request: Request, next: Next) -> Response {
         |path| path.as_str().to_string(),
     );
     let started = Instant::now();
+    // HS2-EDX523: classify this request once; the offload layer reads the same class.
+    let (mut request, class) = classify_incoming(request, &route).await;
+    request.extensions_mut().insert(class);
     let mut response = next.run(request).await;
     let elapsed = started.elapsed();
     // Expose the handler time so the web client's dev latency monitor can tell server time
     // from browser/proxy queueing (HS2-ZGBQ5Q). Streams are never timed.
-    if classify(&route).budget().is_some()
+    if class.budget().is_some()
         && let Ok(value) = HeaderValue::from_str(&server_timing(elapsed))
     {
         response.headers_mut().append(SERVER_TIMING, value);
@@ -171,7 +381,7 @@ pub(crate) async fn time_request(request: Request, next: Next) -> Response {
             "API request waited for an offload slot; the request pool is saturated"
         );
     }
-    if let Some(slow) = evaluate(&method, &route, response.status().as_u16(), elapsed) {
+    if let Some(slow) = evaluate(&method, &route, class, response.status().as_u16(), elapsed) {
         tracing::warn!(
             method = %slow.method,
             route = %slow.route,
@@ -246,15 +456,54 @@ mod tests {
         }
     }
 
-    /// A source that reads a long-poll wait parameter, and the route templates it serves as
-    /// long polls.
+    /// One long poll: its method, route template, and a request that asks to wait.
+    struct LongPoll {
+        method: &'static str,
+        route: &'static str,
+        query: Option<&'static str>,
+        body: Option<&'static str>,
+    }
+
+    /// A route that is a long poll on every request.
+    const fn poll(route: &'static str) -> LongPoll {
+        LongPoll {
+            method: "GET",
+            route,
+            query: None,
+            body: None,
+        }
+    }
+
+    /// A GET long poll that waits only when its query asks to (HS2-EDX523).
+    const fn waiting_get(route: &'static str, query: &'static str) -> LongPoll {
+        LongPoll {
+            method: "GET",
+            route,
+            query: Some(query),
+            body: None,
+        }
+    }
+
+    /// A POST long poll that waits only when its JSON body asks to (HS2-EDX523).
+    const fn waiting_post(route: &'static str, body: &'static str) -> LongPoll {
+        LongPoll {
+            method: "POST",
+            route,
+            query: None,
+            body: Some(body),
+        }
+    }
+
+    /// A source that reads a long-poll wait parameter, and the long polls it serves.
     struct LongPollSource {
         /// Path relative to the `crates` directory.
         path: &'static str,
         /// Occurrences of the wait-parameter names in its non-test code.
         markers: usize,
-        routes: &'static [&'static str],
+        polls: &'static [LongPoll],
     }
+
+    const WAIT: &str = "after=synthetic&wait_ms=20000";
 
     /// HS2-PHTZ5Y: every source that reads `wait_ms` or `timeout_ms`, pinned with its count so
     /// a new long poll (even in a listed file) fails here until its route is classified.
@@ -262,96 +511,101 @@ mod tests {
         LongPollSource {
             path: "hotsheet-orchestration/src/orchestration/request.rs",
             markers: 21,
-            routes: &[
-                "/checkouts/{checkout}/target-events",
-                "/checkouts/{checkout}/target-resource-wait",
-                "/checkouts/{checkout}/target-capacity",
-                "/checkouts/{checkout}/target-deployments",
-                "/checkouts/{checkout}/target-gates",
-                "/checkouts/{checkout}/target-branch-head",
-                "/checkouts/{checkout}/target-validations",
-                "/checkouts/{owner}/orchestration/run-events",
-                "/checkouts/{owner}/orchestration/timeline",
-                "/checkouts/{owner}/orchestration/summary",
-                "/checkouts/{owner}/orchestration/target-lines",
-                "/checkouts/{owner}/orchestration/targets/{target}/capacity",
-                "/remotes/{id}/checkouts/{checkout}/orchestration/target-lines",
+            // `orchestration/summary` reads no wait parameter; it is an ordinary read.
+            polls: &[
+                poll("/checkouts/{checkout}/target-events"),
+                waiting_get("/checkouts/{checkout}/target-resource-wait", WAIT),
+                waiting_get("/checkouts/{checkout}/target-capacity", WAIT),
+                waiting_get("/checkouts/{checkout}/target-deployments", WAIT),
+                waiting_get("/checkouts/{checkout}/target-gates", WAIT),
+                waiting_get("/checkouts/{checkout}/target-branch-head", WAIT),
+                waiting_get("/checkouts/{checkout}/target-validations", WAIT),
+                waiting_get("/checkouts/{owner}/orchestration/run-events", WAIT),
+                waiting_get("/checkouts/{owner}/orchestration/timeline", WAIT),
+                waiting_get("/checkouts/{owner}/orchestration/target-lines", WAIT),
+                waiting_get(
+                    "/checkouts/{owner}/orchestration/targets/{target}/capacity",
+                    WAIT,
+                ),
+                waiting_post(
+                    "/checkouts/{owner}/orchestration/targets/{target}/capacity",
+                    r#"{"after":"synthetic","wait_ms":20000}"#,
+                ),
+                waiting_get(
+                    "/remotes/{id}/checkouts/{checkout}/orchestration/target-lines",
+                    WAIT,
+                ),
             ],
         },
         LongPollSource {
             path: "hotsheet-server/src/host_health/live_cpu.rs",
             markers: 3,
-            routes: &["/host-health/cpu"],
+            polls: &[poll("/host-health/cpu")],
         },
         LongPollSource {
             path: "hotsheet-server/src/host_health/live_hardware.rs",
             markers: 2,
-            routes: &["/host-health/hardware"],
+            polls: &[poll("/host-health/hardware")],
         },
         // The `--ai-probe-timeout-ms` flag, not a request parameter.
         LongPollSource {
             path: "hotsheet-server/src/main.rs",
             markers: 2,
-            routes: &[],
+            polls: &[],
         },
         LongPollSource {
             path: "hotsheet-server/src/realtime/routes.rs",
             markers: 3,
-            routes: &["/rt/{channel}/poll"],
+            polls: &[poll("/rt/{channel}/poll")],
+        },
+        // The per-request classifier itself (HS2-EDX523).
+        LongPollSource {
+            path: "hotsheet-server/src/request_timing.rs",
+            markers: 8,
+            polls: &[],
         },
         LongPollSource {
             path: "hotsheet-server/src/routes/checkout_workers.rs",
             markers: 9,
-            routes: &["/checkouts/{reference}/workers"],
+            polls: &[waiting_get(
+                "/checkouts/{reference}/workers",
+                "connection_id=synthetic&after=synthetic-cursor&wait_ms=30000",
+            )],
         },
         LongPollSource {
             path: "hotsheet-server/src/routes/orchestration.rs",
             markers: 3,
-            routes: &["/checkouts/{checkout}/target-events"],
+            polls: &[poll("/checkouts/{checkout}/target-events")],
         },
         LongPollSource {
             path: "hotsheet-server/src/routes/remote_auth.rs",
             markers: 3,
-            routes: &["/remote-auth/redeem"],
+            polls: &[waiting_post(
+                "/remote-auth/redeem",
+                r#"{"id":"synthetic","challenge":"synthetic","wait_ms":8000}"#,
+            )],
         },
         LongPollSource {
             path: "hotsheet-server/src/routes/resource_claims.rs",
             markers: 1,
-            routes: &[
-                "/resource-claims/{namespace}/{resource}/acquire",
-                "/resource-claims/{namespace}/{resource}/wait",
+            polls: &[
+                poll("/resource-claims/{namespace}/{resource}/acquire"),
+                poll("/resource-claims/{namespace}/{resource}/wait"),
             ],
         },
         LongPollSource {
             path: "hotsheet-server/src/routes/store_scoped.rs",
             markers: 4,
-            routes: &["/ws/poll"],
+            polls: &[poll("/ws/poll")],
         },
         LongPollSource {
             path: "hotsheet-server/src/routes/terminals/signals.rs",
             markers: 3,
-            routes: &["/terminals/{id}/question"],
+            polls: &[waiting_get(
+                "/terminals/{id}/question",
+                "tool_use_id=synthetic&wait_ms=25000",
+            )],
         },
-    ];
-
-    /// Long polls still classified as timed, offloaded API requests. Only shrink this list:
-    /// HS2-EDX523 classifies them (several templates also serve ordinary reads).
-    const TIMED_LONG_POLLS: &[&str] = &[
-        "/checkouts/{checkout}/target-resource-wait",
-        "/checkouts/{checkout}/target-capacity",
-        "/checkouts/{checkout}/target-deployments",
-        "/checkouts/{checkout}/target-gates",
-        "/checkouts/{checkout}/target-branch-head",
-        "/checkouts/{checkout}/target-validations",
-        "/checkouts/{owner}/orchestration/run-events",
-        "/checkouts/{owner}/orchestration/timeline",
-        "/checkouts/{owner}/orchestration/summary",
-        "/checkouts/{owner}/orchestration/target-lines",
-        "/checkouts/{owner}/orchestration/targets/{target}/capacity",
-        "/remotes/{id}/checkouts/{checkout}/orchestration/target-lines",
-        "/checkouts/{reference}/workers",
-        "/remote-auth/redeem",
-        "/terminals/{id}/question",
     ];
 
     /// Wait-parameter occurrences in a source's non-test code (an inline `mod tests` tail and
@@ -383,8 +637,9 @@ mod tests {
 
     /// HS2-PHTZ5Y: a long poll whose wait counts against the API budget floods the log with
     /// false slow warnings and, offloaded, holds an API slot for the whole wait. Every source
-    /// reading a wait parameter is pinned to its routes, and each route is untimed (so also
-    /// never offloaded) or a listed exception with its follow-up.
+    /// reading a wait parameter is pinned to its long polls, and each waiting request is
+    /// untimed (so also never offloaded). HS2-EDX523: on a route that also serves ordinary
+    /// requests, the same request without its wait stays a timed API request.
     #[test]
     fn hs2_phtz5y_every_long_poll_route_is_untimed() {
         let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -408,49 +663,216 @@ mod tests {
         assert_eq!(
             found, pinned,
             "a source's long-poll wait parameters changed: classify its routes in \
-             LONG_WAIT_ROUTES (or Streaming), then update LONG_POLL_SOURCES"
+             LONG_WAIT_ROUTES, CONDITIONAL_LONG_WAITS or Streaming, then update LONG_POLL_SOURCES"
         );
         let registered =
             std::fs::read_to_string(crates.join("hotsheet-server/src/lib.rs")).unwrap();
         let mut long_polls = std::collections::BTreeSet::new();
-        for route in LONG_POLL_SOURCES.iter().flat_map(|source| source.routes) {
+        for poll in LONG_POLL_SOURCES.iter().flat_map(|source| source.polls) {
+            let (method, route) = (poll.method, poll.route);
             assert!(
                 registered.contains(&format!("\"{route}\"")),
                 "{route} is not a registered route template"
             );
-            long_polls.insert(*route);
-            let untimed = classify(route).budget().is_none();
-            assert_ne!(
-                untimed,
-                TIMED_LONG_POLLS.contains(route),
-                "{route}: a long poll must be untimed, or listed in TIMED_LONG_POLLS until fixed"
+            long_polls.insert((method, route));
+            let waiting = classify_request(method, route, poll.query, poll.body.map(str::as_bytes));
+            assert_eq!(
+                waiting.budget(),
+                None,
+                "{method} {route}: a waiting long poll must be untimed (LONG_WAIT_ROUTES or \
+                 CONDITIONAL_LONG_WAITS)"
+            );
+            if conditional_wait(method, route).is_some() {
+                let plain = classify_request(method, route, None, poll.body.map(|_| &b"{}"[..]));
+                assert_eq!(
+                    plain,
+                    RequestClass::Api,
+                    "{method} {route}: a request without the wait stays timed"
+                );
+            }
+        }
+        for entry in CONDITIONAL_LONG_WAITS {
+            assert!(
+                long_polls.contains(&(entry.method, entry.route)),
+                "stale conditional long wait {} {}",
+                entry.method,
+                entry.route
             );
         }
-        for route in TIMED_LONG_POLLS {
-            assert!(long_polls.contains(route), "stale exception {route}");
+    }
+
+    /// HS2-EDX523: each wait signal decides per request, and a malformed or zero wait (which
+    /// the handler answers at once) stays a timed request.
+    #[test]
+    fn hs2_edx523_conditional_long_waits_classify_per_request() {
+        let gates = "/checkouts/{checkout}/target-gates";
+        for (query, class) in [
+            (Some("commit=abc&wait_ms=20000"), RequestClass::LongWait),
+            (Some("wait_ms=1"), RequestClass::LongWait),
+            (Some("commit=abc"), RequestClass::Api),
+            (Some("wait_ms=0"), RequestClass::Api),
+            (Some("wait_ms=soon"), RequestClass::Api),
+            (Some("max_wait_ms=20000"), RequestClass::Api),
+            (None, RequestClass::Api),
+        ] {
+            assert_eq!(
+                classify_request("GET", gates, query, None),
+                class,
+                "{query:?}"
+            );
         }
+        // Only the method that waits: a POST to a long-poll GET template stays timed.
+        assert_eq!(
+            classify_request("POST", gates, Some("wait_ms=20000"), None),
+            RequestClass::Api
+        );
+        // The Workers cursor waits by default; without a cursor it is a plain read.
+        let workers = "/checkouts/{reference}/workers";
+        for (query, class) in [
+            (Some("after=c1"), RequestClass::LongWait),
+            (Some("after=c1&wait_ms=25000"), RequestClass::LongWait),
+            (Some("after=c1&wait_ms=0"), RequestClass::Api),
+            (Some("connection_id=s&wait_ms=25000"), RequestClass::Api),
+            (None, RequestClass::Api),
+        ] {
+            assert_eq!(
+                classify_request("GET", workers, query, None),
+                class,
+                "{query:?}"
+            );
+        }
+        // A body signal reads the buffered JSON body only.
+        let redeem = "/remote-auth/redeem";
+        for (body, class) in [
+            (
+                Some(&br#"{"id":"p","wait_ms":8000}"#[..]),
+                RequestClass::LongWait,
+            ),
+            (Some(&br#"{"id":"p","wait_ms":0}"#[..]), RequestClass::Api),
+            (Some(&br#"{"id":"p"}"#[..]), RequestClass::Api),
+            (Some(&b"not json"[..]), RequestClass::Api),
+            (None, RequestClass::Api),
+        ] {
+            assert_eq!(classify_request("POST", redeem, None, body), class);
+        }
+        assert_eq!(
+            classify_request("POST", redeem, Some("wait_ms=8000"), None),
+            RequestClass::Api,
+            "redeem's wait travels in its body"
+        );
+        // A template long wait stays one whatever its query says.
+        assert_eq!(
+            classify_request("GET", "/host-health/cpu", None, None),
+            RequestClass::LongWait
+        );
+    }
+
+    /// HS2-EDX523: the timing layer buffers a small bounded body to read its wait, and the
+    /// handler still receives the whole body. A body of unknown or oversized length is left
+    /// unread and stays Api.
+    #[tokio::test(flavor = "current_thread")]
+    async fn hs2_edx523_body_wait_is_peeked_and_restored() {
+        let route = "/remote-auth/redeem";
+        let request = |body: Body| {
+            Request::builder()
+                .method(Method::POST)
+                .uri(route)
+                .body(body)
+                .unwrap()
+        };
+        let waiting = r#"{"id":"p","challenge":"c","wait_ms":8000}"#;
+        let (restored, class) = classify_incoming(request(Body::from(waiting)), route).await;
+        assert_eq!(class, RequestClass::LongWait);
+        let bytes = axum::body::to_bytes(restored.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(&bytes[..], waiting.as_bytes());
+        // A chunked body has no known length.
+        let chunked = Body::from_stream(futures_util::stream::iter([Ok::<_, std::io::Error>(
+            axum::body::Bytes::from_static(waiting.as_bytes()),
+        )]));
+        let (unread, class) = classify_incoming(request(chunked), route).await;
+        assert_eq!(
+            class,
+            RequestClass::Api,
+            "an unbounded body is not buffered"
+        );
+        let bytes = axum::body::to_bytes(unread.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(&bytes[..], waiting.as_bytes());
+        let oversized = format!(
+            r#"{{"wait_ms":8000,"pad":"{}"}}"#,
+            "x".repeat(PEEKED_BODY_LIMIT)
+        );
+        let (_, class) = classify_incoming(request(Body::from(oversized)), route).await;
+        assert_eq!(
+            class,
+            RequestClass::Api,
+            "an oversized body is not buffered"
+        );
+        let plain = r#"{"id":"p","challenge":"c"}"#;
+        let (_, class) = classify_incoming(request(Body::from(plain)), route).await;
+        assert_eq!(class, RequestClass::Api);
+        // Another route's body is never read.
+        let (_, class) = classify_incoming(request(Body::from(waiting)), "/tickets").await;
+        assert_eq!(class, RequestClass::Api);
     }
 
     #[test]
     fn evaluate_reports_only_over_budget_requests() {
         let route = "/checkouts/{reference}/tickets/{id}";
         assert_eq!(
-            evaluate(&Method::PATCH, route, 200, Duration::from_millis(100)),
+            evaluate(
+                &Method::PATCH,
+                route,
+                classify(route),
+                200,
+                Duration::from_millis(100)
+            ),
             None
         );
-        let slow = evaluate(&Method::PATCH, route, 200, Duration::from_millis(101)).unwrap();
+        let slow = evaluate(
+            &Method::PATCH,
+            route,
+            classify(route),
+            200,
+            Duration::from_millis(101),
+        )
+        .unwrap();
         assert_eq!(slow.route, route);
         assert_eq!(slow.budget, API_BUDGET);
         // An upload gets the larger transfer budget.
         let upload = "/checkouts/{reference}/tickets/{id}/attachments";
         assert_eq!(
-            evaluate(&Method::POST, upload, 201, Duration::from_millis(1_500)),
+            evaluate(
+                &Method::POST,
+                upload,
+                classify(upload),
+                201,
+                Duration::from_millis(1_500)
+            ),
             None
         );
-        assert!(evaluate(&Method::POST, upload, 201, Duration::from_millis(2_001)).is_some());
+        assert!(
+            evaluate(
+                &Method::POST,
+                upload,
+                classify(upload),
+                201,
+                Duration::from_millis(2_001)
+            )
+            .is_some()
+        );
         // Long-lived streams are never reported.
         assert_eq!(
-            evaluate(&Method::GET, "/ws/poll", 200, Duration::from_secs(30)),
+            evaluate(
+                &Method::GET,
+                "/ws/poll",
+                RequestClass::Streaming,
+                200,
+                Duration::from_secs(30)
+            ),
             None
         );
     }

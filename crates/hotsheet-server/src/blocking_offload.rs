@@ -18,7 +18,9 @@
 //! permission ask parked on a person for up to 24 h, the GitHub device-auth wait) stay there
 //! too, so pending prompts can never use up the API slots and queue every other request
 //! (HS2-V3S89Q). Their synchronous parts are short in-memory work; a blocking wait inside one
-//! uses its own `spawn_blocking`.
+//! uses its own `spawn_blocking`. A long poll on a route that also serves ordinary requests
+//! (`request_timing::CONDITIONAL_LONG_WAITS`) stays here only when that request asks to wait
+//! (HS2-EDX523).
 //!
 //! A handler still stops when its client disconnects: dropping the request future cancels the
 //! handler future on the pool at its next await point, so cleanup that relies on cancellation
@@ -31,7 +33,9 @@
 //! response so `request_timing` warns about the saturation, and [`OffloadStats`] (reported by
 //! `GET /health`) exposes the slots in use, the requests waiting, and the long waits parked.
 
-use crate::request_timing::{RequestClass, SlotWait, classify};
+#[cfg(test)]
+use crate::request_timing::classify;
+use crate::request_timing::{RequestClass, SlotWait, classify_request};
 use axum::{
     extract::{MatchedPath, Request},
     http::StatusCode,
@@ -126,10 +130,23 @@ async fn acquire_slot() -> (Option<SemaphorePermit<'static>>, Option<SlotWait>) 
 /// Axum middleware: run the rest of the request (auth and handler) on the blocking pool for
 /// every non-streaming route.
 pub(crate) async fn offload(request: Request, next: Next) -> Response {
+    // HS2-EDX523: the class `request_timing::time_request` chose for this request, so a long
+    // poll on a route that also serves ordinary requests stays off the pool only while it
+    // waits. Without the timing layer, classify from the route and query alone.
     let class = request
         .extensions()
-        .get::<MatchedPath>()
-        .map(|path| classify(path.as_str()));
+        .get::<RequestClass>()
+        .copied()
+        .or_else(|| {
+            request.extensions().get::<MatchedPath>().map(|path| {
+                classify_request(
+                    request.method().as_str(),
+                    path.as_str(),
+                    request.uri().query(),
+                    None,
+                )
+            })
+        });
     match class {
         Some(RequestClass::Streaming) => return next.run(request).await,
         Some(RequestClass::LongWait) => {
@@ -320,6 +337,122 @@ mod tests {
             let _ = ask.await;
         }
         wait_until("cancelled asks to be uncounted", || stats().long_waits == 0).await;
+    }
+
+    /// Replace each `{param}` segment of a route template with a synthetic value.
+    fn concrete(route: &str) -> String {
+        route
+            .split('/')
+            .map(|segment| {
+                if segment.starts_with('{') {
+                    "synthetic"
+                } else {
+                    segment
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
+    /// HS2-EDX523: through both real layers, every conditional long poll that asks to wait
+    /// holds no API slot and is not timed, while the same route's plain request takes a slot
+    /// and is timed. A peeked body still reaches the handler whole.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn hs2_edx523_waiting_requests_take_no_slot_and_plain_ones_stay_timed() {
+        use crate::request_timing::{
+            CONDITIONAL_LONG_WAITS, ConditionalLongWait, WaitSignal, time_request,
+        };
+        let _serial = OFFLOAD_TIMING_TESTS.lock().await;
+        let (release, gate) = tokio::sync::watch::channel(false);
+        let handler = move |body: axum::body::Bytes| {
+            let mut gate = gate.clone();
+            async move {
+                let _ = gate.wait_for(|open| *open).await;
+                body
+            }
+        };
+        let mut app = Router::new();
+        let mut templates = std::collections::BTreeSet::new();
+        for entry in CONDITIONAL_LONG_WAITS {
+            if templates.insert(entry.route) {
+                app = app.route(entry.route, axum::routing::any(handler.clone()));
+            }
+        }
+        let app = app
+            .layer(axum::middleware::from_fn(offload))
+            .layer(axum::middleware::from_fn(time_request));
+        let request = |entry: &ConditionalLongWait, waiting: bool| {
+            let (query, body) = match (entry.signal, waiting) {
+                (WaitSignal::QueryWaitMs, true) => ("?wait_ms=20000", ""),
+                (WaitSignal::QueryCursor, true) => ("?after=synthetic", ""),
+                (WaitSignal::BodyWaitMs, true) => ("", r#"{"wait_ms":20000}"#),
+                (WaitSignal::BodyWaitMs, false) => ("", "{}"),
+                (_, false) => ("", ""),
+            };
+            Request::builder()
+                .method(entry.method)
+                .uri(format!("{}{query}", concrete(entry.route)))
+                .header(axum::http::header::CONTENT_LENGTH, body.len())
+                .body(Body::from(body))
+                .unwrap()
+        };
+        let count = CONDITIONAL_LONG_WAITS.len();
+        let waiting: Vec<_> = CONDITIONAL_LONG_WAITS
+            .iter()
+            .map(|entry| tokio::spawn(app.clone().oneshot(request(entry, true))))
+            .collect();
+        wait_until("every long poll to park", || stats().long_waits == count).await;
+        assert_eq!(stats().in_use, 0, "a waiting long poll holds an API slot");
+        let plain: Vec<_> = CONDITIONAL_LONG_WAITS
+            .iter()
+            .map(|entry| tokio::spawn(app.clone().oneshot(request(entry, false))))
+            .collect();
+        wait_until("every plain request to take a slot", || {
+            stats().in_use == count
+        })
+        .await;
+        assert_eq!(stats().long_waits, count);
+        release.send(true).unwrap();
+        for (entry, task) in CONDITIONAL_LONG_WAITS.iter().zip(waiting) {
+            let response = tokio::time::timeout(Duration::from_secs(5), task)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let name = format!("{} {}", entry.method, entry.route);
+            assert_eq!(response.status(), StatusCode::OK, "{name}");
+            assert!(
+                response.headers().get("server-timing").is_none(),
+                "{name}: a waiting long poll is untimed"
+            );
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            if entry.signal == WaitSignal::BodyWaitMs {
+                assert_eq!(&body[..], br#"{"wait_ms":20000}"#, "{name}");
+            }
+        }
+        for (entry, task) in CONDITIONAL_LONG_WAITS.iter().zip(plain) {
+            let response = tokio::time::timeout(Duration::from_secs(5), task)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let timing = response
+                .headers()
+                .get("server-timing")
+                .map(|value| value.to_str().unwrap().to_owned());
+            assert!(
+                timing.is_some_and(|timing| timing.starts_with("handler;dur=")),
+                "{} {}: a plain request stays timed",
+                entry.method,
+                entry.route
+            );
+        }
+        wait_until("the pool to drain", || {
+            stats().in_use == 0 && stats().long_waits == 0
+        })
+        .await;
     }
 
     /// When every slot is busy a further request waits, is counted as waiting, and its

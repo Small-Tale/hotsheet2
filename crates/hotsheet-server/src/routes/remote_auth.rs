@@ -402,38 +402,63 @@ pub(crate) async fn redeem(
     headers: HeaderMap,
     Json(request): Json<RedeemRequest>,
 ) -> Result<Response, ApiError> {
-    let origin = value(&headers, "origin").ok_or_else(|| failed(AuthFailure::Invalid))?;
-    let catalog = catalog(&state)?;
+    let origin = value(&headers, "origin")
+        .ok_or_else(|| failed(AuthFailure::Invalid))?
+        .to_owned();
+    let auth = catalog(&state)?;
+    // HS2-EDX523: a waiting redeem runs on an async worker, not the request pool, so the
+    // catalog reads and the redeem write (file I/O under a cross-process lock) run in
+    // `spawn_blocking`.
+    let request = std::sync::Arc::new(request);
     if request.wait_ms > 0 {
         // HS2-GQNA1G: subscribe relative to the cursor captured before inspecting the proof.
         // Approval racing that inspection then wakes this request without another client call.
         let deadline =
             tokio::time::Instant::now() + Duration::from_millis(request.wait_ms.min(8_000));
         loop {
-            let revision = catalog.revision();
+            let revision = auth.revision();
             let now = now(&state);
-            let Some(expiry) =
-                catalog.pending_approval_until(&request.id, &request.challenge, origin, now)
-            else {
+            let pending = {
+                let (state, request, origin) = (state.clone(), request.clone(), origin.clone());
+                tokio::task::spawn_blocking(move || {
+                    catalog(&state).map(|catalog| {
+                        catalog.pending_approval_until(
+                            &request.id,
+                            &request.challenge,
+                            &origin,
+                            now,
+                        )
+                    })
+                })
+                .await
+                .map_err(|_| internal())??
+            };
+            let Some(expiry) = pending else {
                 break;
             };
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
             if remaining.is_zero() {
                 return Ok(StatusCode::ACCEPTED.into_response());
             }
-            catalog
-                .changed_since(
-                    revision,
-                    remaining.min(Duration::from_secs((expiry - now) as u64)),
-                )
-                .await;
+            auth.changed_since(
+                revision,
+                remaining.min(Duration::from_secs((expiry - now) as u64)),
+            )
+            .await;
         }
     }
-    let issued = catalog
-        .redeem(&request.id, &request.challenge, origin, now(&state))
-        .map_err(|_| internal())?
-        .map_err(failed)?;
-    Ok(issued_response(issued, origin))
+    let issued = {
+        let (state, origin) = (state.clone(), origin.clone());
+        tokio::task::spawn_blocking(move || {
+            catalog(&state)?
+                .redeem(&request.id, &request.challenge, &origin, now(&state))
+                .map_err(|_| internal())?
+                .map_err(failed)
+        })
+        .await
+        .map_err(|_| internal())??
+    };
+    Ok(issued_response(issued, &origin))
 }
 
 fn issued_response(issued: IssuedSession, origin: &str) -> Response {
