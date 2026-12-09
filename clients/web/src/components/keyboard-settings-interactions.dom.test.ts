@@ -137,4 +137,34 @@ describe('wireKeyboardSettings (HS2-60YA8A)', () => {
     expect(unscoped.capturingId.value).toBeUndefined();
     expect(unscoped.events).toEqual([]);
   });
+
+  it('runs its pending focus frames harmlessly after the editor and the CSS global are gone (HS2-6T2A5Z)', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    const editor = mount();
+    click(editor.root, '[data-action="edit-shortcut"][data-shortcut-id="new-ticket"]');
+    expect(editor.capturingId.value).toBe('new-ticket');
+    // The suite's environment tears down before the nested frames run: the root leaves the document
+    // and `CSS` is gone, as in the full unit run that reported unhandled errors.
+    editor.dispose();
+    document.body.replaceChildren();
+    vi.stubGlobal('CSS', undefined);
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    while (frames.length > 0)
+      expect(() => {
+        frames.shift()!(0);
+      }).not.toThrow();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('focuses the recording control after its two frames while the editor is mounted', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    const editor = mount();
+    click(editor.root, '[data-action="edit-shortcut"][data-shortcut-id="new-ticket"]');
+    editor.render();
+    while (frames.length > 0) frames.shift()!(0);
+    expect(document.activeElement).toBe(editor.root.querySelector('[data-shortcut-capture="new-ticket"]'));
+    editor.dispose();
+  });
 });
