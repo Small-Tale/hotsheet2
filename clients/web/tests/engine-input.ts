@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 /**
  * Desktop WebKit input conventions that Chromium-only specs assumed away (HS2-RT2K4V). Each helper
@@ -36,4 +36,15 @@ export function focusTabKey(browserName: string, { back = false }: { back?: bool
 export async function pressLineStart(field: Locator, browserName: string): Promise<void> {
   await field.press('Home');
   if (macWebKit(browserName)) await field.press('Meta+ArrowLeft');
+}
+
+/**
+ * The command modifier the app expects in this page: Meta where it reads an Apple user agent, Control
+ * elsewhere (`isAppleShortcutPlatform`). Playwright's ControlOrMeta follows the test host instead, and
+ * Playwright's Linux WebKit reports a Macintosh user agent, so there the app waits for Meta while
+ * ControlOrMeta sends Control (HS2-KFKE5D).
+ */
+export async function appCommandModifier(page: Page): Promise<'Meta' | 'Control'> {
+  const apple = await page.evaluate(() => /macintosh|mac os|iphone|ipad|ipod/i.test(navigator.userAgent));
+  return apple ? 'Meta' : 'Control';
 }

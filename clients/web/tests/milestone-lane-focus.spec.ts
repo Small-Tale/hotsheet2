@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import type { FullTicket } from '../src/api';
+import { appCommandModifier } from './engine-input';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
@@ -129,7 +130,7 @@ test('HS2-Z974RD keeps focus on a row moved to another lane from its menu by poi
     await page.emulateMedia({ colorScheme: 'light' });
 
     // Undo applies to the focused row without focusing it again, and focus follows it back.
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press(`${await appCommandModifier(page)}+z`);
     await expect.poll(async () => (await readTicket(loose)).milestone).toBeUndefined();
     await expectFocusedAndSelected(laneRow(page, 'other', loose));
   } finally {
@@ -162,7 +163,7 @@ test('HS2-Z974RD keeps focus on a row moved to another lane from its menu by key
     await expectFocusedAndSelected(laneRow(page, beta, planned));
     await page.screenshot({ path: testInfo.outputPath('keyboard-moved-row-wide.png'), animations: 'disabled' });
 
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press(`${await appCommandModifier(page)}+z`);
     await expect.poll(async () => (await readTicket(planned)).milestone).toBe(stable);
     await expectFocusedAndSelected(laneRow(page, stable, planned));
   } finally {
