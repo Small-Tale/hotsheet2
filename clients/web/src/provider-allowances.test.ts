@@ -5,6 +5,7 @@ import {
   allowanceSummary,
   allowanceTime,
   allowanceTone,
+  creditAmount,
   parseProviderUsageSnapshot,
   providerName,
   UNNAMED_WINDOW,
@@ -140,7 +141,7 @@ describe('provider allowances (HS2-DWH09K)', () => {
             stale: false,
           },
         ],
-        detail: '12.40 credits',
+        detail: '3785 credits',
       },
     ]);
   });
@@ -266,6 +267,48 @@ describe('provider allowances (HS2-DWH09K)', () => {
     );
     expect(row).toMatchObject({ name: 'Antigravity', windows: [{ key: 'antigravity/reported', percent: 30 }] });
     expect(row.windows.map((window) => window.label)).toEqual(['Resets Dec 16']);
+  });
+
+  it('shows a credit balance as an integer, scaled with K, M, B and T past 5 digits (HS2-QFJDCA)', () => {
+    const cases: [string, string][] = [
+      ['3785.3323310000', '3785'],
+      ['12.40', '12'],
+      ['12.5', '13'],
+      ['0', '0'],
+      ['0.4', '0'],
+      ['-0.4', '0'],
+      ['99999', '99999'],
+      ['99999.4', '99999'],
+      // The integer, not the string, decides: rounding up to 6 digits scales.
+      ['99999.6', '100K'],
+      ['100000', '100K'],
+      ['123456', '123K'],
+      ['123456.789', '123K'],
+      ['999499', '999K'],
+      // A rounded 1000 of one suffix reads as the next.
+      ['999999', '1M'],
+      ['1234567', '1M'],
+      ['987654321', '988M'],
+      ['1234567890', '1B'],
+      ['1234567890123', '1T'],
+      ['999999999999999', '1000T'],
+      ['1234567890123456', '1235T'],
+      ['-3785.6', '-3786'],
+      ['-123456', '-123K'],
+      ['+42', '42'],
+      [' 42 ', '42'],
+      ['.5', '1'],
+      ['1e6', '1M'],
+      ['', ''],
+      ['n/a', 'n/a'],
+      ['12 USD', '12 USD'],
+      ['Infinity', 'Infinity'],
+      ['1e400', '1e400'],
+    ];
+    for (const [amount, text] of cases) expect([amount, creditAmount(amount)]).toEqual([amount, text]);
+    const snapshot = normalAllowances(NOW);
+    snapshot.accounts[2].subscription.buckets.antigravity.credits!.balance!.amount = '123456.5';
+    expect(allowanceProviders(snapshot, NOW, 'en-US')[2].detail).toBe('123K credits');
   });
 
   it('keeps accounts apart and says why a reading has no percent', () => {

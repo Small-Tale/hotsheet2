@@ -30788,7 +30788,9 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
   await expect(bar('codex/primary').getByRole('progressbar')).toHaveJSProperty('value', 18);
   await expect(bar('codex/secondary')).toContainText('Weekly · limit until');
   await expect(bar('codex/secondary').getByRole('progressbar')).toHaveJSProperty('value', 0);
-  await expect(summary.getByLabel('Antigravity: 12.40 credits')).toBeVisible();
+  await expect(summary.getByLabel('Antigravity: 3785 credits')).toBeVisible();
+  // HS2-QFJDCA: the server's fractional balance reads as an integer, never its full precision.
+  await expect(summary.getByText(/3785\./u)).toHaveCount(0);
   // HS2-3JR4KA: Antigravity names its window `weekly` without a duration; it reads "Weekly" like Codex.
   await expect(bar('antigravity/weekly')).toContainText('Weekly · resets');
   await expect(summary.getByText(/weekly/u)).toHaveCount(0);

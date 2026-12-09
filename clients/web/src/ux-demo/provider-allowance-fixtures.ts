@@ -41,7 +41,8 @@ const account = (
 
 /**
  * Claude Code and Codex with 5-hour and weekly windows, one under 25% and one exhausted, and
- * Antigravity's credits with a window it names `weekly` without a duration (HS2-3JR4KA), and
+ * Antigravity's credits (a fractional balance that reads as an integer, HS2-QFJDCA) with a window it
+ * names `weekly` without a duration (HS2-3JR4KA), and
  * Opencode, which does not support usage reading (HS2-1QZ8BK).
  */
 export function normalAllowances(now: number): ProviderUsageSnapshot {
@@ -60,7 +61,7 @@ export function normalAllowances(now: number): ProviderUsageSnapshot {
       account('antigravity', 'default', { weekly: window(now, 100, null, 8 * 24) }, 'available', {
         has_credits: true,
         unlimited: false,
-        balance: { amount: '12.40', observed_at_ms: now },
+        balance: { amount: '3785.3323310000', observed_at_ms: now },
         observed_at_ms: now,
       }),
       account('opencode', 'default', {}, 'unsupported'),

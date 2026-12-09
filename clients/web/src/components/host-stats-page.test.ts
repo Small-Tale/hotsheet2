@@ -378,7 +378,7 @@ describe('AI allowances on Host Stats (HS2-DWH09K)', () => {
     expect(markup).toContain('Weekly · limit until Thu');
     expect(markup).toContain('62% left');
     expect(markup).toContain('data-allowance-window="codex/secondary"');
-    expect(markup).toContain('aria-label="Antigravity: 12.40 credits"');
+    expect(markup).toContain('aria-label="Antigravity: 3785 credits"');
     const edge = String(AiAllowanceSummary({ providers: allowanceProviders(edgeAllowances(now), now, 'en-US') }));
     expect(edge).toContain('Claude Code · personal');
     expect(edge).toContain('data-allowance-stale="true"');

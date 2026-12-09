@@ -225,10 +225,36 @@ function windowView(
   };
 }
 
+const CREDIT_SUFFIXES = ['K', 'M', 'B', 'T'] as const;
+
+/**
+ * HS2-QFJDCA: a credit balance as an integer ("3785.3323310000" reads "3785"). An integer of more than 5
+ * digits is scaled by the largest of K, M, B and T that leaves at least 1 in front ("123456" reads "123K",
+ * "1234567" "1M"), and a value that rounds up to 1000 of one suffix reads as the next ("999999" reads
+ * "1M"). A string that is not a decimal number is shown as the server sent it.
+ */
+export function creditAmount(amount: string): string {
+  const trimmed = amount.trim();
+  if (!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/iu.test(trimmed)) return amount;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value)) return amount;
+  const sign = value < 0 ? '-' : '';
+  const whole = Math.round(Math.abs(value));
+  if (whole === 0) return '0';
+  if (whole < 100_000) return `${sign}${whole}`;
+  let unit = Math.min(CREDIT_SUFFIXES.length - 1, Math.floor(Math.log10(whole) / 3) - 1);
+  let scaled = Math.round(whole / 1000 ** (unit + 1));
+  if (scaled >= 1000 && unit < CREDIT_SUFFIXES.length - 1) {
+    unit += 1;
+    scaled = Math.round(whole / 1000 ** (unit + 1));
+  }
+  return `${sign}${scaled}${CREDIT_SUFFIXES[unit]}`;
+}
+
 function creditsDetail(credits: AllowanceCredits | null): string | undefined {
   if (!credits) return undefined;
   if (credits.unlimited) return 'Unlimited credits';
-  if (credits.balance) return `${credits.balance.amount} credits`;
+  if (credits.balance) return `${creditAmount(credits.balance.amount)} credits`;
   return credits.has_credits ? undefined : 'No credits';
 }
 

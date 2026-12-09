@@ -479,6 +479,10 @@ A remote tab reads its own server's snapshot.
   buckets report, each label starts with its bucket id.
 - A reading without a percent is a quiet value on the account's line: "Unavailable", "Not
   reported", or a credit balance.
+- A credit balance reads as an integer: "3785 credits" for the server's "3785.3323310000"
+  (HS2-QFJDCA). An integer of more than 5 digits is scaled by the largest of K, M, B and T that
+  leaves at least 1 in front: "123K credits", "1M credits"; one that rounds to 1000 of a suffix
+  reads as the next ("999999" reads "1M"). A balance that is not a number shows as sent.
 - A provider that does not support usage reading gets no line of its own (HS2-1QZ8BK). One quiet
   footer after the last account names every such provider once, joined naturally: "Not supported:
   Opencode", "Not supported: Claude Code and Opencode", "Not supported: Claude Code, Opencode, and
