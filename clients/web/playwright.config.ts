@@ -80,6 +80,9 @@ const progressReporter = fileURLToPath(new URL('../../scripts/playwright-shard-p
 
 export default defineConfig({
   testDir: 'tests',
+  // Fails the run when any spec wrote Hot Sheet setup output (AGENTS.md, .mcp.json, skills, ...) into
+  // this package or the repository root; the bridge also refuses repository project roots (HS2-14BRKF).
+  globalSetup: './scripts/setup-output-leak-guard.mjs',
   ...(progressDirectory ? { reporter: [['list'], [progressReporter, { outputDirectory: progressDirectory }]] } : {}),
   // Kerf doctor scans this package while browser tests run. Keep Playwright's rotated output
   // under a generated directory that Kerf, ESLint, stable-dev, and Git all exclude (HS2-ZJJ4K6).

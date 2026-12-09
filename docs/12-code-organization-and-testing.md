@@ -1930,6 +1930,16 @@ when the run exits (HS2-9NB1KA). The dev bridge therefore never reads the develo
 registry, machine secrets, bootstrap server or HS1 data. A fixture server that needs a home names
 its own.
 
+The bridge home does not isolate project roots. The Open Project dialog defaults its folder to `.`,
+which the bridge resolves against Vite's working directory, `clients/web`. A spec that leaves
+`/__hotsheet/projects/open` unmocked once opened that package as a project, and opening ran
+`hotsheet-cli setup --refresh` there, writing AGENTS.md, CLAUDE.md, `.mcp.json`, `.codex/`, skills
+and `.hotsheet2/` into the checkout (HS2-14BRKF). While `HOTSHEET_WEB_TEST_SERVER_ID` is set, the
+bridge therefore refuses to open, set up or migrate a project at or inside the repository checkout
+(`src/test-project-root-guard.ts`). Playwright's `globalSetup` (`scripts/setup-output-leak-guard.mjs`)
+also fingerprints every setup output path in the package and the repository root, and its teardown
+fails the run when any appeared, changed or disappeared.
+
 On Unix the Playwright Vite child sets the bootstrap's existing test-owner sentinel. The bridge
 resolves it to Vite's PID when it starts the detached native server. When the runner dies, the
 owned launcher closes Vite and the native watcher stops the bootstrap even when the runner's

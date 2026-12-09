@@ -5222,6 +5222,12 @@ private-directory removal, and preservation of the unexpected exception.
 - Manual: `npx playwright test tests/follow-up-link.spec.ts` left one orphaned `server-bootstrap.hs2` server before the fix and none in two runs after it (ticket HS2-B0WP94 notes).
 - SIGKILLed runners (HS2-P69XHN): each run records its owner in `<home>/playwright-owner.json`, and the next runner releases homes whose owner is gone. Unit: `clients/web/scripts/playwright-bridge-home-sweep.test.mjs # HS2-P69XHN` covers the owner record, liveness (`EPERM` alive, `ESRCH` gone), skipping live, unrecorded, malformed and pid-less homes, confining removal to run directories under the root, an unlistable root, and a real SIGKILLed owner process whose home and Vite directory are released while a live owner's are kept. Manual: a planted home with a dead owner pid was removed by `npx playwright test --list` (ticket HS2-P69XHN notes).
 
+### Browser tests never write setup output into the repository (HS2-14BRKF)
+
+- Behavior: while Vite serves a Playwright run, the dev bridge refuses `projects/open`, `projects/setup-git` and `projects/migration-jobs` for a root at or inside the repository checkout, including the Open Project dialog's default `.`. Playwright's global teardown fails the run when any Hot Sheet setup output path in `clients/web` or the repository root appeared, changed or disappeared.
+- Unit: `clients/web/src/test-project-root-guard.test.ts # HS2-14BRKF` covers relative, blank, package, root and nested roots, outside and sibling-prefix roots, canonical symlink targets, the unset and blank test id, and all three bridge routes refusing before their writer runs. `clients/web/scripts/setup-output-leak-guard.test.mjs # HS2-14BRKF` covers created, rewritten and removed files, tracked package skills left alone, and the ignored root `.hotsheet2` and `.claude`. `clients/web/src/playwright-config.test.ts # HS2-14BRKF` pins the test id and the global setup.
+- Manual: `HS2-14BRKF`
+
 ### Generic MCP HTTP redirect confinement (HS2-0BTSX8)
 
 - Behavior: generic proxied tool GETs and mutations reject every 3xx before decoding a body, preserve the original status, and never follow the Location. The anonymous auth-diagnostic health probe uses the same no-redirect agent and accepts only 2xx metadata. CoreBackend and existing success/error/partial/truncated contracts remain unchanged. Separate startup/presence owners are HS2-081PXN.

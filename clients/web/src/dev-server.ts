@@ -64,6 +64,7 @@ import { createPairingBundleImport } from './remote-projects/pairing-bundle';
 import { desktopPairingBundleBridge } from './remote-projects/pairing-bundle-bridge';
 import { remoteRequest } from './remote-projects/transport';
 import { parseServerStartQuery } from './server-start-status';
+import { refuseRepositoryProjectUnderTest } from './test-project-root-guard';
 
 /** A remote session's polls ride the browser's own session cookie, as its project-api requests
  * do; the proxy adds the CSRF header from it and never forwards a loopback secret (HS2-ZVSMTZ). */
@@ -441,6 +442,7 @@ export function createDevApp(
     if (!local) return context.notFound();
     try {
       const body = await context.req.json<{ root: string; ticketStore?: string }>();
+      await refuseRepositoryProjectUnderTest(body.root);
       return context.json(await openLocalProject(body.root, body.ticketStore), 201);
     } catch (error) {
       return context.json(
@@ -515,6 +517,7 @@ export function createDevApp(
       const body = await context.req.json<{ root: string; location?: string; existingOnly?: boolean }>();
       if (body.existingOnly !== undefined && typeof body.existingOnly !== 'boolean')
         throw new Error('Invalid ticket repository setup mode.');
+      await refuseRepositoryProjectUnderTest(body.root);
       const { ticketStore, existing } = await setupGit(body.root, body.location, body.existingOnly);
       return context.json(
         { ticketStore, connectionId: gitTicketStoreConnectionId(ticketStore), existing },
@@ -540,7 +543,9 @@ export function createDevApp(
   app.post('/__hotsheet/projects/migration-jobs', async (context) => {
     if (!local) return context.notFound();
     try {
-      return context.json(await jobs.start(await context.req.json<MigrationStart>()), 202);
+      const start = await context.req.json<MigrationStart>();
+      await refuseRepositoryProjectUnderTest(isRecord(start) ? start.root : undefined);
+      return context.json(await jobs.start(start), 202);
     } catch (error) {
       return context.json({ error: error instanceof Error ? error.message : String(error) }, 409);
     }

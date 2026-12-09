@@ -79,6 +79,14 @@ describe('Playwright bridge home isolation (HS2-9NB1KA)', () => {
     expect(legacy).not.toBe(resolve(homedir(), '.hotsheet'));
   });
 
+  it('HS2-14BRKF tells the bridge it serves a test run and fails the run on leaked setup output', () => {
+    const server = Array.isArray(config.webServer) ? config.webServer[0] : config.webServer;
+    // The bridge refuses repository project roots only while this id is set (src/test-project-root-guard.ts).
+    expect(server?.env?.HOTSHEET_WEB_TEST_SERVER_ID).toBeTruthy();
+    expect(config.globalSetup).toBe('./scripts/setup-output-leak-guard.mjs');
+    expect(existsSync(new URL(`../${config.globalSetup as string}`, import.meta.url))).toBe(true);
+  });
+
   it('HS2-X22F1Q records the bridge home owner before exposing the web server config', () => {
     const server = Array.isArray(config.webServer) ? config.webServer[0] : config.webServer;
     const home = server?.env?.HOTSHEET_HOME;
