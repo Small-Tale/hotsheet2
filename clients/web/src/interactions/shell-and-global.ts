@@ -39,7 +39,7 @@ import {
 } from '../project-tab-file-drop';
 import { cycleTabId } from '../tab-cycle';
 import { terminalClearKeyTarget } from '../terminal-clear';
-import { TERMINAL_DRAWER_RESIZE_END_EVENT } from '../terminal-viewport';
+import { TERMINAL_DRAWER_RESIZE_END_EVENT, TERMINAL_RAIL_RESIZE_END_EVENT } from '../terminal-viewport';
 import { type BulkTicketAction } from '../ticket-bulk-operations';
 import { ticketClipboardAction } from '../ticket-clipboard-shortcuts';
 import { clearTicketDropTarget, markTicketDropTarget } from '../ticket-drop-target';
@@ -367,9 +367,14 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
       const handle = target as HTMLElement,
         region = handle.closest<HTMLElement>('[data-workbench-rail], [data-workbench-drawer]'),
         id = handle.dataset.regionId;
+      if (!region || region.dataset.collapsed === 'true') return;
       // The rails are driven by Kerf's `wireWorkbench`; only the terminal drawer keeps the app's own drag
-      // (its measured maximum and drag-past-minimum collapse, HS2-P289N2).
-      if (!region || id !== 'app-bottom-drawer' || region.dataset.collapsed === 'true') return;
+      // (its measured maximum and drag-past-minimum collapse, HS2-P289N2). A rail drag is only recorded,
+      // so terminals hold their geometry until it ends instead of refitting every frame (HS2-85Y420).
+      if (id !== 'app-bottom-drawer') {
+        if ((event as PointerEvent).button === 0) document.body.dataset.resizingRegion = 'horizontal';
+        return;
+      }
       event.preventDefault();
       const axis = (region.dataset.axis ?? 'horizontal') as ResizableRegionAxis;
       dependencies.appRegionResizeDrag = {
@@ -434,6 +439,12 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
   window.addEventListener('resize', syncTerminalDrawerMaximum, { signal: lifetime.signal });
   function finishAppRegionResize() {
     const drag = dependencies.appRegionResizeDrag;
+    if (!drag && document.body.dataset.resizingRegion === 'horizontal') {
+      // Kerf's own pointerup on the app root has already applied the rail's final size (HS2-85Y420).
+      delete document.body.dataset.resizingRegion;
+      requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(TERMINAL_RAIL_RESIZE_END_EVENT)));
+      return;
+    }
     if (!drag) return;
     if (drag.frame !== undefined) cancelAnimationFrame(drag.frame);
     dependencies.appRegionResizeDrag = undefined;

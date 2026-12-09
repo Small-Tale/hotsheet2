@@ -84,6 +84,7 @@ import {
   TERMINAL_PING_INTERVAL_MS,
   TERMINAL_PREVIEW_NATURAL_HEIGHT,
   TERMINAL_PREVIEW_NATURAL_WIDTH,
+  TERMINAL_RAIL_RESIZE_END_EVENT,
   TERMINAL_USER_INPUT_EVENTS,
   TERMINAL_VIEWPORT_PARK_EVENT,
   TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT,
@@ -103,6 +104,7 @@ import {
   terminalPreviewScale,
   terminalReconnectDelay,
   terminalResizeClaim,
+  terminalResizeHold,
   terminalScrollbackLimit,
   terminalShouldUseWebgl,
   terminalSocketEnded,
@@ -863,13 +865,19 @@ function initializeTerminalViewport(
     if (deferred) signalInteraction();
     if (!deferred || pendingInteraction) claim();
   };
-  const drawerResizeActive = () => insideDrawer() && document.body.dataset.resizingRegion === 'vertical';
+  // A rail drag that skipped a layout change owes this terminal one fit when it ends (HS2-85Y420).
+  let railResizeHeld = false;
   // One geometry pass per frame of layout change. The ResizeObserver reports every later size
   // change, so no delayed re-settle is needed; a second pass only re-resized the PTY and made
   // TUIs redraw after mount (HS2-GSRZX6).
   const fitAndClaim = () => {
     if (fitFrame !== undefined) window.cancelAnimationFrame(fitFrame);
-    if (drawerResizeActive()) return;
+    const hold = terminalResizeHold(
+      (window as unknown as { document?: Document }).document?.body.dataset.resizingRegion,
+      insideDrawer(),
+    );
+    if (hold === 'rail') railResizeHeld = true;
+    if (hold) return;
     fitFrame = window.requestAnimationFrame(() => {
       fitFrame = undefined;
       applySettledGeometry();
@@ -883,6 +891,15 @@ function initializeTerminalViewport(
   window.addEventListener(TERMINAL_DRAWER_RESIZE_END_EVENT, finishDrawerResize);
   own(() => {
     window.removeEventListener(TERMINAL_DRAWER_RESIZE_END_EVENT, finishDrawerResize);
+  });
+  const finishRailResize = () => {
+    if (!railResizeHeld) return;
+    railResizeHeld = false;
+    applySettledGeometry();
+  };
+  window.addEventListener(TERMINAL_RAIL_RESIZE_END_EVENT, finishRailResize);
+  own(() => {
+    window.removeEventListener(TERMINAL_RAIL_RESIZE_END_EVENT, finishRailResize);
   });
   const refitMobileColumns = () => {
     if (mobile80xM()) applySettledGeometry();

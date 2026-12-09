@@ -15,6 +15,7 @@ import {
 import {
   TERMINAL_DRAWER_RESIZE_END_EVENT,
   TERMINAL_ENDED_CLOSE_CODE,
+  TERMINAL_RAIL_RESIZE_END_EVENT,
   TERMINAL_VIEWPORT_PARK_EVENT,
   TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT,
   TERMINAL_VIEWPORT_PRESENTATION_EVENT,
@@ -842,13 +843,14 @@ describe('transactional terminal initialization (HS2-3ZBQDG)', () => {
     expect(allocated.terminals[0].input).toHaveBeenCalledTimes(1);
     expect(resize[0].disconnect).toHaveBeenCalledTimes(1);
     expect(intersections[0].disconnect).toHaveBeenCalledTimes(1);
-    // The HS2-KRQRWH page-lifecycle reconnect hooks, drawer resize-end, and the HS2-WMN626 mobile
+    // The HS2-KRQRWH page-lifecycle reconnect hooks, rail and drawer resize-end, and the HS2-WMN626 mobile
     // column-change listener.
     expect(windowMock.removeEventListener.mock.calls.map(([name]) => name as string)).toEqual([
       'pageshow',
       'focus',
       'online',
       MOBILE_TERMINAL_COLUMNS_CHANGE_EVENT,
+      TERMINAL_RAIL_RESIZE_END_EVENT,
       TERMINAL_DRAWER_RESIZE_END_EVENT,
     ]);
     expect(windowMock.cancelAnimationFrame).toHaveBeenCalledWith(1);
@@ -1121,6 +1123,82 @@ describe('terminal geometry settling (HS2-GSRZX6)', () => {
     expect(claims()).toHaveLength(2);
     expect(JSON.parse(claims()[1]) as unknown).toMatchObject({ resize: { cols: 100, rows: 30 } });
     expect(scheduledTimeouts).toHaveLength(0);
+    dispose();
+    windowMock.cancelAnimationFrame.mockReset();
+  });
+
+  it('holds geometry through a sidebar rail drag and refits once when it ends (HS2-85Y420)', () => {
+    const frames = new Map<number, () => void>(),
+      sent: string[] = [],
+      listeners = new Map<string, () => void>(),
+      body = { dataset: {} as Record<string, string> };
+    let nextFrame = 0;
+    windowMock.requestAnimationFrame.mockImplementation(((callback: () => void) => {
+      nextFrame += 1;
+      frames.set(nextFrame, callback);
+      return nextFrame;
+    }) as never);
+    windowMock.cancelAnimationFrame.mockImplementation(((handle: number) => {
+      frames.delete(handle);
+    }) as never);
+    windowMock.addEventListener.mockImplementation(((name: string, listener: () => void) => {
+      listeners.set(name, listener);
+    }) as never);
+    vi.stubGlobal('window', {
+      ...windowMock,
+      document: { body, visibilityState: 'visible', addEventListener: vi.fn(), removeEventListener: vi.fn() },
+    });
+    const { viewport } = element(),
+      dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'viewer' }),
+      socket = sockets[0] as unknown as EventTarget & { readyState: number; send: (value: string) => void },
+      terminal = allocated.terminals[0],
+      runFrames = () => {
+        const due = [...frames.values()];
+        frames.clear();
+        for (const frame of due) frame();
+      },
+      claims = () => sent.filter((value) => value.includes('"viewer"')),
+      railEnd = () => {
+        listeners.get(TERMINAL_RAIL_RESIZE_END_EVENT)!();
+      },
+      layoutChange = (cols: number) => {
+        allocated.proposed = { cols, rows: 24 };
+        (terminal.resize as unknown as (cols: number, rows: number) => void)(cols, 24);
+        resize[0].callback();
+        runFrames();
+      };
+    socket.send = (value: string) => sent.push(value);
+    socket.readyState = 1;
+    socket.dispatchEvent(new Event('open'));
+    runFrames();
+    expect(claims()).toHaveLength(1);
+
+    // An end with nothing held refits nothing.
+    railEnd();
+    runFrames();
+    expect(claims()).toHaveLength(1);
+
+    // Every frame of a rail drag is held: no claim, and no pass left pending.
+    body.dataset.resizingRegion = 'horizontal';
+    for (const cols of [96, 98, 100]) layoutChange(cols);
+    expect(claims()).toHaveLength(1);
+    expect(frames.size).toBe(0);
+    expect(viewport.dataset.gridSize).toBe('80x24');
+
+    // Release: one refit and one claim at the settled size; a repeated end is a no-op.
+    delete body.dataset.resizingRegion;
+    railEnd();
+    railEnd();
+    runFrames();
+    expect(claims()).toHaveLength(2);
+    expect(JSON.parse(claims()[1]) as unknown).toMatchObject({ resize: { cols: 100, rows: 24 } });
+    expect(viewport.dataset.gridSize).toBe('100x24');
+
+    // The drawer's own drag does not hold a terminal outside the drawer; it fits per frame.
+    body.dataset.resizingRegion = 'vertical';
+    layoutChange(90);
+    expect(claims()).toHaveLength(3);
+    expect(viewport.dataset.gridSize).toBe('90x24');
     dispose();
     windowMock.cancelAnimationFrame.mockReset();
   });

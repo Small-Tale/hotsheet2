@@ -21,6 +21,7 @@ import {
   TERMINAL_PREVIEW_NATURAL_WIDTH,
   TERMINAL_PREVIEW_SCROLLBACK,
   TERMINAL_QUIET_INPUT_AFTER_MS,
+  TERMINAL_RAIL_RESIZE_END_EVENT,
   TERMINAL_STALE_AFTER_MS,
   terminalBrowserWebSocketUrl,
   terminalDedicatedGridSize,
@@ -34,6 +35,7 @@ import {
   terminalPreviewScale,
   terminalReconnectDelay,
   terminalResizeClaim,
+  terminalResizeHold,
   terminalScrollbackLimit,
   terminalShouldUseWebgl,
   terminalTileLayout,
@@ -136,6 +138,15 @@ describe('terminal viewport protocol', () => {
   });
   it('uses one explicit drawer-resize completion event', () => {
     expect(TERMINAL_DRAWER_RESIZE_END_EVENT).toBe('hotsheet-terminal-drawer-resize-end');
+    expect(TERMINAL_RAIL_RESIZE_END_EVENT).toBe('hotsheet-terminal-rail-resize-end');
+  });
+  it('holds every terminal through a rail drag and only drawer terminals through a drawer drag (HS2-85Y420)', () => {
+    expect(terminalResizeHold('horizontal', false)).toBe('rail');
+    expect(terminalResizeHold('horizontal', true)).toBe('rail');
+    expect(terminalResizeHold('vertical', true)).toBe('drawer');
+    expect(terminalResizeHold('vertical', false)).toBeUndefined();
+    expect(terminalResizeHold(undefined, true)).toBeUndefined();
+    expect(terminalResizeHold('', false)).toBeUndefined();
   });
   it('focuses only the exact newly created project Terminal', () => {
     const request = { projectId: 'project-a', terminalId: 'new-terminal' };

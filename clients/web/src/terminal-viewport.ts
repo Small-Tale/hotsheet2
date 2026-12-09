@@ -241,6 +241,23 @@ export function focusYieldsToNewTerminal(active: Element | null, documentValue: 
   return active.closest(TRANSIENT_FOCUS_OWNERS) !== null;
 }
 export const TERMINAL_DRAWER_RESIZE_END_EVENT = 'hotsheet-terminal-drawer-resize-end';
+/** Dispatched on `window` once a pointer drag of a sidebar rail ends (HS2-85Y420). */
+export const TERMINAL_RAIL_RESIZE_END_EVENT = 'hotsheet-terminal-rail-resize-end';
+
+/**
+ * Which pointer resize, if any, holds a terminal's geometry until the drag ends (HS2-85Y420). Each fit
+ * reflows the whole scrollback and resizes the PTY, whose program then redraws, so refitting on
+ * every frame of a drag made the drag itself choppy. A sidebar rail drag (`horizontal`) changes
+ * every terminal's width; the drawer's own drag (`vertical`) holds only the drawer's terminals.
+ */
+export function terminalResizeHold(
+  resizingRegion: string | undefined,
+  insideDrawer: boolean,
+): 'drawer' | 'rail' | undefined {
+  if (resizingRegion === 'horizontal') return 'rail';
+  if (resizingRegion === 'vertical' && insideDrawer) return 'drawer';
+  return undefined;
+}
 export const TERMINAL_DASHBOARD_COLS = 80;
 export const TERMINAL_DASHBOARD_ROWS = 24;
 export const TERMINAL_DASHBOARD_FONT_SIZE = 24;

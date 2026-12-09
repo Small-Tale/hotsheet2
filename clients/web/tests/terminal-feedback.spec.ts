@@ -1903,3 +1903,69 @@ test('shows a moved Nano terminal at scaled 80x24 in both grids across widths (H
   await expect(dedicated).toHaveAttribute('data-pty-size', drawerGrid);
   await expect(dedicated.locator('.xterm-rows')).toContainText(`${drawerGrid.replace('x', ' columns × ')} rows`);
 });
+
+// HS2-85Y420: a fit reflows the whole scrollback and resizes the PTY, whose program redraws, so a
+// drawer terminal refitting on every frame of a sidebar drag made that drag choppy. The terminal
+// keeps its grid while the pointer drags a rail and refits once, with one PTY resize, on release.
+test('holds drawer terminal geometry through a sidebar drag and refits once on release (HS2-85Y420)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installTerminalFixture(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  const drawer = page.locator('[data-component="terminal-drawer"]');
+  await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+  await drawer.getByRole('menuitem', { name: 'Terminal' }).click();
+  const viewport = drawer.locator('[data-component="terminal-session"] [data-terminal-id="terminal-new"]');
+  await expect(viewport).toHaveAttribute('data-connection', 'connected');
+  await expect(viewport).toHaveAttribute('data-geometry-ready', 'true');
+  const resizes = () =>
+    page.evaluate(() =>
+      (
+        window as unknown as { __terminalFeedbackSockets: Array<{ url: string; sent: unknown[] }> }
+      ).__terminalFeedbackSockets
+        .filter((socket) => socket.url.includes('terminal-new'))
+        .flatMap((socket) => socket.sent)
+        .filter((value): value is string => typeof value === 'string' && value.includes('"resize"'))
+        .map((value) => (JSON.parse(value) as { resize: { cols: number } }).resize.cols),
+    );
+  const before = await viewport.getAttribute('data-grid-size'),
+    claimed = (await resizes()).length,
+    handle = page.locator('[data-kui-resize-handle][data-region-id="app-left-rail"]'),
+    box = (await handle.boundingBox())!,
+    x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect(page.locator('body')).toHaveAttribute('data-resizing-region', 'horizontal');
+  for (let step = 1; step <= 12; step++) await page.mouse.move(x + step * 10, y);
+  // Frames pass while the pointer is still down: the rail moved, the terminal kept its grid and claim.
+  await expect.poll(async () => (await handle.boundingBox())!.x).toBeGreaterThan(box.x + 40);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(viewport).toHaveAttribute('data-grid-size', before!);
+  expect(await resizes()).toHaveLength(claimed);
+  await page.mouse.up();
+  await expect(page.locator('body')).not.toHaveAttribute('data-resizing-region');
+  // Released: one refit to the narrower drawer, claimed once.
+  await expect.poll(() => viewport.getAttribute('data-grid-size')).not.toBe(before);
+  const [beforeCols] = before!.split('x').map(Number),
+    [afterCols] = (await viewport.getAttribute('data-grid-size'))!.split('x').map(Number);
+  expect(afterCols).toBeLessThan(beforeCols);
+  await expect.poll(async () => (await resizes()).slice(claimed)).toEqual([afterCols]);
+
+  // A second drag back holds again and refits again, once.
+  const again = (await handle.boundingBox())!;
+  await page.mouse.move(again.x + again.width / 2, y);
+  await page.mouse.down();
+  for (let step = 1; step <= 12; step++) await page.mouse.move(again.x + again.width / 2 - step * 10, y);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(viewport).toHaveAttribute('data-grid-size', `${afterCols}x${before!.split('x')[1]}`);
+  await page.mouse.up();
+  await expect
+    .poll(async () => Number((await viewport.getAttribute('data-grid-size'))!.split('x')[0]))
+    .toBeGreaterThan(afterCols);
+  const widened = Number((await viewport.getAttribute('data-grid-size'))!.split('x')[0]);
+  await expect.poll(async () => (await resizes()).slice(claimed)).toEqual([afterCols, widened]);
+});

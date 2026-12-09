@@ -5730,7 +5730,11 @@ Default policy (= tmux `window-size latest`, which is exactly the maintainer's a
   second. A change inside the window is deferred, not dropped: the terminal decides again
   when the window ends, so the last size of a burst lands without waiting for a viewer's
   heartbeat (HS2-GSRZX6). Browser viewports coalesce layout work to one geometry claim per
-  animation frame, driven by their `ResizeObserver`, with no delayed re-settle claim.
+  animation frame, driven by their `ResizeObserver`, with no delayed re-settle claim. A pointer
+  drag holds geometry until release: the drawer's own drag holds its terminals, and a sidebar rail
+  drag holds every terminal. Each refits and claims once when the drag ends, because a refit
+  reflows the whole scrollback and the resized program redraws, which made a drag choppy
+  (HS2-85Y420).
 
 **Alternative policies (configurable per terminal), for when interaction-follows isn't
 wanted:**
