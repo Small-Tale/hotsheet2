@@ -1591,9 +1591,33 @@ export function serverWaitDelayMs(attempt: number): number {
   return Math.min(1_000, Math.round(100 * 1.5 ** Math.max(0, attempt)));
 }
 
+/** Supervisions in flight, by store (HS2-EVNG66). */
+const supervising = new Map<string, Promise<InstanceInfo>>();
+
+/** Run `supervise` for `key` unless a run for it is already in flight, in which case join that run
+ * (HS2-EVNG66). Concurrent bridge requests during one start then launch at most one server and report
+ * one phase sequence, instead of each launching a server that loses the store lock and reporting
+ * `starting` and `joining` in turn into the one start tracker. A settled run is forgotten, so the next
+ * call supervises afresh. */
+export function joinSupervision<T>(
+  inFlight: Map<string, Promise<T>>,
+  key: string,
+  supervise: () => Promise<T>,
+): Promise<T> {
+  const running = inFlight.get(key);
+  if (running) return running;
+  const run = supervise().finally(() => {
+    if (inFlight.get(key) === run) inFlight.delete(key);
+  });
+  inFlight.set(key, run);
+  return run;
+}
+
 async function ensureServer(store: string): Promise<InstanceInfo> {
   try {
-    return await superviseServer(serverPlatform(store), { report: serverStartStatus.report });
+    return await joinSupervision(supervising, store, () =>
+      superviseServer(serverPlatform(store), { report: serverStartStatus.report }),
+    );
   } catch (error) {
     if (error instanceof UnhealthyManagedServerError) throw new UnhealthyManagedServerError(error.instance, store);
     throw error;

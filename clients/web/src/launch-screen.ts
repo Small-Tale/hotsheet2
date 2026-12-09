@@ -27,15 +27,33 @@ export const LAUNCH_PHASES: Readonly<Record<LaunchPhase, LaunchPhaseCopy>> = {
   connecting: { step: 4, status: 'Connecting to the Hot Sheet server…' },
 };
 
-/** Show `phase` on the launch screen, if it is still in the document. */
-export function showLaunchPhase(root: ParentNode, phase: LaunchPhase): void {
+/** HS2-EVNG66: once a server phase has been shown this long, its status also names the time waited, so
+ * a long start visibly progresses instead of looking stuck. */
+export const LAUNCH_SLOW_PHASE_MS = 10_000;
+
+/** How often a slow phase's waited time is updated while it shows. */
+export const LAUNCH_ELAPSED_TICK_MS = 1_000;
+
+/** The waited time in whole seconds, as `12 s` or `2 min 5 s`. */
+export function formatLaunchWait(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000)),
+    minutes = Math.floor(total / 60),
+    seconds = total % 60;
+  return minutes === 0 ? `${seconds} s` : `${minutes} min ${seconds} s`;
+}
+
+/** Show `phase` on the launch screen, if it is still in the document. With `waitedMs` at or past
+ * `LAUNCH_SLOW_PHASE_MS`, the status also names how long the phase has lasted (HS2-EVNG66). */
+export function showLaunchPhase(root: ParentNode, phase: LaunchPhase, waitedMs = 0): void {
   const screen = root.querySelector<HTMLElement>('[data-launch-screen]');
   if (!screen) return;
   const copy = LAUNCH_PHASES[phase];
   screen.dataset.launchPhase = phase;
   screen.querySelector('[data-launch-progress]')?.setAttribute('aria-valuenow', String(copy.step));
   const status = screen.querySelector('[data-launch-status]');
-  if (status) status.textContent = copy.status;
+  if (status)
+    status.textContent =
+      waitedMs >= LAUNCH_SLOW_PHASE_MS ? `${copy.status} ${formatLaunchWait(waitedMs)}` : copy.status;
 }
 
 /** HS2-BMZV1D (choice 1A): a phase shows only once it has lasted this long, so a warm restart stays on
@@ -51,6 +69,8 @@ export interface ServerStartWatchOptions {
   signal: AbortSignal;
   request?: typeof fetch;
   thresholdMs?: number;
+  /** The clock for a slow phase's waited time; tests pass a fake. */
+  now?: () => number;
   /** Shown when the bridge has no start route (a remote device, an older host). */
   fallback?: LaunchPhase;
 }
@@ -59,21 +79,49 @@ export interface ServerStartWatchOptions {
  * Follow the bridge's server start phases (`GET /__hotsheet/server-start`) on the launch screen until
  * `signal` aborts (the application mounted or failed) or the screen leaves the document. Each request is
  * a genuine long poll with a revision cursor; nothing polls on a fixed interval. A phase is shown only
- * after it has lasted `thresholdMs`; `idle`, `ready` and `failed` show nothing.
+ * after it has lasted `thresholdMs`; `idle`, `ready` and `failed` show nothing. A phase that lasts past
+ * `LAUNCH_SLOW_PHASE_MS` also shows how long it has lasted, updated each second while it shows; that
+ * timer only redraws the screen and never makes a request (HS2-EVNG66).
  */
 export async function watchServerStartPhases(
   root: ParentNode,
-  { signal, request = fetch, thresholdMs = LAUNCH_PHASE_THRESHOLD_MS, fallback = 'starting' }: ServerStartWatchOptions,
+  {
+    signal,
+    request = fetch,
+    thresholdMs = LAUNCH_PHASE_THRESHOLD_MS,
+    now = () => Date.now(),
+    fallback = 'starting',
+  }: ServerStartWatchOptions,
 ): Promise<void> {
   // Read through a function: the flag changes across each `await`, which narrowing cannot see.
   const stopped = () => signal.aborted;
   let pending: ReturnType<typeof setTimeout> | undefined;
+  // The phase last settled and when it began; a repeated answer keeps its start (HS2-EVNG66).
+  let current: { phase: string; since: number } | undefined;
+  // One timer at a time: the threshold, then (for a slow phase) each waited-time update.
+  const show = (phase: LaunchPhase, since: number) => {
+    if (stopped()) return;
+    const waited = now() - since;
+    showLaunchPhase(root, phase, waited);
+    if (!root.querySelector('[data-launch-screen]')) return;
+    const next = waited < LAUNCH_SLOW_PHASE_MS ? LAUNCH_SLOW_PHASE_MS - waited : LAUNCH_ELAPSED_TICK_MS;
+    pending = setTimeout(() => {
+      show(phase, since);
+    }, next);
+  };
   const settle = (phase: string | undefined) => {
+    if (phase !== undefined && phase === current?.phase) return;
     clearTimeout(pending);
     pending = undefined;
-    if (phase === undefined || !SERVER_PHASES.has(phase)) return;
+    if (phase === undefined) {
+      current = undefined;
+      return;
+    }
+    const since = now();
+    current = { phase, since };
+    if (!SERVER_PHASES.has(phase)) return;
     pending = setTimeout(() => {
-      if (!stopped()) showLaunchPhase(root, phase as LaunchPhase);
+      show(phase as LaunchPhase, since);
     }, thresholdMs);
   };
   signal.addEventListener(

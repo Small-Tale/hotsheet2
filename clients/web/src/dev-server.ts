@@ -114,6 +114,17 @@ export function remoteAuthOpenPath(path: string): boolean {
   ].includes(path);
 }
 
+/** The launch screen's server start route (HS2-BMZV1D). */
+export const SERVER_START_PATH = '/__hotsheet/server-start';
+
+/** Whether a remote-mode request skips the session check because checking it would wait for the very
+ * server start it reports (HS2-EVNG66). The session check asks the machine server, so while that server
+ * starts, every gated request waits for the whole start. The start route answers only a revision and a
+ * phase: no credential, store or ticket data. */
+export function remoteSessionExemptPath(path: string): boolean {
+  return path === SERVER_START_PATH || remoteAuthOpenPath(path);
+}
+
 /** The answer for a remote-mode request whose host server did not answer (HS2-4B0KSD). */
 const HOST_UNAVAILABLE = { error: 'The Hot Sheet host is not answering.', code: 'host_unavailable' };
 
@@ -196,7 +207,7 @@ export function createDevApp(
   app.use('/__hotsheet/*', async (context, next) => {
     if (!remoteBrowserAuthRequired()) return next();
     const path = context.req.path;
-    if (remoteAuthOpenPath(path)) return next();
+    if (remoteSessionExemptPath(path)) return next();
     // HS2-85W6BE: trust comes from the session's grants, never from the hostname, peer address,
     // Host or forwarded headers. Tailscale Serve reaches this host through the same loopback
     // port the owner opens locally, so the request itself cannot tell the two apart.
@@ -243,7 +254,8 @@ export function createDevApp(
   });
   app.get('/__hotsheet/remote-auth/mode', (context) => context.json({ required: remoteBrowserAuthRequired() }));
   // HS2-BMZV1D: the machine server's start phase for the launch screen, by genuine long polling with
-  // a revision cursor. A host-only route: a remote device's launch screen keeps its generic phase.
+  // a revision cursor. A browser bridge only; in remote mode it answers without the session check,
+  // which would wait for the start itself (HS2-EVNG66).
   app.get('/__hotsheet/server-start', async (context) => {
     if (!local) return context.notFound();
     const query = parseServerStartQuery(context.req.query('after'), context.req.query('wait_ms'));

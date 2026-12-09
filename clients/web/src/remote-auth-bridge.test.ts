@@ -6,6 +6,7 @@ import {
   createDevApp,
   remoteAuthOpenPath,
   remoteRouteKind,
+  remoteSessionExemptPath,
   remoteSessionFailureCode,
   remoteSessionGrants,
 } from './dev-server';
@@ -572,5 +573,61 @@ describe('HS2-4B0KSD session failures reach the page by kind', () => {
     expect(remoteAuthOpenPath('/__hotsheet/remote-auth/pair')).toBe(true);
     expect(remoteAuthOpenPath('/__hotsheet/remote-auth/me')).toBe(false);
     expect(remoteAuthOpenPath('/__hotsheet/remote-auth/owner/devices/D1/renew')).toBe(false);
+  });
+});
+
+describe('HS2-EVNG66 the launch screen reads the start phase while the host server starts', () => {
+  function app(check: (headers: Headers) => Promise<Response>, dev: boolean = true) {
+    vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
+    const defaults = Array.from({ length: 10 }, () => undefined) as [
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ];
+    return createDevApp(dev, ...defaults, async () => ({}), check);
+  }
+
+  it('answers the start phase without the session check, which waits for that start', async () => {
+    // The session check asks the machine server; while a lock holder is slow to bind it never answers.
+    const check = vi.fn<(headers: Headers) => Promise<Response>>(() => new Promise<Response>(() => {}));
+    const target = app(check);
+    for (const headers of [{ cookie: 'hs2_remote_session=synthetic' }, {}] as Record<string, string>[]) {
+      const response = await target.request('/__hotsheet/server-start?wait_ms=0', { headers });
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as Record<string, unknown>;
+      // Only the phase and its cursor: nothing about the server, its secret, or any store.
+      expect(Object.keys(body).sort()).toEqual(['phase', 'revision']);
+      expect(typeof body.revision).toBe('number');
+      expect(typeof body.phase).toBe('string');
+    }
+    expect(check).not.toHaveBeenCalled();
+    // Every other gated route still checks the session.
+    const gated = vi.fn<(headers: Headers) => Promise<Response>>(async () => Response.json({}, { status: 401 }));
+    expect(
+      (await app(gated).request('/__hotsheet/checkouts', { headers: { cookie: 'hs2_remote_session=synthetic' } }))
+        .status,
+    ).toBe(401);
+    expect(gated).toHaveBeenCalledTimes(1);
+    // A bridge with no local endpoints still has no start route.
+    expect((await app(check, false).request('/__hotsheet/server-start?wait_ms=0')).status).toBe(404);
+  });
+
+  it('exempts only the start route and the open remote-auth routes', () => {
+    expect(remoteSessionExemptPath('/__hotsheet/server-start')).toBe(true);
+    expect(remoteSessionExemptPath('/__hotsheet/remote-auth/pair')).toBe(true);
+    for (const path of [
+      '/__hotsheet/server-start/extra',
+      '/__hotsheet/remote-auth/me',
+      '/__hotsheet/checkouts',
+      '/__hotsheet/folders/choose',
+    ])
+      expect(remoteSessionExemptPath(path), path).toBe(false);
   });
 });

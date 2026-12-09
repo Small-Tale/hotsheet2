@@ -2,8 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import indexHtml from '../index.html?raw';
 import {
+  formatLaunchWait,
+  LAUNCH_ELAPSED_TICK_MS,
   LAUNCH_PHASE_THRESHOLD_MS,
   LAUNCH_PHASES,
+  LAUNCH_SLOW_PHASE_MS,
   LAUNCH_STEPS,
   showLaunchPhase,
   watchServerStartPhases,
@@ -171,6 +174,78 @@ describe('launch screen server phases (HS2-BMZV1D)', () => {
     expect(screenOf(other).dataset.launchPhase).toBe('starting');
     expect(missing.requests).toHaveLength(1);
     second.abort();
+  });
+
+  it('HS2-EVNG66 shows how long a slow phase has lasted, and keeps it across an unchanged long poll', async () => {
+    vi.useFakeTimers();
+    const doc = shippedDocument(),
+      bridge = scriptedBridge(),
+      controller = new AbortController();
+    const watching = watchServerStartPhases(doc, {
+      signal: controller.signal,
+      request: bridge.request,
+      now: () => Date.now(),
+    });
+    // A lock holder that is slow to bind: the bridge reports joining and holds it.
+    await bridge.answer({ revision: 3, phase: 'joining' });
+    await vi.advanceTimersByTimeAsync(LAUNCH_PHASE_THRESHOLD_MS);
+    expect(screenOf(doc).dataset.launchPhase).toBe('joining');
+    expect(statusOf(doc).textContent).toBe(LAUNCH_PHASES.joining.status);
+    await vi.advanceTimersByTimeAsync(LAUNCH_SLOW_PHASE_MS - LAUNCH_PHASE_THRESHOLD_MS - 1);
+    expect(statusOf(doc).textContent).toBe(LAUNCH_PHASES.joining.status);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(statusOf(doc).textContent).toBe(`${LAUNCH_PHASES.joining.status} 10 s`);
+    await vi.advanceTimersByTimeAsync(LAUNCH_ELAPSED_TICK_MS);
+    expect(statusOf(doc).textContent).toBe(`${LAUNCH_PHASES.joining.status} 11 s`);
+    // The long poll times out with the same phase: the waited time keeps counting from the start.
+    await bridge.answer({ revision: 3, phase: 'joining' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(statusOf(doc).textContent).toBe(`${LAUNCH_PHASES.joining.status} 1 min 11 s`);
+    expect(progressOf(doc).getAttribute('aria-valuenow')).toBe(String(LAUNCH_PHASES.joining.step));
+    // A new phase starts its own count, without the waited time until it too is slow.
+    await bridge.answer({ revision: 4, phase: 'connecting' });
+    await vi.advanceTimersByTimeAsync(LAUNCH_PHASE_THRESHOLD_MS);
+    expect(statusOf(doc).textContent).toBe(LAUNCH_PHASES.connecting.status);
+    // Mount: nothing stays armed, so no redraw outlives the screen.
+    doc.querySelector('#app')!.replaceChildren(doc.createElement('div'));
+    controller.abort();
+    await watching;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('HS2-EVNG66 stops counting once a mount removes the screen, even before the watch aborts', async () => {
+    vi.useFakeTimers();
+    const doc = shippedDocument(),
+      bridge = scriptedBridge(),
+      controller = new AbortController();
+    const watching = watchServerStartPhases(doc, { signal: controller.signal, request: bridge.request });
+    await bridge.answer({ revision: 1, phase: 'starting' });
+    await vi.advanceTimersByTimeAsync(LAUNCH_SLOW_PHASE_MS);
+    expect(statusOf(doc).textContent).toBe(`${LAUNCH_PHASES.starting.status} 10 s`);
+    doc.querySelector('#app')!.replaceChildren(doc.createElement('div'));
+    await vi.advanceTimersByTimeAsync(LAUNCH_ELAPSED_TICK_MS);
+    // Only the pending long poll's abort listener remains; the counting timer ended with the screen.
+    expect(vi.getTimerCount()).toBe(0);
+    controller.abort();
+    await watching;
+  });
+
+  it('HS2-EVNG66 keeps Reload and the failure detail hidden once the bundle stylesheets load', () => {
+    // A stylesheet button rule gave the hidden Reload a display beside a long wait; the document's
+    // own unlayered rule keeps `hidden` authoritative until the failure phase unhides it.
+    const doc = shippedDocument();
+    expect(doc.head.querySelector('style')?.textContent).toMatch(/\.launch-screen \[hidden\] \{\s*display: none;/);
+    expect(doc.querySelector('[data-launch-reload]')?.hasAttribute('hidden')).toBe(true);
+    expect(doc.querySelector('[data-launch-detail]')?.hasAttribute('hidden')).toBe(true);
+  });
+
+  it('formats a waited time in whole seconds and minutes', () => {
+    expect(formatLaunchWait(0)).toBe('0 s');
+    expect(formatLaunchWait(-5)).toBe('0 s');
+    expect(formatLaunchWait(10_999)).toBe('10 s');
+    expect(formatLaunchWait(59_999)).toBe('59 s');
+    expect(formatLaunchWait(60_000)).toBe('1 min 0 s');
+    expect(formatLaunchWait(154_000)).toBe('2 min 34 s');
   });
 
   it('never starts when the screen is already gone', async () => {

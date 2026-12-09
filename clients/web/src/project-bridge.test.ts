@@ -30,6 +30,7 @@ import {
   hs1MigrationArgs,
   isInboxReportedSetupRefusal,
   isStableLocalHost,
+  joinSupervision,
   linkedTicketStore,
   listServerCheckouts,
   localStoreInitArgs,
@@ -72,6 +73,7 @@ import {
   superviseServer,
   toolBinary,
 } from './project-bridge';
+import { ServerStartStatus } from './server-start-status';
 
 // HS2-R4XTCB: Windows has no POSIX modes; Node reports 0o666 for a writable private entry.
 const privateMode = (posix: number): number => (process.platform === 'win32' ? 0o666 : posix);
@@ -1715,6 +1717,73 @@ describe('machine server supervision', () => {
       { report: registeredOnly.report },
     );
     expect(registeredOnly.seen).toEqual(['finding', 'connecting', 'ready']);
+  });
+
+  it('HS2-EVNG66 joins a lock holder that is slow to bind with one launch and one phase sequence', async () => {
+    // Another start holds the store lock and registers only after 150 s; every launch from here
+    // exits at once with "another server is already serving this store".
+    let time = 0;
+    const bindsAt = 150_000,
+      tracker = new ServerStartStatus(),
+      seen: string[] = [];
+    // Every report the shared tracker receives, as distinct changes in order.
+    const report = (phase: Parameters<typeof tracker.report>[0]) => {
+      tracker.report(phase);
+      if (seen.at(-1) !== phase) seen.push(phase);
+    };
+    let exited: string | undefined;
+    const launch = vi.fn(async () => {
+      exited = 'exit code 1';
+    });
+    const platform = {
+      discover: vi.fn(async () => (time >= bindsAt ? replacement : undefined)),
+      probe: vi.fn(async () => true),
+      launch,
+      starting: vi.fn(async () => time < bindsAt),
+      launchedExit: () => exited,
+      now: () => time,
+      wait: vi.fn(async (attempt = 0) => {
+        time += serverWaitDelayMs(attempt);
+      }),
+    };
+    // Eight bridge requests arrive during the start, as in the reported launch.
+    const inFlight = new Map<string, Promise<typeof replacement>>();
+    const supervise = () => superviseServer(platform, { report, startDeadlineMs: 300_000 });
+    const callers = Array.from({ length: 8 }, () => joinSupervision(inFlight, '/synthetic/store.hs2', supervise));
+    for (const caller of callers) await expect(caller).resolves.toEqual(replacement);
+    expect(launch).toHaveBeenCalledTimes(1);
+    // The tracker saw the waiting phase once and held it, never alternating with `starting`.
+    expect(seen).toEqual(['finding', 'starting', 'joining', 'connecting', 'ready']);
+    expect(tracker.snapshot()).toEqual({ revision: 5, phase: 'ready' });
+    expect(inFlight.size).toBe(0);
+    // A settled run is forgotten: the next call supervises afresh.
+    const discovered = platform.discover.mock.calls.length;
+    await expect(joinSupervision(inFlight, '/synthetic/store.hs2', supervise)).resolves.toEqual(replacement);
+    expect(platform.discover.mock.calls.length).toBe(discovered + 1);
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(inFlight.size).toBe(0);
+  });
+
+  it('HS2-EVNG66 shares a failed supervision with every joined caller, then retries afresh', async () => {
+    const inFlight = new Map<string, Promise<string>>();
+    let fail = true;
+    const supervise = vi.fn(async () => {
+      await Promise.resolve();
+      if (fail) throw new Error('synthetic start failure');
+      return 'ok';
+    });
+    const first = joinSupervision(inFlight, 'store', supervise),
+      second = joinSupervision(inFlight, 'store', supervise),
+      other = joinSupervision(inFlight, 'other-store', supervise);
+    await expect(first).rejects.toThrow('synthetic start failure');
+    await expect(second).rejects.toThrow('synthetic start failure');
+    await expect(other).rejects.toThrow('synthetic start failure');
+    // One run per store.
+    expect(supervise).toHaveBeenCalledTimes(2);
+    fail = false;
+    await expect(joinSupervision(inFlight, 'store', supervise)).resolves.toBe('ok');
+    expect(supervise).toHaveBeenCalledTimes(3);
+    expect(inFlight.size).toBe(0);
   });
 
   it('reuses a healthy discovered server without launching another process', async () => {

@@ -265,9 +265,17 @@ starting), and "Connecting to the Hot Sheet server…" (registered, not yet answ
 answers at once for a stale cursor and otherwise when the phase changes or the wait ends;
 nothing polls on a fixed interval, and the page aborts its poll once the application mounts
 or fails. A phase shows only after it has lasted 300 ms, so a warm restart stays on
-"Loading Hot Sheet…" without flicker, and no elapsed time is shown. The route is host-only:
-a remote device's page, or a host without it, falls back to "Starting the Hot Sheet
-server…". The first mount into
+"Loading Hot Sheet…" without flicker. A phase that lasts 10 s also shows how long it has
+lasted ("Waiting for another window to start the server… 1 min 5 s"), redrawn each second
+while it shows; that timer makes no request, and it ends when the phase changes or the
+screen is replaced (HS2-EVNG66). In remote browser mode the route answers without the
+session check, because that check asks the machine server and would itself wait for the
+whole start; it returns only the revision and phase (HS2-EVNG66). Concurrent bridge
+requests share one supervision per store, so a start launches at most one server and
+reports one phase sequence (HS2-EVNG66). The Vite development host routes it to the bridge
+too. Reload and the failure detail stay hidden through every phase until the boot guard's
+failure phase shows them, whatever button rules the bundle's stylesheets bring (HS2-EVNG66).
+A host without the route falls back to "Starting the Hot Sheet server…". The first mount into
 `#app`, the application or the pairing screen, replaces it. Its phases live in
 `clients/web/src/launch-screen.ts`; its rules ship inline in `index.html` because no
 stylesheet has loaded when it first paints.

@@ -28,10 +28,18 @@ describe('development server route boundary', () => {
     expect(devServerRouteExclude.test(path)).toBe(false);
   });
 
+  it.each(['/__hotsheet/server-start', '/__hotsheet/server-start?after=3&wait_ms=20000'])(
+    'HS2-EVNG66 passes the launch screen start route %s to the bridge',
+    (path) => {
+      expect(devServerRouteExclude.test(path)).toBe(false);
+    },
+  );
+
   it.each([
     '/',
     '/src/main.tsx',
     '/__hotsheet/not-a-route',
+    '/__hotsheet/server-started',
     '/__hotsheet/change-mux/poller',
     '/__hotsheet/remote/projects/opening',
     '/__hotsheet/remote/projects/migration-jobs-archive',
