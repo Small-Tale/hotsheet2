@@ -134,6 +134,14 @@ export function providerName(provider: string): string {
   return PROVIDER_NAMES[provider] ?? (provider ? provider[0].toUpperCase() + provider.slice(1) : 'AI provider');
 }
 
+/** Window periods a provider may name instead of giving a duration (Antigravity sends `weekly`). */
+const PERIOD_NAMES: ReadonlyMap<string, string> = new Map([
+  ['hourly', 'Hourly'],
+  ['daily', 'Daily'],
+  ['weekly', 'Weekly'],
+  ['monthly', 'Monthly'],
+]);
+
 /** A window's length in words: 300 minutes is "5 hours", 10080 "Weekly". */
 export function windowDuration(minutes: number | null): string | undefined {
   if (!minutes || minutes <= 0) return undefined;
@@ -143,6 +151,21 @@ export function windowDuration(minutes: number | null): string | undefined {
   if (minutes % (24 * 60) === 0) return `${minutes / (24 * 60)}d`;
   if (minutes % 60 === 0) return `${minutes / 60}h`;
   return `${minutes}m`;
+}
+
+/**
+ * HS2-3JR4KA: every provider's window label, built one way, so "Weekly" reads the same whether the
+ * provider gave a duration (Codex, Claude Code) or only named the period (Antigravity's `weekly`).
+ * Other provider ids, such as a bucket or an unknown window, keep their own spelling.
+ */
+export function windowLabel(
+  bucket: string | undefined,
+  minutes: number | null,
+  windowId: string,
+  when: string | undefined,
+): string {
+  const name = windowDuration(minutes) ?? PERIOD_NAMES.get(windowId.toLowerCase()) ?? windowId;
+  return [bucket, name, when].filter(Boolean).join(' · ');
 }
 
 /** A clock time today, else the weekday within a week, else the date. */
@@ -177,7 +200,6 @@ function windowView(
   if (window.availability === 'unavailable' || window.availability === 'unsupported') return undefined;
   const percent = Math.max(0, Math.min(100, Math.round(window.percent_remaining)));
   const stale = window.availability === 'stale';
-  const duration = windowDuration(window.duration_minutes) ?? windowId;
   const when = stale
     ? `as of ${allowanceTime(window.observed_at_ms, now, locale)}`
     : window.resets_at_ms === null
@@ -185,7 +207,7 @@ function windowView(
       : `${percent === 0 ? 'limit until' : 'resets'} ${allowanceTime(window.resets_at_ms, now, locale)}`;
   return {
     key: `${bucketId}/${windowId}`,
-    label: [showBucket ? bucketId : undefined, duration, when].filter(Boolean).join(' · '),
+    label: windowLabel(showBucket ? bucketId : undefined, window.duration_minutes, windowId, when),
     percent,
     valueText: `${percent}% left`,
     tone: stale ? 'brand' : allowanceTone(percent),

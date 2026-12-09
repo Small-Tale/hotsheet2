@@ -467,6 +467,9 @@ A remote tab reads its own server's snapshot.
 - Each window with a percent is a compact Kerf `ProgressBar`, shortest window first. Its label is
   the window and its reset ("5h · resets 3:40 PM", "Weekly · limit until Thu" at 0%; compact durations keep a window on one line), and its
   value is the percent left ("62% left"). The tone is brand, warning under 25%, and danger at 0%.
+- Every provider names its windows the same way (HS2-3JR4KA): a window without a duration that
+  the provider names by period (Antigravity's `weekly`) reads like its duration, "Weekly", as
+  Codex's 10080-minute window does. Other provider window and bucket ids keep their spelling.
 - A stale window keeps its bar and reads "as of <time>" instead of its reset. When several
   buckets report, each label starts with its bucket id.
 - A reading without a percent is a quiet value on the account's line: "Unavailable", "Not

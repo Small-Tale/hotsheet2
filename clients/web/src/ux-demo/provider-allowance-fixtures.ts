@@ -9,7 +9,7 @@ const HOUR = 60 * 60 * 1000;
 const window = (
   now: number,
   percent: number | null,
-  minutes: number,
+  minutes: number | null,
   resetsInHours: number | null,
   availability: AllowanceWindow['availability'] = 'available',
   observedHoursAgo = 0,
@@ -34,7 +34,10 @@ const account = (
   subscription: { buckets: Object.keys(windows).length || credits ? { [provider]: { windows, credits } } : {} },
 });
 
-/** Claude Code and Codex with 5-hour and weekly windows, one under 25% and one exhausted, and credits. */
+/**
+ * Claude Code and Codex with 5-hour and weekly windows, one under 25% and one exhausted, and
+ * Antigravity's credits with a window it names `weekly` without a duration (HS2-3JR4KA).
+ */
 export function normalAllowances(now: number): ProviderUsageSnapshot {
   return {
     host_id: 'demo-host',
@@ -48,7 +51,7 @@ export function normalAllowances(now: number): ProviderUsageSnapshot {
         primary: window(now, 18, 300, 3),
         secondary: window(now, 0, 10_080, 48),
       }),
-      account('antigravity', 'default', {}, 'available', {
+      account('antigravity', 'default', { weekly: window(now, 100, null, 8 * 24) }, 'available', {
         has_credits: true,
         unlimited: false,
         balance: { amount: '12.40', observed_at_ms: now },

@@ -7,6 +7,7 @@ import {
   parseProviderUsageSnapshot,
   providerName,
   windowDuration,
+  windowLabel,
 } from './provider-allowances';
 import { edgeAllowances, normalAllowances } from './ux-demo/provider-allowance-fixtures';
 
@@ -122,8 +123,88 @@ describe('provider allowances (HS2-DWH09K)', () => {
           },
         ],
       },
-      { key: '["antigravity","default"]', name: 'Antigravity', windows: [], detail: '12.40 credits' },
+      {
+        key: '["antigravity","default"]',
+        name: 'Antigravity',
+        windows: [
+          {
+            key: 'antigravity/weekly',
+            label: 'Weekly · resets Dec 16',
+            percent: 100,
+            valueText: '100% left',
+            tone: 'brand',
+            stale: false,
+          },
+        ],
+        detail: '12.40 credits',
+      },
     ]);
+  });
+
+  it('capitalizes "Weekly" the same for every provider (HS2-3JR4KA)', () => {
+    // Every provider's weekly window, whether it gave a duration or only named the period.
+    const weekly = (provider: string, minutes: number | null, windowId: string) => ({
+      provider,
+      account: 'default',
+      availability: 'available' as const,
+      subscription: {
+        buckets: {
+          [provider]: {
+            windows: {
+              [windowId]: {
+                availability: 'available' as const,
+                percent_remaining: 50,
+                duration_minutes: minutes,
+                resets_at_ms: NOW + 48 * HOUR,
+                observed_at_ms: NOW,
+              },
+            },
+            credits: null,
+          },
+        },
+      },
+    });
+    const rows = allowanceProviders(
+      {
+        host_id: null,
+        as_of_ms: NOW,
+        accounts: [
+          weekly('claude', 10_080, 'secondary'),
+          weekly('codex', 10_080, 'secondary'),
+          weekly('antigravity', null, 'weekly'),
+          weekly('gemini', null, 'WEEKLY'),
+          weekly('grok', null, 'Weekly'),
+        ],
+      },
+      NOW,
+      'en-US',
+    );
+    expect(rows.map((row) => [row.name, row.windows.map((window) => window.label)])).toEqual([
+      ['Claude Code', ['Weekly · resets Thu']],
+      ['Codex', ['Weekly · resets Thu']],
+      ['Antigravity', ['Weekly · resets Thu']],
+      ['Gemini CLI', ['Weekly · resets Thu']],
+      ['Grok', ['Weekly · resets Thu']],
+    ]);
+    // The other named periods read like their durations; other provider ids keep their spelling.
+    expect(
+      [
+        [undefined, null, 'daily', undefined],
+        [undefined, 1_440, 'x', undefined],
+        [undefined, null, 'hourly', 'resets 2:00 PM'],
+        [undefined, null, 'monthly', undefined],
+        ['a-weekly', null, 'weekly', undefined],
+        [undefined, null, 'reported', undefined],
+        [undefined, null, 'constructor', undefined],
+      ].map(([bucket, minutes, windowId, when]) =>
+        windowLabel(
+          bucket as string | undefined,
+          minutes as number | null,
+          windowId as string,
+          when as string | undefined,
+        ),
+      ),
+    ).toEqual(['Daily', 'Daily', 'Hourly · resets 2:00 PM', 'Monthly', 'a-weekly · Weekly', 'reported', 'constructor']);
   });
 
   it('keeps accounts apart and says why a reading has no percent', () => {
