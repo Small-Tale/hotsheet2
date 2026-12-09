@@ -2,6 +2,7 @@ import { wirePagedViews } from '@kerfjs/ui/wire-paged-views';
 import { type Signal, signal } from 'kerfjs';
 
 import { type CheckoutTicketCounts, type LiveStoreState, type TicketRow as WireTicketRow } from '../api';
+import type { AiAllowanceSummaryProps } from '../components/ai-allowance-summary';
 import {
   GRID_SIDEBAR_PAGE_STORAGE_KEY,
   GRID_SIDEBAR_PAGED_VIEW_ID,
@@ -14,7 +15,8 @@ import { gridSidebarLive } from '../grid-sidebar-live';
 import type { HostGaugeReadings } from '../host-gauges';
 import { type Project } from '../interactions/types';
 import { type LiveStateStore, liveStoreIdentity } from '../live-state';
-import { projectLiveSummary } from '../project-live-summary';
+import { type HostCallout, projectLiveSummary } from '../project-live-summary';
+import { isRemoteProjectId } from '../remote-projects/identity';
 import { ticketCompletionTrend } from '../ticket-completion-trend';
 
 /** Live application bindings createTerminalOperationsSurface reads (HS2-K0VC2C). */
@@ -28,6 +30,10 @@ export interface TerminalOperationsSurfaceDependencies {
   /** The pushed per-store live state for the gauge and triage pages (HS2-JTTQMY, HS2-EZSQDF). */
   liveStates?: LiveStateStore;
   hostGauges?: (project: Project) => HostGaugeReadings | undefined;
+  /** The selected host's threshold callouts for the Host Stats page (HS2-0WVTWP). */
+  hostCallouts?: (project: Project) => readonly HostCallout[];
+  /** The selected host's AI provider allowances for the Host Stats page (HS2-0WVTWP). */
+  providerAllowances?: (project: Project) => AiAllowanceSummaryProps | undefined;
   /** Per-viewer storage for the grid sidebar's chosen page (HS2-EZSQDF); `localStorage` in the app. */
   storage?: Pick<Storage, 'getItem' | 'setItem'>;
   /** Minimized project tabs, grouped after the open projects (HS2-RNW1YT). */
@@ -102,18 +108,31 @@ export function createTerminalOperationsSurface(dependencies: TerminalOperations
     // A store linked by several open projects counts once in All projects.
     const allLive = gridSidebarLive([...hosted.values()], now);
     const page = gridSidebarPage.value;
-    const current = page === 'gauges' && projects.value.find((item) => item.id === selectedProjectId.value);
+    const current = projects.value.find((item) => item.id === selectedProjectId.value);
+    // HS2-0WVTWP: every page reads the selected host, since its report decides whether Host Stats is offered.
     const host = current ? dependencies.hostGauges?.(current) : undefined;
+    const hostPage = host && (page === 'gauges' || page === 'host-stats');
     // HS2-Y3E10H: the host readout's AI usage covers the same de-duplicated stores as All projects.
-    const hostSummary = host ? projectLiveSummary([...hosted.values()], now) : undefined;
+    const hostSummary = hostPage ? projectLiveSummary([...hosted.values()], now) : undefined;
+    const allowances =
+      current && host && page === 'host-stats' ? dependencies.providerAllowances?.(current) : undefined;
+    const hostStats =
+      current && host && page === 'host-stats'
+        ? {
+            hostCallouts: dependencies.hostCallouts?.(current) ?? [],
+            hostIsRemote: isRemoteProjectId(current.id),
+            ...(allowances ? { allowances } : {}),
+          }
+        : {};
     const minimized = minimizedProjectIds?.value ?? [];
     return {
       projects: summaries,
       ...(allLive ? { allLive } : {}),
       page,
       ...(minimized.length ? { minimizedProjectIds: minimized, minimizedExpanded: minimizedExpanded.value } : {}),
-      ...(current ? { host } : {}),
+      ...(host ? { host } : {}),
       ...(hostSummary ? { hostSummary } : {}),
+      ...hostStats,
     };
   }
   /** Record a person's page change: re-render on it and remember it for this viewer. */

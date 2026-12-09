@@ -17,12 +17,15 @@ import {
 } from '../components/terminal-operations-sidebar';
 import { allFeaturesOn, FEATURE_AREAS, featureSettings, featureSettingsView } from '../feature-areas';
 import type { GridSidebarLive } from '../grid-sidebar-live';
+import type { HostGaugeReadings } from '../host-gauges';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { projectLiveSummary } from '../project-live-summary';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
 import { hostGaugeDemoReadings, remoteHostGaugeDemoReadings } from './host-gauge-fixtures';
+import { demoAllowances } from './host-stats-page-demo';
 import { DEMO_LIVE_NOW_MS, demoLiveState } from './live-section-fixtures';
+import { DEMO_HOST_CALLOUTS } from './project-sidebar-demo';
 import { syncSettingsControls } from './settings-controls';
 
 const MINUTE = 60_000;
@@ -106,6 +109,16 @@ export const GRID_SIDEBAR_DEMO_ALL: GridSidebarLive = gridSidebarDemoLive('may_b
 });
 
 type DemoLiveSource = 'received' | 'none';
+/** Whether the selected host has reported (HS2-0WVTWP); Host Stats is offered only once it has. */
+type DemoHostReport = 'received' | 'none';
+/** The selected host before its first report: what the runtime's host readings hold then. */
+const DEMO_UNREPORTED_HOST: HostGaugeReadings = {
+  hostName: 'This Computer',
+  hasReport: false,
+  cpu: { status: 'unavailable' },
+  memory: { status: 'unavailable' },
+  cpuTrend: [],
+};
 type DemoStatistics = 'on' | 'off';
 /** Which catalog projects are minimized tabs (HS2-RNW1YT). */
 type DemoMinimized = 'none' | 'one' | 'two';
@@ -117,12 +130,14 @@ const DEMO_MINIMIZED_IDS: Readonly<Record<DemoMinimized, readonly string[]>> = {
 const DEFAULTS = {
   page: 'completion' as GridSidebarPage,
   live: 'received' as DemoLiveSource,
+  hostReport: 'received' as DemoHostReport,
   statistics: 'on' as DemoStatistics,
   minimized: 'none' as DemoMinimized,
 };
 export const gridSidebarDemoSettings = {
   page: signal<GridSidebarPage>(DEFAULTS.page),
   live: signal<DemoLiveSource>(DEFAULTS.live),
+  hostReport: signal<DemoHostReport>(DEFAULTS.hostReport),
   statistics: signal<DemoStatistics>(DEFAULTS.statistics),
   minimized: signal<DemoMinimized>(DEFAULTS.minimized),
   /** The Minimized Projects header's state; the production header toggles it. */
@@ -148,6 +163,7 @@ function applyDemoStatistics(statistics: DemoStatistics): void {
 export function resetGridSidebarDemo(root?: ParentNode): void {
   gridSidebarDemoSettings.page.value = DEFAULTS.page;
   gridSidebarDemoSettings.live.value = DEFAULTS.live;
+  gridSidebarDemoSettings.hostReport.value = DEFAULTS.hostReport;
   gridSidebarDemoSettings.minimized.value = DEFAULTS.minimized;
   gridSidebarDemoSettings.minimizedExpanded.value = false;
   if (gridSidebarDemoSettings.statistics.value !== DEFAULTS.statistics) applyDemoStatistics(DEFAULTS.statistics);
@@ -157,6 +173,9 @@ export function resetGridSidebarDemo(root?: ParentNode): void {
 /** The production sidebar at sidebar width on the chosen page. */
 export function TerminalOperationsSidebarDemo() {
   const received = gridSidebarDemoSettings.live.value === 'received';
+  const reported = gridSidebarDemoSettings.hostReport.value === 'received';
+  // Live state received: this computer; otherwise a remote host (HS2-0WVTWP shows both Host Stats headers).
+  const host = !reported ? DEMO_UNREPORTED_HOST : received ? hostGaugeDemoReadings : remoteHostGaugeDemoReadings;
   const projects = received
     ? GRID_SIDEBAR_DEMO_PROJECTS
     : GRID_SIDEBAR_DEMO_PROJECTS.map(({ id, name, completedToday, inProgress, trend }) => ({
@@ -169,14 +188,17 @@ export function TerminalOperationsSidebarDemo() {
   return (
     <CatalogExample
       label="Interactive"
-      note="Choose the page, whether live state has arrived, whether the statistics features are on, and which projects are minimized in settings. Hover a gauge or state glyph for its value, duration, or cause."
+      note="Choose the page, whether live state and the host report have arrived, whether the statistics features are on, and which projects are minimized in settings. Host Stats is offered only once the host reports. Hover a gauge or state glyph for its value, duration, or cause."
       viewport={{ width: 'sidebar' }}
     >
       <TerminalOperationsSidebar
         projects={projects}
         {...(received ? { allLive: GRID_SIDEBAR_DEMO_ALL } : {})}
-        host={received ? hostGaugeDemoReadings : remoteHostGaugeDemoReadings}
+        host={host}
         {...(received && GRID_SIDEBAR_DEMO_HOST_SUMMARY ? { hostSummary: GRID_SIDEBAR_DEMO_HOST_SUMMARY } : {})}
+        hostCallouts={received ? DEMO_HOST_CALLOUTS : []}
+        hostIsRemote={!received}
+        allowances={demoAllowances('normal')}
         page={gridSidebarDemoSettings.page.value}
         minimizedProjectIds={DEMO_MINIMIZED_IDS[gridSidebarDemoSettings.minimized.value]}
         minimizedExpanded={gridSidebarDemoSettings.minimizedExpanded.value}
@@ -198,6 +220,15 @@ export function TerminalOperationsSidebarSettings() {
         name="live"
         label="Live State"
         value={gridSidebarDemoSettings.live.value}
+        choices={[
+          { value: 'received', label: 'Received' },
+          { value: 'none', label: 'Not Yet Received' },
+        ]}
+      />
+      <Select
+        name="hostReport"
+        label="Host Report"
+        value={gridSidebarDemoSettings.hostReport.value}
         choices={[
           { value: 'received', label: 'Received' },
           { value: 'none', label: 'Not Yet Received' },
@@ -238,6 +269,7 @@ function wireGridSidebarDemo(root: HTMLElement): () => void {
       const name = control.getAttribute('name');
       if (name === 'page') gridSidebarDemoSettings.page.value = control.value as GridSidebarPage;
       if (name === 'live') gridSidebarDemoSettings.live.value = control.value as DemoLiveSource;
+      if (name === 'hostReport') gridSidebarDemoSettings.hostReport.value = control.value as DemoHostReport;
       if (name === 'statistics') applyDemoStatistics(control.value as DemoStatistics);
       if (name === 'minimized') gridSidebarDemoSettings.minimized.value = control.value as DemoMinimized;
     }),

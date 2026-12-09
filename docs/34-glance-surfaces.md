@@ -369,11 +369,11 @@ final annotation: the host/update metadata shares the Resources header's left ed
   with HS2-6B9S7P; the visible badge waits on the Kerf gap `KF-170258` (a badge on a `SegmentedControl`
   choice), and no app CSS positions one (§34.10).
 
-## 34.7 Workspace grid sidebar pages (HS2-E1AQE8, HS2-EZSQDF, shipped)
+## 34.7 Workspace grid sidebar pages (HS2-E1AQE8, HS2-EZSQDF, HS2-0WVTWP, shipped)
 
-**Status: shipped.** The shared group and the three page bodies (HS2-E1AQE8,
+**Status: shipped.** The shared group, the three group page bodies (HS2-E1AQE8,
 `clients/web/src/components/terminal-operations-sidebar.tsx`, `grid-sidebar-*.tsx`,
-`clients/web/src/grid-sidebar-live.ts`) page in production through Kerf `PagedView` (HS2-EZSQDF,
+`clients/web/src/grid-sidebar-live.ts`), and the Host Stats page (HS2-0WVTWP) page in production through Kerf `PagedView` (HS2-EZSQDF,
 `clients/web/src/features/terminal-operations-surface.ts`), fed by the pushed live state.
 
 The grid sidebar keeps today's completion charts and becomes swipeable pages. The maintainer chose these
@@ -394,6 +394,13 @@ pages (option A) over a single integrated line.
    store's coordination worker plan when a dispatcher pool runs one, so a registered worker that never
    claimed reads as missing (HS2-BHPPAS); otherwise its distinct workers that held a claim in its current
    active period (§32.8.3), so finished workers still count.
+4. **Host Stats (HS2-0WVTWP):** the Project sidebar's Host Stats page (`HostStatsPage`, §34.6), the same
+   component with the same props: the selected project's host readings, the live summary (the Gauges
+   readout's All projects summary, HS2-Y3E10H), host callouts, the remote-host flag, and AI allowances.
+   The maintainer chose a fourth page over opening Host Stats from the Gauges readout. It is offered
+   only while the Live activity feature is on (HS2-0F8V45) and the selected host has a report
+   (`hasReport`), the Project sidebar's rule, so the pager has three dots until then. The selected
+   host's CPU and hardware feeds run while Gauges or Host Stats is the chosen page.
 
 Before a project's live state arrives, its gauges rest at zero without a glyph and its triage row
 reads "No live state". Every body opens that project's statistics, as the completion chart does.
@@ -417,7 +424,8 @@ dots float **fixed at the bottom of the sidebar** above scrolling content (appro
 Kerf `PagedView` (`KF-0QJ2K3`), which jumps without animation under `prefers-reduced-motion`.
 
 The page is stored in the viewer's `localStorage` (`hotsheet.terminals.sidebar-page`); an unknown or
-unreadable value shows Completion. Each page scrolls on its own beneath the dots. Gauge rates decay
+unreadable value shows Completion. A stored Host Stats page shows Completion while Host Stats is not offered
+and keeps the stored choice, so Host Stats returns once the host reports (HS2-0WVTWP). Each page scrolls on its own beneath the dots. Gauge rates decay
 with time, so a local minute clock re-renders them while any store reports live state; it never
 issues a request. A store linked by several open projects counts once in All projects. The completion
 page's All projects group follows the same rule (HS2-AZX4H6). Projects whose tabs report the
@@ -436,7 +444,7 @@ fed the same host readings (HS2-Y3E10H). Its AI usage covers the same stores as 
 store counted once; with one project open those are that project's stores. The card sits above the
 project activity groups, which continue to show per-project and All Projects work metrics. It shows
 no host name, CPU trend, or per-disk and per-interface rows; that detail belongs to Host Stats
-(HS2-0WVTWP gives the grid sidebar that page). Each metric owns an equal column with its value centered
+(the grid sidebar's Host Stats page, HS2-0WVTWP). Each metric owns an equal column with its value centered
 under its dial or graph, so a reading changing length (8% → 88% → 100%) moves no column (HS2-JEFJAC).
 
 The Project sidebar's Host Stats Resources card shows per-core
@@ -644,6 +652,7 @@ HS2-GAJSX9:
 | Workers view button badge                                     | §34.6      | HS2-6B9S7P | HS2-JTTQMY, `KF-170258` |
 | Grid sidebar shared groups, gauge and triage page bodies      | §34.7      | HS2-E1AQE8 | HS2-JTTQMY, HS2-CVE3SK  |
 | Grid sidebar paging with floating dots                        | §34.7      | HS2-EZSQDF | HS2-E1AQE8, `KF-0QJ2K3` |
+| Grid sidebar Host Stats page                                  | §34.7      | HS2-0WVTWP | HS2-NJE8DW, HS2-Y3E10H  |
 | Stats Right now tiles and projects table                      | §34.8      | HS2-ERTNJ7 | HS2-JTTQMY, HS2-CVE3SK  |
 | Host health sampler and push channel                          | §34.8      | HS2-DTAVQA | none                    |
 | Stats This Mac cards                                          | §34.8      | HS2-NS0AYR | HS2-DTAVQA, HS2-ERTNJ7  |

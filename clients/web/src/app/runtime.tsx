@@ -322,7 +322,7 @@ import { priorityFromWire } from '../priority-wire';
 import { afterBrowserPaint } from '../project-activation';
 import { type DrawerAIChat } from '../project-drive';
 import { createProjectJobs } from '../project-jobs';
-import { liveCiClockRunning, projectLiveSummary, workersLive } from '../project-live-summary';
+import { hostCallouts, liveCiClockRunning, projectLiveSummary, workersLive } from '../project-live-summary';
 import {
   loadMinimizedProjects,
   minimizeProject,
@@ -7609,6 +7609,9 @@ export async function startHotSheetWebClient() {
     // The grid sidebar's gauge and triage pages and its persisted page (HS2-EZSQDF).
     liveStates,
     hostGauges: sidebarHostGauges,
+    // HS2-0WVTWP: the grid's Host Stats page gets the Project sidebar's callouts and allowances.
+    hostCallouts: (current) => hostCallouts(sidebarHostHealth.forProject(current.id)),
+    providerAllowances: sidebarProviderAllowances,
     storage: localStorage,
     minimizedProjectIds,
   });
@@ -7620,7 +7623,9 @@ export async function startHotSheetWebClient() {
     const onGrid =
       shellMode.value === 'terminals' &&
       !terminalGridFullscreen.value &&
-      terminalOperationsSurface.gridSidebarPage.value === 'gauges';
+      // HS2-0WVTWP: Host Stats reads the same selected-host feeds as the Gauges page's readout.
+      (terminalOperationsSurface.gridSidebarPage.value === 'gauges' ||
+        terminalOperationsSurface.gridSidebarPage.value === 'host-stats');
     const visible = !sidebarCollapsed.value && pageVisible.value && featureOn('live-activity') && current !== undefined;
     hostGaugesShown.value =
       visible && (onProject || onGrid || (shellMode.value === 'stats' && Boolean(statsProjectId.value)));

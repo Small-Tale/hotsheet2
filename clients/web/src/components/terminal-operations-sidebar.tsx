@@ -8,17 +8,19 @@ import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PagedView } from '@kerfjs/ui/paged-view';
 
 import type { SourceCompletion } from '../api';
-import { statsOpenerEnabled } from '../feature-areas';
+import { featureOn, statsOpenerEnabled } from '../feature-areas';
 import { type GridSidebarLive, liveStateTitle, liveWordColor, triageOrder } from '../grid-sidebar-live';
 import type { HostGaugeReadings } from '../host-gauges';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
-import type { ProjectLiveSummary } from '../project-live-summary';
+import type { HostCallout, ProjectLiveSummary } from '../project-live-summary';
 import { MINIMIZED_PROJECTS_LABEL, partitionMinimizedProjects } from '../project-minimization';
+import type { AiAllowanceSummaryProps } from './ai-allowance-summary';
 import { GridSidebarGauges } from './grid-sidebar-gauges';
 import { GridSidebarGroup } from './grid-sidebar-group';
 import { GridSidebarTriageRow, statsOpenerProps } from './grid-sidebar-triage-row';
 import { HostResourceSummary } from './host-resource-summary';
+import { HostStatsPage } from './host-stats-page';
 import { aggregateAlignedChartValues, chartDomainMaximum, ProjectSummary } from './project-summary';
 import { SidebarPane, type SidebarPanelParts } from './sidebar-panel';
 
@@ -93,8 +95,11 @@ export function aggregateTerminalProjectSummaries(projects: readonly TerminalPro
   };
 }
 
-/** The grid sidebar's pages (HS2-E1AQE8, docs/34-glance-surfaces.md §34.7); Completion is the default. */
-export const GRID_SIDEBAR_PAGES = ['completion', 'gauges', 'triage'] as const;
+/**
+ * The grid sidebar's pages (HS2-E1AQE8, docs/34-glance-surfaces.md §34.7); Completion is the default. Host Stats
+ * (HS2-0WVTWP) shows only while the selected host has a report; see `gridSidebarPages`.
+ */
+export const GRID_SIDEBAR_PAGES = ['completion', 'gauges', 'triage', 'host-stats'] as const;
 export type GridSidebarPage = (typeof GRID_SIDEBAR_PAGES)[number];
 /** The grid sidebar PagedView's DOM id, which `wirePagedViews` reports with each page change. */
 export const GRID_SIDEBAR_PAGED_VIEW_ID = 'grid-sidebar-pages';
@@ -109,6 +114,7 @@ export const GRID_SIDEBAR_PAGE_LABELS: Readonly<Record<GridSidebarPage, string>>
   completion: 'Completion',
   gauges: 'Gauges',
   triage: 'Triage',
+  'host-stats': 'Host Stats',
 };
 
 export interface TerminalOperationsPanelProps {
@@ -130,6 +136,28 @@ export interface TerminalOperationsPanelProps {
   minimizedProjectIds?: readonly string[];
   /** Whether the Minimized Projects group is expanded; collapsed by default. */
   minimizedExpanded?: boolean;
+  /** The selected host's threshold callouts for Host Stats (HS2-0WVTWP), as the Project sidebar passes them. */
+  hostCallouts?: readonly HostCallout[];
+  /** The selected project's server runs on another machine (HS2-0WVTWP). */
+  hostIsRemote?: boolean;
+  /** The selected host's AI provider allowances for Host Stats (HS2-0WVTWP, HS2-DWH09K). */
+  allowances?: AiAllowanceSummaryProps;
+}
+
+/**
+ * The pages the grid sidebar offers (HS2-0WVTWP): Host Stats joins Completion, Gauges, and Triage only while the
+ * Live activity feature is on (HS2-0F8V45) and the selected host has a report, the Project sidebar's rule.
+ */
+export function gridSidebarPages({ host }: Pick<TerminalOperationsPanelProps, 'host'>): GridSidebarPage[] {
+  return GRID_SIDEBAR_PAGES.filter((page) => page !== 'host-stats' || (featureOn('live-activity') && host?.hasReport));
+}
+
+/** The page the pager shows: the chosen one while it is offered, otherwise Completion (HS2-0WVTWP). */
+export function visibleGridSidebarPage(
+  pages: readonly GridSidebarPage[],
+  page: GridSidebarPage | undefined,
+): GridSidebarPage {
+  return page && pages.includes(page) ? page : 'completion';
 }
 
 /** Today's completion charts: the unchanged first page. */
@@ -209,10 +237,26 @@ export function gridSidebarPageContent(
     allLive,
     host,
     hostSummary,
+    hostCallouts,
+    hostIsRemote,
+    allowances,
     minimizedProjectIds = [],
     minimizedExpanded = false,
   }: TerminalOperationsPanelProps,
 ) {
+  // HS2-0WVTWP: the Project sidebar's Host Stats page with the same props, never a copy.
+  if (page === 'host-stats')
+    return host ? (
+      <HostStatsPage
+        readings={host}
+        summary={hostSummary}
+        callouts={hostCallouts}
+        hostIsRemote={hostIsRemote}
+        allowances={allowances}
+      />
+    ) : (
+      <></>
+    );
   const aggregate = projects.length > 1 ? aggregateTerminalProjectSummaries(projects) : undefined;
   // HS2-RNW1YT: open projects keep their order; minimized ones follow under their own header.
   const { open, minimized } = partitionMinimizedProjects(
@@ -277,6 +321,7 @@ export function gridSidebarPageContent(
 
 /** The operations sidebar's panel parts for the Workbench's left rail (HS2-RWGQWN). */
 export function terminalOperationsPanel(props: TerminalOperationsPanelProps): SidebarPanelParts {
+  const pages = gridSidebarPages(props);
   return {
     label: 'Terminal operations sidebar',
     toolbar: { label: 'Operations sidebar toolbar', dividerSides: '' },
@@ -286,8 +331,8 @@ export function terminalOperationsPanel(props: TerminalOperationsPanelProps): Si
       <PagedView
         id={GRID_SIDEBAR_PAGED_VIEW_ID}
         label="Sidebar pages"
-        page={props.page ?? 'completion'}
-        pages={GRID_SIDEBAR_PAGES.map((page) => ({
+        page={visibleGridSidebarPage(pages, props.page)}
+        pages={pages.map((page) => ({
           id: page,
           label: GRID_SIDEBAR_PAGE_LABELS[page],
           content: gridSidebarPageContent(page, props),

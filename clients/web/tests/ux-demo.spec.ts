@@ -1909,6 +1909,41 @@ test('represents aggregate and per-project terminal operations in the UX catalog
   await rail.screenshot({ path: 'target/visual-captures/hs2-rnw1yt-terminal-operations-minimized.png' });
 });
 
+test('HS2-0WVTWP offers the grid sidebar Host Stats page in the UX catalog only once the host reports', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/ux-demo?component=terminal-operations-sidebar');
+  const rail = page.getByRole('complementary', { name: 'Terminal operations sidebar' });
+  const pager = rail.locator('#grid-sidebar-pages');
+  const setting = (name: string, value: string) =>
+    page
+      .locator(`[data-settings="grid-sidebar"] [name="${name}"]`)
+      .evaluate((node: HTMLElement & { value: string }, next) => {
+        node.value = next;
+        node.dispatchEvent(new Event('change', { bubbles: true }));
+      }, value);
+  const dots = pager.getByRole('tablist', { name: 'Sidebar pages' }).getByRole('tab');
+  await expect(dots).toHaveCount(4);
+  // The production dot changes the page, and the Page setting follows it.
+  await pager.getByRole('tab', { name: 'Page 4 of 4: Host Stats' }).click();
+  await expect(pager).toHaveAttribute('data-page', 'host-stats');
+  const stats = pager.locator('[role="tabpanel"]:not([inert]) [data-host-stats-page]');
+  await expect(stats).toBeVisible();
+  await expect(stats.locator('[data-host-header="local"]')).toBeVisible();
+  await expect(page.locator('[data-settings="grid-sidebar"] [name="page"]')).toHaveJSProperty('value', 'host-stats');
+  // Live state not yet received: the remote host's page.
+  await setting('live', 'none');
+  await expect(stats.locator('[data-host-header="remote"]')).toBeVisible();
+  // No host report: the page leaves the pager, which shows Completion; it returns with the report.
+  await setting('hostReport', 'none');
+  await expect(dots).toHaveCount(3);
+  await expect(pager).toHaveAttribute('data-page', 'completion');
+  await setting('hostReport', 'received');
+  await expect(dots).toHaveCount(4);
+  await expect(pager).toHaveAttribute('data-page', 'host-stats');
+});
+
 test('represents the compact terminal ticket rail in the UX catalog', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/ux-demo?component=terminal-ticket-rail');

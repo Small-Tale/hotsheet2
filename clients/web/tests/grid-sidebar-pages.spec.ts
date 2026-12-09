@@ -236,6 +236,69 @@ test('HS2-EQFKM2 HS2-Y3E10H the Workspace Grid Gauges page shows the compact hos
   await expect(host).toHaveCount(0);
 });
 
+test('HS2-0WVTWP the Workspace Grid sidebar pages to Host Stats, the Project sidebar page, and remembers it', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const snapshot = hostHealthFixture('normal');
+  snapshot.host.name = 'Grid Studio';
+  snapshot.sampled_at = new Date(FIXTURE_NOW).toISOString();
+  snapshot.valid_until_ms = FIXTURE_NOW + MINUTE;
+  const { pager } = await openWorkspaceGrid(page, async () => {
+    await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
+    await page.route('**/host-health/cpu*', (route) =>
+      route.fulfill({
+        json: {
+          seq: 0,
+          status: 'unsupported',
+          sampled_at: null,
+          busy_percent: null,
+          core_percent: [],
+          interval_ms: 2000,
+        },
+      }),
+    );
+  });
+  // The host reported, so Host Stats follows Completion, Gauges, and Triage.
+  const dots = pager.getByRole('tablist', { name: 'Sidebar pages' });
+  await expect(dots.getByRole('tab')).toHaveCount(4);
+  await dots.getByRole('tab', { name: 'Page 4 of 4: Host Stats' }).click();
+  await expect(pager).toHaveAttribute('data-page', 'host-stats');
+  await expect.poll(() => storedPage(page)).toBe('host-stats');
+  const stats = currentPanel(pager).locator('[data-host-stats-page]');
+  await expect(stats).toBeVisible();
+  await expect(stats.locator('[data-host-header="local"]')).toContainText('Grid Studio');
+  for (const section of ['Resources', 'Storage', 'Network'])
+    await expect(stats.getByRole('heading', { name: section, exact: true })).toBeVisible();
+  await stats.screenshot({ path: testInfo.outputPath('hs2-0wvtwp-workspace-grid-host-stats.png') });
+  // The persisted page returns after a reload.
+  await page.reload();
+  await page.getByRole('button', { name: 'Workspace Grid' }).click();
+  await expect(pager).toHaveAttribute('data-page', 'host-stats');
+  await expect(currentPanel(pager).locator('[data-host-stats-page]')).toBeVisible();
+  // Arrow keys page back to Triage like any other page.
+  await dots.getByRole('tab', { name: 'Page 4 of 4: Host Stats' }).press('ArrowLeft');
+  await expect(pager).toHaveAttribute('data-page', 'triage');
+});
+
+test('HS2-0WVTWP a remembered Host Stats page shows Completion while the host has no report', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('hotsheet.terminals.sidebar-page', 'host-stats');
+  });
+  const { pager } = await openWorkspaceGrid(page, async () => {
+    await page.route('**/host-health', (route) => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
+    await page.route('**/host-health/cpu*', (route) => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
+    await page.route('**/host-health/hardware*', (route) =>
+      route.fulfill({ status: 503, json: { error: 'unavailable' } }),
+    );
+  });
+  await expect(pager).toHaveAttribute('data-page', 'completion');
+  await expect(pager.getByRole('tablist', { name: 'Sidebar pages' }).getByRole('tab')).toHaveCount(3);
+  await expect(pager.locator('[data-host-stats-page]')).toHaveCount(0);
+  // The choice is kept for when a report arrives.
+  expect(await storedPage(page)).toBe('host-stats');
+});
+
 test('HS2-JEFJAC the Gauges page host readout holds its columns still while CPU readings change length', async ({
   page,
 }, testInfo) => {
@@ -602,5 +665,63 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect.poll(() => pageOffset(pager)).toBeLessThan(1);
     expect(await currentPanel(pager).evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: `target/visual-captures/hs2-ezsqdf-gauges-narrow-${colorScheme}.png` });
+  });
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`HS2-0WVTWP keeps the Host Stats page fitted wide to medium to narrow to wide in ${colorScheme}`, async ({
+    page,
+    browserName,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const snapshot = hostHealthFixture('crossed');
+    snapshot.host.name = 'Grid Studio';
+    snapshot.sampled_at = new Date(FIXTURE_NOW).toISOString();
+    snapshot.valid_until_ms = FIXTURE_NOW + MINUTE;
+    const { sidebar, pager } = await openWorkspaceGrid(page, async () => {
+      await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
+      await page.route('**/host-health/cpu*', (route) =>
+        route.fulfill({
+          json: {
+            seq: 0,
+            status: 'unsupported',
+            sampled_at: null,
+            busy_percent: null,
+            core_percent: [],
+            interval_ms: 2000,
+          },
+        }),
+      );
+    });
+    const hostStats = pager.getByRole('tab', { name: /: Host Stats$/ });
+    const fitted = async (label: string) => {
+      await expect(pager).toHaveAttribute('data-page', 'host-stats');
+      await expect(currentPanel(pager).locator('[data-host-stats-page]')).toBeVisible();
+      await expect.poll(() => pageOffset(pager)).toBeLessThan(1);
+      // No horizontal overflow inside the page; the host callout and cards wrap within it.
+      expect(await currentPanel(pager).evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await page.screenshot({
+        path: `target/visual-captures/hs2-0wvtwp-host-stats-${label}-${colorScheme}-${browserName}.png`,
+      });
+    };
+    for (const [width, label] of [
+      [1440, 'wide'],
+      [1024, 'medium'],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await hostStats.click();
+      await fitted(label);
+    }
+    // Narrow: the phone layout's operations sidebar overlay keeps the page.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Show Operations Sidebar' }).click();
+    await expect(sidebar).not.toHaveAttribute('aria-hidden', 'true');
+    // The overlay has slid fully in before the page is judged.
+    await expect.poll(async () => Math.round((await currentPanel(pager).boundingBox())?.x ?? -1)).toBe(0);
+    await fitted('narrow');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(sidebar).toBeVisible();
+    await fitted('wide-again');
   });
 }

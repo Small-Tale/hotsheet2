@@ -1449,6 +1449,16 @@ swipe settles on the adjacent page. Playwright's WebKit wheel is a phaseless
 wheel tick, not a trackpad gesture, so only this manual check covers Safari's
 gesture path (HS2-RHJB8B).
 
+### Grid sidebar Host Stats page on a real host (HS2-0WVTWP)
+
+Open Workspace Grid on a supported macOS host with two synthetic projects, one local and one on a
+remote host, and open the operations sidebar. Page to the fourth dot, Host Stats: it shows the same
+host header, callouts, Resources, AI Allowances, Storage, and Network as the Project sidebar's Host
+Stats page for the selected project, and the remote project's tab names the remote host. Generate
+disk and network activity and confirm the readings move. Turn Live activity off in Settings: the
+fourth dot disappears and Completion shows; turn it on again and Host Stats returns. Reload on Host
+Stats and confirm it comes back.
+
 ### Selected host gauges and CI layout
 
 Open the Project Live sidebar and Workspace Grid Gauges with synthetic projects. On a supported

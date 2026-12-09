@@ -217,9 +217,9 @@ describe('grid sidebar live numbers and page (HS2-EZSQDF)', () => {
     } as const;
     const hostGauges = vi.fn(() => host);
     const surface = surfaceWith({ liveStates, hostGauges });
-    // Other pages read neither the host nor the summary.
+    // Other pages read the host, whose report offers Host Stats (HS2-0WVTWP), but not the summary.
     expect(surface.terminalOperationsSurfaceProps()).not.toHaveProperty('hostSummary');
-    expect(hostGauges).not.toHaveBeenCalled();
+    expect(hostGauges).toHaveBeenCalled();
     surface.selectGridSidebarPage('gauges');
     const props = surface.terminalOperationsSurfaceProps();
     expect(props.host).toBe(host);
@@ -230,6 +230,57 @@ describe('grid sidebar live numbers and page (HS2-EZSQDF)', () => {
     hostless.selectGridSidebarPage('gauges');
     expect(hostless.terminalOperationsSurfaceProps()).not.toHaveProperty('hostSummary');
     surface.dispose();
+    hostless.dispose();
+  });
+
+  it('feeds the Host Stats page the selected host, its callouts, remote flag, and allowances (HS2-0WVTWP)', () => {
+    const liveStates = createLiveStateStore();
+    liveStates.apply(store('s1', ['p1', 'p2']));
+    const host = {
+      hostName: 'Synthetic host',
+      hasReport: true,
+      cpu: { status: 'unavailable' },
+      memory: { status: 'unavailable' },
+      cpuTrend: [],
+    } as const;
+    const callouts = [{ signal: 'disk', level: 'warning', text: 'Disk 5 GB free' }] as const;
+    const hostCallouts = vi.fn(() => callouts);
+    const providerAllowances = vi.fn(() => ({ error: 'Allowances unavailable' }));
+    const storage = memoryStorage({ [GRID_SIDEBAR_PAGE_STORAGE_KEY]: 'host-stats' });
+    const surface = surfaceWith({ liveStates, hostGauges: () => host, hostCallouts, providerAllowances, storage });
+    // The persisted Host Stats page restores, with every Host Stats prop.
+    const props = surface.terminalOperationsSurfaceProps();
+    expect(props.page).toBe('host-stats');
+    expect(props.host).toBe(host);
+    expect(props.hostSummary).toMatchObject({ workersLive: 1 });
+    expect(props.hostCallouts).toBe(callouts);
+    expect(props.hostIsRemote).toBe(false);
+    expect(props.allowances).toEqual({ error: 'Allowances unavailable' });
+    expect(hostCallouts).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }));
+    // Other pages keep the host (it decides whether the page is offered) but skip the page's extras.
+    surface.selectGridSidebarPage('completion');
+    const completion = surface.terminalOperationsSurfaceProps();
+    expect(completion.host).toBe(host);
+    for (const key of ['hostSummary', 'hostCallouts', 'hostIsRemote', 'allowances'])
+      expect(completion).not.toHaveProperty(key);
+    // A remote project's host reads as remote.
+    const remote = surfaceWith({
+      projects: signal([{ id: 'remote:demo', name: 'Remote' } as Project]),
+      selectedProjectId: signal('remote:demo'),
+      hostGauges: () => host,
+      storage: memoryStorage({ [GRID_SIDEBAR_PAGE_STORAGE_KEY]: 'host-stats' }),
+    });
+    expect(remote.terminalOperationsSurfaceProps()).toMatchObject({ hostIsRemote: true, hostCallouts: [] });
+    // Without host readings there is nothing to show, and the stored choice survives for when a report arrives.
+    const hostless = surfaceWith({
+      hostGauges: () => undefined,
+      storage: memoryStorage({ [GRID_SIDEBAR_PAGE_STORAGE_KEY]: 'host-stats' }),
+    });
+    expect(hostless.terminalOperationsSurfaceProps()).toMatchObject({ page: 'host-stats' });
+    expect(hostless.terminalOperationsSurfaceProps()).not.toHaveProperty('host');
+    expect(hostless.terminalOperationsSurfaceProps()).not.toHaveProperty('hostCallouts');
+    surface.dispose();
+    remote.dispose();
     hostless.dispose();
   });
 

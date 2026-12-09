@@ -6,22 +6,27 @@ import type { LiveWord } from '../api';
 import { allFeaturesOn, featureSettings, featureSettingsView, resetFeatureSettings } from '../feature-areas';
 import { type GridSidebarLive, LIVE_WORD_LABELS } from '../grid-sidebar-live';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
-import { projectLiveSummary } from '../project-live-summary';
+import { type HostCallout, projectLiveSummary } from '../project-live-summary';
 import { hostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
 import { DEMO_LIVE_NOW_MS, demoLiveState } from '../ux-demo/live-section-fixtures';
 import { HostResourceSummary } from './host-resource-summary';
+import { HostStatsPage } from './host-stats-page';
 import { ProjectSidebar, type ProjectSidebarProps } from './project-sidebar';
 import {
   aggregateTerminalProjectSummaries,
   GRID_SIDEBAR_PAGED_VIEW_ID,
   GRID_SIDEBAR_PAGES,
   gridSidebarPageContent,
+  gridSidebarPages,
   parseGridSidebarPage,
   sourceCompletions,
   TerminalOperationsSidebar,
+  visibleGridSidebarPage,
 } from './terminal-operations-sidebar';
 
 const MINUTE = 60_000;
+/** The pages whose bodies are per-project groups; Host Stats (HS2-0WVTWP) is the host's page. */
+const GROUP_PAGES = ['completion', 'gauges', 'triage'] as const;
 function reading(state: LiveWord, overrides: Partial<GridSidebarLive> = {}): GridSidebarLive {
   return {
     state,
@@ -160,7 +165,7 @@ describe('TerminalOperationsSidebar', () => {
     const multiple = String(TerminalOperationsSidebar({ projects }));
     expect(multiple).toContain('data-project-id="all"');
     // One divider per page, each under that page's All projects group (HS2-E1AQE8).
-    expect(multiple.match(/divider-sides="b"/g)).toHaveLength(GRID_SIDEBAR_PAGES.length);
+    expect(multiple.match(/divider-sides="b"/g)).toHaveLength(GROUP_PAGES.length);
     expect(String(TerminalOperationsSidebar({ projects: [projects[0]] }))).not.toContain('divider-sides="b"');
   });
 
@@ -197,7 +202,7 @@ describe('TerminalOperationsSidebar', () => {
       [...markup.matchAll(/data-project-id="([^"]+)" data-grid-sidebar-group=""/g)].map((match) => match[1]);
 
     it('renders the same header, divider, and group per project on every page', () => {
-      for (const page of GRID_SIDEBAR_PAGES) {
+      for (const page of GROUP_PAGES) {
         const markup = String(gridSidebarPageContent(page, { projects: live, allLive }));
         expect(markup, page).toContain(`data-grid-sidebar-page="${page}"`);
         expect(markup.match(/class="kui-list grid-sidebar-group"/g), page).toHaveLength(3);
@@ -215,7 +220,7 @@ describe('TerminalOperationsSidebar', () => {
     it('groups minimized projects after the open ones under a collapsed header on every page (HS2-RNW1YT)', () => {
       const three = [...live, { id: 'three', name: 'Three', completedToday: 1, inProgress: 0, trend: [0, 0, 1] }];
       const header = /data-grid-sidebar-minimized=""/;
-      for (const page of GRID_SIDEBAR_PAGES) {
+      for (const page of GROUP_PAGES) {
         const collapsed = String(gridSidebarPageContent(page, { projects: three, minimizedProjectIds: ['one'] }));
         // All projects still counts every open project, minimized ones included.
         expect(groupsOf(collapsed), page).toEqual(['all', 'two', 'three']);
@@ -272,7 +277,8 @@ describe('TerminalOperationsSidebar', () => {
       expect(markup).toContain('data-page="completion"');
       expect(markup).toContain('aria-label="Sidebar pages"');
       expect(markup.match(/role="tab"/g)).toHaveLength(3);
-      for (const page of GRID_SIDEBAR_PAGES) expect(markup).toContain(`data-grid-sidebar-page="${page}"`);
+      for (const page of GROUP_PAGES) expect(markup).toContain(`data-grid-sidebar-page="${page}"`);
+      expect(markup).not.toContain('Host Stats');
       expect(markup).toContain('Page 2 of 3: Gauges');
       expect(markup).toContain('Page 3 of 3: Triage');
       expect(String(TerminalOperationsSidebar({ projects: live, page: 'triage' }))).toContain('data-page="triage"');
@@ -281,7 +287,8 @@ describe('TerminalOperationsSidebar', () => {
     it('parses stored pages, falling back to Completion', () => {
       expect(parseGridSidebarPage('gauges')).toBe('gauges');
       expect(parseGridSidebarPage('triage')).toBe('triage');
-      for (const value of [null, undefined, '', 'Gauges', 'stats'])
+      expect(parseGridSidebarPage('host-stats')).toBe('host-stats');
+      for (const value of [null, undefined, '', 'Gauges', 'stats', 'Host Stats', 'host'])
         expect(parseGridSidebarPage(value)).toBe('completion');
     });
 
@@ -366,6 +373,111 @@ describe('TerminalOperationsSidebar', () => {
         const source = readFileSync(new URL('./terminal-operations-sidebar.tsx', import.meta.url), 'utf8');
         expect(source).toContain("import { HostResourceSummary } from './host-resource-summary';");
         expect(source).not.toMatch(/from '\.\/host-gauges'/);
+      });
+    });
+
+    describe('Host Stats page reuses the Project sidebar page (HS2-0WVTWP)', () => {
+      const summary = projectLiveSummary([demoLiveState('quiet')], DEMO_LIVE_NOW_MS);
+      const callouts: HostCallout[] = [{ signal: 'disk', level: 'warning', text: 'Disk almost full' }];
+      const allowances = { error: 'Allowances unavailable' };
+      const hostless = { ...hostGaugeDemoReadings, hasReport: false };
+      const tabsOf = (markup: string) => [...markup.matchAll(/role="tab"[^>]*aria-label="([^"]+)"/g)].map((m) => m[1]);
+
+      it('offers Host Stats fourth only while the host has a report and Live activity is on', () => {
+        featureSettings.value = allFeaturesOn();
+        expect(gridSidebarPages({ host: hostGaugeDemoReadings })).toEqual([
+          'completion',
+          'gauges',
+          'triage',
+          'host-stats',
+        ]);
+        expect(gridSidebarPages({})).toEqual(['completion', 'gauges', 'triage']);
+        expect(gridSidebarPages({ host: hostless })).toEqual(['completion', 'gauges', 'triage']);
+        const markup = String(TerminalOperationsSidebar({ projects: live, allLive, host: hostGaugeDemoReadings }));
+        expect(markup.match(/role="tab"/g)).toHaveLength(4);
+        expect(markup).toContain('Page 4 of 4: Host Stats');
+        // Live activity off withholds the page even with a report (HS2-0F8V45), then returns it.
+        featureSettings.value = featureSettingsView({ 'live-activity': false });
+        expect(gridSidebarPages({ host: hostGaugeDemoReadings })).toEqual(['completion', 'gauges', 'triage']);
+        expect(String(TerminalOperationsSidebar({ projects: live, host: hostGaugeDemoReadings }))).not.toContain(
+          'Host Stats',
+        );
+        featureSettings.value = allFeaturesOn();
+        expect(gridSidebarPages({ host: hostGaugeDemoReadings })).toContain('host-stats');
+      });
+
+      it('shows Completion while a persisted Host Stats page is not offered, and Host Stats once it is', () => {
+        featureSettings.value = allFeaturesOn();
+        expect(visibleGridSidebarPage(['completion', 'gauges', 'triage'], 'host-stats')).toBe('completion');
+        expect(visibleGridSidebarPage(['completion', 'gauges', 'triage'], undefined)).toBe('completion');
+        expect(visibleGridSidebarPage(GRID_SIDEBAR_PAGES, 'host-stats')).toBe('host-stats');
+        const without = String(TerminalOperationsSidebar({ projects: live, page: 'host-stats', host: hostless }));
+        expect(without).toContain('data-page="completion"');
+        expect(tabsOf(without)).toEqual(['Page 1 of 3: Completion', 'Page 2 of 3: Gauges', 'Page 3 of 3: Triage']);
+        const withReport = String(
+          TerminalOperationsSidebar({ projects: live, page: 'host-stats', host: hostGaugeDemoReadings }),
+        );
+        expect(withReport).toContain('data-page="host-stats"');
+        expect(withReport).toContain('data-host-stats-page=""');
+      });
+
+      it('renders the same HostStatsPage markup, with the same props, as the Project sidebar', () => {
+        featureSettings.value = allFeaturesOn();
+        const expected = String(
+          HostStatsPage({
+            readings: hostGaugeDemoReadings,
+            summary,
+            callouts,
+            hostIsRemote: true,
+            allowances,
+          }),
+        );
+        expect(expected).toContain('data-host-header="remote"');
+        const grid = String(
+          gridSidebarPageContent('host-stats', {
+            projects: live,
+            host: hostGaugeDemoReadings,
+            hostSummary: summary,
+            hostCallouts: callouts,
+            hostIsRemote: true,
+            allowances,
+          }),
+        );
+        expect(grid).toBe(expected);
+        // The Project sidebar's Host Stats page, fed the same values, renders the same markup.
+        const projectSidebar = String(
+          ProjectSidebar({
+            completedToday: 0,
+            inProgress: 0,
+            completionTrend: [],
+            branch: 'main',
+            unpushed: 0,
+            uncommitted: 0,
+            views: [{ id: 'all', label: 'Queue', count: 1, icon: 'all' }],
+            selectedViewId: 'all',
+            commandGroupLabel: 'Commands',
+            commands: [],
+            commandGroupExpanded: true,
+            driveRunning: false,
+            driveTool: 'claude',
+            openCount: 1,
+            upNextCount: 0,
+            activeCount: 0,
+            live: { callouts, host: hostGaugeDemoReadings, summary, hostIsRemote: true },
+            allowances,
+            page: 'host-stats',
+          }),
+        );
+        expect(projectSidebar).toContain(expected);
+        // No group bodies on Host Stats, and no page body without readings.
+        expect(grid).not.toContain('data-grid-sidebar-group');
+        expect(String(gridSidebarPageContent('host-stats', { projects: live }))).toBe('');
+      });
+
+      it('imports the shared HostStatsPage, not a copy', () => {
+        const source = readFileSync(new URL('./terminal-operations-sidebar.tsx', import.meta.url), 'utf8');
+        expect(source).toContain("import { HostStatsPage } from './host-stats-page';");
+        expect(source).not.toMatch(/function HostStatsPage|data-host-stats-page/);
       });
     });
 
