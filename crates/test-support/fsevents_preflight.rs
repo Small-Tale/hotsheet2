@@ -69,8 +69,10 @@ pub fn round_trip<W: 'static>(
     start: impl FnOnce(&Path, Sender<Vec<PathBuf>>) -> Result<W, String> + Send + 'static,
 ) -> Outcome {
     let temp = tempfile::tempdir().expect("a temporary directory for the fseventsd probe");
-    // Events report canonical paths; the temporary directory is a symlink on macOS.
-    let dir = std::fs::canonicalize(temp.path()).expect("the probe directory's real path");
+    // Events report canonical paths and the temporary directory is a symlink on macOS, so
+    // the marker is matched by its own name and its unique directory's name, not by the
+    // whole path (HS2-ECJ188 keeps canonicalization in one shared helper).
+    let dir = temp.path().to_path_buf();
     let marker = dir.join("fsevents-probe");
     let (events, received) = mpsc::channel();
     let (failed, start_failure) = mpsc::channel();
@@ -129,7 +131,7 @@ fn wait(
             .min(next_rewrite)
             .min(Duration::from_millis(100));
         match received.recv_timeout(slice) {
-            Ok(paths) if paths.iter().any(|path| path == marker) => {
+            Ok(paths) if paths.iter().any(|path| same_marker(path, marker)) => {
                 return Outcome::Delivered(began.elapsed());
             }
             Ok(_) | Err(RecvTimeoutError::Timeout) => {}
@@ -138,6 +140,13 @@ fn wait(
             Err(RecvTimeoutError::Disconnected) => std::thread::sleep(slice),
         }
     }
+}
+
+/// Whether a reported path is the probe's marker: the same file name in a directory with the
+/// same (unique, temporary) name, so a symlinked and a canonical spelling both match.
+fn same_marker(path: &Path, marker: &Path) -> bool {
+    path.file_name() == marker.file_name()
+        && path.parent().and_then(Path::file_name) == marker.parent().and_then(Path::file_name)
 }
 
 /// Fail the calling test with the `fseventsd saturated:` message when one round trip on

@@ -1097,7 +1097,6 @@ dependencies = [
  "hotsheet-ticketing",
  "hotsheet-tls",
  "libc",
- "notify 6.1.1",
  "regex",
  "ring",
  "serde",

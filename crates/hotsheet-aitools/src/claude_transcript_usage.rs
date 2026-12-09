@@ -1208,19 +1208,8 @@ mod tests {
     /// regression of ours is never blamed on the host) is over its cap. Returns at once off
     /// macOS.
     fn preflight() {
-        use notify::Watcher;
         crate::fsevents_preflight::require_healthy(|dir, events| {
-            let mut watcher =
-                notify::recommended_watcher(move |delivery: notify::Result<notify::Event>| {
-                    if let Ok(event) = delivery {
-                        let _ = events.send(event.paths); // the probe may have finished
-                    }
-                })
-                .map_err(|error| error.to_string())?;
-            watcher
-                .watch(dir, notify::RecursiveMode::Recursive)
-                .map_err(|error| error.to_string())?;
-            Ok(watcher)
+            hotsheet_jobs::watch::raw_probe_stream(dir, events)
         });
     }
 

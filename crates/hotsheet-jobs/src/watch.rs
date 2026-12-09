@@ -33,6 +33,27 @@ pub use backend::{Error, Event, EventKind, RecursiveMode, event};
 /// HS2-BN9MMJ: the in-process stand-in for the platform's file-event service.
 pub use crate::in_process_stream::InProcessStream;
 
+/// HS2-JP9ZBH (HS2-9GGNQQ): a raw platform stream for the `fseventsd` round-trip pre-flight of
+/// real-stream tests in crates that have no watcher library of their own (HS2-N1QDZW keeps
+/// them on this module). It bypasses [`PathWatcher`] on purpose, so a regression of ours is
+/// never blamed on the host. Test support only; product code watches through [`PathWatcher`].
+#[doc(hidden)]
+pub fn raw_probe_stream(
+    dir: &Path,
+    events: std::sync::mpsc::Sender<Vec<std::path::PathBuf>>,
+) -> Result<impl Send + use<>, String> {
+    let mut watcher = backend::recommended_watcher(move |delivery: Delivery| {
+        if let Ok(event) = delivery {
+            let _ = events.send(event.paths); // the probe may have finished
+        }
+    })
+    .map_err(|error| error.to_string())?;
+    watcher
+        .watch(dir, RecursiveMode::Recursive)
+        .map_err(|error| error.to_string())?;
+    Ok(watcher)
+}
+
 /// What a watcher hands its handler: an event, or the reason the platform lost some.
 pub type Delivery = Result<Event, Error>;
 
