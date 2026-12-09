@@ -352,6 +352,40 @@ worker experiment after rendering improvements; this trace does not show
 it dominating an individual frame. The opt-in PTY benchmark above measures
 output traffic absent from the default fixture.
 
+### Up Next row move restyles the whole list (HS2-37H7J3, 2026-12-08)
+
+When a ticket leaves Up Next, the morph's `moveNode` moves its row inside `.kui-list`. Chromium
+then restyles the whole list in the task after the measured paint. This section isolates that
+recalculation on `@kerfjs/ui` 5.0.0-beta.157, using the 138-ticket gate described above.
+
+The cause is a Kerf rule, not a `:has()` rule. The trace marks every ancestor "Affected by
+:has()", but those entries are cheap self-recalculations. Deleting every `:has()` rule in the
+page still left a 4,221-element recalculation. The rule responsible is CollapsiblePanel's
+left-edge restore, `.kui-collapsible-panel--left…:not(…, .kui-collapsible-panel--left…:not(…) ~ *)`.
+Its universal `~ *` subject, nested inside `:not()`, makes Chromium's sibling invalidation set
+"all descendants might be invalid". Invalidation tracking reports exactly that set on the list.
+
+These measurements use a `devtools.timeline` trace without invalidation tracking. Each row is
+the three measured rounds of one gate run, with CSSOM edits made after the warm-up round:
+
+| Variant                                                      | `UpdateLayoutTree` after the move | Up Next paint |
+| ------------------------------------------------------------ | --------------------------------- | ------------- |
+| As shipped                                                   | 22–24 ms over 4,330 elements      | 26–28 ms      |
+| Rule rewritten with a keyed `~ .kui-collapsible-panel--left` | 6–7 ms over about 800 elements    | 25–30 ms      |
+| Control: an unrelated Kerf rule deleted and re-inserted      | 23–26 ms over 4,330 elements      | 24–31 ms      |
+
+The keyed form matches the same panels, because the outer subject already carries
+`.kui-collapsible-panel--left`. The painted Up Next interaction does not measurably change.
+Untraced gate runs, nine samples each, gave these medians:
+
+- As shipped or with the control edit: 24–31 ms.
+- With the rewrite: 28–35 ms.
+
+Both fall within the noise of a host load average of 7–20. The saving is about 17 ms of
+main-thread work after the paint, and it grows with the list. The app makes no CSS override.
+`KF-7R7XJ9` (Kerf store) asks Kerf to key the selector and to extend its `css-has-cost` guard
+into `:not()` arguments. `HS2-1EFT6X` adopts that fix with a Kerf upgrade.
+
 ## Worker boundaries
 
 | Boundary                                                               | Gain and constraints                                                                                                                                                                                                                                                                                                                | Decision                                                                |
