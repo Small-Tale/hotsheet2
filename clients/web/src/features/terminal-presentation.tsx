@@ -13,7 +13,11 @@ import {
   EMPTY_CONVERSATION,
 } from '../ai-conversation';
 import type { DriveContextUsage, ToolConnection } from '../api';
-import { AIConversation, type AIConversationProps } from '../components/ai-conversation';
+import {
+  AIConversation,
+  type AIConversationProps,
+  type ConversationTurnProgressText,
+} from '../components/ai-conversation';
 import { AIConversationSurface } from '../components/ai-conversation-surface';
 import { AIConversationToolbar } from '../components/ai-conversation-toolbar';
 import type { ConfidenceCalibrationState } from '../components/confidence-calibration';
@@ -218,32 +222,42 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
   const peek = <T,>(source: ReadonlySignal<T>) => source.peek(),
     tracked = <T,>(source: ReadonlySignal<T>) => source.value;
 
-  /** What a progress line shows apart from its time text: a change here needs the app render. */
+  /**
+   * What a progress line shows apart from its time text: a change here needs the app render. The
+   * stuck banner's title and detail and the dialog header's description are value holes (HS2-STQPAD);
+   * only whether the banner has a detail line is structure.
+   */
   function turnProgressStructure(progress: ConversationTurnProgress | undefined) {
     if (!progress) return '';
-    // The stuck banner's title and detail are plain StateBanner strings, not value holes.
-    const stuck = progress.state === 'stuck' ? `${progress.label}|${progress.short}|${progress.detail ?? ''}` : '';
-    return `${progress.state}|${String(progress.timed)}|${stuck}`;
+    return `${progress.state}|${String(progress.timed)}|${String(progress.detail !== undefined)}`;
   }
 
   /**
-   * A running chat's time text for one render (HS2-AP0W1V): the progress line's label and the tab or
-   * tile summary are value holes the turn clock advances in place; the progress state is recorded so
-   * the clock renders the app when it changes, for example when a silent turn becomes stuck.
+   * A running chat's time text for one render (HS2-AP0W1V): the progress line's label, the stuck
+   * banner's title and detail, the dialog header's short progress (HS2-STQPAD) and the tab or tile
+   * summary are value holes the turn clock advances in place; the progress state is recorded so the
+   * clock renders the app when it changes, for example when a silent turn becomes stuck.
    */
   function chatTurnText(
     projectId: string,
     connectionId: string,
     state: ConversationState,
     progress: ConversationTurnProgress | undefined,
-  ): { label?: ReadonlySignal<string>; summary: string | ReadonlySignal<string> | undefined } {
+  ): { text?: ConversationTurnProgressText; summary: string | ReadonlySignal<string> | undefined } {
     const summary = chatSummary(state, progress);
     if (!turnClockText || !progress) return { summary };
     turnClockText.fixed(() => turnProgressStructure(currentChatTurn(projectId, connectionId, peek).progress));
+    const live = (read: (current: ConversationTurnProgress) => string | undefined, fallback: string) =>
+      turnClockText.live(() => {
+        const current = currentChatTurn(projectId, connectionId, tracked).progress;
+        return (current && read(current)) ?? fallback;
+      });
     return {
-      label: turnClockText.live(
-        () => currentChatTurn(projectId, connectionId, tracked).progress?.label ?? progress.label,
-      ),
+      text: {
+        label: live((current) => current.label, progress.label),
+        short: live((current) => current.short, progress.short),
+        detail: live((current) => current.detail, progress.detail ?? ''),
+      },
       summary: turnClockText.live(() => {
         const current = currentChatTurn(projectId, connectionId, tracked);
         return chatSummary(current.state, current.progress) ?? '';
@@ -368,7 +382,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
             busy: connection?.busy ?? false,
             progress: state.progress,
             turnProgress,
-            turnProgressLabel: turnText.label,
+            turnProgressText: turnText.text,
             interruptible: Boolean(connection?.actions?.includes('interrupt')),
             permissions: pendingPermissions().filter(
               (item) => item.projectId === current.id && item.connection === chat.connectionId,
@@ -465,9 +479,6 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
       descriptor = selection.descriptor,
       permissionSidecar = permissionPopupSurface(),
       repairSidecar = dependencies.noteRepairSidecar?.();
-    // The dialog header's description is a plain ToolbarText string: its short progress re-renders
-    // the app when it changes, once a second for a turn's first minute (HS2-AP0W1V).
-    if (turnProgress) turnClockText?.fixed(() => currentChatTurn(current.id, connectionId, peek).progress?.short);
     return (
       <AIConversationSurface
         conversation={{
@@ -482,7 +493,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
           busy: connection.busy,
           progress: state.progress,
           turnProgress,
-          turnProgressLabel: turnText.label,
+          turnProgressText: turnText.text,
           interruptible: Boolean(connection.actions?.includes('interrupt')),
           permissions: pendingPermissions().filter(
             (item) => item.projectId === current.id && item.connection === connectionId,

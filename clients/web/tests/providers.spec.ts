@@ -29001,10 +29001,11 @@ test('shows a conversation dialog turn working, then may-be-stuck with Stop (HS2
   await runLongTurnUntilStuck(page, host, 'dialog', [1280, 390]);
 });
 
-// HS2-2F5K7F: a stuck turn's banner title and detail, and the dialog header's short progress, are
-// plain Kerf UI strings in whole units, so the turn clock no longer re-renders the app each second
-// while a turn may be stuck. It still renders it when a minute rolls over, and the text stays right.
-test('keeps a stuck dialog turn from re-rendering the app each second (HS2-2F5K7F)', async ({ page }) => {
+// HS2-2F5K7F: a stuck turn's banner title and detail are whole units, so the turn clock no longer
+// re-renders the app each second while a turn may be stuck. HS2-STQPAD: the banner text and the
+// dialog header's short progress are Kerf value holes, so neither the dialog chat's own first
+// minute nor a stuck minute rolling over renders the app, and the text stays right.
+test('keeps a running or stuck dialog turn from re-rendering the app (HS2-2F5K7F, HS2-STQPAD)', async ({ page }) => {
   await page.clock.install({ time: XV1VCR_T0 });
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockProject(page);
@@ -29022,7 +29023,18 @@ test('keeps a stuck dialog turn from re-rendering the app each second (HS2-2F5K7
     header = host.locator('.kui-toolbar-text__description');
   await expect(line).toHaveAttribute('data-state', 'tool');
   await delivered;
-  await page.clock.runFor(305_000);
+  // Let the delivery's own renders settle, then tick through the dialog chat's first minute: the
+  // header's seconds advance in place (HS2-STQPAD).
+  await page.clock.runFor(1_000);
+  await expect(header).toHaveText(/^Running Bash · \d+s$/);
+  const firstMinute = (await header.innerText()).trim();
+  await resetRenderMetrics(page, true);
+  for (let tick = 0; tick < 10; tick += 1) await page.clock.runFor(1_000);
+  await expect(header).not.toHaveText(firstMinute);
+  await expect(header).toHaveText(/^Running Bash · \d+s$/);
+  expect(await renderPassOrigins(page)).toEqual([]);
+  expect((await renderMetrics(page))?.passes).toBe(0);
+  await page.clock.runFor(294_000);
   await expect(line).toHaveAttribute('data-state', 'stuck');
   await expect(line).not.toHaveAttribute('data-density', 'compact');
   const shown = async () => ({ banner: (await banner.innerText()).trim(), header: (await header.innerText()).trim() });
@@ -29036,12 +29048,14 @@ test('keeps a stuck dialog turn from re-rendering the app each second (HS2-2F5K7
   expect(await renderPassOrigins(page)).toEqual([]);
   expect((await renderMetrics(page))?.passes).toBe(0);
   expect(await shown()).toEqual(before);
-  // The minute rolls over: the banner and header advance, which takes an app render.
+  // The minute rolls over: the banner and header advance in place, without a render from the turn
+  // clock (HS2-STQPAD). The app's 30-second Jobs and Live clocks may render in that minute; a turn
+  // clock render is written by the conversation render scheduler.
   await page.clock.runFor(60_000);
   await expect(banner).toContainText('No activity for 6m — may be stuck');
   await expect(banner).toContainText(/Running Bash · 6m(?! \d)/);
   await expect(header).toHaveText('May be stuck · no activity for 6m');
-  expect((await renderMetrics(page))?.passes).toBeGreaterThan(0);
+  expect((await renderPassOrigins(page)).filter((origin) => origin.includes('drive-conversations'))).toEqual([]);
   await page.screenshot({ path: 'target/visual-captures/hs2-2f5k7f-dialog-stuck-1280.png' });
 });
 

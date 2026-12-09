@@ -116,7 +116,7 @@ describe('running turn timing (HS2-XV1VCR)', () => {
     expect(conversationTurnProgress(resumed, connection(), T0 + TOOL_STUCK_AFTER_MS + 1_000)?.state).toBe('working');
   });
 
-  // HS2-2F5K7F: the stuck banner's title and detail are plain StateBanner strings and a polite status,
+  // HS2-2F5K7F: the stuck banner's title and detail are a polite status,
   // so every text a stuck turn shows changes only when a minute rolls over, never at each clock tick.
   it('keeps a stuck turn in whole units, changing only at the minute', () => {
     const state = applyConversationEvent(

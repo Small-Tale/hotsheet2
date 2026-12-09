@@ -33,7 +33,7 @@ describe('running-turn progress line as a value hole (HS2-AP0W1V)', () => {
     const label = text.live(() => `Working · ${seconds}s · last activity ${lastActivity.value}`);
     const dispose = mount(root, () => {
       renders += 1;
-      return AIConversation(props({ turnProgressLabel: label }));
+      return AIConversation(props({ turnProgressText: { label, short: label, detail: label } }));
     });
     const line = () => root.querySelector('.ai-conversation__turn-progress')?.textContent.trim();
     const node = root.querySelector('.ai-conversation__turn-progress');
@@ -63,6 +63,52 @@ describe('running-turn progress line as a value hole (HS2-AP0W1V)', () => {
     expect(root.querySelector('.ai-conversation__turn-progress')?.textContent.trim()).toBe(
       'Working · 1s · last activity just now',
     );
+    dispose();
+  });
+
+  it('advances the stuck banner and the dialog header in place without re-running the app render (HS2-STQPAD)', () => {
+    const text = createTurnClockText(),
+      root = document.createElement('div');
+    let minutes = 5,
+      renders = 0;
+    roots.push(root);
+    document.body.append(root);
+    const turnProgressText = {
+      label: text.live(() => `No activity for ${minutes}m — may be stuck`),
+      short: text.live(() => `May be stuck · no activity for ${minutes}m`),
+      detail: text.live(() => `Running Bash · ${minutes}m`),
+    };
+    const dispose = mount(root, () => {
+      renders += 1;
+      return AIConversation(
+        props({
+          presentation: 'dialog',
+          turnProgress: {
+            state: 'stuck',
+            label: 'No activity for 5m — may be stuck',
+            short: 'May be stuck · no activity for 5m',
+            detail: 'Running Bash · 5m',
+            idleMs: 300_000,
+            timed: true,
+          },
+          turnProgressText,
+        }),
+      );
+    });
+    const banner = () => root.querySelector('.ai-conversation__turn-progress [data-component="state-banner"]'),
+      header = () => root.querySelector('.kui-toolbar-text__description')?.textContent.trim(),
+      node = banner();
+    expect(banner()?.textContent).toContain('No activity for 5m — may be stuck');
+    expect(banner()?.textContent).toContain('Running Bash · 5m');
+    expect(header()).toBe('May be stuck · no activity for 5m');
+    minutes = 6;
+    expect(text.advance()).toBe(false);
+    expect(banner()?.textContent).toContain('No activity for 6m — may be stuck');
+    expect(banner()?.textContent).toContain('Running Bash · 6m');
+    expect(banner()?.textContent).not.toContain('5m');
+    expect(header()).toBe('May be stuck · no activity for 6m');
+    expect(renders).toBe(1);
+    expect(banner()).toBe(node);
     dispose();
   });
 });

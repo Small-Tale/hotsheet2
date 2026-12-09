@@ -49,6 +49,14 @@ import { PermissionRequestCard } from './permission-request-card';
 // The cataloged AIConversation surface publishes its host-toolbar part from its own module (HS2-MYCPKZ).
 export { AIConversationToolbar } from './ai-conversation-toolbar';
 
+/** A running turn's time text bound to the turn clock (HS2-AP0W1V, HS2-STQPAD). */
+export interface ConversationTurnProgressText {
+  label: ReadonlySignal<string>;
+  short: ReadonlySignal<string>;
+  /** The stuck banner's detail; read only while the render-time progress has one. */
+  detail: ReadonlySignal<string>;
+}
+
 export interface AIConversationProps {
   /** HS2-RH6AJ3: the driven session's latest context reading, as `contextReadingView` shows it. */
   contextReading?: ContextReadingView;
@@ -68,10 +76,12 @@ export interface AIConversationProps {
   /** The running turn's elapsed time, last activity, and in-flight tool or stuck state (HS2-XV1VCR). */
   turnProgress?: ConversationTurnProgress;
   /**
-   * The progress line's text as a value hole the turn clock advances in place, so a running turn
-   * does not re-render the app each second (HS2-AP0W1V). Without it the line shows `turnProgress.label`.
+   * The running turn's time text as value holes the turn clock advances in place, so a running turn
+   * does not re-render the app each second (HS2-AP0W1V): the progress line's `label`, the stuck
+   * banner's title and detail, and the dialog header's `short` description (HS2-STQPAD). Without it
+   * they show `turnProgress`'s render-time strings.
    */
-  turnProgressLabel?: ReadonlySignal<string>;
+  turnProgressText?: ConversationTurnProgressText;
   interruptible: boolean;
   permissions?: PermissionItem[];
   activity?: ConversationActivity[];
@@ -388,23 +398,25 @@ export function embeddedComposerLayout(availableHeight: number | undefined): {
  */
 function ConversationTurnProgressLine({
   progress,
-  label,
+  text,
   tool,
   interruptible,
   compact = false,
 }: {
   progress: ConversationTurnProgress;
-  label?: ReadonlySignal<string>;
+  text?: ConversationTurnProgressText;
   tool: string;
   interruptible: boolean;
   compact?: boolean;
 }) {
-  if (progress.state === 'stuck')
+  if (progress.state === 'stuck') {
+    // Bound text updates the banner in place when the minute rolls over (HS2-STQPAD).
+    const detail = progress.detail === undefined ? undefined : (text?.detail ?? progress.detail);
     return (
       <div class="ai-conversation__turn-progress" data-state="stuck" data-density={compact ? 'compact' : undefined}>
         <StateBanner
-          title={compact ? progress.short : progress.label}
-          detail={compact ? undefined : progress.detail}
+          title={compact ? (text?.short ?? progress.short) : (text?.label ?? progress.label)}
+          detail={compact ? undefined : detail}
           tone="warning"
           urgency="status"
           copyLayout="stacked"
@@ -424,15 +436,12 @@ function ConversationTurnProgressLine({
         />
       </div>
     );
+  }
   return (
     <div class="ai-conversation__turn-progress" data-state={progress.state}>
+      {/* A truncating Badge binds its full-text tooltip to bound text too (KF-DV0HVG). */}
       <Badge tone="neutral" appearance="outline" shape="pill" maxWidth={rem(20)} icon={<LoadingSpinner size="s" />}>
-        {label ? (
-          // A bound label: the span carries the truncated badge's full-text tooltip, as a string label's badge does.
-          <span title={label}>{label}</span>
-        ) : (
-          progress.label
-        )}
+        {text?.label ?? progress.label}
       </Badge>
     </div>
   );
@@ -486,7 +495,9 @@ export function AIConversation(props: AIConversationProps) {
       : readOnly
         ? 'Saved read-only transcript'
         : busy
-          ? (turnProgress?.short ?? `${tool} is working`)
+          ? turnProgress
+            ? (props.turnProgressText?.short ?? turnProgress.short)
+            : `${tool} is working`
           : messages.length === 0
             ? 'Ready for your first message'
             : // Totals sit inline with the count instead of in a separate header pill (HS2-P415F0).
@@ -696,7 +707,7 @@ export function AIConversation(props: AIConversationProps) {
       {busy && turnProgress && (
         <ConversationTurnProgressLine
           progress={turnProgress}
-          label={props.turnProgressLabel}
+          text={props.turnProgressText}
           tool={tool}
           interruptible={interruptible}
           compact={formLayout.compact}

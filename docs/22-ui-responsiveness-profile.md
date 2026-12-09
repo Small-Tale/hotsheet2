@@ -616,6 +616,14 @@ only when a minute rolls over. The dialog header's `ToolbarText` description sti
 app once a second during the dialog chat's own turn's first minute. That waits on Kerf gap
 KF-DV0HVG (bound-value text props), adopted by HS2-STQPAD.
 
+HS2-STQPAD (2026-12-09) adopts KF-DV0HVG from Kerf UI 5.0.0-beta.158: the stuck banner's title
+and detail and the dialog header's description are now bound to the turn clock. The dialog chat's
+own first minute and a stuck minute rolling over no longer render the app. The HS2-2F5K7F browser
+spec now pins zero app render passes over ten ticks of the dialog's working turn, and no turn-clock
+render when the stuck minute rolls over. The typing profile is unchanged within noise, since a
+stuck drawer turn already rendered at most once a minute (stuck row: 1.00 ms script and 4.11 ms
+main thread per key on a loaded host).
+
 Same profile, with a new row: the drawer chat's turn has been silent for 200 s, so its stuck
 banner shows while the dialog chat's composer is typed into (the fixture's `Stall` turn).
 2026-12-08, base HS2-AP0W1V. Idle dialog typing was 0.87-0.93 ms of script per key in all runs:

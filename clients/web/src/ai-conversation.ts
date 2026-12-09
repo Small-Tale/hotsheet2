@@ -503,8 +503,8 @@ export function conversationTurnProgress(
       state: 'stuck',
       label: `No activity for ${formatTurnDurationShort(idleMs)} — may be stuck`,
       short: `May be stuck · no activity for ${formatTurnDurationShort(idleMs)}`,
-      // Whole units like the title: the banner's detail is a plain StateBanner string, so a
-      // per-second detail would re-render the app and re-announce the status each second (HS2-2F5K7F).
+      // Whole units like the title: the banner is a polite status, so a per-second detail would
+      // re-announce it each second (HS2-2F5K7F).
       detail: short,
       idleMs,
       timed,
