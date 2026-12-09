@@ -45733,6 +45733,10 @@ test('HS2-4C32A0 groups tickets automatically through a private AI turn and the 
     await openAutomatic(limited);
     await automatic.click();
     await expect(corner).toContainText('Asking Codex to choose groups…');
+    // The corner names Codex before its turn reaches the fake drive route (HS2-T72XTV). Swap the
+    // gate only after the fake has recorded Codex's prompt, which is when that turn takes its gate;
+    // swapping earlier hands Codex Claude's gate, and the backup is never asked.
+    await expect.poll(() => automaticGroupPrompts.length).toBe(limitedAsked + 1);
     automaticGroupGate = new Promise<void>((resolve) => {
       releaseClaude = resolve;
     });
