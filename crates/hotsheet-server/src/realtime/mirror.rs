@@ -35,12 +35,14 @@ const HOST_MUST: [&str; 8] = [
 ];
 
 /// Host-channel kinds where only the newest matters: snapshots and re-read nudges.
-const HOST_LATEST: [&str; 10] = [
+const HOST_LATEST: [&str; 11] = [
     "live_state",
     "host_health",
     "provider_usage",
     "drive_provider_usage",
     "terminal_provider_usage",
+    // HS2-NAR3Y0: a tool capacity reading changed; clients re-read launch availability.
+    "tool_capacity",
     "mcp_presence",
     "standby_settings",
     "feature_settings",

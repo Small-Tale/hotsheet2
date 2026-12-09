@@ -86,6 +86,11 @@ export interface ProjectChangeStreamsDependencies {
     applyEvents(projectId: string, events: readonly ChangeEvent[]): Promise<void> | undefined;
     resync(projectId: string): Promise<void>;
   };
+  /** HS2-NAR3Y0: launch availability of projects showing a blocked chat or a limit halt. */
+  launchAvailability?: {
+    applyEvents(projectId: string, events: readonly ChangeEvent[]): Promise<void> | undefined;
+    resync(projectId: string): Promise<void> | undefined;
+  };
   jobs?: {
     resync(project: Project): Promise<void> | undefined;
     events(project: Project, events: readonly ChangeEvent[]): Promise<void> | undefined;
@@ -372,6 +377,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     remoteProviderUsage,
     jobs,
     driveContext,
+    launchAvailability,
     standbySettings,
     featureSettings,
     browserGrants,
@@ -559,6 +565,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               refreshProviderOutbox(current),
               ...(reason === 'initial' ? [] : [refreshDriveConnections(current, false, true)]),
               ...(reason === 'initial' || !driveContext ? [] : [driveContext.resync(current.id)]),
+              ...(reason === 'initial' || !launchAvailability ? [] : [launchAvailability.resync(current.id)]),
             ]);
           }),
           refresh,
@@ -583,6 +590,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             if (!response.overflow) providerQueue?.events(current.id, response.events);
             if (!response.overflow) void jobs?.events(current, response.events);
             if (!response.overflow) void driveContext?.applyEvents(current.id, response.events);
+            if (!response.overflow) void launchAvailability?.applyEvents(current.id, response.events);
             projectLiveStore?.applyEvents(response.events);
             void projectHostHealth?.applyEvents(response.events);
             void projectProviderUsage?.applyEvents(response.events);

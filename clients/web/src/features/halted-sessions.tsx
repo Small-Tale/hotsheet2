@@ -27,6 +27,8 @@ export function createHaltedSessionsController(dependencies: {
   paused: () => boolean;
   permissionVisible: () => boolean;
   open: (episode: HaltedSessionEpisode) => void;
+  /** HS2-NAR3Y0: continue a limit halt on `episode.continueWith`; never automatic. */
+  continueElsewhere?: (episode: HaltedSessionEpisode) => void;
   answer: (episode: HaltedSessionEpisode, answers?: Record<string, string>) => Promise<void>;
 }) {
   let storage: Storage | undefined;
@@ -91,6 +93,21 @@ export function createHaltedSessionsController(dependencies: {
       }),
     );
   }
+  lifetime.add(
+    delegate(
+      document.body,
+      'click',
+      NOTIFICATIONS_AND_LINKS_ACTIONS.continueHaltedSession.selector,
+      (_event, target) => {
+        const key = (target as HTMLElement).dataset.haltKey,
+          episode = key ? inbox.find(key) : undefined;
+        if (!episode?.continueWith) return;
+        inbox.dismiss(episode.key);
+        dependencies.continueElsewhere?.(episode);
+        update();
+      },
+    ),
+  );
   // The project tab's attention icon names the waiting sessions; clicking it (the tab still selects
   // its project) presents that project's halted or questioning session again, even after it was
   // dismissed, so the user can reach it (HS2-BM4Y6J).

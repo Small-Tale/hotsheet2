@@ -2,9 +2,13 @@
 //! `hotsheet_plugins::launch_order`, shared with the CLI (HS2-XYX602); this module adds the
 //! server's settings lookup and the walk over its async launch preparation.
 
+use axum::Json;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use hotsheet_plugins::launch_order::ordered_launch_providers;
 pub(crate) use hotsheet_plugins::launch_order::{LaunchOrder, LaunchOutcome, SkippedProvider};
+use hotsheet_plugins::launch_order::{
+    ProviderAvailability, launch_availability, ordered_launch_providers,
+};
 use hotsheet_ticketing::Settings;
 use hotsheet_ticketing::orchestration::ToolCapacityRegistry;
 
@@ -36,6 +40,37 @@ pub(crate) async fn launch_plan(
         &entries,
         permissions::now_ms(),
     )))
+}
+
+/// `GET /checkouts/{reference}/ai/launch-availability` (HS2-NAR3Y0): the checkout's saved
+/// provider order with each provider's machine capacity reading, so the client can offer
+/// "Continue with <next available>" on a blocked chat or a limit halt and hide it again once
+/// the provider reads Available. A `tool_capacity` change event says when to read it again.
+pub(crate) async fn read_launch_availability(
+    State(state): State<AppState>,
+    Path(reference): Path<String>,
+) -> Result<Json<LaunchAvailability>, ApiError> {
+    let (_, settings) = super::project_tools::checkout_settings(&state, &reference)?;
+    let installed = permissions::discovered_ai_tools_off_runtime(&state, false).await;
+    let Some(saved) = permissions::configured_ai_defaults(&state, &settings)?
+        .or_else(|| hotsheet_plugins::default_ai_settings(&installed))
+    else {
+        return Ok(Json(LaunchAvailability {
+            providers: Vec::new(),
+        }));
+    };
+    let entries = ToolCapacityRegistry::new(state.machine_home())
+        .entries()
+        .unwrap_or_default();
+    Ok(Json(LaunchAvailability {
+        providers: launch_availability(&saved, &installed, &entries, permissions::now_ms()),
+    }))
+}
+
+/// The reply of [`read_launch_availability`].
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct LaunchAvailability {
+    pub providers: Vec<ProviderAvailability>,
 }
 
 /// Start the first candidate `start` accepts, recording each one it could not prepare as

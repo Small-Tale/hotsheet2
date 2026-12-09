@@ -77,20 +77,36 @@ export function HaltedSessionPopup({ episode }: { episode: HaltedSessionEpisode 
           </>
         }
         endActions={
-          <Button
-            className={'halted-session-popup__primary'}
-            size="compact"
-            emphasis={answerable ? 'secondary' : 'primary'}
-            tone={answerable ? 'neutral' : 'brand'}
-            action={
-              answerable
-                ? NOTIFICATIONS_AND_LINKS_ACTIONS.returnTerminalQuestion.value
-                : NOTIFICATIONS_AND_LINKS_ACTIONS.openHaltedSession.value
-            }
-            rootAttributes={{ 'data-halt-key': episode.key }}
-          >
-            {answerable ? 'Answer in terminal' : 'Open session'}
-          </Button>
+          <Row gap="xs" vAlign="middle" hAlign="right" wrap>
+            {/* HS2-NAR3Y0: a limit halt offers the next available provider as a deliberate second step;
+                opening the halted session stays the primary action. */}
+            {!question && episode.continueWith && (
+              <Button
+                className={'halted-session-popup__continue'}
+                size="compact"
+                emphasis="secondary"
+                tone="neutral"
+                action={NOTIFICATIONS_AND_LINKS_ACTIONS.continueHaltedSession.value}
+                rootAttributes={{ 'data-halt-key': episode.key }}
+              >
+                {`Continue with ${episode.continueWith.label}`}
+              </Button>
+            )}
+            <Button
+              className={'halted-session-popup__primary'}
+              size="compact"
+              emphasis={answerable ? 'secondary' : 'primary'}
+              tone={answerable ? 'neutral' : 'brand'}
+              action={
+                answerable
+                  ? NOTIFICATIONS_AND_LINKS_ACTIONS.returnTerminalQuestion.value
+                  : NOTIFICATIONS_AND_LINKS_ACTIONS.openHaltedSession.value
+              }
+              rootAttributes={{ 'data-halt-key': episode.key }}
+            >
+              {answerable ? 'Answer in terminal' : 'Open session'}
+            </Button>
+          </Row>
         }
       >
         {answerable ? (

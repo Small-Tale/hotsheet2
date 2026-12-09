@@ -5105,6 +5105,17 @@ looked limited. The AI shell entry's Default row (or a lone provider that is als
 the same for a new AI shell (HS2-3NE8RA); its tab is numbered under the provider that opened.
 An Option-click choice, a named provider row, or a Drive provider choice is always sent as picked. See
 [05-ai-tool-plugins.md](05-ai-tool-plugins.md) for the server walk.
+**Continue with <next> (HS2-NAR3Y0).** A chat whose provider is at its limit keeps its Conversation
+Unavailable banner (Kerf `StateBanner`) and gains one secondary pill action, "Continue with Claude
+Code", naming the next available provider in the saved order. The halt popup (`HaltedSessionPopup`)
+of a limit halt, or of that chat's failed turn, offers the same secondary action before its primary
+**Open session**. Continue opens a new chat seeded with the transcript (or a new AI shell for a
+terminal) and leaves the original as it is. It is never automatic, and the composer stays enabled,
+so the original chat can always be retried. The client reads the project's launch availability
+only while a chat shows a failure or a terminal shows a limit halt, then only on `tool_capacity`
+change events and stream resyncs. One local timer covers the earliest known reset. When the
+provider reads Available again, the action hides, and so does a limit failure, along with its
+chat-tab and halt-popup indicators.
 Cancel, Escape, or closing aborts the whole launch without issuing a command; the former staged
 prompts could accidentally launch with defaults after canceling a later prompt, and that
 partial-cancel behavior is intentionally retired. Blank model and Provider Default effort use the

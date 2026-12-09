@@ -51,6 +51,7 @@ export type AIConversationScenario =
   | 'completed'
   | 'usage-unpriced'
   | 'failed'
+  | 'limited'
   | 'interrupted'
   | 'saved';
 export const aiConversationScenario = signal<AIConversationScenario>('streaming');
@@ -180,7 +181,7 @@ function scenarioState() {
       busy: false,
       interruptible: false,
     };
-  if (scenario === 'failed')
+  if (scenario === 'failed' || scenario === 'limited')
     return {
       messages: [
         ...completed,
@@ -194,7 +195,8 @@ function scenarioState() {
       ],
       busy: false,
       interruptible: false,
-      error: 'The tool turn failed.',
+      // HS2-NAR3Y0: a provider at its limit; Continue names the next available one.
+      error: scenario === 'limited' ? 'Codex reached its usage limit. It resets at 3:40 PM.' : 'The tool turn failed.',
     };
   const messages = [
     ...completed,
@@ -262,6 +264,11 @@ export function AIConversationDemo() {
     activity: state.activity,
     totalUsage: conversationUsage({ messages: state.messages }),
     error: state.error,
+    // HS2-NAR3Y0: Continue names the next available provider while this one is at its limit.
+    continueWith:
+      aiConversationScenario.value === 'limited'
+        ? { tool: 'claude', label: aiConversationProviderLabel('claude') }
+        : undefined,
     feedbackAvailable: true,
     providerId: aiConversationProvider.value,
     providers: AI_CONVERSATION_PROVIDERS,
@@ -411,6 +418,7 @@ export function AIConversationSettings() {
           { value: 'completed', label: 'Completed with Priced Usage' },
           { value: 'usage-unpriced', label: 'Completed with Unpriced Usage' },
           { value: 'failed', label: 'Failed' },
+          { value: 'limited', label: 'At Its Limit' },
           { value: 'interrupted', label: 'Interrupted' },
           { value: 'saved', label: 'Saved Read-Only Transcript' },
         ]}
@@ -537,6 +545,9 @@ function wireAiConversationDemo(root: HTMLElement): () => void {
         if (!id) return;
         aiConversationProvider.value = id;
         sidebarEvent.value = `Switched conversation provider to ${aiConversationProviderLabel(id)}.`;
+      },
+      continueElsewhere: (_connectionId, tool) => {
+        sidebarEvent.value = `Continued in a new ${aiConversationProviderLabel(tool)} chat; this one stays.`;
       },
       selectModel: (model) => {
         sidebarEvent.value = `Conversation model set to ${model}.`;

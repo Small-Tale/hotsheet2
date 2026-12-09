@@ -8,6 +8,7 @@ import {
   parseScheduleViews,
   type ScheduleInput,
 } from './command-schedules';
+import { parseLaunchAvailability } from './continue-offer';
 import { type FeatureSettingsChange, parseFeatureSettings } from './feature-areas';
 import { parseHostCpuFrame } from './host-cpu-feed';
 import { type HostHardwareFrame, parseHostHardwareFrame } from './host-hardware-feed';
@@ -3768,6 +3769,12 @@ export class Api {
     });
   interruptToolTurn = (id: string) =>
     this.parsed(parseToolConnection, `/drive/connections/${encodeURIComponent(id)}/interrupt`, { method: 'POST' });
+  /**
+   * HS2-NAR3Y0: the checkout's saved provider order with each provider's capacity reading, read
+   * again on `tool_capacity` change events.
+   */
+  launchAvailability = (checkout: string) =>
+    this.parsed(parseLaunchAvailability, `/checkouts/${encodeURIComponent(checkout)}/ai/launch-availability`);
   /** HS2-RH6AJ3: the driven connection's latest context reading, refreshed on `drive_provider_usage`. */
   driveProviderUsage = (checkout: string, id: string, signal?: AbortSignal) =>
     this.parsed(

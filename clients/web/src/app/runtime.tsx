@@ -21,6 +21,7 @@ import {
   advisoryRenewExpiry,
   createAdvisoryClaimResource,
 } from '../advisory-claim-resource';
+import { conversationError, EMPTY_CONVERSATION } from '../ai-conversation';
 import { configuredAiToolOrder, usesDefaultDrive } from '../ai-provider-defaults';
 import {
   Api,
@@ -159,6 +160,13 @@ import {
 import { createComposerRestoreIntent } from '../composer-restore-intent';
 import { createConfirmation } from '../confirmation';
 import { type MenuTrigger, viewportSafePointerPosition } from '../context-menu-position';
+import {
+  chatContinueView,
+  type ChatLimitSubject,
+  haltContinueTool,
+  isLimitHalt,
+  trackLimitBlockedChats,
+} from '../continue-offer';
 import { withControlledOpen } from '../controlled-open';
 import { createConversationUnreadTracker, trackDocumentVisibility } from '../conversation-unread';
 import { copyText } from '../copy-text';
@@ -293,6 +301,7 @@ import { findSelectedJob } from '../job-selection';
 import { collectionShowsJobs } from '../jobs-resource';
 import { stringArray, tryParseJson } from '../json-value';
 import { isAppleShortcutPlatform, loadShortcutOverrides, type ShortcutChord } from '../keyboard-shortcuts';
+import { createLaunchAvailability } from '../launch-availability';
 import { createLiveStateStore } from '../live-state';
 import { localBridge } from '../local-bridge-client';
 import { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
@@ -1572,6 +1581,7 @@ export async function startHotSheetWebClient() {
     selectConversationEffort,
     selectConversationPermissionMode,
     selectConversationProvider,
+    continueConversation,
     openManualModel,
     restoreCommandEditorAfterManualModel,
     aiLaunchConfiguration,
@@ -1693,6 +1703,54 @@ export async function startHotSheetWebClient() {
     notificationsPaused,
     setNotificationsPaused,
   } = permissionsController;
+  // HS2-NAR3Y0: the launch availability of the projects that show a blocked chat or a limit halt,
+  // read once and then on `tool_capacity` events, and the chats that failed while their provider
+  // read Limited (their failure hides once it reads Available again).
+  const launchAvailability = createLaunchAvailability((projectId) => {
+    const target = projects.peek().find((item) => item.id === projectId);
+    return target
+      ? new Api(target.apiPath).launchAvailability(projectId)
+      : Promise.reject(new Error('The project is closed.'));
+  });
+  const limitBlockedChats = signal<ReadonlySet<string>>(new Set());
+  const disposeLaunchAvailabilityRetain = effect(() => {
+    void conversationRenderRevision.value;
+    const conversations = conversationStates.peek(),
+      wanted = new Set<string>(),
+      subjects: (ChatLimitSubject & { projectId: string })[] = [];
+    for (const [projectId, chats] of Object.entries(terminalDrawerChatsByProject.value)) {
+      const connections = driveConnectionsByProject.value[projectId] ?? [];
+      for (const chat of chats) {
+        if (chat.readOnly) continue;
+        const error = conversationError(
+          conversations[chat.connectionId] ?? EMPTY_CONVERSATION,
+          connections.find((item) => item.id === chat.connectionId),
+        );
+        subjects.push({ projectId, connectionId: chat.connectionId, tool: chat.tool, ...(error ? { error } : {}) });
+        if (error) wanted.add(projectId);
+      }
+    }
+    for (const group of terminalGroups.value)
+      if (group.sessions.some((session) => session.halt && isLimitHalt(session.halt.error_type)))
+        wanted.add(group.projectId);
+    launchAvailability.retain([...wanted]);
+    const next = trackLimitBlockedChats(
+      limitBlockedChats.peek(),
+      subjects,
+      (chat) => launchAvailability.readings.value[chat.projectId],
+      launchAvailability.clock.value,
+    );
+    if (next !== limitBlockedChats.peek()) limitBlockedChats.value = next;
+  });
+  /** What a chat shows (HS2-NAR3Y0): its failure while still relevant, and the Continue provider. */
+  function chatContinue(projectId: string, connectionId: string, tool: string, error: string | undefined) {
+    return chatContinueView(
+      { connectionId, tool, ...(error ? { error } : {}) },
+      limitBlockedChats.value,
+      launchAvailability.reading(projectId),
+      launchAvailability.clock.value,
+    );
+  }
   const haltedSessionsController = createHaltedSessionsController({
     restoring: () => projectRestorePendingRoots.value.length > 0,
     unresolvedProjects: () =>
@@ -1711,6 +1769,19 @@ export async function startHotSheetWebClient() {
         terminalDrawerChatsByProject.value,
         driveConnectionsByProject.value,
         conversationStates.peek(),
+        {
+          chat: chatContinue,
+          halt: (projectId, session) =>
+            session.halt
+              ? haltContinueTool(
+                  session.halt,
+                  session.tool,
+                  launchAvailability.reading(projectId),
+                  launchAvailability.clock.value,
+                )
+              : undefined,
+          label: aiToolLabel,
+        },
       );
     },
     paused: () => notificationsPaused.value,
@@ -1724,6 +1795,17 @@ export async function startHotSheetWebClient() {
     open: (episode) => {
       if (episode.kind === 'chat') openGridAIChat(episode.projectId, episode.sessionId);
       else openTerminalInProject(`${episode.projectId}:${episode.sessionId}`);
+    },
+    // HS2-NAR3Y0: Continue goes to the halted session's project, then opens a new session on the
+    // named provider: a chat seeded with the transcript, or a new AI shell (seeding it is HS2-7NSYRN).
+    // The original stays.
+    continueElsewhere: (episode) => {
+      const tool = episode.continueWith?.tool;
+      if (!tool) return;
+      if (episode.kind === 'chat') openGridAIChat(episode.projectId, episode.sessionId);
+      else openTerminalInProject(`${episode.projectId}:${episode.sessionId}`);
+      if (episode.kind === 'chat' && episode.connectionId) void continueConversation(episode.connectionId, tool);
+      else void createProjectTerminal(normalizedAiSelection({ tool }));
     },
     answer: async (episode, answers) => {
       const current = projects.peek().find((item) => item.id === episode.projectId);
@@ -6081,6 +6163,7 @@ export async function startHotSheetWebClient() {
     remoteProviderUsage,
     jobs,
     driveContext,
+    launchAvailability,
     standbySettings: { applyEvents: standby.applySettingsEvents, resync: standby.resyncSettings },
     featureSettings: { applyEvents: featureAreas.applyEvents, resync: featureAreas.resync },
     browserGrants,
@@ -7516,6 +7599,7 @@ export async function startHotSheetWebClient() {
       projects,
       project,
       driveContextReading: (projectId, connectionId) => driveContext.reading(projectId, connectionId),
+      chatContinue,
       shellMode,
       statsProjectId,
       confidenceReportByProject,
@@ -9249,6 +9333,7 @@ export async function startHotSheetWebClient() {
     sendConversationTurn,
     stopConversation,
     selectConversationProvider,
+    continueConversation,
     selectConversationModel,
     selectConversationEffort,
     selectConversationPermissionMode,
@@ -9960,6 +10045,8 @@ export async function startHotSheetWebClient() {
       disposeJobTicketExclusion();
       disposeDriveContextRetain();
       driveContext.dispose();
+      disposeLaunchAvailabilityRetain();
+      launchAvailability.dispose();
       disposeJobsClock();
       jobsClockTimer.stop();
       jobs.dispose();

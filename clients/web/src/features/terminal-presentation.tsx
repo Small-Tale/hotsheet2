@@ -27,6 +27,7 @@ import type { CompactionPreviewState, RepositorySizeState } from '../components/
 import type { StatsDashboardState } from '../components/stats-dashboard';
 import { type MobileMagnifiedTerminal, type TerminalDashboardGroup } from '../components/terminal-dashboard';
 import { type TerminalDrawerChatTab, type TerminalDrawerProps } from '../components/terminal-drawer';
+import type { ChatContinueView } from '../continue-offer';
 import type { PendingDrawerTab } from '../drawer-tab-order';
 import { CONTEXT_TEXT_MIN_DRAWER_WIDTH, contextReadingView } from '../drive-context-reading';
 import type { Project } from '../interactions/types';
@@ -59,6 +60,11 @@ export interface TerminalPresentationDependencies {
   drawerAccessNotice?: (projectId: string) => DrawerAccessNotice | undefined;
   /** HS2-RH6AJ3: a driven chat's latest context reading. */
   driveContextReading?: (projectId: string, connectionId: string) => DriveContextUsage | undefined;
+  /**
+   * HS2-NAR3Y0: what a chat shows for its failure: hidden once a limit failure's provider reads
+   * Available again, and the provider "Continue with" names while it still reads Limited.
+   */
+  chatContinue?: (projectId: string, connectionId: string, tool: string, error: string | undefined) => ChatContinueView;
   terminals: {
     terminalGroups: Signal<TerminalDashboardGroup[]>;
     terminalGridFullscreen: Signal<boolean>;
@@ -126,6 +132,18 @@ export interface TerminalPresentationDependencies {
 }
 /** Project terminal/chat surfaces from live feature owners during the root render. */
 export function createTerminalPresentation(dependencies: TerminalPresentationDependencies) {
+  /** A chat's shown failure and Continue offer (HS2-NAR3Y0); without the dependency, today's failure. */
+  function chatFailure(projectId: string, connectionId: string, tool: string, error: string | undefined) {
+    const view = dependencies.chatContinue
+      ? dependencies.chatContinue(projectId, connectionId, tool, error)
+      : { ...(error ? { error } : {}) };
+    return {
+      error: view.error,
+      continueWith: view.continueWith
+        ? { tool: view.continueWith, label: dependencies.ai.aiToolLabel(view.continueWith) }
+        : undefined,
+    };
+  }
   const {
     projects,
     project,
@@ -279,7 +297,8 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
             name: chat.name,
             tool: aiToolLabel(chat.tool),
             busy: connection?.busy ?? false,
-            error: conversationError(state, connection),
+            error: chatFailure(group.projectId, chat.connectionId, chat.tool, conversationError(state, connection))
+              .error,
             summary: chatTurnText(
               group.projectId,
               chat.connectionId,
@@ -367,6 +386,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
           ),
           turnProgress = chatTurnProgress(current.id, chat.connectionId, state, connection),
           turnText = chatTurnText(current.id, chat.connectionId, state, turnProgress),
+          failure = chatFailure(current.id, chat.connectionId, chat.tool, conversationError(state, connection)),
           conversation: AIConversationProps = {
             open: true,
             presentation: 'embedded',
@@ -389,7 +409,8 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
             ),
             activity: state.activity,
             totalUsage: conversationUsage(state),
-            error: conversationError(state, connection),
+            error: failure.error,
+            continueWith: failure.continueWith,
             providerId: chat.tool,
             providers: aiToolOptions(),
             canChangeProvider: !chat.readOnly && aiTools.value.length > 1,
@@ -415,7 +436,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
           name: chat.name,
           tool,
           busy: connection?.busy ?? false,
-          error: conversationError(state, connection),
+          error: failure.error,
           summary: turnText.summary,
           permissionMode: activePermissionMode(selection.permissionModes, selection.permissionMode),
           content: <AIConversation {...conversation} />,
@@ -500,7 +521,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
           ),
           activity: state.activity,
           totalUsage: conversationUsage(state),
-          error: conversationError(state, connection),
+          ...chatFailure(current.id, connectionId, connection.tool, conversationError(state, connection)),
           feedbackAvailable: canGiveFeedback(),
           sidecar:
             permissionSidecar || repairSidecar ? (

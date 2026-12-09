@@ -37,6 +37,8 @@ export const COMMANDS_AND_AI_ACTIONS = {
   sendConversationTurn: action('send-conversation-turn'),
   stopConversation: action('stop-conversation'),
   selectConversationProvider: action('select-conversation-provider'),
+  /** HS2-NAR3Y0: continue a chat whose provider is at its limit on the next available one. */
+  continueConversationElsewhere: action('continue-conversation-elsewhere'),
   selectConversationModel: action('select-conversation-model'),
   selectConversationEffort: action('select-conversation-effort'),
   selectConversationPermissionMode: action('select-conversation-permission-mode'),

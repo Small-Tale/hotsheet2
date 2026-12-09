@@ -4399,10 +4399,32 @@ its limit." A default AI shell does the same (HS2-3NE8RA): `POST /terminals` `co
 (never with `command` or `shell_command`) walks the order of the project containing `cwd`, each
 provider with its own saved model and effort, and the terminal reply carries the started `tool`
 and the same `launch` outcome; the client names the tab from that tool ("Claude 1") and shows the
-same toast. Drive and first-turn limits (HS2-E0QB55), the
-Continue action on blocked chats and limit halts (HS2-NAR3Y0) follow in their own slices. The CLI
+same toast. Drive and first-turn limits (HS2-E0QB55) follow in their own slice. The CLI
 `launch`, `trigger` and `work` commands take the same order when their tool argument is omitted
 (HS2-XYX602, [13](13-drive-transport-interface.md) §13.13).
+
+**Continue with the next available provider (HS2-NAR3Y0).** `GET
+/checkouts/{reference}/ai/launch-availability` lists the checkout's saved order (installed providers
+only, default first), each with the machine capacity reading default launches use: `available`,
+`limited` (with `until_ms`), `degraded`, or `unknown`. A limited reading whose reset has passed no
+longer reads Limited. Recording a capacity signal that changes a tool's reading sends a host
+`tool_capacity` change event (latest-only; its id is the tool), so a client reads the order again
+only then; a usage signal that only adds cost sends nothing. A driven chat turn that fails with a
+structured provider limit (Claude's assistant failure, no error type) now records that limit too,
+with its plausible reset time. The client uses the reading this way:
+
+- **Offer.** A chat whose provider reads Limited shows **Continue with <next>** on its Conversation
+  Unavailable banner. A terminal's limit halt (a typed `rate_limit`, `rate_limit_exceeded` or
+  `usage_limit_exceeded` halt) shows it in the halt popup while the tool still reads Limited.
+  "Next" is the first provider in the saved order that is not the blocked one and does not read
+  Limited; Degraded and Unknown count. With none, there is no action.
+- **Continue.** Continue opens a new session on that provider, never automatically. A chat gets a
+  new chat seeded with the transcript, the same seed as the provider switch (HS2-PRBGRB). A
+  terminal gets a new AI shell; seeding a terminal's transcript is HS2-7NSYRN. The original chat or
+  terminal stays as it is.
+- **Recovery.** Retrying the original chat is never blocked. Once the provider reads Available
+  again (its reset passed, a later turn succeeded, or a recovery signal arrived), the offer hides,
+  and so does the failure of a chat that failed while its provider read Limited.
 
 Sync-repair launches follow the same order (HS2-ZX9CKC): the server and the
 headless CLI start the first configured, installed and allowed tool not already

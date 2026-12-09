@@ -349,8 +349,21 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
    * on it. Providers keep separate sessions, so this opens a fresh chat for the target provider.
    */
   async function selectConversationProvider(providerId: string) {
-    const current = project(),
-      connectionId = conversationConnectionId.value;
+    const connectionId = conversationConnectionId.value;
+    if (connectionId) await moveConversationToProvider(connectionId, providerId, 'switch');
+  }
+
+  /**
+   * HS2-NAR3Y0: "Continue with" the next available provider on a chat at its limit. It is the
+   * provider switch above for that chat: a new chat on the named provider (an explicit pick, so it
+   * never falls back), seeded with the transcript. The original chat stays as it is.
+   */
+  async function continueConversation(connectionId: string, providerId: string) {
+    await moveConversationToProvider(connectionId, providerId, 'continue');
+  }
+
+  async function moveConversationToProvider(connectionId: string, providerId: string, mode: 'switch' | 'continue') {
+    const current = project();
     if (!current || !connectionId || !providerId) return;
     const from = conversationAiSelection(connectionId);
     if (providerId === from.tool) return;
@@ -371,7 +384,11 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
     if (!tab || project()?.id !== current.id) return;
     const newConnectionId = tab.connectionId;
     if (!hasHistory) {
-      showToast(`Switched this chat to ${aiToolLabel(providerId)}.`);
+      showToast(
+        mode === 'continue'
+          ? `Opened a ${aiToolLabel(providerId)} chat.`
+          : `Switched this chat to ${aiToolLabel(providerId)}.`,
+      );
       return;
     }
     const connection = (driveConnectionsByProject.value[current.id] ?? []).find((item) => item.id === newConnectionId);
@@ -402,7 +419,11 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
             .filter((item) => item.id !== updated.id)
             .concat(updated),
         };
-      showToast(`Re-seeded ${aiToolLabel(providerId)} with the ${aiToolLabel(from.tool)} transcript.`);
+      showToast(
+        mode === 'continue'
+          ? `Continued on ${aiToolLabel(providerId)} with the ${aiToolLabel(from.tool)} transcript.`
+          : `Re-seeded ${aiToolLabel(providerId)} with the ${aiToolLabel(from.tool)} transcript.`,
+      );
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
       updateConversation(newConnectionId, (value) => ({
@@ -673,6 +694,7 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
     selectConversationPermissionMode,
     aiToolOptions,
     selectConversationProvider,
+    continueConversation,
     openManualModel,
     restoreCommandEditorAfterManualModel,
     aiLaunchConfiguration,

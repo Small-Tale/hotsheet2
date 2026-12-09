@@ -1,6 +1,7 @@
 import { conversationError, type ConversationState } from './ai-conversation';
 import type { TerminalQuestion, ToolConnection } from './api';
 import type { TerminalDashboardGroup, TerminalDashboardSession } from './components/terminal-dashboard';
+import type { ChatContinueView } from './continue-offer';
 import type { Project } from './interactions/types';
 import type { DrawerAIChat } from './project-drive';
 
@@ -13,6 +14,21 @@ export interface HaltedSessionEpisode {
   sessionName: string;
   message: string;
   question?: TerminalQuestion;
+  /** A chat episode's connection, for its Continue action (HS2-NAR3Y0). */
+  connectionId?: string;
+  /** HS2-NAR3Y0: the provider a limit halt can continue on, while its own reads Limited. */
+  continueWith?: { tool: string; label: string };
+}
+
+/**
+ * HS2-NAR3Y0: what a limit offers. `chat` is the blocked-chat view (its failure hides once the
+ * provider reads Available again); `halt` names the provider a terminal's limit halt can
+ * continue on; `label` names a provider for people.
+ */
+export interface HaltedSessionOffers {
+  chat: (projectId: string, connectionId: string, tool: string, error: string | undefined) => ChatContinueView;
+  halt: (projectId: string, session: Pick<TerminalDashboardSession, 'halt' | 'tool'>) => string | undefined;
+  label: (tool: string) => string;
 }
 
 /** Only currently halted terminals and completed failed turns are interruptive episodes. */
@@ -22,7 +38,9 @@ export function projectHaltedSessions(
   chats: Readonly<Record<string, DrawerAIChat[]>>,
   connections: Readonly<Record<string, ToolConnection[]>>,
   conversations: Readonly<Record<string, ConversationState>>,
+  offers?: HaltedSessionOffers,
 ): HaltedSessionEpisode[] {
+  const continueWith = (tool: string | undefined) => (tool && offers ? { tool, label: offers.label(tool) } : undefined);
   return projects.flatMap((project) => [
     ...(groups.find((group) => group.projectId === project.id)?.sessions ?? []).flatMap(
       (session): HaltedSessionEpisode[] =>
@@ -36,6 +54,7 @@ export function projectHaltedSessions(
                 sessionId: session.id,
                 sessionName: session.title ?? session.id,
                 message: session.halt.message,
+                ...withContinue(continueWith(offers?.halt(project.id, session))),
               },
             ]
           : session.question
@@ -59,7 +78,9 @@ export function projectHaltedSessions(
       const projectConnections = connections[project.id] as ToolConnection[] | undefined,
         assistant = [...state.messages].reverse().find((message) => message.role === 'assistant'),
         connection = projectConnections?.find((item) => item.id === chat.connectionId),
-        message = conversationError(state, connection);
+        failure = conversationError(state, connection),
+        view = offers ? offers.chat(project.id, chat.connectionId, chat.tool, failure) : { error: failure },
+        message = view.error;
       if (assistant?.status !== 'failed' || !message) return [];
       return [
         {
@@ -70,10 +91,16 @@ export function projectHaltedSessions(
           sessionId: chat.id,
           sessionName: chat.name,
           message,
+          connectionId: chat.connectionId,
+          ...withContinue(continueWith(view.continueWith)),
         },
       ];
     }),
   ]);
+}
+
+function withContinue(value: HaltedSessionEpisode['continueWith']) {
+  return value ? { continueWith: value } : {};
 }
 
 /**

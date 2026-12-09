@@ -47,6 +47,8 @@ export const NOTIFICATIONS_AND_LINKS_ACTIONS = {
   confirmDeleteSelectedPermissionRules: action('confirm-delete-selected-permission-rules'),
   dismissAppError: action('dismiss-app-error'),
   openHaltedSession: action('open-halted-session'),
+  /** HS2-NAR3Y0: continue a limit-halted session on the next available provider. */
+  continueHaltedSession: action('continue-halted-session'),
   dismissHaltedSession: action('dismiss-halted-session'),
   /** Present a project's halted or questioning AI session again from its tab menu (HS2-QEWM8K) or phone Project Actions (HS2-7G57F8). */
   showWaitingSession: action('show-waiting-session'),

@@ -21112,6 +21112,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/ai/launch-availability:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: read_launch_availability
+      description:
+        The checkout's saved AI provider order (default first, then its backups; installed providers only), each with
+        this machine's capacity reading as default launches see it (HS2-NAR3Y0). A Limited provider carries its reset
+        time; a reset that has passed no longer reads Limited. A host `tool_capacity` change event (its id the tool)
+        says a reading changed. The client offers "Continue with <next available>" on a blocked chat or a limit halt
+        from it, and hides the offer once the provider reads Available again.
+      responses:
+        '200':
+          description: The saved provider order with each provider's capacity reading.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaunchAvailability'
+        '404':
+          description: The checkout is unknown.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
   /checkouts/{reference}/settings:
     parameters:
       - name: reference
@@ -40804,6 +40838,33 @@ components:
             count:
               type: integer
           additionalProperties: false
+      additionalProperties: false
+    LaunchAvailability:
+      type: object
+      required:
+        - providers
+      properties:
+        providers:
+          type: array
+          items:
+            type: object
+            required:
+              - tool
+              - state
+            properties:
+              tool:
+                type: string
+              state:
+                type: string
+                enum:
+                  - available
+                  - limited
+                  - degraded
+                  - unknown
+              until_ms:
+                type: integer
+                format: int64
+            additionalProperties: false
       additionalProperties: false
     DriveLaunchOutcome:
       type: object

@@ -87,6 +87,12 @@ export interface AIConversationProps {
   activity?: ConversationActivity[];
   totalUsage?: ConversationUsage;
   error?: string;
+  /**
+   * HS2-NAR3Y0: the provider this chat can continue on while its own is at its limit. The
+   * Conversation Unavailable banner offers "Continue with <label>" as a secondary action; the
+   * composer stays enabled, so retrying this chat is never blocked.
+   */
+  continueWith?: { tool: string; label: string };
   feedbackAvailable?: boolean;
   presentation?: 'dialog' | 'embedded';
   /**
@@ -680,6 +686,23 @@ export function AIConversation(props: AIConversationProps) {
               icon={<LucideIcon icon={CircleAlert} name="circle-alert" size={17.6} />}
               title="Conversation Unavailable"
               detail={error}
+              action={
+                props.continueWith ? (
+                  <Button
+                    size="compact"
+                    shape="pill"
+                    emphasis="secondary"
+                    tone="neutral"
+                    action={COMMANDS_AND_AI_ACTIONS.continueConversationElsewhere.value}
+                    rootAttributes={{
+                      'data-continue-tool': props.continueWith.tool,
+                      'data-connection-id': props.selectionId,
+                    }}
+                  >
+                    {`Continue with ${props.continueWith.label}`}
+                  </Button>
+                ) : undefined
+              }
             />
           )}
         </div>

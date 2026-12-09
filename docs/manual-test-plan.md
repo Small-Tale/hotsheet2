@@ -2520,3 +2520,24 @@ and let an Ably remote-change subscription connect. Each must succeed. The Clien
 the hybrid post-quantum X25519MLKEM768 key exchange, about 1 KB larger. A middlebox that rejects
 it shows as a TLS handshake failure, and rustls does not retry with a smaller ClientHello, so
 record the network and endpoint in a bug.
+
+## Continue with the next available provider (HS2-NAR3Y0)
+
+On the rebuilt app, set a default AI provider with at least one backup in Project Settings → AI tools.
+Use a real account that is at its usage limit, or a synthetic tool as in
+`clients/web/tests/continue-next-provider.spec.ts`. Check each case:
+
+- **The offer.** Send a turn in a drawer AI chat. The Conversation Unavailable banner shows
+  **Continue with <backup>** as a secondary pill. The halt popup shows the same action before
+  **Open session**. Nothing switches by itself, and the message field still accepts a retry.
+- **Continue.** Continue opens a new chat tab named for the backup, which receives the transcript as
+  context. The original tab stays, and its banner still offers Continue while the provider is
+  limited.
+- **Recovery.** Wait past the limit's stated reset time, or add credit outside Hot Sheet and retry
+  the original chat. Once the turn succeeds, or the reset passes, the banner, the tab's failure
+  indicator and the Continue action disappear without a reload.
+- **A terminal limit halt.** A limit halt of an AI terminal offers Continue in the halt popup. It
+  opens a new AI shell on the backup; the halted terminal stays.
+- **No backup available.** When every provider is limited, the banner has no action.
+
+Check 1440, 900 and 390 widths in both color schemes, in Chromium and Safari/WebKit.

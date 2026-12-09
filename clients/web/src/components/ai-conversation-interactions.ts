@@ -58,6 +58,8 @@ export interface AiConversationBindings {
   readonly send: (connectionId?: string) => void;
   readonly stop: () => void;
   readonly selectProvider: (id: string) => void;
+  /** HS2-NAR3Y0: continue a chat whose provider is at its limit on `tool`, in a new chat. */
+  readonly continueElsewhere?: (connectionId: string, tool: string) => void;
   readonly selectModel: (model: string) => void;
   readonly selectEffort: (effort: string) => void;
   /** Switch the chat's permission mode (HS2-NHRDMW). */
@@ -283,6 +285,12 @@ export function wireAiConversation(root: HTMLElement, bindings: AiConversationBi
   lifetime.add(
     delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.selectConversationProvider.selector, (_event, target) => {
       bindings.selectProvider(valueOf(target));
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.continueConversationElsewhere.selector, (_event, target) => {
+      const { connectionId, continueTool } = (target as HTMLElement).dataset;
+      if (connectionId && continueTool) bindings.continueElsewhere?.(connectionId, continueTool);
     }),
   );
   lifetime.add(

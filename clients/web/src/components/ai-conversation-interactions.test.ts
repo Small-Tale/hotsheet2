@@ -38,6 +38,7 @@ const bindings = () => ({
   send: vi.fn<(connectionId?: string) => void>(),
   stop: vi.fn(),
   selectProvider: vi.fn(),
+  continueElsewhere: vi.fn(),
   selectModel: vi.fn(),
   selectEffort: vi.fn(),
   openManualModel: vi.fn(),
@@ -549,5 +550,18 @@ describe('wireAiConversation (HS2-RWY78R)', () => {
     expect(state.selectProvider).toHaveBeenCalledWith('codex');
     expect(state.selectModel).toHaveBeenCalledWith('gpt-5.6');
     expect(state.selectEffort).toHaveBeenCalledWith('high');
+  });
+
+  it('routes Continue with the next provider to its chat and provider (HS2-NAR3Y0)', () => {
+    const state = bindings();
+    wireAiConversation({} as HTMLElement, state);
+    const button = (dataset: Record<string, string>) => ({ dataset }) as unknown as Element;
+    const click = handler('click', '[data-action="continue-conversation-elsewhere"]');
+    click(new Event('click'), button({ connectionId: 'c1', continueTool: 'claude' }));
+    expect(state.continueElsewhere).toHaveBeenCalledWith('c1', 'claude');
+    // A button missing either value does nothing.
+    click(new Event('click'), button({ connectionId: 'c1' }));
+    click(new Event('click'), button({ continueTool: 'claude' }));
+    expect(state.continueElsewhere).toHaveBeenCalledTimes(1);
   });
 });

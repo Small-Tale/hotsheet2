@@ -192,6 +192,7 @@ fn hs2_ma5vqa_change_kinds_route_to_the_channels_docs_40_assigns() {
         "host_health",
         "mcp_presence",
         "terminal_provider_usage",
+        "tool_capacity",
         "pairing_requests",
     ] {
         assert_eq!(route(kind), (ChannelName::Host, Delivery::Latest), "{kind}");

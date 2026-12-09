@@ -533,6 +533,10 @@ directories support conservative crash cleanup (HS2-N7G94F).
 Legacy idle notification selects the command or project AI provider first, then
 the first eligible configured backup. It queues one ticket and makes one optional
 notification attempt with that provider's settings (HS2-3WZT3W, [client behavior](06-clients.md)).
+A chat whose provider is at its limit, and a terminal's limit halt, offer "Continue with" the next
+available provider in the saved order: a new seeded chat or a new AI shell, never automatic. The
+offer and the limit failure hide once the provider reads Available again (HS2-NAR3Y0, shipped;
+terminal transcript seeding is HS2-7NSYRN, [05](05-ai-tool-plugins.md), [06](06-clients.md)).
 
 HS2-DJWTB0 adds transfer admission checks: both selected external
 sources are checked for disabled metadata before construction and again before ticket

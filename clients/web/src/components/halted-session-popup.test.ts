@@ -117,3 +117,38 @@ it('offers Minimize in the header of a question, never of a halt notice (HS2-Y1M
   expect(question.indexOf('data-prompt-minimize')).toBeLessThan(question.indexOf('</header>'));
   expect(halt).not.toContain('data-prompt-minimize');
 });
+
+it('offers Continue with the next provider beside Open session on a limit halt only (HS2-NAR3Y0)', () => {
+  const episode = {
+    key: 'limit',
+    kind: 'terminal' as const,
+    projectId: 'p',
+    projectName: 'Project',
+    sessionId: 't',
+    sessionName: 'Codex',
+    message: 'Usage limit reached.',
+  };
+  const offered = String(
+    HaltedSessionPopup({ episode: { ...episode, continueWith: { tool: 'claude', label: 'Claude Code' } } }),
+  );
+  const continueButton = /<button[^>]*data-action="continue-halted-session"[^>]*>[\s\S]*?<\/button>/.exec(offered)?.[0];
+  expect(continueButton).toContain('Continue with Claude Code');
+  expect(continueButton).toContain('data-halt-key="limit"');
+  expect(continueButton).toMatch(/data-emphasis="secondary"/);
+  // Opening the halted session stays the primary action, after Continue.
+  expect(offered).toMatch(/continue-halted-session[\s\S]*data-action="open-halted-session"/);
+  expect(String(HaltedSessionPopup({ episode }))).not.toContain('continue-halted-session');
+  // A question never offers Continue.
+  expect(
+    String(
+      HaltedSessionPopup({
+        episode: {
+          ...episode,
+          kind: 'question',
+          continueWith: { tool: 'claude', label: 'Claude Code' },
+          question: { question: 'Which?', tool_use_id: 'x', at: 'now' },
+        },
+      }),
+    ),
+  ).not.toContain('continue-halted-session');
+});

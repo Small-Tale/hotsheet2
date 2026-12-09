@@ -10,7 +10,7 @@ import { selectedId } from './components/demo-state';
 import type { DemoModule } from './demo-module';
 
 export const haltedSessionDemoVisible = signal(true),
-  haltedSessionDemoKind = signal<'terminal' | 'question'>('terminal'),
+  haltedSessionDemoKind = signal<'terminal' | 'limit' | 'question'>('terminal'),
   haltedSessionDemoResult = signal('The session remains halted after dismissing this prompt.');
 
 const haltedEpisode: HaltedSessionEpisode = {
@@ -21,6 +21,17 @@ const haltedEpisode: HaltedSessionEpisode = {
     sessionId: 'claude-main',
     sessionName: 'Claude main worker',
     message: 'Selected model is at capacity. Please try a different model.',
+  },
+  /** HS2-NAR3Y0: a usage-limit halt offers the next available provider beside Open session. */
+  limitEpisode: HaltedSessionEpisode = {
+    key: 'demo-limit',
+    kind: 'terminal',
+    projectId: 'demo',
+    projectName: 'Hot Sheet demo',
+    sessionId: 'codex-main',
+    sessionName: 'Codex main worker',
+    message: 'Usage limit reached. Your limit resets at 3:40 PM.',
+    continueWith: { tool: 'claude', label: 'Claude Code' },
   },
   /** A long question that wraps to two lines at popup width, a multi-select one and a free-text one
    * (HS2-VYE8TW). */
@@ -64,11 +75,22 @@ export function HaltedSessionPopupDemo() {
       <button type="button" data-reset-halt-demo="terminal">
         Show Halted Session
       </button>
+      <button type="button" data-reset-halt-demo="limit">
+        Show Limit Halt
+      </button>
       <button type="button" data-reset-halt-demo="question">
         Show Question
       </button>
       {haltedSessionDemoVisible.value && (
-        <HaltedSessionPopup episode={haltedSessionDemoKind.value === 'question' ? questionEpisode : haltedEpisode} />
+        <HaltedSessionPopup
+          episode={
+            haltedSessionDemoKind.value === 'question'
+              ? questionEpisode
+              : haltedSessionDemoKind.value === 'limit'
+                ? limitEpisode
+                : haltedEpisode
+          }
+        />
       )}
     </CatalogExample>
   );
@@ -78,8 +100,8 @@ export function HaltedSessionPopupDemo() {
 function wireHaltedSessionDemo(root: HTMLElement): () => void {
   const demoListeners = createScope();
   void delegate(root, 'click', '[data-reset-halt-demo]', (_event, target) => {
-    haltedSessionDemoKind.value =
-      (target as HTMLElement).dataset.resetHaltDemo === 'question' ? 'question' : 'terminal';
+    const kind = (target as HTMLElement).dataset.resetHaltDemo;
+    haltedSessionDemoKind.value = kind === 'question' || kind === 'limit' ? kind : 'terminal';
     haltedSessionDemoVisible.value = true;
   });
   // The demo answers locally; production sends the answer through features/halted-sessions.tsx.
@@ -95,6 +117,10 @@ function wireHaltedSessionDemo(root: HTMLElement): () => void {
       'Open session returns to the originating project and session without clearing its halt indicator.',
     ],
     [NOTIFICATIONS_AND_LINKS_ACTIONS.dismissHaltedSession, 'Prompt dismissed. The session remains halted.'],
+    [
+      NOTIFICATIONS_AND_LINKS_ACTIONS.continueHaltedSession,
+      'Continue opens a new Claude Code session; the halted session stays as it is.',
+    ],
     [
       NOTIFICATIONS_AND_LINKS_ACTIONS.returnTerminalQuestion,
       'Answer in terminal returns to the session so the question can be answered there.',

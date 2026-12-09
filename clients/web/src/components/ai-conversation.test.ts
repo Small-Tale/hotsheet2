@@ -324,6 +324,41 @@ describe('AIConversation', () => {
     expect(markup).toContain('The tool turn failed.');
   });
 
+  it('offers Continue with the next provider as a secondary banner action, keeping the composer (HS2-NAR3Y0)', () => {
+    const render = (continueWith?: { tool: string; label: string }) =>
+      String(
+        AIConversation({
+          open: true,
+          tool: 'Codex',
+          selectionId: 'connection-1',
+          messages: [{ id: 'one', role: 'assistant', content: 'The turn ended.', status: 'failed' }],
+          draft: 'Try again',
+          busy: false,
+          interruptible: false,
+          error: 'Codex reached its usage limit.',
+          ...(continueWith ? { continueWith } : {}),
+        }),
+      );
+    const offered = render({ tool: 'claude', label: 'Claude Code' });
+    const button = /<button[^>]*data-action="continue-conversation-elsewhere"[^>]*>[\s\S]*?<\/button>/.exec(
+      offered,
+    )?.[0];
+    expect(button).toBeDefined();
+    expect(button).toContain('Continue with Claude Code');
+    expect(button).toContain('data-continue-tool="claude"');
+    expect(button).toContain('data-connection-id="connection-1"');
+    expect(button).toMatch(/data-emphasis="secondary"/);
+    // The Continue action lives in the banner's action zone, after its copy.
+    expect(offered).toMatch(
+      /Conversation Unavailable[\s\S]*Codex reached its usage limit\.[\s\S]*continue-conversation-elsewhere/,
+    );
+    // Retrying the original chat is never blocked: the composer's send stays enabled.
+    expect(offered).toMatch(/data-action="send-conversation-turn"/);
+    expect(/<button[^>]*type="submit"[^>]*>/.exec(offered)?.[0]).not.toContain('disabled');
+    // Without a next provider (or once the provider recovers) there is no action.
+    expect(render()).not.toContain('continue-conversation-elsewhere');
+  });
+
   it('lets embedded conversations shrink within a narrow drawer', () => {
     expect(css).toMatch(
       /\.ai-conversation--embedded \{[^}]*width: 100%[^}]*min-width: 0[^}]*max-width: 100%[^}]*height: 100%[^}]*overflow: clip[^}]*box-sizing: border-box/,

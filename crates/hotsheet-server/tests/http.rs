@@ -37512,6 +37512,115 @@ async fn hs2_1d2jed_default_chat_starts_on_the_first_available_provider() {
     // Resuming a session needs its own tool.
     let (status, _) = create(serde_json::json!({"tool": "default", "session_id": "s"})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // HS2-QDNN1T: a drawer chat names its own new connection id; that is not a resume.
+    let (status, named_id) = create(serde_json::json!({
+        "tool": "default",
+        "connection_id": "hotsheet-drawer-chat-synthetic"
+    }))
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(named_id["id"], "hotsheet-drawer-chat-synthetic");
+    assert_eq!(named_id["launch"]["all_limited"], true);
+}
+
+/// HS2-NAR3Y0: `GET /checkouts/{reference}/ai/launch-availability` lists the checkout's saved
+/// provider order with each provider's capacity reading, and a limit reads Limited with its reset.
+#[tokio::test]
+async fn hs2_nar3y0_launch_availability_lists_the_order_with_each_reading() {
+    let (dir, state) = state();
+    let machine_home = state.machine_home().to_path_buf();
+    hotsheet_ticketing::Settings::with_global_home(dir.path(), &machine_home)
+        .set(
+            "ai.defaults",
+            serde_json::json!({"tool": ["claude", "codex"]}),
+            hotsheet_ticketing::Scope::Global,
+        )
+        .unwrap();
+    let checkout_dir = tempfile::tempdir().unwrap();
+    let router = app(state
+        .with_checkout_registry(dir.path().join("checkouts.json"))
+        .with_ai_tool_discovery(std::time::Duration::from_secs(3600), |_, _, _| {
+            ["codex", "claude"]
+                .into_iter()
+                .map(|id| hotsheet_plugins::AiToolDescriptor {
+                    id: id.into(),
+                    ..Default::default()
+                })
+                .collect()
+        }));
+    let opened = router
+        .clone()
+        .oneshot(authed(
+            "POST",
+            "/projects/open",
+            Some(&serde_json::json!({"root": checkout_dir.path()}).to_string()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(opened.status(), StatusCode::CREATED);
+    let checkout_id = body_json(opened).await["checkout"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let path = format!("/checkouts/{checkout_id}/ai/launch-availability");
+    let read = || {
+        let router = router.clone();
+        let path = path.clone();
+        async move {
+            let response = router.oneshot(authed("GET", &path, None)).await.unwrap();
+            (response.status(), body_json(response).await)
+        }
+    };
+    let (status, before) = read().await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        before,
+        serde_json::json!({"providers": [
+            {"tool": "claude", "state": "unknown"},
+            {"tool": "codex", "state": "unknown"},
+        ]})
+    );
+
+    let now_ms = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap();
+    hotsheet_ticketing::orchestration::ToolCapacityRegistry::new(&machine_home)
+        .record(
+            &hotsheet_ticketing::orchestration::LimitSignal {
+                tool: "claude".into(),
+                account: None,
+                kind: hotsheet_ticketing::orchestration::SignalKind::UsageLimit,
+                at_ms: now_ms,
+                resets_at_ms: Some(now_ms + 3_600_000),
+                cost_cents: None,
+                session: Some("claude-limit".into()),
+            },
+            now_ms,
+        )
+        .unwrap();
+    let (_, limited) = read().await;
+    assert_eq!(limited["providers"][0]["state"], "limited");
+    assert_eq!(
+        limited["providers"][0]["until_ms"],
+        serde_json::json!(now_ms + 3_600_000)
+    );
+    assert_eq!(limited["providers"][1]["state"], "unknown");
+
+    let response = router
+        .clone()
+        .oneshot(authed(
+            "GET",
+            "/checkouts/no-such-checkout/ai/launch-availability",
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
 /// HS2-3NE8RA: a default AI shell (`connect: "default"`) opens on the first provider of the saved

@@ -68,6 +68,10 @@ pub fn halt_signal(
 /// tool's structured failure line, [`hotsheet_aitools::structured_failure`]). It goes
 /// through [`halt_signal`], so it is a limit exactly when `is_usage_limit` says so; any
 /// other ending records nothing.
+///
+/// HS2-NAR3Y0: a turn whose transport reported a structured provider limit (Claude's
+/// assistant failure with its rejected window, `ProviderLimit`) is the same limit signal,
+/// with that limit's kind and its reset time when plausible. Its text is never read.
 pub fn driven_failure_signal(
     tool: &str,
     done: &hotsheet_aitools::DoneReason,
@@ -75,13 +79,29 @@ pub fn driven_failure_signal(
 ) -> Option<LimitSignal> {
     let hotsheet_aitools::DoneReason::Failed {
         message,
-        error_type: Some(error_type),
+        error_type,
+        provider_limit,
         ..
     } = done
     else {
         return None;
     };
-    halt_signal(tool, error_type, message.as_deref().unwrap_or(""), at)
+    if let Some(error_type) = error_type {
+        return halt_signal(tool, error_type, message.as_deref().unwrap_or(""), at);
+    }
+    let limit = provider_limit.as_ref()?;
+    let kind = match limit.kind {
+        hotsheet_ticketing::sync_ai::ProviderLimitKind::RateLimit => SignalKind::RateLimit,
+        hotsheet_ticketing::sync_ai::ProviderLimitKind::UsageLimit => SignalKind::UsageLimit,
+    };
+    let resets_at_ms = limit.resets_at_ms.filter(|ms| {
+        OffsetDateTime::from_unix_timestamp_nanos(i128::from(*ms) * 1_000_000)
+            .is_ok_and(|reset| crate::stuck_causes::plausible_reset(reset, at))
+    });
+    Some(LimitSignal {
+        resets_at_ms,
+        ..signal(tool, kind, at)?
+    })
 }
 
 /// HS2-WTSYQJ: the capacity signal for how a driven turn ended. A typed limit failure is
@@ -308,6 +328,7 @@ pub(crate) fn record(state: &AppState, signal: Option<LimitSignal>) {
     let Some(now_ms) = unix_ms(OffsetDateTime::now_utc()) else {
         return;
     };
+    let before = reading(state, &signal.tool, now_ms);
     if let Err(error) = hotsheet_orchestration::OrchestrationRuntime::record_tool_signal_at(
         state.machine_home(),
         &signal,
@@ -319,7 +340,53 @@ pub(crate) fn record(state: &AppState, signal: Option<LimitSignal>) {
             code = error.code(),
             "recording a tool capacity signal failed"
         );
+        return;
     }
+    // HS2-NAR3Y0: a changed reading is when a client's "Continue with <next available>"
+    // offer may appear or hide. A usage signal that only adds cost changes nothing, so a
+    // busy tool's turns send no events.
+    if reading(state, &signal.tool, now_ms) != before {
+        state.emit(crate::ChangeEvent {
+            cursor: None,
+            store: String::new(),
+            kind: TOOL_CAPACITY_EVENT.into(),
+            id: signal.tool.clone(),
+            slug: String::new(),
+            message: None,
+            activity: None,
+            assignment: None,
+            turn: None,
+            live: None,
+            milestone: None,
+        });
+    }
+}
+
+/// The host change event a changed tool capacity reading sends (HS2-NAR3Y0); its id is the
+/// tool. Clients read `GET /checkouts/{reference}/ai/launch-availability` again.
+pub(crate) const TOOL_CAPACITY_EVENT: &str = "tool_capacity";
+
+/// `tool`'s unattributed capacity reading at `now_ms`, as default launches see it.
+fn reading(
+    state: &AppState,
+    tool: &str,
+    now_ms: u64,
+) -> Option<hotsheet_ticketing::orchestration::CapacityState> {
+    let entries =
+        hotsheet_ticketing::orchestration::ToolCapacityRegistry::new(state.machine_home())
+            .entries()
+            .ok()?;
+    Some(
+        hotsheet_ticketing::orchestration::status_for(
+            &entries,
+            tool,
+            None,
+            hotsheet_ticketing::orchestration::SignalSupport::default(),
+            None,
+            now_ms,
+        )
+        .state,
+    )
 }
 
 #[cfg(test)]
@@ -664,5 +731,89 @@ mod tests {
         let mut undated = event(None, None);
         undated.ts = "yesterday".into();
         assert_eq!(usage_signal(&undated), None);
+    }
+
+    /// HS2-NAR3Y0: recording a signal sends one `tool_capacity` event when it changes the
+    /// tool's reading (limited, then recovered), and none for a duplicate.
+    #[test]
+    fn hs2_nar3y0_a_changed_reading_sends_one_tool_capacity_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = hotsheet_ticketing::FsStore::init_git(
+            dir.path().join("t.hs2"),
+            &hotsheet_ticketing::StoreMetadata::new("HS"),
+        )
+        .unwrap();
+        let state = AppState::new(store, "test-secret".into())
+            .unwrap()
+            .with_machine_home(dir.path().join("machine-home"));
+        let mut events = state.subscribe();
+        let mut capacity_events = || {
+            let mut found = Vec::new();
+            while let Ok(event) = events.try_recv() {
+                if event.kind == TOOL_CAPACITY_EVENT {
+                    found.push(event.id);
+                }
+            }
+            found
+        };
+        let now = OffsetDateTime::now_utc();
+        let now_ms = unix_ms(now).unwrap();
+        let limit = LimitSignal {
+            resets_at_ms: Some(now_ms + 3_600_000),
+            ..signal("codex", SignalKind::UsageLimit, now).unwrap()
+        };
+        record(&state, Some(limit.clone()));
+        assert_eq!(capacity_events(), ["codex"]);
+        // The identical signal again changes nothing.
+        record(&state, Some(limit));
+        assert!(capacity_events().is_empty());
+        // A later successful turn recovers the tool: one more event.
+        let later = now + time::Duration::seconds(1);
+        record(&state, recovered_signal("codex", later));
+        assert_eq!(capacity_events(), ["codex"]);
+    }
+
+    /// HS2-NAR3Y0: a driven turn that failed with a structured provider limit (no error
+    /// type, as Claude's transport reports it) is a limit signal with that limit's kind and
+    /// its plausible reset; an implausible reset is dropped, never guessed.
+    #[test]
+    fn hs2_nar3y0_a_structured_provider_limit_is_a_limit_signal() {
+        use hotsheet_aitools::DoneReason;
+        use hotsheet_ticketing::sync_ai::{ProviderLimit, ProviderLimitKind};
+        let failed = |kind, resets_at_ms| DoneReason::Failed {
+            exit_code: 1,
+            message: Some("Synthetic limit.".into()),
+            error_type: None,
+            provider_limit: Some(ProviderLimit {
+                kind,
+                resets_at_ms,
+                refused_before_execution: false,
+            }),
+        };
+        let usage = driven_failure_signal(
+            "claude",
+            &failed(ProviderLimitKind::UsageLimit, Some(AT_MS + 3_600_000)),
+            halted(),
+        )
+        .unwrap();
+        assert_eq!(
+            (usage.tool.as_str(), usage.kind, usage.resets_at_ms),
+            ("claude", SignalKind::UsageLimit, Some(AT_MS + 3_600_000))
+        );
+        let rate = driven_failure_signal(
+            "claude",
+            &failed(ProviderLimitKind::RateLimit, Some(AT_MS + 400 * 86_400_000)),
+            halted(),
+        )
+        .unwrap();
+        assert_eq!(
+            (rate.kind, rate.resets_at_ms),
+            (SignalKind::RateLimit, None)
+        );
+        // An untyped failure without a structured limit still records nothing.
+        assert_eq!(
+            driven_failure_signal("claude", &DoneReason::failed(1, "Synthetic."), halted()),
+            None
+        );
     }
 }

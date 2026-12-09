@@ -3084,6 +3084,10 @@ pub fn app(state: AppState) -> Router {
         .route("/drive/connections", post(create_drive_connection))
         .route("/drive/sessions", get(list_drive_sessions))
         .route(
+            "/checkouts/{reference}/ai/launch-availability",
+            get(routes::launch_provider_order::read_launch_availability),
+        )
+        .route(
             "/checkouts/{reference}/drive/connections/{id}",
             delete(delete_drive_connection),
         )

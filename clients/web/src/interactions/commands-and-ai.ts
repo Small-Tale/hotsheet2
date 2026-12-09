@@ -166,6 +166,8 @@ export interface CommandAndAiInteractionsDependencies {
   readonly sendConversationTurn: (connectionId?: string) => Promise<void>;
   readonly stopConversation: () => Promise<void>;
   readonly selectConversationProvider: (providerId: string) => Promise<void>;
+  /** HS2-NAR3Y0: Continue with the next available provider on a chat at its limit. */
+  readonly continueConversation: (connectionId: string, providerId: string) => Promise<void>;
   readonly selectConversationModel: (model: string) => void;
   readonly selectConversationEffort: (effort: string) => void;
   readonly selectConversationPermissionMode: (mode: string) => Promise<void>;
@@ -362,6 +364,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     sendConversationTurn,
     stopConversation,
     selectConversationProvider,
+    continueConversation,
     selectConversationModel,
     selectConversationEffort,
     selectConversationPermissionMode,
@@ -587,6 +590,9 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       },
       selectProvider: (id) => {
         void selectConversationProvider(id);
+      },
+      continueElsewhere: (connectionId, tool) => {
+        void continueConversation(connectionId, tool);
       },
       selectModel: selectConversationModel,
       selectEffort: selectConversationEffort,

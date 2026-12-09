@@ -1179,7 +1179,9 @@ async fn create_default_drive_connection(
     ),
     ApiError,
 > {
-    if request.session_id.is_some() || request.connection_id.is_some() {
+    // A client-chosen `connection_id` names a new chat (every drawer chat sends one); only a
+    // `session_id` resumes, and a resumed session belongs to its own tool (HS2-QDNN1T).
+    if request.session_id.is_some() {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "resuming a session needs its own tool, not the default",

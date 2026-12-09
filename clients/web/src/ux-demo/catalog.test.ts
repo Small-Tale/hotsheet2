@@ -8,6 +8,7 @@ import componentCatalogExtension from '../../ai/component-catalog-extension.json
 import { createDevApp } from '../dev-server';
 import {
   aiConversationChatHeight,
+  AIConversationDemo,
   aiConversationDemoOpen,
   aiConversationPresentation,
   aiConversationScenario,
@@ -38,6 +39,7 @@ import {
   transitionSide,
   transitionStyle,
 } from './content-transition-demo';
+import { haltedSessionDemoKind, HaltedSessionPopupDemo } from './halted-session-demo';
 import { QuickTicketComposerSettings } from './quick-ticket-composer-demo';
 import {
   repositoryDemoScenario,
@@ -952,6 +954,23 @@ describe('UX demo catalog', () => {
     } finally {
       readerFieldConflict.value = 'none';
     }
+  });
+
+  it('renders the limit states of the chat banner and halt popup with Continue (HS2-NAR3Y0)', () => {
+    aiConversationScenario.value = 'limited';
+    const chat = String(AIConversationDemo());
+    expect(chat).toContain('Conversation Unavailable');
+    expect(chat).toContain('data-action="continue-conversation-elsewhere"');
+    expect(chat).toContain('Continue with Claude');
+    aiConversationScenario.value = 'failed';
+    expect(String(AIConversationDemo())).not.toContain('continue-conversation-elsewhere');
+    resetAIConversationDemo();
+    haltedSessionDemoKind.value = 'limit';
+    const halt = String(HaltedSessionPopupDemo());
+    expect(halt).toContain('data-action="continue-halted-session"');
+    expect(halt).toContain('Continue with Claude Code');
+    haltedSessionDemoKind.value = 'terminal';
+    expect(String(HaltedSessionPopupDemo())).not.toContain('continue-halted-session');
   });
 
   it('offers Reset in the inspector, conversation, composer, and transition settings (HS2-X1SM48)', () => {

@@ -17,7 +17,7 @@ pub(crate) mod feedback_journal;
 pub(crate) mod feedback_session;
 pub(crate) mod groups;
 pub(crate) mod guidance;
-mod launch_provider_order;
+pub(crate) mod launch_provider_order;
 pub(crate) mod mcp_presence;
 pub(crate) mod milestones;
 pub(crate) mod notifiers;

@@ -158,6 +158,52 @@ pub fn ordered_launch_providers(
     }
 }
 
+/// HS2-NAR3Y0: one provider of the saved order with the capacity reading the default-launch
+/// walk uses, so the client can name the next available provider for a blocked chat or a limit
+/// halt, and hide that offer once the provider reads Available again.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ProviderAvailability {
+    pub tool: String,
+    /// `available`, `limited`, `degraded` or `unknown` ([`CapacityState::code`]).
+    pub state: &'static str,
+    /// When a limited provider's limit resets, in Unix milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until_ms: Option<u64>,
+}
+
+/// The saved order (default first, then its backups; installed providers only), each with its
+/// machine capacity reading at `now_ms`. A Limited reading whose reset has passed reads as the
+/// record's later state, exactly as [`ordered_launch_providers`] sees it.
+pub fn launch_availability(
+    saved: &AiToolDefaults,
+    installed: &[AiToolDescriptor],
+    entries: &[CapacityEntry],
+    now_ms: u64,
+) -> Vec<ProviderAvailability> {
+    ordered_providers(&saved.tool, (None, None), saved, installed)
+        .into_iter()
+        .map(|provider| {
+            let state = status_for(
+                entries,
+                &provider.tool,
+                None,
+                SignalSupport::default(),
+                None,
+                now_ms,
+            )
+            .state;
+            ProviderAvailability {
+                tool: provider.tool,
+                state: state.code(),
+                until_ms: match state {
+                    CapacityState::Limited { until_ms } => Some(until_ms),
+                    _ => None,
+                },
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,5 +314,50 @@ mod tests {
         let order = ordered_launch_providers(&saved(), &[], &[], NOW);
         assert!(order.candidates.is_empty());
         assert!(!order.outcome.all_limited);
+    }
+
+    #[test]
+    fn hs2_nar3y0_availability_lists_the_saved_order_with_each_reading() {
+        let installed = [
+            descriptor("codex"),
+            descriptor("claude"),
+            descriptor("gemini"),
+        ];
+        let entries = [limited("claude", NOW + 60_000)];
+        let readings = launch_availability(&saved(), &installed, &entries, NOW);
+        assert_eq!(
+            readings,
+            [
+                ProviderAvailability {
+                    tool: "claude".into(),
+                    state: "limited",
+                    until_ms: Some(NOW + 60_000),
+                },
+                ProviderAvailability {
+                    tool: "codex".into(),
+                    state: "unknown",
+                    until_ms: None,
+                },
+                ProviderAvailability {
+                    tool: "gemini".into(),
+                    state: "unknown",
+                    until_ms: None,
+                },
+            ]
+        );
+        // Once the reset passes the provider no longer reads Limited (the maintainer's note).
+        let later = launch_availability(&saved(), &installed, &entries, NOW + 61_000);
+        assert_ne!(later[0].state, "limited");
+        assert_eq!(later[0].until_ms, None);
+    }
+
+    #[test]
+    fn hs2_nar3y0_availability_skips_uninstalled_providers() {
+        let readings = launch_availability(&saved(), &[descriptor("gemini")], &[], NOW);
+        assert_eq!(
+            readings.iter().map(|r| r.tool.as_str()).collect::<Vec<_>>(),
+            ["gemini"]
+        );
+        assert!(launch_availability(&saved(), &[], &[], NOW).is_empty());
     }
 }

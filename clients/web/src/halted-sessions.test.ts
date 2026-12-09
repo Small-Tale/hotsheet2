@@ -200,6 +200,54 @@ describe('halt episode projection', () => {
     expect(inbox.visible(false, false)).toBeUndefined();
   });
 
+  it('offers Continue on limit halts and hides a recovered chat limit (HS2-NAR3Y0)', () => {
+    const groups = [
+      {
+        projectId: 'p',
+        sessions: [
+          {
+            id: 't',
+            title: 'Codex',
+            tool: 'codex',
+            halt: { at: 'one', error_type: 'usage_limit_exceeded', message: 'Limit' },
+          },
+          { id: 'u', title: 'Other', tool: 'claude', halt: { at: 'two', error_type: 'overloaded', message: 'Busy' } },
+        ],
+      },
+    ] as TerminalDashboardGroup[];
+    const connections = { p: [{ id: 'c', busy: false } as ToolConnection] };
+    const offers = (chatView: { error?: string; continueWith?: string }) => ({
+      chat: () => chatView,
+      halt: (_projectId: string, session: { halt?: { error_type: string }; tool?: string }) =>
+        session.halt?.error_type === 'usage_limit_exceeded' ? 'claude' : undefined,
+      label: (tool: string) => (tool === 'claude' ? 'Claude Code' : tool),
+    });
+    const limited = projectHaltedSessions(
+      projects,
+      groups,
+      chats,
+      connections,
+      { c: failed },
+      offers({
+        error: 'Capacity',
+        continueWith: 'claude',
+      }),
+    );
+    expect(limited).toMatchObject([
+      { kind: 'terminal', sessionId: 't', continueWith: { tool: 'claude', label: 'Claude Code' } },
+      { kind: 'terminal', sessionId: 'u' },
+      { kind: 'chat', connectionId: 'c', continueWith: { tool: 'claude', label: 'Claude Code' } },
+    ]);
+    expect(limited[1]).not.toHaveProperty('continueWith');
+    // The chat's provider reads Available again: its limit failure is no longer an episode.
+    const recovered = projectHaltedSessions(projects, groups, chats, connections, { c: failed }, offers({}));
+    expect(recovered.map((episode) => episode.kind)).toEqual(['terminal', 'terminal']);
+    // A failure the offer keeps, without a next provider, stays an episode without Continue.
+    const kept = projectHaltedSessions(projects, [], chats, connections, { c: failed }, offers({ error: 'Capacity' }));
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).not.toHaveProperty('continueWith');
+  });
+
   it('requires the latest assistant to have completed failure, suppressing retryable errors and in-flight retries', () => {
     const project = (state: ConversationState, busy = false) =>
       projectHaltedSessions(
