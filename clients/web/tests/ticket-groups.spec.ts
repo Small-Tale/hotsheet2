@@ -6,6 +6,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { FullTicket } from '../src/api';
+import { appCommandModifier } from './engine-input';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, type RealTicketFixtureContext, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -353,7 +354,7 @@ test('HS2-TX17CM adds tickets to a new or existing group and removes them', asyn
     };
     // Multi-select two ungrouped tickets, then New Group… from the context menu.
     await rowOf(view, terminal.slug).click();
-    await rowOf(view, keyboard.slug).click({ modifiers: ['ControlOrMeta'] });
+    await rowOf(view, keyboard.slug).click({ modifiers: [await appCommandModifier(page)] });
     await rowOf(view, keyboard.slug).click({ button: 'right' });
     await openGroupSubmenu();
     // New Group… and Automatic (HS2-4C32A0) come first, then the existing groups.
@@ -417,7 +418,7 @@ test('HS2-TX17CM adds tickets to a new or existing group and removes them', asyn
     await expect(created.locator('[data-ticket-slug]')).toHaveCount(2);
     await expect.poll(() => groupOf(server, onboarding.id)).toBeNull();
     await rowOf(view, terminal.slug).click();
-    await rowOf(view, keyboard.slug).click({ modifiers: ['ControlOrMeta'] });
+    await rowOf(view, keyboard.slug).click({ modifiers: [await appCommandModifier(page)] });
     await rowOf(view, keyboard.slug).click({ button: 'right' });
     await menu.getByRole('menuitem', { name: 'Remove from Group' }).click();
     await expect(created).toHaveCount(0);
@@ -430,7 +431,7 @@ test('HS2-TX17CM adds tickets to a new or existing group and removes them', asyn
 
     // The standard Undo shortcut restores the removed membership.
     await rowOf(view, keyboard.slug).focus();
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press(`${await appCommandModifier(page)}+z`);
     await expect(group(view, 'Terminal polish').locator('[data-ticket-slug]')).toHaveCount(2);
   }, page);
 });
@@ -521,7 +522,7 @@ test('HS2-4AYKJK drags a board group to another column, collapsed members includ
       const moved = rowOf(completed, persist.slug);
       await moved.focus();
       await expect(moved).toBeFocused();
-      await page.keyboard.press('ControlOrMeta+z');
+      await page.keyboard.press(`${await appCommandModifier(page)}+z`);
     } finally {
       releaseBatchReply();
     }
@@ -530,13 +531,13 @@ test('HS2-4AYKJK drags a board group to another column, collapsed members includ
     await expect(started.locator('[data-ticket-slug]')).toHaveCount(2);
 
     await rowOf(started, persist.slug).focus();
-    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await page.keyboard.press(`${await appCommandModifier(page)}+Shift+z`);
     await expect.poll(() => statusAndGroupOf(server, persist.id)).toEqual(['completed', BOARD]);
     await expect.poll(() => statusAndGroupOf(server, flicker.id)).toEqual(['completed', BOARD]);
     await expect(group(columns, BOARD, 'completed').locator('[data-ticket-slug]')).toHaveCount(2);
 
     await rowOf(completed, persist.slug).focus();
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press(`${await appCommandModifier(page)}+z`);
     await expect(started.locator('[data-ticket-slug]')).toHaveCount(2);
 
     // A collapsed group drags as a whole: its hidden member moves too.
@@ -591,7 +592,7 @@ test('HS2-PRXD39 drags tickets into and out of groups @ci-webkit', async ({ page
 
     // A multi-selection drags together.
     await rowOf(view, terminal.slug).click();
-    await rowOf(view, keyboard.slug).click({ modifiers: ['ControlOrMeta'] });
+    await rowOf(view, keyboard.slug).click({ modifiers: [await appCommandModifier(page)] });
     await drag(page, rowOf(view, keyboard.slug), group(view, BOARD).locator('[data-component="list-header"]'));
     await expect(group(view, BOARD).locator('[data-ticket-slug]')).toHaveCount(5);
     await expect.poll(() => groupOf(server, keyboard.id)).toBe(BOARD);
@@ -924,7 +925,7 @@ test('HS2-EYEGDQ selects all of a group’s tickets in the list or one column fr
  * Click a group's frame: a point inside the group's lowered panel that is no ticket row and no control,
  * found from the rendered page rather than a guessed offset (HS2-3GHMPB).
  */
-async function clickFrame(target: Locator, modifiers: ('Shift' | 'ControlOrMeta')[] = []) {
+async function clickFrame(target: Locator, modifiers: ('Shift' | 'Meta' | 'Control')[] = []) {
   const point = await target.evaluate((frame) => {
     const box = frame.getBoundingClientRect();
     for (const [x, y] of [
@@ -975,9 +976,9 @@ test('HS2-3GHMPB selects a group from its frame, with Cmd/Ctrl toggle and Shift 
     await capture(page, 'hs2-3ghmpb-frame-select-list-light-1440');
 
     // Cmd/Ctrl adds another group, then removes it again; the first group stays selected.
-    await clickFrame(searchGroup, ['ControlOrMeta']);
+    await clickFrame(searchGroup, [await appCommandModifier(page)]);
     await expect.poll(async () => (await selectedIn(view)).sort()).toEqual([...boardMembers, ...searchMembers].sort());
-    await clickFrame(searchGroup, ['ControlOrMeta']);
+    await clickFrame(searchGroup, [await appCommandModifier(page)]);
     await expect.poll(() => selectedIn(view)).toEqual(boardMembers);
 
     // Shift extends from the anchor (a plain row click) through the group's members, in drawn order.

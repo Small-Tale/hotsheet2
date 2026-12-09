@@ -301,3 +301,92 @@ describe('Playwright specs load in Node (HS2-YCYXQ3)', () => {
     expect(chain?.[0]).toMatch(/workspace-header\.css$/u);
   });
 });
+
+/**
+ * Playwright's WebKit reports a Macintosh user agent on every host, so the app binds Cmd
+ * (`isAppleShortcutPlatform`) while `ControlOrMeta` follows the test host and sends Control on the Linux
+ * CI runner (HS2-5YZBPA, after HS2-KFKE5D and HS2-Z974RD). A spec WebKit runs presses app chords and
+ * modified clicks with `appCommandModifier(page)`. The one allowance is a native text-editing chord in a
+ * text field, which does follow the host OS, under a
+ * `// Native text editing (HS2-5YZBPA): <reason>` comment on that line or the three before it.
+ */
+const HOST_COMMAND_MODIFIER = /['"`]ControlOrMeta(\+[^'"`]*|)['"`]/gu;
+const NATIVE_TEXT_CHORD = /^\+(?:Shift\+)?[acvxyz]$/iu;
+const NATIVE_TEXT_REASON = /\/\/ Native text editing \(HS2-5YZBPA\): \S/u;
+
+function hostCommandChords(source: string): number[] {
+  const lines = source.split('\n'),
+    offenders: number[] = [];
+  lines.forEach((text, index) => {
+    if (/^\s*(?:\/\/|\*|\/\*)/u.test(text)) return;
+    for (const match of text.matchAll(HOST_COMMAND_MODIFIER)) {
+      const native =
+        NATIVE_TEXT_CHORD.test(match[1]) &&
+        lines.slice(Math.max(0, index - 3), index + 1).some((line) => NATIVE_TEXT_REASON.test(line));
+      if (!native) offenders.push(index + 1);
+    }
+  });
+  return offenders;
+}
+
+/** Test files WebKit runs: the package's `--browser=webkit` commands, `@ci-webkit` tests, and own launches. */
+function webkitRunTestFiles(): string[] {
+  const tests = new URL('../tests/', import.meta.url);
+  const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+    scripts: Record<string, string>;
+  };
+  const listed = new Set(
+    Object.values(scripts)
+      .filter((command) => /--browser[= ](?:webkit|all)\b/u.test(command))
+      .flatMap((command) => [...command.matchAll(/tests\/([\w.-]+\.ts)\b/gu)].map((match) => match[1])),
+  );
+  return readdirSync(tests)
+    .filter((name) => name.endsWith('.ts'))
+    .filter(
+      (name) =>
+        listed.has(name) ||
+        /@ci-webkit\b|\bwebkit\.launch\(|\bmanualWebKit\.launch\(|browserName:\s*'webkit'/u.test(
+          readFileSync(new URL(name, tests), 'utf8'),
+        ),
+    );
+}
+
+describe('WebKit specs press app chords with the app platform modifier (HS2-5YZBPA)', () => {
+  it('hs2_5yzbpa_no_host_command_modifier_in_webkit_specs', () => {
+    const files = webkitRunTestFiles();
+    expect(files).toEqual(expect.arrayContaining(['providers.spec.ts', 'ticket-groups.spec.ts', 'jobs.spec.ts']));
+    const tests = new URL('../tests/', import.meta.url);
+    const offenders = files.flatMap((name) =>
+      hostCommandChords(readFileSync(new URL(name, tests), 'utf8')).map((line) => `${name}:${line}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it('hs2_5yzbpa_detector flags app chords and modified clicks and accepts a marked native edit', () => {
+    expect(hostCommandChords("await page.keyboard.press('ControlOrMeta+k');")).toEqual([1]);
+    expect(hostCommandChords('await page.keyboard.press(`ControlOrMeta+Shift+z`);')).toEqual([1]);
+    expect(hostCommandChords("await row.click({ modifiers: ['ControlOrMeta'] });")).toEqual([1]);
+    expect(hostCommandChords("async function click(modifiers: ('Shift' | 'ControlOrMeta')[]) {}")).toEqual([1]);
+    expect(hostCommandChords('await page.keyboard.press(`${await appCommandModifier(page)}+z`);')).toEqual([]);
+    expect(hostCommandChords('// `ControlOrMeta` follows the host, not the user agent.')).toEqual([]);
+    const marked = '// Native text editing (HS2-5YZBPA): select-all in the field follows the host OS.\n';
+    expect(hostCommandChords(`${marked}await query.press('ControlOrMeta+A');`)).toEqual([]);
+    // A native chord needs the marker, and the marker never covers an app chord or a click.
+    expect(hostCommandChords("await query.press('ControlOrMeta+A');")).toEqual([1]);
+    expect(hostCommandChords(`${marked}await page.keyboard.press('ControlOrMeta+k');`)).toEqual([2]);
+    expect(hostCommandChords(`${marked}await row.click({ modifiers: ['ControlOrMeta'] });`)).toEqual([2]);
+    // A marker without a reason does not count.
+    expect(hostCommandChords("// Native text editing (HS2-5YZBPA):\nawait query.press('ControlOrMeta+c');")).toEqual([
+      2,
+    ]);
+  });
+
+  it('hs2_5yzbpa_one_app_platform_check in tests/', () => {
+    // Specs read the app's platform through `appCommandModifier`, never a local copy of its user-agent test.
+    const tests = new URL('../tests/', import.meta.url);
+    const copies = readdirSync(tests)
+      .filter((name) => name.endsWith('.ts') && name !== 'engine-input.ts')
+      .filter((name) => /macintosh\|mac os/iu.test(readFileSync(new URL(name, tests), 'utf8')));
+    expect(copies).toEqual([]);
+  });
+});

@@ -23,7 +23,7 @@ import { appRequests } from './app-requests';
 import { clearClipboardText, grantClipboardAccess, readClipboardText } from './clipboard-text';
 import { captureDialogAcrossWidths } from './dialog-surface-captures';
 import { routeEmptyJobs } from './empty-jobs-route';
-import { activateKeepingFocus, focusTabKey, pressLineStart } from './engine-input';
+import { activateKeepingFocus, appCommandModifier, focusTabKey, pressLineStart } from './engine-input';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openGlobalDashboard } from './global-dashboards';
 import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-project';
@@ -7492,7 +7492,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expectMode(segments, 'settings');
     await expect(page.getByRole('navigation', { name: 'Settings categories' })).toBeVisible();
     // An independent state producer resets the selected control; another native edit still works.
-    await page.keyboard.press('ControlOrMeta+Shift+L');
+    await page.keyboard.press(`${await appCommandModifier(page)}+Shift+L`);
     await expectMode(segments, 'list');
     await expect(page.locator('[data-component="ticket-list"]')).toBeVisible();
     await segments.getByRole('button', { name: 'Columns View' }).click();
@@ -10492,7 +10492,7 @@ test('saves a non-contiguous chat selection with skipped-message markers and sho
   await expect(messages).toHaveCount(4);
   // Select the first and last messages, skipping the two between them.
   await messages.nth(0).click();
-  await messages.nth(3).click({ modifiers: ['ControlOrMeta'] });
+  await messages.nth(3).click({ modifiers: [await appCommandModifier(page)] });
   await expect(conversation).toContainText('2 messages selected');
   await drawer.getByRole('button', { name: 'Save Conversation' }).click();
   const dialog = page.locator('[data-dialog-component="conversation-export-dialog"]');
@@ -10549,7 +10549,7 @@ async function exerciseConversationSelection(
   await expect(status).toHaveCount(0);
   await messages.nth(0).click();
   await expect(status).toContainText('1 message selected');
-  await messages.nth(3).click({ modifiers: ['ControlOrMeta'] });
+  await messages.nth(3).click({ modifiers: [await appCommandModifier(page)] });
   await expect.poll(selectedFlags).toEqual(['true', 'false', 'false', 'true']);
   await expect(status).toContainText('2 messages selected');
   // One labeled multi-select grid owns the message rows in the accessibility tree (HS2-S9W63Q).
@@ -10594,7 +10594,7 @@ async function exerciseConversationSelection(
   // Shift extends from the toggled anchor and replaces the rest; Cmd/Ctrl-click removes one again.
   await messages.nth(2).click({ modifiers: ['Shift'] });
   await expect.poll(selectedFlags).toEqual(['false', 'false', 'true', 'true']);
-  await messages.nth(3).click({ modifiers: ['ControlOrMeta'] });
+  await messages.nth(3).click({ modifiers: [await appCommandModifier(page)] });
   await expect.poll(selectedFlags).toEqual(['false', 'false', 'true', 'false']);
   // Keyboard: Shift+Enter extends from the anchor (the message just toggled off), Cmd/Ctrl+Space
   // toggles, and plain Enter selects only one.
@@ -10602,7 +10602,7 @@ async function exerciseConversationSelection(
   await page.keyboard.press('Shift+Enter');
   await expect.poll(selectedFlags).toEqual(['true', 'true', 'true', 'true']);
   await messages.nth(1).focus();
-  await page.keyboard.press('ControlOrMeta+Space');
+  await page.keyboard.press(`${await appCommandModifier(page)}+Space`);
   await expect.poll(selectedFlags).toEqual(['true', 'false', 'true', 'true']);
   await expect(messages.nth(1)).toBeFocused();
   await messages.nth(3).focus();
@@ -10670,7 +10670,7 @@ test('selects non-contiguous messages in a phone-width drawer chat (HS2-WV88W3)'
   await expect(conversation.locator('.ai-conversation__selection')).toHaveCount(0);
   await page.screenshot({ path: 'target/visual-captures/hs2-0t1tm5-drawer-idle-390.png' });
   await messages.nth(0).click();
-  await messages.nth(3).click({ modifiers: ['ControlOrMeta'] });
+  await messages.nth(3).click({ modifiers: [await appCommandModifier(page)] });
   await expect(conversation.locator('.ai-conversation__selection')).toContainText('2 messages selected');
   await conversation.locator('.ai-conversation__transcript').evaluate((node) => {
     node.scrollTop = 0;
@@ -10813,7 +10813,7 @@ test('selects single and non-contiguous messages with modifier keys in the main 
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await messages.nth(0).click();
-  await messages.nth(3).click({ modifiers: ['ControlOrMeta'] });
+  await messages.nth(3).click({ modifiers: [await appCommandModifier(page)] });
   await expect(conversation.locator('.ai-conversation__selection')).toContainText('2 messages selected');
   await conversation.locator('.ai-conversation__transcript').evaluate((node) => {
     node.scrollTop = 0;
@@ -10847,7 +10847,7 @@ test('copies and downloads AI chat messages from a scoped context menu (HS2-YR40
   }
   await expect(messages).toHaveCount(4);
   await messages.nth(0).click();
-  await messages.nth(1).click({ modifiers: ['ControlOrMeta'] });
+  await messages.nth(1).click({ modifiers: [await appCommandModifier(page)] });
   await expect(conversation.locator('.ai-conversation__selection')).toContainText('2 messages selected');
   await messages.nth(0).click({ button: 'right' });
   await expect(menu.getByRole('menuitem', { name: 'Copy 2 Messages' })).toBeVisible();
@@ -21179,7 +21179,7 @@ test('multi-selects command rows and drags the whole selection to reorder (HS2-V
   }
   // Select Alpha, then Cmd/Ctrl-click Gamma to add it to the selection (Beta stays unselected).
   await rowFor('Alpha').click();
-  await rowFor('Gamma').click({ modifiers: ['ControlOrMeta'] });
+  await rowFor('Gamma').click({ modifiers: [await appCommandModifier(page)] });
   // Each selected Kerf ListActionRow is pressed (HS2-7BBRJT).
   const pressedRow = (title: string) => rowFor(title).locator('[data-action="select-command-setting"]');
   await expect(pressedRow('Alpha')).toHaveAttribute('aria-pressed', 'true');
@@ -32420,14 +32420,14 @@ test('suppresses background app shortcuts while a modal dialog is open (HS2-FW4P
   await page.locator('[data-ticket-slug="HS2-DEMO01"]').dblclick();
   const reader = page.locator('[data-component="ticket-reader"][data-reader-active="true"]');
   await expect(reader).toBeVisible();
-  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.press(`${await appCommandModifier(page)}+k`);
   await expect(searchField).toHaveCount(0);
   await expect(reader).toBeVisible();
   // Close the modal; once no modal remains the same shortcut opens search (it is only suppressed under a modal).
   await page.keyboard.press('Escape');
   await expect(reader).toBeHidden();
   await expect.poll(() => page.evaluate(() => !document.querySelector('wa-dialog[open], dialog:modal'))).toBe(true);
-  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.press(`${await appCommandModifier(page)}+k`);
   await expect(searchField).toBeVisible();
 });
 
@@ -32461,7 +32461,7 @@ for (const width of [1280, 390])
           .poll(() => page.evaluate(() => !document.querySelector('wa-dialog[open], dialog:modal')))
           .toBe(true);
         await test.step(`Open the newer ${intent} editor`, async () => {
-          if (intent === 'keyboard') await page.keyboard.press('ControlOrMeta+k');
+          if (intent === 'keyboard') await page.keyboard.press(`${await appCommandModifier(page)}+k`);
           else await page.getByRole('button', { name: 'New ticket…', exact: true }).click();
         });
         const editor =
@@ -32650,9 +32650,9 @@ test('crops a gallery image and restores hidden original annotations (HS2-VFBYZY
   await page.mouse.up();
   await expect(gallery.getByLabel('Crop selection')).toBeVisible();
   await gallery.locator('[data-gallery-zoom-stage="true"]').focus();
-  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press(`${await appCommandModifier(page)}+z`);
   await expect(gallery.getByLabel('Crop selection')).toHaveCount(0);
-  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await page.keyboard.press(`${await appCommandModifier(page)}+Shift+z`);
   await expect(gallery.getByLabel('Crop selection')).toBeVisible();
   await gallery.screenshot({ path: test.info().outputPath('hs2-vfbyzy-crop-wide.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -32974,7 +32974,7 @@ test('draws, edits, resizes, and deletes durable image annotations in the full-s
   // without a write, and erasing again keeps it erased.
   await gallery.getByRole('button', { name: 'Erase selected annotation' }).click();
   await expect(gallery.locator('.attachment-gallery__annotation')).toHaveCount(0);
-  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press(`${await appCommandModifier(page)}+z`);
   await expect(updatedAnnotation).toBeVisible();
   expect(writes).toHaveLength(1);
   await updatedAnnotation.click();
@@ -36034,6 +36034,7 @@ for (const width of [1440, 390]) {
     for (const [index, key] of ['Backspace', 'Delete', 'Backspace', 'Delete'].entries()) {
       await query.fill(index % 2 ? 'is:active tag:client ' : 'before is:active tag:client after ');
       await expect(chip).toHaveCount(2);
+      // Native text editing (HS2-5YZBPA): select-all in the query field follows the host OS.
       await query.press('ControlOrMeta+A');
       await page.keyboard.press(key);
       await expect(query).toBeFocused();
@@ -36048,6 +36049,7 @@ for (const width of [1440, 390]) {
       await expect(chip).toHaveCount(0);
     }
     await page.screenshot({ path: testInfo.outputPath(`select-all-refilled-${width}.png`), animations: 'disabled' });
+    // Native text editing (HS2-5YZBPA): select-all in the query field follows the host OS.
     await query.press('ControlOrMeta+A');
     await page.keyboard.press('Backspace');
     await expect(query).toBeFocused();
@@ -36075,6 +36077,7 @@ for (const width of [1440, 390]) {
     await expect(query).toBeFocused();
     await page.keyboard.insertText('reopened');
     await expect(query).toHaveText('reopened');
+    // Native text editing (HS2-5YZBPA): select-all in the query field follows the host OS.
     await query.press('ControlOrMeta+A');
     await page.keyboard.press('Delete');
     await query.press('Escape');
@@ -42406,8 +42409,8 @@ test('rebinds and applies keyboard shortcuts from App Settings (HS2-QT6PGR)', as
   await mockProject(page);
   await page.goto('/');
   await openMockedProject(page);
-  const apple = await page.evaluate(() => /macintosh|mac os|iphone|ipad|ipod/i.test(navigator.userAgent));
-  const mod = apple ? 'Meta' : 'Control';
+  const mod = await appCommandModifier(page),
+    apple = mod === 'Meta';
   await page.getByLabel('Settings View').click();
   const nav = page.locator('#app-left-rail nav[aria-label="Settings categories"]');
   await expect(nav).toContainText('Project Settings');
@@ -45612,7 +45615,7 @@ test('HS2-4C32A0 groups tickets automatically through a private AI turn and the 
       release_gate = resolve;
     });
     await rowFor(polishA).click();
-    await rowFor(polishB).click({ modifiers: ['ControlOrMeta'] });
+    await rowFor(polishB).click({ modifiers: [await appCommandModifier(page)] });
     await openAutomatic(polishB);
     const items = await menu
       .locator('[data-context-group]')
@@ -45651,7 +45654,7 @@ test('HS2-4C32A0 groups tickets automatically through a private AI turn and the 
     // The private connection never opens a conversation.
     await expect(page.locator('[data-dialog-component="ai-conversation"]')).toHaveCount(0);
     await rowFor(polishB).focus();
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press(`${await appCommandModifier(page)}+z`);
     await expect.poll(() => groupNameOf(polishA.id)).toBeNull();
     await expect.poll(() => groupNameOf(polishB.id)).toBeNull();
 
@@ -45666,7 +45669,7 @@ test('HS2-4C32A0 groups tickets automatically through a private AI turn and the 
     // HS2-4H6XJ1: a mixed selection is grouped per ticket, not forced into one group: the board
     // ticket joins Synthetic board and the release ticket stays in (rejoins) Synthetic release.
     await rowFor(polishA).click();
-    await rowFor(release).click({ modifiers: ['ControlOrMeta'] });
+    await rowFor(release).click({ modifiers: [await appCommandModifier(page)] });
     await openAutomatic(release);
     await automatic.click();
     await expect(toast).toContainText('1 ticket to “Synthetic board”');

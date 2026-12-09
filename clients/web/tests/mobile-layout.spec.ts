@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import type { HostCpuFrame } from '../src/host-cpu-feed';
 import { appRequests } from './app-requests';
+import { appCommandModifier } from './engine-input';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { capabilities, DEFAULT_TERMINALS, openDemoProject, project, ticket } from './mobile-project-fixture';
 import { expectProjectSidebarLayout, showProjectSidebarAt } from './project-sidebar-layout';
@@ -573,9 +574,7 @@ test('mobile keyboard shortcuts toggle mutually exclusive sidebar overlays witho
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openDemoProject(page);
-  const modifier = await page.evaluate(() =>
-    /macintosh|mac os|iphone|ipad|ipod/i.test(navigator.userAgent) ? 'Meta' : 'Control',
-  );
+  const modifier = await appCommandModifier(page);
   const sidebar = page.locator('#app-left-rail'),
     scrim = page.locator('.app-shell__scrim');
   // Push and pop a ticket first, so focus rests on its row in the list.

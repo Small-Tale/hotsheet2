@@ -5,6 +5,7 @@ import { expect, test, type WebSocketRoute } from '@playwright/test';
 
 import type { JobView } from '../src/api';
 import { isMobileViewport } from '../src/mobile-layout';
+import { appCommandModifier } from './engine-input';
 import { openMockedProject } from './open-mocked-project';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { seedLocalGitTickets } from './real-ticket-fixture';
@@ -371,7 +372,7 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
     await expect(option).toHaveAttribute('aria-selected', 'false');
     await expect(inspector).toHaveCount(0);
     // A modified click selects only the Job: Jobs join no multi-selection.
-    await option.click({ modifiers: ['ControlOrMeta'] });
+    await option.click({ modifiers: [await appCommandModifier(page)] });
     await expect(option).toHaveAttribute('aria-selected', 'true');
     await expect(ticketOption).toHaveAttribute('aria-selected', 'false');
     await expect(inspector).toBeVisible();

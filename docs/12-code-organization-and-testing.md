@@ -1418,7 +1418,13 @@ fast for an idle client. Two rules follow:
   `ui-sans-serif`, and `sans-serif` to the metric-compatible Liberation Sans (HS2-6H4M85;
   the Linux-default layout itself is HS2-85H820). Specs stay platform-neutral: a label the
   client derives from the platform comes from `tests/platform-labels.ts`, and shortcuts use
-  `ControlOrMeta`. To reproduce a shard locally, run it in
+  `ControlOrMeta` in Chromium-only specs. Playwright's WebKit reports a Macintosh user agent on
+  every host, so a spec WebKit runs (`test:ci:webkit`, `@ci-webkit`, or its own WebKit launch)
+  presses app chords and modified clicks with `appCommandModifier(page)` from
+  `tests/engine-input.ts`. That helper is the specs' only copy of the app's platform check. The one
+  exception is a native text-editing chord in a text field, such as select-all, which follows the
+  host OS. It keeps `ControlOrMeta` under a `// Native text editing (HS2-5YZBPA): <reason>`
+  comment. `src/playwright-config.test.ts` enforces both rules (HS2-5YZBPA). To reproduce a shard locally, run it in
   `mcr.microsoft.com/playwright:v<version>-noble` with that `fonts.conf` mounted at
   `/root/.config/fontconfig/fonts.conf` and `--cpus=2`. The job verifies the full suite during a ticket's
   `final_testing` handoff, so the local requirement is the affected specs only. The
