@@ -51,6 +51,8 @@ pub enum SearchTerm {
         ids: Vec<String>,
     },
     HasMilestone,
+    /// `created-by:<actor id or role>` (HS2-F3WJ5Z): see [`hotsheet_model::NoteActor::matches_creator`].
+    CreatedBy(String),
     Due(SearchDueBound),
     Overdue {
         at_ms: i64,
@@ -205,6 +207,8 @@ pub struct SearchSubject<'a> {
     pub due_on: Option<&'a str>,
     pub slug: &'a str,
     pub category: &'a str,
+    /// Who created the ticket, when recorded (HS2-F3WJ5Z).
+    pub created_by: Option<&'a hotsheet_model::NoteActor>,
     pub attachment_names: Vec<&'a str>,
     pub has_media_annotation: bool,
     pub created_at: Option<&'a str>,
@@ -329,6 +333,9 @@ impl SearchTerm {
                 .milestone
                 .is_some_and(|milestone| ids.iter().any(|id| id == milestone)),
             Self::HasMilestone => subject.milestone.is_some(),
+            Self::CreatedBy(value) => subject
+                .created_by
+                .is_some_and(|actor| actor.matches_creator(value)),
             Self::Due(bound) => context.is_some_and(|context| {
                 context
                     .effective_due(subject)

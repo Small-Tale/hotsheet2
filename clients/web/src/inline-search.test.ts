@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { usesAdvancedSearchExpression, usesRepositoryBranchSearch } from './advanced-search';
+import {
+  storeSearchText,
+  usesAdvancedSearchExpression,
+  usesCreatorSearch,
+  usesRepositoryBranchSearch,
+} from './advanced-search';
 import {
   consumeSearchToken,
   consumeSearchTokens,
@@ -348,6 +353,35 @@ describe('milestone and due search terms (HS2-SV5CM3)', () => {
     expect(usesAdvancedSearchExpression('login due:<=7d')).toBe(true);
     expect(toTokenSearchToken(tokens[0]).accessibleLabel).toBe('milestone beta');
   });
+});
+
+it('HS2-F3WJ5Z reads created-by: as its own token, kept in the evaluated search text', () => {
+  expect(tokenFromRaw('created-by:UX-Review')).toEqual({
+    kind: 'created-by',
+    value: 'UX-Review',
+    raw: 'created-by:UX-Review',
+    label: 'created-by:UX-Review',
+  });
+  expect(tokenFromRaw('Created-By:"design team"')?.raw).toBe('created-by:"design team"');
+  expect(tokenFromRaw('created-by:')).toBeUndefined();
+  expect(tokenFromRaw('created-by:"  "')).toBeUndefined();
+  // The date terms that share the `created-` prefix still parse as dates.
+  expect(tokenFromRaw('created-before:2026-09-01')?.kind).toBe('date');
+  expect(toTokenSearchToken(tokenFromRaw('created-by:ai')!).accessibleLabel).toBe('created by ai');
+  const parsed = consumeSearchTokens('tag:ux-review created-by:ux-review ');
+  expect(parsed.tokens.map((token) => token.kind)).toEqual(['tag', 'created-by']);
+  // Without Boolean operators the tag stays a structured filter and the creator term stays in the text.
+  expect(effectiveSearch(parsed.text, parsed.tokens).text).toBe('created-by:ux-review');
+  expect(effectiveSearch('', [...parsed.tokens].reverse()).text).toBe('created-by:ux-review');
+  expect(consumeSearchToken('triage created-by:human ').token?.kind).toBe('created-by');
+  // It has no index filter: the host evaluates the whole `expr`, or the rows are matched locally.
+  expect(tokenQuery(parsed.tokens)).toEqual({ tags: 'ux-review' });
+  expect(usesCreatorSearch('tag:ux-review created-by:ux-review')).toBe(true);
+  expect(usesCreatorSearch('NOT (created-by:ai OR tag:x)')).toBe(true);
+  expect(usesCreatorSearch('created-by:')).toBe(false);
+  expect(usesCreatorSearch('created-before:2026-09-01')).toBe(false);
+  expect(usesAdvancedSearchExpression('created-by:human')).toBe(true);
+  expect(storeSearchText('login created-by:human')).toBeUndefined();
 });
 
 it('HS2-6E0H3X preserves exact branch spelling and branch conjunctions in the search expression', () => {

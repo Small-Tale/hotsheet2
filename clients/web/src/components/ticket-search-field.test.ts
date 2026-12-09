@@ -144,7 +144,8 @@ describe('TicketSearchField (HS2-N5G6JS, HS2-5JXBQY)', () => {
     // HS2-2GCMY1: help lists every supported is: value except spelling aliases.
     for (const value of SEARCH_LIFECYCLES)
       expect(help.includes(`data-item-id="is:${value}"`), value).toBe(!SEARCH_LIFECYCLE_ALIASES.has(value));
-    expect(help.match(/data-item-id="/g)).toHaveLength(36); // HS2-Q5RDD1 added two Types chips; HS2-SV5CM3 four Milestones chips; HS2-6E0H3X one Git Branches chip
+    expect(help.match(/data-item-id="/g)).toHaveLength(39); // HS2-Q5RDD1 added two Types chips; HS2-SV5CM3 four Milestones chips; HS2-6E0H3X one Git Branches chip; HS2-F3WJ5Z three Creators chips
+    expect(help).toContain('data-item-id="created-by:ux-review"');
     expect(help).toContain('data-item-id="type:bug"');
     expect(help).toContain('data-item-id="(client OR server) AND NOT is:archived"');
     expect(help).toContain('<strong>Combine filters</strong>');

@@ -140,6 +140,18 @@ async fn hs2_27qcgc_boolean_expressions_filter_in_the_http_index() {
         ("Synthetic search feature", Status::NotStarted, vec!["ui"]),
         ("Synthetic cleanup", Status::Completed, vec![]),
     ] {
+        // HS2-F3WJ5Z: the login bug is a human intake; the search feature an AI split.
+        let creator = match title {
+            "Synthetic login bug" => Some(NoteActor::new(
+                AttachmentActorRole::Human,
+                Some("ux-review".into()),
+            )),
+            "Synthetic search feature" => Some(NoteActor::new(
+                AttachmentActorRole::Ai,
+                Some("claude-split".into()),
+            )),
+            _ => None,
+        };
         let ticket = ops::create_by(
             &store,
             Ulid::new(),
@@ -150,7 +162,7 @@ async fn hs2_27qcgc_boolean_expressions_filter_in_the_http_index() {
                 tags: tags.into_iter().map(str::to_owned).collect(),
                 ..Default::default()
             },
-            None,
+            creator,
         )
         .unwrap();
         ops::update(
@@ -219,4 +231,18 @@ async fn hs2_27qcgc_boolean_expressions_filter_in_the_http_index() {
     let (status, body) = list(format!("expr={}", encode("due:<7d OR tag:ui"))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["code"], "search_expression_unsupported", "{body}");
+    // HS2-F3WJ5Z: `created-by:` runs in the index, alone or inside a Boolean expression.
+    let (status, body) = list(format!(
+        "expr={}",
+        encode("tag:ui AND created-by:ux-review")
+    ))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body.as_array().unwrap().len(), 1, "{body}");
+    assert_eq!(body[0]["title"], "Synthetic login bug");
+    let (_, body) = list(format!("expr={}", encode("created-by:ai"))).await;
+    assert_eq!(body.as_array().unwrap().len(), 1, "{body}");
+    assert_eq!(body[0]["title"], "Synthetic search feature");
+    let (_, body) = list(format!("expr={}", encode("NOT created-by:human"))).await;
+    assert_eq!(body.as_array().unwrap().len(), 2, "{body}");
 }

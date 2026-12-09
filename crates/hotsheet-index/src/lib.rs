@@ -1964,6 +1964,14 @@ fn expression_sql(
                     "hotsheet_commit_references(t.slug, ?)".into()
                 })
             }
+            // HS2-F3WJ5Z: `NoteActor::matches_creator` in SQL. COALESCE keeps a ticket with no
+            // recorded creator false here, so `NOT created-by:` matches it as the evaluator does.
+            T::CreatedBy(value) => {
+                let value = value.trim().to_ascii_lowercase();
+                args.push(Box::new(value.clone()));
+                args.push(Box::new(value));
+                "COALESCE(lower(json_extract(t.created_by_json,'$.role')) = ? OR lower(json_extract(t.created_by_json,'$.id')) = ?, 0)".into()
+            }
             T::Type(key) => {
                 args.push(Box::new(key.clone()));
                 "lower(replace(replace(t.category,' ','_'),'-','_')) = ?".into()

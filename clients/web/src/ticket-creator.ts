@@ -11,6 +11,22 @@ export function isAiInitiatedCreator(createdBy: NoteActor | undefined): boolean 
 }
 
 /**
+ * Whether a `created-by:` search value names this creator (HS2-F3WJ5Z): the actor id or the
+ * role (`human`, `ai`, `system`), ASCII case-insensitive. A ticket with no recorded creator never
+ * matches. Mirrors `NoteActor::matches_creator` in Rust and the index's SQL.
+ */
+export function creatorMatches(createdBy: NoteActor | undefined, value: string): boolean {
+  const wanted = asciiLower(value.trim());
+  return (
+    Boolean(wanted) &&
+    createdBy !== undefined &&
+    (asciiLower(createdBy.role) === wanted || (createdBy.id !== undefined && asciiLower(createdBy.id) === wanted))
+  );
+}
+
+const asciiLower = (value: string) => value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+
+/**
  * The accessible label a ticket summary shows for an AI-created ticket (HS2-9FPHWY), or
  * `undefined` when the ticket keeps the prominent presentation: a person, Hot Sheet itself,
  * an AI acting for a person (HS2-BZQ5V6), or an unknown creator (tickets created before the

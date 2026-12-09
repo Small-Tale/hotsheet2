@@ -12,6 +12,7 @@ import {
   type StructuredTermResolver,
   usesAdvancedSearchExpression,
   usesBooleanSearchExpression,
+  usesCreatorSearch,
   usesMilestoneSearchContext,
   usesRepositoryBranchSearch,
 } from '../advanced-search';
@@ -372,6 +373,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     // including each store-evaluable `is:` state, narrows the server query. A Boolean
     // expression leaves all candidates for the local evaluator.
     const branch = usesRepositoryBranchSearch(effective.text),
+      creator = usesCreatorSearch(effective.text),
       advanced = branch || usesAdvancedSearchExpression(effective.text),
       storeText = storeSearchText(effective.text),
       serverTokens = branch || usesBooleanSearchExpression(effective.text) ? [] : effective.tokens,
@@ -382,7 +384,8 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     const boolean = usesBooleanSearchExpression(effective.text);
     return sortedTicketQuery({
       ...scope,
-      ...(boolean || branch ? { expr: effective.text.trim() } : {}),
+      // HS2-F3WJ5Z: a creator term has no structured filter, so it also sends the whole `expr`.
+      ...(boolean || branch || creator ? { expr: effective.text.trim() } : {}),
       text: branch ? undefined : (storeText ?? (advanced ? '' : effective.text)),
       ...tokenFilters,
       ...(isLoneWaitingSearch(effective) ? { source: 'git', status: scope.status ?? 'started' } : {}),

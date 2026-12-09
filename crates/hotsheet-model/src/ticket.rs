@@ -102,6 +102,26 @@ impl NoteActor {
         }
     }
 
+    /// Whether a `created-by:` search value names this creator (HS2-F3WJ5Z): its actor id or
+    /// its role (`human`, `ai`, `system`), compared case-insensitively. The index's SQL and the
+    /// web client's evaluator apply the same rule.
+    #[must_use]
+    pub fn matches_creator(&self, value: &str) -> bool {
+        let value = value.trim();
+        let role = match self.role {
+            AttachmentActorRole::Human => "human",
+            AttachmentActorRole::Ai => "ai",
+            AttachmentActorRole::System => "system",
+            AttachmentActorRole::Unknown => "unknown",
+        };
+        !value.is_empty()
+            && (role.eq_ignore_ascii_case(value)
+                || self
+                    .id
+                    .as_deref()
+                    .is_some_and(|id| id.eq_ignore_ascii_case(value)))
+    }
+
     /// An AI created this ticket because a person asked for it (HS2-BZQ5V6): it renders
     /// and filters like a person's ticket while its authorship stays recorded as AI.
     #[must_use]

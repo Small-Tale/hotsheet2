@@ -24,6 +24,8 @@ const SEARCH_SYNTAX_GROUPS: readonly { label: string; examples: readonly string[
   { label: 'Types', examples: ['type:bug', 'type:feature'] },
   { label: 'Milestones', examples: ['milestone:"1.0 Stable"', 'has:milestone', 'due:<=7d', 'is:overdue'] },
   { label: 'Git Branches', examples: ['branch:release/stable'] },
+  // HS2-F3WJ5Z: an actor id or a role.
+  { label: 'Creators', examples: ['created-by:human', 'created-by:ai', 'created-by:ux-review'] },
   { label: 'Content', examples: ['has:attachment', 'has:media-annotation', 'has:commit', 'attachment:*.png'] },
   {
     label: 'Workflow',

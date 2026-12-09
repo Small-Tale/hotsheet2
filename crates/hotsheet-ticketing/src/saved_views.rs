@@ -282,6 +282,8 @@ enum Term {
     /// `milestone:<id or title>` (HS2-A820C1), holding the unquoted value.
     Milestone(String),
     HasMilestone,
+    /// `created-by:<actor id or role>` (HS2-F3WJ5Z), holding the unquoted, trimmed value.
+    CreatedBy(String),
     /// `due:<2026-12-01`, `due:<=7d`, ... over the effective due date (HS2-A820C1).
     Due(DueBound),
     /// `is:overdue`: open, and its effective due has passed in the project zone.
@@ -396,6 +398,15 @@ fn classify(raw: &str, now: OffsetDateTime) -> Term {
         .filter(|n| !n.is_empty())
     {
         return Term::Tag(name);
+    }
+    // HS2-F3WJ5Z: who created the ticket. Checked before `created-before:`/`created-after:`,
+    // which share the `created-` prefix but never this whole key.
+    if let Some(value) = strip_prefix_ci(raw, "created-by:")
+        .map(unquote)
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+    {
+        return Term::CreatedBy(value);
     }
     if let Some(name) = strip_prefix_ci(raw, "attachment:")
         .map(unquote)
@@ -573,6 +584,7 @@ fn compile_term(
             input,
         },
         Term::HasMilestone => T::HasMilestone,
+        Term::CreatedBy(value) => T::CreatedBy(value),
         Term::Type(key) => T::Type(key),
         Term::Is(state) if state == "waiting-on-you" => T::WaitingOnYou,
         Term::Is(state) => T::Is(state.parse().map_err(|_| unsupported())?),
@@ -842,6 +854,10 @@ fn term_matches(raw: &str, at: &At<'_>) -> bool {
                 })
         }),
         Term::HasMilestone => t.milestone.is_some(),
+        Term::CreatedBy(value) => t
+            .created_by
+            .as_ref()
+            .is_some_and(|actor| actor.matches_creator(&value)),
         Term::Due(bound) => due_matches(&bound, at),
         Term::Overdue => {
             // Open work as the roll-up counts it: not started, started, or Backlog.
@@ -1017,6 +1033,59 @@ mod tests {
         assert!(matches("IS:AI-CREATED", &t));
         assert!(matches("is:ai-created AND tag:docs", &t));
         assert!(!matches("NOT is:ai-created", &t));
+    }
+
+    #[test]
+    fn hs2_f3wj5z_created_by_matches_the_creator_id_or_role() {
+        use hotsheet_model::{AttachmentActorRole, NoteActor};
+        let mut t = ticket();
+        // No recorded creator: never matches, so NOT does.
+        assert!(!matches("created-by:ux-review", &t));
+        assert!(!matches("created-by:human", &t));
+        assert!(matches("NOT created-by:human", &t));
+        t.created_by = Some(NoteActor::new(
+            AttachmentActorRole::Human,
+            Some("UX-Review".into()),
+        ));
+        assert!(matches("created-by:ux-review", &t));
+        assert!(matches("CREATED-BY:\"UX-REVIEW\"", &t));
+        assert!(matches("created-by:human", &t));
+        assert!(!matches("created-by:ai", &t));
+        assert!(
+            !matches("created-by:ux", &t),
+            "ids compare whole, not by prefix"
+        );
+        assert!(matches("tag:docs AND created-by:ux-review", &t));
+        assert!(matches("created-by:ai OR created-by:human", &t));
+        t.created_by = Some(NoteActor::new(AttachmentActorRole::Ai, None));
+        assert!(matches("created-by:AI", &t));
+        assert!(!matches("created-by:ux-review", &t));
+        // An empty value is plain text; the date terms that share `created-` still parse.
+        let now = time::OffsetDateTime::now_utc();
+        assert_eq!(
+            classify("created-by:", now),
+            Term::Text("created-by:".into())
+        );
+        assert_eq!(
+            classify("created-by:\"  \"", now),
+            Term::Text("created-by:\"  \"".into())
+        );
+        assert!(matches!(
+            classify("created-before:2026-01-01", now),
+            Term::Date {
+                field: DateField::Created,
+                after: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            classify("created-after:2026-01-01", now),
+            Term::Date {
+                field: DateField::Created,
+                after: true,
+                ..
+            }
+        ));
     }
 
     #[test]

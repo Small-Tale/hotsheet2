@@ -12,7 +12,7 @@ import {
   tokenFromRaw,
 } from './inline-search';
 import { dueDeadlineMs } from './milestone-due';
-import { isAiInitiatedCreator } from './ticket-creator';
+import { creatorMatches, isAiInitiatedCreator } from './ticket-creator';
 import { ticketGroupMatchesSearch } from './ticket-group-state';
 import { ticketGroupValue } from './ticket-groups';
 
@@ -260,6 +260,7 @@ function matchesTerm(ticket: TicketRow, value: string, now: number, context?: Se
   const token = tokenFromRaw(value);
   // HS2-Q5RDD1: `type:` (alias `category:`) compares the row's category id.
   if (token?.kind === 'type') return ticketTypeKey(ticket.category ?? '') === token.value;
+  if (token?.kind === 'created-by') return creatorMatches(ticket.created_by, token.value);
   // HS2-SV5CM3: milestone and due terms read the row's milestone id and due dates.
   if (token?.kind === 'milestone') return milestoneMatches(ticket, token.value, context);
   if (token?.kind === 'has' && token.value === 'milestone') return Boolean(ticket.milestone);
@@ -321,8 +322,27 @@ export function usesBooleanSearchExpression(query: string) {
 }
 /** `is:overdue` and `due:` terms, which only the local evaluator reads in full (HS2-SV5CM3). */
 const dueTermPattern = /(?:^|[\s(])(?:is:overdue|due:\S+)(?=$|[\s)])/i;
+/** HS2-F3WJ5Z: `created-by:` has no structured index filter, so it travels as `expr`. */
+const creatorTermPattern = /(?:^|[\s(])created-by:\S/i;
 export function usesAdvancedSearchExpression(query: string) {
-  return usesBooleanSearchExpression(query) || advancedLifecyclePattern.test(query) || dueTermPattern.test(query);
+  return (
+    usesBooleanSearchExpression(query) ||
+    advancedLifecyclePattern.test(query) ||
+    dueTermPattern.test(query) ||
+    usesCreatorSearch(query)
+  );
+}
+/**
+ * Whether a search names a ticket creator (HS2-F3WJ5Z). The host evaluates it from the whole
+ * `expr`; an older host refuses it and the rows, which carry `created_by`, are matched locally.
+ */
+export function usesCreatorSearch(query: string): boolean {
+  return (
+    creatorTermPattern.test(query) &&
+    lexSearchExpression(query).some(
+      (lexeme) => lexeme.kind === 'term' && tokenFromRaw(lexeme.value)?.kind === 'created-by',
+    )
+  );
 }
 /** Branch terms need the checkout's observed Git refs and cannot be evaluated from ticket rows. */
 export function usesRepositoryBranchSearch(query: string): boolean {
@@ -345,7 +365,7 @@ export function needsLocalSearchEvaluation(query: string) {
   return usesAdvancedSearchExpression(query) && storeSearchText(query) === undefined;
 }
 export function storeSearchText(query: string): string | undefined {
-  if (usesBooleanSearchExpression(query)) return undefined;
+  if (usesBooleanSearchExpression(query) || usesCreatorSearch(query)) return undefined;
   const terms = /(^|\s)is:(\S+)(?=\s|$)/gi,
     states = [...query.matchAll(terms)].map((match) => match[2].toLowerCase());
   // A known value the store cannot evaluate needs the local evaluator; an unknown one is plain text.

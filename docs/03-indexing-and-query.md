@@ -58,6 +58,15 @@ missing or unknown creator provenance does not match, nor does an AI creator rec
 bounded pagination and applies the same predicate to provider rows, while Boolean
 combinations, including `NOT is:ai-created`, evaluate against the complete candidate
 set (HS2-18QFJ5).
+`created-by:<actor id or role>` matches a ticket whose recorded creator has that actor id, or
+that role (`human`, `ai`, `system`), compared ASCII case-insensitively; values quote like `tag:`
+(HS2-F3WJ5Z). A ticket with no recorded creator never matches, so `NOT created-by:` includes it.
+Unlike `is:ai-created`, a role matches every creator with that role, including an AI acting for a
+person. The term has no structured index filter: the client sends a search that contains it to
+the host as `expr`, where the index (SQL over the stored creator), the file scan, and provider
+and plugin rows evaluate it alike; plugin rows already carry `created_by`, so the plugin protocol
+needs no new field. A host that refuses the term leaves the client to match the rows' `created_by`
+itself. Automation rule searches use the same evaluator (docs/39).
 Manual input
 uses the client machine's date/time order, punctuation, clock, and numerals; ISO 8601 dates
 and date-times (for example `2026-09-01` and `2026-09-01T11:05`) are always accepted.
@@ -65,7 +74,7 @@ Relative minute, hour, day, and week values such as `updated-after:4h ago` are r
 search time.
 A native date/optional-time helper appears for lifecycle prefixes, and an adjacent help control
 opens the complete syntax guide without overloading the ordinary search placeholder. The guide
-groups compact, wrapping examples under Tags, Content, Workflow, and Dates, with boolean and
+groups compact, wrapping examples under Tags, Content, Creators, Workflow, and Dates, with boolean and
 date rules summarized separately so the full syntax remains scannable instead of becoming one
 long vertical list.
 Created, updated, completed, and verified use their persisted timestamps. Because the v2

@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import { aiCreatorLabel, isAiInitiatedCreator, ticketCreationTitle } from './ticket-creator';
+import { aiCreatorLabel, creatorMatches, isAiInitiatedCreator, ticketCreationTitle } from './ticket-creator';
+
+describe('creatorMatches (HS2-F3WJ5Z)', () => {
+  it('names a creator by id or role, ASCII case-insensitively, and never an unknown creator', () => {
+    const intake = { role: 'human', id: 'UX-Review' } as const;
+    expect(creatorMatches(intake, 'ux-review')).toBe(true);
+    expect(creatorMatches(intake, ' HUMAN ')).toBe(true);
+    expect(creatorMatches(intake, 'ai')).toBe(false);
+    expect(creatorMatches(intake, 'ux')).toBe(false);
+    expect(creatorMatches(intake, '')).toBe(false);
+    expect(creatorMatches({ role: 'system' }, 'system')).toBe(true);
+    expect(creatorMatches(undefined, 'human')).toBe(false);
+  });
+});
 
 describe('aiCreatorLabel (HS2-9FPHWY)', () => {
   it('marks only an AI creator, naming a known tool', () => {

@@ -830,6 +830,7 @@ fn provider_expression_matches(
             due_on: ticket.due_on.as_deref(),
             slug: &ticket.slug,
             category: &ticket.category,
+            created_by: ticket.created_by.as_ref(),
             attachment_names: ticket
                 .attachments
                 .iter()
@@ -3452,6 +3453,39 @@ mod tests {
             .iter()
             .map(|item| item.ticket.title.clone())
             .collect()
+    }
+
+    /// HS2-F3WJ5Z: provider and plugin rows carry `created_by`, so the host evaluates
+    /// `created-by:` over them like stored tickets; a row with no creator never matches.
+    #[test]
+    fn hs2_f3wj5z_provider_rows_match_created_by_expressions() {
+        let mut rows = created_rows();
+        rows[1].created_by = Some(hotsheet_model::NoteActor::new(
+            hotsheet_model::AttachmentActorRole::Human,
+            Some("ux-review".into()),
+        ));
+        rows[2].created_by = Some(hotsheet_model::NoteActor::new(
+            hotsheet_model::AttachmentActorRole::Ai,
+            Some("claude-split".into()),
+        ));
+        let now = time::OffsetDateTime::now_utc();
+        let page = |text: &str| {
+            let query = TicketQuery {
+                sort: crate::SortKey::Created,
+                expression: Some((
+                    text.to_owned(),
+                    crate::saved_views::search_expression(text, now).unwrap(),
+                )),
+                ..Default::default()
+            };
+            titles(&keyset_page_from_rows(rows.clone(), &query, None, 10))
+        };
+        assert_eq!(page("created-by:UX-REVIEW"), ["ticket 2"]);
+        assert_eq!(
+            page("created-by:ai OR created-by:human"),
+            ["ticket 2", "ticket 3"]
+        );
+        assert_eq!(page("NOT created-by:ai").len(), 6);
     }
 
     #[test]

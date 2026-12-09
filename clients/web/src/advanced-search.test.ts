@@ -92,6 +92,26 @@ describe('advanced search semantics', () => {
     expect(rows.filter((ticket) => matchesSearchExpression(ticket, 'NOT is:ai-created'))).toEqual([human, unknown]);
     expect(filterAdvancedSearchResults(rows, 'is:ai-created AND is:not-started')).toEqual([ai]);
   });
+  it('HS2-F3WJ5Z matches created-by: by creator id or role, case-insensitively and under NOT', () => {
+    const intake = row('HS2-INTAKE', 'not_started', {
+        tags: ['ux-review'],
+        created_by: { role: 'human', id: 'UX-Review' },
+      }),
+      split = row('HS2-SPLIT', 'not_started', {
+        tags: ['ux-review'],
+        created_by: { role: 'ai', id: 'claude-split', on_behalf_of: 'human' },
+      }),
+      unknown = row('HS2-UNKNOWN', 'not_started', { tags: ['ux-review'] }),
+      rows = [intake, split, unknown];
+    const matching = (query: string) => rows.filter((ticket) => matchesSearchExpression(ticket, query));
+    expect(matching('tag:ux-review AND created-by:ux-review')).toEqual([intake]);
+    expect(matching('created-by:"ux-review"')).toEqual([intake]);
+    expect(matching('created-by:AI')).toEqual([split]);
+    expect(matching('created-by:human')).toEqual([intake]);
+    expect(matching('created-by:ux')).toEqual([]);
+    expect(matching('NOT created-by:ai')).toEqual([intake, unknown]);
+    expect(filterAdvancedSearchResults(rows, 'tag:ux-review created-by:ux-review')).toEqual([intake]);
+  });
   it('HS2-BZQ5V6 leaves tickets an AI created for a person out of is:ai-created', () => {
     const ai = row('HS2-AI', 'not_started', { created_by: { role: 'ai', id: 'claude-1' } }),
       forHuman = row('HS2-FOR-HUMAN', 'not_started', {

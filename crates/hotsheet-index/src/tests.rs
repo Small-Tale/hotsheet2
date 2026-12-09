@@ -3563,6 +3563,18 @@ fn hs2_27qcgc_boolean_expressions_match_the_file_scan() {
         if title == "Archived note" {
             ticket.milestone = Some("01MILESTONE0000000000000002".into());
         }
+        // HS2-F3WJ5Z: two human intakes, one AI ticket, and the rest with no recorded creator.
+        ticket.created_by = match title {
+            "Login bug" | "Backlog idea" => Some(hotsheet_model::NoteActor::new(
+                hotsheet_model::AttachmentActorRole::Human,
+                Some("UX-Review".into()),
+            )),
+            "Blocked fix" => Some(hotsheet_model::NoteActor::new(
+                hotsheet_model::AttachmentActorRole::Ai,
+                Some("claude-split".into()),
+            )),
+            _ => None,
+        };
         store.write_ticket(&ticket).unwrap();
     }
     let index = Index::open_in_memory("s1").unwrap();
@@ -3599,6 +3611,12 @@ fn hs2_27qcgc_boolean_expressions_match_the_file_scan() {
             "NOT (milestone:01MILESTONE0000000000000001 OR is:archived) AND (tag:ui OR tag:auth)",
             2,
         ),
+        ("created-by:ux-review", 2),
+        ("created-by:\"UX-REVIEW\" AND tag:ui", 1),
+        ("created-by:ai OR created-by:human", 3),
+        // Rows with no recorded creator satisfy NOT, as the evaluator reads them.
+        ("NOT created-by:ux-review", 4),
+        ("tag:auth AND NOT created-by:ai", 1),
     ] {
         let indexed = index_ids(&index.query(&query(text)).unwrap());
         assert_eq!(indexed, ops_ids(&store, &query(text)), "{text}");

@@ -675,6 +675,7 @@ pub fn search_subject<'a>(
         due_on: t.due_on.as_deref(),
         slug: &t.slug,
         category: &t.category,
+        created_by: t.created_by.as_ref(),
         attachment_names: t.attachments.iter().map(|a| a.filename.as_str()).collect(),
         has_media_annotation: t.attachments.iter().any(|a| !a.annotations.is_empty()),
         created_at: Some(t.created_at.as_str()),

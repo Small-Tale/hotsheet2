@@ -128,6 +128,8 @@ export function ticketSearchRules(
       },
     },
     { name: 'branch', parse: parseAs('branch', 'branch') },
+    // HS2-F3WJ5Z: who created the ticket, by actor id or role.
+    { name: 'created-by', parse: parseAs('created-by', 'created-by'), label: (value) => `created-by:${value}` },
     { name: 'due', parse: parseAs('due', 'due'), label: (value) => `due:${value}` },
     // `is:overdue` is its own token kind (HS2-SV5CM3) but shares the `is:` prefix.
     {

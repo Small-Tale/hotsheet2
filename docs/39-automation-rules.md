@@ -26,10 +26,12 @@ accepted and is stored and returned as `instructions` with a background session.
 breaks any of these limits is refused whole, and nothing is written.
 Rules are shared-scope only; a machine-local or global value is refused.
 
-**A UX review intake rule (HS2-R77EVX).** Search for `tag:ux-review AND attachment:review.json`,
-not `tag:ux-review` alone. An AI that splits an intake copies its `ux-review` tag and captures onto
-the new tickets, and those are new tickets too. Only the real intake carries the `review.json`
-bundle, so the narrower search starts one session per intake instead of one per split.
+**A UX review intake rule (HS2-R77EVX, HS2-F3WJ5Z).** Search for
+`tag:ux-review AND created-by:ux-review`, not `tag:ux-review` alone. An AI that splits an intake
+copies its `ux-review` tag and attachments onto the new tickets, and those are new tickets too.
+It cannot copy the creator: the intake is created by the `ux-review` actor and each split by the
+AI. So the narrower search starts one session per intake instead of one per split.
+`tag:ux-review AND attachment:review.json` also works, but only while splits leave the bundle off.
 
 The built-in **Group new tickets** rule is not stored in `automation_rules`. It is the
 `auto_group_new_tickets` setting and keeps the behavior described in [35](35-ticket-groups.md)

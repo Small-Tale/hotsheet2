@@ -395,6 +395,40 @@ mod tests {
         assert!(!rule_matches(&intake_rule, &split, now, None));
     }
 
+    /// HS2-F3WJ5Z: the creator is the one fact a split cannot copy. The human `ux-review` intake
+    /// matches `tag:ux-review AND created-by:ux-review`; an AI split carrying the tag and every
+    /// attachment, including `review.json`, does not.
+    #[test]
+    fn hs2_f3wj5z_the_intake_rule_matches_only_the_intake_creator() {
+        let now = time::OffsetDateTime::now_utc();
+        let creator =
+            |role, id: &str| Some(hotsheet_model::NoteActor::new(role, Some(id.to_owned())));
+        let intake = Ticket {
+            tags: vec!["ux-review".into()],
+            created_by: creator(hotsheet_model::AttachmentActorRole::Human, "ux-review"),
+            ..Ticket::default()
+        };
+        let split = Ticket {
+            tags: vec!["ux-review".into()],
+            created_by: creator(hotsheet_model::AttachmentActorRole::Ai, "claude-split"),
+            ..Ticket::default()
+        };
+        let unknown = Ticket {
+            tags: vec!["ux-review".into()],
+            ..Ticket::default()
+        };
+        let rule = instructions_rule("tag:ux-review AND created-by:ux-review");
+        assert!(rule_matches(&rule, &intake, now, None));
+        assert!(!rule_matches(&rule, &split, now, None));
+        assert!(!rule_matches(&rule, &unknown, now, None));
+        assert!(rule_matches(
+            &instructions_rule("tag:ux-review AND NOT created-by:ai"),
+            &intake,
+            now,
+            None
+        ));
+    }
+
     /// The headless `settings set automation_rules` path validates and stays shared-only.
     #[test]
     fn hs2_rtpzft_setting_is_shared_only_and_validated_on_write() {
