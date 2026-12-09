@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
+import { isolateHostLaunchers } from './test-ai-tool-isolation.mjs';
 import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabilities.mjs';
 
 const tauri = resolve(import.meta.dirname, '../src-tauri');
@@ -24,6 +25,8 @@ if (!native) {
 console.log(
   `Desktop smoke backend: ${native ? 'staged release (native credentials, explicit opt-in)' : 'isolated debug fixture (synthetic credentials)'}`,
 );
+// The host and every server it starts refuse open, reveal and diff tool launches (HS2-VDQTJ8).
+isolateHostLaunchers();
 const home = mkdtempSync(resolve(tmpdir(), 'hs2-desktop-host-'));
 const ready = resolve(home, 'ready.json');
 const child = spawn(bin('node'), [resolve(resources, 'dist-host/local-host.mjs'), '--port', '0'], {

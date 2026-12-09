@@ -67,6 +67,12 @@ HOTSHEET_SYNC_AI_ALLOWED_TOOLS = { value = "repair-fixture", force = true }
 # password prompt. The switch only refuses; tests that need credentials still opt into
 # synthetic ones explicitly.
 HOTSHEET_NATIVE_SECRETS = { value = "deny", force = true }
+# HS2-69PZNK, HS2-VDQTJ8: every hotsheet-server a test spawns, directly or through a CLI, refuses
+# its host launchers (open, reveal in the file manager, the configured Git diff tool), so a test
+# that calls a route cannot act on the developer machine. The Unix owner PID marks only some
+# fixtures and Windows has none; this marks all of them on every platform. Only the server
+# binary's `main.rs` reads it, so in-process tests that drive a fake diff tool are unaffected.
+HOTSHEET_TEST_REFUSE_HOST_LAUNCHERS = { value = "1", force = true }
 # HS2-KDVHN5: a Hot Sheet-launched agent shell exports the route to its live server and its
 # terminal and actor identity. A test process that inherited them could send a spawned
 # shim's or hook's requests to the maintainer's real server. `[env]` cannot unset a

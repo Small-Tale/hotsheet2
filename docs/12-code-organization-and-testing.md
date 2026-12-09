@@ -1958,8 +1958,13 @@ home sweep.
 Every test-run `hotsheet-server` refuses its host launchers: opening a file, revealing it in the
 file manager and starting the configured Git diff tool (HS2-69PZNK). `main.rs` sets a
 process-wide switch at startup when its own environment holds `HOTSHEET_TEST_SERVER_OWNER_PID`
-or `HOTSHEET_TEST_REFUSE_HOST_LAUNCHERS=1`; request content cannot set it. The Playwright Vite
-child and `tests/real-ticket-server.ts` set the explicit switch on every platform. Both
+or `HOTSHEET_TEST_REFUSE_HOST_LAUNCHERS=1`; request content cannot set it. Every test launcher
+sets the explicit switch on every platform, because Windows has no owner PID (HS2-VDQTJ8):
+`isolateHostLaunchers()` in `clients/web/scripts/test-ai-tool-isolation.mjs` runs in both
+runner configs before workers start and at the top of each standalone Node test script,
+`tests/real-ticket-server.ts` and the Playwright Vite child also name it, and `.cargo/config.toml`
+forces it for every Rust test process. A policy test in `scripts/test-ai-tool-isolation.test.mjs`
+flags any other test-side source that starts a server without it. Both
 low-level spawners in `repository_browser.rs` and `code_review.rs` check
 `host_launch_guard.rs` and answer 400 `native_ui_refused_under_test`, the dev bridge's own code,
 so a spec that calls a fixture port directly cannot act on the developer machine. Routes that

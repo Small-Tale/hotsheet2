@@ -34,6 +34,20 @@ export function isolateNativeSecrets(env = process.env) {
   return env;
 }
 
+// HS2-69PZNK, HS2-VDQTJ8: a test-run `hotsheet-server` refuses its host launchers (open,
+// reveal in the file manager, the configured Git diff tool), so a spec or suite that calls a
+// fixture server directly cannot act on the developer machine. The Unix owner PID also marks
+// a test run, but Windows has none, so every test launcher sets this switch on every
+// platform. Runner configs call it before workers start; standalone Node test scripts call it
+// at startup. Rust tests get it from `.cargo/config.toml`. The name matches
+// `host_launch_guard::REFUSE_HOST_LAUNCHERS_ENV` in `hotsheet-server`.
+export const REFUSE_HOST_LAUNCHERS_ENV = 'HOTSHEET_TEST_REFUSE_HOST_LAUNCHERS';
+
+export function isolateHostLaunchers(env = process.env) {
+  env[REFUSE_HOST_LAUNCHERS_ENV] = '1';
+  return env;
+}
+
 // HS2-34QFBQ: a unit test that misses an injected seam can reach code that resolves the
 // machine home from `HOTSHEET_HOME` (falling back to `~/.hotsheet2`), the HS1 home, the
 // platform cache, or Claude Code's user config, and could start or write the developer's

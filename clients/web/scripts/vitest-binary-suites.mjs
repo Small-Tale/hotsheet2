@@ -22,6 +22,8 @@ export const BINARY_SUITES = [
 export const NOT_BINARY_SUITES = {
   'src/migration-lock.test.ts': 'points HOTSHEET_MIGRATE_BIN at a missing path to assert the not-built error',
   'scripts/vitest-build-binaries.test.mjs': 'holds detector fixtures; its nested Vitest runs use a fake cargo',
+  'scripts/test-ai-tool-isolation.test.mjs':
+    'holds the HS2-VDQTJ8 server-launch detector patterns; it only reads sources',
 };
 
 /** A binary reference: a debug binary path, the real ticket-server harness, or the live-server gate. */

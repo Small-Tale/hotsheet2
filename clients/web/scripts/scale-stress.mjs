@@ -12,6 +12,7 @@ import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from './repository-env.mjs';
+import { isolateHostLaunchers } from './test-ai-tool-isolation.mjs';
 import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabilities.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -830,6 +831,8 @@ async function main() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // Every server and dev host this run starts refuses open, reveal and diff tool launches (HS2-VDQTJ8).
+  isolateHostLaunchers();
   main().catch((error) => {
     console.error(error);
     process.exitCode = 1;

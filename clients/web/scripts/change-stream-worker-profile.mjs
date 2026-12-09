@@ -18,6 +18,7 @@ import { parseArgs, promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from './repository-env.mjs';
+import { isolateHostLaunchers } from './test-ai-tool-isolation.mjs';
 import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabilities.mjs';
 
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
@@ -39,6 +40,8 @@ const { values: args } = parseArgs({
     json: { type: 'string' },
   },
 });
+// The host and every server it starts refuse open, reveal and diff tool launches (HS2-VDQTJ8).
+isolateHostLaunchers();
 const productionEnvironment = Object.fromEntries(
   Object.entries(withoutGitRepositoryEnv(process.env)).filter(
     ([name]) => !name.startsWith('VITEST') && name !== 'NODE_ENV' && name !== 'TEST',

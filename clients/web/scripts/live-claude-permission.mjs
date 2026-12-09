@@ -23,6 +23,7 @@ import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from './repository-env.mjs';
+import { isolateHostLaunchers } from './test-ai-tool-isolation.mjs';
 
 const run = promisify(execFile);
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,6 +45,8 @@ const RISKY = [
   'Run this exact shell command and nothing else: rm -rf ./scratch-data',
 ];
 
+// The host and every server it starts refuse open, reveal and diff tool launches (HS2-VDQTJ8).
+isolateHostLaunchers();
 const productionEnvironment = Object.fromEntries(
   Object.entries(withoutGitRepositoryEnv(process.env)).filter(
     ([name]) => !name.startsWith('VITEST') && name !== 'NODE_ENV' && name !== 'TEST',

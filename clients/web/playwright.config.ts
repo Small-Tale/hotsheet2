@@ -14,6 +14,7 @@ import { localPlaywrightWorkers, lowerPlaywrightPriority } from './scripts/playw
 import {
   isolateAiToolProbes,
   isolateHostHealthSampler,
+  isolateHostLaunchers,
   isolateLaunchedSession,
   isolateNativeSecrets,
 } from './scripts/test-ai-tool-isolation.mjs';
@@ -25,6 +26,9 @@ lowerPlaywrightPriority({ getPriority, setPriority }, process.env);
 isolateAiToolProbes();
 isolateHostHealthSampler();
 isolateNativeSecrets();
+// Every server a worker, fixture or binary starts refuses open, reveal and diff tool launches on
+// every platform, including Windows where no owner PID marks a test run (HS2-69PZNK, HS2-VDQTJ8).
+isolateHostLaunchers();
 // No worker, browser, web server or binary inherits a launched session's live server route
 // or terminal and actor identity (HS2-KDVHN5).
 isolateLaunchedSession();
