@@ -1,0 +1,14 @@
+# The desktop shell is its own Cargo workspace, so nextest reads this file by default
+# instead of the root `.config/nextest.toml` (HS2-947AVT). The root config's macOS override
+# names server and jobs packages that do not exist here, and nextest rejects a filter that
+# matches no package, so the desktop step cannot share it.
+#
+# Keep the root's timing settings in step: HS2-TT8E7S terminates a hung test after ten
+# minutes; HS2-FXF07C allows 500ms before marking a test LEAKY. HS2-3PX1E4 keeps a JUnit
+# report of every run.
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 10 }
+leak-timeout = "500ms"
+
+[profile.default.junit]
+path = "junit.xml"

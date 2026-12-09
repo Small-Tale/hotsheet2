@@ -293,6 +293,29 @@ test('HS2-31RGRK builds and tests the Tauri desktop shell as its own targets', (
   assert.doesNotMatch(tauri, /APPLE_SIGNING_IDENTITY|TAURI_SIGNING_PRIVATE_KEY/, 'the daily build is unsigned');
 });
 
+test('HS2-947AVT runs the desktop shell tests from its own nextest config', () => {
+  const tauri = workflow.slice(workflow.indexOf('\n  tauri:'));
+  const step = tauri.match(/run: (cargo nextest run --manifest-path clients\/web\/src-tauri\/Cargo\.toml.*)$/m)?.[1];
+  assert.ok(step, 'the tauri target runs the desktop nextest suite');
+  // The root config's overrides name server and jobs packages; nextest rejects a filter that
+  // matches no package in the desktop workspace, so it reads its own workspace config.
+  assert.doesNotMatch(step, /--config-file/);
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const desktop = read('clients/web/src-tauri/.config/nextest.toml');
+  const root = read('.config/nextest.toml');
+  const packages = [...read('clients/web/src-tauri/Cargo.toml').matchAll(/^name = "([^"]+)"$/gm)].map((m) => m[1]);
+  for (const [, name] of desktop.matchAll(/package\(=?([^)]+)\)/g))
+    assert.ok(packages.includes(name), `desktop nextest config names unknown package ${name}`);
+  assert.doesNotMatch(desktop, /binary\(/, 'desktop config names no root-workspace binary');
+  // Same hang, leak and JUnit settings as the root (HS2-TT8E7S, HS2-FXF07C, HS2-3PX1E4).
+  for (const key of ['slow-timeout', 'leak-timeout', 'path'])
+    assert.equal(
+      desktop.match(new RegExp(`^${key} = (.*)$`, 'm'))?.[1],
+      root.match(new RegExp(`^${key} = (.*)$`, 'm'))?.[1],
+      `${key} matches the root nextest config`,
+    );
+});
+
 test('HS2-H37V5P formats and lints the desktop shell workspace on every Tauri target', () => {
   const tauri = workflow.slice(workflow.indexOf('\n  tauri:'));
   const at = (step) => {

@@ -563,7 +563,7 @@ jobs:
 
       - name: Desktop shell Rust tests
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: cargo nextest run --manifest-path clients/web/src-tauri/Cargo.toml --config-file .config/nextest.toml --no-tests=warn
+        run: cargo nextest run --manifest-path clients/web/src-tauri/Cargo.toml --no-tests=warn
 
       # Unsigned: no signing identity or updater key is configured here. Signing, notarization and
       # per-architecture installers belong to HS2-BYXA4V and the release work.
