@@ -296,7 +296,16 @@ stream-json [--resume <id>]`; input `{"type":"user",…}`; output `system`/`init
 > `HOTSHEET_STOP_SCOPE_<token>=1` environment variable, which children inherit; after the walk a
 > forced stop freezes and kills every process whose environment holds it (Linux `/proc/<pid>/environ`,
 > macOS `KERN_PROCARGS2`; best effort, the walk alone decides confirmed cleanup) (HS2-0H7QVV).
-> macOS hides Apple platform binaries' environments, so those still escape (HS2-X6BBSA); Windows
+> **Known macOS limit (decision, HS2-X6BBSA):** `KERN_PROCARGS2` returns no environment for
+> Apple platform binaries (`/bin/sleep`, `/bin/bash`), so a platform binary that detached
+> with `setsid` or a double fork still escapes a forced stop; third-party tools (node, Homebrew
+> Python, MCP servers) are swept. No supportable unprivileged replacement exists, so none is
+> shipped. Measured on 2026-12-08: reparenting rewrites `pbi_ppid` and the private fork-parent
+> unique id to launchd's; pgid and sid name the exited intermediate; kqueue `NOTE_TRACK` is
+> unsupported; an inherited marker fd is dropped by node's `child_process`; the responsible
+> pid and coalitions are private or app-wide; Endpoint Security and DTrace need root or
+> entitlements; orphaned-session or start-time heuristics would match the user's own detached
+> jobs. A macOS test pins the hidden environment so the limit is revisited if it changes. Windows
 > kills only the turn process until it gets a job object (HS2-E1S5C3). The turn
 > process deliberately stays in the caller's process group, so a foreground
 > `hotsheet-cli trigger` still delivers terminal Ctrl-C to it (HS2-M08WMC).

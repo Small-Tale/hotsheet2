@@ -465,7 +465,8 @@ fn kill_descendants(root: u32) -> bool {
 /// Freeze and kill every process whose environment carries `scope` (HS2-0H7QVV), with the
 /// same freeze-then-rescan loop as the descendant walk. A process that scrubs its own
 /// environment still escapes; hosts without a scanner keep only the walk. macOS hides the
-/// environment of Apple platform binaries, so those still escape there (HS2-X6BBSA).
+/// environment of Apple platform binaries, so those still escape there: a documented known
+/// limit with no supportable unprivileged fix (HS2-X6BBSA, docs/13 Stopping a turn).
 #[cfg(unix)]
 fn kill_scope(scope: &str) {
     let me = std::process::id();
@@ -997,6 +998,69 @@ mod tests {
             "the setsid-detached tool {detached} survived the forced stop"
         );
         cleanup.0.clear();
+    }
+
+    /// HS2-X6BBSA: pins the known macOS limit of the stop-scope sweep. `KERN_PROCARGS2` hides
+    /// the environment of Apple platform binaries, so the scanner sees a third-party process
+    /// (this test binary) carrying the scope but not `/bin/sleep` carrying the same scope. No
+    /// unprivileged, public API recovers a reparented process's turn (docs/13, Stopping a turn).
+    /// If this fails because the sleeper is found, macOS exposes the environment and the
+    /// documented limit can be lifted.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn hs2_x6bbsa_platform_binary_environment_is_hidden_from_the_sweep() {
+        struct KillOnDrop(Vec<std::process::Child>);
+        impl Drop for KillOnDrop {
+            fn drop(&mut self) {
+                for child in &mut self.0 {
+                    let _ = child.kill(); // best-effort: the fixture may already be gone
+                    let _ = child.wait(); // best-effort reap
+                }
+            }
+        }
+
+        let scope = new_stop_scope();
+        let exe = std::env::current_exe().expect("test binary path");
+        let spawn = |program: &Path, args: &[&str]| {
+            std::process::Command::new(program)
+                .args(args)
+                .env(&scope, "1")
+                .env(SLEEPER_FIXTURE, "1")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn fixture")
+        };
+        let fixtures = KillOnDrop(vec![
+            spawn(
+                &exe,
+                &["--exact", "procio::tests::stop_scope_sleeper_fixture"],
+            ),
+            spawn(Path::new("/bin/sleep"), &["30"]),
+        ]);
+        let third_party = fixtures.0[0].id();
+        let platform = fixtures.0[1].id();
+        // Wait for the third-party fixture's exec to publish its environment.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut found = scoped_processes(&scope).expect("scope scan");
+        while !found.contains(&third_party) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+            found = scoped_processes(&scope).expect("scope scan");
+        }
+        assert!(
+            found.contains(&third_party),
+            "the scanner sees a third-party process's scope: {found:?}"
+        );
+        assert!(
+            alive(platform as i32),
+            "the platform-binary fixture is running"
+        );
+        assert!(
+            !found.contains(&platform),
+            "/bin/sleep's environment is now visible; lift the HS2-X6BBSA limit in docs/13"
+        );
+        drop(fixtures); // kills and reaps both fixtures
     }
 
     /// A cooperative child that exits on SIGTERM is never escalated, so its tree is left to it.
