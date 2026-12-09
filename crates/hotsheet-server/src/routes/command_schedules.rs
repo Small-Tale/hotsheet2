@@ -1537,7 +1537,7 @@ async fn release_launch_claim(
 /// HS2-0AK8SE: release `worker`'s claim on the ticket, if it holds it, as that holder's own
 /// release. True when the ticket is left without `worker`'s claim; a claim someone else holds is
 /// never touched.
-async fn release_worker_claim(
+pub(crate) async fn release_worker_claim(
     state: &AppState,
     reference: &str,
     ticket_id: &str,

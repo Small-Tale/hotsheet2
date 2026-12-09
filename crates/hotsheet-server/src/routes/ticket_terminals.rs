@@ -4,20 +4,27 @@
 //!
 //! Nothing here is a second launch path. The terminal opens through the same `POST /terminals`
 //! connect handler the drawer and orchestrator sessions use, under the terminal session's own
-//! worker id (`<tool>-<terminal id>`), so the ticket claim taken for it is released when the
-//! terminal exits (HS2-1VAW1C). The prompt goes on the command line when the tool's plugin
+//! worker id (`<tool>-<terminal id>`), so any claim that session takes is released when the
+//! terminal exits (HS2-1VAW1C).
+//!
+//! HS2-8Y3M16: the session holds no work claim while its terminal is open, as for a background
+//! rule session (HS2-0AK8SE). The claim taken for it only fences the start, so no rule opens a
+//! terminal on a ticket someone holds, and it is released before the terminal opens. The
+//! session claims the ticket itself before actual work, and the rule chain waits for the
+//! terminal's exit instead of a claim's release. The prompt goes on the command line when the tool's plugin
 //! declares `[launch] prompt_args`. Otherwise it is pushed through the terminal's session-push
 //! adapter; a tool that is not ready yet keeps it pending here, and the same readiness events
 //! that retry an orchestrator session's role prompt deliver it once.
 //!
 //! A pending prompt lives in memory only: a server restart before the tool is ready drops it,
-//! and the terminal's claim is released when that terminal exits.
+//! and any claim the terminal's session took is released when that terminal exits.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::Json;
 use axum::extract::{Path, State};
+use futures_util::future::BoxFuture;
 use hotsheet_aitools::session_push::{PushError, PushMessage};
 use hotsheet_model::Ulid;
 use hotsheet_orchestration::plugin_role_paths;
@@ -31,8 +38,13 @@ use crate::routes::command_schedules::{
 use crate::routes::terminals::OpenTerminalReq;
 use crate::routes::{claims, session_messages};
 
-/// The lease a ticket terminal's claim starts with; the session renews it as it works.
+/// The lease of a ticket terminal's start fence. HS2-8Y3M16: it is released before the terminal
+/// opens, so the lease only bounds a fence a crash left behind.
 const CLAIM_MINUTES: i64 = 30;
+
+/// The change-bus kind announcing that a terminal exited (after its session's claims were
+/// released, HS2-1VAW1C).
+const TERMINAL_EXITED: &str = "terminal_exited";
 
 /// One ticket terminal start: the checkout, the AI command, the exact ticket and the
 /// prompt the session receives.
@@ -76,14 +88,20 @@ pub(crate) enum PromptPush {
 }
 
 /// Open a new AI terminal for `start`'s ticket: try each provider of the saved AI command in
-/// order, claim the ticket for that terminal's session, open the terminal, name it, and send
-/// the prompt. A provider whose plugin can neither take a first prompt nor be messaged is
-/// skipped before anything is claimed; a terminal that fails to open releases its claim and
-/// the next provider is tried. A ticket another worker holds starts nothing.
+/// order, fence the start with a claim for that terminal's session, open the terminal, name it,
+/// and send the prompt. A provider whose plugin can neither take a first prompt nor be messaged
+/// is skipped before anything is claimed; a terminal that fails to open lets the next provider
+/// be tried. A ticket another worker holds starts nothing.
+///
+/// HS2-8Y3M16: the fence claim is released before the terminal opens, so the session holds no
+/// work claim while its terminal is open and a worker's `claim` succeeds meanwhile. A started
+/// terminal also returns its exit: a future that resolves once the terminal has exited and its
+/// session's claims were released.
 pub(crate) async fn start_ai_terminal_for_ticket(
     state: &AppState,
     start: TicketTerminalStart<'_>,
-) -> TicketSessionStart {
+) -> (TicketSessionStart, Option<BoxFuture<'static, ()>>) {
+    let failed = |reason| (TicketSessionStart::Failed { reason }, None);
     let saved = start.command.is_saved();
     let TicketCommand {
         checkout,
@@ -93,36 +111,22 @@ pub(crate) async fn start_ai_terminal_for_ticket(
         ..
     } = match ticket_command(state, start.reference, start.command, start.tool).await {
         Ok(resolved) => resolved,
-        Err(reason) => return TicketSessionStart::Failed { reason },
+        Err(reason) => return failed(reason),
     };
     let (entry, native_id) =
         match claims::checkout_claim_entry(state, start.reference, start.ticket_id) {
             Ok(owner) => owner,
-            Err(_) => {
-                return TicketSessionStart::Failed {
-                    reason: "ticket_source_unavailable",
-                };
-            }
+            Err(_) => return failed("ticket_source_unavailable"),
         };
     let ticket = match entry.resolve(&native_id) {
         Ok(Some(ticket)) if ticket.status.is_active() => ticket,
-        Ok(Some(_)) => {
-            return TicketSessionStart::Failed {
-                reason: "ticket_inactive",
-            };
-        }
-        _ => {
-            return TicketSessionStart::Failed {
-                reason: "ticket_unavailable",
-            };
-        }
+        Ok(Some(_)) => return failed("ticket_inactive"),
+        _ => return failed("ticket_unavailable"),
     };
     let mut failure = "ai_provider_unavailable";
     for provider in candidates {
         if state.is_stopping() {
-            return TicketSessionStart::Failed {
-                reason: "host_stopping",
-            };
+            return failed("host_stopping");
         }
         let Some((at_launch, pushes)) = plugin_role_paths(&provider.tool, &state.plugin_dirs)
         else {
@@ -151,21 +155,29 @@ pub(crate) async fn start_ai_terminal_for_ticket(
         ) {
             Ok(claimed) => state.changed_in(&entry, "claimed", &claimed),
             Err(ops::OpError::WrongWorker { .. } | ops::OpError::ClaimUnavailable { .. }) => {
-                return TicketSessionStart::Failed {
-                    reason: "ticket_claimed",
-                };
+                return failed("ticket_claimed");
             }
-            Err(_) => {
-                return TicketSessionStart::Failed {
-                    reason: "ticket_claim_failed",
-                };
-            }
+            Err(_) => return failed("ticket_claim_failed"),
+        }
+        // HS2-8Y3M16: the claim only fenced the start. Hand it back before the terminal opens,
+        // so the session holds no work claim while its terminal is open.
+        if !crate::routes::command_schedules::release_worker_claim(
+            state,
+            start.reference,
+            start.ticket_id,
+            &worker,
+        )
+        .await
+        {
+            return failed("ticket_release_failed");
         }
         if !at_launch {
             // Pending before the terminal exists, so a readiness event that lands during the
             // launch is not lost.
             hold(state, &terminal_id, start.prompt);
         }
+        // Subscribed before the terminal opens, so an early exit is never missed.
+        let events = state.subscribe();
         let request = OpenTerminalReq {
             command: None,
             shell_command: None,
@@ -184,20 +196,6 @@ pub(crate) async fn start_ai_terminal_for_ticket(
             .is_err()
         {
             forget(state, &terminal_id);
-            let store = entry.store.clone();
-            let id = ticket.id;
-            let released = tokio::task::spawn_blocking(move || {
-                ops::release(&store, &id, crate::now(), &worker, false)
-            })
-            .await;
-            match released {
-                Ok(Ok(ticket)) => state.changed_in(&entry, "released", &ticket),
-                _ => {
-                    return TicketSessionStart::Failed {
-                        reason: "ticket_release_failed",
-                    };
-                }
-            }
             failure = "terminal_launch_failed";
             continue;
         }
@@ -236,11 +234,46 @@ pub(crate) async fn start_ai_terminal_for_ticket(
         if !at_launch {
             retry(state, &terminal_id);
         }
-        return TicketSessionStart::Started {
-            tool: provider.tool,
-        };
+        let exit = terminal_exit(state.clone(), events, terminal_id);
+        return (
+            TicketSessionStart::Started {
+                tool: provider.tool,
+            },
+            Some(exit),
+        );
     }
-    TicketSessionStart::Failed { reason: failure }
+    failed(failure)
+}
+
+/// HS2-8Y3M16: resolves once terminal `terminal_id` has exited, which the terminal's watch
+/// announces after it released every claim the session's worker held (HS2-1VAW1C). A lagging
+/// subscriber checks whether the terminal's connection is gone, so an exit is never lost; a
+/// closed bus ends the wait.
+pub(crate) fn terminal_exit(
+    state: AppState,
+    mut events: tokio::sync::broadcast::Receiver<crate::ChangeEvent>,
+    terminal_id: String,
+) -> BoxFuture<'static, ()> {
+    use tokio::sync::broadcast::error::RecvError;
+    Box::pin(async move {
+        loop {
+            match events.recv().await {
+                Ok(event) if event.kind == TERMINAL_EXITED && event.id == terminal_id => return,
+                Ok(_) => {}
+                Err(RecvError::Lagged(_)) => {
+                    let gone = state
+                        .drive_registry()
+                        .lock_or_recover()
+                        .get(&terminal_id)
+                        .is_none();
+                    if gone {
+                        return;
+                    }
+                }
+                Err(RecvError::Closed) => return,
+            }
+        }
+    })
 }
 
 /// The tab name of a ticket terminal: the command's title and the ticket's slug.

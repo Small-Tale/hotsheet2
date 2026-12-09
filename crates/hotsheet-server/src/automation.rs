@@ -8,9 +8,10 @@
 //! so the sessions' own writes never trigger the rules again.
 //!
 //! Every rule starts an AI session for each matching new ticket through the same provider order,
-//! claim fence and failure notes as a manual AI command run. A background session holds no work
-//! claim while it runs (HS2-0AK8SE): the launch claim only fences the start, so a worker's
-//! `claim` is never refused behind a rule that only sets a milestone or other fields. An
+//! claim fence and failure notes as a manual AI command run. A rule's session holds no work
+//! claim while it runs, in the background (HS2-0AK8SE) or in a terminal (HS2-8Y3M16): the launch
+//! claim only fences the start, so a worker's `claim` is never refused behind a rule that only
+//! sets a milestone or other fields. An
 //! `instructions` rule's session receives the rule's own instructions and can do any work they
 //! ask for; Hot Sheet does not limit it to a field list (HS2-V34WMB). A `session` rule's session
 //! receives its saved AI command's prompt (HS2-DFC0T3). Either kind opens the session in a new,
@@ -19,11 +20,12 @@
 //!
 //! Every matching rule runs on a ticket, in list order, one at a time (HS2-EW11CA): a ticket's
 //! chain starts the next rule's session only once the previous session is done, when a
-//! background session's turn ends (HS2-0AK8SE) or a terminal session releases its claim.
+//! background session's turn ends (HS2-0AK8SE) or a terminal session's terminal exits
+//! (HS2-8Y3M16).
 //! Each later rule's search is evaluated again against the ticket as it is then; a ticket that
 //! has ended ends the chain, and an outside claim makes the chain wait for its release, up to
-//! [`OUTSIDE_CLAIM_WAIT`]. The chain advances on the ticket's change events, a background turn's
-//! end and its claim lease's expiry, never on a polling timer. Chains live in memory only, so a
+//! [`OUTSIDE_CLAIM_WAIT`]. The chain advances on the ticket's change events, a session's end and
+//! a claim lease's expiry, never on a polling timer. Chains live in memory only, so a
 //! server restart drops the rules still waiting. The built-in grouping rule stays in
 //! [`crate::auto_group`].
 
@@ -33,6 +35,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use futures_util::future::BoxFuture;
 use hotsheet_model::{Status, Ulid};
 use hotsheet_ticketing::automation::{AutomationRule, RuleAction, SessionMode, rule_matches};
 use hotsheet_ticketing::commands::{CommandDefinition, CommandKind};
@@ -119,8 +122,9 @@ pub const OUTSIDE_CLAIM_WAIT: Duration = Duration::from_secs(60 * 60);
 
 /// Starts one AI session; injectable for tests. It must not block: the default spawns the
 /// delivery on the server's runtime, records its outcome on the ticket, and then reports through
-/// [`Finished`] whether the session holds the ticket's claim: a started terminal session does; a
-/// background session reports once its turn has ended, holding nothing (HS2-0AK8SE).
+/// [`Finished`] whether the session holds the ticket's claim. The default launcher's sessions
+/// hold none: a background session reports once its turn has ended (HS2-0AK8SE), a terminal
+/// session once its terminal has exited (HS2-8Y3M16).
 pub type Launch = Arc<dyn Fn(SessionRequest, Finished) + Send + Sync>;
 
 /// What the rules worker receives.
@@ -148,9 +152,9 @@ pub struct Finished {
 }
 
 impl Finished {
-    /// Report whether the rule's session now holds the ticket's claim: a started terminal
-    /// session does, until its terminal ends; a background session whose turn ended, or a session
-    /// that never started, does not (HS2-0AK8SE).
+    /// Report whether the rule's session now holds the ticket's claim; the chain then waits for
+    /// that claim's release. A session that ended (a background turn, HS2-0AK8SE, or a terminal
+    /// that exited, HS2-8Y3M16), or one that never started, holds none.
     pub fn report(mut self, holding: bool) {
         self.send(holding);
     }
@@ -681,8 +685,9 @@ fn session_request(
 }
 
 /// The turn a rule's session receives: the rule's instructions or its command's prompt, applied
-/// to the matched ticket. A `terminal` session holds its terminal's claim; a background session
-/// holds none (HS2-0AK8SE), so it claims only before the ticket's actual work.
+/// to the matched ticket. No rule session holds a claim, in the background (HS2-0AK8SE) or in a
+/// `terminal` (HS2-8Y3M16), so it claims only before the ticket's actual work; Hot Sheet releases
+/// its claim when its turn ends or its terminal closes.
 pub(crate) fn session_prompt(
     command_prompt: &str,
     rule: &AutomationRule,
@@ -691,21 +696,19 @@ pub(crate) fn session_prompt(
     terminal: bool,
 ) -> String {
     let command_prompt = command_prompt.trim();
-    let claim = if terminal {
-        "The ticket is already claimed by this AI session. Hot Sheet claimed it without starting \
-it: if it is Not Started or Backlog, start it (set its status to started, or record a started \
-phase) before beginning the ticket's actual work; a change that only prepares the ticket leaves \
-its status as it is."
+    let end = if terminal {
+        "this terminal closes"
     } else {
-        "Hot Sheet holds no claim on the ticket for this AI session, so a worker can claim it while \
-you run. A change that only prepares the ticket (its milestone, tags, fields or notes) needs no \
-claim and leaves its status as it is. Before beginning the ticket's actual work, claim it, which \
-starts it; if someone else holds its claim, leave the work to them. Hot Sheet releases this \
-session's claim when this turn ends."
+        "this turn ends"
     };
     let target = format!(
         "Automation rule \"{}\" matched the new ticket {slug} (qualified id {qualified_id}). Apply \
-this to that exact ticket: read its full details and notes before acting. {claim}",
+this to that exact ticket: read its full details and notes before acting. Hot Sheet holds no \
+claim on the ticket for this AI session, so a worker can claim it while you run. A change that \
+only prepares the ticket (its milestone, tags, fields or notes) needs no claim and leaves its \
+status as it is. Before beginning the ticket's actual work, claim it, which starts it; if someone \
+else holds its claim, leave the work to them. Hot Sheet releases this session's claim when \
+{end}.",
         rule.name.trim().replace('"', "'")
     );
     if command_prompt.is_empty() {
@@ -715,18 +718,20 @@ this to that exact ticket: read its full details and notes before acting. {claim
     }
 }
 
-/// How long a ticket's chain waits for a background rule session's turn to end before it moves
-/// on: the launch claim's lease this wait replaced (HS2-0AK8SE).
+/// How long a ticket's chain waits for a rule session to end (a background turn, HS2-0AK8SE, or
+/// a terminal's exit, HS2-8Y3M16) before it moves on: the launch claim's lease this wait replaced.
 pub const RULE_TURN_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// Start the session through the AI command delivery path and record the outcome on the ticket.
-/// True when the session holds the ticket's claim: a started terminal session. A background
-/// session holds none (HS2-0AK8SE); this returns once its turn has ended, or after
-/// [`RULE_TURN_LIMIT`], so the chain's next rule waits for it.
+/// Whether the session holds the ticket's claim, which none does: a background session's launch
+/// claim is released before its turn (HS2-0AK8SE), a terminal session's before its terminal opens
+/// (HS2-8Y3M16). This returns once the turn has ended or the terminal has exited, or after
+/// [`RULE_TURN_LIMIT`], so the chain's next rule waits for the session; a claim the session took
+/// for itself and still holds then makes the chain wait for its release.
 async fn start_session(state: &AppState, request: SessionRequest) -> bool {
-    let (start, turn) = if request.terminal {
+    let (start, done): (_, Option<BoxFuture<'static, ()>>) = if request.terminal {
         let claim_note = format!("Automation rule {}", request.rule_name);
-        let start = crate::routes::ticket_terminals::start_ai_terminal_for_ticket(
+        crate::routes::ticket_terminals::start_ai_terminal_for_ticket(
             state,
             crate::routes::ticket_terminals::TicketTerminalStart {
                 reference: &request.reference,
@@ -738,10 +743,9 @@ async fn start_session(state: &AppState, request: SessionRequest) -> bool {
                 claim_note: &claim_note,
             },
         )
-        .await;
-        (start, None)
+        .await
     } else {
-        crate::routes::command_schedules::start_ai_session_for_ticket(
+        let (start, turn) = crate::routes::command_schedules::start_ai_session_for_ticket(
             state,
             &request.reference,
             request.source(),
@@ -750,19 +754,20 @@ async fn start_session(state: &AppState, request: SessionRequest) -> bool {
             request.tool.as_deref(),
             &request.prompt,
         )
-        .await
+        .await;
+        let turn = turn.map(|turn| -> BoxFuture<'static, ()> {
+            Box::pin(async move {
+                let _ = turn.await; // reason: a lost waiter ends the rule's turn all the same
+            })
+        });
+        (start, turn)
     };
-    let holding = request.terminal
-        && matches!(
-            start,
-            crate::routes::command_schedules::TicketSessionStart::Started { .. }
-        );
     note_start(state, &request, start).await;
-    if let Some(turn) = turn {
-        // A lost waiter or a turn past the limit ends this rule's turn all the same.
-        let _ = tokio::time::timeout(RULE_TURN_LIMIT, turn).await;
+    if let Some(done) = done {
+        // A session past the limit ends this rule's turn all the same; a terminal keeps running.
+        let _ = tokio::time::timeout(RULE_TURN_LIMIT, done).await;
     }
-    holding
+    false
 }
 
 /// Note on the ticket whether the rule's session started.
@@ -1167,8 +1172,9 @@ mod tests {
 
     /// HS2-EW11CA: every matching rule runs, in order, one at a time. The next rule waits while the
     /// previous rule's session holds the claim, even across the session's own edits; a later rule
-    /// whose search no longer matches notes that and is passed over; a terminal rule's turn lasts
-    /// until its terminal's claim is released.
+    /// whose search no longer matches notes that and is passed over; a session reported as
+    /// holding the claim keeps its turn until that claim is released (the default launcher's
+    /// sessions report holding none once they end, HS2-0AK8SE, HS2-8Y3M16).
     #[tokio::test(flavor = "multi_thread")]
     async fn hs2_ew11ca_rules_run_in_order_after_each_session_releases() {
         let harness = harness();
@@ -1214,7 +1220,7 @@ mod tests {
         let third = harness.launches.lock().unwrap()[1].clone();
         assert!(third.terminal);
         assert_eq!(third.position, Some((3, 3)));
-        // The terminal's claim holds the turn until the terminal closes; then the chain is done.
+        // A claim the session holds keeps the turn until its release; then the chain is done.
         claim_for(
             &harness,
             &ticket,
@@ -1707,10 +1713,56 @@ args = ["--synthetic"]
             })
     }
 
+    /// HS2-8Y3M16: start a terminal rule's session in the background of the test and wait for its
+    /// terminal to be announced to every client. Returns the running session, which ends only
+    /// once the terminal exits, and the terminal's id.
+    #[cfg(unix)] // HS2-NEHY0F: used only by the Unix-only terminal tests
+    async fn open_rule_terminal(
+        harness: &Harness,
+        request: SessionRequest,
+    ) -> (tokio::task::JoinHandle<bool>, String) {
+        let mut events = harness.state.subscribe();
+        let state = harness.state.clone();
+        let session = tokio::spawn(async move { start_session(&state, request).await });
+        let id = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                match events.recv().await {
+                    Ok(event) if event.kind == "terminal_ai_connection" => return event.id,
+                    Ok(_) | Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Closed) => panic!("the change bus closed"),
+                }
+            }
+        })
+        .await
+        .expect("open drawers are told to list the terminal");
+        (session, id)
+    }
+
+    /// HS2-8Y3M16: close terminal `id` and wait for its rule session to end, which it does only
+    /// once the terminal has exited; the session reports that it holds no claim.
+    #[cfg(unix)] // HS2-NEHY0F: used only by the Unix-only terminal tests
+    async fn close_rule_terminal(
+        harness: &Harness,
+        session: tokio::task::JoinHandle<bool>,
+        id: &str,
+    ) {
+        crate::kill_terminal(
+            State(harness.state.clone()),
+            axum::extract::Path(id.to_owned()),
+        )
+        .await
+        .unwrap();
+        let holding = tokio::time::timeout(Duration::from_secs(10), session)
+            .await
+            .expect("the rule session ends when its terminal exits")
+            .unwrap();
+        assert!(!holding, "a terminal rule session holds no claim");
+    }
+
     /// HS2-NEHY0F: a terminal rule opens a new AI terminal in the checkout for a tool that takes
-    /// its first prompt at launch: the ticket is claimed by that terminal's session, the prompt
-    /// is on the tool's command line, the tab is named for the command and the ticket, the note
-    /// says so, and closing the terminal releases the claim.
+    /// its first prompt at launch: the prompt is on the tool's command line, the tab is named for
+    /// the command and the ticket, and the note says so. HS2-8Y3M16: the session holds no claim
+    /// while its terminal is open, and its turn in the chain ends when the terminal closes.
     // A `#!/bin/sh` stand-in for an installed AI tool: Unix only (HS2-6EW369).
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
@@ -1718,18 +1770,10 @@ args = ["--synthetic"]
         let harness = terminal_harness("hs2-nehy0f-launch", true);
         set_commands(&harness);
         let ticket = create(&harness, "Intake in a terminal", &["ux-review"]);
-        let mut events = harness.state.subscribe();
-        start_session(&harness.state, terminal_request(&harness, &ticket)).await;
+        let (session, id) = open_rule_terminal(&harness, terminal_request(&harness, &ticket)).await;
         let after = harness.entry.store.read_ticket(&ticket.id).unwrap();
-        let worker = after
-            .claimed_by
-            .clone()
-            .expect("the terminal session claims the ticket");
-        let id = worker
-            .strip_prefix("hs2-nehy0f-launch-")
-            .expect("claimed by <tool>-<terminal id>")
-            .to_owned();
-        // HS2-QZVKDV: a rule session claims without starting the ticket.
+        assert_eq!(after.claimed_by, None);
+        // HS2-QZVKDV: the rule's fence claim did not start the ticket.
         assert_eq!(after.status, Status::NotStarted);
         assert_eq!(
             recorded(&harness, &id).await,
@@ -1739,32 +1783,25 @@ args = ["--synthetic"]
             terminal_named(&harness, &id).await.as_deref(),
             Some(format!("Process UX review intake · {}", ticket.slug).as_str())
         );
-        assert_eq!(
-            notes_with(
+        assert!(
+            wait_for(|| notes_with(
                 &harness,
                 &ticket.id,
                 "started an AI session (hs2-nehy0f-launch) in a new terminal"
-            ),
-            1
-        );
-        let mut announced = false;
-        while let Ok(event) = events.try_recv() {
-            announced |= event.kind == "terminal_ai_connection" && event.id == id;
-        }
-        assert!(announced, "open drawers are told to list the terminal");
-        crate::kill_terminal(State(harness.state.clone()), axum::extract::Path(id))
+            ) == 1)
             .await
-            .unwrap();
-        let store = harness.entry.store.clone();
-        assert!(
-            wait_for(|| store.read_ticket(&ticket.id).unwrap().claimed_by.is_none()).await,
-            "closing the terminal releases its claim"
         );
+        assert!(
+            !session.is_finished(),
+            "the turn lasts while the terminal is open"
+        );
+        close_rule_terminal(&harness, session, &id).await;
     }
 
     /// HS2-V34WMB: an instructions rule's terminal session runs the rule's own instructions
     /// with the project's tools: the tab is named for the rule, the tool gets the instructions as
-    /// its first prompt, the ticket is claimed, and no saved command's run history changes.
+    /// its first prompt, and no saved command's run history changes. HS2-8Y3M16: the ticket is
+    /// left unclaimed.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn hs2_v34wmb_an_instructions_rule_opens_a_terminal_with_its_instructions() {
@@ -1777,16 +1814,9 @@ args = ["--synthetic"]
             prompt: "Do the intake work.".into(),
             ..terminal_request(&harness, &ticket)
         };
-        start_session(&harness.state, request).await;
+        let (session, id) = open_rule_terminal(&harness, request).await;
         let after = harness.entry.store.read_ticket(&ticket.id).unwrap();
-        let worker = after
-            .claimed_by
-            .clone()
-            .expect("the terminal session claims the ticket");
-        let id = worker
-            .strip_prefix("hs2-v34wmb-launch-")
-            .expect("claimed by <tool>-<terminal id>")
-            .to_owned();
+        assert_eq!(after.claimed_by, None);
         assert_eq!(
             recorded(&harness, &id).await,
             ["--synthetic", "--prompt", "Do the intake work."]
@@ -1795,26 +1825,19 @@ args = ["--synthetic"]
             terminal_named(&harness, &id).await.as_deref(),
             Some(format!("Intake UX review · {}", ticket.slug).as_str())
         );
-        assert_eq!(
-            notes_with(
+        assert!(
+            wait_for(|| notes_with(
                 &harness,
                 &ticket.id,
                 "started an AI session (hs2-v34wmb-launch) in a new terminal with the rule's instructions"
-            ),
-            1
+            ) == 1)
+            .await
         );
         assert!(
             harness.state.commands.list_all().is_empty(),
             "a rule's instructions join no command's run history"
         );
-        crate::kill_terminal(State(harness.state.clone()), axum::extract::Path(id))
-            .await
-            .unwrap();
-        let store = harness.entry.store.clone();
-        assert!(
-            wait_for(|| store.read_ticket(&ticket.id).unwrap().claimed_by.is_none()).await,
-            "closing the terminal releases its claim"
-        );
+        close_rule_terminal(&harness, session, &id).await;
     }
 
     /// A push adapter standing in for a tool's session, recording each prompt.
@@ -1857,15 +1880,7 @@ args = ["--synthetic"]
         let harness = terminal_harness("hs2-nehy0f-push", false);
         set_commands(&harness);
         let ticket = create(&harness, "Intake for a messaged tool", &["ux-review"]);
-        start_session(&harness.state, terminal_request(&harness, &ticket)).await;
-        let worker = harness
-            .entry
-            .store
-            .read_ticket(&ticket.id)
-            .unwrap()
-            .claimed_by
-            .expect("claimed");
-        let id = worker.strip_prefix("hs2-nehy0f-push-").unwrap().to_owned();
+        let (session, id) = open_rule_terminal(&harness, terminal_request(&harness, &ticket)).await;
         assert_eq!(recorded(&harness, &id).await, ["--synthetic"]);
         // The tool reports in: its adapter registers, and the readiness event pushes the prompt.
         let prompts = Arc::new(Mutex::new(Vec::new()));
@@ -1880,9 +1895,74 @@ args = ["--synthetic"]
         crate::routes::orchestration_sessions::note_session_change(&harness.state, &id);
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert_eq!(*prompts.lock().unwrap(), ["Split it into tickets."]);
-        crate::kill_terminal(State(harness.state.clone()), axum::extract::Path(id))
-            .await
-            .unwrap();
+        close_rule_terminal(&harness, session, &id).await;
+    }
+
+    /// HS2-8Y3M16: a terminal rule session holds no work claim while its terminal is open. The
+    /// launch claim only fenced the start (claim, then release, by the terminal's session worker,
+    /// keeping the status); a worker's `claim` succeeds meanwhile; a claim the session then takes
+    /// for itself is released when the terminal exits, which also ends the rule's turn.
+    // A `#!/bin/sh` stand-in for an installed AI tool: Unix only (HS2-6EW369).
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_8y3m16_a_worker_claims_while_a_terminal_rule_session_is_open() {
+        let harness = terminal_harness("hs2-8y3m16-open", true);
+        set_commands(&harness);
+        let ticket = create(&harness, "Milestone in a terminal", &["ux-review"]);
+        let (session, id) = open_rule_terminal(&harness, terminal_request(&harness, &ticket)).await;
+        let session_worker = format!("hs2-8y3m16-open-{id}");
+        let after = harness.entry.store.read_ticket(&ticket.id).unwrap();
+        assert_eq!(after.claimed_by, None);
+        assert_eq!(after.status, Status::NotStarted);
+        let fence: Vec<_> = after
+            .claim_history
+            .iter()
+            .map(|event| (event.worker.clone(), event.kind))
+            .collect();
+        assert_eq!(
+            fence,
+            [
+                (
+                    session_worker.clone(),
+                    hotsheet_model::ClaimEventKind::Claim
+                ),
+                (
+                    session_worker.clone(),
+                    hotsheet_model::ClaimEventKind::Release
+                )
+            ]
+        );
+        // A worker's claim succeeds while the terminal is open, and the rule's turn goes on.
+        claim_for(
+            &harness,
+            &ticket,
+            "synthetic-worker",
+            Duration::from_secs(1800),
+        );
+        release_for(&harness, &ticket, "synthetic-worker");
+        // The session claims the ticket for its actual work.
+        claim_for(
+            &harness,
+            &ticket,
+            &session_worker,
+            Duration::from_secs(1800),
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(
+            !session.is_finished(),
+            "the turn lasts while the terminal is open"
+        );
+        close_rule_terminal(&harness, session, &id).await;
+        // The exit is announced only after the session's claims were released (HS2-1VAW1C).
+        assert_eq!(
+            harness
+                .entry
+                .store
+                .read_ticket(&ticket.id)
+                .unwrap()
+                .claimed_by,
+            None
+        );
     }
 
     /// HS2-NEHY0F: a ticket another worker holds opens no terminal and notes why.
@@ -1950,9 +2030,9 @@ args = ["--synthetic"]
         }
     }
 
-    /// HS2-QZVKDV: a rule's terminal session is told it was claimed without starting, and how a
-    /// delivery claims: rules keep the ticket's status, Backlog included (HS2-GC7T9C), and
-    /// everything else starts it.
+    /// HS2-QZVKDV: a rule's session is told that a preparing change leaves the ticket's status,
+    /// and how a delivery claims: a rule's fence keeps the ticket's status, Backlog included
+    /// (HS2-GC7T9C), and everything else starts it.
     #[test]
     fn hs2_qzvkdv_rule_sessions_claim_without_starting() {
         use crate::routes::command_schedules::rule_claim_start;
@@ -1962,17 +2042,10 @@ args = ["--synthetic"]
              "action": {"kind": "session", "command_id": "milestone"}}
         ))
         .unwrap();
-        let prompt = session_prompt("Pick a milestone.", &rule, "HS-1", "c:01X", true);
-        assert!(
-            prompt.contains("Hot Sheet claimed it without starting it"),
-            "{prompt}"
-        );
-        assert!(prompt.contains("leaves its status as it is"), "{prompt}");
-        // HS2-GC7T9C: a Backlog target is kept too, so the prompt covers it.
-        assert!(
-            prompt.contains("if it is Not Started or Backlog"),
-            "{prompt}"
-        );
+        for terminal in [false, true] {
+            let prompt = session_prompt("Pick a milestone.", &rule, "HS-1", "c:01X", terminal);
+            assert!(prompt.contains("leaves its status as it is"), "{prompt}");
+        }
         assert_eq!(rule_claim_start(true), ClaimStart::Keep);
         assert_eq!(rule_claim_start(false), ClaimStart::Start);
     }
@@ -1998,6 +2071,35 @@ args = ["--synthetic"]
             "{prompt}"
         );
         assert!(!prompt.contains("already claimed"), "{prompt}");
+        assert!(prompt.ends_with("when this turn ends."), "{prompt}");
+    }
+
+    /// HS2-8Y3M16: a terminal rule session is told the same: Hot Sheet holds no claim for it, a
+    /// preparing edit needs none, and real work claims first. Its claim is released when its
+    /// terminal closes; it is never told that the ticket is already claimed.
+    #[test]
+    fn hs2_8y3m16_terminal_rule_sessions_are_told_they_hold_no_claim() {
+        let rule: AutomationRule = serde_json::from_value(serde_json::json!(
+            {"id": "m", "name": "Determine milestone",
+             "action": {"kind": "instructions", "instructions": "Pick a milestone.", "mode": "terminal"}}
+        ))
+        .unwrap();
+        let prompt = session_prompt("Pick a milestone.", &rule, "HS-1", "c:01X", true);
+        assert!(
+            prompt.contains("Hot Sheet holds no claim on the ticket for this AI session"),
+            "{prompt}"
+        );
+        assert!(prompt.contains("needs no claim"), "{prompt}");
+        assert!(
+            prompt.contains("Before beginning the ticket's actual work, claim it"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.ends_with("releases this session's claim when this terminal closes."),
+            "{prompt}"
+        );
+        assert!(!prompt.contains("already claimed"), "{prompt}");
+        assert!(!prompt.contains("without starting it"), "{prompt}");
     }
 
     #[test]

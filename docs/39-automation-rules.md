@@ -56,9 +56,10 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
 - **Every matching rule runs, one at a time (HS2-EW11CA).** Each enabled rule whose search
   matches a new ticket runs on it, in list order. The next rule's session starts only after the
   previous rule's session is done: a background session's turn ended or failed (HS2-0AK8SE), or a
-  terminal session released the ticket or its terminal closed. A background turn that runs longer
-  than 30 minutes ends the rule's turn in the chain anyway, and a terminal session whose claim
-  lease lapses without a release ends its turn at the lease's expiry.
+  terminal session's terminal closed (HS2-8Y3M16). A session that runs longer than 30 minutes, in
+  the background or in a terminal, ends the rule's turn in the chain anyway. If the session claimed
+  the ticket for its own work and still holds that claim, the remaining rules wait for its
+  release like any other claim (below).
   When more than one rule matched, each rule's notes say where it is in the chain ("rule 2 of 3").
   - **Searched again.** When a later rule's turn comes, its search is evaluated again against the
     ticket as it is then, so an earlier rule's change can make it stop matching. Such a rule adds a
@@ -68,13 +69,15 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   - **Someone else's claim.** If another worker or a person holds the ticket's claim when a rule's
     turn comes, the remaining rules wait for its release, for up to one hour. After that, each
     remaining rule adds a note saying that it started no session and who held the claim. This
-    includes a worker who claimed the ticket while a background rule session ran (HS2-0AK8SE).
+    includes a worker who claimed the ticket while a rule session ran, in the background
+    (HS2-0AK8SE) or in a terminal (HS2-8Y3M16).
   - **Failures.** A rule that cannot start its session, or whose delivery fails, notes why as
     below, and the chain goes on with the next rule.
   - **Prepared, not started.** With HS2-QZVKDV's claims, prepare-only rules leave the ticket Not
     Started (or Backlog, HS2-GC7T9C) across the whole chain.
   - **No polling.** The chain advances on the ticket's change events (a claim's release), a
-    background turn's end and a claim lease's expiry, never on a polling timer.
+    session's end (a background turn's end or a terminal's exit) and a claim lease's expiry, never
+    on a polling timer.
   - **Restart.** The waiting rules are kept in memory only. A server restart drops them, and the
     ticket is not offered to the rules again.
 - **Cost.** Each matching ticket gets its own session, so a broad search on a busy project starts
@@ -99,13 +102,18 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   work the session claims the ticket itself, which starts it, and leaves the work to whoever
   holds it. When the turn ends, whether it succeeded or failed, Hot Sheet releases any claim the
   session's worker still holds on the ticket, so no rule session's claim waits out a lease.
-- **Claimed, not started in a terminal (HS2-QZVKDV).** Hot Sheet takes a terminal rule session's
-  claim without starting the ticket, so a prepare-only rule (such as one that only picks a
-  milestone) releases it still Not Started. Its line says so: start the ticket (set its status,
-  or record a started phase) before beginning the ticket's actual work, and leave the status
-  alone for a change that only prepares it. A Backlog match is claimed the same way and stays
-  Backlog: its claim survives the session's edits that leave it there (HS2-GC7T9C). Manual AI
-  command runs, schedules and `claim-next` still start the ticket.
+- **No work claim in a terminal (HS2-8Y3M16).** A terminal rule session never blocks a worker
+  either, even though a person may work in its terminal. Hot Sheet takes the ticket's claim for
+  the terminal's session worker only to fence the start, and releases it before the terminal
+  opens. While the terminal is open, a worker's `claim` succeeds at once. The session's line
+  matches the background one, except that Hot Sheet releases the session's claim when the
+  terminal closes. When the session (or the person in its terminal) starts the ticket's actual
+  work, it claims the ticket under the terminal's worker id, which starts it and shows the
+  terminal's session as the holder.
+- **Prepared, not started (HS2-QZVKDV).** A rule's fence claim keeps the ticket's status, so a
+  prepare-only rule (such as one that only picks a milestone) leaves it Not Started, and a
+  Backlog match stays Backlog (HS2-GC7T9C). Manual AI command runs, schedules and `claim-next`
+  still start the ticket.
 - **Notes.** A note from `hotsheet-automation` records that the rule started a session, naming
   the AI tool and the command (or "with the rule's instructions"), or that it could not, with the delivery's reason code (no AI tool, the
   ticket already claimed, and so on). Delivery failures after the session started are noted and
@@ -117,15 +125,16 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   `POST /terminals` launch the drawer uses. Each of the command's providers is tried in order, as
   for a background session (only the rule's AI tool when one is set). A provider whose tool can
   neither take a first prompt at launch (`[launch] prompt_args`) nor be messaged
-  (`[session_push]`) is skipped. The ticket is claimed by that terminal's session worker
-  (`<tool>-<terminal id>`), so closing the terminal releases the claim. A ticket another worker
-  holds opens nothing (`ticket_claimed`). A terminal that fails to open releases its claim, and
-  the next provider is tried.
+  (`[session_push]`) is skipped. The start is fenced by a claim for that terminal's session
+  worker (`<tool>-<terminal id>`), released before the terminal opens (HS2-8Y3M16). A ticket
+  another worker holds opens nothing (`ticket_claimed`). A terminal that fails to open lets the
+  next provider be tried. Closing the terminal releases any claim its session took (HS2-1VAW1C)
+  and ends the rule's turn in the chain.
 - **Terminal prompt.** The prompt goes on the tool's command line when its plugin declares
   `prompt_args`. Otherwise it is pushed once the tool can take messages, on the same readiness
   events that deliver an orchestrator session's role prompt, and only once. A pending prompt is
-  kept in memory: if the server restarts before the tool is ready, the prompt is not sent, and the
-  terminal's claim is released when the terminal exits. The tab is named "<command title> ·
+  kept in memory: if the server restarts before the tool is ready, the prompt is not sent, and
+  any claim the terminal's session took is released when the terminal exits. The tab is named "<command title> ·
   <ticket slug>" (the rule's name for an `instructions` rule), a saved command's run joins its run
   history with its terminal, and open clients
   list the terminal at once (`terminal_ai_connection`). The ticket note says the session started

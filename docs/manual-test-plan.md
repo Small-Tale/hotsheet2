@@ -386,10 +386,10 @@ Automated tests pin the `on_behalf_of` field and the guidance text; whether a li
 Automated tests use synthetic tools; this checks that real installed tools pick up the rule's prompt.
 
 1. In Settings › Automation, add a session rule with **Session** set to **New Terminal**, a saved AI command, and **When a New Ticket Matches** `tag:rule-terminal`. Leave **AI Tool** on Project Default.
-2. Create a ticket tagged `rule-terminal`. Confirm a new AI terminal named "<command title> · <ticket slug>" appears in the drawer, the ticket shows as claimed by that session, and its note says the session started in a new terminal.
+2. Create a ticket tagged `rule-terminal`. Confirm a new AI terminal named "<command title> · <ticket slug>" appears in the drawer, the ticket is not claimed (HS2-8Y3M16), and its note says the session started in a new terminal. While the terminal is open, claim the ticket from another worker (`hotsheet-cli claim`) and confirm it succeeds; release it again.
 3. Confirm the tool receives the command's prompt exactly once, including after its first-run questions (Claude: after the session reports in; Codex: after the bootstrap paste).
 4. Repeat with the rule's **AI Tool** set to each other installed tool.
-5. Close the terminal and confirm the ticket's claim is released.
+5. Ask the terminal's session to claim the ticket; confirm the ticket shows that session as its holder. Close the terminal and confirm the claim is released.
 
 ### Native Codex terminal usage and halts (HS2-J14225, HS2-CYHAWB)
 
