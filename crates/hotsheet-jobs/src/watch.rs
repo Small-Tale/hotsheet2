@@ -1045,7 +1045,15 @@ mod tests {
     }
 
     impl Bound {
+        /// HS2-9GGNQQ: a real-stream test's deadline, after [`preflight`] has shown that
+        /// `fseventsd` answers one round trip within its cap. The deadline starts after it.
         fn new() -> Self {
+            preflight();
+            Self::unprobed()
+        }
+
+        /// The deadline alone, for a test that needs no real stream.
+        fn unprobed() -> Self {
             let started = Instant::now();
             Self {
                 started,
@@ -1206,6 +1214,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// HS2-9GGNQQ: fail at once with an `fseventsd saturated:` message when one round trip
+    /// through a raw `notify` FSEvents stream (not [`PathWatcher`], so a regression of ours
+    /// is never blamed on the host) is over its cap. Returns at once off macOS.
+    fn preflight() {
+        crate::fsevents_preflight::require_healthy(|dir, events| {
+            let mut watcher = backend::recommended_watcher(move |delivery: Delivery| {
+                if let Ok(event) = delivery {
+                    let _ = events.send(event.paths); // the probe may have finished
+                }
+            })
+            .map_err(|error| error.to_string())?;
+            watcher
+                .watch(dir, RecursiveMode::Recursive)
+                .map_err(|error| error.to_string())?;
+            Ok(watcher)
+        });
     }
 
     /// A real-stream test's platform watcher (HS2-6PCZ7V). Dropping it stops the stream on
@@ -1436,7 +1462,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let root = real(root.path());
         let (_sender, receiver) = mpsc::channel::<Delivery>();
-        let bound = Bound::new();
+        let bound = Bound::unprobed();
         for content_only in [true, false] {
             let started = Instant::now();
             let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

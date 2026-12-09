@@ -20,6 +20,32 @@ pub mod claim_conflict_push;
 pub mod client_drive;
 mod code_plugins;
 mod code_ref_watch;
+/// HS2-9GGNQQ: the FSEvents round-trip pre-flight of the real-stream watcher tests.
+#[cfg(test)]
+#[path = "../../test-support/fsevents_preflight.rs"]
+mod fsevents_preflight;
+
+/// HS2-9GGNQQ: fail the calling real-stream test at once with an `fseventsd saturated:`
+/// message when one round trip through a raw `notify` FSEvents stream (not Hot Sheet's own
+/// watcher, so a regression of ours is never blamed on the host) is over its cap. Returns
+/// at once off macOS.
+#[cfg(test)]
+pub(crate) fn require_fsevents_round_trip() {
+    use notify::Watcher;
+    fsevents_preflight::require_healthy(|dir, events| {
+        let mut watcher =
+            notify::recommended_watcher(move |delivery: notify::Result<notify::Event>| {
+                if let Ok(event) = delivery {
+                    let _ = events.send(event.paths); // the probe may have finished
+                }
+            })
+            .map_err(|error| error.to_string())?;
+        watcher
+            .watch(dir, notify::RecursiveMode::Recursive)
+            .map_err(|error| error.to_string())?;
+        Ok(watcher)
+    });
+}
 pub mod code_review;
 pub mod command_cleanup;
 pub mod commands;

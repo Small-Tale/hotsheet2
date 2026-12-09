@@ -7392,6 +7392,17 @@ for the directory's file through its retrying marker attempts, one sequential de
 a `Bound` wait for a directory fails at once with its stage
 (`hs2_y1xjdd_a_wait_for_a_directory_fails_at_once`).
 
+HS2-9GGNQQ: before a macOS real-stream test starts its stream, `crates/test-support/fsevents_preflight.rs`
+times one round trip through a raw `notify` FSEvents stream on a fresh temporary directory (a
+marker written at once and rewritten every second, 30 s cap). Over the cap, with no delivery, or
+with a stream that cannot start, the test fails at once with `fseventsd saturated: first delivery
+took N s (cap 30 s); real-stream watcher results on this host are not product evidence`; it never
+skips. The bounds above are unchanged and start after the probe. Callers: `watch.rs` `Bound::new`
+(every test listed above except `hs2_y1xjdd_*`, which needs no stream), and in `hotsheet-server`
+the `hs2_bn9mmj_smoke_*` tests in `code_ref_watch.rs` and `watcher.rs` and
+`hs2_vn96j5_smoke_root_scope_*`. The decision and the probe loop are unit-tested with fake streams
+(`hs2_9ggnqq_*` in the helper, run by both crates); off macOS the probe returns at once.
+
 Repro evidence: see the HS2-BN9MMJ status note for quiet and four-loop churn runs, retries off.
 
 ### Store root watch without the parent stream (HS2-AZFCB6)

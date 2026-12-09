@@ -36,6 +36,10 @@ mod feed;
 mod fixture;
 #[cfg(target_os = "macos")]
 mod fsevent_stream;
+/// HS2-9GGNQQ: the FSEvents round-trip pre-flight of the real-stream watcher tests.
+#[cfg(test)]
+#[path = "../../test-support/fsevents_preflight.rs"]
+mod fsevents_preflight;
 mod github;
 mod gitlab;
 mod in_process_stream;

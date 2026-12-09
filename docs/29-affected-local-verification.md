@@ -122,6 +122,18 @@ runs the same script, which covers smoke and standalone pushes. Linux branches o
 and macOS branches stay deferred to CI and Platforms. The stubs and measurements are in
 [12-code-organization-and-testing.md](12-code-organization-and-testing.md).
 
+## Saturated `fseventsd` on a macOS gate (HS2-9GGNQQ)
+
+The macOS real-stream watcher tests in the nextest stage first time one raw FSEvents round trip
+(30 s cap). On a host where `fseventsd` is saturated (HS2-HKT77F), they fail at once with
+`fseventsd saturated: first delivery took N s (cap 30 s); real-stream watcher results on this host
+are not product evidence`. That line appears in the nextest failure excerpt the gate summary
+prints. It is a host condition, not a product regression. It is still a failed check, never a pass:
+record it in the ticket and leave those tests to the covering `main` CI run, or rerun them once
+the host recovers. Restarting `fseventsd` or rebooting is the remedy HS2-HKT77F recommends. The
+probe, its cap and the choice to fail rather than skip are described in
+[12-code-organization-and-testing.md](12-code-organization-and-testing.md).
+
 ## Workspace chrome selection (HS2-P9A21R, HS2-4S22C4)
 
 A change to a workspace chrome owner selects the phone navigation and resize cases

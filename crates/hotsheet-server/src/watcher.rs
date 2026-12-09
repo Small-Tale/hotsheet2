@@ -3710,6 +3710,8 @@ mod watcher_tests {
     /// comes; a backlogged `fseventsd` delivered minutes late.
     #[tokio::test]
     async fn hs2_bn9mmj_smoke_native_repository_monitor_reports_a_real_write() {
+        // HS2-9GGNQQ: a saturated `fseventsd` fails here, named, before the stream starts.
+        crate::require_fsevents_round_trip();
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         git(root, &["init", "--quiet"]);
@@ -6603,7 +6605,10 @@ mod store_root_scope_tests {
     }
 
     impl SmokeBound {
+        /// HS2-9GGNQQ: the deadline starts after `fseventsd` has answered one round trip
+        /// within its cap ([`crate::require_fsevents_round_trip`]).
         fn new() -> Self {
+            crate::require_fsevents_round_trip();
             let started = Instant::now();
             Self {
                 started,

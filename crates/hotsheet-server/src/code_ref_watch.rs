@@ -933,7 +933,10 @@ mod tests {
     }
 
     impl Smoke {
+        /// HS2-9GGNQQ: the deadline starts after `fseventsd` has answered one round trip
+        /// within its cap ([`crate::require_fsevents_round_trip`]).
         fn new() -> Self {
+            crate::require_fsevents_round_trip();
             let started = Instant::now();
             Self {
                 started,
