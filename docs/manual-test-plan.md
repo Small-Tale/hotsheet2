@@ -360,6 +360,10 @@ menu opens below the focused control at its leading edge (for the saved view, un
 More Actions button; HS2-7JYX6T), and Escape returns focus to it. In a live terminal, confirm
 Shift+F10 still reaches the terminal and opens no menu.
 
+Then focus the primary control of a command settings row, an App Settings → Projects row, an App
+Settings → Devices row and a repository status file row, and press Shift+F10 on each. Confirm the
+row's "…" menu opens once below the focused control and Escape returns focus to it (HS2-JJQNTW).
+
 ### Codex terminal MCP attribution (HS2-MRR6Z0)
 
 CI uses fake Codex parents; this checks an installed Codex against the user's own daemon, which automated runs must not start or stop.

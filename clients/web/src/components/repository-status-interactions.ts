@@ -3,6 +3,7 @@ import { createScope } from 'kerfjs/scope';
 
 import { type ContextMenuPosition, menuTriggerAnchor, viewportSafePointerPosition } from '../context-menu-position';
 import { REPOSITORY_ACTIONS, REPOSITORY_TARGETS } from '../interaction-attrs/repository';
+import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { updateRepositoryFileSelection } from '../repository-file-selection';
 import type { ChangeEvidenceView } from './change-evidence-dialog';
 import type { RepositoryFileMenu, RepositoryStatusView } from './repository-status-popover';
@@ -145,11 +146,14 @@ export function wireRepositoryBrowser(root: HTMLElement, bindings: RepositoryBro
     if (!event.shiftKey) selectionAnchor.set(path);
     fileMenu.value = undefined;
   }
-  /** Open the file menu at `anchor`: a pointer point, or the row's menu button (HS2-52JZA3). */
-  function openFileMenu(target: Element, anchor: ContextMenuPosition) {
+  /**
+   * Open the file menu at `anchor`: a pointer point, or the row's menu button (HS2-52JZA3) or focused
+   * control (HS2-JJQNTW). Return whether a file menu opened.
+   */
+  function openFileMenu(target: Element, anchor: ContextMenuPosition): boolean {
     const row = target.closest<HTMLElement>(fileSelector) ?? (target as HTMLElement),
       path = row.dataset.itemId;
-    if (!path) return;
+    if (!path) return false;
     const source: RepositoryFileSource = target.closest('[data-repository-surface="change-evidence"]')
         ? 'ticket'
         : 'repository',
@@ -179,6 +183,7 @@ export function wireRepositoryBrowser(root: HTMLElement, bindings: RepositoryBro
       source,
       ...anchor,
     };
+    return true;
   }
   lifetime.add(
     delegate(root, 'click', triggerSelector, (event, target) => {
@@ -225,6 +230,14 @@ export function wireRepositoryBrowser(root: HTMLElement, bindings: RepositoryBro
         viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
       );
     }),
+  );
+  // HS2-JJQNTW: Shift+F10 or the context-menu key on a file row or its "…" button opens the same menu
+  // below that control, which gets focus back on dismissal. WebKit sends no keyboard `contextmenu` to the
+  // path above.
+  lifetime.add(
+    wireKeyboardContextMenu(root, `${fileSelector},${triggerSelector}`, (target, keyboard) =>
+      openFileMenu(target, keyboardMenuTrigger(target, keyboard)),
+    ),
   );
   lifetime.add(
     delegate(root, 'click', '[data-repository-file-action]', (event, target) => {

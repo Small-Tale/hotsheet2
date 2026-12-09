@@ -1,3 +1,5 @@
+import { mkdir } from 'node:fs/promises';
+
 import { expect, type Locator, type Page, type Route, test } from '@playwright/test';
 
 import { focusTabKey } from './engine-input';
@@ -12,6 +14,10 @@ import { waitForSettledMotion } from './settled-motion';
  * order with a focus ring, Enter or Space opens on the first command, the arrow keys move, Enter
  * chooses, and Escape returns focus to the button. This pins that contract on the shipped parents
  * in Chromium and WebKit.
+ *
+ * HS2-JJQNTW: the same rows also open that menu from Shift+F10 and the context-menu key on a focused row
+ * control, in WebKit too (which sends no keyboard `contextmenu`), once in Chromium (whose own keyboard
+ * `contextmenu` must not open it again), below the control, and Escape returns focus to that control.
  */
 
 async function settled(page: Page) {
@@ -86,6 +92,46 @@ async function openAndDismiss(page: Page, surface: Surface, testName: string, br
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
     await expectTriggerFocused(page, trigger);
+  }
+}
+
+/**
+ * HS2-JJQNTW: Shift+F10 and the context-menu key on the focused row control open the row's menu once,
+ * below the control at its leading edge, with focus on its first command; Escape returns focus to it.
+ */
+async function openFromContextKeys(page: Page, control: Locator, menu: Locator, first: string, capture: string) {
+  for (const key of ['Shift+F10', 'ContextMenu']) {
+    await expect(async () => {
+      await control.focus();
+      await expect(control).toBeFocused({ timeout: 500 });
+    }).toPass();
+    await page.keyboard.press(key);
+    await expect(menu, `${capture}: ${key} opens the row menu`).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: first })).toBeFocused();
+    await settled(page);
+    // One menu, still open and focused after Chromium's own keyboard contextmenu had its chance to reopen it.
+    await expect(page.getByRole('menu')).toHaveCount(1);
+    await expect(menu.getByRole('menuitem', { name: first })).toBeFocused();
+    const controlBox = (await control.boundingBox())!,
+      menuBox = (await menu.boundingBox())!;
+    expect(
+      Math.abs(menuBox.x - controlBox.x),
+      `${capture}: ${key} menu at the control's leading edge`,
+    ).toBeLessThanOrEqual(4);
+    expect(
+      menuBox.y >= controlBox.y + controlBox.height - 4 || menuBox.y + menuBox.height <= controlBox.y + 4,
+      `${capture}: ${key} menu below (or above) the control`,
+    ).toBe(true);
+    const captureDir = process.env.HS2_JJQNTW_CAPTURE_DIR;
+    if (captureDir && key === 'Shift+F10') {
+      await mkdir(captureDir, { recursive: true });
+      await page.screenshot({
+        path: `${captureDir}/hs2-jjqntw-${page.context().browser()?.browserType().name() ?? 'browser'}-${capture}.png`,
+      });
+    }
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(control).toBeFocused();
   }
 }
 
@@ -178,6 +224,7 @@ test('HS2-GN5VBP command, project and device row menus open and close from the k
     first: 'Edit',
     next: 'Delete',
   };
+  await openFromContextKeys(page, commands.primary, commands.menu, commands.first, 'commands');
   await openAndDismiss(page, commands, 'commands', browserName);
   await page.keyboard.press('Enter');
   await expect(commands.menu.getByRole('menuitem', { name: 'Edit' })).toBeFocused();
@@ -203,6 +250,7 @@ test('HS2-GN5VBP command, project and device row menus open and close from the k
     first: 'Remove from Hot Sheet',
     next: 'Remove from Hot Sheet',
   };
+  await openFromContextKeys(page, projects.primary, projects.menu, projects.first, 'projects');
   await openAndDismiss(page, projects, 'projects', browserName);
   await chooseNext(page, projects);
   await expect.poll(() => changes).toContain('DELETE /__hotsheet/registered-projects/api-1a2b3c4d5e6f');
@@ -221,6 +269,7 @@ test('HS2-GN5VBP command, project and device row menus open and close from the k
     first: 'Renew',
     next: 'Make Read-Only',
   };
+  await openFromContextKeys(page, devices.primary, devices.menu, devices.first, 'devices');
   await openAndDismiss(page, devices, 'devices', browserName);
   await chooseNext(page, devices);
   await expect.poll(() => changes).toContain(`PATCH /__hotsheet/remote-auth/owner/devices/${DEVICE.id}`);
@@ -285,6 +334,7 @@ test('HS2-GN5VBP repository status file menus open and close from the keyboard @
     first: 'Open',
     next: 'Show in Finder',
   };
+  await openFromContextKeys(page, fileRow, repository.menu, repository.first, 'repository');
   await openAndDismiss(page, repository, 'repository', browserName);
   await chooseNext(page, repository);
   // Reveal runs once for the chosen file, and focus is back on its menu button.

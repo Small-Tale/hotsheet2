@@ -1,13 +1,15 @@
-import { openPopupMenu } from '@kerfjs/ui/popup-menu';
+import { isPopupMenuOpen, openPopupMenu } from '@kerfjs/ui/popup-menu';
 import { delegate, delegateCapture } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import type { CommandDropTarget } from '../command-order';
+import { openContextPopupMenu } from '../context-menu-position';
 import {
   COMMAND_FIELD_SELECTOR,
   COMMANDS_AND_AI_ACTIONS,
   COMMANDS_AND_AI_TARGETS,
 } from '../interaction-attrs/commands-and-ai';
+import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { COMMAND_EDITOR_DIALOG_ID } from './command-settings-editor';
 
 /** A command's AI menu choice: inherit the default, or pick a tool, model, or effort. */
@@ -157,6 +159,16 @@ export function wireCommandSettingsEditor(root: HTMLElement, bindings: CommandSe
       if (!menu) return;
       event.preventDefault();
       openPopupMenu(menu);
+    }),
+  );
+  // HS2-JJQNTW: Shift+F10 or the context-menu key opens the same menu below the focused row control,
+  // which gets focus back on dismissal. WebKit sends no keyboard `contextmenu` to the path above.
+  lifetime.add(
+    wireKeyboardContextMenu(root, rowSelector, (row, keyboard) => {
+      const menu = row.querySelector<HTMLElement>(rowMenuSelector);
+      if (!menu || isPopupMenuOpen(menu)) return false;
+      openContextPopupMenu(menu, keyboardMenuTrigger(row, keyboard));
+      return true;
     }),
   );
   lifetime.add(

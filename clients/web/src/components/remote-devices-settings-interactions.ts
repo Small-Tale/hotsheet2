@@ -1,9 +1,11 @@
-import { openPopupMenu } from '@kerfjs/ui/popup-menu';
+import { isPopupMenuOpen, openPopupMenu } from '@kerfjs/ui/popup-menu';
 import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
+import { openContextPopupMenu } from '../context-menu-position';
 import type { RemoteDevices } from '../features/remote-devices';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS as ACTIONS } from '../interaction-attrs/notifications-and-links';
+import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import type { RemoteDeviceRole } from '../remote-devices-model';
 
 const ROW = '[data-remote-device],[data-remote-pending]';
@@ -15,10 +17,10 @@ const roleOf = (target: Element): RemoteDeviceRole | undefined => {
 };
 
 /**
- * Delegated handlers for App Settings → Devices (HS2-DXM0YN). A row's primary button and a
- * right-click open the row's "…" menu; each menu command runs one change through the controller,
- * whose long poll then shows the host's new list. The application and the catalog demo install the
- * same handlers over the same controller.
+ * Delegated handlers for App Settings → Devices (HS2-DXM0YN). A row's primary button, a
+ * right-click, and Shift+F10 or the context-menu key (HS2-JJQNTW) open the row's "…" menu; each
+ * menu command runs one change through the controller, whose long poll then shows the host's new
+ * list. The application and the catalog demo install the same handlers over the same controller.
  */
 export function wireRemoteDevicesSettings(root: HTMLElement, devices: RemoteDevices): () => void {
   const lifetime = createScope();
@@ -38,6 +40,16 @@ export function wireRemoteDevicesSettings(root: HTMLElement, devices: RemoteDevi
   lifetime.add(
     delegate(root, 'contextmenu', ROW, (event, target) => {
       if (openRowMenu(target)) event.preventDefault();
+    }),
+  );
+  // HS2-JJQNTW: Shift+F10 or the context-menu key opens the same menu below the focused row control,
+  // which gets focus back on dismissal. WebKit sends no keyboard `contextmenu` to the path above.
+  lifetime.add(
+    wireKeyboardContextMenu(root, ROW, (row, keyboard) => {
+      const menu = row.querySelector<HTMLElement>(ROW_MENU);
+      if (!menu || isPopupMenuOpen(menu)) return false;
+      openContextPopupMenu(menu, keyboardMenuTrigger(row, keyboard));
+      return true;
     }),
   );
   lifetime.add(

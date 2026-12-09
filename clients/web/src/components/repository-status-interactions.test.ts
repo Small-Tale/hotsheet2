@@ -172,6 +172,48 @@ describe('wireRepositoryBrowser (HS2-RWY78R)', () => {
     }
   });
 
+  it('opens the file menu from Shift+F10 or the context-menu key below the focused control (HS2-JJQNTW)', () => {
+    const state = bindings();
+    wireRepositoryBrowser(root, state);
+    const keydown = handler(
+      'keydown',
+      '[data-action="select-repository-file"],[data-action="open-repository-file-menu-trigger"]',
+    );
+    const focusable = (dataset: Record<string, string>, left: number) =>
+      Object.assign(row(dataset), {
+        contains: () => true,
+        getBoundingClientRect: () => ({ left, right: left + 32, bottom: 40 }),
+      }) as unknown as HTMLElement;
+    const key = (target: HTMLElement, init: Record<string, unknown>) => {
+      const event = { target, preventDefault: vi.fn(), defaultPrevented: false, ...init };
+      keydown(event as unknown as Event, target);
+      return event;
+    };
+    for (const [init, focused] of [
+      [{ key: 'F10', shiftKey: true }, focusable({ itemId: 'src/a.ts' }, 12)],
+      [{ key: 'ContextMenu', shiftKey: false }, focusable({ itemId: 'src/b.ts' }, 300)],
+    ] as const) {
+      state.fileMenu.value = undefined;
+      expect(key(focused, init).preventDefault).toHaveBeenCalledOnce();
+      // The focused row (or its "…" button) is the menu's trigger, so Kerf returns focus to it on Escape.
+      expect(state.fileMenu.value).toMatchObject({
+        path: focused.dataset.itemId,
+        paths: [focused.dataset.itemId],
+        x: focused.getBoundingClientRect().left,
+        y: 40,
+        trigger: { element: focused, placement: 'bottom-start' },
+      });
+      expect(state.selectedFiles.value).toEqual([focused.dataset.itemId]);
+    }
+    // A plain F10 or a row without a path keeps its default and opens nothing.
+    state.fileMenu.value = undefined;
+    expect(
+      key(focusable({ itemId: 'src/a.ts' }, 12), { key: 'F10', shiftKey: false }).preventDefault,
+    ).not.toHaveBeenCalled();
+    expect(key(focusable({}, 12), { key: 'F10', shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(state.fileMenu.value).toBeUndefined();
+  });
+
   it('marks a change-evidence file as a ticket diff and omits diff when no tool is configured', () => {
     const state = bindings({ canDiff: (source) => source === 'ticket' });
     wireRepositoryBrowser(root, state);
