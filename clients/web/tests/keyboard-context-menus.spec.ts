@@ -263,3 +263,68 @@ test('HS2-HAE492 opens terminal visibility group and Workspace Grid tile menus f
     await expect(dialog).toHaveAttribute('open', '');
   });
 });
+
+const permissionRules = ['git status --short', 'npm run lint'].map((action, index) => ({
+  project: 'checkout:demo-checkout',
+  tool: 'Bash',
+  action: `hmac-sha256:v2:synthetic:${String(index).repeat(64)}`,
+  exact_action: action,
+  decision: 'allow',
+  scope: 'always',
+  match_type: 'exact',
+}));
+
+/**
+ * HS2-8TRCA6: Shift+F10 and the context-menu key on a remembered permission answer (HS2-XT3BA1 moved its
+ * registration onto `wireKeyboardContextMenu`) select that row first, open its menu once at the row, and
+ * Escape returns focus to the row's select control.
+ */
+
+test('HS2-8TRCA6 selects a permission rule row and opens its one menu from the keyboard @ci-webkit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openDemoProject(page);
+  await page.route('**/permissions/rules', (route) => route.fulfill({ json: permissionRules }));
+  await page.getByLabel('Settings View').click();
+  await page.getByRole('button', { name: 'Permissions', exact: true }).click();
+  const remembered = page.locator('[data-component="permission-rules-settings"]'),
+    rows = remembered.locator('[data-permission-rule]'),
+    first = rows.nth(0),
+    second = rows.nth(1),
+    control = second.locator('[data-action="select-permission-rule-row"]'),
+    openMenus = page.locator('[data-permission-rule-menu] [role="menu"]:visible');
+  await expect(rows).toHaveCount(2);
+  for (const key of ['Shift+F10', 'ContextMenu']) {
+    await test.step(key, async () => {
+      // Start from the other row selected, so the key has to move the selection before the menu opens.
+      await first.locator('[data-action="select-permission-rule-row"]').click();
+      await expect(first).toHaveAttribute('data-rule-selected', 'true');
+      await expect(second).not.toHaveAttribute('data-rule-selected', 'true');
+      await expect(async () => {
+        await control.focus();
+        await expect(control).toBeFocused({ timeout: 500 });
+      }).toPass();
+      await page.keyboard.press(key);
+      await expect(second).toHaveAttribute('data-rule-selected', 'true');
+      await expect(first).not.toHaveAttribute('data-rule-selected', 'true');
+      const menu = second.locator('[data-permission-rule-menu]'),
+        item = menu.getByRole('menuitem').first();
+      await expect(item).toBeVisible();
+      // One menu, the focused row's, even when Chromium also echoes the key as a `contextmenu` event.
+      await expect(openMenus).toHaveCount(1);
+      await expect(page.getByRole('menu')).toHaveCount(1);
+      // At the row: 20 px inside the control's top-left corner, or flipped to end there when it does not fit below.
+      const controlBox = (await control.boundingBox())!,
+        menuBox = (await menu.locator('[role="menu"]').boundingBox())!,
+        anchorY = controlBox.y + 20;
+      expect(Math.abs(menuBox.x - (controlBox.x + 20))).toBeLessThanOrEqual(12);
+      expect(Math.abs(menuBox.y - anchorY) <= 12 || Math.abs(menuBox.y + menuBox.height - anchorY) <= 12).toBe(true);
+      await expect.poll(() => menu.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(item).toBeHidden();
+      await expect(openMenus).toHaveCount(0);
+      await expect(control).toBeFocused();
+    });
+  }
+});
