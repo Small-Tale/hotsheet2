@@ -1,7 +1,6 @@
 # 40 — Real-time channels
 
-Status: protocol and framework shipped (HS2-78H260). Each channel is moved onto it by its
-own ticket, which also removes the old endpoints:
+Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
 
 | Channel    | Carries                                    | Ticket     |
 | ---------- | ------------------------------------------ | ---------- |
@@ -165,3 +164,27 @@ arrival order converges. The rules below cover the consumers that are not plain 
 The pairs above are pinned in both orders by
 `clients/web/src/features/runtime-split-controllers.test.ts # HS2-SX3DDS` and
 `clients/web/src/pending-activities.test.ts`.
+
+## 40.9 Mirroring the change ring (HS2-MA5VQA, stage 1)
+
+While the clients still read `/ws/sync` and `/ws/poll`, the server publishes every change event
+on its real-time channel too. A client can then move to a channel without the server running
+two event sources.
+
+- **Where:** `EventLog::push` (`crates/hotsheet-server/src/events.rs`) publishes each recorded
+  event inside the ring's lock (`crates/hotsheet-server/src/realtime/mirror.rs`). Every channel's
+  order therefore matches the ring's. The ephemeral `announce` broadcast, which skips the ring,
+  is published on the `host` channel directly. Its resend ring now reaches a client that
+  reconnects soon after.
+- **Routing** follows the table in §40.8.
+  - A must-deliver event uses the topic `store:<store id>`. A client follows a project with that
+    topic, or follows every store with `store:*`.
+  - A latest-value event uses `<kind>:<store id>`, so each kind keeps one current value per store.
+  - A kind the table does not name goes to the `tickets` channel as must-deliver, so a new kind is
+    never coalesced by accident.
+- **Payload:** the event's JSON as `/ws/sync` sends it, including the ring's `cursor`, so a
+  consumer can be moved over unchanged.
+
+The client switch (stage 2) and removing `/ws/sync`, `/ws/poll` and the replaced long polls
+(stage 3) follow. `/ws/sync` stays until HS2-5K3XFW and HS2-3Z0TNH have also moved their kinds,
+because it still carries them.

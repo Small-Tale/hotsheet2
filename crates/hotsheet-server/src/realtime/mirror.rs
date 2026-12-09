@@ -1,0 +1,86 @@
+//! Mirrors every recorded change event onto its real-time channel (HS2-MA5VQA, docs/40 §40.9).
+//!
+//! The change ring (`events.rs`) stays authoritative for `/ws/sync` and `/ws/poll` until the
+//! clients move to the channels. Each event the ring records is published here too, inside the
+//! ring's lock, so each channel's order matches the ring's.
+//!
+//! Must-deliver events use the topic `store:<store id>`. Latest-value events use
+//! `<kind>:<store id>`, so each kind keeps its own current value per store. The table in
+//! docs/40 §40.8 assigns kinds to channels. A kind it does not name goes to the `tickets` channel
+//! as must-deliver, so a new kind is never silently coalesced away.
+
+use super::{ChannelName, Realtime};
+use crate::events::ChangeEvent;
+
+/// How a channel delivers a kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Delivery {
+    /// Sequenced, resent from a cursor, never dropped.
+    Must,
+    /// Only the newest value per topic.
+    Latest,
+}
+
+/// Host-channel kinds that must arrive: permissions, notifications, and the conversation stream
+/// (`turn_event` and `activity` share one ordered sequence in a conversation, §40.8 rule 1).
+const HOST_MUST: [&str; 8] = [
+    "permission_asked",
+    "permission_resolved",
+    "permission_rules_changed",
+    "notification",
+    "notification_acknowledged",
+    "turn_event",
+    "activity",
+    "announce",
+];
+
+/// Host-channel kinds where only the newest matters: snapshots and re-read nudges.
+const HOST_LATEST: [&str; 10] = [
+    "live_state",
+    "host_health",
+    "provider_usage",
+    "drive_provider_usage",
+    "terminal_provider_usage",
+    "mcp_presence",
+    "standby_settings",
+    "feature_settings",
+    "browser_grants",
+    "pairing_requests",
+];
+
+/// The channel and delivery class for `kind` (docs/40 §40.8).
+pub(crate) fn route(kind: &str) -> (ChannelName, Delivery) {
+    if HOST_MUST.contains(&kind) {
+        (ChannelName::Host, Delivery::Must)
+    } else if HOST_LATEST.contains(&kind) {
+        (ChannelName::Host, Delivery::Latest)
+    } else if kind.starts_with("terminal_") {
+        (ChannelName::Terminal, Delivery::Must)
+    } else {
+        (ChannelName::Tickets, Delivery::Must)
+    }
+}
+
+/// The topic a store's must-deliver events use; a client follows a project with it.
+pub(crate) fn store_topic(store: &str) -> String {
+    format!("store:{store}")
+}
+
+/// Publish `event` on its channel.
+pub(crate) fn publish(realtime: &Realtime, event: &ChangeEvent) {
+    let data = match serde_json::to_value(event) {
+        Ok(data) => data,
+        Err(error) => {
+            tracing::warn!(%error, kind = %event.kind, "a change event could not be mirrored");
+            return;
+        }
+    };
+    match route(&event.kind) {
+        (channel, Delivery::Must) => {
+            realtime.publish_must(channel, &store_topic(&event.store), data);
+        }
+        (channel, Delivery::Latest) => {
+            realtime.publish_latest(channel, &format!("{}:{}", event.kind, event.store), data);
+        }
+    }
+}

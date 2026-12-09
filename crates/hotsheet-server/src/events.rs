@@ -645,7 +645,7 @@ impl AppState {
     /// fires simply misses it. `store` is the target store's URL id (empty = the default).
     pub fn announce(&self, store: String, message: String) {
         // WS-only: intentionally skip the EventLog ring (ephemeral, unlike `emit`).
-        let _ = self.events.send(ChangeEvent {
+        let event = ChangeEvent {
             live: None,
             cursor: None,
             store,
@@ -657,7 +657,11 @@ impl AppState {
             assignment: None,
             turn: None,
             milestone: None,
-        });
+        };
+        // The host channel carries it too (HS2-MA5VQA); its resend ring makes it reach a client
+        // that reconnects soon after, where the WS bus would have lost it.
+        crate::realtime::mirror::publish(&self.realtime, &event);
+        let _ = self.events.send(event); // no live subscriber is fine for an announcement
     }
 
     pub(crate) fn emit_drive_updated(&self, info: &client_drive::ClientConnectionInfo) {
@@ -816,6 +820,9 @@ pub(crate) struct EventLog {
     pub(crate) seq: u64,
     /// `(seq, event)`, oldest first, capped at [`EVENT_LOG_CAP`].
     ring: std::collections::VecDeque<(u64, ChangeEvent)>,
+    /// The real-time channels each recorded event is also published on (HS2-MA5VQA). Publishing
+    /// inside this log's lock keeps every channel's order the same as the ring's.
+    pub(crate) mirror: Option<Arc<crate::realtime::Realtime>>,
 }
 
 pub(crate) fn emit_change(
@@ -829,10 +836,21 @@ pub(crate) fn emit_change(
 }
 
 impl EventLog {
+    /// An empty log whose events are also published on `realtime`'s channels (HS2-MA5VQA).
+    pub(crate) fn mirrored(realtime: Arc<crate::realtime::Realtime>) -> Self {
+        Self {
+            mirror: Some(realtime),
+            ..Self::default()
+        }
+    }
+
     /// Record an event, assigning it the next seq.
     fn push(&mut self, mut event: ChangeEvent) -> ChangeEvent {
         self.seq += 1;
         event.cursor = Some(self.seq);
+        if let Some(realtime) = &self.mirror {
+            crate::realtime::mirror::publish(realtime, &event);
+        }
         self.ring.push_back((self.seq, event.clone()));
         while self.ring.len() > EVENT_LOG_CAP {
             self.ring.pop_front();

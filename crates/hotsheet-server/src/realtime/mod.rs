@@ -16,6 +16,7 @@
 //! long poll with the same semantics, used only when a WebSocket cannot connect. Producers
 //! publish through [`Realtime`]; each channel's ticket wires its own producers and consumers.
 
+pub(crate) mod mirror;
 pub(crate) mod routes;
 
 use hotsheet_model::Ulid;

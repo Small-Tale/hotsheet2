@@ -652,7 +652,8 @@ impl AppState {
         };
         host.register(primary.clone());
         prewarm_corrupt_tickets(primary);
-        let event_log = Arc::new(Mutex::new(EventLog::default()));
+        let realtime = Arc::new(realtime::Realtime::default());
+        let event_log = Arc::new(Mutex::new(EventLog::mirrored(Arc::clone(&realtime))));
         // A permission request enqueued by a driven tool pushes a `permission_asked` nudge
         // over the event bus (WS + long-poll ring), so clients fetch + answer it.
         let permissions = Arc::new(hotsheet_aitools::SharedPermissionBridge::default());
@@ -748,7 +749,7 @@ impl AppState {
             freshness,
             event_log,
             change_epoch: Ulid::new(),
-            realtime: Arc::default(),
+            realtime,
             host,
             injected_providers: ProviderRegistry::default(),
             live_providers: Arc::default(),
@@ -1113,6 +1114,8 @@ impl AppState {
     #[must_use]
     pub fn with_realtime(mut self, realtime: realtime::Realtime) -> Self {
         self.realtime = std::sync::Arc::new(realtime);
+        let mirror = std::sync::Arc::clone(&self.realtime);
+        self.event_log.with_lock(|log| log.mirror = Some(mirror));
         self
     }
 

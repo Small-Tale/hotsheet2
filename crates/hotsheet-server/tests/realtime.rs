@@ -363,3 +363,58 @@ async fn hs2_78h260_the_long_poll_fallback_has_the_socket_semantics() {
         404
     );
 }
+
+/// HS2-MA5VQA: a real ticket write reaches the `tickets` channel under its store's topic, in the
+/// change ring's order, and an announcement reaches the `host` channel; neither leaks across.
+#[tokio::test]
+async fn hs2_ma5vqa_change_events_are_mirrored_onto_their_channels() {
+    use tower::ServiceExt;
+    let (_dir, state, addr) = serve(Duration::from_secs(60)).await;
+    let mut tickets = connect(addr, "tickets").await;
+    hello(&mut tickets, None, &["store:*"]).await;
+    let mut host = connect(addr, "host").await;
+    hello(&mut host, None, &["store:*"]).await;
+
+    let create = axum::http::Request::builder()
+        .method("POST")
+        .uri("/tickets")
+        .header("x-hotsheet-secret", SECRET)
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(
+            r#"{"title":"Synthetic mirrored ticket"}"#,
+        ))
+        .unwrap();
+    let response = app(state.clone()).oneshot(create).await.unwrap();
+    assert_eq!(response.status(), axum::http::StatusCode::CREATED);
+
+    let messages = until(&mut tickets, |message| message["data"]["kind"] == "created").await;
+    let created = messages.last().unwrap();
+    let store = created["data"]["store"].as_str().unwrap();
+    assert_eq!(created["type"], "event");
+    assert_eq!(created["topic"], format!("store:{store}"));
+    assert!(
+        created["data"]["slug"]
+            .as_str()
+            .unwrap()
+            .starts_with("SYN-")
+    );
+    // The mirrored data keeps the change ring's cursor, and channel order follows the ring.
+    let cursors: Vec<u64> = messages
+        .iter()
+        .filter(|message| message["type"] == "event")
+        .map(|message| message["data"]["cursor"].as_u64().unwrap())
+        .collect();
+    assert!(
+        cursors.windows(2).all(|pair| pair[0] < pair[1]),
+        "{cursors:?}"
+    );
+
+    state.announce(store.to_owned(), "Synthetic announcement".into());
+    let announced = until(&mut host, |message| message["type"] == "event").await;
+    let announced = announced.last().unwrap();
+    assert_eq!(announced["topic"], format!("store:{store}"));
+    assert_eq!(announced["data"]["kind"], "announce");
+    assert_eq!(announced["data"]["message"], "Synthetic announcement");
+    // The ticket write never reached the host channel.
+    assert_eq!(announced["seq"], 1);
+}

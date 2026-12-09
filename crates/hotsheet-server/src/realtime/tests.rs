@@ -173,3 +173,95 @@ fn hs2_78h260_channel_names_parse_from_the_path() {
         1
     );
 }
+
+#[test]
+fn hs2_ma5vqa_change_kinds_route_to_the_channels_docs_40_assigns() {
+    use super::mirror::{Delivery, route};
+    for kind in [
+        "permission_asked",
+        "permission_resolved",
+        "notification",
+        "turn_event",
+        "activity",
+        "announce",
+    ] {
+        assert_eq!(route(kind), (ChannelName::Host, Delivery::Must), "{kind}");
+    }
+    for kind in [
+        "live_state",
+        "host_health",
+        "mcp_presence",
+        "terminal_provider_usage",
+        "pairing_requests",
+    ] {
+        assert_eq!(route(kind), (ChannelName::Host, Delivery::Latest), "{kind}");
+    }
+    for kind in ["terminal_question", "terminal_exited", "terminal_renamed"] {
+        assert_eq!(
+            route(kind),
+            (ChannelName::Terminal, Delivery::Must),
+            "{kind}"
+        );
+    }
+    // Ticket and orchestration kinds, and any kind the table does not name, are never coalesced.
+    for kind in [
+        "created",
+        "advisory_claim_changed",
+        "orchestration_session",
+        "a_future_kind",
+    ] {
+        assert_eq!(
+            route(kind),
+            (ChannelName::Tickets, Delivery::Must),
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn hs2_ma5vqa_a_latest_kind_keeps_one_value_per_kind_and_store() {
+    let realtime = Realtime::default();
+    let event = |kind: &str, store: &str, id: &str| crate::events::ChangeEvent {
+        live: None,
+        cursor: None,
+        store: store.into(),
+        kind: kind.into(),
+        id: id.into(),
+        slug: String::new(),
+        message: None,
+        activity: None,
+        assignment: None,
+        turn: None,
+        milestone: None,
+    };
+    for (kind, store, id) in [
+        ("host_health", "a", "1"),
+        ("host_health", "a", "2"),
+        ("host_health", "b", "3"),
+        ("created", "a", "t"),
+    ] {
+        super::mirror::publish(&realtime, &event(kind, store, id));
+    }
+    let host = realtime.hub(ChannelName::Host).delta(
+        None,
+        &Topics::new(["host_health:*".to_owned()]).unwrap(),
+        &Default::default(),
+    );
+    let latest: Vec<_> = host
+        .latest
+        .iter()
+        .map(|item| (item.topic.as_str(), item.data["id"].clone()))
+        .collect();
+    assert_eq!(
+        latest,
+        [
+            ("host_health:a", serde_json::json!("2")),
+            ("host_health:b", serde_json::json!("3"))
+        ]
+    );
+    let tickets = realtime.hub(ChannelName::Tickets).cursor();
+    assert_eq!(
+        tickets.after, 1,
+        "only the ticket change is on the tickets channel"
+    );
+}
