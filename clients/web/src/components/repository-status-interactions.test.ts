@@ -149,6 +149,29 @@ describe('wireRepositoryBrowser (HS2-RWY78R)', () => {
     expect(state.onFileAction).toHaveBeenCalledWith('src/a.ts', 'reveal');
   });
 
+  it('opens the file menu from its button with Enter or Space, anchored to the button (HS2-GN5VBP)', () => {
+    const state = bindings();
+    wireRepositoryBrowser(root, state);
+    const keydown = handler('keydown', '[data-action="open-repository-file-menu-trigger"]'),
+      button = row({ itemId: 'src/a.ts' });
+    const press = (key: string) => {
+      const event = Object.assign(new Event('keydown', { cancelable: true }), { key });
+      keydown(event, button);
+      return event;
+    };
+    expect(press('ArrowDown').defaultPrevented).toBe(false);
+    expect(state.fileMenu.value).toBeUndefined();
+    for (const key of ['Enter', ' ']) {
+      state.fileMenu.value = undefined;
+      expect(press(key).defaultPrevented).toBe(true);
+      // The button is the menu's trigger, so Kerf returns focus to it on Escape or a choice.
+      expect(state.fileMenu.value).toMatchObject({
+        path: 'src/a.ts',
+        trigger: { element: button, placement: 'bottom-end' },
+      });
+    }
+  });
+
   it('marks a change-evidence file as a ticket diff and omits diff when no tool is configured', () => {
     const state = bindings({ canDiff: (source) => source === 'ticket' });
     wireRepositoryBrowser(root, state);
