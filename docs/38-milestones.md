@@ -554,7 +554,9 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   shared order: open milestones first, then a collapsible **Closed Milestones** section. Selecting a
   card (click, Enter or Space) shows it in the right sidebar's milestone inspector, whose empty state is
   "Select a Milestone to See Its Details". Each viewer's pins are private to the checkout and never
-  change that order. A pin toggle sits in each card's top-right corner (HS2-YJSB09). Double-clicking a
+  change that order. A pin toggle sits in each card's top-right corner (HS2-YJSB09). The card's title
+  row and due line take Kerf's 8px left control inset, so they start on the progress bar's left edge
+  (HS2-C3F826; Kerf's bar sits 1px further in until KF-SKK87D offers its exact column). Double-clicking a
   card opens the Edit Milestone dialog (HS2-FVA59D). A secondary click, Shift+F10 or the context-menu
   key opens the card's menu: **Pin**/**Unpin**, **Edit…**, **Move Up**, **Move Down**, **Delete…**
   (the shipped delete confirmation; HS2-G39B4Y). A move applies relative to the neighboring card in the

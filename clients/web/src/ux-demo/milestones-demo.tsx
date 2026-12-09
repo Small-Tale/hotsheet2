@@ -175,7 +175,8 @@ export const milestonesDemo = { event, installer, listing, reset, workspace };
 /**
  * The shared milestone card (HS2-CJF9MW) in its Settings › Milestones host, a Kerf multi-select card
  * list: a pinned, overdue card with a blocked ticket, a plain open card, a closed card, and an unknown
- * one. Clicking a card selects it and its pin toggles. `milestone-settings-demo.tsx` shows the cards
+ * one. Each card's title row and due line start on its progress bar's left edge (HS2-C3F826).
+ * Clicking a card selects it and its pin toggles. `milestone-settings-demo.tsx` shows the cards
  * wired into the full Settings page, whose own wiring owns cards inside it.
  */
 function MilestoneCardDemo() {

@@ -79,7 +79,20 @@ for (const colorScheme of ['light', 'dark'] as const) {
           page.screenshot({
             path: testInfo.outputPath(`milestones-${name}-${colorScheme}.png`),
             animations: 'disabled',
+          }),
+        // The title row's first glyph and the due line start on the progress track's left edge (HS2-C3F826).
+        expectHeaderOnBar = async (id: string) => {
+          const edges = await card(id).evaluate((root) => {
+            const left = (selector: string) => root.querySelector(selector)?.getBoundingClientRect().left ?? Number.NaN;
+            return {
+              header: left('[data-milestone-card-header] > :first-child > :first-child'),
+              due: left('[data-milestone-card-due]'),
+              bar: left('.kui-progress-bar__track'),
+            };
           });
+          expect(Math.abs(edges.header - edges.bar), JSON.stringify(edges)).toBeLessThanOrEqual(1);
+          expect(Math.abs(edges.due - edges.bar), JSON.stringify(edges)).toBeLessThanOrEqual(1);
+        };
       await enter();
       await expect(card(beta.id)).toContainText('1 of 2 finished');
       expect(
@@ -91,12 +104,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('heading', { name: beta.title, exact: true })).toBeVisible();
       await expect(page.locator('[data-key="Completed"]')).toContainText('1');
       await expect(page.locator('[data-key="Verified"]')).toContainText('0');
+      await expectHeaderOnBar(beta.id);
       await capture('inspector-1440');
       await page.setViewportSize({ width: 1100, height: 900 });
       await expect(card(beta.id)).toBeVisible();
+      await expectHeaderOnBar(beta.id);
       await capture('inspector-1100');
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(card(beta.id)).toBeVisible();
+      await expectHeaderOnBar(beta.id);
       await capture('workspace-390');
       await card(beta.id).click();
       await expect(page.getByRole('heading', { name: beta.title, exact: true })).toBeVisible();
@@ -104,6 +120,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width: 1440, height: 900 });
       await expect(card(beta.id)).toBeVisible();
       await expect(page.getByRole('heading', { name: beta.title, exact: true })).toBeVisible();
+      await expectHeaderOnBar(beta.id);
+      await expectHeaderOnBar(stable.id);
+      await capture('workspace-1440-return');
 
       // The registry and roll-up reflect external writes through the replayable change stream.
       await server.request(`${milestonePath}/${beta.id}`, 'PATCH', { title: 'Preview Release' });

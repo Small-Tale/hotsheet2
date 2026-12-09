@@ -59,7 +59,9 @@ export function milestoneCard(
       rootAttributes={{ 'data-key': id, 'data-settings-card-id': id }}
     >
       <List gap="xs">
-        <Row vAlign="middle" gap="xs">
+        {/* The title row and due line take the 8px left control inset so they line up with the ProgressBar, which
+            owns the 9px block-content inset (HS2-C3F826); KF-SKK87D asks Kerf for the exact 9px column. */}
+        <Row vAlign="middle" gap="xs" controlInsets="l" rootAttributes={{ 'data-milestone-card-header': '' }}>
           <Row vAlign="middle" gap="xs" wrap flex>
             <LucideIcon icon={Flag} name="flag" size="s" />
             <Text variant="span" weight="strong" wrap="anywhere">
@@ -96,7 +98,7 @@ export function milestoneCard(
             rootAttributes={{ 'data-settings-milestone': id, 'data-settings-pinned': String(settings.pinned) }}
           />
         </Row>
-        <Text size="compact" tone="quiet" flush>
+        <Text size="compact" tone="quiet" flush controlMargins="l" rootAttributes={{ 'data-milestone-card-due': '' }}>
           {due_on ? `Due ${milestoneDate(due_on)}${rollup.overdue ? ' · overdue' : ''}` : 'No due date'}
         </Text>
         <ProgressBar
