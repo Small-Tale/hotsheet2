@@ -726,6 +726,15 @@ test('keeps a scrolled terminal anchored while animated output and size heartbea
     await page.mouse.wheel(0, -600);
     expect((await visibleRows()).join('\n')).not.toContain('history line 079');
   }).toPass();
+  // WebKit reports the whole 600px delta, and its scroll lands after the check above passed: the rows
+  // kept moving for another frame or more. Anchor to the rows once they hold still (HS2-Y8KKWR).
+  await expect
+    .poll(async () => {
+      const before = (await visibleRows()).join('\n');
+      await page.waitForTimeout(250);
+      return (await visibleRows()).join('\n') === before;
+    })
+    .toBe(true);
   const anchoredRows = await visibleRows(),
     grid = (await terminal.getAttribute('data-grid-size'))!.split('x').map(Number);
   await terminal.evaluate((_element, [cols, rows]) => {
@@ -1392,7 +1401,9 @@ test('scrolls phone dedicated and magnified terminals with a finger drag (HS2-KF
       deviceScaleFactor: 2,
     }),
     page = await context.newPage(),
-    cdp = await context.newCDPSession(page);
+    // Chromium drives trusted touches through CDP; WebKit has neither CDP nor a Touch constructor, so
+    // there the swipe dispatches the same touch sequence as page events (HS2-Y8KKWR).
+    cdp = browser.browserType().name() === 'chromium' ? await context.newCDPSession(page) : undefined;
   await installTerminalFixture(page);
   await page.goto('/');
   await openMockedProject(page);
@@ -1438,6 +1449,37 @@ test('scrolls phone dedicated and magnified terminals with a finger drag (HS2-KF
   const swipe = async (viewport: import('@playwright/test').Locator, from: number, to: number) => {
     const box = (await viewport.boundingBox())!,
       x = box.x + box.width / 2;
+    if (!cdp) {
+      await viewport.evaluate(
+        async (node, points) => {
+          // macOS WebKit exposes no Touch constructor, so each event carries plain touch points.
+          type Point = { identifier: number; target: Element; clientX: number; clientY: number };
+          const target = node.querySelector('.xterm-screen') ?? node,
+            touch = (y: number): Point => ({ identifier: 1, target, clientX: points.x, clientY: y }),
+            send = (type: string, touches: Point[], changed: Point[]) => {
+              const event = new Event(type, { bubbles: true, cancelable: true, composed: true });
+              Object.defineProperties(event, {
+                touches: { value: touches },
+                targetTouches: { value: touches },
+                changedTouches: { value: changed },
+              });
+              target.dispatchEvent(event);
+            },
+            frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+          let current = touch(points.ys[0]);
+          send('touchstart', [current], [current]);
+          for (const y of points.ys.slice(1)) {
+            await frame();
+            current = touch(y);
+            send('touchmove', [current], [current]);
+          }
+          await frame();
+          send('touchend', [], [current]);
+        },
+        { x, ys: Array.from({ length: 11 }, (_, step) => box.y + box.height * (from + ((to - from) * step) / 10)) },
+      );
+      return;
+    }
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchStart',
       touchPoints: [{ x, y: box.y + box.height * from }],

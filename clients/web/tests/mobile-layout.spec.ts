@@ -2,7 +2,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import type { HostCpuFrame } from '../src/host-cpu-feed';
 import { appRequests } from './app-requests';
-import { appCommandModifier } from './engine-input';
+import { activateKeepingFocus, appCommandModifier, focusTabKey } from './engine-input';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { capabilities, DEFAULT_TERMINALS, openDemoProject, project, ticket } from './mobile-project-fixture';
 import { expectProjectSidebarLayout, showProjectSidebarAt } from './project-sidebar-layout';
@@ -489,12 +489,15 @@ test('mobile ticket scrollers reach the screen bottom and inset their content fo
       .evaluate((node) => {
         const rect = node.getBoundingClientRect(),
           style = getComputedStyle(node);
+        // WebKit serializes a computed 105.2px as 105.199997px; compare lengths in tenths of a pixel
+        // so both engines check the same layout (HS2-Y8KKWR).
+        const px = (value: string) => Math.round(Number.parseFloat(value) * 10) / 10;
         return {
           top: rect.top,
           bottom: rect.bottom,
-          paddingTop: style.paddingTop,
-          paddingBottom: style.paddingBottom,
-          scrollPaddingBottom: style.scrollPaddingBottom,
+          paddingTop: px(style.paddingTop),
+          paddingBottom: px(style.paddingBottom),
+          scrollPaddingBottom: px(style.scrollPaddingBottom),
         };
       });
   // The top bar is the Workbench work area's Pane header, which sits under the translucent status
@@ -532,8 +535,8 @@ test('mobile ticket scrollers reach the screen bottom and inset their content fo
     .poll(() => geometry('.app-shell__workspace'))
     .toMatchObject({
       bottom: 844,
-      paddingBottom: `${11.2 + listBottomClearance}px`,
-      scrollPaddingBottom: `${listBottomClearance}px`,
+      paddingBottom: Math.round((11.2 + listBottomClearance) * 10) / 10,
+      scrollPaddingBottom: listBottomClearance,
     });
   await page.locator('.app-shell__workspace').evaluate((node) => {
     node.scrollTop = node.scrollHeight;
@@ -544,8 +547,8 @@ test('mobile ticket scrollers reach the screen bottom and inset their content fo
   await expect(page.locator('.ticket-board-column__tickets').first()).toBeVisible();
   expect(await geometry('.ticket-board-column__tickets')).toMatchObject({
     bottom: 844,
-    paddingBottom: '50px',
-    scrollPaddingBottom: '34px',
+    paddingBottom: 50,
+    scrollPaddingBottom: 34,
   });
   // Page to the populated Started column and scroll it to its end for the capture.
   await page
@@ -560,13 +563,13 @@ test('mobile ticket scrollers reach the screen bottom and inset their content fo
   // An expanded terminal drawer owns the bottom edge, so the scrollers return to their ordinary padding.
   await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
   await expect(page.locator('#app-bottom-drawer[data-collapsed="false"]')).toBeVisible();
-  await expect.poll(() => geometry('.ticket-board-column__tickets')).toMatchObject({ paddingBottom: '16px' });
+  await expect.poll(() => geometry('.ticket-board-column__tickets')).toMatchObject({ paddingBottom: 16 });
   // The view switch renders on the next animation frame, not inside the click: until then the workspace
   // is still the edge-to-edge board (no bottom padding). A one-shot read raced that frame under load
   // (HS2-474BX8), so wait for the list presentation and then for its padding.
   await page.getByLabel('List View').click();
   await expect(page.locator('.app-shell__workspace')).toHaveAttribute('data-presentation', 'inset');
-  await expect.poll(() => geometry('.app-shell__workspace')).toMatchObject({ paddingBottom: '11.2px' });
+  await expect.poll(() => geometry('.app-shell__workspace')).toMatchObject({ paddingBottom: 11.2 });
 });
 
 test('mobile keyboard shortcuts toggle mutually exclusive sidebar overlays without changing desktop preferences (HS2-KN79XP)', async ({
@@ -647,8 +650,13 @@ test('mobile pages the columns view one snapped column at a time and keeps the b
   await expect.poll(() => columnInset(1), { timeout: 5000 }).toBe(8);
   const second = await scrollLeft();
   expect(second).toBeGreaterThan(0);
+  // A short scroll back still rests on a column start, never between columns. Chromium returns to the
+  // nearest start (this column); WebKit snaps a discrete wheel tick onward in its direction (the first
+  // column), so the spec asserts the snap both engines share (HS2-Y8KKWR).
   await page.mouse.wheel(-Math.round(geometry.first.width * 0.3), 0);
-  await expect.poll(() => columnInset(1), { timeout: 5000 }).toBe(8);
+  await expect
+    .poll(async () => (await columnInset(0)) === 8 || (await columnInset(1)) === 8, { timeout: 5000 })
+    .toBe(true);
   await page.mouse.wheel(-Math.round(geometry.first.width * 0.8), 0);
   await expect.poll(scrollLeft, { timeout: 5000 }).toBe(0);
   await expect.poll(() => columnInset(0), { timeout: 5000 }).toBe(8);
@@ -1242,9 +1250,16 @@ test('keeps every tab strip horizontally scrollable only (HS2-QG4K9W)', async ({
     for (const strip of await strips.all()) {
       if (!(await strip.isVisible())) continue;
       expect(await strip.evaluate((element) => getComputedStyle(element).overflowY)).toBe('hidden');
-      const box = (await strip.boundingBox())!;
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.wheel(0, 40);
+      // Mobile WebKit has no mouse wheel; a programmatic vertical scroll proves the same thing in every
+      // engine: the strip has no vertical range for any wheel or swipe to move (HS2-Y8KKWR).
+      if (!(phone && browser.browserType().name() === 'webkit')) {
+        const box = (await strip.boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.wheel(0, 40);
+      }
+      await strip.evaluate((element) => {
+        element.scrollBy({ top: 40, behavior: 'instant' });
+      });
       await expect.poll(() => strip.evaluate((element) => element.scrollTop)).toBe(0);
     }
     await context.close();
@@ -1398,6 +1413,7 @@ test('phone terminal drawer keeps the home-indicator inset below every content v
 
 test('Kerf drives the phone overlays: Escape closes, Tab stays inside, focus returns to the opener, and the desktop preference survives (HS2-Y1B1Y1)', async ({
   page,
+  browserName,
 }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openDemoProject(page);
@@ -1407,14 +1423,17 @@ test('Kerf drives the phone overlays: Escape closes, Tab stays inside, focus ret
     showSidebar = page.getByRole('button', { name: 'Show Project Sidebar' });
   // The passive backdrop carries no app action; the outside press is Kerf's.
   await expect(scrim).toHaveCount(0);
-  await showSidebar.click();
+  // WebKit never focuses a clicked button, so focus return is checked from a keyboard-activated opener.
+  await activateKeepingFocus(showSidebar, browserName);
   await expect(sidebar).toHaveAttribute('data-collapsed', 'false');
   await expect(scrim).toBeVisible();
   await expect(scrim).not.toHaveAttribute('data-action', /.+/);
-  // An open overlay takes focus; Tab cycles inside it rather than reaching the covered column.
+  // An open overlay takes focus; Tab cycles inside it rather than reaching the covered column. macOS
+  // WebKit moves among all controls with Option+Tab; its plain Tab still escapes Kerf's boundary-only
+  // trap (KF-ZYWBMY, HS2-VRBQB2).
   await expect.poll(() => sidebar.evaluate((node) => node.contains(document.activeElement))).toBe(true);
   for (let step = 0; step < 40; step += 1) {
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(focusTabKey(browserName));
     expect(await sidebar.evaluate((node) => node.contains(document.activeElement))).toBe(true);
   }
   // Escape closes it and focus returns to the control that opened it.

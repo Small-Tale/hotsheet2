@@ -867,7 +867,8 @@ the nearest column's leading edge (the next column when past halfway, otherwise 
 quickly: momentum should settle on a column start, never between columns. Confirm that vertical
 scrolling inside a column is not hijacked by the horizontal snap, that tapping a ticket still
 pushes its reader, and that rotating the device re-snaps to a column. Playwright
-covers wheel/trackpad snapping in Chromium; real touch momentum is manual.
+covers wheel/trackpad snapping in Chromium and WebKit. WebKit snaps a short wheel tick onward
+in its direction rather than back to the nearest start (HS2-Y8KKWR). Real touch momentum is manual.
 
 ### Phone navigation stack Back gestures (HS2-AZTESX)
 
