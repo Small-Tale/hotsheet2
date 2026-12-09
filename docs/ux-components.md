@@ -98,6 +98,10 @@ The **built demo** composes the current production sidebar, tabs, connection ban
 header, ticket workspace, and inspector into a desktop shell. The supported AppShell
 floor is **1024 × 600 CSS pixels**; native hosts must enforce the
 same minimum window content size rather than asking the shell to compress below it.
+The macOS desktop host sets a 600 px minimum content height. Its minimum width is 360 px,
+because windows narrower than 1024 px use the phone layout, which has no floor. Below 600 px
+the desktop shell would clip its bottom, including the Project sidebar footer and page dots
+(HS2-K0DMGD).
 The production browser shell inherits that floor from the shared AppShell stylesheet;
 screen-level CSS must not replace it with a smaller minimum.
 AppShell configures the components it composes through props rather than cross-component CSS

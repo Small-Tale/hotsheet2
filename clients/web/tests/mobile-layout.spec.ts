@@ -1872,6 +1872,88 @@ test('Project and Host Stats pages each drive the sidebar Pane scroll dividers (
   }
 });
 
+test('the Project sidebar footer and page dots fit the 600px desktop floor and a short phone (HS2-K0DMGD)', async ({
+  page,
+}, testInfo) => {
+  // The AppShell's 1024x600 floor (docs/ux-components.md 2.1) is what the desktop host enforces. At that
+  // height the sidebar Pane's footer and the PagedView page dots must stay on screen and clickable.
+  const cpuEndpoint = /\/host-health\/cpu\?/u;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await openDemoProject(page);
+  await page.route(cpuEndpoint, async (route) => {
+    // One report enables the Host Stats page; the long poll for the next sample stays open until teardown.
+    const after = new URL(route.request().url()).searchParams.get('after');
+    if (after !== null && after !== '0') {
+      await held;
+      return route.abort().catch(() => undefined);
+    }
+    const frame: HostCpuFrame = {
+      seq: 1,
+      status: 'live',
+      sampled_at: new Date().toISOString(),
+      busy_percent: 42,
+      core_percent: [42],
+      interval_ms: 2_000,
+    };
+    return route.fulfill({ json: frame });
+  });
+
+  const sidebar = page.locator('#app-left-rail [data-component="pane"]').first(),
+    footer = sidebar.locator('> .kui-pane__footer'),
+    pager = sidebar.locator('#project-sidebar-pages'),
+    drive = footer.getByRole('button', { name: /^Drive with /u }),
+    dot = (name: string) => pager.getByRole('tab', { name, exact: true });
+
+  try {
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width, height] of [
+        ['wide', 1440, 600],
+        ['medium', 1024, 600],
+        ['narrow', 390, 420],
+        ['wide-return', 1440, 600],
+      ] as const) {
+        await showProjectSidebarAt(page, width, height);
+        await expectProjectSidebarLayout(page, true);
+        await expect(pager).toHaveAttribute('data-page', /^(?:project|host-stats)$/u);
+        const viewport = await page.evaluate(() => innerHeight);
+        expect(viewport).toBe(height);
+        // The Pane ends at the window's bottom edge, not below it.
+        await expect
+          .poll(async () => {
+            const box = (await sidebar.boundingBox())!;
+            return Math.round(box.y + box.height);
+          })
+          .toBeLessThanOrEqual(height);
+        await expect(footer).toBeInViewport({ ratio: 1 });
+        await expect(drive).toBeInViewport({ ratio: 1 });
+        // A trial click runs the hit-target check without starting a Drive turn.
+        await drive.click({ trial: true });
+        for (const [name, id] of [
+          ['Page 2 of 2: Host Stats', 'host-stats'],
+          ['Page 1 of 2: Project', 'project'],
+        ] as const) {
+          await expect(dot(name)).toBeInViewport({ ratio: 1 });
+          await dot(name).click();
+          await expect(pager).toHaveAttribute('data-page', id);
+        }
+        await waitForSettledMotion(page);
+        await page.screenshot({
+          path: testInfo.outputPath(`sidebar-floor-${label}-${width}x${height}-${scheme}.png`),
+          animations: 'disabled',
+        });
+      }
+    }
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
+});
+
 test('opening project statistics on a phone leaves the UI interactive, with no stranded scrim (HS2-S2XQP8)', async ({
   page,
 }) => {

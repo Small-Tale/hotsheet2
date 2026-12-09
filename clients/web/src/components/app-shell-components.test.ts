@@ -271,6 +271,11 @@ describe('application shell components', () => {
     const productionCss = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
     expect(css).toMatch(/\.app-shell \{[^}]*min-width: remify\(1024px\)/);
     expect(css).toMatch(/\.app-shell \{[^}]*min-height: remify\(600px\)/);
+    // The desktop host enforces the floor's height instead of clipping the shell's bottom (HS2-K0DMGD);
+    // narrow windows take the phone layout, so its minimum width stays phone-sized.
+    const tauri = readFileSync(new URL('../../src-tauri/src/lib.rs', import.meta.url), 'utf8');
+    expect(tauri.match(/\.min_inner_size\(([\d.]+), ([\d.]+)\)/g)).toHaveLength(1);
+    expect(tauri).toMatch(/\.min_inner_size\(360\.0, 600\.0\)/);
     expect(productionCss).not.toContain('overflow: clip');
     // Phones are exempt from the desktop floor, so a short phone window stays inside the locked viewport.
     expect(css).toMatch(/\.app-shell\[data-mobile='true'\] \{[^}]*min-width: 0;[^}]*min-height: 0;/);

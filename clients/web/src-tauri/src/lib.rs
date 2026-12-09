@@ -424,7 +424,9 @@ pub fn run() {
             window
                 .title("Hot Sheet 2")
                 .inner_size(1280.0, 840.0)
-                .min_inner_size(360.0, 560.0)
+                // The 600px height is the AppShell floor, which the host enforces (HS2-K0DMGD).
+                // Narrow windows use the phone layout, which has no floor.
+                .min_inner_size(360.0, 600.0)
                 .build()?;
             Ok(())
         })
