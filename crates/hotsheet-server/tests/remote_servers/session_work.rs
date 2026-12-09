@@ -666,10 +666,13 @@ impl World {
 /// terminal id has received to include one containing `wanted`.
 pub(super) fn received_prompt(reports: &Path, terminal_id: &str, wanted: &str) -> String {
     wait_for_prompt(reports, terminal_id, wanted).unwrap_or_else(|path| {
+        // HS2-H41MBC: the fake agent's session API requests tell a push never tried
+        // from one tried only before the agent was ready, or one answered and lost.
         panic!(
-            "no prompt with {wanted} at {}; received: {:?}",
+            "no prompt with {wanted} at {}; received: {:?}; session API requests: {:?}",
             path.display(),
-            std::fs::read_to_string(&path).unwrap_or_default()
+            std::fs::read_to_string(&path).unwrap_or_default(),
+            std::fs::read_to_string(path.with_extension("requests")).unwrap_or_default()
         );
     })
 }

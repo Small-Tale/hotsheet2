@@ -427,6 +427,24 @@ fn report(probes: &[String]) -> String {
     serde_json::json!({ "cwd": cwd, "env": env, "files": files, "args": args }).to_string()
 }
 
+/// HS2-H41MBC: append one session API request line (or the ready moment) with the
+/// milliseconds since launch, to `<report-dir>/<HOTSHEET_TERMINAL_ID>.requests`.
+fn record_request(path: Option<&Path>, started: Instant, request: &str, ready: bool) {
+    let Some(path) = path else { return };
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let at_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let _ = writeln!(
+            file,
+            "{}",
+            serde_json::json!({ "at_ms": at_ms, "request": request, "ready": ready })
+        );
+    }
+}
+
 /// Append one received prompt as a JSON line.
 fn record_prompt(path: &std::path::Path, text: &str) {
     if let Ok(mut file) = std::fs::OpenOptions::new()
@@ -449,20 +467,38 @@ fn start_opencode(port: u16, delay_ms: u64, prompts: Option<std::path::PathBuf>)
     };
     let ready = Arc::new(AtomicBool::new(false));
     let serve_ready = Arc::clone(&ready);
+    let started = Instant::now();
+    let requests = prompts.as_ref().map(|path| path.with_extension("requests"));
+    let ready_log = requests.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(delay_ms));
         let mut out = std::io::stdout().lock();
         ready.store(true, Ordering::Release);
+        record_request(ready_log.as_deref(), started, "ready", true);
         let _ = write!(out, "\x1b]133;D\x07");
         let _ = writeln!(out, "listening");
         let _ = out.flush();
     });
-    std::thread::spawn(move || serve_opencode(listener, prompts, &serve_ready));
+    std::thread::spawn(move || {
+        serve_opencode(
+            listener,
+            prompts,
+            requests.as_deref(),
+            started,
+            &serve_ready,
+        );
+    });
 }
 
 /// HS2-2DPGDY: the part of OpenCode's session API the `opencode-http` push adapter
 /// uses, enough for a host to deliver prompts into this agent.
-fn serve_opencode(listener: TcpListener, prompts: Option<std::path::PathBuf>, ready: &AtomicBool) {
+fn serve_opencode(
+    listener: TcpListener,
+    prompts: Option<std::path::PathBuf>,
+    requests: Option<&Path>,
+    started: Instant,
+    ready: &AtomicBool,
+) {
     use std::io::{BufRead, BufReader, Read};
     let password = std::env::var("OPENCODE_SERVER_PASSWORD").unwrap_or_default();
     let expected = {
@@ -498,9 +534,13 @@ fn serve_opencode(listener: TcpListener, prompts: Option<std::path::PathBuf>, re
         }
         let mut body = vec![0; length];
         let _ = reader.read_exact(&mut body);
+        // HS2-H41MBC: every request, answered or not, is evidence for a test whose
+        // prompt never arrived: whether the host pushed at all, and before or after ready.
+        let is_ready = ready.load(Ordering::Acquire);
+        record_request(requests, started, request_line.trim(), is_ready);
         // A pre-ready probe must remain retryable. An HTTP response would make the
         // OpenCode adapter treat the session as reachable and any error as a refusal.
-        if !ready.load(Ordering::Acquire) {
+        if !is_ready {
             continue;
         }
         let mut parts = request_line.split_whitespace();
