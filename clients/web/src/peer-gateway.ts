@@ -77,6 +77,8 @@ export const PEER_GATEWAY_PREFIXES = [
   'resolve',
   'resource-claim-token',
   'resource-claims',
+  // HS2-MMEADV: the shared real-time channels (HS2-78H260) ride the same relay as `ws`.
+  'rt',
   'setup',
   'standby-settings',
   'stores',
