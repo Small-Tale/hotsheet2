@@ -433,7 +433,8 @@ fed the same host readings (HS2-Y3E10H). Its AI usage covers the same stores as 
 store counted once; with one project open those are that project's stores. The card sits above the
 project activity groups, which continue to show per-project and All Projects work metrics. It shows
 no host name, CPU trend, or per-disk and per-interface rows; that detail belongs to Host Stats
-(HS2-0WVTWP gives the grid sidebar that page).
+(HS2-0WVTWP gives the grid sidebar that page). Each metric owns an equal column with its value centered
+under its dial or graph, so a reading changing length (8% → 88% → 100%) moves no column (HS2-JEFJAC).
 
 The Project sidebar's Host Stats Resources card shows per-core
 busy percentages when the selected host supplies a fresh frame (HS2-H6CKF2, HS2-4X4GH8). On Host

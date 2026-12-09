@@ -5,9 +5,15 @@ import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
 
 import type { HostGaugeReading, HostGaugeReadings } from '../host-gauges';
-import { HOST_HARDWARE_STATUS_LABELS, type HostHardwareRow } from '../host-hardware-readings';
+import {
+  BYTE_RATE_TEMPLATE,
+  HOST_HARDWARE_STATUS_LABELS,
+  type HostHardwareRow,
+  OPERATION_RATE_TEMPLATE,
+} from '../host-hardware-readings';
 import { CpuCoreMeter } from './cpu-core-meter';
 import { GlanceSparkline } from './glance-sparkline';
+import { StableValue } from './stable-value';
 
 function hostMeter(label: 'CPU' | 'Memory', reading: HostGaugeReading, compact: boolean) {
   const unit = label === 'Memory' ? '% used' : '%';
@@ -16,13 +22,19 @@ function hostMeter(label: 'CPU' | 'Memory', reading: HostGaugeReading, compact: 
       <Text variant="span" size="compact">
         {label}
       </Text>
-      <Text variant="span" size="compact" tone="quiet" wrap="nowrap">
-        {reading.status === 'live'
-          ? `${Math.round(reading.percent)}${unit}`
-          : reading.status === 'stale'
-            ? 'Stale'
-            : 'Unavailable'}
-      </Text>
+      {/* HS2-JEFJAC: a live percent holds a two-digit `88%` width, so 8% → 88% never moves the next meter. */}
+      {reading.status === 'live' ? (
+        <StableValue
+          value={`${Math.round(reading.percent)}${unit}`}
+          template={`88${unit}`}
+          align="start"
+          tone="quiet"
+        />
+      ) : (
+        <Text variant="span" size="compact" tone="quiet" wrap="nowrap">
+          {reading.status === 'stale' ? 'Stale' : 'Unavailable'}
+        </Text>
+      )}
     </>
   );
   return (
@@ -52,14 +64,21 @@ function hostMeter(label: 'CPU' | 'Memory', reading: HostGaugeReading, compact: 
   );
 }
 
-function rateValues(readings: HostHardwareRow['summary'], fallback: string) {
+/**
+ * HS2-JEFJAC: each reading is its label, then its value left-aligned in a slot as wide as the column's max-value
+ * template (HS2-KJH8H0), so labels stay put and neighboring values keep a gap as they change.
+ */
+function rateValues(readings: HostHardwareRow['summary'], fallback: string, template = BYTE_RATE_TEMPLATE) {
   return (
     <Row gap="xs" wrap>
       {readings.length ? (
         readings.map(({ label, value }) => (
-          <Text variant="span" size="compact" tone="quiet" wrap="nowrap">
-            {label} {value}
-          </Text>
+          <Row gap="2xs" vAlign="baseline" rootAttributes={{ 'data-host-rate': label }}>
+            <Text variant="span" size="compact" tone="quiet" wrap="nowrap">
+              {label}
+            </Text>
+            <StableValue value={value} template={template} align="start" tone="quiet" />
+          </Row>
         ))
       ) : (
         <Text variant="span" size="compact" tone="quiet">
@@ -97,7 +116,7 @@ function hardwareRow(row: HostHardwareRow, compact: boolean) {
             {name}
           </Text>
           {(readings.length > 0 || !operations?.length) && rateValues(readings, 'Unavailable')}
-          {operations && operations.length > 0 && rateValues(operations, '')}
+          {operations && operations.length > 0 && rateValues(operations, '', OPERATION_RATE_TEMPLATE)}
         </List>
       ))}
     </List>

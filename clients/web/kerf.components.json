@@ -930,7 +930,11 @@
           "name": "StableValue"
         }
       ],
-      "sourceLinks": ["src/components/stable-value.tsx", "src/components/host-stats-page.tsx"],
+      "sourceLinks": [
+        "src/components/stable-value.tsx",
+        "src/components/host-stats-page.tsx",
+        "src/components/host-gauges.tsx"
+      ],
       "composition": {
         "parents": {
           "mode": "any",

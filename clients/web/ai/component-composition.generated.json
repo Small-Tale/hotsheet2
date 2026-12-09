@@ -9467,7 +9467,8 @@
       ],
       "sourceLinks": [
         "src/components/stable-value.tsx",
-        "src/components/host-stats-page.tsx"
+        "src/components/host-stats-page.tsx",
+        "src/components/host-gauges.tsx"
       ],
       "source": "src/components/stable-value.tsx",
       "parents": {

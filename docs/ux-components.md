@@ -393,7 +393,10 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   readout; the Workspace Grid Gauges page now uses `HostResourceSummary` instead (HS2-Y3E10H), and
   HS2-X4CCDQ retires this component. Kerf `Gauge` renders named
   CPU and memory meters, paired with visible values in `Text`. Compact Live lays out each label
-  and value on one line and visibly names remote hosts. Missing and stale readings have words in
+  and value on one line and visibly names remote hosts. Each disk and network rate is its label
+  followed by a start-aligned `StableValue` (`888.8 MB/s` or `888.8 ops/s`), and a live percent
+  holds a two-digit `88%` width, so labels stay put and values keep a gap as they change
+  (HS2-JEFJAC). Missing and stale readings have words in
   place of meters. At short heights, the command list stays in the sidebar's existing scroll
   region and the Drive footer stays anchored. The expanded Live section shows the latest recorded
   CPU trend when available. The catalog includes current and stale or
@@ -418,7 +421,7 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   `host-hardware-readings.ts`) in the same Kerf `Text` size, with tabular digits, so its slot never
   narrows as the value changes. The template is hidden from assistive technology. A wider value
   still shows whole. Host Stats uses it for the Storage rate and ops/s columns and the Network I/O
-  Down/Up columns.
+  Down/Up columns, and `HostGauges` for its rates and percents (HS2-JEFJAC).
 
 - `HostStatsPage` — **shipped** (HS2-NJE8DW, `components/host-stats-page.tsx`). The project
   sidebar's second `PagedView` page: Resources, a capacity card per present disk (HS2-TB428B), and

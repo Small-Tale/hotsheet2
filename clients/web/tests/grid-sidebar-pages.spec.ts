@@ -230,6 +230,85 @@ test('HS2-EQFKM2 HS2-Y3E10H the Workspace Grid Gauges page shows the compact hos
   await expect(host).toHaveCount(0);
 });
 
+test('HS2-JEFJAC the Gauges page host readout holds its columns still while CPU readings change length', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const sampledAt = new Date(FIXTURE_NOW).toISOString();
+  // A server-paced live CPU feed: each `after=<seq>` request waits for a newer frame.
+  let frames = [{ seq: 1, busy: 8 }];
+  let wake = () => {};
+  let next = new Promise<void>((resolve) => (wake = resolve));
+  const publish = (busy: number) => {
+    frames = [...frames, { seq: frames.length + 1, busy }];
+    wake();
+    next = new Promise<void>((resolve) => (wake = resolve));
+  };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { sidebar, pager } = await openWorkspaceGrid(page, async () => {
+    const snapshot = hostHealthFixture('normal');
+    snapshot.sampled_at = sampledAt;
+    snapshot.valid_until_ms = FIXTURE_NOW + MINUTE;
+    await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
+    await page.route('**/host-health/cpu*', async (route) => {
+      const after = Number(new URL(route.request().url()).searchParams.get('after') ?? 0);
+      while (frames.at(-1)!.seq <= after) await next;
+      const { seq, busy } = frames.at(-1)!;
+      await route
+        .fulfill({
+          json: {
+            seq,
+            status: 'live',
+            sampled_at: sampledAt,
+            busy_percent: busy,
+            core_percent: [busy, busy, busy, busy],
+            interval_ms: 2000,
+          },
+        })
+        .catch(() => undefined);
+    });
+  });
+  const host = currentPanel(pager).locator('[data-host-resource-summary="compact"]');
+  /** Each metric column's left and right edge from the card's left edge, in reading order. */
+  const columns = () =>
+    host.evaluate((root) => {
+      const origin = root.getBoundingClientRect().left;
+      return [...root.querySelectorAll(':scope section')].map((node) => {
+        const box = node.getBoundingClientRect();
+        return [Math.round((box.left - origin) * 2) / 2, Math.round((box.right - origin) * 2) / 2];
+      });
+    });
+  const readings = [88, 100, 8];
+  let turn = 0;
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const [step, width] of [1440, 1024, 390, 1440].entries()) {
+      await page.setViewportSize({ width, height: 900 });
+      if (width === 390) {
+        // The phone layout opens the operations sidebar as an overlay.
+        await page.getByRole('button', { name: 'Show Operations Sidebar' }).click();
+        await expect(sidebar).not.toHaveAttribute('aria-hidden', 'true');
+      }
+      await pager.getByRole('tab', { name: /: Gauges$/ }).click();
+      await expect(host).toBeVisible();
+      await expect.poll(() => pageOffset(pager)).toBeLessThan(1);
+      const label = `${colorScheme} ${width}`;
+      const before = await columns();
+      expect(before, label).toHaveLength(4);
+      for (let index = 0; index < readings.length; index++) {
+        const busy = readings[turn++ % readings.length];
+        publish(busy);
+        await expect(host.getByRole('region', { name: `CPU: ${busy}%` })).toBeVisible();
+        expect(await columns(), `${label} CPU ${busy}%`).toEqual(before);
+        expect(await currentPanel(pager).evaluate((node) => node.scrollWidth <= node.clientWidth), label).toBe(true);
+        await host.screenshot({
+          path: testInfo.outputPath(`hs2-jefjac-${colorScheme}-${step}-${width}-cpu${busy}.png`),
+        });
+      }
+    }
+  }
+});
+
 test('pages the workspace grid sidebar by dot, arrow key, and trackpad scroll and remembers the page (HS2-EZSQDF)', async ({
   page,
 }) => {
