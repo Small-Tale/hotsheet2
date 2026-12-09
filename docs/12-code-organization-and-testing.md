@@ -1940,6 +1940,15 @@ bridge therefore refuses to open, set up or migrate a project at or inside the r
 also fingerprints every setup output path in the package and the repository root, and its teardown
 fails the run when any appeared, changed or disappeared.
 
+Some bridge routes open native UI on the host: the folder and pairing bundle choosers, the
+conversation export choosers, the corrupt ticket reveal, and the proxied server routes that open or
+reveal a file or launch the diff tool. An unmocked one would open a real dialog on the developer's
+machine, or hang on CI. While `HOTSHEET_WEB_TEST_SERVER_ID` is set the bridge refuses them with
+code `native_ui_refused_under_test` and an error naming the route to mock with `page.route`
+(HS2-Z5S49Z, `src/test-native-ui-guard.ts`). An attachment `path` action stays allowed because it
+opens nothing. Its test classifies every bridge route and matches the server's host-launcher
+inventory (HS2-S8R3PD), so a new native route fails until it is listed.
+
 On Unix the Playwright Vite child sets the bootstrap's existing test-owner sentinel. The bridge
 resolves it to Vite's PID when it starts the detached native server. When the runner dies, the
 owned launcher closes Vite and the native watcher stops the bootstrap even when the runner's

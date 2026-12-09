@@ -5228,6 +5228,12 @@ private-directory removal, and preservation of the unexpected exception.
 - Unit: `clients/web/src/test-project-root-guard.test.ts # HS2-14BRKF` covers relative, blank, package, root and nested roots, outside and sibling-prefix roots, canonical symlink targets, the unset and blank test id, and all three bridge routes refusing before their writer runs. `clients/web/scripts/setup-output-leak-guard.test.mjs # HS2-14BRKF` covers created, rewritten and removed files, tracked package skills left alone, and the ignored root `.hotsheet2` and `.claude`. `clients/web/src/playwright-config.test.ts # HS2-14BRKF` pins the test id and the global setup.
 - Manual: `HS2-14BRKF`
 
+### Browser tests never open native UI through the bridge (HS2-Z5S49Z)
+
+- Behavior: while Vite serves a Playwright run, the dev bridge refuses `folders/choose`, `remotes/bundle/choose`, `conversation-exports/destination`, `conversation-exports/open`, `projects/:project/corrupt-tickets/reveal` and the proxied server routes that open or reveal a file or launch the diff tool, with code `native_ui_refused_under_test` and the route to mock. An attachment `path` action stays allowed. Specs that mock these routes with `page.route` are unaffected.
+- Unit: `clients/web/src/test-native-ui-guard.test.ts # HS2-Z5S49Z` covers every native route refused under test and allowed outside it, non-native neighbors, the attachment `path` exception, the forwarded body left unconsumed, and createDevApp refusing before any chooser or reveal launcher runs. Its policy cases classify every bridge route and match every server handler in the HS2-S8R3PD launcher inventory.
+- Manual: `HS2-Z5S49Z`
+
 ### Generic MCP HTTP redirect confinement (HS2-0BTSX8)
 
 - Behavior: generic proxied tool GETs and mutations reject every 3xx before decoding a body, preserve the original status, and never follow the Location. The anonymous auth-diagnostic health probe uses the same no-redirect agent and accepts only 2xx metadata. CoreBackend and existing success/error/partial/truncated contracts remain unchanged. Separate startup/presence owners are HS2-081PXN.

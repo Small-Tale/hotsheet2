@@ -64,6 +64,7 @@ import { createPairingBundleImport } from './remote-projects/pairing-bundle';
 import { desktopPairingBundleBridge } from './remote-projects/pairing-bundle-bridge';
 import { remoteRequest } from './remote-projects/transport';
 import { parseServerStartQuery } from './server-start-status';
+import { NATIVE_UI_REFUSED_CODE, nativeUiRefusalUnderTest } from './test-native-ui-guard';
 import { refuseRepositoryProjectUnderTest } from './test-project-root-guard';
 
 /** A remote session's polls ride the browser's own session cookie, as its project-api requests
@@ -185,6 +186,13 @@ export function createDevApp(
   const local = dev !== false,
     diagnostics = dev === true;
   const app = new Hono();
+  // HS2-Z5S49Z: under Playwright, an unmocked native chooser, reveal or open route is refused
+  // instead of opening a real dialog on the developer's machine.
+  app.use('/__hotsheet/*', async (context, next) => {
+    const refusal = await nativeUiRefusalUnderTest(context.req.raw);
+    if (refusal) return context.json({ error: refusal, code: NATIVE_UI_REFUSED_CODE }, 400);
+    return next();
+  });
   app.use('/__hotsheet/*', async (context, next) => {
     if (!remoteBrowserAuthRequired()) return next();
     const path = context.req.path;
