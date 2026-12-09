@@ -1055,26 +1055,28 @@ test('fits one 80x24 terminal per phone grid row and keeps phone zoom separate (
   await expect(dashboard).toHaveAttribute('data-fit', '1');
   await expect(preview).toHaveAttribute('data-grid-size', '80x24');
   await expect(preview).toHaveAttribute('data-pty-size', '80x24');
+  // The zoom render widens the tile and frame at once, but the screen's scale follows a frame or more
+  // later (frame ResizeObserver, then the geometry pass's frame). Sampling once as soon as the tile
+  // was wide caught the zoomed-out scale on a slow macOS runner: screen 147.2 in a 342 frame. Wait
+  // for the fit itself, which still fails if the screen never fills the frame (HS2-2G38E3).
   await expect
     .poll(async () =>
       preview.evaluate((node) => {
         const tile = node.closest('.terminal-tile')!,
           screen = node.querySelector('.xterm-screen')!,
-          frame = node.parentElement!;
+          frame = node.parentElement!,
+          screenWidth = screen.getBoundingClientRect().width,
+          frameWidth = frame.getBoundingClientRect().width;
         return {
           rows: node.querySelectorAll('.xterm-rows > div').length,
           tileWidth: tile.getBoundingClientRect().width,
-          screenWidth: screen.getBoundingClientRect().width,
-          frameWidth: frame.getBoundingClientRect().width,
+          screenFillsFrame: screenWidth > frameWidth * 0.9,
+          screenWidth,
+          frameWidth,
         };
       }),
     )
-    .toMatchObject({ rows: 24, tileWidth: 366 });
-  const sizes = await preview.evaluate((node) => ({
-    screen: node.querySelector('.xterm-screen')!.getBoundingClientRect().width,
-    frame: node.parentElement!.getBoundingClientRect().width,
-  }));
-  expect(sizes.screen).toBeGreaterThan(sizes.frame * 0.9);
+    .toMatchObject({ rows: 24, tileWidth: 366, screenFillsFrame: true });
   await page.screenshot({ path: 'target/visual-captures/hs2-7vv2kn-phone-after.png' });
   await page.setViewportSize({ width: 390, height: 600 });
   await expect(dashboard).toHaveAttribute('data-basis', 'across');
