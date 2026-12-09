@@ -51,8 +51,16 @@ const SERVERLESS_HOSTED_SOURCE_UNAVAILABLE: &str =
     "hosted provider sources need a running Hot Sheet server in serverless MCP mode";
 
 /// HS2-9DV32Q: retain the historical array for a complete checkout read, but
-/// make an incomplete read impossible to mistake for one.
-fn checkout_array_result(value: Value, partial: bool, truncated: bool) -> Value {
+/// make an incomplete read impossible to mistake for one. `source_errors` names
+/// each omitted source as `{connection id}: <reason>` when the backend knows them
+/// (HS2-C1E8Q4); naming a source always marks the result partial.
+fn checkout_array_result(
+    value: Value,
+    source_errors: Vec<String>,
+    partial: bool,
+    truncated: bool,
+) -> Value {
+    let partial = partial || !source_errors.is_empty();
     if !value.is_array() || (!partial && !truncated) {
         return value;
     }
@@ -63,7 +71,12 @@ fn checkout_array_result(value: Value, partial: bool, truncated: bool) -> Value 
     if truncated {
         warnings.push("Results are truncated: the requested limit omitted matching tickets; use page_size and cursor to read all rows.");
     }
-    json!({ "items": value, "partial": partial, "truncated": truncated, "warnings": warnings })
+    let mut result =
+        json!({ "items": value, "partial": partial, "truncated": truncated, "warnings": warnings });
+    if !source_errors.is_empty() {
+        result["source_errors"] = json!(source_errors);
+    }
+    result
 }
 
 /// Handle one JSON-RPC message. Returns the response value, or `None` for a
@@ -218,7 +231,7 @@ fn base_tools_list() -> Value {
         },
         {
             "name": "hotsheet_query",
-            "description": "List/filter tickets (status, priority, category, tags, text, up_next, open, close_reason, closed, group, has_group, sort). Returns compact rows (no Markdown body) by default — pass compact=false for bodies, or use hotsheet_get for one ticket. Complete unpaged checkout results are arrays; partial or truncated results are {items, partial, truncated, warnings}. Use limit to cap results. Every query returns at most 500 rows: an uncapped query matching more fails, so pass limit (at most 500) and page — store queries with page_after, checkout queries with page_size + cursor (served with or without a running server).",
+            "description": "List/filter tickets (status, priority, category, tags, text, up_next, open, close_reason, closed, group, has_group, sort). Returns compact rows (no Markdown body) by default — pass compact=false for bodies, or use hotsheet_get for one ticket. Complete unpaged checkout results are arrays; partial or truncated results are {items, partial, truncated, warnings}, plus source_errors naming each omitted source when known. Use limit to cap results. Every query returns at most 500 rows: an uncapped query matching more fails, so pass limit (at most 500) and page — store queries with page_after, checkout queries with page_size + cursor (served with or without a running server).",
             "inputSchema": { "type": "object", "properties": {
                 "status": str_prop("filter by status"),
                 "priority": str_prop("filter by priority"),
@@ -2987,16 +3000,24 @@ mod core_backend {
                 items: page.items,
                 next_cursor: page.next_cursor,
                 counts: with_counts.then_some(counts),
-                source_errors: external
-                    .iter()
-                    .map(|source| {
-                        checkout_page::source_error(
-                            &source.connection_id,
-                            crate::SERVERLESS_HOSTED_SOURCE_UNAVAILABLE,
-                        )
-                    })
-                    .collect(),
+                source_errors: Self::omitted_source_errors(&external),
             }))
+        }
+
+        /// The `source_errors` entries naming each hosted source a serverless read omits,
+        /// shared by paged and unpaged checkout reads (HS2-C1E8Q4).
+        fn omitted_source_errors(
+            external: &[&hotsheet_ticketing::checkouts::TicketSource],
+        ) -> Vec<String> {
+            external
+                .iter()
+                .map(|source| {
+                    hotsheet_ticketing::checkout_page::source_error(
+                        &source.connection_id,
+                        crate::SERVERLESS_HOSTED_SOURCE_UNAVAILABLE,
+                    )
+                })
+                .collect()
         }
     }
 
@@ -3417,7 +3438,10 @@ mod core_backend {
                         {
                             return self.checkout_page(&checkout, &stores, query);
                         }
-                        let partial = !self.omitted_external_sources(&checkout, query)?.is_empty();
+                        // Name every omitted hosted source, as a page does (HS2-C1E8Q4).
+                        let source_errors = Self::omitted_source_errors(
+                            &self.omitted_external_sources(&checkout, query)?,
+                        );
                         let order = build_query(query, self.store.root())?;
                         let max = hotsheet_ticketing::checkout_order::CHECKOUT_READ_MAX_ROWS;
                         if order.limit.is_some_and(|limit| limit > max) {
@@ -3475,7 +3499,12 @@ mod core_backend {
                                 obj.insert("store".into(), store);
                             }
                         }
-                        return Ok(checkout_array_result(Value::Array(all), partial, truncated));
+                        return Ok(checkout_array_result(
+                            Value::Array(all),
+                            source_errors,
+                            false,
+                            truncated,
+                        ));
                     }
                     let id = suffix.trim_start_matches('/');
                     let settings = checkout.settings();
@@ -5488,7 +5517,8 @@ impl HttpBackend {
                 let text = resp.body_mut().read_to_string().unwrap_or_default();
                 let value = serde_json::from_str(&text).unwrap_or(Value::Null);
                 if path.starts_with("/checkouts/") && path.ends_with("/tickets") {
-                    Ok(checkout_array_result(value, partial, truncated))
+                    // The server's unpaged read names no failed source (HS2-2MHFEB).
+                    Ok(checkout_array_result(value, Vec::new(), partial, truncated))
                 } else {
                     Ok(value)
                 }
@@ -6554,6 +6584,7 @@ mod tests {
         let unpaged = query(&external.id, json!({}));
         assert_eq!(unpaged["items"], json!([]), "{unpaged}");
         assert_eq!(unpaged["partial"], true);
+        assert_eq!(unpaged["source_errors"], json!([expected_error]));
         // Ticket reads by id still need a linked git store.
         assert!(
             backend
@@ -6561,6 +6592,193 @@ mod tests {
                 .unwrap_err()
                 .message
                 .contains("no linked ticket stores")
+        );
+    }
+
+    /// HS2-C1E8Q4: the partial envelope names each omitted source when the backend
+    /// knows it, and naming one marks the result partial even without a header.
+    #[test]
+    fn hs2_c1e8q4_checkout_array_result_names_omitted_sources() {
+        let rows = json!([{"title": "Alpha"}]);
+        assert_eq!(
+            checkout_array_result(rows.clone(), Vec::new(), false, false),
+            rows
+        );
+        let named = checkout_array_result(rows.clone(), vec!["gh: offline".into()], false, false);
+        assert_eq!(named["items"], rows);
+        assert_eq!(named["partial"], true);
+        assert_eq!(named["truncated"], false);
+        assert_eq!(named["source_errors"], json!(["gh: offline"]));
+        assert!(
+            named["warnings"][0]
+                .as_str()
+                .unwrap()
+                .contains("sources were omitted")
+        );
+        // A partial read whose failed sources are unknown (the HTTP backend) stays unnamed.
+        let unnamed = checkout_array_result(rows.clone(), Vec::new(), true, true);
+        assert_eq!(unnamed["partial"], true);
+        assert_eq!(unnamed["truncated"], true);
+        assert!(unnamed.get("source_errors").is_none(), "{unnamed}");
+        // A non-array value (an error body) passes through untouched.
+        let error = json!({"error": "nope"});
+        assert_eq!(
+            checkout_array_result(error.clone(), vec!["gh: offline".into()], true, true),
+            error
+        );
+    }
+
+    /// HS2-C1E8Q4: serverless `hotsheet_query` checkout reads never come back silently
+    /// incomplete. With a local store plus enabled GitHub and GitLab sources (and a
+    /// disabled Jira one), unpaged arrays and `page_size` pages alike return the local
+    /// rows, name both enabled hosted sources in `source_errors` in link order, and
+    /// keep the server's `provider:{connection id}` cursor keys; `source=git` and a
+    /// disabled source are not reported as omitted.
+    #[test]
+    fn hs2_c1e8q4_serverless_checkout_reads_name_skipped_hosted_sources() {
+        let root = tempfile::tempdir().unwrap();
+        let checkout_root = root.path().join("project");
+        std::fs::create_dir(&checkout_root).unwrap();
+        let store_root = root.path().join("HS.hs2");
+        let store = FsStore::init_git(&store_root, &StoreMetadata::new("HS")).unwrap();
+        for title in ["Alpha", "Bravo", "Charlie"] {
+            ops::create(
+                &store,
+                hotsheet_model::Ulid::new(),
+                "HS",
+                hotsheet_model::Timestamp::new("2026-10-01T00:00:00Z"),
+                hotsheet_ticketing::NewTicket {
+                    title: title.into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+        let registry = hotsheet_ticketing::checkouts::CheckoutRegistry::new(
+            root.path().join("home/checkouts.json"),
+        );
+        let checkout = registry
+            .register(
+                &checkout_root,
+                Some("project"),
+                None,
+                vec![store_root.clone()],
+            )
+            .unwrap();
+        let providers = hotsheet_ticketing::ProviderConfigRegistry::for_store_in(
+            &root.path().join("home"),
+            &store_root,
+        )
+        .unwrap();
+        let connection =
+            |id: &str, provider: &str, disabled: bool| hotsheet_ticketing::ProviderConnection {
+                id: id.into(),
+                provider: provider.into(),
+                locator: format!("synthetic/{id}"),
+                name: None,
+                default: false,
+                settings: json!({"credential":{"secret":"synthetic-key"}}),
+                disabled,
+            };
+        let linked = [
+            connection("github-synthetic", "github", false),
+            connection("gitlab-synthetic", "gitlab", false),
+            connection("jira-synthetic", "jira", true),
+        ];
+        providers.save(&linked).unwrap();
+        for source in &linked {
+            registry
+                .add_registered_connection(&providers, &checkout.id, source, false)
+                .unwrap();
+        }
+        let backend = CoreBackend::new(FsStore::open(&store_root).unwrap()).with_checkout_registry(
+            hotsheet_ticketing::checkouts::CheckoutRegistry::new(
+                root.path().join("home/checkouts.json"),
+            ),
+        );
+        let query = |args: Value| {
+            let mut args = args;
+            args["checkout"] = Value::from(checkout.id.as_str());
+            args["sort"] = Value::from("title");
+            call(&backend, "hotsheet_query", args)
+        };
+        let titles = |rows: &Value| {
+            rows.as_array()
+                .unwrap_or_else(|| panic!("not an array: {rows}"))
+                .iter()
+                .map(|item| item["title"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let expected = json!([
+            format!("github-synthetic: {SERVERLESS_HOSTED_SOURCE_UNAVAILABLE}"),
+            format!("gitlab-synthetic: {SERVERLESS_HOSTED_SOURCE_UNAVAILABLE}"),
+        ]);
+
+        // Unpaged: every local row, flagged partial, both enabled sources named.
+        let unpaged = query(json!({}));
+        assert_eq!(titles(&unpaged["items"]), ["Alpha", "Bravo", "Charlie"]);
+        assert_eq!(unpaged["partial"], true, "{unpaged}");
+        assert_eq!(unpaged["truncated"], false);
+        assert_eq!(unpaged["source_errors"], expected);
+        // Unpaged with a limit: truncated as well, still naming the omitted sources.
+        let limited = query(json!({"limit": 1}));
+        assert_eq!(titles(&limited["items"]), ["Alpha"]);
+        assert_eq!(limited["partial"], true);
+        assert_eq!(limited["truncated"], true);
+        assert_eq!(limited["source_errors"], expected);
+        assert_eq!(limited["warnings"].as_array().unwrap().len(), 2);
+
+        // `page_size` pages: the same names on every page, and a cursor over the
+        // server's source set (one local key, then both provider keys, exhausted).
+        let first = query(json!({"page_size": 2}));
+        assert_eq!(titles(&first["items"]), ["Alpha", "Bravo"], "{first}");
+        assert_eq!(first["source_errors"], expected);
+        assert_eq!(first["counts"]["total"], 3);
+        let cursor = first["next_cursor"].as_str().unwrap().to_owned();
+        let hex = cursor.strip_prefix("v3.").unwrap();
+        let bytes = (0..hex.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+            .collect::<Vec<_>>();
+        let decoded: Value = serde_json::from_slice(&bytes).unwrap();
+        let keys = decoded["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|source| source["key"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            keys,
+            [
+                hotsheet_ticketing::checkout_page::git_source_key(
+                    &hotsheet_ticketing::git_connection_id(&store),
+                ),
+                "provider:github-synthetic".to_owned(),
+                "provider:gitlab-synthetic".to_owned(),
+            ]
+        );
+        assert_eq!(decoded["sources"][1]["exhausted"], true);
+        assert_eq!(decoded["sources"][2]["exhausted"], true);
+        let rest = query(json!({"page_size": 2, "cursor": cursor}));
+        assert_eq!(titles(&rest["items"]), ["Charlie"], "{rest}");
+        assert!(rest.get("next_cursor").is_none_or(Value::is_null));
+        assert_eq!(rest["source_errors"], expected);
+
+        // `source=git` (a route parameter, not a `hotsheet_query` argument) restricts the
+        // read, so nothing is omitted and the unpaged result stays a plain array.
+        let local_only = backend
+            .get(
+                &format!("/checkouts/{}/tickets", checkout.id),
+                &[
+                    ("sort".to_owned(), "title".to_owned()),
+                    ("source".to_owned(), "git".to_owned()),
+                ],
+            )
+            .unwrap();
+        assert_eq!(
+            titles(&local_only),
+            ["Alpha", "Bravo", "Charlie"],
+            "{local_only}"
         );
     }
 

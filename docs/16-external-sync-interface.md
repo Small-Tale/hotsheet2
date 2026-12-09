@@ -553,7 +553,7 @@ Keep capability lifetime no longer than five minutes and revoke it when the brok
 session ends. HS2-TVWKMS owns the longer-term opaque-reference resolver and TTL
 strategy; neither that resolver nor this broker grants a raw token to MCP. The
 precise launcher and read-capability protocol are implementation work for
-HS2-C1E8Q4; today's server bearer is not a substitute.
+HS2-RW4HNH; today's server bearer is not a substitute.
 
 Credential resolution runs only in the trusted broker process. A headless read
 must fail promptly and explicitly if the OS store is locked, denies access, or

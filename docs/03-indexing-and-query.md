@@ -803,7 +803,11 @@ query(filter, sort, text?, paging) -> TicketRow[]
   identify omitted sources and a limit that cut rows. The HTTP backend reads both
   response headers; without a server, the MCP backend marks a checkout partial
   when it has enabled external sources that only the server can read (a disabled
-  connection, or a `source=git` read, omits nothing, as on the server). The serverless
+  connection, or a `source=git` read, omits nothing, as on the server), and its
+  envelope also carries `source_errors` naming each omitted source exactly as a
+  serverless page does, so no serverless read is silently incomplete (HS2-C1E8Q4).
+  The HTTP backend's envelope cannot name them yet, because the server's unpaged
+  response only sets the header (HS2-2MHFEB). The serverless
   backend detects truncation by reading one additional merged row. A fresh page after recovery
   includes the source again; callers restart pagination rather than continuing a
   partial cursor when they need the recovered source's older rows (HS2-190BAS).
@@ -857,7 +861,7 @@ id}` for a Git store (`store:{id}` for legacy metadata) or `connection:{connecti
   `source=git`). Continuation positions are matched by source identity even when the
   backends enumerate those sources in different orders. The serverless backend cannot
   read hosted providers (they need the
-  trusted credential broker of `docs/16-external-sync-interface.md` §16.8.1, HS2-C1E8Q4),
+  trusted credential broker of `docs/16-external-sync-interface.md` §16.8.1, HS2-RW4HNH),
   so it keeps each hosted source's `provider:{connection id}` key, reads it as exhausted,
   names it in `source_errors` as `{connection id}: <reason>` with a fixed reason that a
   running Hot Sheet server is needed, and counts only its git stores, exactly as
