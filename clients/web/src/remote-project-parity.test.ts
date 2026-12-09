@@ -1,4 +1,5 @@
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { type AddressInfo, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -31,24 +32,30 @@ const FEEDBACK_DRIVES = ['synthetic-feedback-a', 'synthetic-feedback-b'] as cons
 
 type Host = Awaited<ReturnType<typeof realTicketServer>>;
 
-/** Real client drives with synthetic subprocesses, one log per tool and an event-driven busy turn. */
+/**
+ * Real client drives with synthetic subprocesses, one log per tool and an event-driven busy turn.
+ * A `hold-*` turn stays busy while it holds a loopback connection to the test's {@link holdTurn}
+ * listener, whose port sits beside the log. HS2-5K7YMH: the release was a directory `fs.watch`,
+ * an FSEvents stream on macOS that a loaded fseventsd delivered late or never, so the queued
+ * reply waited out its poll; a socket close reaches the turn without fseventsd.
+ */
 async function seedFeedbackDrives(home: string) {
   await mkdir(home, { recursive: true });
   const script = join(home, 'feedback-drive-fixture.cjs');
   await writeFile(
     script,
-    `const { appendFileSync, existsSync, watch } = require('node:fs');
+    `const { appendFileSync, readFileSync } = require('node:fs');
+const { connect } = require('node:net');
 const { dirname, join } = require('node:path');
 const [log, prompt] = process.argv.slice(2);
 appendFileSync(log, JSON.stringify(prompt) + '\\n');
 if (prompt.startsWith('hold-')) {
-  const release = join(dirname(log), prompt);
-  if (!existsSync(release)) {
-    const watcher = watch(dirname(release), () => {
-      if (existsSync(release)) watcher.close();
-    });
-    if (existsSync(release)) watcher.close();
-  }
+  const port = Number(readFileSync(join(dirname(log), prompt + '.port'), 'utf8'));
+  const held = connect(port, '127.0.0.1');
+  held.resume();
+  // Released (or the listener is gone): the turn ends.
+  held.on('end', () => held.destroy());
+  held.on('error', () => held.destroy());
 }
 `,
   );
@@ -85,6 +92,29 @@ if (prompt.startsWith('hold-')) {
       ].join('\n'),
     );
   }
+}
+
+/**
+ * Listen for one `hold-*` drive turn (HS2-5K7YMH). The turn connects and stays busy until
+ * `release()` closes its connection; a turn that connects after the release is refused and ends.
+ */
+async function holdTurn(home: string, hold: string): Promise<{ release: () => Promise<void> }> {
+  const held = new Set<Socket>();
+  const server = createServer((socket) => {
+    held.add(socket);
+  });
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
+  await writeFile(join(home, `${hold}.port`), String((server.address() as AddressInfo).port));
+  let released: Promise<void> | undefined;
+  return {
+    release: () =>
+      (released ??= new Promise<void>((closed) => {
+        server.close(() => {
+          closed();
+        });
+        for (const socket of held) socket.destroy();
+      })),
+  };
 }
 
 interface TerminalView {
@@ -310,7 +340,7 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
       const projectId = tab === 'local' ? localId : remoteId;
       const [first, second] = FEEDBACK_DRIVES.map((tool) => ({ tool, id: `${tool}-${tab}` }));
       const hold = `hold-${tab}`;
-      const releasePath = join(feedbackDriveHome, hold);
+      const heldTurn = await holdTurn(feedbackDriveHome, hold);
       const hostCheckout = `/checkouts/${encodeURIComponent(host.checkoutId)}`;
       const tabCheckout = `/checkouts/${encodeURIComponent(projectId)}`;
       const turns = async (slug: string) =>
@@ -394,7 +424,7 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
         const queuedDelivery = await reply(queued);
         expect(queuedDelivery).toEqual({ status: 'queued', note_id: expect.any(String), connection_id: first.id });
         expect(await turns(queued.slug)).toEqual([0, 0]);
-        await writeFile(releasePath, '');
+        await heldTurn.release();
         await expect.poll(() => turns(queued.slug), DRIVE_POLL).toEqual([1, 0]);
         await expect.poll(() => isBusy(first.id), DRIVE_POLL).toBe(false);
         expect((await notify(queued, queuedDelivery.note_id, second.id)).status).toBe(409);
@@ -416,7 +446,7 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
         expect((await notify(choose, chooser.note_id, first.id)).status).toBe(409);
         expect(await turns(choose.slug)).toEqual([0, 1]);
       } finally {
-        await writeFile(releasePath, '');
+        await heldTurn.release();
         // A busy drive refuses removal; let a released turn finish so a failed case
         // never leaks a session into the next tab's chooser (HS2-1T4KGD).
         for (const { id } of [first, second]) {
