@@ -30,17 +30,20 @@ pub mod reprice;
 pub mod reroute;
 
 /// Attribute a turn only when these session identities hold exactly one unexpired claim.
-/// Incomplete listings are ambiguous too: a corrupt ticket could hide another claim.
+/// Incomplete listings are ambiguous too: a corrupt ticket that may be a started claim of
+/// these workers could hide another claim. A corrupt file whose frontmatter rules it out
+/// (another status or holder) is skipped (HS2-MWZWGZ).
 pub fn active_ticket_for_workers(
     store: &FsStore,
     workers: &[&str],
     now: &Timestamp,
 ) -> Result<Option<String>, StoreError> {
-    let listing = store.list_tickets_resilient()?;
-    if !listing.corrupt.is_empty() {
+    // HS2-MWZWGZ: every Claude hook and AI turn asks this, so only possible matches are
+    // parsed; a full listing re-parsed thousands of tickets per hook.
+    let Some(candidates) = store.started_tickets_claimed_by(workers)? else {
         return Ok(None);
-    }
-    let mut held = listing.tickets.into_iter().filter(|ticket| {
+    };
+    let mut held = candidates.into_iter().filter(|ticket| {
         ticket.status == Status::Started
             && ticket
                 .claimed_by
@@ -808,6 +811,96 @@ mod tests {
             categories
         );
         assert_eq!(value["model"], "claude-fable-5-1");
+    }
+
+    /// HS2-MWZWGZ: claim attribution runs on every Claude hook, so it parses only files
+    /// whose frontmatter may be a started claim of these workers. A corrupt file the
+    /// frontmatter rules out no longer blocks attribution; a corrupt possible match still
+    /// makes the answer ambiguous; a non-plain holder is parsed rather than skipped.
+    #[test]
+    fn hs2_mwzwgz_attribution_parses_only_possible_claims() {
+        let (_dir, store) = store();
+        let at = Timestamp::new("2026-08-19T01:00:00Z");
+        let lease = Timestamp::new("2026-08-19T01:30:00Z");
+        let make = |title: &str| {
+            ops::create(
+                &store,
+                Ulid::new(),
+                "HS",
+                Timestamp::new("2026-08-19T00:00:00Z"),
+                NewTicket {
+                    title: title.into(),
+                    category: "task".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        };
+        let mine = make("mine");
+        let theirs = make("theirs");
+        let idle = make("idle");
+        ops::claim(&store, &mine.id, &at, lease.clone(), "codex-a", None).unwrap();
+        ops::claim(&store, &theirs.id, &at, lease.clone(), "codex-b", None).unwrap();
+        let candidates = |workers: &[&str]| {
+            store
+                .started_tickets_claimed_by(workers)
+                .unwrap()
+                .map(|tickets| tickets.into_iter().map(|t| t.id).collect::<Vec<_>>())
+        };
+        assert_eq!(candidates(&["codex-a"]), Some(vec![mine.id]));
+        assert_eq!(
+            candidates(&["codex-a", "codex-b"]).map(|ids| ids.len()),
+            Some(2)
+        );
+        assert_eq!(candidates(&["nobody"]), Some(vec![]));
+
+        // A not-started file whose body is corrupt is ruled out by its frontmatter.
+        let idle_path = store.ticket_path(&idle.id);
+        let text = fs::read_to_string(&idle_path).unwrap();
+        assert!(text.contains("status: not_started"), "{text}");
+        let broken = text.replace("<!-- hotsheet:body:end -->", "");
+        assert_ne!(broken, text);
+        fs::write(&idle_path, &broken).unwrap();
+        assert!(!store.list_tickets_resilient().unwrap().corrupt.is_empty());
+        assert_eq!(
+            active_ticket_for_workers(&store, &["codex-a"], &at).unwrap(),
+            Some(mine.id.to_string()),
+            "an unrelated corrupt ticket cannot hide a claim"
+        );
+
+        // A corrupt file that may be this worker's started claim stays ambiguous.
+        let theirs_path = store.ticket_path(&theirs.id);
+        let text = fs::read_to_string(&theirs_path).unwrap();
+        let mine_broken = text
+            .replace("claimed_by: codex-b", "claimed_by: codex-a")
+            .replace("<!-- hotsheet:body:end -->", "");
+        assert!(mine_broken.contains("claimed_by: codex-a"), "{mine_broken}");
+        fs::write(&theirs_path, &mine_broken).unwrap();
+        assert_eq!(candidates(&["codex-a"]), None);
+        assert_eq!(
+            active_ticket_for_workers(&store, &["codex-a"], &at).unwrap(),
+            None
+        );
+        // ... but not for a worker its frontmatter rules out.
+        assert_eq!(candidates(&["codex-c"]), Some(vec![]));
+
+        // A quoted (non-plain) holder is parsed, never skipped by the line scan.
+        fs::write(&theirs_path, &text).unwrap();
+        let quoted = text.replace("claimed_by: codex-b", "claimed_by: 'codex b'");
+        fs::write(&theirs_path, &quoted).unwrap();
+        assert_eq!(
+            store
+                .read_ticket_at(&theirs_path)
+                .unwrap()
+                .claimed_by
+                .as_deref(),
+            Some("codex b")
+        );
+        assert_eq!(candidates(&["codex b"]), Some(vec![theirs.id]));
+        assert_eq!(
+            active_ticket_for_workers(&store, &["codex b"], &at).unwrap(),
+            Some(theirs.id.to_string())
+        );
     }
 
     #[test]

@@ -1361,6 +1361,45 @@ impl FsStore {
         Ok(found)
     }
 
+    /// The started tickets whose holder may be one of `workers`, for per-hook claim
+    /// attribution (HS2-MWZWGZ). Each file's frontmatter `status:` and `claimed_by:` lines
+    /// are read first, and only a possible match is fully parsed, so a lookup costs one
+    /// read per file rather than one YAML parse (HS2-ZXFNE6's slug walk does the same). A
+    /// missing or non-plain value is parsed, so the pre-filter never hides a claim. The
+    /// returned tickets still need the caller's exact status, holder, and lease checks.
+    /// `None` means a possible match failed to read or parse: it could hide a claim, so the
+    /// answer is ambiguous. A corrupt file whose own frontmatter rules it out is skipped.
+    pub fn started_tickets_claimed_by(
+        &self,
+        workers: &[&str],
+    ) -> Result<Option<Vec<Ticket>>, StoreError> {
+        let mut out = Vec::new();
+        for path in self.ticket_file_paths()? {
+            // Most files are decided by their leading block; read the whole file only for
+            // a possible match.
+            let text = match read_head_lines(&path, CLAIM_SCAN_HEAD_BYTES) {
+                Ok(head) if frontmatter_rules_out_claim(&head, workers) => continue,
+                Ok(_) => fs::read_to_string(&path),
+                Err(error) => Err(error),
+            };
+            let text = match text {
+                Ok(text) => text,
+                // Deleted between listing and reading: it holds nothing now.
+                Err(source) if source.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return Ok(None),
+            };
+            if frontmatter_rules_out_claim(&text, workers) {
+                continue;
+            }
+            match self.parse_ticket_text(&path, &text) {
+                Ok(ticket) => out.push(ticket),
+                Err(_) => return Ok(None),
+            }
+        }
+        out.sort_by_key(|t| t.id);
+        Ok(Some(out))
+    }
+
     /// The attachments directory for a ticket: `attachments/<ULID>/`.
     pub fn attachment_dir(&self, id: &Ulid) -> PathBuf {
         self.root.join("attachments").join(id.to_string())
@@ -2260,6 +2299,40 @@ fn is_plain_slug(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+/// How much of each ticket file [`FsStore::started_tickets_claimed_by`] reads before
+/// deciding whether to read the rest: ticket frontmatter lists `status` and `claimed_by`
+/// well within it (HS2-MWZWGZ).
+const CLAIM_SCAN_HEAD_BYTES: usize = 4096;
+
+/// Up to `limit` leading bytes of `path`, cut back to the last complete line so a value is
+/// never read truncated. Text that is not UTF-8 there reads as empty, which proves nothing.
+fn read_head_lines(path: &Path, limit: usize) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut bytes = Vec::with_capacity(limit);
+    fs::File::open(path)?
+        .take(limit as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() == limit {
+        let end = bytes
+            .iter()
+            .rposition(|byte| *byte == b'\n')
+            .map_or(0, |at| at + 1);
+        bytes.truncate(end);
+    }
+    Ok(String::from_utf8(bytes).unwrap_or_default())
+}
+
+/// Whether a ticket file's frontmatter alone proves it is not a started ticket held by one
+/// of `workers` (HS2-MWZWGZ): a plain `status:` other than `started`, or a plain
+/// `claimed_by:` naming someone else. Anything unreadable or non-plain proves nothing.
+fn frontmatter_rules_out_claim(text: &str, workers: &[&str]) -> bool {
+    let plain = |key: &str| frontmatter_value(text, key).filter(|value| is_plain_slug(value));
+    if plain("status").is_some_and(|status| status != "started") {
+        return true;
+    }
+    plain("claimed_by").is_some_and(|holder| !workers.contains(&holder.as_str()))
 }
 
 /// Pull a top-level scalar `key: value` from a file's leading `---` frontmatter block,
@@ -3694,6 +3767,29 @@ mod tests {
                 "{corrupt:?} recovers its id from the filename"
             );
         }
+    }
+
+    /// HS2-MWZWGZ: the claim pre-filter reads a bounded head of each file and never judges
+    /// a value the cut truncated, so a `status: started` line straddling the boundary is
+    /// not misread as `status: sta`.
+    #[test]
+    fn hs2_mwzwgz_claim_head_never_reads_a_truncated_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.md");
+        let pad = "x".repeat(CLAIM_SCAN_HEAD_BYTES - "---\nnote: \n".len() - 4);
+        let text = format!("---\nnote: {pad}\nstatus: started\nclaimed_by: w\n---\n");
+        assert!(text.find("status").unwrap() < CLAIM_SCAN_HEAD_BYTES);
+        assert!(text.find("started").unwrap() + 7 > CLAIM_SCAN_HEAD_BYTES);
+        fs::write(&path, &text).unwrap();
+        let head = read_head_lines(&path, CLAIM_SCAN_HEAD_BYTES).unwrap();
+        assert!(head.ends_with('\n') && !head.contains("status"), "{head:?}");
+        assert!(!frontmatter_rules_out_claim(&head, &["w"]));
+        assert!(!frontmatter_rules_out_claim(&text, &["w"]));
+        assert!(frontmatter_rules_out_claim(&text, &["other"]));
+        // A short file is read whole.
+        fs::write(&path, "---\nstatus: completed\n---\n").unwrap();
+        let head = read_head_lines(&path, CLAIM_SCAN_HEAD_BYTES).unwrap();
+        assert!(frontmatter_rules_out_claim(&head, &["w"]));
     }
 
     #[test]

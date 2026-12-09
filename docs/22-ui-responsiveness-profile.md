@@ -629,6 +629,36 @@ The browser spec `keeps a stuck dialog turn from re-rendering the app each secon
 render passes over ten clock ticks inside one minute: 10 before, 0 after. It also checks that the
 title, detail and header still advance when the minute rolls over.
 
+## Server CPU on the maintainer host (HS2-MWZWGZ)
+
+Measured 2026-12-08 on the maintainer's own `hotsheet-server` (local-host-snapshot launcher),
+read-only: `ps`, `top -l 37 -s 5 -pid <pid>` (about 3 minutes) and a 10 s `sample <pid> 10`. The
+UI was open but idle. Agent sessions were not: the 6,514-ticket store took about 12 commits a
+minute, and Claude terminals sent their hooks.
+
+| Measure                                   | Value                                       |
+| ----------------------------------------- | ------------------------------------------- |
+| Lifetime average (9 h, `ps`)              | 7.4% of one core                            |
+| 3-minute window (`top`, 5 s steps)        | 23% average, 0-56% per step                 |
+| `POST /terminals/{id}/claude-activity`    | about 18 a minute, p50 696 ms, p90 1,279 ms |
+| Share of on-CPU samples, claude-activity  | about 850 of about 1,400                    |
+| Share of on-CPU samples, sync claim check | about 565 of about 1,400                    |
+
+Each Claude hook called `metrics::active_ticket_for_workers`, which YAML-parsed every ticket in
+the store to find the terminal worker's claim. Now `FsStore::started_tickets_claimed_by` reads at
+most 4 KiB of each file's frontmatter and parses only a file whose `status` is `started` and whose
+`claimed_by` may be that worker, following the HS2-ZXFNE6 slug lookup. In a debug build on a
+synthetic 6,500-ticket store under the same agent load, the lookup took 126-191 ms. The full
+listing took 448-634 ms. The test `hs2_mwzwgz_attribution_parses_only_possible_claims` covers
+it. One change in behavior: a corrupt ticket file whose frontmatter rules it out no longer blocks
+attribution. A corrupt file that could be the worker's claim still does.
+
+The rest of the server's CPU in that window was agent-driven. Every kicked sync pass waits on
+`git` subprocesses, and `claim_gate::reconcile` parses every ticket on each pass (HS2-H80D6P). No
+fixed-interval loop ran while the UI idled. The log's other slow-request warnings are long polls
+counted against the 100 ms API budget (HS2-PHTZ5Y). If the hook path still exceeds its budget once
+this ships, HS2-J5AG96 replaces the file walk with a watcher-maintained claim set.
+
 ## Rollout criteria
 
 First reduce the measured ticket and terminal rendering cost and capture
