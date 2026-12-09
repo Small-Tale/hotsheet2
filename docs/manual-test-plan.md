@@ -2541,3 +2541,21 @@ Use a real account that is at its usage limit, or a synthetic tool as in
 - **No backup available.** When every provider is limited, the banner has no action.
 
 Check 1440, 900 and 390 widths in both color schemes, in Chromium and Safari/WebKit.
+
+## Drive and refused first turns (HS2-E0QB55)
+
+On the rebuilt app, set a default AI provider (Claude Code, whose stream shows a refusal) with a
+backup, and no Drive provider override. Use a real Claude account at its usage limit, or the
+synthetic tools of `clients/web/tests/first-turn-fallback.spec.ts`. Check each case:
+
+- **Refused first turn.** Open a new AI Chat from the drawer's + menu (no provider row, no
+  Option-click) and send a message. The chat tab becomes the backup's chat, holding the same
+  message, the original tab is gone, and one toast reads "Started on <backup>. <default> is at
+  its usage limit…". No halt popup, and no unread mark on the conversation button.
+- **Drive.** With the default still limited, press Drive. It goes to the backup's idle terminal
+  that can take messages if one is open, else to a "<backup> Drive" chat, with the same toast.
+- **Not moved.** A chat opened from a named provider row, a Drive provider override, or a limit
+  that arrives after the provider already answered or ran a tool shows the failure with Continue.
+- **Recovery.** Once the default's limit resets, Drive and new default chats use it again.
+
+Check 1440, 900 and 390 widths in both color schemes, in Chromium and Safari/WebKit.

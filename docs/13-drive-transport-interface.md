@@ -413,7 +413,12 @@ worker turns always get a server ULID. A busy connection reports the running tur
 `turn_id` and an idle one omits it. Clients apply a correlated event only to the matching
 turn, so a delayed or repeated event from an earlier turn on the same connection cannot
 finish or fill a newer one; events from older servers omit `turn_id` and fall back to the
-client's single active turn. **Turn timing (HS2-XV1VCR):** every envelope carries the server's
+client's single active turn. **Turn limits (HS2-E0QB55):** a failed turn's `done` event carries
+`provider_limit` `{kind: rate_limit|usage_limit, resets_at_ms?, refused_before_execution}`, with no
+provider text, when the transport reported a structured limit or a typed `error_type` limit. Only
+the Claude stream-json transport can show that a limit came before any work
+(`refused_before_execution: true`; see [05](05-ai-tool-plugins.md), "Drive and refused first
+turns"). **Turn timing (HS2-XV1VCR):** every envelope carries the server's
 `at_ms` (Unix milliseconds) and, when a tool call of the turn is open after the event,
 `in_flight_tool` `{name, started_at_ms, count}` (the oldest open call and how many are open); an
 envelope with `at_ms` and no `in_flight_tool` means no call is open. A busy connection also

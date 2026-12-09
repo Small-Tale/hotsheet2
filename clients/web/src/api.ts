@@ -2128,7 +2128,14 @@ export type ClientTurnEvent =
   | { type: 'usage'; model?: string; tokens_in: number; tokens_out: number; cost_usd?: number }
   | { type: 'native_activity'; source: string; payload: unknown }
   | { type: 'coalesced'; total: number; kinds: Record<string, number> }
-  | { type: 'done'; reason: 'completed' | 'failed' | 'interrupted'; exit_code?: number; message?: string }
+  | {
+      type: 'done';
+      reason: 'completed' | 'failed' | 'interrupted';
+      exit_code?: number;
+      message?: string;
+      /** HS2-E0QB55: a failed turn's typed limit; `refused_before_execution` lets a first turn move on. */
+      provider_limit?: { kind: 'rate_limit' | 'usage_limit'; resets_at_ms?: number; refused_before_execution: boolean };
+    }
   | { type: string; [key: string]: unknown };
 export interface TurnStreamEnvelope {
   connection_id: string;

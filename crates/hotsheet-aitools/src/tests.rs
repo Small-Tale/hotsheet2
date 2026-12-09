@@ -1121,15 +1121,20 @@ fn hs2_tb7whr_claude_limits_require_a_typed_error_and_failed_result() {
     const ASSISTANT_WORK: &str =
         r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Synthetic work"}]}}"#;
     const SUBAGENT_LIMIT: &str = r#"{"type":"assistant","error":"rate_limit","parent_tool_use_id":"synthetic-tool","message":{"content":[]}}"#;
+    // HS2-E0QB55: a limit with no work before it in the turn is a refusal before execution.
     let quota = ProviderLimit {
         kind: ProviderLimitKind::UsageLimit,
         resets_at_ms: Some(2_000_000_000_000),
-        refused_before_execution: false,
+        refused_before_execution: true,
     };
     let rate_limit = ProviderLimit {
         kind: ProviderLimitKind::RateLimit,
         resets_at_ms: None,
+        refused_before_execution: true,
+    };
+    let rate_limit_after_work = ProviderLimit {
         refused_before_execution: false,
+        ..rate_limit
     };
     let cases: &[(&[&str], Option<ProviderLimit>)] = &[
         (&[REJECTED, ASSISTANT_LIMIT, RESULT], Some(quota)),
@@ -1141,7 +1146,7 @@ fn hs2_tb7whr_claude_limits_require_a_typed_error_and_failed_result() {
         (&[REJECTED, ASSISTANT_LIMIT, ASSISTANT_WORK, RESULT], None),
         (
             &[REJECTED, ASSISTANT_WORK, ASSISTANT_LIMIT, RESULT],
-            Some(rate_limit),
+            Some(rate_limit_after_work),
         ),
         (
             &[REJECTED, ASSISTANT_LIMIT, WARNING, RESULT],
@@ -1159,6 +1164,53 @@ fn hs2_tb7whr_claude_limits_require_a_typed_error_and_failed_result() {
         };
         assert_eq!(provider_limit, expected, "{synthetic_events:?}");
     }
+}
+
+#[test]
+fn hs2_e0qb55_a_limit_is_a_refusal_only_when_the_turn_shows_no_work() {
+    // Record shapes of the live captures (claude-2.1.302-*.json: init, hook, tool_use,
+    // tool_result, sub-agent and task records) and the HS2-TB7WHR limit records. The limit
+    // record may carry the provider's own message as text; that is not work.
+    const INIT: &str =
+        r#"{"type":"system","subtype":"init","session_id":"synthetic-session","tools":[]}"#;
+    const HOOK: &str = r#"{"type":"system","subtype":"hook_started","hook_event_name":"UserPromptSubmit","session_id":"synthetic-session"}"#;
+    const HOOK_DONE: &str = r#"{"type":"system","subtype":"hook_response","hook_event_name":"UserPromptSubmit","exit_code":0,"session_id":"synthetic-session"}"#;
+    const LIMIT_WITH_TEXT: &str = r#"{"type":"assistant","error":"rate_limit","apiError":"usage_limit_reached","quotaLimits":{"resetsAt":2000000000},"message":{"model":"<synthetic>","content":[{"type":"text","text":"Synthetic limit message"}]},"parent_tool_use_id":null,"session_id":"synthetic-session"}"#;
+    const TOOL_USE: &str = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tool-1","name":"Bash","input":{"command":"true"}}]},"parent_tool_use_id":null,"session_id":"synthetic-session"}"#;
+    const THINKING: &str = r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Synthetic"}]},"parent_tool_use_id":null,"session_id":"synthetic-session"}"#;
+    const EMPTY_TEXT: &str = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"  "}]},"parent_tool_use_id":null,"session_id":"synthetic-session"}"#;
+    const TOOL_RESULT: &str = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool-1","content":"ok"}]},"parent_tool_use_id":null,"session_id":"synthetic-session"}"#;
+    const SUBAGENT: &str = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Synthetic sub-agent"}]},"parent_tool_use_id":"tool-1","session_id":"synthetic-session"}"#;
+    const TASK: &str = r#"{"type":"system","subtype":"task_started","task_id":"task-1","session_id":"synthetic-session"}"#;
+    const RESULT: &str = r#"{"type":"result","subtype":"success","is_error":true,"result":"Synthetic limit message","usage":{"input_tokens":0,"output_tokens":0},"session_id":"synthetic-session"}"#;
+    const RESULT_WITH_OUTPUT: &str = r#"{"type":"result","subtype":"success","is_error":true,"result":"Synthetic limit message","usage":{"input_tokens":10,"output_tokens":12},"session_id":"synthetic-session"}"#;
+    let refused = |events: &'static [&'static str]| {
+        let ch = ClaudeChannel::connect_single_turn(ScriptedClaude::new(ClaudeMode::ReplayLines(
+            events,
+        )));
+        let mut turn = ch.start_turn("synthetic task").unwrap();
+        let DoneReason::Failed { provider_limit, .. } = turn.wait() else {
+            panic!("expected a failed synthetic Claude turn: {events:?}");
+        };
+        provider_limit
+            .expect("a typed limit")
+            .refused_before_execution
+    };
+    // Nothing but session setup, hooks and an empty assistant record came before the limit.
+    assert!(refused(&[INIT, HOOK, HOOK_DONE, LIMIT_WITH_TEXT, RESULT]));
+    assert!(refused(&[INIT, EMPTY_TEXT, LIMIT_WITH_TEXT, RESULT]));
+    // Any work before the limit, or output tokens in its result, means it was not refused.
+    let after_work: [&'static [&'static str]; 5] = [
+        &[INIT, TOOL_USE, LIMIT_WITH_TEXT, RESULT],
+        &[INIT, THINKING, LIMIT_WITH_TEXT, RESULT],
+        &[INIT, TOOL_RESULT, LIMIT_WITH_TEXT, RESULT],
+        &[INIT, SUBAGENT, LIMIT_WITH_TEXT, RESULT],
+        &[INIT, TASK, LIMIT_WITH_TEXT, RESULT],
+    ];
+    for events in after_work {
+        assert!(!refused(events), "{events:?}");
+    }
+    assert!(!refused(&[INIT, LIMIT_WITH_TEXT, RESULT_WITH_OUTPUT]));
 }
 
 const RESUME_BACKGROUND_CASSETTE: &str =

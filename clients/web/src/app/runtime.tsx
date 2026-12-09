@@ -1505,6 +1505,7 @@ export async function startHotSheetWebClient() {
     },
     showToast,
     aiConfiguration: () => aiConfigurationController,
+    driveUsesDefaults: (projectId) => usesDefaultDrive(driveOverridesByProject.value[projectId]),
   });
   const {
     driveConnectionsByProject,
@@ -6105,7 +6106,9 @@ export async function startHotSheetWebClient() {
     onActivity: (...args: Parameters<typeof announcerController.onActivity>) => {
       if (featureOn('announcer')) announcerController.onActivity(...args);
     },
-    claimTurnEvent: (envelope) => automaticTicketGrouping.claimTurnEvent(envelope),
+    // HS2-E0QB55: a refused first turn moves to the next provider before it shows as a failure.
+    claimTurnEvent: (envelope) =>
+      automaticTicketGrouping.claimTurnEvent(envelope) || driveConversations.claimTurnEvent(envelope),
     loadRepositorySize,
     loadTicketStoreSync: ticketStoreSync.load,
     refreshMilestoneRegistry,

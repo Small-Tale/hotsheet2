@@ -323,6 +323,9 @@ struct ClaudeTurnLimit {
     rejected_window: Option<RejectedAccountWindow>,
     /// Only a typed top-level assistant failure followed by a failed result classifies a turn.
     assistant_failure: Option<ProviderLimit>,
+    /// HS2-E0QB55: whether the turn has shown any work so far. It lasts the whole turn, so a
+    /// limit after work is never a refusal.
+    worked: bool,
 }
 
 struct RejectedAccountWindow {
@@ -331,6 +334,9 @@ struct RejectedAccountWindow {
 
 impl ClaudeTurnLimit {
     fn observe(&mut self, event: &Value) {
+        if shows_work(event) {
+            self.worked = true;
+        }
         match event.get("type").and_then(Value::as_str) {
             Some("rate_limit_event") if event["parent_tool_use_id"].is_null() => {
                 let info = &event["rate_limit_info"];
@@ -338,7 +344,10 @@ impl ClaudeTurnLimit {
             }
             Some("assistant") if event["parent_tool_use_id"].is_null() => {
                 if event["error"].as_str() != Some("rate_limit") {
-                    *self = Self::default();
+                    *self = Self {
+                        worked: self.worked,
+                        ..Self::default()
+                    };
                     return;
                 }
                 let kind = if event["apiError"].as_str() == Some("usage_limit_reached") {
@@ -351,8 +360,7 @@ impl ClaudeTurnLimit {
                 self.assistant_failure = Some(ProviderLimit {
                     kind,
                     resets_at_ms,
-                    // The provider's rejection does not establish whether host hooks or
-                    // earlier attempts in this turn already did work.
+                    // Settled when the failed result arrives, from the whole turn's records.
                     refused_before_execution: false,
                 });
             }
@@ -370,9 +378,55 @@ impl ClaudeTurnLimit {
                 limit.kind = ProviderLimitKind::UsageLimit;
                 limit.resets_at_ms = limit.resets_at_ms.or(window.resets_at_ms);
             }
+            // HS2-E0QB55: the stream shows every piece of work, so a limit with none before
+            // it is the provider's refusal before execution.
+            if let Some(limit) = provider_limit {
+                limit.refused_before_execution = !self.worked;
+            }
         }
-        *self = Self::default();
+        *self = Self {
+            worked: self.worked,
+            ..Self::default()
+        };
         reason
+    }
+}
+
+/// HS2-E0QB55: whether a stream-json record shows work in the turn. Work is assistant
+/// content (text, thinking or a `tool_use` block) from the main agent or a sub-agent, a
+/// `user` tool result, a background-task record, or a result that reports output tokens.
+/// The main agent's typed limit record is the provider's refusal message, so its own text is
+/// not work. Hook records are not work either: hooks run on every prompt submission,
+/// whichever provider then takes the prompt.
+fn shows_work(event: &Value) -> bool {
+    match event.get("type").and_then(Value::as_str) {
+        Some("assistant") => {
+            let limit_record =
+                event["parent_tool_use_id"].is_null() && event["error"].as_str().is_some();
+            !limit_record
+                && content_blocks(event).iter().any(|block| {
+                    match block.get("type").and_then(Value::as_str) {
+                        Some("text") => block["text"]
+                            .as_str()
+                            .is_some_and(|text| !text.trim().is_empty()),
+                        Some("thinking" | "redacted_thinking" | "tool_use" | "server_tool_use") => {
+                            true
+                        }
+                        _ => false,
+                    }
+                })
+        }
+        Some("user") => content_blocks(event)
+            .iter()
+            .any(|block| block.get("type").and_then(Value::as_str) == Some("tool_result")),
+        Some("system") => event
+            .get("subtype")
+            .and_then(Value::as_str)
+            .is_some_and(|subtype| subtype.starts_with("task_")),
+        Some("result") => event["usage"]["output_tokens"]
+            .as_u64()
+            .is_some_and(|tokens| tokens > 0),
+        _ => false,
     }
 }
 

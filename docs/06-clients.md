@@ -5105,6 +5105,12 @@ looked limited. The AI shell entry's Default row (or a lone provider that is als
 the same for a new AI shell (HS2-3NE8RA); its tab is numbered under the provider that opened.
 An Option-click choice, a named provider row, or a Drive provider choice is always sent as picked. See
 [05-ai-tool-plugins.md](05-ai-tool-plugins.md) for the server walk.
+**Drive and refused first turns (HS2-E0QB55).** Drive with no provider choice walks the saved order
+past a limited default, using a backup's idle message-capable terminal, else its Drive chat ("Codex
+Drive"), with the same toast. If a new default chat's (or new Drive chat's) first turn is refused at
+a provider limit before any work, the same message goes to the next available provider. Its tab
+replaces the original empty tab, and one toast says why. Otherwise the failure stays, with Continue.
+No new controls; see [05-ai-tool-plugins.md](05-ai-tool-plugins.md).
 **Continue with <next> (HS2-NAR3Y0).** A chat whose provider is at its limit keeps its Conversation
 Unavailable banner (Kerf `StateBanner`) and gains one secondary pill action, "Continue with Claude
 Code", naming the next available provider in the saved order. The halt popup (`HaltedSessionPopup`)

@@ -9,7 +9,15 @@ import {
   EMPTY_CONVERSATION,
   reconcileConversationConnection,
 } from '../ai-conversation';
-import { type ActivityEvent, type AiToolDefaults, Api, type ToolConnection } from '../api';
+import {
+  type ActivityEvent,
+  type AiLaunchSelection,
+  type AiToolDefaults,
+  Api,
+  type LaunchOutcome,
+  type ToolConnection,
+  type TurnStreamEnvelope,
+} from '../api';
 import { browserRandomId } from '../browser-id';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import type { Confirm } from '../confirmation';
@@ -30,7 +38,17 @@ import { createConversationRenderScheduler } from '../conversation-render-schedu
 import { pinConversationsAfterSend, syncConversationScroll } from '../conversation-scroll';
 import { streamedContentOnly, syncConversationStreams } from '../conversation-stream-render';
 import { mergeInterruptReply } from '../drive-interrupt-reply';
+import {
+  createFirstTurnWatches,
+  type DriveStep,
+  type FirstTurnWatch,
+  movedFirstTurnToast,
+  nextFirstTurnProviders,
+  planDefaultDrive,
+  type TurnProviderLimit,
+} from '../first-turn-fallback';
 import type { Project } from '../interactions/types';
+import { launchFallbackToast } from '../launch-fallback';
 import { createActivityRouter } from '../pending-activities';
 import {
   type DrawerAIChat,
@@ -71,9 +89,14 @@ export interface DriveConversationsDependencies {
   terminalDrawerSelected: ReadonlySignal<string>;
   terminalGroups: Signal<TerminalDashboardGroup[]>;
   createDrawerAIChat: (
-    selection: AiToolDefaults,
-    options?: { connectionId?: string; drive?: boolean },
+    selection: AiLaunchSelection,
+    options?: { connectionId?: string; drive?: boolean; quietFailure?: boolean },
   ) => Promise<DrawerAIChat | undefined>;
+  /**
+   * HS2-E0QB55: whether the project's Drive has no provider override, so it walks the saved order
+   * and a refused first turn moves on (CHOICE 1: a named provider never falls back).
+   */
+  driveUsesDefaults?: (projectId: string) => boolean;
   selectDrawerItem: (id: string) => void;
   setTerminalDrawerVisible: (visible: boolean) => void;
   showToast: (message: string) => void;
@@ -118,6 +141,8 @@ export function createDriveConversationsController(dependencies: DriveConversati
 
   let conversationStartGeneration = 0;
   const pendingConversationStarts = new Set<string>();
+  /** First turns that move to the next provider if their provider refuses them (HS2-E0QB55). */
+  const firstTurns = createFirstTurnWatches();
   /** Holds activities whose session's connection was not read yet (HS2-SX3DDS). */
   const activityRouter = createActivityRouter<ActivityEvent>((projectId, activity) => {
     const current = projects.peek().find((item) => item.id === projectId);
@@ -269,6 +294,11 @@ export function createDriveConversationsController(dependencies: DriveConversati
   function deliverConversationActivity(current: Project, activity: ActivityEvent) {
     activityRouter.deliver(current.id, activity);
   }
+  /** Whether a conversation already has a message, so its next turn is not its first (HS2-E0QB55). */
+  function conversationHasMessages(connectionId: string) {
+    const states = conversationStates.peek();
+    return Object.hasOwn(states, connectionId) && states[connectionId].messages.length > 0;
+  }
   /** Begin a local turn; returns its correlation id (sent with the request) and a finisher. */
   function beginConversation(connectionId: string, content: string) {
     conversationStartGeneration += 1;
@@ -287,45 +317,141 @@ export function createDriveConversationsController(dependencies: DriveConversati
       },
     };
   }
+  /**
+   * Drive the project. With no provider override (HS2-E0QB55, CHOICE 3) Drive walks the saved order
+   * past providers that read Limited, each provider's idle message-capable terminal before its Drive
+   * chat, and a Drive chat it starts moves on if its first turn is refused. A Drive provider
+   * override is the person's pick and never falls back (CHOICE 1).
+   */
   async function toggleSidebarDrive() {
     const current = project();
     if (!current || drivePendingByProject.value[current.id]) return;
     const selection = effectiveDriveSelection(current.id),
-      tool = selection.tool,
-      connectionId = sidebarDriveConnectionId(current.id, tool),
-      connections = projectConnections(driveConnectionsByProject.value[current.id] ?? [], current),
-      target = projectDriveTarget(connections, current.id, tool),
-      existing = (driveConnectionsByProject.value[current.id] ?? []).find((item) => item.id === connectionId);
-    if (target.kind === 'session') {
+      connections = projectConnections(driveConnectionsByProject.value[current.id] ?? [], current);
+    if (dependencies.driveUsesDefaults?.(current.id)) {
       drivePendingByProject.value = { ...drivePendingByProject.value, [current.id]: true };
-      try {
-        await new Api(current.apiPath).messageToolConnection(target.connection.id, SESSION_DRIVE_PROMPT);
-        if (project()?.id !== current.id) return;
-        const terminal = terminalGroups.value
-          .find((group) => group.projectId === current.id)
-          ?.sessions.find((session) => session.id === target.connection.id);
-        if (terminal) {
-          selectDrawerItem(terminal.id);
-          setTerminalDrawerVisible(true);
-        }
-        showToast(`Sent the Hot Sheet instruction to ${aiToolLabel(tool)} session.`);
-      } catch (reason) {
-        if (project()?.id === current.id) error.value = reason instanceof Error ? reason.message : String(reason);
-      } finally {
-        drivePendingByProject.value = { ...drivePendingByProject.value, [current.id]: false };
-      }
+      // One read per press, so a provider that recovered is tried again (never a poll).
+      const availability = await new Api(current.apiPath).launchAvailability(current.id).catch(() => undefined);
+      drivePendingByProject.value = { ...drivePendingByProject.value, [current.id]: false };
+      if (project()?.id !== current.id) return;
+      const plan = planDefaultDrive(availability, selection.tool, connections, Date.now());
+      await driveSteps(current, plan.steps, selection, {
+        tried: [],
+        toast: (started, failed) =>
+          launchFallbackToast(started, { ...plan.launch, skipped: [...plan.launch.skipped, ...failed] }, aiToolLabel),
+      });
       return;
     }
-    if (existing?.busy) return;
+    const target = projectDriveTarget(connections, current.id, selection.tool);
+    await driveSteps(
+      current,
+      [
+        target.kind === 'session'
+          ? { tool: selection.tool, kind: 'session', connection: target.connection }
+          : { tool: selection.tool, kind: 'drive' },
+      ],
+      selection,
+    );
+  }
+  /**
+   * Try Drive's steps in order until one starts. With `fallback`, a step that cannot start moves to
+   * the next one, and a Drive chat's new first turn is watched (HS2-E0QB55); `toast` names a backup
+   * that started. Without it there is one step and its failure shows as before.
+   */
+  async function driveSteps(
+    current: Project,
+    steps: readonly DriveStep[],
+    selection: AiToolDefaults,
+    fallback?: {
+      tried: readonly string[];
+      toast: (started: string, failed: LaunchOutcome['skipped']) => string | undefined;
+    },
+  ): Promise<boolean> {
+    const failed: LaunchOutcome['skipped'] = [];
+    for (const [index, step] of steps.entries()) {
+      const last = index === steps.length - 1,
+        stepSelection = step.tool === selection.tool ? selection : normalizedAiSelection({ tool: step.tool }),
+        result =
+          step.kind === 'session'
+            ? await driveSession(current, step.connection, step.tool, !fallback || last)
+            : await driveChat(current, stepSelection, fallback ? [...fallback.tried, step.tool] : undefined, !last);
+      if (result === 'failed') {
+        failed.push({ tool: step.tool, reason: 'failed' });
+        continue;
+      }
+      if (result === 'started' && fallback) {
+        const toast = fallback.toast(step.tool, failed);
+        if (toast) showToast(toast);
+      }
+      return result !== 'gone';
+    }
+    return false;
+  }
+  /** Send the Drive instruction to a message-capable terminal session. */
+  async function driveSession(
+    current: Project,
+    connection: ToolConnection,
+    tool: string,
+    showFailure: boolean,
+  ): Promise<'started' | 'failed' | 'gone'> {
+    drivePendingByProject.value = { ...drivePendingByProject.value, [current.id]: true };
+    try {
+      await new Api(current.apiPath).messageToolConnection(connection.id, SESSION_DRIVE_PROMPT);
+      if (project()?.id !== current.id) return 'gone';
+      const terminal = terminalGroups.value
+        .find((group) => group.projectId === current.id)
+        ?.sessions.find((session) => session.id === connection.id);
+      if (terminal) {
+        selectDrawerItem(terminal.id);
+        setTerminalDrawerVisible(true);
+      }
+      showToast(`Sent the Hot Sheet instruction to ${aiToolLabel(tool)} session.`);
+      return 'started';
+    } catch (reason) {
+      if (showFailure && project()?.id === current.id)
+        error.value = reason instanceof Error ? reason.message : String(reason);
+      return 'failed';
+    } finally {
+      drivePendingByProject.value = { ...drivePendingByProject.value, [current.id]: false };
+    }
+  }
+  /**
+   * Run the Drive prompt in the tool's Drive chat, opening it when needed. `tried` (HS2-E0QB55)
+   * watches a new Drive chat's first turn; `quietFailure` lets a walk move on when the chat cannot
+   * start. A Drive chat already running is Drive already running.
+   */
+  async function driveChat(
+    current: Project,
+    selection: AiToolDefaults,
+    tried: readonly string[] | undefined,
+    quietFailure: boolean,
+  ): Promise<'started' | 'failed' | 'gone' | 'running'> {
+    const tool = selection.tool,
+      connectionId = sidebarDriveConnectionId(current.id, tool),
+      existing = (driveConnectionsByProject.value[current.id] ?? []).find((item) => item.id === connectionId);
+    if (existing?.busy) return 'running';
     let tab = (terminalDrawerChatsByProject.value[current.id] ?? []).find((item) => item.connectionId === connectionId);
-    if (!tab) tab = await createDrawerAIChat(selection, { connectionId, drive: true });
-    if (!tab || project()?.id !== current.id) return;
+    if (!tab) tab = await createDrawerAIChat(selection, { connectionId, drive: true, quietFailure });
+    if (project()?.id !== current.id) return 'gone';
+    if (!tab) return quietFailure ? 'failed' : 'gone';
     const currentConnections = driveConnectionsByProject.value[current.id] ?? [];
     selectDrawerItem(tab.id);
     setTerminalDrawerVisible(true);
     drivePendingByProject.value = { ...drivePendingByProject.value, [current.id]: true };
     conversationConnectionId.value = connectionId;
+    // Only a Drive chat with no turn yet has a first turn to move (CHOICE 2).
+    const firstTurn = tried && !conversationHasMessages(connectionId);
     const start = beginConversation(connectionId, SIDEBAR_DRIVE_PROMPT);
+    if (firstTurn)
+      firstTurns.watch({
+        projectId: current.id,
+        connectionId,
+        turnId: start.turnId,
+        tool,
+        content: SIDEBAR_DRIVE_PROMPT,
+        kind: 'drive',
+        tried,
+      });
     try {
       const updated = await runProjectDrive(
         new Api(current.apiPath),
@@ -341,6 +467,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
           [current.id]: currentConnections.filter((item) => item.id !== updated.id).concat(updated),
         };
     } catch (reason) {
+      firstTurns.forget(connectionId);
       const message = reason instanceof Error ? reason.message : String(reason);
       updateConversation(connectionId, (value) => ({
         ...value,
@@ -358,6 +485,135 @@ export function createDriveConversationsController(dependencies: DriveConversati
       start.finish();
       drivePendingByProject.value = { ...drivePendingByProject.value, [current.id]: false };
     }
+    return 'started';
+  }
+  /**
+   * HS2-E0QB55: the stream's `done` event of a watched first turn. A refusal before any work is
+   * claimed before it lands as a failure, and the turn moves to the next provider; the original
+   * then ends as the stream said. Returns whether the event was claimed.
+   */
+  function claimTurnEvent(envelope: TurnStreamEnvelope): boolean {
+    const refused = firstTurns.take(envelope);
+    if (!refused) return false;
+    // Hold the connection refresh off the original turn while it moves.
+    pendingConversationStarts.add(refused.watch.connectionId);
+    void moveFirstTurn(refused.watch, refused.limit, envelope);
+    return true;
+  }
+  async function moveFirstTurn(watch: FirstTurnWatch, limit: TurnProviderLimit, envelope: TurnStreamEnvelope) {
+    const current = projects.peek().find((item) => item.id === watch.projectId);
+    let moved = false;
+    try {
+      // The move opens drawer tabs, so it happens only in the project on screen.
+      if (current && project()?.id === current.id) {
+        const availability = await new Api(current.apiPath).launchAvailability(current.id).catch(() => undefined);
+        if (availability && project()?.id === current.id)
+          moved =
+            watch.kind === 'chat'
+              ? await moveChatTurn(current, watch, limit, nextFirstTurnProviders(availability, watch.tried, Date.now()))
+              : await driveSteps(
+                  current,
+                  planDefaultDrive(
+                    availability,
+                    effectiveDriveSelection(current.id).tool,
+                    projectConnections(driveConnectionsByProject.value[current.id] ?? [], current),
+                    Date.now(),
+                    watch.tried,
+                  ).steps,
+                  effectiveDriveSelection(current.id),
+                  {
+                    tried: watch.tried,
+                    toast: (started) => movedFirstTurnToast(started, watch.tool, limit, aiToolLabel),
+                  },
+                );
+      }
+    } finally {
+      pendingConversationStarts.delete(watch.connectionId);
+      if (moved) {
+        // The moved turn replaces the original's empty tab and its transcript, which only held the
+        // moved message, so nothing is left unread or halted behind it.
+        terminalDrawerChatsByProject.value = {
+          ...terminalDrawerChatsByProject.value,
+          [watch.projectId]: (terminalDrawerChatsByProject.value[watch.projectId] ?? []).filter(
+            (item) => item.connectionId !== watch.connectionId,
+          ),
+        };
+        replaceConversationStates(
+          Object.fromEntries(Object.entries(conversationStates.peek()).filter(([id]) => id !== watch.connectionId)),
+        );
+      } else
+        // Nothing moved: the failure shows as the stream said, with the Continue offer.
+        updateConversation(watch.connectionId, (state) =>
+          applyConversationEvent(state, envelope.event, envelope.turn_id, envelope, Date.now()),
+        );
+      conversationPersistence.flush();
+    }
+  }
+  /** Send a refused chat's first message, unchanged, to the first next provider that starts. */
+  async function moveChatTurn(
+    current: Project,
+    watch: FirstTurnWatch,
+    limit: TurnProviderLimit,
+    candidates: readonly string[],
+  ): Promise<boolean> {
+    for (const [index, tool] of candidates.entries()) {
+      const tab = await createDrawerAIChat(normalizedAiSelection({ tool }), {
+        quietFailure: index < candidates.length - 1,
+      });
+      if (project()?.id !== current.id) return false;
+      if (!tab) continue;
+      const connection = (driveConnectionsByProject.value[current.id] ?? []).find(
+        (item) => item.id === tab.connectionId,
+      );
+      if (!connection?.actions?.includes('send_turn')) return false;
+      const start = beginConversation(tab.connectionId, watch.content);
+      firstTurns.watch({
+        projectId: current.id,
+        connectionId: tab.connectionId,
+        turnId: start.turnId,
+        tool,
+        content: watch.content,
+        kind: 'chat',
+        tried: [...watch.tried, tool],
+      });
+      pinConversationsAfterSend(document);
+      try {
+        const updated = await new Api(current.apiPath).sendToolTurn(
+          tab.connectionId,
+          watch.content,
+          connection.session_id,
+          {},
+          start.turnId,
+        );
+        if (project()?.id === current.id)
+          driveConnectionsByProject.value = {
+            ...driveConnectionsByProject.value,
+            [current.id]: (driveConnectionsByProject.value[current.id] ?? [])
+              .filter((item) => item.id !== updated.id)
+              .concat(updated),
+          };
+      } catch (reason) {
+        firstTurns.forget(tab.connectionId);
+        const message = reason instanceof Error ? reason.message : String(reason);
+        updateConversation(tab.connectionId, (state) => ({
+          ...state,
+          activeAssistantId: undefined,
+          progress: undefined,
+          error: message,
+          messages: state.messages.map((item) =>
+            item.id === state.activeAssistantId
+              ? { ...item, status: 'failed', content: item.content || 'The message could not be sent.' }
+              : item,
+          ),
+        }));
+      } finally {
+        start.finish();
+      }
+      const toast = movedFirstTurnToast(tool, watch.tool, limit, aiToolLabel);
+      if (toast) showToast(toast);
+      return true;
+    }
+    return false;
   }
   async function openSidebarConversation() {
     const current = project();
@@ -473,7 +729,23 @@ export function createDriveConversationsController(dependencies: DriveConversati
           : {}),
       };
     if (!connection?.actions?.includes('send_turn') || connection.busy) return;
+    // HS2-E0QB55: a default chat's first turn moves to the next provider if its provider refuses it.
+    const firstTurn =
+      !conversationHasMessages(connectionId) &&
+      (terminalDrawerChatsByProject.peek()[current.id] ?? []).some(
+        (chat) => chat.connectionId === connectionId && chat.fallback,
+      );
     const start = beginConversation(connectionId, draft);
+    if (firstTurn)
+      firstTurns.watch({
+        projectId: current.id,
+        connectionId,
+        turnId: start.turnId,
+        tool: connection.tool,
+        content: draft,
+        kind: 'chat',
+        tried: [connection.tool],
+      });
     conversationHistoryCursors.delete(connectionId);
     conversationDrafts.value = { ...conversationDrafts.value, [connectionId]: '' };
     // Kerf keeps a focused field's live value through a render, so clear the field directly. Only this
@@ -497,6 +769,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
             .concat(updated),
         };
     } catch (reason) {
+      firstTurns.forget(connectionId);
       const message = reason instanceof Error ? reason.message : String(reason);
       updateConversation(connectionId, (state) => ({
         ...state,
@@ -565,6 +838,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
     beginConversation,
     refreshDriveConnections,
     toggleSidebarDrive,
+    claimTurnEvent,
     openSidebarConversation,
     closeSidebarConversation,
     setConversationDraft,

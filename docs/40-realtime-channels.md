@@ -147,6 +147,11 @@ arrival order converges. The rules below cover the consumers that are not plain 
    - It drops turn output that arrives after the turn's `done`.
    - Latest-value delivery would therefore lose transcript text, and two channels would reorder rows.
    - Their host-channel neighbours `live_state` and `mcp_presence` stay latest-value: `live_state` applies only a newer `epoch_ms` and revision.
+   - A failed turn's `done` carries its typed `provider_limit` (HS2-E0QB55). A client watching the
+     first turn of a new default chat or Drive chat claims a `done` whose limit was
+     `refused_before_execution` before it lands as a failure, and moves the turn to the next
+     provider. A missed `done` (an outage past the resend window) only loses that move: the
+     connection read then shows the failure with the Continue offer.
 2. **An `activity` may arrive before the connection read that names its session.** That read runs
    after `drive_updated`, on the `tickets` channel. The activity waits, bounded (32 per project,
    60 seconds), and is retried after each connection read

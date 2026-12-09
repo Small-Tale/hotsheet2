@@ -88,6 +88,7 @@
         "event": {
           "type": "object",
           "required": ["type"],
+          "description": "A tagged turn event. A failed done may carry provider_limit {kind, resets_at_ms, refused_before_execution} (HS2-E0QB55).",
           "properties": { "type": { "type": "string" } }
         }
       }

@@ -402,6 +402,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/server-start-status.ts # Bridge tracker of the machine server's start phase (superviseServer reports it), long-polled by the launch screen through GET /__hotsheet/server-start; launch-screen.ts watchServerStartPhases shows a phase after 300 ms (HS2-BMZV1D)
     src/drive-context-reading.ts # Driven chat context reading: contextReadingView formatting and the per-chat readings resource, refreshed by drive_provider_usage events, shown in the model-menu trigger (HS2-RH6AJ3)
     src/continue-offer.ts # Continue with the next available provider on a blocked chat or limit halt: launch-availability parsing, Limited until reset, next provider, limit-failure tracking and hiding on recovery (HS2-NAR3Y0)
+    src/first-turn-fallback.ts # Drive and refused first turns move to the next provider (HS2-E0QB55): the done event's provider_limit, the Drive walk plan (idle terminal, then Drive chat), the next untried providers, the move toast and the first-turn watches
     src/launch-availability.ts # Per-project launch availability readings: read when a chat fails or a limit halt shows, then on tool_capacity events and resyncs, one local timer for the earliest reset (HS2-NAR3Y0)
     src/repository-state.ts   #   Pure repository setup/view/detail state contracts shared by workflow and UI
     src/gallery-annotation-workflow.ts # Pure gallery annotation session and save transitions (HS2-8SD6XQ)

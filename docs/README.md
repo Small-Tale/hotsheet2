@@ -537,6 +537,11 @@ A chat whose provider is at its limit, and a terminal's limit halt, offer "Conti
 available provider in the saved order: a new seeded chat or a new AI shell, never automatic. The
 offer and the limit failure hide once the provider reads Available again (HS2-NAR3Y0, shipped;
 terminal transcript seeding is HS2-7NSYRN, [05](05-ai-tool-plugins.md), [06](06-clients.md)).
+Drive with no provider override walks the saved order past a limited default, to each provider's
+idle message-capable terminal, then its Drive chat. A new default chat's, or new Drive chat's,
+first turn that the provider refused before any work moves, unchanged, to the next available
+provider. The refusal signal is derived for Claude's stream-json; Codex and ACP are HS2-1V5KRJ
+(HS2-E0QB55, shipped; [05](05-ai-tool-plugins.md)).
 
 HS2-DJWTB0 adds transfer admission checks: both selected external
 sources are checked for disabled metadata before construction and again before ticket

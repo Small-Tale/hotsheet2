@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use hotsheet_aitools::{DoneReason, TurnEvent};
+use hotsheet_ticketing::sync_ai::{ProviderLimit, ProviderLimitKind};
 use serde::Serialize;
 
 const MAX_ORDINARY_EVENTS: usize = 128;
@@ -67,6 +68,11 @@ pub enum ClientTurnEvent {
         exit_code: Option<i32>,
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<String>,
+        /// HS2-E0QB55: the typed provider limit a failed turn hit, with no provider text.
+        /// `refused_before_execution` is true only when the transport showed the turn did no
+        /// work, which is when a new default chat or Drive moves the turn to the next provider.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provider_limit: Option<ProviderLimit>,
     },
 }
 
@@ -108,6 +114,7 @@ impl TurnStreamGuard {
             reason: "failed".into(),
             exit_code: None,
             message: bounded_diagnostic(message),
+            provider_limit: None,
         });
         output
     }
@@ -174,24 +181,44 @@ fn project(event: &TurnEvent) -> ClientTurnEvent {
             }
         }
         TurnEvent::Done(reason) => {
-            let (reason, exit_code, message) = match reason {
-                DoneReason::Completed => ("completed", None, None),
-                DoneReason::Interrupted => ("interrupted", None, None),
+            let (reason, exit_code, message, provider_limit) = match reason {
+                DoneReason::Completed => ("completed", None, None, None),
+                DoneReason::Interrupted => ("interrupted", None, None, None),
                 DoneReason::Failed {
-                    exit_code, message, ..
+                    exit_code,
+                    message,
+                    error_type,
+                    provider_limit,
                 } => (
                     "failed",
                     Some(*exit_code),
                     message.as_deref().and_then(bounded_diagnostic),
+                    turn_provider_limit(*provider_limit, error_type.as_deref()),
                 ),
             };
             ClientTurnEvent::Done {
                 reason: reason.into(),
                 exit_code,
                 message,
+                provider_limit,
             }
         }
     }
+}
+
+/// A failed turn's limit: the transport's structured one, else a typed `error_type` limit
+/// (HS2-86MK1Y), which never establishes a refusal before execution.
+fn turn_provider_limit(
+    structured: Option<ProviderLimit>,
+    error_type: Option<&str>,
+) -> Option<ProviderLimit> {
+    structured.or_else(|| {
+        Some(ProviderLimit {
+            kind: ProviderLimitKind::from_error_type(error_type?)?,
+            resets_at_ms: None,
+            refused_before_execution: false,
+        })
+    })
 }
 
 fn kind_name(event: &TurnEvent) -> &'static str {
@@ -310,7 +337,67 @@ mod tests {
                 reason: "failed".into(),
                 exit_code: None,
                 message: Some("transport unavailable".into()),
+                provider_limit: None,
             }]
         );
+    }
+
+    #[test]
+    fn hs2_e0qb55_a_failed_done_carries_its_typed_limit_without_provider_text() {
+        let refused = ProviderLimit {
+            kind: ProviderLimitKind::UsageLimit,
+            resets_at_ms: Some(2_000_000_000_000),
+            refused_before_execution: true,
+        };
+        let structured = TurnEvent::Done(DoneReason::Failed {
+            exit_code: 1,
+            message: Some("Synthetic limit".into()),
+            error_type: Some("rate_limit".into()),
+            provider_limit: Some(refused),
+        });
+        assert_eq!(
+            serde_json::to_value(project(&structured)).unwrap(),
+            serde_json::json!({
+                "type": "done",
+                "reason": "failed",
+                "exit_code": 1,
+                "message": "Synthetic limit",
+                "provider_limit": {
+                    "kind": "usage_limit",
+                    "resets_at_ms": 2_000_000_000_000_u64,
+                    "refused_before_execution": true,
+                },
+            })
+        );
+        // A typed error type alone is a limit, but never a refusal before execution.
+        let typed = TurnEvent::Done(DoneReason::Failed {
+            exit_code: 3,
+            message: None,
+            error_type: Some("usage_limit_exceeded".into()),
+            provider_limit: None,
+        });
+        let ClientTurnEvent::Done { provider_limit, .. } = project(&typed) else {
+            panic!("expected done");
+        };
+        assert_eq!(
+            provider_limit,
+            Some(ProviderLimit {
+                kind: ProviderLimitKind::UsageLimit,
+                resets_at_ms: None,
+                refused_before_execution: false,
+            })
+        );
+        // Other failures, and finished turns, carry none.
+        for reason in [
+            DoneReason::failed(1, "Synthetic failure"),
+            DoneReason::Completed,
+            DoneReason::Interrupted,
+        ] {
+            let ClientTurnEvent::Done { provider_limit, .. } = project(&TurnEvent::Done(reason))
+            else {
+                panic!("expected done");
+            };
+            assert_eq!(provider_limit, None);
+        }
     }
 }

@@ -4399,9 +4399,44 @@ its limit." A default AI shell does the same (HS2-3NE8RA): `POST /terminals` `co
 (never with `command` or `shell_command`) walks the order of the project containing `cwd`, each
 provider with its own saved model and effort, and the terminal reply carries the started `tool`
 and the same `launch` outcome; the client names the tab from that tool ("Claude 1") and shows the
-same toast. Drive and first-turn limits (HS2-E0QB55) follow in their own slice. The CLI
+same toast. The CLI
 `launch`, `trigger` and `work` commands take the same order when their tool argument is omitted
 (HS2-XYX602, [13](13-drive-transport-interface.md) §13.13).
+
+**Drive and refused first turns move to the next provider (HS2-E0QB55).** These follow HS2-1D2JED's
+answered CHOICE 2 and CHOICE 3. Both read the checkout's launch availability (below) once, when they
+need it; nothing polls.
+
+- **Drive.** Drive with no provider override walks the saved order and passes over a provider that
+  reads Limited. For each provider it prefers that provider's idle message-capable terminal, then
+  its Drive chat. The default keeps its earlier choice: any message-capable terminal, busy or not,
+  then its Drive chat. A step that cannot start moves on to the next. When every provider reads
+  Limited, the default is used anyway (CHOICE 7). The toast is the default-launch toast. A Drive
+  provider override is the person's pick and never falls back.
+- **Refused first turns.** The first turn of a new default chat, or of a new Drive chat Drive
+  started with no override, may end in a typed limit that the transport showed was refused before
+  any work. The client then claims the stream's `done` event before it shows as a failure. It
+  sends the same message, unchanged, to the next provider that does not read Limited and was not
+  tried yet: a new chat that replaces the original empty tab, or for Drive that provider's idle
+  terminal or Drive chat. One toast ("Started on Codex. Claude Code is at its usage limit.") says
+  why. The moved turn is watched the same way.
+- **When nothing moves.** A limit after work, any other failure, or no provider left shows the
+  failure with the Continue offer below.
+- **Recovery.** The original provider stays a named pick, and once it no longer reads Limited, the
+  walk tries it first again.
+- **The refusal signal.** The turn stream's `done` event carries `provider_limit` (`kind`
+  `rate_limit` or `usage_limit`, `resets_at_ms`, `refused_before_execution`), with no provider text.
+  `refused_before_execution` is true only when the transport shows the turn did no work:
+  - **Claude** (`claude-channel`, stream-json): the stream shows every piece of work. A turn did
+    work when, before the typed limit, it had assistant text, thinking, or `tool_use` (from the main
+    agent or a sub-agent), a `user` tool result, a background-task record, or a result with output
+    tokens. The limit record's own text is the provider's message, not work. Hook records are not
+    work: hooks run on every prompt submission, whichever provider then takes it.
+  - **Other transports.** A typed `error_type` limit (a spawn tool's structured failure line) is
+    reported with `refused_before_execution: false`. A one-shot spawn tool's print output cannot
+    show that no tool ran. Codex app-server and ACP chat turns classify no limit yet (HS2-1V5KRJ).
+  - **Command delivery.** Command delivery's backup continuation (HS2-3WZT3W) reads the same flag,
+    so a Claude command turn refused before work now continues on the next provider too.
 
 **Continue with the next available provider (HS2-NAR3Y0).** `GET
 /checkouts/{reference}/ai/launch-availability` lists the checkout's saved order (installed providers

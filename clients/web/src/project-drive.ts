@@ -16,6 +16,11 @@ export interface DrawerAIChat {
   /** The chat's permission mode (HS2-NHRDMW); the connection's reported mode wins on restore. */
   permissionMode?: string;
   drive?: boolean;
+  /**
+   * HS2-E0QB55: started with no provider picked (a default launch), so a first turn the provider
+   * refuses moves to the next provider.
+   */
+  fallback?: boolean;
   readOnly?: boolean;
   localOnly?: boolean;
   savedSource?: string;

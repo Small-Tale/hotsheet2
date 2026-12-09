@@ -708,6 +708,25 @@ impl PreparedClientDrive for FakePreparedClientDrive {
             .lock()
             .unwrap()
             .push(request.permission_mode.map(str::to_owned));
+        if request.prompt == "refused-limit" {
+            // HS2-E0QB55: the provider refused the turn at its limit before doing any work.
+            let reason = hotsheet_aitools::DoneReason::Failed {
+                exit_code: 1,
+                message: Some("Synthetic limit".into()),
+                error_type: None,
+                provider_limit: Some(hotsheet_ticketing::sync_ai::ProviderLimit {
+                    kind: hotsheet_ticketing::sync_ai::ProviderLimitKind::UsageLimit,
+                    resets_at_ms: None,
+                    refused_before_execution: true,
+                }),
+            };
+            on_event(&hotsheet_aitools::TurnEvent::Done(reason.clone()));
+            return Ok(hotsheet_aitools::TurnDone {
+                reason,
+                session_id: Some("thread-1".into()),
+                session_cost_usd: None,
+            });
+        }
         on_event(&hotsheet_aitools::TurnEvent::Output("fake output".into()));
         if request.prompt == "transport-fail" {
             return Err("Provider connection lost".into());
@@ -37522,6 +37541,103 @@ async fn hs2_1d2jed_default_chat_starts_on_the_first_available_provider() {
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(named_id["id"], "hotsheet-drawer-chat-synthetic");
     assert_eq!(named_id["launch"]["all_limited"], true);
+}
+
+/// HS2-E0QB55: a default chat's first turn that the provider refused at its limit reaches the
+/// client as a `done` event whose `provider_limit` says it was refused before execution, the
+/// provider's capacity reads Limited, and the next default chat starts on the backup. The client
+/// moves the turn on from there; the original provider stays a named pick.
+#[tokio::test]
+async fn hs2_e0qb55_a_refused_first_turn_reports_its_limit_and_the_next_default_skips_it() {
+    let (dir, state) = state();
+    let machine_home = state.machine_home().to_path_buf();
+    hotsheet_ticketing::Settings::with_global_home(dir.path(), &machine_home)
+        .set(
+            "ai.defaults",
+            serde_json::json!({"tool": ["claude", "codex"]}),
+            hotsheet_ticketing::Scope::Global,
+        )
+        .unwrap();
+    let router = app(state
+        .with_ai_tool_discovery(std::time::Duration::from_secs(3600), |_, _, _| {
+            ["claude", "codex"]
+                .into_iter()
+                .map(|id| hotsheet_plugins::AiToolDescriptor {
+                    id: id.into(),
+                    ..Default::default()
+                })
+                .collect()
+        })
+        .with_client_drive_backend(Arc::new(FakeClientDriveBackend::default())));
+    let request = |method: &'static str, path: String, body: Option<serde_json::Value>| {
+        let router = router.clone();
+        async move {
+            let body = body.map(|body| body.to_string());
+            let response = router
+                .oneshot(authed(method, &path, body.as_deref()))
+                .await
+                .unwrap();
+            (response.status(), body_json(response).await)
+        }
+    };
+    let (status, created) = request(
+        "POST",
+        "/drive/connections".into(),
+        Some(
+            serde_json::json!({"tool": "default", "connection_id": "hotsheet-drawer-chat-e0qb55"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["tool"], "claude");
+    let (_, cursor) = request("GET", "/ws/poll?timeout_ms=0".into(), None).await;
+    let cursor = cursor["cursor"].as_u64().unwrap();
+    let (status, _) = request(
+        "POST",
+        "/drive/connections/hotsheet-drawer-chat-e0qb55/turns".into(),
+        Some(serde_json::json!({"content": "refused-limit", "turn_id": "first-turn"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let done =
+        loop {
+            let (_, replay) = request(
+                "GET",
+                format!("/ws/poll?since={cursor}&timeout_ms=1000"),
+                None,
+            )
+            .await;
+            if let Some(done) = replay["events"].as_array().unwrap().iter().find(|event| {
+                event["kind"] == "turn_event" && event["turn"]["event"]["type"] == "done"
+            }) {
+                break done.clone();
+            }
+        };
+    assert_eq!(done["turn"]["turn_id"], "first-turn");
+    assert_eq!(
+        done["turn"]["event"]["provider_limit"],
+        serde_json::json!({"kind": "usage_limit", "refused_before_execution": true})
+    );
+    // The refusal is a limit signal, so the next default chat passes over the limited provider.
+    let (status, next) = request(
+        "POST",
+        "/drive/connections".into(),
+        Some(serde_json::json!({"tool": "default"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(next["tool"], "codex");
+    assert_eq!(next["launch"]["skipped"][0]["tool"], "claude");
+    assert_eq!(next["launch"]["skipped"][0]["reason"], "limited");
+    // The limited provider stays a named pick: retrying it is never blocked.
+    let (status, named) = request(
+        "POST",
+        "/drive/connections".into(),
+        Some(serde_json::json!({"tool": "claude"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(named["tool"], "claude");
 }
 
 /// HS2-NAR3Y0: `GET /checkouts/{reference}/ai/launch-availability` lists the checkout's saved

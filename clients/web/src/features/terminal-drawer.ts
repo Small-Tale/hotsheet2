@@ -538,9 +538,14 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
     });
     return createdId;
   }
+  /**
+   * Open a drawer AI chat. `quietFailure` (HS2-E0QB55) is for a fallback walk that tries the next
+   * provider when this one cannot start: the placeholder tab then leaves instead of showing the
+   * failure, and the walk reports the outcome.
+   */
   async function createDrawerAIChat(
     selection: AiLaunchSelection,
-    options: { connectionId?: string; drive?: boolean } = {},
+    options: { connectionId?: string; drive?: boolean; quietFailure?: boolean } = {},
   ) {
     const current = project();
     if (!current) return;
@@ -598,6 +603,8 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
           effort: selection.fallback ? created.effort : selection.effort,
           permissionMode: created.permission_mode ?? selection.permission_mode,
           drive: options.drive,
+          // HS2-E0QB55: a default chat's first turn moves to the next provider if refused.
+          ...(selection.fallback ? { fallback: true } : {}),
         };
       const fallbackToast = selection.fallback ? launchFallbackToast(started, created.launch, aiToolLabel) : undefined;
       if (fallbackToast) showToast(fallbackToast);
@@ -618,6 +625,14 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
       return tab;
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
+      if (options.quietFailure) {
+        if (terminalDrawerSelected.value === pending.tab.id)
+          selectDrawerItem(openDrawerItemOr(current.id, pending.previous, pending.tab.id), false);
+        updatePendingTab(current.id, pending.tab.id, undefined);
+        pendingRetries.delete(pending.tab.id);
+        pendingPrevious.delete(pending.tab.id);
+        return;
+      }
       error.value = message;
       failPendingTab(current.id, pending, message, false);
     } finally {
