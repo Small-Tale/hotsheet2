@@ -583,8 +583,8 @@ still over 16 ms in both rows are not script. Pausing the page's animations duri
 running row dropped the probe's task p50 from 10.8 ms to 2.3 ms and keydowns over 16 ms from 28/43
 to 2/43, while TaskDuration per key stayed at 4.4 versus 4.2 ms. The one running animation is the
 Kerf `LoadingSpinner` in the turn-progress `Badge`. Its rotation keeps Chromium producing
-main-thread frames, so a keystroke waits for a frame before it paints. That is Kerf gap
-KF-VYET8E, adopted by HS2-8VM2Y8. The remaining script is the turn clock's whole-app render once
+main-thread frames, so a keystroke waits for a frame before it paints. Kerf gap KF-VYET8E
+closed without a spinner change (HS2-8VM2Y8 below). The remaining script is the turn clock's whole-app render once
 a second (HS2-AP0W1V).
 
 ## Running-turn clock updates only its text (HS2-AP0W1V)
@@ -618,6 +618,29 @@ script is the per-chunk bubble morph. The keydowns over 16 ms in both rows are s
 `LoadingSpinner` frame cadence (KF-VYET8E, HS2-8VM2Y8), not script. The browser spec
 `advances a running turn clock without re-rendering the app each second` pins zero app render
 passes over three ticks, and the HS2-G2AN7J spec now pins zero over twelve chunks.
+
+## The running-turn spinner after Kerf beta.158 (HS2-8VM2Y8)
+
+Kerf closed KF-VYET8E without changing `LoadingSpinner`: it measured the spinner at about 7 ms
+per key, and rotating a wrapper element measured no better. Kerf UI 5.0.0-beta.158 still rotates
+the outer SVG. The buffered `commitDelay` typing (KF-FBNMEZ, KF-AQ4Z5K) that Kerf shipped in its
+place targets script cost, which the conversation composer no longer has (HS2-AP0W1V).
+
+Same profile (`tests/typing-latency-profile.spec.ts`, conversation composer, real Chromium, real
+`hotsheet-server`, 400 tickets), 43 keys 60 ms apart, three runs on 2026-12-09 on Kerf UI
+5.0.0-beta.158:
+
+| Row                           | Probe task p50 (G2AN7J) | Probe task p50 (three runs) | Keydowns over 16 ms (three runs) |
+| ----------------------------- | ----------------------- | --------------------------- | -------------------------------- |
+| Dialog composer, idle         | n/a                     | 3.0, 3.1, 3.0 ms            | 5, 7, 5 of 43                    |
+| Dialog composer, turn running | 10.8 ms; 2.3 ms paused  | 10.4, 11.0, 10.4 ms         | 35, 43, 33 of 43                 |
+| Dialog composer, streaming    | n/a                     | 10.4, 9.7, 11.0 ms          | 43, 43, 32 of 43                 |
+| Dialog composer, turn stuck   | n/a                     | 11.7, 11.0, 10.7 ms         | 35, 33, 43 of 43                 |
+
+The running rows are unchanged: while the turn-progress spinner rotates, a keystroke still waits
+up to one frame (probe p90 about 17 ms) before it paints, and its Event Timing duration rounds to
+16-32 ms. Pausing the page's animations removed that wait in HS2-G2AN7J's run. The app does not override
+`.kui-*` styles to stop the animation; with `prefers-reduced-motion: reduce` Kerf stops it.
 
 ## A stuck turn's banner changes once a minute (HS2-2F5K7F)
 
