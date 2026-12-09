@@ -99,7 +99,7 @@ Finished Jobs remain for a short, bounded recovery window, then disappear.
 Retention caps the Job count per checkout and feed bytes per Job; dismissal may remove a
 finished Job sooner. The durable trace is only the result summary on its
 spawning ticket, when one exists. Summary writes are idempotent by Job id and
-contain outcome and identifiers, not feed lines.
+contain outcome and identifiers, not feed lines (§33.17).
 
 ## 33.4 Producers and capabilities
 
@@ -1169,3 +1169,52 @@ prior attempts. A process exit finalizes the observed suites. Native runner
 format changes require an adapter update; unsupported or malformed lines stay
 ordinary feed, with no invented progress. See the upstream
 [nextest JSON format contract](https://nexte.st/docs/machine-readable/libtest-json/).
+
+## 33.17 Ticket result summaries as shipped (HS2-BDH12X)
+
+A finished Job that links a ticket leaves one short **result note** on that ticket. It
+is the durable record of the Job; the Job, its feed and steps stay local and expire.
+
+**What is recorded.** Only identifiers, a fixed outcome, counts and timings: the Job id,
+its producer kind and family, the final status (`succeeded`, `failed`, `cancelled`,
+`lost`), the duration from start to finish, step counts by status, a numeric CI run id
+for a watch Job, and the Job it retried. Never the title, feed lines, step labels,
+outcome text, refs other than a numeric watch run id, arguments, URLs or paths.
+
+**Capture.** When a linked Job reaches a final status the store queues the summary under
+`${HOTSHEET_HOME}/job-results/<checkout-id>/<job-id>.json` (owner-only on Unix). It is
+queued again, if missing, before dismissal, retention expiry and cap eviction, so a
+removed Job never loses an undelivered result. A lost **watch** Job is queued only when
+it is discarded, because a monitor may still reattach it; a reattached watch reports its
+actual outcome. A retried Job is a new Job and gets its own note. The queue holds at most
+256 results per checkout; at the cap a new result is not queued, and a capture never
+fails a Job write or blocks retention.
+
+**Delivery.** One deliverer per checkout at a time (a separate lock file; the Job
+mutation lock is never held across a source write). The note is a regular note whose id
+is the Job id, routed by the exact `(connection_id, native_id)` through the source that
+the Job's checkout links under that connection id. A repeat finds the existing note and
+writes nothing, so a crash between the write and the acknowledgement cannot duplicate
+it. After a write the Job directory records the delivery before the queue record is
+removed. Outcomes use fixed codes:
+
+| Code             | Meaning                                | Result        |
+| ---------------- | -------------------------------------- | ------------- |
+| `unlinked`       | checkout or source link is gone        | stays pending |
+| `unavailable`    | source cannot be opened or written     | stays pending |
+| `disabled`       | source connection is disabled          | stays pending |
+| `unsupported`    | source type has no result delivery yet | stays pending |
+| `ticket_missing` | ticket no longer exists in its source  | dropped       |
+| `corrupt`        | damaged queue record                   | dropped       |
+
+Markdown/Git sources are delivered now. GitHub Issues, Jira, GitLab and installed ticket
+sources report `unsupported` and stay pending until HS2-GM3FJJ adds their delivery.
+
+**Who delivers.** Headless, `hotsheet-cli job finish`, `cancel`, `dismiss`, `run`, `list`
+and `show` deliver after the command, a serverless MCP report delivers after it is
+recorded, and the watch monitor delivers on each step.
+`hotsheet-cli job results [--checkout <ref>]` recovers interrupted captures, delivers, and
+prints one JSON row per checkout (`delivered`, `pending`, `dropped`, `busy`). A running
+server recovers and delivers at startup, then on each `jobs_changed` event; a checkout
+whose results stay pending is retried with a backoff from 30 seconds doubling to 30
+minutes, and nothing is retried while nothing is pending.

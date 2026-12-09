@@ -262,7 +262,13 @@ pub fn request(
     use hotsheet_jobs::{JournalProbe, NoProbe, Status};
     let store = JobStore::at(home);
     if method == "POST" && suffix == "/report" {
-        return report(home, checkout, cwd, serde_json::from_value(body)?);
+        let reply = report(home, checkout, cwd, serde_json::from_value(body)?);
+        // HS2-BDH12X: without a server, the call that finished a Job delivers its result
+        // note. A delivery problem leaves the result pending and never fails the report.
+        if reply.is_ok() {
+            let _ = crate::job_results::deliver_checkout(home, &store, checkout); // stays pending on failure
+        }
+        return reply;
     }
     if method == "GET" {
         match JournalProbe::load(&hotsheet_process_journal::ProcessJournal::at(home)) {

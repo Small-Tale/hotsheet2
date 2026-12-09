@@ -286,8 +286,10 @@ event-driven expandable Jobs above List tickets and Started-column tickets
 (HS2-JR20NM), and qualified linked Job indicators and ticket-header links into shared
 scrolling Job details (HS2-4VK4BN), plus one named Workers System column per mounted host (HS2-3Y8HQF).
 Owned test-runner kinds, bounded nextest/Vitest/Playwright progress and explicit
-check.sh Job plan/ETA reporting are implemented (HS2-YD292M). Project-command
-integration, ticket result summaries and notifications remain follow-ups.
+check.sh Job plan/ETA reporting are implemented (HS2-YD292M). Ticket result summaries
+are shipped for Markdown/Git sources through the CLI, monitor and server, with
+`job results` recovery (HS2-BDH12X, §33.17); external-provider delivery is HS2-GM3FJJ.
+Project-command integration and notifications remain follow-ups.
 GitLab unknown-commit watches stop after 30 minutes (HS2-9XRYV2).
 
 **Development strategies:** [34-development-strategies.md](34-development-strategies.md)

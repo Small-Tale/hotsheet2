@@ -112,6 +112,8 @@ pub use steps::{
     FlatStep, Progress, Step, StepStatus, rollup, step_progress, tree_from_flat, validate_steps,
 };
 pub use store::{
-    Acquire, Change, JobStore, JobUpdate, Listing, MIN_HISTORY_SAMPLES, NewJob, ProgressReport,
-    Reconciled, StoreConfig, Unreadable, stopped_watching_outcome,
+    Acquire, Change, JobStore, JobUpdate, Listing, MAX_PENDING_RESULTS, MIN_HISTORY_SAMPLES,
+    NewJob, ProgressReport, RESULT_RECORD_VERSION, Reconciled, ResultDelivery, ResultFailure,
+    ResultSkip, ResultSummary, StepCounts, StoreConfig, Unreadable, duration_text,
+    stopped_watching_outcome,
 };

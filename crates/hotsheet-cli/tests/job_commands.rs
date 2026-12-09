@@ -959,3 +959,99 @@ fn hs2_tf6azt_declared_capability_does_not_invent_a_producer_contract() {
         assert_eq!(fx.store.list(&fx.checkout_id).unwrap().jobs.len(), before);
     }
 }
+
+/// HS2-BDH12X: a headless finish writes one result note on the spawning ticket through
+/// its exact linked source; `job results` recovers a lost capture and repeats safely.
+#[test]
+fn hs2_bdh12x_headless_finish_writes_one_result_note_on_the_exact_source() {
+    use hotsheet_jobs::{FinalStatus, Outcome};
+    use hotsheet_ticketing::checkouts::{CheckoutRegistry, TicketSource};
+    use hotsheet_ticketing::{FsStore, NewTicket, StoreMetadata, ops};
+
+    let fx = Fixture::new();
+    let stores: Vec<FsStore> = (0..2)
+        .map(|i| {
+            FsStore::init_git(
+                fx.home.path().join(format!("source-{i}")),
+                &StoreMetadata::new("HS"),
+            )
+            .unwrap()
+        })
+        .collect();
+    let registered = CheckoutRegistry::new(fx.home.path().join("checkouts.json"))
+        .register(
+            fx.checkout.path(),
+            Some("synthetic"),
+            None,
+            stores.iter().map(|s| s.root().to_owned()).collect(),
+        )
+        .unwrap();
+    // The same native id in both sources: only the connection id routes the note.
+    let ticket = hotsheet_model::Ulid::new();
+    for store in &stores {
+        ops::create(
+            store,
+            ticket,
+            "HS",
+            hotsheet_model::Timestamp::from_datetime(time::OffsetDateTime::now_utc()),
+            NewTicket {
+                title: "Synthetic spawning ticket".into(),
+                ..NewTicket::default()
+            },
+        )
+        .unwrap();
+    }
+    let link = format!(
+        "{}:{ticket}",
+        TicketSource::git(stores[1].root()).connection_id
+    );
+    let job = fx.start(&["--ticket", &link, "--pid", "1"]);
+    assert_eq!(job["checkout_id"], registered.id.as_str());
+    let id = job["id"].as_str().unwrap().to_owned();
+    fx.accepted(
+        &job,
+        "finish",
+        &["--status", "failed", "--summary", "Synthetic private text"],
+    );
+    let notes = |store: &FsStore| store.read_ticket(&ticket).unwrap().notes;
+    assert!(notes(&stores[0]).is_empty());
+    let written = notes(&stores[1]);
+    assert_eq!(written.len(), 1);
+    assert_eq!(written[0].id.to_string(), id);
+    assert!(written[0].text.contains("## Job result: failed"));
+    assert!(!written[0].text.contains("Synthetic private"));
+
+    // A second Job finishes outside the CLI and a crash loses its queue record: the
+    // explicit drain recovers it; repeating the drain writes nothing more.
+    let second = fx.start(&["--ticket", &link, "--pid", "1"]);
+    let second_id = second["id"].as_str().unwrap().to_owned();
+    let token = hotsheet_jobs::LeaseToken {
+        owner: second["producer_token"]["owner"].as_str().unwrap().into(),
+        generation: 1,
+    };
+    fx.store
+        .finish(
+            &registered.id,
+            &second_id,
+            &token,
+            FinalStatus::Succeeded,
+            Outcome::default(),
+        )
+        .unwrap();
+    std::fs::remove_file(
+        fx.home
+            .path()
+            .join("job-results")
+            .join(&registered.id)
+            .join(format!("{second_id}.json")),
+    )
+    .unwrap();
+    let rows = fx.json(&["job", "results", "--checkout", "synthetic"]);
+    assert_eq!(rows[0]["checkout_id"], registered.id.as_str());
+    assert_eq!(rows[0]["delivered"], json!([second_id]));
+    assert_eq!(fx.json(&["job", "results"])[0]["delivered"], json!([]));
+    assert_eq!(fx.json(&["jobs", "dismiss", &id])["dismissed"], true);
+    assert_eq!(notes(&stores[1]).len(), 2);
+    assert!(notes(&stores[0]).is_empty());
+    assert!(fx.store.pending_results(&registered.id).unwrap().is_empty());
+}

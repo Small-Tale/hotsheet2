@@ -26,6 +26,14 @@ use crate::probe::{OwnerProbe, OwnerState};
 use crate::state::check_transition;
 use crate::steps::{FlatStep, Step, tree_from_flat, validate_steps};
 
+// HS2-BDH12X: a child module so result capture shares the store's private helpers.
+#[path = "results.rs"]
+mod results;
+pub use results::{
+    MAX_PENDING_RESULTS, RESULT_RECORD_VERSION, ResultDelivery, ResultFailure, ResultSkip,
+    ResultSummary, StepCounts, duration_text,
+};
+
 const MAX_JOB_BYTES: u64 = 1024 * 1024;
 const MAX_HISTORY_BYTES: u64 = 256 * 1024;
 const HISTORY_SAMPLES: usize = 16;
@@ -923,6 +931,8 @@ impl JobStore {
         if !job.status.is_finished() {
             return Err(JobError::Unfinished(job.status));
         }
+        // HS2-BDH12X: the result outlives the dismissed Job.
+        self.capture_result(&job, true)?;
         fs::remove_dir_all(self.root.join(checkout_id).join(job_id))?;
         self.bump(checkout_id)?;
         Ok(())
@@ -1083,6 +1093,9 @@ impl JobStore {
         }
         let dir = self.root.join(&job.checkout_id).join(&job.id);
         write_atomic(&dir, "job.json", &bytes, true)?;
+        // HS2-BDH12X: the snapshot is durable, so a failed capture must not fail the
+        // write; retention and `prepare_results` capture it again before it is lost.
+        let _ = self.capture_result(job, false);
         Ok(())
     }
 
@@ -1104,7 +1117,12 @@ impl JobStore {
             let job_dir = dir.join(&id);
             remove_temp_files(&job_dir)?;
             let expired = match self.load(checkout_id, &id) {
-                Ok(job) => self.retention_deadline(&job).is_some_and(|at| now >= at),
+                // HS2-BDH12X: keep a Job whose result could not be queued for the next
+                // pass rather than lose the result with it.
+                Ok(job) => {
+                    self.retention_deadline(&job).is_some_and(|at| now >= at)
+                        && self.capture_result(&job, true).is_ok()
+                }
                 // A newer Hot Sheet owns this record. Leave it alone.
                 Err(JobError::UnsupportedVersion(_)) => false,
                 Err(JobError::Corrupt | JobError::NotFound) => true,
@@ -1136,6 +1154,10 @@ impl JobStore {
             return Err(JobError::CheckoutFull);
         }
         for (_, id) in finished.into_iter().take(excess) {
+            // HS2-BDH12X: the cap must still make room, so this capture is best-effort.
+            if let Ok(job) = self.load(checkout_id, &id) {
+                let _ = self.capture_result(&job, true); // best-effort: eviction proceeds regardless
+            }
             fs::remove_dir_all(self.root.join(checkout_id).join(id))?;
         }
         Ok(())

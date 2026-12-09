@@ -77,6 +77,14 @@ pub(crate) enum JobCmd {
     /// The monitor process itself. Started by `job watch start`; not for direct use.
     #[command(hide = true)]
     Monitor(MonitorArgs),
+    /// Deliver pending Job result notes to their spawning tickets and print what each
+    /// checkout delivered, kept pending or dropped (HS2-BDH12X). Repeating it never
+    /// writes a second note. Also recovers results whose capture a crash interrupted.
+    Results {
+        /// Only this checkout id, alias, or path (default: every checkout).
+        #[arg(long)]
+        checkout: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -212,9 +220,29 @@ pub(super) fn run(cmd: Cmd, _ctx: &Ctx) -> Result<()> {
     } else {
         hotsheet_notify::jobs::JobOutcomes::before(&home)
     };
+    // HS2-BDH12X: a command that can end or remove a Job delivers result notes itself,
+    // so headless work needs no server. Delivery problems never fail the command.
+    let delivers = matches!(
+        cmd,
+        JobCmd::Finish(_)
+            | JobCmd::Cancel(_)
+            | JobCmd::Dismiss(_)
+            | JobCmd::Run(_)
+            | JobCmd::List { .. }
+            | JobCmd::Show { .. }
+    );
     let result = dispatch(&home, cmd);
     if let Some(outcomes) = outcomes {
         outcomes.after();
+    }
+    if delivers {
+        for (checkout, delivery) in
+            hotsheet_launch::job_results::deliver_all(&home, &JobStore::at(&home))
+        {
+            if let Err(error) = delivery {
+                eprintln!("warning: Job result notes for {checkout} were not delivered: {error}");
+            }
+        }
     }
     result
 }
@@ -285,7 +313,30 @@ fn dispatch(home: &Path, cmd: JobCmd) -> Result<()> {
             } => watch_gate(&home, &target, wait_seconds),
         },
         JobCmd::Monitor(args) => monitor(&home, args),
+        JobCmd::Results { checkout } => results(&home, checkout.as_deref()),
     }
+}
+
+/// HS2-BDH12X: recover and deliver pending result notes, one JSON row per checkout.
+fn results(home: &Path, checkout: Option<&str>) -> Result<()> {
+    let store = JobStore::at(home);
+    let rows = match checkout {
+        Some(reference) => {
+            let checkout_id = resolve_checkout_id(home, reference)?;
+            store.prepare_results(&checkout_id)?;
+            let delivery =
+                hotsheet_launch::job_results::deliver_checkout(home, &store, &checkout_id);
+            vec![(checkout_id, delivery)]
+        }
+        None => hotsheet_launch::job_results::recover_all(home, &store),
+    };
+    let mut out = Vec::new();
+    for (checkout_id, delivery) in rows {
+        let mut row = serde_json::to_value(delivery?)?;
+        row["checkout_id"] = checkout_id.into();
+        out.push(row);
+    }
+    print_json(&serde_json::Value::Array(out))
 }
 
 pub(super) fn print_json(value: &serde_json::Value) -> Result<()> {
@@ -565,11 +616,14 @@ struct ProcessControl {
     waiter: ChangeWaiter,
     /// HS2-N60FGT: Job outcomes this monitor announces while no server runs.
     outcomes: hotsheet_notify::jobs::JobOutcomes,
+    /// HS2-BDH12X: result notes of the watch Jobs this monitor finishes.
+    results: hotsheet_launch::job_results::ResultDeliverer,
 }
 
 impl MonitorControl for ProcessControl {
     fn wait_until(&mut self, wake_ms: u64) -> Wake {
         self.outcomes.step();
+        self.results.step(SystemClock.now_ms());
         loop {
             // HS2-J8ZVCY: a monitor whose machine home was deleted stops instead of serving
             // a slot another monitor may now hold.
@@ -618,10 +672,13 @@ fn monitor(home: &Path, args: MonitorArgs) -> Result<()> {
     // HS2-6RQVFY: the monitor reads its store each step, so its stream starts in the
     // background rather than holding the first step for a start that took seconds.
     let waiter = ChangeWaiter::starting(&[slot.dir()])?;
+    let mut results = hotsheet_launch::job_results::ResultDeliverer::new(home, JobStore::at(home));
+    results.start(SystemClock.now_ms());
     monitor.run(&mut ProcessControl {
         claim,
         waiter,
         outcomes: hotsheet_notify::jobs::JobOutcomes::new(home),
+        results,
     })?;
     Ok(())
 }
