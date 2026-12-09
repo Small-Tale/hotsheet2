@@ -2362,6 +2362,16 @@ Columns View strip for the three open milestones due soonest, an undated milesto
 while three dated milestones are open, and the strip has no **Pinned** choice until something is
 pinned (HS2-P7VXRC).
 
+### Ticket row focus across milestone lanes (HS2-Z974RD)
+
+With two dated milestones open, focus a ticket in **Other Milestones** in Queue's List View. Use
+its menu with the pointer and then with the keyboard (context-menu key in Chromium) to set
+**Set Milestone…**, and check that the row in its new lane shows the focus ring and selection and
+that Cmd/Ctrl+Z moves it back without clicking it. Change its milestone from another client or
+the CLI while it has focus and check that focus follows; click the search button first and check
+that it does not. Repeat at 1440, 1100 and 390 px and after returning to 1440 px, in light and
+dark schemes, in Chromium and WebKit.
+
 ### Ticket milestone assignment and due dates (HS2-Y9V4NB)
 
 Open a linked ticket's Timeline and check the milestone title, date, progress, and effective

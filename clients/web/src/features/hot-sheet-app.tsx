@@ -244,6 +244,8 @@ export interface HotSheetAppDependencies {
   syncTerminalDrawerMaximum: () => void;
   syncTerminalRailNavStack: () => void;
   syncTerminalViewportMounts: (focusedInput?: HTMLElement) => void;
+  /** After a render, refocus a ticket row whose node it replaced (HS2-Z974RD). */
+  syncTicketRowFocus: () => void;
   terminalBulkInput: Signal<TerminalBulkInputState | undefined>;
   terminalCopy: Signal<TerminalCopyState | undefined>;
   terminalDashboardLoading: Signal<boolean>;
@@ -407,6 +409,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
     syncTerminalDrawerMaximum,
     syncTerminalRailNavStack,
     syncTerminalViewportMounts,
+    syncTicketRowFocus,
     terminalBulkInput,
     terminalCopy,
     terminalDashboardLoading,
@@ -496,6 +499,8 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
         });
       }
       animateTicketMotion(ticketMotion, appRoot, undefined, activeTicketCollectionKey());
+      // A row that moved to another lane or column is a new node; keep focus on it (HS2-Z974RD).
+      syncTicketRowFocus();
       syncTerminalViewportMounts(focusedTerminalInput);
       syncTerminalRailNavStack();
       syncRepositoryNavStack();

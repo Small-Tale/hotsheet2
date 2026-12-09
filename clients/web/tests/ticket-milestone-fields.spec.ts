@@ -138,15 +138,11 @@ test('HS2-Y9V4NB assigns milestones and edits due dates through Timeline, select
     await expect(assign).toBeVisible();
     releaseBulkAssignmentReply();
     await expect(assign).toBeHidden();
-    // The reassigned row moves into the Public Beta milestone lane (HS2-P7VXRC), which renders it anew;
-    // focus it once it has settled there.
+    // The reassigned row moves into the Public Beta milestone lane (HS2-P7VXRC), which draws it anew;
+    // focus follows it there, so undo applies without focusing it again (HS2-Z974RD).
     await expect(
       page.locator(`[data-column-id="milestone:${beta}"] [data-ticket-slug="${second.slug}"]`),
-    ).toBeVisible();
-    await expect(async () => {
-      await row(second).focus();
-      await expect(row(second)).toBeFocused({ timeout: 500 });
-    }).toPass();
+    ).toBeFocused();
     await page.keyboard.press('ControlOrMeta+z');
     await expect
       .poll(async () => [(await readTicket(first)).milestone, (await readTicket(second)).milestone])

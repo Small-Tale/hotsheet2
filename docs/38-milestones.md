@@ -592,6 +592,12 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
     a lane is not moved. The view's one Load More continues in the lane of the last loaded ticket,
     and lane counts read "at least" while more remain. Running jobs show in Other Milestones.
     With no milestone shown the view stays a list. Phones page through the lanes one at a time.
+  - **Focus follows a moved ticket (HS2-Z974RD).** A ticket whose milestone changes moves to its
+    new lane as a newly drawn row. When it had keyboard focus, focus and selection follow it there,
+    whether the change came from its menu (pointer or keyboard) or from elsewhere, so Cmd/Ctrl+Z
+    and arrow keys keep working on it; its lane scrolls it into view. A dialog opened from the row
+    returns focus to the row when it closes. Focus stays wherever the person put it after leaving
+    the row.
   - **Columns View focus strip.** Queue in Columns View shows a one-row strip above the status
     columns: **All**, **Pinned**, and one choice per shown milestone. **Pinned** appears only while
     the viewer has an eligible pin, and shows tickets in the pinned milestones only, not the default

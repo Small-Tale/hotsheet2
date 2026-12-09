@@ -40,6 +40,7 @@ import { matchesShortcut, type ShortcutChord } from '../keyboard-shortcuts';
 import { shouldAutoOpenInspectorOnTap } from '../mobile-layout';
 import { type BulkTicketAction } from '../ticket-bulk-operations';
 import { duplicateTargetKey } from '../ticket-close';
+import type { TicketRowFocusContinuity } from '../ticket-row-focus';
 import type { StoredPendingAttachment } from '../workspace-session';
 import { data } from './dom';
 import { type Control, type NotWorkingTarget, type PendingEvidence } from './types';
@@ -122,6 +123,8 @@ export interface TicketSelectionInteractionsDependencies {
   /** Add to Group › Automatic: ask the default AI tool to choose or name a group (HS2-4C32A0). */
   readonly runAutomaticTicketGroup: (keys: string[]) => void;
   readonly appleShortcutPlatform: boolean;
+  /** Keeps focus on a ticket row whose node a render or dialog replaced (HS2-Z974RD). */
+  readonly ticketRowFocus: TicketRowFocusContinuity;
 }
 
 /** Register this group only when the application wiring owner invokes it. */
@@ -240,6 +243,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
     const frame = groupFrame(group, scope);
     if (frame) selectGroupMembers(frame);
   }
+  lifetime.add(dependencies.ticketRowFocus.wire(document.body));
   lifetime.add(
     wireTicketCollection(document.body, {
       selectedKeys: () => selectedTicketKeys.value,

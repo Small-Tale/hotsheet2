@@ -451,6 +451,7 @@ import {
   type TicketReaderFrame,
 } from '../ticket-reader-stack';
 import { defersContainedListScrollRestore } from '../ticket-row-containment';
+import { createTicketRowFocusContinuity } from '../ticket-row-focus';
 import { browserClampGuardHost, TicketScrollClampGuard, wireTicketScrollClampGuard } from '../ticket-scroll-clamp';
 import { TicketScrollMemory } from '../ticket-scroll-state';
 import { replaceTicketSearch } from '../ticket-search-model';
@@ -637,6 +638,7 @@ export async function startHotSheetWebClient() {
   // A render must not move a list under the person, even when it shrinks a scroller for a frame (HS2-0267SC).
   const ticketScrollClamps = new TicketScrollClampGuard(browserClampGuardHost());
   const ticketScrollMemory = new TicketScrollMemory(ticketScrollClamps);
+  const ticketRowFocus = createTicketRowFocusContinuity(document);
   const shellMode = signal<ProjectTabBarMode>('project'),
     statsProjectId = signal<string | undefined>(undefined),
     // Per-project completion-confidence calibration shown in the stats view (HS2-Q1WCCY).
@@ -8375,6 +8377,9 @@ export async function startHotSheetWebClient() {
     syncTerminalDrawerMaximum,
     syncTerminalRailNavStack,
     syncTerminalViewportMounts,
+    syncTicketRowFocus: () => {
+      ticketRowFocus.sync();
+    },
     terminalBulkInput,
     terminalCopy,
     terminalDashboardLoading,
@@ -8785,6 +8790,7 @@ export async function startHotSheetWebClient() {
   }
 
   const interactionBindingsPort: InteractionBindingsPort = {
+    ticketRowFocus,
     ticketGroups,
     settingScopes,
     refreshProviderQueue: () => {
