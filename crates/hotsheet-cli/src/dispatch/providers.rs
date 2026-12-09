@@ -339,6 +339,11 @@ fn print_provider_descriptors(
     config: &ProviderConfigRegistry,
     json: bool,
 ) -> Result<()> {
+    // HS2-50WV61: queued Jira edits need the server's durable outbox. This serverless
+    // process has none, so it never reports a write-behind route it cannot accept.
+    for (descriptor, _) in &mut descriptors {
+        descriptor.capabilities.write_behind = false;
+    }
     descriptors.sort_by(|(a, _), (b, _)| a.connection_id.cmp(&b.connection_id));
     if json {
         let descriptors: Vec<_> = descriptors

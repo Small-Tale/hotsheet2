@@ -16983,6 +16983,27 @@ fn provider_connect_creates_a_jira_source_and_fills_site_and_email_from_its_acco
     assert_eq!(records[0]["settings"]["base_url"], site.as_str());
     assert_eq!(records[0]["settings"]["email"], "dev@example.com");
     run(&["provider-ls", "jira-app"]).assert().success();
+    // HS2-50WV61: the serverless CLI has no durable outbox, so neither the store's nor
+    // the checkout's provider list advertises queued (write-behind) Jira edits.
+    for listing in [
+        &["providers", "--json"][..],
+        &["providers", "--linked", "--json"],
+    ] {
+        let mut cmd = run(listing);
+        if listing.contains(&"--linked") {
+            cmd.current_dir(project.path());
+        }
+        let out = cmd.assert().success().get_output().stdout.clone();
+        let descriptors: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        let jira = descriptors
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|descriptor| descriptor["connection_id"] == "jira-app")
+            .unwrap_or_else(|| panic!("{listing:?}: {descriptors}"));
+        assert_eq!(jira["capabilities"]["write_behind"], false, "{listing:?}");
+        assert_eq!(jira["capabilities"]["update"], true, "{listing:?}");
+    }
     let request = requests.recv().unwrap();
     assert!(
         request.starts_with("POST /rest/api/3/search/jql "),

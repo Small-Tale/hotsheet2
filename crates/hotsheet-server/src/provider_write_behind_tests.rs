@@ -93,6 +93,11 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::build(true)
+    }
+
+    /// HS2-50WV61: a server started without `HOTSHEET_JIRA_WRITE_BEHIND` has no outbox.
+    fn build(outbox: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = FsStore::init(dir.path().join("tickets"), &StoreMetadata::new("HS")).unwrap();
         let fake = Arc::new(FakeJira {
@@ -113,9 +118,14 @@ impl Fixture {
         let state = AppState::new(store, SECRET.into())
             .unwrap()
             .with_machine_home(dir.path().join("home"))
-            .with_ticket_provider(Arc::new(provider))
-            .with_jira_outbox(dir.path().join("dispatch.sqlite"), 8)
-            .unwrap();
+            .with_ticket_provider(Arc::new(provider));
+        let state = if outbox {
+            state
+                .with_jira_outbox(dir.path().join("dispatch.sqlite"), 8)
+                .unwrap()
+        } else {
+            state
+        };
         Self {
             _dir: dir,
             state,
@@ -288,4 +298,95 @@ async fn hs2_sddd2a_a_dispatch_pass_blocks_restart_and_closed_admission_holds_di
     assert_eq!(*fixture.fake.title.lock().unwrap(), "After reopen");
     fixture.state.begin_stopping();
     ends(handle).await;
+}
+
+async fn reported_jira_capabilities(state: &AppState) -> Value {
+    let response = crate::app(state.clone())
+        .oneshot(
+            Request::builder()
+                .uri("/providers")
+                .header("x-hotsheet-secret", SECRET)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let descriptors: Value = serde_json::from_slice(&bytes).unwrap();
+    descriptors
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|descriptor| descriptor["connection_id"] == CONNECTION)
+        .unwrap_or_else(|| panic!("no Jira descriptor in {descriptors}"))["capabilities"]
+        .clone()
+}
+
+#[tokio::test]
+async fn hs2_50wv61_providers_report_write_behind_only_with_a_durable_outbox() {
+    // With the outbox, the reported capability matches the accepted route.
+    let enabled = Fixture::build(true);
+    assert_eq!(
+        reported_jira_capabilities(&enabled.state).await["write_behind"],
+        true
+    );
+    enabled.queue("p1", "Queued").await;
+
+    // Without it, the same source reports no write-behind and keeps its direct writes;
+    // a racing queued request still gets the explicit 409 the client falls back on.
+    let disabled = Fixture::build(false);
+    let capabilities = reported_jira_capabilities(&disabled.state).await;
+    assert_eq!(capabilities["write_behind"], false);
+    assert_eq!(capabilities["update"], true);
+    let refused = crate::app(disabled.state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/providers/{CONNECTION}/tickets/queued"))
+                .header("x-hotsheet-secret", SECRET)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"operations":[{
+                        "operation_id":"p2","native_id":"ENG-9","patch":{"title":"Refused"}
+                    }]})
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+}
+
+#[test]
+fn hs2_50wv61_reporting_never_adds_write_behind_to_a_source_without_it() {
+    let disabled = Fixture::build(false);
+    let enabled = Fixture::build(true);
+    let mut git = hotsheet_ticketing::ProviderDescriptor {
+        ticket_prefix: None,
+        connection_id: "git".into(),
+        provider: "git".into(),
+        display_name: "Git tickets".into(),
+        locator: "/tickets".into(),
+        default: true,
+        color: None,
+        unverified_recovery: false,
+        identity_review_required: false,
+        identity_mismatch: false,
+        store_unavailable: false,
+        capabilities: hotsheet_ticketing::ProviderCapabilities::git(),
+    };
+    for state in [&enabled.state, &disabled.state] {
+        crate::routes::providers::report_effective_write_behind(state, &mut git);
+        assert!(!git.capabilities.write_behind);
+    }
+    let mut jira = git.clone();
+    jira.capabilities.write_behind = true;
+    crate::routes::providers::report_effective_write_behind(&enabled.state, &mut jira);
+    assert!(jira.capabilities.write_behind);
+    crate::routes::providers::report_effective_write_behind(&disabled.state, &mut jira);
+    assert!(!jira.capabilities.write_behind);
 }

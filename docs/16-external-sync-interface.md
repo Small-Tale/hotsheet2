@@ -178,6 +178,26 @@ offline mutation, history, watch/webhooks, and provider-side idempotency. A
 conformance suite verifies both implemented behavior and honest rejection of absent
 capabilities.
 
+Capabilities added after that list, each defaulting to `false` in a stored descriptor
+that predates it:
+
+- `note_kind_edit`: a note's kind (regular/activity/feedback) can change after creation.
+- `note_response_link`: a note can record which earlier note it answers.
+- `note_confidence`: a note can carry a structured completion confidence score
+  (HS2-DWTJ43); providers without Hot Sheet note metadata reject a score.
+- `ai_feedback`: structured, revisable AI ratings and provider-scoped feedback retrieval.
+- `write_behind`: field edits can be queued durably through
+  `POST /providers/{connection_id}/tickets/queued` (§16.4 Jira write-behind below).
+
+**Effective `write_behind` (HS2-50WV61).** A source's own descriptor says only that it
+can project queued edits; the server accepts them only with its durable outbox
+(`HOTSHEET_JIRA_WRITE_BEHIND=1`). `GET /providers`, `GET /checkouts/{reference}/providers`
+and MCP `hotsheet_providers` therefore report `write_behind: true` only when the source
+declares it and the outbox is configured, and the serverless `hotsheet-cli providers`
+(with or without `--linked`) always reports `false` because that process has no outbox.
+Clients queue edits only when the reported flag is `true`; the queued route keeps its
+409 `write_behind_unavailable` refusal for a client that raced a configuration change.
+
 ### Ticket groups (HS2-PDSHNN, HS2-9KZSD4)
 
 `groups` (default `false` when a stored descriptor predates it) means tickets carry the

@@ -72,8 +72,22 @@ pub(crate) async fn list_providers(
         }
     }
     descriptors.extend(state.injected_providers.descriptors());
+    for descriptor in &mut descriptors {
+        report_effective_write_behind(&state, descriptor);
+    }
     descriptors.sort_by(|a, b| a.connection_id.cmp(&b.connection_id));
     Ok(Json(descriptors))
+}
+
+/// HS2-50WV61: a source's `write_behind` only says it can project queued edits. The
+/// host accepts them only when it started with a durable outbox
+/// (`HOTSHEET_JIRA_WRITE_BEHIND=1`), so a reported descriptor clears the flag otherwise
+/// and clients never queue an edit the server would refuse.
+pub(crate) fn report_effective_write_behind(
+    state: &AppState,
+    descriptor: &mut hotsheet_ticketing::ProviderDescriptor,
+) {
+    descriptor.capabilities.write_behind &= state.jira_outbox.is_some();
 }
 
 /// `GET /checkouts/{reference}/providers` (HS2-3SCH1K): only the ticket sources this checkout
@@ -175,6 +189,7 @@ pub(crate) async fn list_checkout_providers(
                 .cloned()
         };
         if let Some(mut descriptor) = descriptor {
+            report_effective_write_behind(&state, &mut descriptor);
             descriptor.default = is_default;
             descriptor.unverified_recovery = checkout
                 .unverified_store_sources
