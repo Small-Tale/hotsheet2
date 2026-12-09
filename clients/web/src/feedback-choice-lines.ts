@@ -151,20 +151,32 @@ export function letteredHeader(text: string): LetteredHeader | undefined {
   return { style, ordinal, indent: indentMatch.length, label: afterIndent.trim() };
 }
 
-const NUMBERED_CHOICE_LABEL = /^CHOICE[ \t]+[1-9]\d?[ \t]*:[ \t]*(.*)$/;
+const NUMBERED_CHOICE_LABEL = /^CHOICE[ \t]+[1-9]\d?[ \t]*([:—–-])[ \t]*(.*)$/;
+
+export interface NumberedChoiceHeader {
+  question?: string;
+  /** The number is followed by a dash (`CHOICE 1 — <question>`, HS2-4RPP0G) rather than a colon. */
+  dashed?: boolean;
+  indent: number;
+}
 
 /**
- * A numbered `CHOICE <n>: <question>` line, optionally bold (HS2-WX8BE6). It is only a candidate:
- * the parser makes it a group header when an option list follows it, and otherwise keeps it a
- * numbered lettered block (`CHOICE 1: label`), so this does not interrupt paragraphs.
+ * A numbered `CHOICE <n>: <question>` or `CHOICE <n> — <question>` line, optionally bold
+ * (HS2-WX8BE6, HS2-4RPP0G). It is only a candidate: the parser makes it a group header when an
+ * option list follows it, and otherwise keeps it a numbered lettered block (`CHOICE 1: label`),
+ * so this does not interrupt paragraphs. One trailing colon is dropped from the question.
  */
-export function numberedChoiceHeader(text: string): { question?: string } | undefined {
+export function numberedChoiceHeader(text: string): NumberedChoiceHeader | undefined {
   const header = letteredHeader(text);
   if (header?.style !== 'choice-number' || header.details) return undefined;
   const match = NUMBERED_CHOICE_LABEL.exec(header.label);
   if (!match) return undefined;
-  const question = match[1].replace(/^(\*\*|__)(.*)\1$/, '$2').trim();
-  return question ? { question } : {};
+  const question = match[2]
+    .replace(/^(\*\*|__)(.*)\1$/, '$2')
+    .trim()
+    .replace(/:$/, '')
+    .trim();
+  return { ...(question ? { question } : {}), ...(match[1] === ':' ? {} : { dashed: true }), indent: header.indent };
 }
 
 /** A line that cannot lazily continue the paragraph before it. */

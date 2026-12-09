@@ -1132,6 +1132,188 @@
       "name": "a numbered CHOICE line with nothing after it is prose",
       "source": "Recap.\n\nCHOICE 1: Nothing follows",
       "groups": null
+    },
+    {
+      "name": "dashed numbered headers each followed by a list are separate groups (HS2-4RPP0G)",
+      "source": "Two decisions.\n\nCHOICE 1 — Category name:\n- A. Features\n- B. Labs\n\nCHOICE 2 — Where is it stored?\n- A. Machine-wide\n- B. Per browser",
+      "groups": [
+        {
+          "raw": "CHOICE 1 — Category name:\n- A. Features\n- B. Labs\n",
+          "question": "Category name",
+          "inlineQuestion": true,
+          "choices": [
+            {
+              "label": "A. Features",
+              "details": null
+            },
+            {
+              "label": "B. Labs",
+              "details": null
+            }
+          ]
+        },
+        {
+          "raw": "CHOICE 2 — Where is it stored?\n- A. Machine-wide\n- B. Per browser",
+          "question": "Where is it stored?",
+          "inlineQuestion": true,
+          "choices": [
+            {
+              "label": "A. Machine-wide",
+              "details": null
+            },
+            {
+              "label": "B. Per browser",
+              "details": null
+            }
+          ]
+        }
+      ],
+      "regions": [
+        "Two decisions.",
+        "",
+        ""
+      ],
+      "selections": [
+        {
+          "select": [
+            "choice-2",
+            "group-2-choice-1"
+          ],
+          "markdown": "**Category name**\n- B. Labs\n\n**Where is it stored?**\n- A. Machine-wide"
+        }
+      ]
+    },
+    {
+      "name": "directly adjacent bold dashed numbered headers are separate groups (HS2-4RPP0G)",
+      "source": "**CHOICE 1** — Which cache?\n- Memory\n- Disk\n**CHOICE 2 – Which store?**\n- Git\n- Jira",
+      "groups": [
+        {
+          "raw": "**CHOICE 1** — Which cache?\n- Memory\n- Disk\n",
+          "question": "Which cache?",
+          "inlineQuestion": true,
+          "choices": [
+            {
+              "label": "Memory",
+              "details": null
+            },
+            {
+              "label": "Disk",
+              "details": null
+            }
+          ]
+        },
+        {
+          "raw": "**CHOICE 2 – Which store?**\n- Git\n- Jira",
+          "question": "Which store?",
+          "inlineQuestion": true,
+          "choices": [
+            {
+              "label": "Git",
+              "details": null
+            },
+            {
+              "label": "Jira",
+              "details": null
+            }
+          ]
+        }
+      ],
+      "regions": [
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "name": "dashed numbered blocks with deeper-indented lists stay lettered blocks (HS2-4RPP0G)",
+      "source": "Pick one.\n\nCHOICE 1 — Memory\n  - fast\nCHOICE 2 - Disk\n  - durable",
+      "groups": [
+        {
+          "raw": "CHOICE 1 — Memory\n  - fast\nCHOICE 2 - Disk\n  - durable",
+          "question": "Pick one.",
+          "inlineQuestion": false,
+          "choices": [
+            {
+              "label": "CHOICE 1 — Memory",
+              "details": "- fast"
+            },
+            {
+              "label": "CHOICE 2 - Disk",
+              "details": "- durable"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        "Pick one.",
+        ""
+      ]
+    },
+    {
+      "name": "a numbered run yields to a later numbered group header that continues its numbers (HS2-4RPP0G)",
+      "source": "CHOICE 1: Memory.\nCHOICE 2: Disk.\n\nCHOICE 3 — Which store?\n- Git\n- Jira",
+      "groups": [
+        {
+          "raw": "CHOICE 1: Memory.\nCHOICE 2: Disk.\n",
+          "question": null,
+          "inlineQuestion": false,
+          "choices": [
+            {
+              "label": "CHOICE 1: Memory.",
+              "details": null
+            },
+            {
+              "label": "CHOICE 2: Disk.",
+              "details": null
+            }
+          ]
+        },
+        {
+          "raw": "CHOICE 3 — Which store?\n- Git\n- Jira",
+          "question": "Which store?",
+          "inlineQuestion": true,
+          "choices": [
+            {
+              "label": "Git",
+              "details": null
+            },
+            {
+              "label": "Jira",
+              "details": null
+            }
+          ]
+        }
+      ],
+      "regions": [
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "name": "an empty CHOICE header yields to a following numbered group header (HS2-4RPP0G)",
+      "source": "CHOICE\n\nCHOICE 1 — Which store?\n- Git\n- Jira",
+      "groups": [
+        {
+          "raw": "CHOICE 1 — Which store?\n- Git\n- Jira",
+          "question": "Which store?",
+          "inlineQuestion": true,
+          "choices": [
+            {
+              "label": "Git",
+              "details": null
+            },
+            {
+              "label": "Jira",
+              "details": null
+            }
+          ]
+        }
+      ],
+      "regions": [
+        "CHOICE",
+        ""
+      ]
     }
   ]
 }

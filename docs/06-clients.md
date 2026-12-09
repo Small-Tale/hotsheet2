@@ -6302,7 +6302,12 @@ unsupported, so they cannot create this state through Hot Sheet.
   prose. A numbered `CHOICE 1: <question>` line (optionally bold) is also a group header with
   that inline question when a Markdown list or a lettered run in another marker style follows
   it, so `CHOICE 1:` … `CHOICE 6:` headers each with their own list form six groups; followed
-  by anything else it stays a numbered lettered block (HS2-WX8BE6). **Multi-line choices and lettered blocks (HS2-EWF0FT).** A list item's first line is
+  by anything else it stays a numbered lettered block (HS2-WX8BE6). The dashed form
+  `CHOICE 1 — <question>` (em dash, en dash or hyphen) opens a group the same way, with one
+  trailing colon dropped from the question; a list indented two or more columns past the line
+  stays that block's details, a numbered group header starts its own group even when its number
+  continues a preceding numbered run, and an empty `CHOICE` header directly before one yields to
+  it (HS2-4RPP0G). **Multi-line choices and lettered blocks (HS2-EWF0FT).** A list item's first line is
   its label; its lazy continuation lines and lines indented to its content (indented
   paragraphs and nested lists, blank lines allowed) are its details, rendered under the label
   in a smaller Markdown size inside the same option. A run of paragraphs led by lettered choice

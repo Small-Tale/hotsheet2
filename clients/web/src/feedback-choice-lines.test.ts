@@ -33,15 +33,15 @@ describe('feedback choice line classification', () => {
   it('reads numbered CHOICE <n>: <question> header candidates (HS2-WX8BE6)', () => {
     expect(numberedChoiceHeader('CHOICE 1: How does a store hold it?')).toEqual({
       question: 'How does a store hold it?',
+      indent: 0,
     });
-    expect(numberedChoiceHeader('**CHOICE 12: Which?**')).toEqual({ question: 'Which?' });
-    expect(numberedChoiceHeader('**CHOICE 2:** Which?')).toEqual({ question: 'Which?' });
-    expect(numberedChoiceHeader('CHOICE 3: **Which?**')).toEqual({ question: 'Which?' });
-    expect(numberedChoiceHeader('CHOICE 4:')).toEqual({});
+    expect(numberedChoiceHeader('**CHOICE 12: Which?**')).toEqual({ question: 'Which?', indent: 0 });
+    expect(numberedChoiceHeader('**CHOICE 2:** Which?')).toEqual({ question: 'Which?', indent: 0 });
+    expect(numberedChoiceHeader('CHOICE 3: **Which?**')).toEqual({ question: 'Which?', indent: 0 });
+    expect(numberedChoiceHeader('CHOICE 4:')).toEqual({ indent: 0 });
     for (const other of [
       'CHOICE A: Letter',
       'CHOICE 1. Dot',
-      'CHOICE 1 — Dash',
       'Option 1: Keyword',
       '**CHOICE 1: Lead.** Details',
       'CHOICE: Q',
@@ -49,6 +49,22 @@ describe('feedback choice line classification', () => {
       expect(numberedChoiceHeader(other), other).toBeUndefined();
     // A candidate only: it never interrupts a paragraph on its own.
     expect(interruptsParagraph('CHOICE 1: Which?')).toBe(false);
+  });
+
+  it('reads dashed numbered CHOICE <n> — <question> header candidates (HS2-4RPP0G)', () => {
+    expect(numberedChoiceHeader('CHOICE 1 — Category name:')).toEqual({
+      question: 'Category name',
+      dashed: true,
+      indent: 0,
+    });
+    expect(numberedChoiceHeader('  CHOICE 2 – Which?')).toEqual({ question: 'Which?', dashed: true, indent: 2 });
+    expect(numberedChoiceHeader('CHOICE 3 - Which?')).toEqual({ question: 'Which?', dashed: true, indent: 0 });
+    expect(numberedChoiceHeader('**CHOICE 4** — Which?')).toEqual({ question: 'Which?', dashed: true, indent: 0 });
+    expect(numberedChoiceHeader('**CHOICE 5 — Which?**')).toEqual({ question: 'Which?', dashed: true, indent: 0 });
+    expect(numberedChoiceHeader('CHOICE 6 —')).toEqual({ dashed: true, indent: 0 });
+    for (const other of ['CHOICE 1-Dash', '**CHOICE 1 — Lead.** Details', 'Option 1 — Keyword'])
+      expect(numberedChoiceHeader(other), other).toBeUndefined();
+    expect(interruptsParagraph('CHOICE 1 — Which?')).toBe(false);
   });
 
   it('measures and removes indentation with tabs as four columns', () => {

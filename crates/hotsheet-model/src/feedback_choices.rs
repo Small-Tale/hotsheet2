@@ -5,8 +5,9 @@
 //! - an uppercase `CHOICE` / `CHOICE:` header (optionally `CHOICE: <question>`) followed by a
 //!   Markdown list, where each item's first line is its label and its lazy continuation lines
 //!   and indented paragraphs (nested lists included) are its details;
-//! - a numbered `CHOICE 1: <question>` header, but only when a list or a lettered run in another
-//!   marker style follows it; otherwise the line is a numbered lettered block (HS2-WX8BE6);
+//! - a numbered `CHOICE 1: <question>` or `CHOICE 1 — <question>` header (HS2-4RPP0G), but only
+//!   when a list or a lettered run in another marker style follows it; otherwise the line is a
+//!   numbered lettered block (HS2-WX8BE6);
 //! - the same header followed by lettered blocks, or a headerless run of at least two lettered
 //!   blocks: paragraphs led by `CHOICE A:`, `Option B —`, or a bare `C)` / `C.` marker,
 //!   optionally bold, in sequence from A (or 1 after a keyword).
@@ -344,9 +345,18 @@ fn lettered_header(text: &str) -> Option<LetteredHeader> {
     Some(header(after_indent.trim().to_owned(), None))
 }
 
-/// A numbered `CHOICE <n>: <question>` line, optionally bold (HS2-WX8BE6): `Some(question)` for a
-/// candidate group header. The parser makes it a header only when an option list follows.
-fn numbered_choice_header(text: &str) -> Option<Option<String>> {
+/// A numbered group header candidate (HS2-WX8BE6, HS2-4RPP0G).
+struct NumberedChoiceHeader {
+    question: Option<String>,
+    /// `CHOICE <n> — <question>` rather than `CHOICE <n>: <question>`.
+    dashed: bool,
+    indent: usize,
+}
+
+/// A numbered `CHOICE <n>: <question>` or `CHOICE <n> — <question>` line, optionally bold
+/// (HS2-WX8BE6, HS2-4RPP0G). The parser makes it a header only when an option list follows. One
+/// trailing colon is dropped from the question.
+fn numbered_choice_header(text: &str) -> Option<NumberedChoiceHeader> {
     let header = lettered_header(text)?;
     if header.style != "choice-number" || header.details.is_some() {
         return None;
@@ -357,28 +367,38 @@ fn numbered_choice_header(text: &str) -> Option<Option<String>> {
         return None;
     }
     let digits = value.len() - value.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    let question = value[digits..]
-        .trim_start_matches([' ', '\t'])
-        .strip_prefix(':')?;
-    let question = unwrap_bold(question.trim()).trim();
-    Some((!question.is_empty()).then(|| question.to_owned()))
+    let spaced = value[digits..].trim_start_matches([' ', '\t']);
+    let separator = spaced
+        .chars()
+        .next()
+        .filter(|c| matches!(c, ':' | '—' | '–' | '-'))?;
+    let question = unwrap_bold(spaced[separator.len_utf8()..].trim()).trim();
+    let question = question.strip_suffix(':').unwrap_or(question).trim();
+    Some(NumberedChoiceHeader {
+        question: (!question.is_empty()).then(|| question.to_owned()),
+        dashed: separator != ':',
+        indent: header.indent,
+    })
 }
 
 /// A numbered group header: a `CHOICE <n>: <question>` line whose next non-blank line is a
-/// top-level list item or the first block of a lettered run in another marker style.
+/// top-level list item or the first block of a lettered run in another marker style. The dashed
+/// form opens a group the same way, except that a list indented two or more columns past the
+/// line stays that legacy block's details (HS2-4RPP0G).
 fn numbered_group_header(lines: &[Line<'_>], index: usize) -> Option<Option<String>> {
-    let header = numbered_choice_header(lines[index].text)?;
+    let candidate = numbered_choice_header(lines[index].text)?;
     let next = lines
         .iter()
         .skip(index + 1)
         .find(|line| !is_blank(line.text))?
         .text;
     if let Some(item) = list_item(next) {
-        return (item.indent <= 3).then_some(header);
+        let nested = candidate.dashed && item.indent >= candidate.indent + 2;
+        return (item.indent <= 3 && !nested).then_some(candidate.question);
     }
     lettered_header(next)
         .is_some_and(|lettered| lettered.ordinal == 1 && lettered.style != "choice-number")
-        .then_some(header)
+        .then_some(candidate.question)
 }
 
 /// A line that cannot lazily continue the paragraph before it.
@@ -536,10 +556,12 @@ fn scan_lettered(lines: &[Line<'_>], first: usize) -> ScannedGroup {
         .map(|header| header.style)
         .unwrap_or_default();
     let mut choices: Vec<PendingChoice> = Vec::new();
+    // A numbered group header starts its own group even when its number continues the run
+    // (HS2-4RPP0G).
     let is_next = |index: usize, count: usize| {
         lettered_header(lines[index].text).is_some_and(|next| {
             next.style == style && usize::try_from(next.ordinal).is_ok_and(|n| n == count + 1)
-        })
+        }) && numbered_group_header(lines, index).is_none()
     };
     let mut index = first;
     while index < lines.len() && is_next(index, choices.len()) {
@@ -624,6 +646,10 @@ fn scan_group(lines: &[Line<'_>], first: usize, explicit_header: bool) -> Option
     let line = lines.get(first)?;
     if explicit_header && list_item(line.text).is_some() {
         return Some(scan_list(lines, first));
+    }
+    // An empty header followed by a numbered group header yields to it (HS2-4RPP0G).
+    if numbered_group_header(lines, first).is_some() {
+        return None;
     }
     if lettered_header(line.text)?.ordinal != 1 {
         return None;

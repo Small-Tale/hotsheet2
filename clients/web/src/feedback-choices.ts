@@ -111,17 +111,20 @@ interface ScannedGroup {
 /**
  * A numbered group header (HS2-WX8BE6): `CHOICE <n>: <question>` whose next non-blank line is a
  * top-level list item or the first block of a lettered run in another marker style. Followed by
- * anything else, the line stays a numbered lettered block (`CHOICE 1: label`).
+ * anything else, the line stays a numbered lettered block (`CHOICE 1: label`). The dashed form
+ * `CHOICE <n> — <question>` (HS2-4RPP0G) opens a group the same way, except that a list indented
+ * two or more columns past the line stays that legacy block's details.
  */
 function numberedGroupHeader(lines: readonly SourceLine[], index: number): { question?: string } | undefined {
-  const header = numberedChoiceHeader(lines[index].text);
-  if (!header) return undefined;
+  const candidate = numberedChoiceHeader(lines[index].text);
+  if (!candidate) return undefined;
+  const header = candidate.question ? { question: candidate.question } : {};
   let next = index + 1;
   while (next < lines.length && isBlank(lines[next].text)) next += 1;
   if (next >= lines.length) return undefined;
   const text = lines[next].text,
     item = listItem(text);
-  if (item) return item.indent <= 3 ? header : undefined;
+  if (item) return item.indent <= 3 && !(candidate.dashed && item.indent >= candidate.indent + 2) ? header : undefined;
   const lettered = letteredHeader(text);
   return lettered?.ordinal === 1 && lettered.style !== 'choice-number' ? header : undefined;
 }
@@ -188,9 +191,10 @@ function fenceEnd(lines: readonly SourceLine[], index: number): number {
 function scanLettered(lines: readonly SourceLine[], first: number): ScannedGroup {
   const header = letteredHeader(lines[first].text)!,
     choices: PendingChoice[] = [];
+  // A numbered group header starts its own group even when its number continues the run (HS2-4RPP0G).
   const isNext = (index: number) => {
     const next = letteredHeader(lines[index].text);
-    return next?.style === header.style && next.ordinal === choices.length + 1;
+    return next?.style === header.style && next.ordinal === choices.length + 1 && !numberedGroupHeader(lines, index);
   };
   let index = first;
   while (index < lines.length && isNext(index)) {
@@ -263,6 +267,8 @@ function scanLettered(lines: readonly SourceLine[], first: number): ScannedGroup
 function scanGroup(lines: readonly SourceLine[], first: number, explicitHeader: boolean): ScannedGroup | undefined {
   if (first >= lines.length) return undefined;
   if (explicitHeader && listItem(lines[first].text)) return scanList(lines, first);
+  // An empty header followed by a numbered group header yields to it (HS2-4RPP0G).
+  if (numberedGroupHeader(lines, first)) return undefined;
   if (letteredHeader(lines[first].text)?.ordinal !== 1) return undefined;
   const group = scanLettered(lines, first);
   // Without a CHOICE header, one lettered paragraph is ordinary prose.
@@ -271,7 +277,7 @@ function scanGroup(lines: readonly SourceLine[], first: number, explicitHeader: 
 
 /**
  * Parse every choice group: an uppercase `CHOICE` (or `CHOICE:`, optionally `CHOICE: <question>`,
- * or a numbered `CHOICE 1: <question>` when a list follows) header followed by a Markdown list or lettered blocks, or a headerless run of at least two
+ * or a numbered `CHOICE 1: <question>` / `CHOICE 1 — <question>` when a list follows) header followed by a Markdown list or lettered blocks, or a headerless run of at least two
  * lettered blocks. Blank lines may separate the header from its choices; headers inside fenced
  * code are ignored. Returns undefined when the note has no choice group.
  */
