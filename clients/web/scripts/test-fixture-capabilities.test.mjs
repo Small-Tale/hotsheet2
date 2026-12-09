@@ -85,7 +85,8 @@ describe('HS2-SFVWN5 unattended credential boundary', () => {
     expect(job).toContain('libdav1d-dev meson ninja-build cmake nasm');
     expect(job.match(/run: npm run test:fixtures/g)).toHaveLength(1);
     expect(job.indexOf('run: npm run test:fixtures')).toBeLessThan(job.indexOf('run: npm run test:ci:webkit'));
-    expect(job).toMatch(/timeout-minutes: 5\n\s+run: npm run test:ci:webkit/);
+    // HS2-N0W6GX: the grown WebKit suite needs a 10-minute deadline.
+    expect(job).toMatch(/timeout-minutes: 10\n\s+run: npm run test:ci:webkit/);
   });
 
   it('HS2-FPRQFQ retains bounded evidence only from failed required WebKit cases', () => {
@@ -93,7 +94,7 @@ describe('HS2-SFVWN5 unattended credential boundary', () => {
     const job = workflow.match(/ {2}webkit-popup:[\s\S]*?(?=\n {2}check:)/)?.[0] ?? '';
     // The test step itself is unchanged: same command, deadline, browser selection and retries.
     expect(job).toMatch(
-      /id: webkit-cases\n\s+working-directory: clients\/web\n\s+timeout-minutes: 5\n\s+run: npm run test:ci:webkit\n/,
+      /id: webkit-cases\n\s+working-directory: clients\/web\n(?:\s+# [^\n]*\n)?\s+timeout-minutes: 10\n\s+run: npm run test:ci:webkit\n/,
     );
     const steps = job.split(/\n {6}- /).slice(1);
     const collect = steps.find((step) => step.startsWith('name: Collect WebKit failure evidence')) ?? '';
