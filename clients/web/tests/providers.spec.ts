@@ -28436,7 +28436,9 @@ async function expectConversationEndClearsComposer(page: Page, host: Locator, sh
   await expect.poll(rests, { message: 'while the turn runs' }).toBeGreaterThanOrEqual(0);
   await page.clock.runFor(305_000);
   await expect(line).toHaveAttribute('data-state', 'stuck');
+  // Without an app render the stuck banner's growth still keeps a following transcript at its end (HS2-H307VR).
   await expect.poll(rests, { message: 'while the turn may be stuck' }).toBeGreaterThanOrEqual(0);
+  await page.screenshot({ path: `target/visual-captures/hs2-h307vr-${shot}-stuck-1280.png` });
   await line.getByRole('button', { name: 'Stop Codex' }).click();
   await page
     .getByRole('alertdialog', { name: 'Stop the active Codex turn?' })

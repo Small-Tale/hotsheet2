@@ -3111,7 +3111,8 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   (`components/embedded-composer-clearance.ts`), so the last message rests above the composer
   instead of behind a fixed reservation (HS2-W0KJVQ). A transcript following its latest message
   stays at its end whenever the drawer's published clearance changes, including the restore after a
-  re-render drops it, so a completed turn's final message and a growing pill or banner never leave
+  re-render drops it, and whenever the dialog's `DialogSurface` republishes its floating footer
+  size, without waiting for an app render (`components/dialog-footer-follow.ts`, HS2-H307VR), so a completed turn's final message and a growing pill or banner never leave
   the end beneath the composer at the default drawer height or across a wide-narrow-wide resize; a
   reader who scrolled back is never moved or pinned by a clearance change, even when a selection
   re-render briefly shortens the end (HS2-4J9QFX). A reflow that changes the transcript's width (a

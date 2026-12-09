@@ -14,6 +14,7 @@ import { COMMANDS_AND_AI_ACTIONS, COMMANDS_AND_AI_TARGETS } from '../interaction
 import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { isConversationSurfaceLifecycleEvent } from './ai-conversation';
 import { wireContextMenuDismissal } from './context-menu-dismissal';
+import { wireDialogFooterFollow } from './dialog-footer-follow';
 import { wireEmbeddedComposerClearance } from './embedded-composer-clearance';
 
 /**
@@ -253,6 +254,16 @@ export function wireAiConversation(root: HTMLElement, bindings: AiConversationBi
     wireEmbeddedComposerClearance(root, {
       onClearanceChange: (conversation) => {
         followConversationEnd(conversation);
+      },
+    }),
+  );
+  // The dialog's floating footer clearance is Kerf's, republished on the dialog's style as the pill or
+  // stuck banner grows the footer; a following transcript stays at the end it moves (HS2-H307VR).
+  lifetime.add(
+    wireDialogFooterFollow(root, {
+      selector: COMMANDS_AND_AI_TARGETS.aiConversationDialog.selector,
+      follow: (dialog) => {
+        followConversationEnd(dialog);
       },
     }),
   );
