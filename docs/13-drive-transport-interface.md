@@ -305,8 +305,14 @@ stream-json [--resume <id>]`; input `{"type":"user",…}`; output `system`/`init
 > unsupported; an inherited marker fd is dropped by node's `child_process`; the responsible
 > pid and coalitions are private or app-wide; Endpoint Security and DTrace need root or
 > entitlements; orphaned-session or start-time heuristics would match the user's own detached
-> jobs. A macOS test pins the hidden environment so the limit is revisited if it changes. Windows
-> kills only the turn process until it gets a job object (HS2-E1S5C3). The turn
+> jobs. A macOS test pins the hidden environment so the limit is revisited if it changes.
+> On Windows every spawn starts suspended inside its own job object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`)
+> before it runs, and Stop or timeout terminates the whole job: the turn, every tool it started
+> (detached or not) and any job nested inside it, such as a Hot Sheet the turn launched (Windows 8
+> and later nest jobs). Windows has no polite signal for the turn, so the first request already ends
+> the job. A turn that ends on its own clears the kill-on-close limit before the job closes, so a
+> tool's background process survives as it does on Unix; if the child cannot join a job (a host job
+> that forbids nesting) it runs outside one and only it is stopped (HS2-E1S5C3). The turn
 > process deliberately stays in the caller's process group, so a foreground
 > `hotsheet-cli trigger` still delivers terminal Ctrl-C to it (HS2-M08WMC).
 > **Live-verified (2026-08-21, isolated temp cwd + strict empty MCP config → nothing else

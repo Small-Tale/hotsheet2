@@ -66,6 +66,51 @@ pub(crate) struct StreamChild {
     exit_hint: Arc<std::sync::atomic::AtomicU8>,
     /// The environment variable that marks this child and everything it starts (HS2-0H7QVV).
     stop_scope: String,
+    /// The Windows job holding this child and everything it starts, when it could be
+    /// assigned (HS2-E1S5C3).
+    #[cfg(windows)]
+    job: Option<Arc<TurnJob>>,
+}
+
+/// HS2-E1S5C3: the job object a Windows [`StreamChild`] runs in, the Windows counterpart of
+/// the Unix descendant walk and stop-scope sweep. A forced stop terminates the job, which
+/// ends the child, every process it started, and the processes of any job nested inside it
+/// (a Hot Sheet launched by a tool makes its own job, which Windows 8 and later nest).
+///
+/// The job keeps `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` while the stream is live, so the tree
+/// also ends if Hot Sheet itself dies. When the last holder drops it without a forced stop,
+/// the limit is cleared first: a turn that ended on its own leaves a tool's background
+/// process running, as it does on Unix.
+#[cfg(windows)]
+struct TurnJob {
+    job: hotsheet_process_journal::tree_job::TreeJob,
+    terminated: std::sync::atomic::AtomicBool,
+}
+
+// SAFETY: `TreeJob` wraps a Windows job-object HANDLE, a kernel handle any thread may use.
+// Shared references reach only `TerminateJobObject` and `SetInformationJobObject` (thread
+// safe kernel calls), and the handle is closed once, in `TreeJob`'s `Drop`.
+#[cfg(windows)]
+unsafe impl Sync for TurnJob {}
+
+#[cfg(windows)]
+impl TurnJob {
+    /// End every process in the job (HS2-E1S5C3).
+    fn terminate(&self) {
+        self.terminated
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.job.terminate();
+    }
+}
+
+#[cfg(windows)]
+impl Drop for TurnJob {
+    fn drop(&mut self) {
+        if !self.terminated.load(std::sync::atomic::Ordering::Relaxed) {
+            // Best effort: if the limit cannot be cleared, closing ends the leftovers.
+            let _ = self.job.keep_processes_on_close();
+        }
+    }
 }
 
 /// Prefix of the per-spawn environment variable that tags a child and all of its descendants,
@@ -136,6 +181,17 @@ impl StreamChild {
         }
         #[cfg(not(unix))]
         let _ = own_group;
+        // HS2-E1S5C3: start suspended, so nothing the child starts runs before it is in the job.
+        #[cfg(windows)]
+        let job = {
+            use hotsheet_process_journal::tree_job::TreeJob;
+            use std::os::windows::process::CommandExt;
+            let job = TreeJob::new();
+            if job.is_some() {
+                cmd.creation_flags(TreeJob::creation_flags());
+            }
+            job
+        };
         cmd.args(args)
             .current_dir(cwd)
             .stdin(Stdio::piped())
@@ -148,6 +204,11 @@ impl StreamChild {
         cmd.env(&stop_scope, "1");
         let child = cmd.spawn()?;
         let child_id = child.id();
+        #[cfg(windows)]
+        let (job, child) = {
+            let mut child = child;
+            (Self::enter_job(job, &mut child)?, child)
+        };
         let child = Arc::new(Mutex::new(child));
         let exit_hint = Arc::new(std::sync::atomic::AtomicU8::new(0));
         if let Some(context) = context {
@@ -206,7 +267,43 @@ impl StreamChild {
             stdout,
             exit_hint,
             stop_scope,
+            #[cfg(windows)]
+            job,
         })
+    }
+
+    /// HS2-E1S5C3: put the suspended `child` in `job` and let it run. A child that cannot be
+    /// assigned (a host job that forbids nesting) still runs and is stopped alone, as before;
+    /// one that cannot be resumed is killed, since it would never start.
+    #[cfg(windows)]
+    fn enter_job(
+        job: Option<hotsheet_process_journal::tree_job::TreeJob>,
+        child: &mut Child,
+    ) -> std::io::Result<Option<Arc<TurnJob>>> {
+        let Some(job) = job else {
+            return Ok(None);
+        };
+        let held = job.assign(child);
+        if !hotsheet_process_journal::tree_job::resume(child.id()) {
+            job.terminate();
+            let _ = child.kill(); // best-effort: the spawn already failed
+            let _ = child.wait(); // best-effort reap after the kill
+            return Err(std::io::Error::other(
+                "the AI tool process could not be resumed after joining its job object",
+            ));
+        }
+        Ok(held.then(|| {
+            Arc::new(TurnJob {
+                job,
+                terminated: std::sync::atomic::AtomicBool::new(false),
+            })
+        }))
+    }
+
+    /// Whether this child is held by its own job object (Windows tests, HS2-E1S5C3).
+    #[cfg(all(test, windows))]
+    pub(crate) fn in_job(&self) -> bool {
+        self.job.is_some()
     }
 
     /// The child's process id (Unix tests; a probe registers [`Self::probe_leader`]).
@@ -230,6 +327,8 @@ impl StreamChild {
             child: self.child.clone(),
             exit_hint: self.exit_hint.clone(),
             stop_scope: self.stop_scope.clone(),
+            #[cfg(windows)]
+            job: self.job.clone(),
         })
     }
 
@@ -242,6 +341,8 @@ impl StreamChild {
             Box::new(PipeReader {
                 lines: BufReader::new(self.stdout),
                 _child: self.child,
+                #[cfg(windows)]
+                _job: self.job,
             }),
         )
     }
@@ -253,6 +354,8 @@ struct ChildSignals {
     child: Arc<Mutex<Child>>,
     exit_hint: Arc<std::sync::atomic::AtomicU8>,
     stop_scope: String,
+    #[cfg(windows)]
+    job: Option<Arc<TurnJob>>,
 }
 
 impl ProcessSignals for ChildSignals {
@@ -265,6 +368,12 @@ impl ProcessSignals for ChildSignals {
             // SAFETY: the pid is our own child, still unreaped (checked under the lock).
             unsafe {
                 libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
+            }
+            // Windows has no polite signal for a console-less child, so the request is
+            // already forced: end the whole job, then the child if it has none (HS2-E1S5C3).
+            #[cfg(windows)]
+            if let Some(job) = &self.job {
+                job.terminate();
             }
             #[cfg(not(unix))]
             let _ = child.kill(); // best-effort: it may already have exited
@@ -286,9 +395,15 @@ impl ProcessSignals for ChildSignals {
             // above alone decides whether cleanup is confirmed (HS2-9PVHHC).
             #[cfg(unix)]
             kill_scope(&self.stop_scope);
+            // Windows: terminating the turn's job ends every descendant, including detached
+            // ones and nested jobs (HS2-E1S5C3). A child left outside a job is stopped alone.
+            #[cfg(windows)]
+            if let Some(job) = &self.job {
+                job.terminate();
+            }
             #[cfg(not(unix))]
             let cleanup_complete = {
-                let _ = &self.stop_scope; // HS2-E1S5C3: a Windows job object is pending.
+                let _ = &self.stop_scope; // the environment sweep is Unix-only (HS2-0H7QVV)
                 true
             };
             let _ = child.kill(); // best-effort: it may already have exited
@@ -640,6 +755,9 @@ impl RpcWriter for PipeWriter {
 struct PipeReader {
     lines: BufReader<ChildStdout>,
     _child: Arc<Mutex<Child>>,
+    /// Keeps the turn's job open for the connection's lifetime (HS2-E1S5C3).
+    #[cfg(windows)]
+    _job: Option<Arc<TurnJob>>,
 }
 impl RpcReader for PipeReader {
     fn recv(&mut self) -> std::io::Result<Option<String>> {
@@ -1119,5 +1237,195 @@ mod tests {
         // Signalling an exited (reaped) child is a no-op.
         signals.terminate();
         signals.kill();
+    }
+}
+
+/// HS2-E1S5C3: the Windows job object of a [`StreamChild`]. These run only on a Windows host
+/// (main CI's Windows and Platforms runs); other hosts compile them through
+/// `scripts/windows-cfg-check.mjs`.
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use std::io::Write as _;
+
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+        TerminateProcess,
+    };
+
+    use super::*;
+
+    /// Selects what [`e1s5_role_fixture`] does in a spawned copy of this test binary.
+    const ROLE: &str = "HOTSHEET_TEST_E1S5C3_ROLE";
+    /// The libtest filter that runs only [`e1s5_role_fixture`].
+    const FIXTURE: &str = "procio::windows_tests::e1s5_role_fixture";
+    /// The prefix of the fixture's report line, so libtest's own output is skipped.
+    const MARKER: &str = "E1S5C3 ";
+    /// `GetExitCodeProcess` reports this while the process runs.
+    const STILL_ACTIVE: u32 = 259;
+
+    /// The arguments that make a copy of this test binary run only the fixture.
+    fn fixture_args() -> [&'static str; 3] {
+        ["--exact", FIXTURE, "--nocapture"]
+    }
+
+    fn report(tool: u32, nested: bool) {
+        let mut out = std::io::stdout().lock();
+        writeln!(out, "{MARKER}{tool} {}", u8::from(nested)).expect("report to the test");
+        out.flush().expect("flush the report");
+    }
+
+    /// HS2-E1S5C3 fixture: a no-op in the suite. With [`ROLE`] set it is a stand-in turn
+    /// (`turn`: starts its tool as a nested `StreamChild` with its own job and stays up;
+    /// `leave`: starts its tool as a plain child and exits) or that tool (`tool`). Every
+    /// sleep is bounded, so a failed run cannot leave a process forever.
+    #[test]
+    fn e1s5_role_fixture() {
+        let exe = std::env::current_exe().expect("test binary path");
+        let exe = exe.to_str().expect("UTF-8 test binary path");
+        match std::env::var(ROLE).as_deref() {
+            Ok("tool") => std::thread::sleep(Duration::from_secs(30)),
+            Ok("turn") => {
+                let tool = StreamChild::spawn(
+                    exe,
+                    &fixture_args(),
+                    Path::new("."),
+                    &[(ROLE.into(), "tool".into())],
+                )
+                .expect("spawn the nested tool");
+                report(tool.pid, tool.in_job());
+                std::thread::sleep(Duration::from_secs(30));
+            }
+            Ok("leave") => {
+                let tool = hotsheet_ticketing::git::launch(exe)
+                    .args(fixture_args())
+                    .env(ROLE, "tool")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .expect("spawn the leftover tool");
+                report(tool.id(), false);
+                // Windows has no zombies: dropping the handle leaves the tool running, which
+                // is the leftover this fixture exists to leave.
+                drop(tool);
+            }
+            _ => {}
+        }
+    }
+
+    fn alive(pid: u32) -> bool {
+        // SAFETY: OpenProcess takes no pointers; a null handle is checked.
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if handle.is_null() {
+            return false;
+        }
+        let mut code = 0u32;
+        // SAFETY: the handle is open and `code` is writable.
+        let read = unsafe { GetExitCodeProcess(handle, &mut code) } != 0;
+        // SAFETY: the handle is owned here and closed once.
+        unsafe {
+            CloseHandle(handle);
+        }
+        read && code == STILL_ACTIVE
+    }
+
+    /// Ends the recorded fixture processes if an assertion fails first.
+    struct TerminateOnDrop(Vec<u32>);
+    impl Drop for TerminateOnDrop {
+        fn drop(&mut self) {
+            for &pid in &self.0 {
+                // SAFETY: the pid is this test's fixture, recorded while it ran; the handle
+                // is checked and closed once.
+                unsafe {
+                    let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
+                    if !handle.is_null() {
+                        TerminateProcess(handle, 1);
+                        CloseHandle(handle);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Spawn a stand-in turn in `role`; returns it and its pid.
+    fn stand_in_turn(role: &str) -> (StreamChild, u32) {
+        let exe = std::env::current_exe().expect("test binary path");
+        let child = StreamChild::spawn(
+            exe.to_str().expect("UTF-8 test binary path"),
+            &fixture_args(),
+            Path::new("."),
+            &[(ROLE.into(), role.into())],
+        )
+        .expect("spawn the stand-in turn");
+        let pid = child.pid;
+        (child, pid)
+    }
+
+    /// The tool pid and nested-job flag the fixture reports, skipping libtest's own lines.
+    fn read_report(reader: &mut dyn RpcReader) -> (u32, bool) {
+        loop {
+            let line = reader
+                .recv()
+                .expect("read the fixture")
+                .expect("the fixture reports before it ends");
+            if let Some(rest) = line.strip_prefix(MARKER) {
+                let mut fields = rest.split_whitespace();
+                let tool = fields.next().expect("tool pid").parse().expect("pid");
+                let nested = fields.next() == Some("1");
+                return (tool, nested);
+            }
+        }
+    }
+
+    /// HS2-E1S5C3: a forced stop ends the turn's tool, even one that runs in a job of its own
+    /// nested inside the turn's job (a Hot Sheet launched by the turn), not just the turn.
+    #[test]
+    fn a_forced_stop_ends_the_turns_tools_including_a_nested_job() {
+        let (child, turn) = stand_in_turn("turn");
+        assert!(child.in_job(), "the turn runs in its own job");
+        let mut signals = child.signals();
+        let (_writer, mut reader) = child.into_halves();
+        let (tool, nested) = read_report(reader.as_mut());
+        let mut cleanup = TerminateOnDrop(vec![tool, turn]);
+        assert!(nested, "the tool's job nests inside the turn's job");
+        assert!(alive(tool), "the tool is running");
+        // Windows has no polite signal, so the first request already ends the job.
+        assert_eq!(
+            stop_process(signals.as_mut(), Duration::from_millis(200)),
+            StopOutcome::Terminated
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while alive(tool) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!alive(tool), "the tool {tool} survived the forced stop");
+        cleanup.0.clear();
+    }
+
+    /// HS2-E1S5C3: a turn that ends on its own leaves a tool's background process running
+    /// once its stream is dropped, as on Unix: the job's kill-on-close limit is cleared.
+    #[test]
+    fn a_turn_that_ends_on_its_own_leaves_its_tools_background_process() {
+        let (child, _turn) = stand_in_turn("leave");
+        assert!(child.in_job(), "the turn runs in its own job");
+        let mut signals = child.signals();
+        let (writer, mut reader) = child.into_halves();
+        let (tool, _) = read_report(reader.as_mut());
+        let cleanup = TerminateOnDrop(vec![tool]);
+        // Wait for the turn's exit, not its stdout's end: Windows children inherit every
+        // inheritable handle, so the leftover tool may hold the pipe open.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !signals.has_exited() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(signals.has_exited(), "the stand-in turn ended");
+        drop((writer, reader, signals));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(
+            alive(tool),
+            "closing the turn's job ended the leftover tool"
+        );
+        drop(cleanup);
     }
 }

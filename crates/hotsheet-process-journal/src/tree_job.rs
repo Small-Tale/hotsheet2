@@ -69,6 +69,24 @@ mod imp {
             unsafe { AssignProcessToJobObject(self.0, child.as_raw_handle() as HANDLE) != 0 }
         }
 
+        /// Clear the kill-on-close limit, so closing the job leaves its processes running,
+        /// as a Unix process group outlives its leader. A Claude turn that ends on its own
+        /// keeps any background process a tool left, as it does on Unix (HS2-E1S5C3).
+        /// Whether the limit was cleared.
+        pub fn keep_processes_on_close(&self) -> bool {
+            let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            // SAFETY: the job is open and `limits` is a complete structure of the class
+            // named, of the size passed; zero flags remove every limit.
+            unsafe {
+                SetInformationJobObject(
+                    self.0,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const limits).cast(),
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                ) != 0
+            }
+        }
+
         /// End every process in the job.
         pub fn terminate(&self) {
             // SAFETY: the job handle is open.
