@@ -418,3 +418,63 @@ async fn hs2_ma5vqa_change_events_are_mirrored_onto_their_channels() {
     // The ticket write never reached the host channel.
     assert_eq!(announced["seq"], 1);
 }
+
+/// HS2-5K3XFW: a socket keeps its topics wanted while it follows them and releases them when it
+/// unsubscribes or closes; a long poll keeps its topics wanted for its wait plus a linger.
+#[tokio::test]
+async fn hs2_5k3xfw_sockets_and_long_polls_report_which_topics_are_wanted() {
+    let (_dir, state, addr) = serve(Duration::from_secs(60)).await;
+    let realtime = state.realtime();
+    let wanted = |topic: &str| realtime.wanted(ChannelName::Host, topic);
+    assert!(!wanted("host_cpu"));
+
+    let mut socket = connect(addr, "host").await;
+    hello(&mut socket, None, &["host_cpu", "store:*"]).await;
+    assert!(wanted("host_cpu") && wanted("store:abc") && !wanted("host_gpu"));
+    assert!(
+        !realtime.wanted(ChannelName::Tickets, "host_cpu"),
+        "demand is per channel"
+    );
+
+    // A second socket on the same topic: the first leaving keeps it wanted.
+    let mut other = connect(addr, "host").await;
+    hello(&mut other, None, &["host_cpu"]).await;
+    send(
+        &mut socket,
+        json!({"type": "unsubscribe", "topics": ["host_cpu"]}),
+    )
+    .await;
+    send(
+        &mut socket,
+        json!({"type": "subscribe", "topics": ["host_gpu"]}),
+    )
+    .await;
+    eventually(|| wanted("host_gpu")).await;
+    assert!(wanted("host_cpu"), "the other socket still follows it");
+    other.close(None).await.unwrap();
+    drop(other);
+    eventually(|| !wanted("host_cpu")).await;
+    socket.close(None).await.unwrap();
+    drop(socket);
+    eventually(|| !wanted("host_gpu") && !wanted("store:abc")).await;
+
+    // A long poll without a cursor answers at once and keeps its topic wanted for the linger.
+    let (status, _) = poll(addr, "protocol=1&topic=host_cpu&wait_ms=0").await;
+    assert_eq!(status, 200);
+    assert!(
+        wanted("host_cpu"),
+        "a long poll's topic stays wanted between its requests"
+    );
+}
+
+/// Wait, without blocking the server on this runtime, until `check` holds.
+async fn eventually(check: impl Fn() -> bool) {
+    let settled = async {
+        while !check() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), settled)
+        .await
+        .expect("demand settles");
+}

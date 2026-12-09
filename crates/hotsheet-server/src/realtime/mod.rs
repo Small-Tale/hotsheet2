@@ -16,6 +16,7 @@
 //! long poll with the same semantics, used only when a WebSocket cannot connect. Producers
 //! publish through [`Realtime`]; each channel's ticket wires its own producers and consumers.
 
+pub(crate) mod demand;
 pub(crate) mod mirror;
 pub(crate) mod routes;
 
@@ -103,6 +104,19 @@ impl Realtime {
     /// Publish a must-deliver message on `channel`; returns its sequence number.
     pub fn publish_must(&self, channel: ChannelName, topic: &str, data: serde_json::Value) -> u64 {
         self.hub(channel).publish_must(topic, data)
+    }
+
+    /// Whether a client wants `topic` on `channel` now: an open socket subscribes to it, or a long
+    /// poll asked for it recently. A costly producer runs only while this holds.
+    #[must_use]
+    pub fn wanted(&self, channel: ChannelName, topic: &str) -> bool {
+        self.hub(channel).demand.wanted(topic)
+    }
+
+    /// Wakes whenever a topic on `channel` becomes wanted.
+    #[must_use]
+    pub fn subscribe_demand(&self, channel: ChannelName) -> tokio::sync::watch::Receiver<u64> {
+        self.hub(channel).demand.subscribe()
     }
 
     /// Replace `topic`'s latest value on `channel`; returns its version.
@@ -195,10 +209,11 @@ impl Topics {
     pub(crate) fn matches(&self, topic: &str) -> bool {
         self.0
             .iter()
-            .any(|pattern| match pattern.strip_suffix('*') {
-                Some(prefix) => topic.starts_with(prefix),
-                None => pattern == topic,
-            })
+            .any(|pattern| demand::pattern_matches(pattern, topic))
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &String> {
+        self.0.iter()
     }
 }
 
@@ -209,6 +224,8 @@ pub(crate) struct ChannelHub {
     state: Mutex<HubState>,
     /// Bumped on every publish, so waiting connections and long polls wake.
     wake: tokio::sync::watch::Sender<u64>,
+    /// The topics clients want now (HS2-5K3XFW).
+    demand: demand::Demand,
 }
 
 #[derive(Debug, Default)]
@@ -229,11 +246,16 @@ impl Default for ChannelHub {
             epoch: Ulid::new(),
             state: Mutex::default(),
             wake: tokio::sync::watch::channel(0).0,
+            demand: demand::Demand::default(),
         }
     }
 }
 
 impl ChannelHub {
+    pub(crate) fn demand(&self) -> &demand::Demand {
+        &self.demand
+    }
+
     pub(crate) fn epoch(&self) -> Ulid {
         self.epoch
     }

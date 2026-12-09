@@ -1457,6 +1457,8 @@ impl AppState {
             self.host_health
                 .live_cpu
                 .set_source(Box::new(source::SystemCoreSource));
+            // A `host` channel client following the CPU topic starts it too (HS2-5K3XFW).
+            live_cpu::follow_channel_demand(self.clone());
         }
     }
 

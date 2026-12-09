@@ -102,6 +102,13 @@ struct Connection<'a> {
     seen: HashMap<String, u64>,
 }
 
+impl Drop for Connection<'_> {
+    fn drop(&mut self) {
+        // A closed socket wants nothing any more.
+        self.hub.demand().release(self.topics.iter());
+    }
+}
+
 /// Why a connection ends.
 enum End {
     /// The peer went away or a send failed; nothing more to say.
@@ -129,6 +136,13 @@ impl<'a> Connection<'a> {
             topics: Topics::default(),
             seen: HashMap::new(),
         }
+    }
+
+    /// Follow `topics` from now on; producers see the change in the hub's demand.
+    fn set_topics(&mut self, topics: Topics) {
+        self.hub.demand().release(self.topics.iter());
+        self.hub.demand().hold(topics.iter());
+        self.topics = topics;
     }
 
     async fn run(mut self) {
@@ -177,7 +191,7 @@ impl<'a> Connection<'a> {
             .await?;
             return Err(End::Close("incompatible protocol".into()));
         }
-        self.topics = Topics::new(topics).map_err(refuse)?;
+        self.set_topics(Topics::new(topics).map_err(refuse)?);
         self.seen = seen;
         // Subscribe before reading, so a publish in between wakes the loop below.
         let mut wake = self.hub.subscribe_wake();
@@ -240,7 +254,9 @@ impl<'a> Connection<'a> {
                 for topic in &topics {
                     self.seen.remove(topic);
                 }
-                self.topics.add(topics).map_err(refuse)?;
+                let mut wanted = self.topics.clone();
+                wanted.add(topics).map_err(refuse)?;
+                self.set_topics(wanted);
                 let delta = self.hub.delta(Some(self.cursor), &self.topics, &self.seen);
                 self.deliver(delta).await
             }
@@ -248,7 +264,9 @@ impl<'a> Connection<'a> {
                 for topic in &topics {
                     self.seen.remove(topic);
                 }
-                self.topics.remove(topics);
+                let mut wanted = self.topics.clone();
+                wanted.remove(topics);
+                self.set_topics(wanted);
                 Ok(())
             }
         }
@@ -432,6 +450,8 @@ pub(crate) async fn channel_poll(
             .into_response();
     }
     let hub = state.realtime.hub(channel);
+    // A long poll has no connection between requests: its topics stay wanted for its wait.
+    hub.demand().touch(request.topics.iter(), request.wait);
     let mut wake = hub.subscribe_wake();
     wake.mark_unchanged();
     let delta = hub.delta(request.cursor, &request.topics, &request.seen);

@@ -840,7 +840,7 @@ fn rbfr94_cpu_history_keeps_twelve_aligned_five_minute_averages_with_gaps() {
 
 #[test]
 fn cpfbwp_frame_values_give_per_core_and_whole_machine_busy() {
-    use super::live_cpu::frame_values;
+    use crate::host_health::live_cpu::frame_values;
     let before = [(100, 1_000), (0, 1_000)];
     let after = [(600, 2_000), (0, 2_000)];
     assert_eq!(frame_values(&before, &after), Some((25.0, vec![50.0, 0.0])));
@@ -874,7 +874,7 @@ struct ScriptedCores {
     fail_at: Option<u64>,
 }
 
-impl super::live_cpu::CoreSource for ScriptedCores {
+impl crate::host_health::live_cpu::CoreSource for ScriptedCores {
     fn ticks(&mut self) -> Option<Vec<(u64, u64)>> {
         self.reads += 1;
         if self.fail_at == Some(self.reads) {
@@ -893,7 +893,7 @@ struct KindedCores {
     kinds: Vec<super::core_kind::CoreKind>,
 }
 
-impl super::live_cpu::CoreSource for KindedCores {
+impl crate::host_health::live_cpu::CoreSource for KindedCores {
     fn ticks(&mut self) -> Option<Vec<(u64, u64)>> {
         self.cores.ticks()
     }
@@ -1547,6 +1547,78 @@ mod server {
             let (status, _) = json(&router, "GET", uri, None).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
         }
+    }
+
+    #[tokio::test]
+    async fn hs2_5k3xfw_a_host_channel_subscriber_alone_runs_the_cpu_sampler() {
+        use crate::realtime::{ChannelName, Topics};
+        use std::time::Duration;
+        let (_dir, state) = state();
+        let live = &state.host_health.live_cpu;
+        live.set_timing(
+            Duration::from_millis(40),
+            Duration::from_millis(10),
+            Duration::from_millis(300),
+        );
+        live.set_source(Box::new(super::ScriptedCores {
+            reads: 0,
+            fail_at: None,
+        }));
+        crate::host_health::live_cpu::follow_channel_demand(state.clone());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!live.running(), "nobody follows the topic yet");
+
+        // A socket follows the topic: the sampler starts and its frames become the latest value.
+        let topic = crate::host_health::live_cpu::HOST_CPU_TOPIC.to_owned();
+        let hub = state.realtime().hub(ChannelName::Host);
+        hub.demand().hold([&topic]);
+        let topics = Topics::new([topic.clone()]).unwrap();
+        let live_frame = async {
+            loop {
+                let delta = hub.delta(None, &topics, &Default::default());
+                if let Some(latest) = delta.latest.first()
+                    && latest.data["status"] == "live"
+                {
+                    return latest.clone();
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let latest = tokio::time::timeout(Duration::from_secs(5), live_frame)
+            .await
+            .expect("the followed topic gets live frames");
+        assert_eq!(latest.data["busy_percent"], 25.0);
+        assert!(live.running());
+
+        // It keeps sampling past the long poll's idle window while the socket follows it.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(
+            live.running(),
+            "a following socket keeps the sampler running"
+        );
+
+        // The socket leaves: the sampler stops once its idle window passes.
+        hub.demand().release([&topic]);
+        let stopped = async {
+            while live.running() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), stopped)
+            .await
+            .expect("the sampler stops once nobody follows the topic");
+
+        // Following again starts it again.
+        hub.demand().hold([&topic]);
+        let restarted = async {
+            while !live.running() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), restarted)
+            .await
+            .expect("a new follower restarts the sampler");
+        hub.demand().release([&topic]);
     }
 
     #[tokio::test]

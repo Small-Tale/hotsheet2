@@ -22,6 +22,8 @@ pub(crate) const LIVE_CPU_INTERVAL: Duration = Duration::from_secs(2);
 pub(crate) const LIVE_CPU_FIRST_INTERVAL: Duration = Duration::from_millis(500);
 /// The fast sampler stops this long after the last request.
 pub(crate) const LIVE_CPU_IDLE: Duration = Duration::from_secs(15);
+/// The `host` channel topic whose latest value is the newest live CPU frame (HS2-5K3XFW).
+pub(crate) const HOST_CPU_TOPIC: &str = "host_cpu";
 /// How long a long-poll request waits for a newer frame by default, and at most.
 const POLL_DEFAULT_MS: u64 = 10_000;
 const POLL_MAX_MS: u64 = 25_000;
@@ -230,9 +232,66 @@ impl LiveCpu {
     }
 }
 
-/// The fast sampler: read ticks on the live cadence until nobody has asked for the idle window.
+/// Whether a long-poll request arrived within the idle window or a `host` channel client follows
+/// [`HOST_CPU_TOPIC`].
+fn watched(state: &AppState) -> bool {
+    state.host_health.live_cpu.interested()
+        || state
+            .realtime()
+            .wanted(crate::realtime::ChannelName::Host, HOST_CPU_TOPIC)
+}
+
+/// Start the fast sampler unless it runs or there is no per-core reader.
+fn ensure_running(state: &AppState) {
+    let live = &state.host_health.live_cpu;
+    if live.has_source() && !live.running.swap(true, Ordering::SeqCst) {
+        tokio::spawn(run(state.clone()));
+    }
+}
+
+/// Start the sampler whenever a `host` channel client starts following [`HOST_CPU_TOPIC`]
+/// (HS2-5K3XFW). It waits on the channel's demand changes; nothing polls.
+pub(crate) fn follow_channel_demand(state: AppState) {
+    tokio::spawn(async move {
+        let mut demand = state
+            .realtime()
+            .subscribe_demand(crate::realtime::ChannelName::Host);
+        loop {
+            if watched(&state) {
+                ensure_running(&state);
+            }
+            tokio::select! {
+                changed = demand.changed() => if changed.is_err() { return },
+                () = state.stopping() => return,
+            }
+        }
+    });
+}
+
+/// Publish the current frame as the channel's latest value if it is newer than the last one.
+fn mirror_frame(state: &AppState, mirrored: &mut u64) {
+    let frame = state.host_health.live_cpu.frame.borrow().clone();
+    if frame.seq == *mirrored {
+        return;
+    }
+    *mirrored = frame.seq;
+    match serde_json::to_value(&frame) {
+        Ok(value) => {
+            state.realtime().publish_latest(
+                crate::realtime::ChannelName::Host,
+                HOST_CPU_TOPIC,
+                value,
+            );
+        }
+        Err(error) => tracing::warn!(%error, "a live CPU frame could not be published"),
+    }
+}
+
+/// The fast sampler: read ticks on the live cadence until nobody has asked for the idle window
+/// and no channel client follows the CPU topic.
 async fn run(state: AppState) {
     let live = &state.host_health.live_cpu;
+    let mut mirrored = 0;
     let mut previous: Option<Vec<(u64, u64)>> = None;
     // The topology is read once per run; it does not change while the sampler watches.
     let kinds = live.read_kinds();
@@ -249,11 +308,12 @@ async fn run(state: AppState) {
             (Some(now), None) => previous = Some(now),
             (None, _) => live.publish(LiveCpuStatus::Unavailable, None, &kinds),
         }
-        if !live.interested() {
+        mirror_frame(&state, &mut mirrored);
+        if !watched(&state) {
             live.running.store(false, Ordering::SeqCst);
             // A request that arrived while stopping either sees `running` false and starts a new
             // task, or set its interest before this check and keeps this one going.
-            if !(live.interested() && !live.running.swap(true, Ordering::SeqCst)) {
+            if !(watched(&state) && !live.running.swap(true, Ordering::SeqCst)) {
                 return;
             }
         }
@@ -287,9 +347,7 @@ pub(crate) async fn get_live_cpu(
     }
     live.interest_ms
         .store(crate::client_drive::now_ms(), Ordering::SeqCst);
-    if !live.running.swap(true, Ordering::SeqCst) {
-        tokio::spawn(run(state.clone()));
-    }
+    ensure_running(&state);
     let current = live.frame.borrow().seq;
     // No cursor, or one from a restarted server (ahead of ours): answer with the current frame.
     let Some(after) = params.after.filter(|after| *after <= current) else {

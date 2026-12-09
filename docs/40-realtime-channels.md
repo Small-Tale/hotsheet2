@@ -188,3 +188,23 @@ two event sources.
 The client switch (stage 2) and removing `/ws/sync`, `/ws/poll` and the replaced long polls
 (stage 3) follow. `/ws/sync` stays until HS2-5K3XFW and HS2-3Z0TNH have also moved their kinds,
 because it still carries them.
+
+## 40.10 Demand-driven producers (HS2-5K3XFW, stage 1)
+
+A producer that costs something to run, such as a sampler or a file watch, runs only while some
+client wants its topic.
+
+- **Demand.** Each channel's hub tracks which topic patterns clients want
+  (`crates/hotsheet-server/src/realtime/demand.rs`).
+  - An open socket holds its subscriptions until it unsubscribes or closes.
+  - A long poll keeps its topics wanted for its wait plus a five-second linger, which covers the
+    gap until its next request.
+  - Producers call `AppState::realtime().wanted(channel, topic)`, and wait on
+    `subscribe_demand(channel)` for demand to appear. Nothing polls.
+- **Live CPU.** The `host` channel's `host_cpu` topic carries the newest live CPU frame as its
+  latest value, with the same shape as `GET /host-health/cpu`. The fast sampler runs while a
+  long poll asked within its idle window or a client follows `host_cpu`, and a new follower
+  starts it. A slow client gets the newest frame and never the stale ones.
+
+The Stats page still reads `GET /host-health/cpu`. Moving it, and the hardware and machine-capacity
+feeds, onto the `host` channel and removing those long polls are the next stages of HS2-5K3XFW.
