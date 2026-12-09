@@ -51,6 +51,17 @@ impl DirLock {
             Ok(None)
         }
     }
+
+    /// HS2-XQ4G12: take a shared hold, which only an exclusive holder refuses. Other
+    /// shared holders do not, so a check that something holds the lock exclusively never
+    /// mistakes another such check for a holder. `Ok(None)` means an exclusive holder.
+    pub(crate) fn try_acquire_shared(file: File) -> io::Result<Option<Self>> {
+        if try_lock_file_shared(&file)? {
+            Ok(Some(Self { file }))
+        } else {
+            Ok(None)
+        }
+    }
 }
 
 impl Drop for DirLock {
@@ -77,10 +88,20 @@ fn lock_file(file: &File) -> io::Result<()> {
 
 #[cfg(unix)]
 fn try_lock_file(file: &File) -> io::Result<bool> {
+    try_flock(file, libc::LOCK_EX)
+}
+
+#[cfg(unix)]
+fn try_lock_file_shared(file: &File) -> io::Result<bool> {
+    try_flock(file, libc::LOCK_SH)
+}
+
+#[cfg(unix)]
+fn try_flock(file: &File, mode: libc::c_int) -> io::Result<bool> {
     use std::os::fd::AsRawFd;
 
     // SAFETY: flock only borrows this live file descriptor for the duration of the call.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+    if unsafe { libc::flock(file.as_raw_fd(), mode | libc::LOCK_NB) } == 0 {
         return Ok(true);
     }
     let error = io::Error::last_os_error();
@@ -127,11 +148,25 @@ fn lock_file(file: &File) -> io::Result<()> {
 
 #[cfg(target_os = "windows")]
 fn try_lock_file(file: &File) -> io::Result<bool> {
+    try_lock_file_ex(
+        file,
+        windows_sys::Win32::Storage::FileSystem::LOCKFILE_EXCLUSIVE_LOCK,
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn try_lock_file_shared(file: &File) -> io::Result<bool> {
+    try_lock_file_ex(file, 0)
+}
+
+#[cfg(target_os = "windows")]
+fn try_lock_file_ex(
+    file: &File,
+    mode: windows_sys::Win32::Storage::FileSystem::LOCK_FILE_FLAGS,
+) -> io::Result<bool> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::ERROR_LOCK_VIOLATION;
-    use windows_sys::Win32::Storage::FileSystem::{
-        LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx,
-    };
+    use windows_sys::Win32::Storage::FileSystem::{LOCKFILE_FAIL_IMMEDIATELY, LockFileEx};
     use windows_sys::Win32::System::IO::OVERLAPPED;
 
     // SAFETY: an all-zero OVERLAPPED initializes a synchronous byte-range lock.
@@ -140,7 +175,7 @@ fn try_lock_file(file: &File) -> io::Result<bool> {
     let result = unsafe {
         LockFileEx(
             file.as_raw_handle(),
-            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+            mode | LOCKFILE_FAIL_IMMEDIATELY,
             0,
             u32::MAX,
             u32::MAX,
@@ -177,6 +212,11 @@ fn lock_file(_file: &File) -> io::Result<()> {
 
 #[cfg(not(any(unix, target_os = "windows")))]
 fn try_lock_file(_file: &File) -> io::Result<bool> {
+    Ok(true)
+}
+
+#[cfg(not(any(unix, target_os = "windows")))]
+fn try_lock_file_shared(_file: &File) -> io::Result<bool> {
     Ok(true)
 }
 

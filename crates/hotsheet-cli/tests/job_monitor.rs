@@ -388,7 +388,12 @@ fn racing_starts_leave_exactly_one_monitor() {
         let handles: Vec<_> = (0..4).map(|_| scope.spawn(|| fx.start(&[]))).collect();
         handles
             .into_iter()
-            .map(|handle| handle.join().unwrap())
+            // HS2-XQ4G12: a racing start's own panic message, not `Any`.
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
             .collect()
     });
     let owner = &outputs[0]["monitor"]["owner"];

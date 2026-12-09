@@ -17,6 +17,9 @@ const LOCK_FILE: &str = ".monitor.lock";
 const INFO_FILE: &str = ".monitor.json";
 const STOP_FILE: &str = ".monitor.stop";
 const MAX_INFO_BYTES: u64 = 4096;
+/// HS2-XQ4G12: how long a claim keeps retrying while only status reads hold the lock.
+/// A status read holds it for microseconds, so only a steady stream of them reaches this.
+const CLAIM_PAST_READS: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// What a running monitor publishes about itself. The PID is diagnostic only.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -64,7 +67,7 @@ impl MonitorSlot {
 
     /// Become the machine's monitor. `Ok(None)` means another monitor already is.
     pub fn try_claim(&self, info: &MonitorInfo) -> io::Result<Option<MonitorClaim>> {
-        let Some(lock) = DirLock::try_acquire(self.lock_file()?)? else {
+        let Some(lock) = self.try_lock_past_reads()? else {
             return Ok(None);
         };
         // A request left for an earlier monitor must not stop this one.
@@ -82,13 +85,39 @@ impl MonitorSlot {
     }
 
     /// Whether a monitor is running. Never blocks and never disturbs a running monitor.
+    /// HS2-XQ4G12: it reads with a shared hold, which only the monitor's exclusive one
+    /// refuses. Under the exclusive hold it took before, a status read racing a start was
+    /// itself mistaken for a monitor: by another status read, which then started none,
+    /// and by the starting monitor, which then exited, so no monitor ran at all.
     pub fn state(&self) -> io::Result<SlotState> {
         if !self.dir.is_dir() {
             return Ok(SlotState::Free);
         }
-        match DirLock::try_acquire(self.lock_file()?)? {
+        match DirLock::try_acquire_shared(self.lock_file()?)? {
             Some(_free) => Ok(SlotState::Free),
             None => Ok(SlotState::Held(self.read_info())),
+        }
+    }
+
+    /// HS2-XQ4G12: the exclusive lock, unless a monitor holds it. A lock that is busy
+    /// but grants a shared hold is held only by status reads, which let go at once, so
+    /// the claim tries again rather than leave the machine without a monitor.
+    fn try_lock_past_reads(&self) -> io::Result<Option<DirLock>> {
+        let deadline = std::time::Instant::now() + CLAIM_PAST_READS;
+        loop {
+            if let Some(lock) = DirLock::try_acquire(self.lock_file()?)? {
+                return Ok(Some(lock));
+            }
+            if DirLock::try_acquire_shared(self.lock_file()?)?.is_none() {
+                return Ok(None);
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "status reads kept the Job monitor slot busy",
+                ));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
 
@@ -184,11 +213,15 @@ pub fn ensure_monitor_running(
     if let SlotState::Held(Some(info)) = slot.state()? {
         return Ok((info, false));
     }
-    let started = slot.state()? == SlotState::Free;
     // HS2-R49D43: a monitor that was killed leaves its info behind. The new one takes the
     // lock a moment before it replaces that info, and in between the slot read as held
     // by the dead monitor, so the start reported the dead monitor as the one it started.
-    let stale = if started { slot.read_info() } else { None };
+    // HS2-XQ4G12: the info is read before the slot is seen free, so it can only be a
+    // monitor's that has gone. Read after, it could be a monitor another start launched
+    // in between, which this start then waited past until it timed out.
+    let previous = slot.read_info();
+    let started = slot.state()? == SlotState::Free;
+    let stale = if started { previous } else { None };
     if started {
         spawn()?;
     }
@@ -353,6 +386,47 @@ mod tests {
         assert_eq!(found, info("monitor-new"));
         drop(release);
         monitor.lock().unwrap().take().unwrap().join().unwrap();
+    }
+
+    /// HS2-XQ4G12: a status read in progress is no monitor. Another status read still
+    /// finds the slot free, and a starting monitor waits it out and claims the slot,
+    /// rather than leaving as though another monitor served the machine.
+    #[test]
+    fn hs2_xq4g12_a_status_read_in_progress_is_not_a_monitor() {
+        let home = tempfile::tempdir().unwrap();
+        let slot = MonitorSlot::at(home.path());
+        assert_eq!(slot.state().unwrap(), SlotState::Free);
+        // What `state()` holds while it reads.
+        let reading = DirLock::try_acquire_shared(slot.lock_file().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(slot.state().unwrap(), SlotState::Free);
+
+        let claiming = slot.clone();
+        let (claimed, is_claimed) = std::sync::mpsc::channel();
+        let monitor = std::thread::spawn(move || {
+            let claim = claiming.try_claim(&info("monitor-a")).unwrap();
+            claimed.send(claim.is_some()).unwrap();
+            claim
+        });
+        // The claim waits while the read holds the lock, and succeeds once it lets go.
+        assert!(
+            is_claimed
+                .recv_timeout(std::time::Duration::from_millis(100))
+                .is_err(),
+            "the claim gave up or took the lock under a status read"
+        );
+        drop(reading);
+        assert!(is_claimed.recv().unwrap(), "the claim was turned away");
+        let claim = monitor.join().unwrap().unwrap();
+        assert_eq!(
+            slot.state().unwrap(),
+            SlotState::Held(Some(info("monitor-a")))
+        );
+        // A real monitor still turns the next claim away at once.
+        assert!(slot.try_claim(&info("monitor-b")).unwrap().is_none());
+        drop(claim);
+        assert_eq!(slot.state().unwrap(), SlotState::Free);
     }
 
     #[test]

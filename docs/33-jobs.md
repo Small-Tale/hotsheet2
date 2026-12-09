@@ -354,6 +354,13 @@ choice are a fixed cost and one place to apply backoff: the number of watched
 operations does not change the number of processes or directory watchers, and a
 provider's rate budget is spent by one poller. The cost of the choice is that a
 monitor crash stalls every watch Job at once; the next start recovers them all.
+A status read takes only a shared hold on that lock, which the monitor's
+exclusive hold refuses and other status reads do not (HS2-XQ4G12). A starting
+monitor that finds the lock busy with status reads alone retries for up to 5
+seconds, rather than leaving as though another monitor ran. Racing starts
+therefore always end with one monitor. A start reads the previous monitor's
+details before it checks that the slot is free, so it never mistakes a monitor
+that another start launched meanwhile for a dead one.
 Measured on macOS arm64 with a debug build: about 18 MB resident, and about 10 ms
 of processor time in 45 seconds while watching one waiting Job, which made 3 polls
 and 2 lease renewals in that time. A monitor with no Job to serve exits after 30
