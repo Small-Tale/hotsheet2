@@ -346,6 +346,36 @@ fn hs2_xy0vtn_a_crash_fails_the_call_backs_off_and_restarts() {
     assert_ne!(running_pid(&host), first);
 }
 
+/// HS2-N2D8GH: the caller learns of a crash before the reader thread collects the
+/// closed connection. In that window the status already reports the backoff (never
+/// Stopped) and a call is refused with the backoff's retry hint, not "closing".
+#[test]
+fn hs2_n2d8gh_a_call_right_after_a_crash_sees_the_backoff() {
+    let f = fixture();
+    let mut config = config(&f);
+    // Long enough that the backoff cannot lapse between the crash and the checks.
+    config.backoff_initial = Duration::from_secs(30);
+    config.backoff_max = Duration::from_secs(30);
+    config.circuit_crashes = 10;
+    let host = host_with(&f, config, &[]);
+    for round in 0..200 {
+        echo(&host, "up").expect("start");
+        exit(&host);
+        let status = host.status(ID);
+        assert!(
+            matches!(status, Some(PluginStatus::BackingOff { .. })),
+            "round {round}: status right after the crash was {status:?}"
+        );
+        let refused = echo(&host, "too soon").expect_err("backing off");
+        assert_eq!(refused.code, code::UNAVAILABLE);
+        assert!(
+            refused.retry_after_seconds.is_some(),
+            "round {round}: refused without a retry hint: {refused:?}"
+        );
+        assert!(host.reset(ID), "reset clears the backoff");
+    }
+}
+
 #[test]
 fn hs2_xy0vtn_repeated_crashes_open_the_circuit_until_reset() {
     let f = fixture();

@@ -54,6 +54,10 @@ pub const ALLOWED_ENV: &[&str] = &[
 /// Plugin data directories, relative to the machine's Hot Sheet home.
 pub const PLUGIN_DATA_DIR: &str = "plugin-data";
 
+/// How long a call waits for the reader thread to collect a connection that closed on
+/// its own (HS2-N2D8GH); it normally takes microseconds.
+const CLOSE_COLLECT_WAIT: Duration = Duration::from_secs(5);
+
 /// Supervisor settings. [`HostConfig::new`] gives the documented defaults.
 #[derive(Clone, Debug)]
 pub struct HostConfig {
@@ -670,11 +674,25 @@ impl PluginHost {
                     slot.id
                 )));
             }
-            if let Some(conn) = &state.conn {
+            if let Some(conn) = state.conn.clone() {
                 if conn.is_open() {
-                    return Ok(conn.clone());
+                    return Ok(conn);
                 }
-                return Err(PluginError::unavailable("plugin process is closing"));
+                // HS2-N2D8GH: every supervisor shutdown takes the connection out of the
+                // slot first, so one still here closed on its own and its reader thread
+                // is about to collect it (and record a crash). Wait for that instead of
+                // refusing a caller that already saw the matching status.
+                let (next, settled) = slot
+                    .changed
+                    .wait_timeout_while(state, CLOSE_COLLECT_WAIT, |state| {
+                        state.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, &conn))
+                    })
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                state = next;
+                if settled.timed_out() {
+                    return Err(PluginError::unavailable("plugin process is closing"));
+                }
+                continue;
             }
             if state.starting {
                 state = slot
@@ -949,11 +967,22 @@ fn status_of(state: &SlotState) -> PluginStatus {
             reason: reason.clone(),
         };
     }
-    if let Some(conn) = state.conn.as_ref().filter(|c| c.is_open()) {
-        return PluginStatus::Running {
-            pid: conn.pid,
-            transport: conn.transport,
-            plugin_version: conn.plugin_version.clone(),
+    if let Some(conn) = &state.conn {
+        if conn.is_open() {
+            return PluginStatus::Running {
+                pid: conn.pid,
+                transport: conn.transport,
+                plugin_version: conn.plugin_version.clone(),
+            };
+        }
+        // HS2-N2D8GH: closed on its own but not yet collected by its reader thread,
+        // which is about to record the crash. Report the backoff it will start rather
+        // than Stopped, which would invite a call the slot cannot take yet.
+        return PluginStatus::BackingOff {
+            retry_in: state.next_backoff,
+            last_error: conn
+                .close_reason()
+                .unwrap_or_else(|| "it stopped".to_owned()),
         };
     }
     if let Some(until) = state.backoff_until {
