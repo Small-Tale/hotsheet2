@@ -1393,9 +1393,10 @@ fast for an idle client. Two rules follow:
   `browser-full-report` merges the shard blobs into one HTML
   report (artifact `playwright-report-full`) and prints the slowest browser tests via
   `scripts/test-profile.mjs`. It then lists the suite again and requires every listed test
-  exactly once in the merged report (`playwright-shard-plan.mjs verify`). Refresh the timings
-  as [29](29-affected-local-verification.md) describes when the plan summary warns that over
-  10% of tests are unmeasured. The shards install only Chromium and WebKit, cached under
+  exactly once in the merged report (`playwright-shard-plan.mjs verify`), then warns when the
+  measured shard totals drift apart (`playwright-shard-plan.mjs drift`, HS2-TZ98BM). Refresh the
+  timings with `scripts/playwright-shard-timings-refresh.mjs` as
+  [29](29-affected-local-verification.md) describes. The shards install only Chromium and WebKit, cached under
   `~/.cache/ms-playwright` per Playwright version, with three bounded install attempts.
   An attempt that times out ends the job because a privileged `apt-get` child can survive
   `npx` and hold the dpkg lock; ordinary failures still retry. The full-shard timeout is

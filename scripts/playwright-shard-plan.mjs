@@ -287,9 +287,51 @@ export function verifyMergedReport(listReport, mergedReport) {
   return listed.length;
 }
 
+// HS2-TZ98BM: when stale timings start to unbalance the shards. Coverage never depends on them.
+// Each shard runs on its own runner, and runner speed alone varies about 20% (HS2-ZZ17V8), so a
+// single warning can be noise; a warning repeated across green runs means drift.
+export const DRIFT_SPREAD_LIMIT = 0.2;
+export const UNMEASURED_LIMIT = 0.1;
+
+/**
+ * Replan this run's listed tests from the checked-in timings and compare each planned shard with
+ * the first-attempt durations the merged report measured. `spread` is (heaviest - lightest) /
+ * heaviest of the measured shard totals; `refresh` lists why the timings should be regenerated.
+ */
+export function shardDrift(listReport, mergedReport, manifest, total) {
+  const { tests, shards, coverage } = planShards(listReport, manifest, total);
+  const measured = new Map();
+  for (const test of listedTests(mergedReport)) {
+    const first = test.results.find((result) => (result.retry ?? 0) === 0);
+    if (first && Number.isFinite(first.duration)) measured.set(testKey(test), first.duration);
+  }
+  const rows = shards.map((shard) => {
+    const members = shard.units.flatMap((unit) => unit.tests);
+    const durations = members.map((test) => measured.get(testKey(test))).filter((ms) => ms !== undefined);
+    return {
+      index: shard.index,
+      tests: members.length,
+      plannedMs: shard.weightMs,
+      actualMs: durations.reduce((sum, ms) => sum + ms, 0),
+      unreported: members.length - durations.length,
+    };
+  });
+  const actual = rows.map((row) => row.actualMs);
+  const heaviest = Math.max(...actual);
+  const spread = heaviest > 0 ? (heaviest - Math.min(...actual)) / heaviest : 0;
+  const unmeasured = coverage.estimated / tests.length;
+  const refresh = [];
+  if (spread > DRIFT_SPREAD_LIMIT)
+    refresh.push(`measured shard totals differ by ${(spread * 100).toFixed(0)}% (limit ${DRIFT_SPREAD_LIMIT * 100}%)`);
+  if (unmeasured > UNMEASURED_LIMIT)
+    refresh.push(`${(unmeasured * 100).toFixed(0)}% of listed tests lack timings (limit ${UNMEASURED_LIMIT * 100}%)`);
+  return { rows, coverage, spread, unmeasured, refresh };
+}
+
 const minutes = (ms, workers) => (ms / workers / 60_000).toFixed(1);
 
-function progressFilesUnder(paths) {
+/** Read every `.jsonl` progress file under the given paths, in sorted path order. */
+export function progressFilesUnder(paths) {
   const files = [];
   const visit = (path) => {
     if (statSync(path).isDirectory()) for (const entry of readdirSync(path).sort()) visit(join(path, entry));
@@ -339,7 +381,7 @@ function main(argv) {
     ].join('\n');
     console.log(summary);
     if (one('summary')) appendFileSync(resolve(one('summary')), `${summary}\n`);
-    if (coverage.estimated > tests.length * 0.1)
+    if (coverage.estimated > tests.length * UNMEASURED_LIMIT)
       console.log('::warning::Over 10% of browser tests lack measured durations; refresh the shard timings (docs/29).');
     if (one('github-output'))
       appendFileSync(resolve(one('github-output')), `selection=${selection.option}=${resolve(one('out'))}\n`);
@@ -361,12 +403,41 @@ function main(argv) {
     console.log(`Wrote ${count} browser test durations to ${one('out')}.`);
     return;
   }
+  if (command === 'drift') {
+    const total = Number(one('total'));
+    const workers = Number(one('workers') ?? 2);
+    const manifest = checkManifest(readFileSync(resolve(one('timings')), 'utf8'));
+    const drift = shardDrift(readJson(one('list')), readJson(one('report')), manifest, total);
+    const summary = [
+      '### Browser shard timing drift (HS2-TZ98BM)',
+      '',
+      `${drift.coverage.measured} listed tests measured, ${drift.coverage.estimated} estimated; measured shard spread ${(drift.spread * 100).toFixed(0)}%.`,
+      '',
+      '| Shard | Tests | Planned minutes | First-attempt minutes |',
+      '| ---: | ---: | ---: | ---: |',
+      ...drift.rows.map(
+        (row) =>
+          `| ${row.index} | ${row.tests} | ${minutes(row.plannedMs, workers)} | ${minutes(row.actualMs, workers)}${row.unreported ? ` (${row.unreported} unreported)` : ''} |`,
+      ),
+      '',
+    ].join('\n');
+    console.log(summary);
+    if (one('summary')) appendFileSync(resolve(one('summary')), `${summary}\n`);
+    // A warning, never a failure: stale timings only unbalance the shards.
+    if (drift.refresh.length)
+      console.log(
+        `::warning::Refresh the browser shard timings with scripts/playwright-shard-timings-refresh.mjs (docs/29): ${drift.refresh.join('; ')}.`,
+      );
+    return;
+  }
   if (command === 'verify') {
     const count = verifyMergedReport(readJson(one('list')), readJson(one('report')));
     console.log(`Every one of ${count} listed browser tests ran in exactly one shard.`);
     return;
   }
-  throw new Error('Usage: playwright-shard-plan.mjs plan|timings|verify (see docs/29-affected-local-verification.md).');
+  throw new Error(
+    'Usage: playwright-shard-plan.mjs plan|timings|drift|verify (see docs/29-affected-local-verification.md).',
+  );
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

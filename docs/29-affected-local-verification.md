@@ -853,11 +853,35 @@ whether Playwright finalized and how long the shard ran. The progress file
 is diagnostic evidence alongside the blob report.
 
 The same progress files feed the duration-balanced shard plan (HS2-ZZ17V8,
-[12](12-code-organization-and-testing.md)). Refresh
-`.github/playwright-shard-timings.json` when a shard's plan summary warns
-that over 10% of browser tests lack measurements, or when green shard times
-drift more than a few minutes apart. Download every shard's progress from
-several recent green `main` runs, then regenerate:
+[12](12-code-organization-and-testing.md)). After the coverage check, the
+merged-report job's "Browser shard timing drift" step (HS2-TZ98BM) replans
+the run's listed tests from `.github/playwright-shard-timings.json`. It then
+compares each planned shard with that run's measured first-attempt
+durations and writes a planned-against-measured table to the step summary.
+The step emits a warning, never a failure, when:
+
+- the heaviest and lightest measured shard totals differ by more than 20%; or
+- more than 10% of listed tests have no measured timing. Each shard's plan
+  summary also gives this warning.
+
+Each shard runs on its own runner, and runner speed alone varies by about
+20%, so one warning can be noise. When the warning repeats across green
+`main` runs, refresh the timings in a normal ticket commit:
+
+```sh
+node scripts/playwright-shard-timings-refresh.mjs
+```
+
+The script lists the newest successful `CI` push runs on `main` with `gh`. It
+downloads each run's `playwright-progress-*` artifacts and skips runs whose
+artifacts have passed their 7-day retention. It regenerates the file from the
+five newest runs that still have progress, and fails if fewer than three do.
+Use `--runs <n>` to change the count, or repeat `--run <id>` to pin exact
+runs. Every pinned run must have progress. The source line lists the run ids
+in ascending order, so the same runs always produce byte-identical output.
+The script prints how many tests were added, removed or changed by more than
+25%. It never commits or pushes; review the diff and commit it like any other
+change. The manual equivalent is still available:
 
 ```sh
 gh run download <run-id> -p 'playwright-progress-*' -D target/shard-timings/<run-id>

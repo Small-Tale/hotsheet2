@@ -223,6 +223,19 @@ canonical checked-in timings, and merged-report missing, repeated and extra test
 being read as a spec filter. A real `--test-list` and `--test-list-invert` listing of all
 six plans covered the 1829 current tests exactly once. The first main CI run measures
 real shard times.
+HS2-TZ98BM makes the timing refresh routine, with tests in the same file. The drift
+tests use synthetic reports to check four cases: a steady run raises no refresh, a
+slowed test pushes the measured spread past 20%, only first attempts count, and an
+unreported test is counted separately. They also check that a manifest missing more
+than 10% of the listed tests asks for a refresh. The refresh tests use a fake `gh`.
+They select only green `main` push runs, newest first and deduplicated, and skip a run
+whose progress artifacts have expired. They check that the same runs pinned in another
+order produce byte-identical canonical output, and that temporary downloads are removed.
+A pinned expired run and too few usable runs are both refused. A pin test keeps the
+warning-only drift step after the merged-report coverage check. Real checks: a `gh`
+refresh of five green runs from 2026-12-08 and 2026-12-09, repeated with the same runs
+pinned, produced byte-identical files. A drift run against the merged report of
+held-out run 48210973072 showed a 2% measured spread across six planned shards.
 
 HS2-VK3FC7 exercises the actual Ubuntu archive configuration script with
 isolated APT files and deterministic index responses. The healthy primary,

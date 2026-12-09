@@ -17,6 +17,7 @@ import ShardProgressReporter from './playwright-shard-progress.mjs';
 import {
   assignShards,
   checkManifest,
+  DRIFT_SPREAD_LIMIT,
   describable,
   describe,
   formatManifest,
@@ -25,11 +26,14 @@ import {
   parseDescription,
   planShards,
   proveSelections,
+  shardDrift,
   shardSelection,
   timingManifest,
   timingModel,
+  UNMEASURED_LIMIT,
   verifyMergedReport,
 } from './playwright-shard-plan.mjs';
+import { manifestChanges, refreshTimings, selectRuns, timingSource } from './playwright-shard-timings-refresh.mjs';
 import { verifyPlaywrightShards } from './verify-playwright-shards.mjs';
 
 function fixture(shards) {
@@ -406,4 +410,182 @@ test('HS2-ZZ17V8 requires every listed test exactly once in the merged report', 
   assert.throws(() => verifyMergedReport(list, repeated), /ran in more than one shard.*h\.spec\.ts › one/);
   const extra = listReport({ 'h.spec.ts': ['one', 'two', 'four', { describe: 'group', tests: ['three'] }] });
   assert.throws(() => verifyMergedReport(list, extra), /1 merged-report tests were not in the list/);
+});
+
+// HS2-TZ98BM: routine timing refresh. Synthetic reports and a fake `gh`; no network.
+const withResults = (report, resultsOf) => {
+  const copy = structuredClone(report);
+  const visit = (suite) => {
+    for (const spec of suite.specs ?? []) for (const entry of spec.tests) entry.results = resultsOf(spec.title);
+    for (const child of suite.suites ?? []) visit(child);
+  };
+  for (const file of copy.suites) visit(file);
+  return copy;
+};
+
+test('HS2-TZ98BM reports measured shard drift and asks for a refresh only past its limits', () => {
+  const list = listReport({ 'd.spec.ts': ['one', 'two', 'three', 'four'] });
+  const manifest = manifestFor({
+    'd.spec.ts-0': 10_000,
+    'd.spec.ts-1': 10_000,
+    'd.spec.ts-2': 10_000,
+    'd.spec.ts-3': 10_000,
+  });
+  const steady = shardDrift(
+    list,
+    withResults(list, () => [{ retry: 0, duration: 10_000 }]),
+    manifest,
+    2,
+  );
+  assert.deepEqual(
+    steady.rows.map((row) => [row.tests, row.plannedMs, row.actualMs, row.unreported]),
+    [
+      [2, 20_000, 20_000, 0],
+      [2, 20_000, 20_000, 0],
+    ],
+  );
+  assert.equal(steady.spread, 0);
+  assert.deepEqual(steady.refresh, []);
+
+  // 'one' slowed threefold and only its first attempt counts; 'four' reported no result.
+  const plan = planShards(list, manifest, 2);
+  assert.notEqual(shardOf(plan, 'one'), shardOf(plan, 'four'));
+  const drifted = shardDrift(
+    list,
+    withResults(list, (title) => {
+      if (title === 'one')
+        return [
+          { retry: 0, duration: 30_000 },
+          { retry: 1, duration: 90_000 },
+        ];
+      return title === 'four' ? [] : [{ retry: 0, duration: 10_000 }];
+    }),
+    manifest,
+    2,
+  );
+  const slow = drifted.rows[shardOf(plan, 'one') - 1];
+  const other = drifted.rows[shardOf(plan, 'four') - 1];
+  assert.deepEqual([slow.actualMs, slow.unreported], [40_000, 0]);
+  assert.deepEqual([other.actualMs, other.unreported], [10_000, 1]);
+  assert.equal(drifted.spread, 0.75);
+  assert.ok(drifted.spread > DRIFT_SPREAD_LIMIT);
+  assert.deepEqual(drifted.refresh, ['measured shard totals differ by 75% (limit 20%)']);
+
+  const unmeasured = shardDrift(
+    list,
+    withResults(list, () => [{ retry: 0, duration: 10_000 }]),
+    manifestFor({ 'd.spec.ts-0': 10_000, 'd.spec.ts-1': 10_000, 'd.spec.ts-2': 10_000 }),
+    2,
+  );
+  assert.equal(unmeasured.unmeasured, 0.25);
+  assert.equal(unmeasured.spread, 0);
+  assert.deepEqual(unmeasured.refresh, ['25% of listed tests lack timings (limit 10%)']);
+  assert.equal(UNMEASURED_LIMIT, 0.1);
+});
+
+test('HS2-TZ98BM selects the newest green main push runs and names them in ascending order', () => {
+  const runs = [
+    { databaseId: 30, conclusion: 'success', event: 'push', headBranch: 'main' },
+    { databaseId: 50, conclusion: 'failure', event: 'push', headBranch: 'main' },
+    { databaseId: 40, conclusion: 'success', event: 'pull_request', headBranch: 'main' },
+    { databaseId: 45, conclusion: 'success', event: 'push', headBranch: 'integration' },
+    { databaseId: 20, conclusion: 'success', event: 'push', headBranch: 'main' },
+    { databaseId: 35, conclusion: 'success', event: 'push', headBranch: 'main' },
+    { databaseId: 35, conclusion: 'success', event: 'push', headBranch: 'main' },
+  ];
+  assert.deepEqual(selectRuns(runs, 2), [35, 30]);
+  assert.deepEqual(selectRuns(runs, 9), [35, 30, 20]);
+  assert.equal(timingSource([35, 30, 20]), 'median first-attempt duration from main CI runs 20 30 35');
+});
+
+function fakeGh(progressByRun, listed) {
+  const calls = [];
+  const dirs = [];
+  const gh = (args) => {
+    calls.push(args.slice(0, 2).join(' '));
+    if (args[0] === 'run' && args[1] === 'list') return JSON.stringify(listed);
+    if (args[0] === 'run' && args[1] === 'download') {
+      const dir = args[args.indexOf('-D') + 1];
+      dirs.push(dir);
+      const shards = progressByRun[Number(args[2])];
+      if (!shards) throw new Error('no valid artifacts found to download');
+      for (const [shard, records] of Object.entries(shards)) {
+        mkdirSync(resolve(dir, `playwright-progress-${shard}`), { recursive: true });
+        writeFileSync(
+          resolve(dir, `playwright-progress-${shard}`, `playwright-progress-${shard}.jsonl`),
+          records.map((record) => JSON.stringify(record)).join('\n'),
+        );
+      }
+      return '';
+    }
+    throw new Error(`unexpected gh ${args.join(' ')}`);
+  };
+  return { gh, calls, dirs };
+}
+
+const attemptEnd = (id, durationMs, retry = 0) => ({
+  event: 'attempt-end',
+  id,
+  file: 'e.spec.ts',
+  retry,
+  status: 'passed',
+  durationMs,
+});
+
+test('HS2-TZ98BM refreshes timings deterministically from green runs and skips expired artifacts', () => {
+  const progressByRun = {
+    101: { 1: [attemptEnd('x', 4_000)], 2: [attemptEnd('y', 2_000), attemptEnd('y', 80_000, 1)] },
+    102: { 1: [attemptEnd('x', 6_000), attemptEnd('y', 2_200)] },
+    104: { 6: [attemptEnd('x', 5_000), attemptEnd('z', 900)] },
+  };
+  const listed = [101, 102, 103, 104].map((databaseId) => ({
+    databaseId,
+    conclusion: 'success',
+    event: 'push',
+    headBranch: 'main',
+  }));
+  const first = fakeGh(progressByRun, listed);
+  const refreshed = refreshTimings({ gh: first.gh, count: 3, minimum: 3 });
+  assert.deepEqual(refreshed.used, [104, 102, 101]);
+  assert.deepEqual(refreshed.skipped, [103]);
+  assert.deepEqual(refreshed.manifest, {
+    version: 1,
+    source: 'median first-attempt duration from main CI runs 101 102 104',
+    files: { 'e.spec.ts': { x: 5_000, y: 2_100, z: 900 } },
+  });
+  assert.equal(first.calls[0], 'run list');
+  assert.ok(first.dirs.length === 4 && first.dirs.every((dir) => !existsSync(dir)), 'temp downloads are removed');
+
+  // The same runs, pinned in another order, give byte-identical checked-in output.
+  const pinned = refreshTimings({ gh: fakeGh(progressByRun, []).gh, runIds: [101, 104, 102] });
+  assert.equal(formatManifest(pinned.manifest), formatManifest(refreshed.manifest));
+  assert.equal(checkManifest(formatManifest(pinned.manifest)).files['e.spec.ts'].y, 2_100);
+
+  assert.throws(
+    () => refreshTimings({ gh: fakeGh(progressByRun, []).gh, runIds: [101, 103] }),
+    /Run 103 has no playwright-progress artifacts/,
+  );
+  assert.throws(
+    () => refreshTimings({ gh: fakeGh(progressByRun, listed).gh, count: 5, minimum: 4 }),
+    /Only 3 green main runs still have shard progress \(need 4\); skipped 103/,
+  );
+});
+
+test('HS2-TZ98BM summarizes what a refresh changed', () => {
+  const before = { version: 1, source: 'a', files: { 'a.spec.ts': { k: 1_000, m: 1_000, gone: 500 } } };
+  const after = { version: 1, source: 'b', files: { 'a.spec.ts': { k: 1_200, m: 2_000, fresh: 700 } } };
+  assert.deepEqual(manifestChanges(before, after), { added: 1, removed: 1, changed: 1, total: 3 });
+  assert.deepEqual(manifestChanges(undefined, after), { added: 3, removed: 0, changed: 0, total: 3 });
+});
+
+test('HS2-TZ98BM runs the warning-only drift check after the merged-report coverage check', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  assert.ok(
+    workflow.indexOf('name: Browser shard timing drift') >
+      workflow.indexOf('name: Require every listed browser test exactly once'),
+  );
+  assert.match(
+    workflow,
+    /playwright-shard-plan\.mjs drift --list "\$\{\{ runner\.temp \}\}\/playwright-list\.json" \\\n\s+--report playwright-report\.json --timings \.\.\/\.\.\/\.github\/playwright-shard-timings\.json --total 6/,
+  );
 });

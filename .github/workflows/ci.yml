@@ -681,6 +681,15 @@ jobs:
           npx playwright test --list --reporter=json > /dev/null
           node ../../scripts/playwright-shard-plan.mjs verify --list "$PLAYWRIGHT_JSON_OUTPUT_FILE" --report playwright-report.json
 
+      # HS2-TZ98BM: compare the planned shards with this run's measured durations and warn (never
+      # fail) when the checked-in timings need a refresh (docs/29).
+      - name: Browser shard timing drift
+        working-directory: clients/web
+        run: |
+          node ../../scripts/playwright-shard-plan.mjs drift --list "${{ runner.temp }}/playwright-list.json" \
+            --report playwright-report.json --timings ../../.github/playwright-shard-timings.json --total 6 \
+            --summary "$GITHUB_STEP_SUMMARY"
+
   # HS2-2ZE24K: the vitest suites that drive the real local servers run only with
   # HOTSHEET_LIVE_SERVER=1, so the check job skips them and they drifted unnoticed (HS2-NTCH1J).
   # This bounded job runs them off the check job's critical path. It starts non-gating
