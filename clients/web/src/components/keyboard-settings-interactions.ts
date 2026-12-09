@@ -44,12 +44,14 @@ export function wireKeyboardSettings(root: HTMLElement, bindings: KeyboardSettin
 
   function setCapturing(id: string | undefined) {
     capturingId.value = id;
-    if (id !== undefined)
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() =>
-          root.querySelector<HTMLElement>(scoped(`[data-shortcut-capture="${CSS.escape(id)}"]`))?.focus(),
-        ),
-      );
+    if (id === undefined) return;
+    // Escape now: the frames below can run after the root (or a test's DOM) is gone.
+    const selector = scoped(`[data-shortcut-capture="${CSS.escape(id)}"]`);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (root.isConnected) root.querySelector<HTMLElement>(selector)?.focus();
+      }),
+    );
   }
   function save(next: Record<string, ShortcutChord>) {
     overrides.value = next;
