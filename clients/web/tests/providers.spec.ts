@@ -44687,6 +44687,112 @@ test('bounds app renders during a sustained conversation stream (HS2-0PFQ8V)', a
   await page.screenshot({ path: testInfo.outputPath('conversation-stream-wide.png') });
 });
 
+// HS2-G2AN7J: a chunk that only adds text writes into the streaming bubble, not a whole-app render.
+// The transcript must still end complete and in order, follow its end while pinned, and leave a
+// scrolled-back reader where they are.
+test('streams output into its own bubble without re-rendering the app per chunk (HS2-G2AN7J)', async ({ page }) => {
+  await mockProject(page);
+  let connectionId: string | undefined,
+    cursor = 0;
+  const sockets: import('@playwright/test').WebSocketRoute[] = [];
+  await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
+  page.on('request', (request) => {
+    const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
+    if (match && request.method() === 'POST') connectionId = decodeURIComponent(match[1]);
+  });
+  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
+    sockets.push(route);
+    route.onClose(() => {
+      const index = sockets.indexOf(route);
+      if (index >= 0) sockets.splice(index, 1);
+    });
+  });
+  await page.goto('/');
+  await openMockedProject(page);
+  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+  const drawer = page.locator('[data-component="terminal-drawer"]');
+  await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+  await drawer.locator('[data-terminal-drawer-create]').getByText('AI Chat').click();
+  const composer = drawer.getByRole('textbox', { name: 'Message Codex' }),
+    transcript = drawer.locator('.ai-conversation__transcript');
+  await composer.fill('Start a long streamed answer');
+  await composer.press('Enter');
+  await expect.poll(() => connectionId).toBeTruthy();
+  const send = (event: Record<string, unknown>) => {
+    cursor += 1;
+    sockets[0].send(
+      JSON.stringify({
+        cursor,
+        store: '/work/demo.hs2',
+        kind: 'turn_event',
+        id: connectionId,
+        slug: 'codex',
+        turn: { connection_id: connectionId, event },
+      }),
+    );
+  };
+  const chunk = (index: number) => `\n\nParagraph ${index} of the streamed answer, long enough to wrap in the drawer.`;
+  // The first chunk replaces the awaiting spinner, which is an app render.
+  send({ type: 'output', content: 'Answer start.' });
+  const bubble = drawer.locator('[data-conversation-stream]');
+  await expect(bubble).toContainText('Answer start.');
+  const atEnd = () =>
+    transcript.evaluate((element) => element.scrollTop + element.clientHeight >= element.scrollHeight - 2);
+  // Let the first chunk's renders settle before counting.
+  await page.waitForTimeout(1_200);
+  await resetRenderMetrics(page);
+  await bubble.evaluate((element) => {
+    (window as typeof window & { __streamBubble?: Element }).__streamBubble = element;
+  });
+  // Pinned: the transcript follows its end. A chunk every 60 ms, with a burst of two now and then
+  // as one stream batch carries; before HS2-G2AN7J each of these rendered the whole app.
+  for (let index = 1; index <= 12; index += 1) {
+    send({ type: 'output', content: chunk(index) });
+    if (index % 4 !== 0) await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+  await expect(bubble).toContainText('Paragraph 12 of the streamed answer');
+  expect(await transcript.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  await expect.poll(atEnd).toBe(true);
+  // Twelve chunks over about 0.6 s render the app at most for the trailing catch-up and the turn clock.
+  expect((await renderMetrics(page))?.passes).toBeLessThanOrEqual(2);
+  expect(
+    await bubble.evaluate(
+      (element) => element === (window as typeof window & { __streamBubble?: Element }).__streamBubble,
+    ),
+  ).toBe(true);
+
+  // A reader who scrolls back stays put while more text streams in.
+  await transcript.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await page.waitForTimeout(100);
+  for (let index = 13; index <= 18; index += 1) send({ type: 'output', content: chunk(index) });
+  await expect(bubble).toContainText('Paragraph 18 of the streamed answer');
+  await page.waitForTimeout(100);
+  expect(await transcript.evaluate((element) => element.scrollTop)).toBe(0);
+
+  // Back at the end it follows again. The turn ends, and the final render owns the bubble.
+  await transcript.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await page.waitForTimeout(100);
+  for (let index = 19; index <= 20; index += 1) send({ type: 'output', content: chunk(index) });
+  await expect(bubble).toContainText('Paragraph 20 of the streamed answer');
+  await expect.poll(atEnd).toBe(true);
+  send({ type: 'done', reason: 'completed' });
+  await expect(drawer.locator('[data-conversation-stream]')).toHaveCount(0);
+  const answer = drawer.locator('.ai-conversation__message--assistant').last();
+  await expect(answer).toHaveAttribute('data-status', 'completed');
+  await expect(answer.locator('[data-morph-skip-children]')).toHaveCount(0);
+  expect(await answer.locator('.markdown-preview p').allTextContents()).toEqual([
+    'Answer start.',
+    ...Array.from({ length: 20 }, (_, index) => chunk(index + 1).trim()),
+  ]);
+  await expect.poll(atEnd).toBe(true);
+});
+
 test('keeps an accepted new conversation turn streaming after an older idle connection snapshot resolves (HS2-AZVE3P)', async ({
   page,
 }) => {

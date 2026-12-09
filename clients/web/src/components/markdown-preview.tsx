@@ -135,6 +135,9 @@ export type MarkdownPreviewMedia = 'full' | 'thumbnail';
 /** Source syntax: Markdown, or plain text whose only rich content is ticket-reference links. */
 export type MarkdownPreviewFormat = 'markdown' | 'plain';
 
+/** Marks a streaming message's Markdown host, which `syncConversationStreams` fills (HS2-G2AN7J). */
+export const CONVERSATION_STREAM_ATTRIBUTE = 'data-conversation-stream';
+
 export interface MarkdownPreviewProps {
   source: string;
   emptyLabel?: string;
@@ -145,6 +148,11 @@ export interface MarkdownPreviewProps {
   density?: MarkdownPreviewDensity;
   media?: MarkdownPreviewMedia;
   format?: MarkdownPreviewFormat;
+  /**
+   * A streaming AI message's id (HS2-G2AN7J). Its rendered body becomes a client-updated slot that
+   * `syncConversationStreams` fills chunk by chunk, so streamed output does not re-render the app.
+   */
+  streamingMessageId?: string;
 }
 
 /**
@@ -161,6 +169,7 @@ export function MarkdownPreview({
   density = 'default',
   media = 'full',
   format = 'markdown',
+  streamingMessageId,
 }: MarkdownPreviewProps) {
   const presentation = {
     'data-component': 'markdown-preview',
@@ -179,7 +188,13 @@ export function MarkdownPreview({
   // source, before this deliberately raw Kerf rendering boundary, so the dynamic value is sanitized.
   const rendered = format === 'plain' ? renderPlainText(source) : renderMarkdown(source, attachmentContext);
   return (
-    <div class="markdown-preview" {...presentation}>
+    <div
+      class="markdown-preview"
+      {...presentation}
+      {...(streamingMessageId
+        ? { [CONVERSATION_STREAM_ATTRIBUTE]: streamingMessageId, 'data-morph-skip-children': '' }
+        : {})}
+    >
       {/* eslint-disable-next-line kerfjs/no-raw-with-dynamic-arg -- renderMarkdown sanitizes this HTML upstream (HS2-W0DHRP) */}
       {raw(rendered)}
     </div>

@@ -28,6 +28,7 @@ import {
 } from '../conversation-persistence';
 import { createConversationRenderScheduler } from '../conversation-render-scheduler';
 import { pinConversationsAfterSend, syncConversationScroll } from '../conversation-scroll';
+import { streamedContentOnly, syncConversationStreams } from '../conversation-stream-render';
 import { mergeInterruptReply } from '../drive-interrupt-reply';
 import type { Project } from '../interactions/types';
 import { createActivityRouter } from '../pending-activities';
@@ -212,19 +213,39 @@ export function createDriveConversationsController(dependencies: DriveConversati
     if (streamed) conversationRenderScheduler.schedule();
     else conversationRenderScheduler.immediate();
   }
+  let streamSyncQueued = false;
+  /**
+   * Write streamed text into its live bubbles and keep following transcripts at their end, once per
+   * task however many chunks a stream response carried (HS2-G2AN7J).
+   */
+  function queueConversationStreamSync() {
+    if (streamSyncQueued) return;
+    streamSyncQueued = true;
+    queueMicrotask(() => {
+      streamSyncQueued = false;
+      if (syncConversationStreams(document, conversationStates.peek())) syncConversationScroll(document);
+    });
+  }
   function updateConversation(
     connectionId: string,
     update: (state: ConversationState) => ConversationState,
     streamed = false,
   ) {
-    const conversations = conversationStates.peek();
-    replaceConversationStates(
-      {
-        ...conversations,
-        [connectionId]: update(conversations[connectionId] ?? EMPTY_CONVERSATION),
-      },
-      streamed,
-    );
+    const conversations = conversationStates.peek(),
+      previous = Object.hasOwn(conversations, connectionId) ? conversations[connectionId] : undefined,
+      next = update(previous ?? EMPTY_CONVERSATION),
+      states = { ...conversations, [connectionId]: next };
+    // A chunk that only adds text to the streaming message updates that bubble, not the app. The state
+    // and its persistence still take every event in order; the app render that follows within a second
+    // (and the running-turn clock) catches up elapsed time and tab summaries (HS2-G2AN7J).
+    if (streamed && streamedContentOnly(previous, next) !== undefined) {
+      conversationStates.value = states;
+      conversationPersistence.schedule();
+      queueConversationStreamSync();
+      conversationRenderScheduler.defer();
+      return;
+    }
+    replaceConversationStates(states, streamed);
   }
   function conversationForActivity(current: Project, tool: string, session?: string) {
     const conversations = conversationStates.peek(),
@@ -531,6 +552,8 @@ export function createDriveConversationsController(dependencies: DriveConversati
     conversationPersistence,
     replaceConversationStates,
     updateConversation,
+    /** Bring streaming bubbles under `root` up to date after an app render (HS2-G2AN7J). */
+    syncConversationStreams: (root: ParentNode) => syncConversationStreams(root, conversationStates.peek()),
     conversationForActivity,
     deliverConversationActivity,
     beginConversation,

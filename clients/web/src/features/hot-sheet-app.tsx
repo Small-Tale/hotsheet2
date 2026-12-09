@@ -154,6 +154,8 @@ export interface HotSheetAppDependencies {
   conversationExportDialog: Signal<ConversationExportDialogState | undefined>;
   conversationOpen: Signal<boolean>;
   conversationRenderRevision: Signal<number>;
+  /** Fill streaming bubbles the render left as client-updated slots (HS2-G2AN7J). */
+  syncConversationStreams: (root: ParentNode) => void;
   corruptTickets: Signal<CorruptTicket[]>;
   createdGitTicketStore: Signal<string>;
   customViewsFor: (projectId?: string) => CustomView[];
@@ -322,6 +324,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
     conversationExportDialog,
     conversationOpen,
     conversationRenderRevision,
+    syncConversationStreams,
     corruptTickets,
     createdGitTicketStore,
     customViewsFor,
@@ -497,6 +500,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
       syncTerminalDrawerMaximum();
       syncAttachmentGalleryMeasurement();
       syncVideoPosters(appRoot);
+      syncConversationStreams(appRoot);
       syncConversationScroll(appRoot);
     });
     const target = notWorkingTarget.value,

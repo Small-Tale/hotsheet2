@@ -3105,6 +3105,12 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   without serializing the full transcript for every output event (HS2-TC93GZ). In-memory state
   accepts each event in order, while the app publishes stream-driven conversation views at most
   once per 80 ms; turn completion and direct user actions publish immediately (HS2-0PFQ8V).
+  A chunk that only adds text to the streaming answer writes into that message's own bubble
+  instead: its Markdown body is a client-updated slot (`data-morph-skip-children`) that
+  `conversation-stream-render.ts` re-renders and keeps following the transcript end, and the app
+  render catches up elapsed time and tab summaries within a second. The first chunk, files, usage,
+  progress, activity, errors and completion still render the app, and the turn's final render owns
+  the bubble again, so streamed output never re-renders the ticket list per chunk (HS2-G2AN7J).
   On server restart, the client pairs that history with the server's durable newest-first session catalog and recreates
   each latest connection/session before restoring eligible drawer tabs; corrupt local entries or
   one unavailable provider are isolated instead of discarding other conversations (HS2-YHQCS2).

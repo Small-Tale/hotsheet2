@@ -469,10 +469,43 @@ under a frame, so it needs no further change. Two costs remain outside it:
 
 - Each streamed output chunk writes `conversationStates`, which `HotSheetApp` reads, so every
   chunk re-renders the whole app and its 400-row list (about 15 ms of script per chunk). Any text
-  field then misses frames while a chat answers (`HS2-G2AN7J`).
+  field then misses frames while a chat answers (`HS2-G2AN7J`, fixed below).
 - A running turn with no output adds about 7 ms of non-script main-thread time per key interval
   (the probe's task p50 rises from 2.4 ms to 10.5 ms while script stays at 2.2 ms); `HS2-G2AN7J`
   identifies it in the same pass.
+
+## Streamed AI output updates only its bubble (HS2-G2AN7J)
+
+The streaming row above came from the app render. Each `turn_event` output chunk wrote
+`conversationStates` and scheduled `conversationRenderRevision` (80 ms coalescing, HS2-0PFQ8V).
+`HotSheetApp` reads that revision whenever a chat is visible, so a chunk every 100 ms meant one
+whole-app render per chunk. The CPU profile shows `toSegment`, `jsx`, `scanStatic`, marked
+`inlineTokens`, `TicketRow`, `SummaryRow` and `syncTerminalDrawerMaximum`.
+
+Now the streaming message's Markdown body is a client-updated slot (`data-morph-skip-children`).
+`streamedContentOnly` recognizes a chunk that only adds text. That chunk updates the state
+(persisted as before) and `syncConversationStreams` morphs the bubble with the same
+`renderMarkdown`, then keeps the transcript following its end, once per task. The app render is
+deferred to a catch-up within a second. Every other event still renders the app, and the final
+render after `done` owns the bubble again.
+
+Same profile step (dialog chat composer, drawer chat streaming a chunk every 100 ms), 43 keys
+60 ms apart, 2026-12-08. The "after" runs were under heavier machine load (the idle dialog row
+rose from 2.3 to 2.3-4.5 ms task p50):
+
+| Measure                   | Before  | After (three runs) |
+| ------------------------- | ------- | ------------------ |
+| Script per key            | 12.1 ms | 2.3, 2.1, 2.9 ms   |
+| Main-thread tasks per key | 23.3 ms | 10.0, 5.8, 7.7 ms  |
+
+Streaming now costs the same script as a silent running turn (2.2-2.9 ms per key). The keydowns
+still over 16 ms in both rows are not script. Pausing the page's animations during the silent
+running row dropped the probe's task p50 from 10.8 ms to 2.3 ms and keydowns over 16 ms from 28/43
+to 2/43, while TaskDuration per key stayed at 4.4 versus 4.2 ms. The one running animation is the
+Kerf `LoadingSpinner` in the turn-progress `Badge`. Its rotation keeps Chromium producing
+main-thread frames, so a keystroke waits for a frame before it paints. That is Kerf gap
+KF-VYET8E, adopted by HS2-8VM2Y8. The remaining script is the turn clock's whole-app render once
+a second (HS2-AP0W1V).
 
 ## Rollout criteria
 

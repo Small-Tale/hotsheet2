@@ -180,6 +180,10 @@ function ConversationMessages({
               source={message.content}
               tone={message.role === 'user' ? 'inverse' : 'inherit'}
               density="compact"
+              // Streamed chunks fill this bubble without an app render (HS2-G2AN7J).
+              streamingMessageId={
+                message.role === 'assistant' && message.status === 'streaming' ? message.id : undefined
+              }
             />
           ) : message.role === 'assistant' && message.status === 'streaming' ? (
             // A thinking turn shows a labeled Kerf spinner inside its bubble, never an empty pill (HS2-77KJKR).
