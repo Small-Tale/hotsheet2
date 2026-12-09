@@ -526,8 +526,12 @@ For a code handoff, follow these integration steps:
    reason and retry the same command after resolving it (HS2-HR3ZX4). Then delete the
    ticket's integrated `merge-pending/` branch with `hotsheet-cli coordination
    --project <main-checkout> merge-pending-prune --apply` (HS2-ZTG8FD). It deletes only
-   branches whose commits are on `main` (or patch-equivalent there) and whose ticket is
-   closed, and reports every branch it keeps with the reason. A `partial`
+   branches whose ticket is closed and whose every commit is on `main` by a named rule:
+   `ancestor` (the commit itself), `patch_id` (a patch-equivalent cherry-pick) or
+   `own_slug_subject` (a changed patch whose exact subject leads with the branch
+   ticket's own slug). Each branch reports the weakest rule it needed, and every kept
+   branch reports its reason; its `unintegrated_commits` list names each unmatched
+   commit for review (HS2-R91GM7). A `partial`
    result (exit 2) means the worktree was removed but its branch was preserved;
    record `branchReason` and rerun the same command to finish only the branch
    (HS2-EBART6). On a ticket-caused CI failure, return to working,
