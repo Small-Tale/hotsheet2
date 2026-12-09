@@ -1,6 +1,6 @@
 import type { Signal } from 'kerfjs';
 
-import { applyConversationActivity, applyConversationEvent } from '../ai-conversation';
+import { applyConversationEvent } from '../ai-conversation';
 import { ticketHighlight } from '../announcer-highlight';
 import {
   type ActivityEvent,
@@ -63,7 +63,8 @@ export interface ProjectChangeStreamsDependencies {
   turnStreamEvents: (response: PollResponse) => Iterable<unknown>;
   conversationPersistence: DriveConversations['conversationPersistence'];
   updateConversation: DriveConversations['updateConversation'];
-  conversationForActivity: DriveConversations['conversationForActivity'];
+  /** Adds an activity to its conversation, or holds it until its connection is read (HS2-SX3DDS). */
+  deliverConversationActivity: DriveConversations['deliverConversationActivity'];
   refreshDriveConnections: DriveConversations['refreshDriveConnections'];
   refreshPermissions: ReturnType<typeof createPermissionsController>['refreshPermissions'];
   /** Refresh only the selected checkout-qualified advisory status after an invalidation or resync. */
@@ -337,7 +338,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     turnStreamEvents,
     conversationPersistence,
     updateConversation,
-    conversationForActivity,
+    deliverConversationActivity,
     refreshDriveConnections,
     refreshPermissions,
     refreshAdvisoryClaim,
@@ -510,6 +511,13 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         const projectProviderUsage = isRemoteProjectId(current.id)
           ? remoteProviderUsage?.resourceFor(current.id, () => new Api(current.apiPath))
           : providerUsage;
+        // HS2-SX3DDS: standby, feature settings, browser grants and pairing requests belong to this
+        // host, and each keeps one cursor watermark for the page. A remote tab's events come from
+        // another server whose cursors say nothing about this one's, so a higher remote cursor would
+        // hide local events; only local streams feed them.
+        const hostResources = isRemoteProjectId(current.id)
+          ? []
+          : [standbySettings, featureSettings, browserGrants, pairingRequests];
         const wake = createProjectChangeWake();
         streamWakes.set(current.id, wake);
         // HS2-X8E1M2: a remote tab follows its server's view of this computer's session.
@@ -545,10 +553,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               ...(projectLiveStore ? [projectLiveStore.resync(new Api(current.apiPath))] : []),
               ...(projectHostHealth ? [projectHostHealth.resync()] : []),
               ...(projectProviderUsage ? [projectProviderUsage.resync()] : []),
-              ...(standbySettings ? [standbySettings.resync()] : []),
-              ...(featureSettings ? [featureSettings.resync()] : []),
-              ...(browserGrants ? [browserGrants.resync()] : []),
-              ...(pairingRequests ? [pairingRequests.resync()] : []),
+              ...hostResources.map((resource) => resource?.resync()),
               ...(liveHistory ? [liveHistory.resync()] : []),
               refreshTerminalDashboard(true, current),
               refreshProviderOutbox(current),
@@ -581,10 +586,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             projectLiveStore?.applyEvents(response.events);
             void projectHostHealth?.applyEvents(response.events);
             void projectProviderUsage?.applyEvents(response.events);
-            void standbySettings?.applyEvents(response.events);
-            void featureSettings?.applyEvents(response.events);
-            void browserGrants?.applyEvents(response.events);
-            void pairingRequests?.applyEvents(response.events);
+            for (const resource of hostResources) void resource?.applyEvents(response.events);
             const acceptedTurns = new Set(turnStreamEvents(response));
             for (const event of response.events) {
               if (event.kind === 'permission_resolved') {
@@ -615,15 +617,11 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
                 if (event.turn.event.type === 'done') conversationPersistence.flush();
               }
               if (event.kind === 'activity' && event.activity) {
-                const activity = event.activity,
-                  // A ticket highlight is the server's account of ticket writes, not a step of one
-                  // conversation's turn (HS2-G3HJZH).
-                  connection = ticketHighlight(activity)
-                    ? undefined
-                    : conversationForActivity(current, activity.tool, activity.session);
+                const activity = event.activity;
                 onActivity?.(current, event.store, activity);
-                if (connection)
-                  updateConversation(connection.id, (state) => applyConversationActivity(state, activity), true);
+                // A ticket highlight is the server's account of ticket writes, not a step of one
+                // conversation's turn (HS2-G3HJZH).
+                if (!ticketHighlight(activity)) deliverConversationActivity(current, activity);
               }
             }
             if (

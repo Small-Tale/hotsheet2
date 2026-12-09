@@ -133,7 +133,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions: noop,
         serverResolvedPermission: vi.fn(),
@@ -173,7 +173,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       turnStreamEvents: () => [],
       conversationPersistence: { flush: vi.fn() } as never,
       updateConversation: vi.fn(),
-      conversationForActivity: vi.fn(),
+      deliverConversationActivity: vi.fn(),
       refreshDriveConnections: noop,
       refreshPermissions: noop,
       refreshAdvisoryClaim,
@@ -219,7 +219,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       turnStreamEvents: () => [],
       conversationPersistence: { flush: vi.fn() } as never,
       updateConversation: vi.fn(),
-      conversationForActivity: vi.fn(),
+      deliverConversationActivity: vi.fn(),
       refreshDriveConnections: noop,
       refreshPermissions: noop,
       serverResolvedPermission: vi.fn(),
@@ -285,7 +285,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions,
         serverResolvedPermission: vi.fn(),
@@ -353,7 +353,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       turnStreamEvents: () => [],
       conversationPersistence: { flush: vi.fn() } as never,
       updateConversation: vi.fn(),
-      conversationForActivity: vi.fn(),
+      deliverConversationActivity: vi.fn(),
       refreshDriveConnections: noop,
       refreshPermissions: noop,
       serverResolvedPermission: vi.fn(),
@@ -450,7 +450,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions: noop,
         serverResolvedPermission: vi.fn(),
@@ -543,7 +543,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions: noop,
         serverResolvedPermission: vi.fn(),
@@ -617,7 +617,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions: noop,
         serverResolvedPermission: vi.fn(),
@@ -672,7 +672,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions: noop,
         serverResolvedPermission: vi.fn(),
@@ -717,7 +717,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions: noop,
         serverResolvedPermission: vi.fn(),
@@ -760,7 +760,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions: noop,
         serverResolvedPermission: vi.fn(),
@@ -870,7 +870,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions: noop,
         serverResolvedPermission: vi.fn(),
@@ -928,7 +928,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions: noop,
         serverResolvedPermission: vi.fn(),
@@ -978,7 +978,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions: noop,
         serverResolvedPermission: vi.fn(),
@@ -1023,7 +1023,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         // A resync whose own reads fail leaves the connection healthy.
         refreshPermissions: vi.fn(() => Promise.reject(new Error('permissions unavailable'))),
@@ -1073,7 +1073,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions: noop,
         serverResolvedPermission: vi.fn(),
@@ -1122,7 +1122,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         turnStreamEvents: (response) => (response.events as { turn?: unknown }[]).map((event) => event.turn),
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation,
-        conversationForActivity: vi.fn(),
+        deliverConversationActivity: vi.fn(),
         refreshDriveConnections: noop,
         refreshPermissions: noop,
         serverResolvedPermission: vi.fn(),
@@ -1167,7 +1167,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
           turnStreamEvents: () => [],
           conversationPersistence: { flush: vi.fn() } as never,
           updateConversation: vi.fn(),
-          conversationForActivity: vi.fn(),
+          deliverConversationActivity: vi.fn(),
           refreshDriveConnections: noop,
           refreshPermissions: noop,
           serverResolvedPermission: vi.fn(),
@@ -1895,5 +1895,142 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     owner.setAllTicketsSearch(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(scopes()).toEqual([]);
+  });
+});
+
+/**
+ * HS2-SX3DDS: once the real-time channels split (docs/40-realtime-channels.md §40.8), events on
+ * different channels arrive in no fixed order. Each pair that crosses channels is delivered here in
+ * both orders, through the shipped change-stream owner, and must reach the same result.
+ */
+describe('cross-channel event order (HS2-SX3DDS)', () => {
+  const event = (kind: string, cursor: number, extra: Record<string, unknown> = {}) => ({
+    kind,
+    store: 'a',
+    id: 'x',
+    slug: '',
+    cursor,
+    ...extra,
+  });
+
+  function owner(extra: Record<string, unknown> = {}) {
+    const projects = signal([project('a')]),
+      noop = vi.fn(async () => undefined),
+      spies = {
+        refreshPermissions: vi.fn(async () => undefined),
+        serverResolvedPermission: vi.fn(),
+        refreshTerminalDashboard: vi.fn(async () => undefined),
+        deliverConversationActivity: vi.fn(),
+        refreshDriveConnections: vi.fn(async () => undefined),
+      },
+      controller = createProjectChangeStreamsController({
+        projects,
+        project: () => projects.value[0],
+        shellMode: signal('project'),
+        statsProjectId: signal(undefined),
+        localTicketMutationBarrier: createRefreshBarrier(),
+        localTicketChangeAcknowledgements: new LocalTicketChangeAcknowledgements(),
+        projectTabRefresh: { request: noop },
+        turnStreamEvents: () => [],
+        conversationPersistence: { flush: vi.fn() } as never,
+        updateConversation: vi.fn(),
+        permissionRulesChanged: vi.fn(),
+        applyTerminalRenamed: vi.fn(),
+        refreshProviderOutbox: noop,
+        refreshCommands: noop,
+        refreshCustomViews: noop,
+        refreshRepositoryStatus: noop,
+        loadConfidenceReport: noop,
+        loadRepositorySize: noop,
+        ...spies,
+        ...extra,
+      });
+    controller.syncProjectChangeStreams();
+    const deliver = (...events: unknown[]) => streams.onEvents.get('/api/a')!({ cursor: 0, overflow: false, events });
+    return { controller, projects, spies, deliver };
+  }
+
+  it('a permission ask and a terminal question refresh both surfaces in either order', async () => {
+    for (const order of [
+      ['permission_asked', 'terminal_question'],
+      ['terminal_question', 'permission_asked'],
+    ]) {
+      const { controller, spies, deliver } = owner();
+      // One event per delivery: separate channels never share a batch.
+      for (const [index, kind] of order.entries()) await deliver(event(kind, index + 1));
+      expect(spies.refreshPermissions, order.join(' then ')).toHaveBeenCalledTimes(1);
+      // HS2-XYSXVT: the ask, on the host channel, still refreshes the terminal dashboard itself.
+      expect(spies.refreshTerminalDashboard, order.join(' then ')).toHaveBeenCalledTimes(2);
+      controller.dispose();
+    }
+  });
+
+  it('a permission ask and its resolution reconcile the inbox in either order', async () => {
+    for (const order of [
+      ['permission_asked', 'permission_resolved'],
+      ['permission_resolved', 'permission_asked'],
+    ]) {
+      const { controller, spies, deliver } = owner();
+      for (const [index, kind] of order.entries())
+        await deliver(event(kind, index + 1, kind === 'permission_resolved' ? { message: 'allow:once' } : {}));
+      expect(spies.serverResolvedPermission).toHaveBeenCalledWith('a:x', { decision: 'allow', scope: 'once' });
+      // Every batch re-reads the server's inbox, so the last read sees the resolution either way.
+      expect(spies.refreshPermissions).toHaveBeenCalledTimes(2);
+      controller.dispose();
+    }
+  });
+
+  it('an activity reaches its conversation router whichever side of a drive update it lands on', async () => {
+    const activity = {
+        id: 'act',
+        ts: '',
+        tool: 'claude',
+        session: 's1',
+        kind: 'tool',
+        summary: 'Read',
+        importance: 'normal',
+      },
+      highlight = { ...activity, id: 'hl', detail: { highlight: 'completed', spoken: 'Done' } };
+    for (const order of [
+      ['activity', 'drive_updated'],
+      ['drive_updated', 'activity'],
+    ]) {
+      const { controller, spies, deliver } = owner();
+      for (const [index, kind] of order.entries())
+        await deliver(event(kind, index + 1, kind === 'activity' ? { activity } : {}));
+      await deliver(event('activity', 3, { activity: highlight }));
+      // The router holds an activity whose connection is not read yet (pending-activities.test.ts).
+      expect(spies.deliverConversationActivity.mock.calls.map(([, item]) => item.id)).toEqual(['act']);
+      expect(spies.refreshDriveConnections).toHaveBeenCalledTimes(1);
+      controller.dispose();
+    }
+  });
+
+  it('a remote tab never moves the page-wide host watermarks', async () => {
+    const remoteId = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', 'far-ab12cd'),
+      resource = () => ({ applyEvents: vi.fn(() => undefined), resync: vi.fn(async () => undefined) }),
+      hosts = {
+        standbySettings: resource(),
+        featureSettings: resource(),
+        browserGrants: resource(),
+        pairingRequests: resource(),
+      };
+    const { controller, projects } = owner(hosts);
+    projects.value = [project('a'), project(remoteId)];
+    controller.syncProjectChangeStreams();
+    const remote = [event('standby_settings', 900), event('browser_grants', 901)],
+      local = [event('standby_settings', 3)];
+    // Remote first, then local, and the reverse: only the local stream feeds the host resources.
+    await streams.onResync.get(`/api/${remoteId}`)!('initial');
+    await streams.onEvents.get(`/api/${remoteId}`)!({ cursor: 901, overflow: false, events: remote });
+    await streams.onEvents.get('/api/a')!({ cursor: 3, overflow: false, events: local });
+    await streams.onEvents.get(`/api/${remoteId}`)!({ cursor: 902, overflow: false, events: remote });
+    for (const item of Object.values(hosts)) {
+      expect(item.applyEvents.mock.calls).toEqual([[local]]);
+      expect(item.resync).not.toHaveBeenCalled();
+    }
+    await streams.onResync.get('/api/a')!('reconnect');
+    for (const item of Object.values(hosts)) expect(item.resync).toHaveBeenCalledTimes(1);
+    controller.dispose();
   });
 });

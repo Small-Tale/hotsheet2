@@ -2,13 +2,14 @@ import type { Signal } from 'kerfjs';
 import { effect, signal } from 'kerfjs';
 
 import {
+  applyConversationActivity,
   applyConversationEvent,
   beginConversationTurn,
   type ConversationState,
   EMPTY_CONVERSATION,
   reconcileConversationConnection,
 } from '../ai-conversation';
-import { type AiToolDefaults, Api, type ToolConnection } from '../api';
+import { type ActivityEvent, type AiToolDefaults, Api, type ToolConnection } from '../api';
 import { browserRandomId } from '../browser-id';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import type { Confirm } from '../confirmation';
@@ -29,6 +30,7 @@ import { createConversationRenderScheduler } from '../conversation-render-schedu
 import { pinConversationsAfterSend, syncConversationScroll } from '../conversation-scroll';
 import { mergeInterruptReply } from '../drive-interrupt-reply';
 import type { Project } from '../interactions/types';
+import { createActivityRouter } from '../pending-activities';
 import {
   type DrawerAIChat,
   prepareProjectConversation,
@@ -110,6 +112,14 @@ export function createDriveConversationsController(dependencies: DriveConversati
 
   let conversationStartGeneration = 0;
   const pendingConversationStarts = new Set<string>();
+  /** Holds activities whose session's connection was not read yet (HS2-SX3DDS). */
+  const activityRouter = createActivityRouter<ActivityEvent>((projectId, activity) => {
+    const current = projects.peek().find((item) => item.id === projectId);
+    const connection = current && conversationForActivity(current, activity.tool, activity.session);
+    if (!connection) return false;
+    updateConversation(connection.id, (state) => applyConversationActivity(state, activity), true);
+    return true;
+  });
   const conversationStates = signal<Record<string, ConversationState>>(loadConversationStates(localStorage)),
     conversationDrafts = signal<Record<string, string>>({}),
     conversationSelections = signal<Record<string, { model?: string; effort?: string; permission_mode?: string }>>({}),
@@ -175,6 +185,8 @@ export function createDriveConversationsController(dependencies: DriveConversati
                   : reconcileConversationConnection(state, connection),
             );
         driveConnectionsByProject.value = { ...driveConnectionsByProject.value, [current.id]: connections };
+        // An activity that arrived before this read named its session can land now (HS2-SX3DDS).
+        activityRouter.connectionsRead(current.id);
         if (restoreDrawerTabs)
           terminalDrawerChatsByProject.value = {
             ...terminalDrawerChatsByProject.value,
@@ -220,6 +232,13 @@ export function createDriveConversationsController(dependencies: DriveConversati
       connections.find((item) => session && (item.session_id === session || item.id === session)) ??
       (connections.length === 1 ? connections[0] : undefined)
     );
+  }
+  /**
+   * Add a streamed activity to its conversation. One whose connection is not known yet waits for
+   * the next connection read, whichever order the two arrive in (HS2-SX3DDS).
+   */
+  function deliverConversationActivity(current: Project, activity: ActivityEvent) {
+    activityRouter.deliver(current.id, activity);
   }
   /** Begin a local turn; returns its correlation id (sent with the request) and a finisher. */
   function beginConversation(connectionId: string, content: string) {
@@ -485,6 +504,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
     replaceConversationStates,
     updateConversation,
     conversationForActivity,
+    deliverConversationActivity,
     beginConversation,
     refreshDriveConnections,
     toggleSidebarDrive,

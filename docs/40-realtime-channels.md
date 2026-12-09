@@ -9,7 +9,7 @@ own ticket, which also removes the old endpoints:
 | `host`     | Host stats, permissions, and notifications | HS2-5K3XFW |
 | `terminal` | Visible terminals                          | HS2-3Z0TNH |
 
-HS2-SX3DDS audits cross-channel event ordering before the split. HS2-WY8QZX asks the
+§40.8 records the cross-channel ordering rules (HS2-SX3DDS). HS2-WY8QZX asks the
 person to rebuild a server that speaks another protocol version.
 
 ## 40.1 Why
@@ -118,3 +118,50 @@ answered with 409 and the code `realtime_protocol_mismatch`.
   - `crates/hotsheet-server/src/realtime/tests.rs` covers the hub rules.
   - `crates/hotsheet-server/tests/realtime.rs` runs the protocol over a real TCP server.
   - `clients/web/src/realtime-channel.test.ts` covers the client state machine.
+
+## 40.8 Event order across channels (HS2-SX3DDS)
+
+Today every change kind shares one ring per server, so a browser sees them in one total order.
+After the split, order holds **only within a channel**. This section records each consumed kind's
+channel and delivery class, and the rules the channel tickets must keep. The server's own
+consumers (notification router, live state, claim tracker) read the in-process event bus. The
+split does not change that bus, so they keep the total order.
+
+| Channel    | Must-deliver                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Latest-value                                                                                                                                                                                 |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tickets`  | Ticket kinds (`created`, `updated`, `changed`, `closed`, `deleted`, `moved`, `assigned`, `claimed`, `renewed`, `released`, attachments), `advisory_claim_changed`, `orchestration_changed`, `orchestration_session`, `automation_changed`, `milestones_changed`, `milestone_registry_sync`, `milestone_risk_changed`, `group_registry_*`, `views_updated`, `command_updated`, `command_schedules_updated`, `drive_updated`, `jobs_changed`, `repository_changed`, `repository_size`, `ticket_store_sync` | (none)                                                                                                                                                                                       |
+| `host`     | `permission_asked`, `permission_resolved`, `permission_rules_changed`, `notification`, `notification_acknowledged`, **`turn_event`**, **`activity`**                                                                                                                                                                                                                                                                                                                                                     | `live_state`, `host_health`, `provider_usage`, `drive_provider_usage`, `mcp_presence`, `standby_settings`, `feature_settings`, `browser_grants`, `pairing_requests`, CPU and hardware frames |
+| `terminal` | `terminal_exited`, `terminal_halted`, `terminal_renamed`, `terminal_question`, `terminal_hook_report`, `terminal_ai_connection`, `terminal_orchestrator`, `terminal_feedback_primary`                                                                                                                                                                                                                                                                                                                    | (none)                                                                                                                                                                                       |
+
+Most consumers re-read server state when an event arrives. The server writes its state before it
+publishes, so a re-read sees the effect of every earlier event, on any channel, and either
+arrival order converges. The rules below cover the consumers that are not plain re-reads.
+
+1. **`turn_event` and `activity` are must-deliver, on one channel, in publish order.**
+   - A conversation numbers its output and activity rows from one shared sequence.
+   - It drops turn output that arrives after the turn's `done`.
+   - Latest-value delivery would therefore lose transcript text, and two channels would reorder rows.
+   - Their host-channel neighbours `live_state` and `mcp_presence` stay latest-value: `live_state` applies only a newer `epoch_ms` and revision.
+2. **An `activity` may arrive before the connection read that names its session.** That read runs
+   after `drive_updated`, on the `tickets` channel. The activity waits, bounded (32 per project,
+   60 seconds), and is retried after each connection read
+   (`clients/web/src/pending-activities.ts`). A conversation drops a repeated activity id.
+3. **Host-to-terminal triggers stay with their kind.**
+   - A `permission_asked` still refreshes the terminal dashboard (HS2-XYSXVT): a visible ask proves the session's hook is live.
+   - `mcp_presence` does the same. The host channel's consumer keeps these calls.
+   - Both are re-reads, so the order against `terminal_question` does not matter.
+4. **`permission_asked` and `permission_resolved` share a channel.** The inbox also discards a permission read that was in flight when a resolution landed.
+5. **Page-wide host resources take only this host's events.**
+   - Standby settings, feature settings, browser grants and pairing requests each keep one cursor watermark for the page.
+   - A remote tab's server numbers its events independently, so only local streams feed these resources.
+   - Each channel numbers its own sequence. A consumer that keeps a watermark keys it by channel and server, never across them.
+6. **Milestone kinds in one batch** run only the broadest handler on purpose. `milestones_changed`
+   re-reads the registry under a superset of the conditions the registry-sync and risk handlers
+   use.
+7. **`awaiting_input`** is a cause inside the server's live state, which the terminal channel's
+   badges and the host channel's live agent state both derive from. Each is a snapshot of one
+   server state, so they converge.
+
+The pairs above are pinned in both orders by
+`clients/web/src/features/runtime-split-controllers.test.ts # HS2-SX3DDS` and
+`clients/web/src/pending-activities.test.ts`.

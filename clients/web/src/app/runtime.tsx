@@ -1505,7 +1505,7 @@ export async function startHotSheetWebClient() {
     conversationPersistence,
     replaceConversationStates,
     updateConversation,
-    conversationForActivity,
+    deliverConversationActivity,
     beginConversation,
     refreshDriveConnections,
     toggleSidebarDrive,
@@ -5994,7 +5994,7 @@ export async function startHotSheetWebClient() {
     turnStreamEvents,
     conversationPersistence,
     updateConversation,
-    conversationForActivity,
+    deliverConversationActivity,
     refreshDriveConnections,
     refreshPermissions,
     refreshAdvisoryClaim: (current, connection, nativeId) =>
