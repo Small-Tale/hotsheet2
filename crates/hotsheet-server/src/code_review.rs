@@ -330,6 +330,9 @@ pub enum CodeReviewError {
     Git(String),
     #[error("could not launch the configured Git diff tool: {0}")]
     Launch(String),
+    /// HS2-69PZNK: a test-run server refuses every host launcher.
+    #[error(transparent)]
+    HostLaunchRefused(#[from] crate::host_launch_guard::HostLaunchRefused),
 }
 
 pub fn discover(root: &Path, ticket_slug: &str) -> Result<CodeReview, CodeReviewError> {
@@ -1363,6 +1366,7 @@ fn configured_difftool(root: &Path) -> Result<String, CodeReviewError> {
 }
 
 fn spawn_detached(command: &mut Command) -> Result<(), CodeReviewError> {
+    crate::host_launch_guard::ensure_host_launch_allowed()?;
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -2701,5 +2705,71 @@ mod tests {
                 (other.as_str(), second.as_str())
             ]
         );
+    }
+    /// HS2-69PZNK: a test-run server refuses the diff tool before spawning it, for history
+    /// and working-tree targets alike; an unmarked process launches the same target.
+    #[test]
+    fn hs2_69pznk_test_run_refuses_the_diff_tool_and_production_launches() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path();
+        let marker = root.join(".git").join("difftool-ran");
+        let git = |args: &[&str]| {
+            let output = hotsheet_ticketing::git::command_in(root)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        };
+        git(&["init", "-b", "main"]);
+        git(&["config", "user.name", "Synthetic Test"]);
+        git(&["config", "user.email", "test@invalid.example"]);
+        git(&["config", "diff.tool", "hs2-test"]);
+        git(&[
+            "config",
+            "difftool.hs2-test.cmd",
+            &format!("touch '{}'", marker.display()),
+        ]);
+        fs::write(root.join("file.txt"), "one\n").unwrap();
+        git(&["add", "file.txt"]);
+        git(&["commit", "-m", "One"]);
+        let first = git(&["rev-parse", "HEAD"]);
+        fs::write(root.join("file.txt"), "two\n").unwrap();
+        git(&["commit", "-am", "Two"]);
+        let second = git(&["rev-parse", "HEAD"]);
+        fs::write(root.join("file.txt"), "three\n").unwrap();
+        let compare = ReviewTarget::Compare {
+            from: first,
+            to: second,
+        };
+        let worktree = ReviewTarget::WorktreeFile {
+            paths: vec!["file.txt".into()],
+            area: WorktreeArea::Unstaged,
+        };
+        {
+            let _refuse = crate::host_launch_guard::refuse_on_this_thread();
+            for target in [&compare, &worktree] {
+                assert!(matches!(
+                    launch_repository(root, 0, target),
+                    Err(CodeReviewError::HostLaunchRefused(_))
+                ));
+            }
+            // Target validation still answers first.
+            let invalid = ReviewTarget::Compare {
+                from: "0".repeat(40),
+                to: "1".repeat(40),
+            };
+            assert!(matches!(
+                launch_repository(root, 0, &invalid),
+                Err(CodeReviewError::InvalidTarget)
+            ));
+        }
+        assert!(!marker.exists(), "a refused launch must not start the tool");
+        // Production (unmarked) behavior is unchanged: the same target launches.
+        launch_repository(root, 0, &compare).unwrap();
     }
 }

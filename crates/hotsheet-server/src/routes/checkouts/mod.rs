@@ -1204,6 +1204,13 @@ pub(crate) fn repository_browser_api_error(
     error: repository_browser::RepositoryBrowserError,
 ) -> ApiError {
     use repository_browser::RepositoryBrowserError;
+    if matches!(
+        error,
+        RepositoryBrowserError::HostLaunchRefused(_)
+            | RepositoryBrowserError::Review(code_review::CodeReviewError::HostLaunchRefused(_))
+    ) {
+        return host_launch_refused_api_error(&error);
+    }
     let status = match error {
         RepositoryBrowserError::UnknownFile
         | RepositoryBrowserError::UnsafePath
@@ -1218,11 +1225,18 @@ pub(crate) fn repository_browser_api_error(
         | RepositoryBrowserError::Review(code_review::CodeReviewError::NotRepository) => {
             StatusCode::UNPROCESSABLE_ENTITY
         }
-        RepositoryBrowserError::Review(_) | RepositoryBrowserError::Launch(_) => {
-            StatusCode::INTERNAL_SERVER_ERROR
-        }
+        RepositoryBrowserError::Review(_)
+        | RepositoryBrowserError::Launch(_)
+        | RepositoryBrowserError::HostLaunchRefused(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     ApiError::new(status, error.to_string())
+}
+
+/// HS2-69PZNK: a test-run server's refused host launch. The status and code match the
+/// dev bridge's HS2-Z5S49Z refusal, so a spec sees one shape whichever layer refused.
+fn host_launch_refused_api_error(error: &dyn std::fmt::Display) -> ApiError {
+    ApiError::new(StatusCode::BAD_REQUEST, error.to_string())
+        .with_code(crate::host_launch_guard::HOST_LAUNCH_REFUSED_CODE)
 }
 
 fn repository_setup_api_error(error: repository_browser::RepositorySetupError) -> ApiError {
@@ -1382,13 +1396,16 @@ pub(crate) async fn open_checkout_code_review(
 }
 
 pub(crate) fn code_review_api_error(error: code_review::CodeReviewError) -> ApiError {
+    if matches!(error, code_review::CodeReviewError::HostLaunchRefused(_)) {
+        return host_launch_refused_api_error(&error);
+    }
     let status = match error {
         code_review::CodeReviewError::NotRepository => StatusCode::UNPROCESSABLE_ENTITY,
         code_review::CodeReviewError::DifftoolNotConfigured => StatusCode::CONFLICT,
         code_review::CodeReviewError::InvalidTarget => StatusCode::BAD_REQUEST,
-        code_review::CodeReviewError::Git(_) | code_review::CodeReviewError::Launch(_) => {
-            StatusCode::INTERNAL_SERVER_ERROR
-        }
+        code_review::CodeReviewError::Git(_)
+        | code_review::CodeReviewError::Launch(_)
+        | code_review::CodeReviewError::HostLaunchRefused(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     ApiError::new(status, error.to_string())
 }

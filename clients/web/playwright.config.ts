@@ -119,6 +119,8 @@ export default defineConfig({
       // The native bootstrap leaves the owned Vite group. The Unix test-server watcher follows
       // the exact Vite process so the bootstrap also stops when the runner is killed (HS2-KKB66R).
       ...(process.platform === 'win32' ? {} : { HOTSHEET_TEST_SERVER_OWNER_PID: 'host' }),
+      // HS2-69PZNK: every server the bridge starts refuses host launchers (open, reveal, diff tool).
+      HOTSHEET_TEST_REFUSE_HOST_LAUNCHERS: '1',
     },
   },
   use: { baseURL: `http://127.0.0.1:${port}` },

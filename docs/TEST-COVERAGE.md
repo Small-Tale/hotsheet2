@@ -484,7 +484,13 @@ pins every host-launching handler to the `HostAccess` extractor. HS2-JTBA4F adds
 compaction execute, which writes a mirror backup to a caller-named host path, to that
 route matrix, keeps its read-only preview open to a plain session, and pins every
 caller-named host-path writer to `HostAccess` by name
-(`hs2_jtba4f_every_caller_named_host_path_writer_takes_host_access`). HS2-9H01J2 covers the client side:
+(`hs2_jtba4f_every_caller_named_host_path_writer_takes_host_access`). HS2-69PZNK:
+`hotsheet-server/tests/host_launch_guard.rs` sends attachment and repository open/reveal and
+both repository review targets to a test-run server (400 `native_ui_refused_under_test`, no
+diff tool started) and keeps the attachment `path` action; `host_launch_guard.rs` unit tests
+the environment marker, the unmarked default and pins `main.rs` as the only setter, and
+`repository_browser.rs` and `code_review.rs` unit tests refuse at the spawners while a
+production launch still runs. HS2-9H01J2 covers the client side:
 `clients/web/src/components/repository-size.dom.test.ts` renders the compaction plan with
 and without host access, and
 `clients/web/tests/providers.spec.ts # a remote client reads the compaction plan but cannot execute it (HS2-9H01J2)`

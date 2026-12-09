@@ -159,6 +159,9 @@ export async function realTicketServer(
       // HS2-PGA8Z8: the server, its terminal broker and any Job monitor it starts exit with this
       // worker. A worker killed before `stop()` otherwise left a detached monitor running for days.
       ...(process.platform === 'win32' ? {} : { HOTSHEET_TEST_SERVER_OWNER_PID: String(process.pid) }),
+      // HS2-69PZNK: the server refuses open, reveal and diff tool launches on every platform, so a
+      // spec that calls this port directly cannot act on the developer machine.
+      HOTSHEET_TEST_REFUSE_HOST_LAUNCHERS: '1',
       ...options.env,
       HOTSHEET_HOME: resolve(directory, 'home'),
     };

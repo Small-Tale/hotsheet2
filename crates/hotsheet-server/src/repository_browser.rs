@@ -101,6 +101,9 @@ pub enum RepositoryBrowserError {
     MissingFile,
     #[error("could not launch the host application: {0}")]
     Launch(String),
+    /// HS2-69PZNK: a test-run server refuses every host launcher.
+    #[error(transparent)]
+    HostLaunchRefused(#[from] crate::host_launch_guard::HostLaunchRefused),
 }
 
 /// Repository setup failures: the shared workflow's own errors, or the overview read
@@ -330,6 +333,7 @@ fn commit_count(root: &Path) -> u64 {
 }
 
 fn spawn(program: &str, args: &[std::ffi::OsString]) -> Result<(), RepositoryBrowserError> {
+    crate::host_launch_guard::ensure_host_launch_allowed()?;
     let mut command = hotsheet_ticketing::git::launch(program);
     command
         .args(args)
@@ -446,6 +450,38 @@ mod tests {
         assert!(matches!(
             validated_status_path(root.path(), "/absolute"),
             Err(RepositoryBrowserError::UnsafePath)
+        ));
+    }
+    /// HS2-69PZNK: a test-run server refuses open and reveal before spawning anything, for
+    /// a validated repository file and for an owner-validated host path alike.
+    #[test]
+    fn hs2_69pznk_test_run_refuses_open_and_reveal() {
+        let root = tempfile::tempdir().unwrap();
+        initialize(root.path()).unwrap();
+        std::fs::write(root.path().join("notes.txt"), "synthetic\n").unwrap();
+        let _refuse = crate::host_launch_guard::refuse_on_this_thread();
+        for action in [RepositoryFileAction::Open, RepositoryFileAction::Reveal] {
+            let request = RepositoryFileActionRequest {
+                path: "notes.txt".into(),
+                action,
+            };
+            assert!(matches!(
+                act_on_file(root.path(), &request),
+                Err(RepositoryBrowserError::HostLaunchRefused(_))
+            ));
+            assert!(matches!(
+                act_on_host_path(&root.path().join("notes.txt"), action),
+                Err(RepositoryBrowserError::HostLaunchRefused(_))
+            ));
+        }
+        // Validation still answers first: an unknown file is not reported as refused.
+        let unknown = RepositoryFileActionRequest {
+            path: "missing.txt".into(),
+            action: RepositoryFileAction::Open,
+        };
+        assert!(matches!(
+            act_on_file(root.path(), &unknown),
+            Err(RepositoryBrowserError::UnknownFile)
         ));
     }
 }

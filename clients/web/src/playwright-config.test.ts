@@ -62,6 +62,14 @@ describe('Playwright web server lifetime (HS2-F6F8MA)', () => {
     const server = Array.isArray(config.webServer) ? config.webServer[0] : config.webServer;
     expect(server?.env?.HOTSHEET_TEST_SERVER_OWNER_PID).toBe(process.platform === 'win32' ? undefined : 'host');
   });
+
+  it('HS2-69PZNK makes every bridge-started server refuse host launchers on every platform', () => {
+    const server = Array.isArray(config.webServer) ? config.webServer[0] : config.webServer;
+    expect(server?.env?.HOTSHEET_TEST_REFUSE_HOST_LAUNCHERS).toBe('1');
+    // The real-ticket fixture starts its own servers; they refuse the same launchers.
+    const fixture = readFileSync(resolve(import.meta.dirname, '../tests/real-ticket-server.ts'), 'utf8');
+    expect(fixture).toContain("HOTSHEET_TEST_REFUSE_HOST_LAUNCHERS: '1',");
+  });
 });
 
 describe('Playwright bridge home isolation (HS2-9NB1KA)', () => {

@@ -1955,6 +1955,16 @@ owned launcher closes Vite and the native watcher stops the bootstrap even when 
 exit handler never executes (HS2-KKB66R). Windows uses the existing runner cleanup and recorded
 home sweep.
 
+Every test-run `hotsheet-server` refuses its host launchers: opening a file, revealing it in the
+file manager and starting the configured Git diff tool (HS2-69PZNK). `main.rs` sets a
+process-wide switch at startup when its own environment holds `HOTSHEET_TEST_SERVER_OWNER_PID`
+or `HOTSHEET_TEST_REFUSE_HOST_LAUNCHERS=1`; request content cannot set it. The Playwright Vite
+child and `tests/real-ticket-server.ts` set the explicit switch on every platform. Both
+low-level spawners in `repository_browser.rs` and `code_review.rs` check
+`host_launch_guard.rs` and answer 400 `native_ui_refused_under_test`, the dev bridge's own code,
+so a spec that calls a fixture port directly cannot act on the developer machine. Routes that
+only report a host path, such as the attachment `path` action, are unaffected.
+
 The bridge starts a detached bootstrap `hotsheet-server` for `<home>/server-bootstrap.hs2` the first
 time a spec opens a project through it. Removing the home does not stop that server, so the exit
 handler first runs `hotsheet-cli serve -C <home>/server-bootstrap.hs2 --stop --force` through

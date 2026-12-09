@@ -48,6 +48,7 @@ mod github_auth_sessions;
 mod github_webhooks;
 mod health_scan;
 mod host_health;
+pub mod host_launch_guard;
 mod hosting;
 mod image_crop_cache;
 mod job_notifications;

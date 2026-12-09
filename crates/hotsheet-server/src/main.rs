@@ -207,6 +207,12 @@ async fn main() -> Result<()> {
         test_owner_pid()?
     };
     ensure_fixture_capability(test_owner.is_some(), isolated_vault)?;
+    // HS2-69PZNK: a test-run server refuses host launchers (open, reveal, diff tool), so a
+    // spec that calls this port directly cannot act on the developer machine. Only this
+    // process environment sets it, never request content; production never does.
+    if hotsheet_server::host_launch_guard::test_run_marked_from_env() {
+        hotsheet_server::host_launch_guard::refuse_host_launchers();
+    }
     // HS2-R8S894: real-server integration binaries opt into the test vault;
     // the CLI migration subprocess keeps the OS credential store.
     hotsheet_aitools::enable_test_permission_vault();
