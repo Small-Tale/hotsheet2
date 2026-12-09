@@ -23,7 +23,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use hotsheet_model::Ulid;
-use hotsheet_plugin_host::{PluginHost, RuntimeTicketProvider};
+use hotsheet_plugin_host::RuntimeTicketProvider;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkout_order::MergeKey;
 use hotsheet_ticketing::provider::canonical_native_id_matches;
@@ -982,12 +982,9 @@ pub(crate) fn hosted_provider_registry(
         }
         let read = hotsheet_extsync::ConnectionRead::capture(&config, &connection, &keys)
             .map_err(connection_credential_error)?;
-        let token = connection_token(&read)?;
-        read.check().map_err(connection_credential_error)?;
         let provider = hosted_transfer_provider(
             state,
-            &connection,
-            token,
+            &read,
             connection.id == source,
             connection.id == destination,
             retire_source,
@@ -1030,15 +1027,13 @@ pub(crate) fn hosted_provider_registry(
 
 fn hosted_transfer_provider(
     state: &AppState,
-    connection: &ProviderConnection,
-    token: String,
+    read: &hotsheet_extsync::ConnectionRead<'_, impl hotsheet_ticketing::SecretStore>,
     source: bool,
     destination: bool,
     retire_source: bool,
 ) -> Result<Arc<dyn TicketProvider>, ApiError> {
-    if let Some(host) = approved_provider_host(state, connection) {
-        let provider = hotsheet_extsync::open_runtime_provider(host, connection, token.clone())
-            .map_err(provider_transfer_error)?;
+    let connection = read.connection();
+    let token = if let Some((provider, token)) = open_approved_provider(state, read)? {
         let capabilities = provider.descriptor().capabilities;
         let native = hotsheet_extsync::descriptor(connection)
             .map_err(provider_transfer_error)?
@@ -1060,7 +1055,11 @@ fn hosted_transfer_provider(
         if supported_source && supported_destination {
             return Ok(provider);
         }
-    }
+        token
+    } else {
+        connection_token(read)?
+    };
+    read.check().map_err(connection_credential_error)?;
     hotsheet_extsync::live_provider(connection, token).map_err(provider_transfer_error)
 }
 
@@ -1269,12 +1268,8 @@ fn resolve_provider_selection(
     // Resolve the current credential in the host before launching an installed process.
     let kind = read.connection().provider.as_str();
     if route != ProviderRoute::Native
-        && let Some(host) = approved_provider_host(state, read.connection())
+        && let Some((provider, token)) = open_approved_provider(state, &read)?
     {
-        let token = connection_token(&read)?;
-        let provider =
-            hotsheet_extsync::open_runtime_provider(host, read.connection(), token.clone())
-                .map_err(provider_transfer_error)?;
         read.check().map_err(connection_credential_error)?;
         let supported = match route {
             ProviderRoute::Native => false,
@@ -1328,21 +1323,55 @@ fn resolve_provider_selection(
     provider_from_read(state, &read).map(ProviderSelection::Native)
 }
 
-fn approved_provider_host(
+fn open_approved_provider(
+    state: &AppState,
+    read: &hotsheet_extsync::ConnectionRead<'_, impl hotsheet_ticketing::SecretStore>,
+) -> Result<Option<(Arc<RuntimeTicketProvider>, String)>, ApiError> {
+    let connection = read.connection();
+    if state.injected_providers.get(&connection.id).is_ok() {
+        return Ok(None);
+    }
+    let Some(package) = state.code_plugins.packaged(&connection.provider) else {
+        return Ok(None);
+    };
+    // Order binding and credential resolution together. A delayed request
+    // must not replace the new generation with credentials it resolved earlier.
+    let _admission = package.admission();
+    if !state
+        .code_plugins
+        .allow_packaged(&connection.provider, &package)
+    {
+        return Ok(None);
+    }
+    check_current_binding(state, connection)?;
+    let token = connection_token(read)?;
+    read.check().map_err(connection_credential_error)?;
+    check_current_binding(state, connection)?;
+    let provider = hotsheet_extsync::open_shared_runtime_provider(
+        state.code_plugins.host().clone(),
+        connection,
+        token.clone(),
+    )
+    .map_err(provider_transfer_error)?;
+    Ok(Some((provider, token)))
+}
+
+fn check_current_binding(
     state: &AppState,
     connection: &ProviderConnection,
-) -> Option<Arc<PluginHost>> {
-    if !matches!(connection.provider.as_str(), "github" | "gitlab" | "jira")
-        || state.injected_providers.get(&connection.id).is_ok()
-    {
-        return None;
+) -> Result<(), ApiError> {
+    let bindings = state
+        .provider_config()
+        .load()
+        .map_err(provider_transfer_error)?;
+    if bindings.iter().any(|current| current == connection) {
+        Ok(())
+    } else {
+        Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "provider connection changed; reload it and retry",
+        ))
     }
-    PluginHost::approved_installed_ticket_source(
-        state.machine_home(),
-        "hotsheet-server",
-        env!("CARGO_PKG_VERSION"),
-        &connection.provider,
-    )
 }
 
 /// HS2-6H8ZY6: resolve using the caller's original source proof, including on

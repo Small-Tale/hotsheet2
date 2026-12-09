@@ -1715,3 +1715,95 @@ async fn hs2_aw2akf_bearer_writes_without_browser_proof_while_cookie_writes_need
         (StatusCode::UNAUTHORIZED, json!("session_revoked"))
     );
 }
+
+#[tokio::test]
+async fn hs2_2rzvff_plugin_management_and_status_events_require_host_access() {
+    let (dir, state) = fixture();
+    let package = dir.path().join("home/plugins/synthetic");
+    std::fs::create_dir_all(&package).unwrap();
+    let binary = package.join("probe");
+    std::fs::write(&binary, b"synthetic disclosure only").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    std::fs::write(
+        package.join("manifest.toml"),
+        r#"
+id = "synthetic"
+display_name = "Synthetic diagnostics"
+version = "1.0.0"
+protocol = { min = 1, max = 1 }
+capabilities = ["diagnostics"]
+
+[executable]
+program = "probe"
+"#,
+    )
+    .unwrap();
+    let digest = hotsheet_plugin_host::TrustStore::digest(&package).unwrap();
+    let router = app(state);
+    let (reader, reader_csrf, _) = paired(
+        &router,
+        "Synthetic reader",
+        json!({"role":"read_write","admin":true}),
+    )
+    .await;
+    let (operator, operator_csrf, _) = paired(
+        &router,
+        "Synthetic host",
+        json!({"role":"read_write","local":true}),
+    )
+    .await;
+    let (start, _) = poll_as(&router, None, 0).await;
+
+    for (method, path, body) in [
+        ("GET", "/plugins", None),
+        (
+            "POST",
+            "/plugins/synthetic/trust",
+            Some(json!({"digest":digest})),
+        ),
+        ("POST", "/plugins/synthetic/verify", None),
+        ("POST", "/plugins/synthetic/reset-circuit", None),
+    ] {
+        assert_eq!(
+            status(
+                &router,
+                request(method, path, body, Some(&reader), Some(&reader_csrf), false)
+            )
+            .await,
+            StatusCode::FORBIDDEN,
+            "an admin without host access may not use {path}"
+        );
+    }
+    assert_eq!(
+        status(
+            &router,
+            request(
+                "POST",
+                "/plugins/synthetic/trust",
+                Some(json!({"digest":digest})),
+                Some(&operator),
+                Some(&operator_csrf),
+                false,
+            )
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    let (host_cursor, host_events) = poll_as(&router, Some(&operator), start).await;
+    assert!(
+        host_events
+            .iter()
+            .any(|change| change["kind"] == "code_plugins_changed")
+    );
+    let (reader_cursor, reader_events) = poll_as(&router, Some(&reader), start).await;
+    assert_eq!(reader_cursor, host_cursor);
+    assert!(
+        reader_events
+            .iter()
+            .all(|change| change["kind"] != "code_plugins_changed")
+    );
+}

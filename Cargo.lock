@@ -1384,8 +1384,10 @@ dependencies = [
 name = "hotsheet-plugin-host"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "hotsheet-model",
  "hotsheet-plugin-protocol",
+ "hotsheet-plugins",
  "hotsheet-process-journal",
  "hotsheet-sync",
  "hotsheet-ticketing",

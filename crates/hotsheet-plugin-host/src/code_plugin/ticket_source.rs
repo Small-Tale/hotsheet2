@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hotsheet_plugin_host::ticket_source_ticket::decode_ticket;
-use hotsheet_plugin_host::{PluginHost, TicketSourceSession};
+use crate::ticket_source_ticket::decode_ticket;
+use crate::{PluginHost, TicketSourceSession};
 use hotsheet_plugin_protocol::ticket_source::{
     VERIFICATION_CONNECTION_ID, VERIFICATION_LOCATOR, method,
 };

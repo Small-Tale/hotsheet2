@@ -4,11 +4,12 @@
 //! to start until the user trusts the plugin again.
 
 use std::collections::BTreeMap;
+use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use hotsheet_sync::files;
-use hotsheet_ticketing::plugin_digest::plugin_digest;
+use hotsheet_ticketing::{FileLock, plugin_digest::plugin_digest};
 use serde::{Deserialize, Serialize};
 
 /// The approvals file, relative to the machine's Hot Sheet home.
@@ -131,7 +132,36 @@ impl TrustStore {
 
     /// Records approval of `id` at its current contents and returns the digest.
     pub fn approve(&self, id: &str, dir: &Path) -> Result<String, TrustError> {
+        self.approve_revision(id, dir, None)
+    }
+
+    /// Records approval only if the package still has the digest the person reviewed.
+    pub fn approve_reviewed(
+        &self,
+        id: &str,
+        dir: &Path,
+        digest: &str,
+    ) -> Result<String, TrustError> {
+        self.approve_revision(id, dir, Some(digest))
+    }
+
+    fn approve_revision(
+        &self,
+        id: &str,
+        dir: &Path,
+        expected: Option<&str>,
+    ) -> Result<String, TrustError> {
+        let _lock = self.lock()?;
         let digest = Self::digest(dir)?;
+        if let Some(expected) = expected
+            && expected != digest
+        {
+            return Err(TrustError::Changed {
+                id: id.to_string(),
+                approved: expected.to_string(),
+                current: digest,
+            });
+        }
         let mut approvals = self.read()?;
         approvals.approvals.insert(
             id.to_string(),
@@ -145,12 +175,30 @@ impl TrustStore {
 
     /// Removes `id`'s approval. Returns whether one existed.
     pub fn revoke(&self, id: &str) -> Result<bool, TrustError> {
+        let _lock = self.lock()?;
         let mut approvals = self.read()?;
         let existed = approvals.approvals.remove(id).is_some();
         if existed {
             self.write(&approvals)?;
         }
         Ok(existed)
+    }
+
+    fn lock(&self) -> Result<FileLock, TrustError> {
+        let lock_path = self.path.with_extension("lock");
+        let unreadable = |error: std::io::Error| {
+            TrustError::Unreadable(format!("{}: {error}", lock_path.display()))
+        };
+        let parent = self.path.parent().unwrap_or(Path::new("."));
+        std::fs::create_dir_all(parent).map_err(unreadable)?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(unreadable)?;
+        FileLock::acquire(file).map_err(unreadable)
     }
 
     /// Checks that `dir` still matches `id`'s approval.

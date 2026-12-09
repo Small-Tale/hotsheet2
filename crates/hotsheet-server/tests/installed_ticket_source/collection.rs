@@ -12,7 +12,7 @@ use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, St
 use serde_json::{Value, json};
 
 use super::{
-    JIRA_EMAIL, SECRET, TOKEN, register_gitlab_checkout, serve_read, serve_request,
+    JIRA_EMAIL, SECRET, TOKEN, plugin_pid, register_gitlab_checkout, serve_read, serve_request,
     serve_startup_gitlab_trash_scan, stage_server, start_server, workspace_bin,
 };
 
@@ -40,7 +40,7 @@ fn hs2_5p32mr_installed_provider_collections_stream_without_losing_bounds() {
     let fixture_http = std::thread::spawn(move || serve_collections(listener));
     let (_server, url) = start_server(&server, store.root(), &home, root);
     let agent = crate::test_agent(Duration::from_secs(30));
-    let get = |provider: &str, native_ids: &[&str]| -> Value {
+    let get = |provider: &str, native_ids: &[&str], title: &str| -> Value {
         let limit = native_ids.len();
         let response = agent
             .get(&format!(
@@ -63,12 +63,12 @@ fn hs2_5p32mr_installed_provider_collections_stream_without_losing_bounds() {
                 format!("legacy-{provider}:{native_id}")
             );
         }
-        assert_eq!(rows[0]["title"], "Matched newest");
+        assert_eq!(rows[0]["title"], title);
         rows
     };
 
     let data = home.join(hotsheet_plugin_host::PLUGIN_DATA_DIR);
-    let native = get("gitlab", &["42"]);
+    let native = get("gitlab", &["42"], "Matched newest");
     assert!(!data.exists(), "unapproved collection uses the native path");
     let trust = TrustStore::new(&home);
     let staged_gitlab = resources.join("gitlab");
@@ -79,7 +79,7 @@ fn hs2_5p32mr_installed_provider_collections_stream_without_losing_bounds() {
         .approve("gitlab", &staged_gitlab)
         .expect("approve exact unary-only fixture");
     assert_eq!(
-        get("gitlab", &["42"]),
+        get("gitlab", &["42"], "Matched newest"),
         native,
         "older approved package uses the native collection"
     );
@@ -98,7 +98,7 @@ fn hs2_5p32mr_installed_provider_collections_stream_without_losing_bounds() {
         trust
             .approve(provider, &resources.join(provider))
             .expect("approve exact provider package");
-        let routed = get(provider, &ordered[..1]);
+        let routed = get(provider, &ordered[..1], "Matched newest");
         assert!(
             data.join(provider).is_dir(),
             "approved collection starts its real process"
@@ -109,7 +109,17 @@ fn hs2_5p32mr_installed_provider_collections_stream_without_losing_bounds() {
                 "stream preserves native collection rows and shape"
             );
         }
-        get(provider, &ordered);
+        if provider == "github" {
+            let first = plugin_pid(&agent, &url, "github");
+            get(provider, &ordered, "Matched refreshed");
+            assert_eq!(
+                plugin_pid(&agent, &url, "github"),
+                first,
+                "a reused process sees the remote change"
+            );
+        } else {
+            get(provider, &ordered, "Matched newest");
+        }
     }
     fixture_http
         .join()
@@ -278,7 +288,7 @@ fn serve_collections(listener: TcpListener) {
     ];
     let created = "2026-01-01T00:00:00Z";
     let gitlab = gitlab_rows();
-    let github = sources.map(|(id, title, minute)| json!({
+    let mut github = sources.map(|(id, title, minute)| json!({
         "number":id,"title":title,"state":"open","html_url":"https://github.example.invalid/issue",
         "created_at":created,"updated_at":format!("2026-01-01T00:{minute}:00Z"),"labels":[],"assignees":[]
     }));
@@ -292,7 +302,8 @@ fn serve_collections(listener: TcpListener) {
         serve_gitlab_collection(&listener, &gitlab);
     }
     let bearer = format!("Bearer {TOKEN}");
-    for _ in 0..2 {
+    for title in ["Matched newest", "Matched refreshed"] {
+        github[0]["title"] = title.into();
         serve_read(
             &listener,
             "/repos/synthetic/project/issues",

@@ -95,7 +95,7 @@ const SANCTIONED_RENAMES: &[(&str, &str, &str)] = &[
         "moves a CODEX_HOME directory",
     ),
     (
-        "hotsheet-cli/src/code_plugin.rs",
+        "hotsheet-plugin-host/src/code_plugin.rs",
         "std::fs::rename(&staging, &dest)",
         "publishes a staged plugin directory after removing the previous directory (HS2-KCYTG1)",
     ),

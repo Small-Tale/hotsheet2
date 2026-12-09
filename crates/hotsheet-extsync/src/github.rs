@@ -504,6 +504,15 @@ impl GitHubProvider {
         Self::new(config, Arc::new(UreqGitHubTransport)).with_live_read_state()
     }
 
+    pub(crate) fn for_ticket_source(config: GitHubConfig) -> Self {
+        let mut provider = Self::live(config);
+        // The installed route fetched each collection before processes were shared.
+        // Signed webhook invalidation still runs on the native host path, so keep
+        // packaged reads fresh while preserving the machine's rate-limit state.
+        provider.issues_cache = None;
+        provider
+    }
+
     /// Share live read state across server requests, including custom transports used
     /// by host integration tests.
     pub fn with_live_read_state(mut self) -> Self {

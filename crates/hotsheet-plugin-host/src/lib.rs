@@ -4,6 +4,7 @@
 //! CLI and the server alike. Capability adapters (ticket sources, AI drives, notifiers)
 //! sit on top of [`PluginHost::call`] and [`PluginHost::stream`].
 
+pub mod code_plugin;
 mod connection;
 mod host;
 pub mod manifest;

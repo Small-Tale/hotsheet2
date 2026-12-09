@@ -9,9 +9,7 @@ use anyhow::Result;
 use clap::Parser;
 use hotsheet_index::Index;
 use hotsheet_model::Timestamp;
-use hotsheet_server::bundled_ticket_sources::{
-    DESKTOP_TICKET_SOURCES_ENV, discover, installed_root,
-};
+use hotsheet_server::bundled_ticket_sources::{DESKTOP_TICKET_SOURCES_ENV, installed_root};
 use hotsheet_server::{AppState, app};
 use hotsheet_ticketing::FsStore;
 use time::OffsetDateTime;
@@ -389,11 +387,8 @@ async fn main() -> Result<()> {
         .and_then(|executable| installed_root(&executable))
         .or_else(|| std::env::var_os(DESKTOP_TICKET_SOURCES_ENV).map(PathBuf::from));
     if let Some(root) = bundled_root {
-        match discover(&hotsheet_plugins::hotsheet_home(), &root) {
-            Ok(host) => {
-                state = state.with_bundled_ticket_sources(host);
-                tracing::info!("registered bundled ticket-source manifests");
-            }
+        match state.register_bundled_ticket_sources(&root) {
+            Ok(()) => tracing::info!("registered bundled ticket-source manifests"),
             Err(error) => tracing::warn!(%error, "bundled ticket-source discovery unavailable"),
         }
     }
@@ -721,6 +716,7 @@ async fn main() -> Result<()> {
     let outcome = drain_on_shutdown(serve, &state, drain, force).await;
     // A probe started during the drain must not outlive the process either (HS2-BH3M53).
     hotsheet_aitools::probe::stop_probes();
+    state.stop_code_plugins();
     // Orchestration loops, timers and followers end before the store is released
     // (HS2-H1CSSN); a step still in flight after the grace does nothing more.
     let orchestration = state

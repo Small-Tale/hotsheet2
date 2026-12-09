@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::manifest::{MANIFEST_FILE, SettingKind};
+use crate::{CodePluginManifest, HostConfig, PluginHost, TrustError, TrustStore};
 use anyhow::{Context, Result, bail};
-use hotsheet_plugin_host::manifest::{MANIFEST_FILE, SettingKind};
-use hotsheet_plugin_host::{CodePluginManifest, HostConfig, PluginHost, TrustError, TrustStore};
 use hotsheet_plugin_protocol::diagnostics::{self, method};
 use hotsheet_plugin_protocol::ticket_source::CAPABILITY as TICKET_SOURCE_CAPABILITY;
 use hotsheet_plugin_protocol::{Transport, code, v1};
@@ -46,7 +46,7 @@ pub fn installed(root: &Path) -> Vec<Installed> {
 
 /// The installed code-bearing plugin `id`, if any.
 pub fn find(root: &Path, id: &str) -> Option<(PathBuf, CodePluginManifest)> {
-    if !hotsheet_plugin_host::manifest::is_valid_plugin_id(id) {
+    if !crate::manifest::is_valid_plugin_id(id) {
         return None;
     }
     let dir = root.join(id);
@@ -82,12 +82,23 @@ pub fn trust_state(store: &TrustStore, id: &str, dir: &Path) -> String {
 
 /// The trust disclosure shown by `info`, `install` and `trust`.
 pub fn describe(manifest: &CodePluginManifest, dir: &Path, trust: Option<&str>) -> String {
+    let digest = TrustStore::digest(dir).unwrap_or_else(|e| format!("! {e}"));
+    describe_reviewed(manifest, dir, trust, &digest, "third-party (unsigned)")
+}
+
+/// Format the same disclosure for an already hashed package.
+pub fn describe_reviewed(
+    manifest: &CodePluginManifest,
+    dir: &Path,
+    trust: Option<&str>,
+    digest: &str,
+    provenance: &str,
+) -> String {
     use std::fmt::Write;
     let program = manifest
         .resolve_program(dir)
         .map(|p| p.display().to_string())
         .unwrap_or_else(|e| format!("! {e}"));
-    let digest = TrustStore::digest(dir).unwrap_or_else(|e| format!("! {e}"));
     let settings: Vec<String> = manifest
         .settings
         .iter()
@@ -112,7 +123,7 @@ pub fn describe(manifest: &CodePluginManifest, dir: &Path, trust: Option<&str>) 
         s,
         "  kind:         code-bearing plugin (runs as a separate program)"
     );
-    let _ = writeln!(s, "  provenance:   third-party (unsigned)");
+    let _ = writeln!(s, "  provenance:   {provenance}");
     let _ = writeln!(s, "  capabilities: {}", manifest.capabilities.join(", "));
     let _ = writeln!(
         s,
@@ -176,7 +187,7 @@ pub fn install(src: &Path, dest_root: &Path, store: &TrustStore) -> Result<Strin
         .context("the plugin cannot run here")?;
     // Bounded like approval itself: too many files or bytes is refused before copying.
     TrustStore::digest(src).map_err(|e| anyhow::anyhow!("{e}"))?;
-    reject_links(src)?;
+    validate_package_files(src)?;
 
     std::fs::create_dir_all(dest_root)
         .with_context(|| format!("creating {}", dest_root.display()))?;
@@ -203,7 +214,8 @@ pub fn install(src: &Path, dest_root: &Path, store: &TrustStore) -> Result<Strin
     Ok(id)
 }
 
-fn reject_links(dir: &Path) -> Result<()> {
+/// A reviewed package contains real files and directories only.
+pub fn validate_package_files(dir: &Path) -> Result<()> {
     for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
         let entry = entry?;
         let kind = entry.file_type()?;
@@ -214,7 +226,9 @@ fn reject_links(dir: &Path) -> Result<()> {
             );
         }
         if kind.is_dir() {
-            reject_links(&entry.path())?;
+            validate_package_files(&entry.path())?;
+        } else if !kind.is_file() {
+            bail!("plugin package contains a non-file entry");
         }
     }
     Ok(())

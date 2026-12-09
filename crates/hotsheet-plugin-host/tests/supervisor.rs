@@ -841,3 +841,126 @@ fn hs2_5p32mr_runtime_adapter_preserves_provider_errors_and_chunked_bytes() {
         assert_eq!(downloaded, attachment_data);
     }
 }
+
+#[test]
+fn hs2_2rzvff_status_notices_cover_backoff_expiry_and_shutdown() {
+    let f = fixture();
+    let dir = write_plugin(&f.plugins, ID, &[], &["diagnostics"]);
+    let mut config = config(&f);
+    config.backoff_initial = Duration::from_secs(2);
+    config.backoff_max = Duration::from_secs(4);
+    let (notify, changed) = std::sync::mpsc::channel();
+    let host = PluginHost::with_status_changes(config, move || {
+        let _ = notify.send(());
+    });
+
+    host.register(&dir).unwrap();
+    changed.recv_timeout(WAIT).unwrap();
+    host.trust_store().approve(ID, &dir).unwrap();
+    echo(&host, "first generation").unwrap();
+    changed.recv_timeout(WAIT).unwrap();
+    let first = running_pid(&host);
+    host.register(&dir).unwrap();
+    assert_eq!(running_pid(&host), first);
+    assert!(changed.try_recv().is_err());
+
+    assert_eq!(exit(&host).code, code::UNAVAILABLE);
+    changed.recv_timeout(WAIT).unwrap();
+    assert!(matches!(
+        host.status(ID),
+        Some(PluginStatus::BackingOff { .. })
+    ));
+    changed.recv_timeout(WAIT).unwrap();
+    assert_eq!(host.status(ID), Some(PluginStatus::Stopped));
+
+    echo(&host, "next generation").unwrap();
+    changed.recv_timeout(WAIT).unwrap();
+    assert_ne!(running_pid(&host), first);
+    host.shutdown_all();
+    changed.recv_timeout(WAIT).unwrap();
+    assert_eq!(host.status(ID), Some(PluginStatus::Stopped));
+    assert_eq!(
+        echo(&host, "after shutdown").unwrap_err().code,
+        code::UNAVAILABLE
+    );
+}
+
+#[test]
+fn hs2_2rzvff_trust_only_records_the_reviewed_digest() {
+    let f = fixture();
+    let dir = write_plugin(&f.plugins, ID, &[], &["diagnostics"]);
+    let store = hotsheet_plugin_host::TrustStore::new(&f.home);
+    let before = hotsheet_plugin_host::TrustStore::digest(&dir).unwrap();
+    std::fs::write(dir.join("changed"), b"synthetic new bytes").unwrap();
+    assert!(matches!(
+        store.approve_reviewed(ID, &dir, &before),
+        Err(hotsheet_plugin_host::TrustError::Changed { .. })
+    ));
+    assert!(store.approval(ID).unwrap().is_none());
+    let current = hotsheet_plugin_host::TrustStore::digest(&dir).unwrap();
+    assert_eq!(store.approve_reviewed(ID, &dir, &current).unwrap(), current);
+    store.check(ID, &dir).unwrap();
+}
+
+#[test]
+fn hs2_2rzvff_stale_shared_session_cannot_replay_an_update_after_rotation() {
+    use hotsheet_plugin_protocol::ticket_source::method as source;
+
+    let f = fixture();
+    let dir = write_plugin(
+        &f.plugins,
+        ID,
+        &["--ticket-source-probe"],
+        &["ticket_source"],
+    );
+    let host = PluginHost::new(config(&f));
+    host.register(&dir).unwrap();
+    host.trust_store().approve(ID, &dir).unwrap();
+    let initial = Arc::new(v1::TicketSourceConfigureRequest {
+        connection_id: "synthetic-connection".into(),
+        locator: "synthetic-one".into(),
+        ..Default::default()
+    });
+    let old = host
+        .configure_shared_ticket_source(ID, initial.clone())
+        .unwrap();
+    let first = running_pid(&host);
+    host.configure_shared_ticket_source(ID, initial.clone())
+        .unwrap();
+    assert_eq!(first, running_pid(&host));
+
+    let replaced = host
+        .configure_shared_ticket_source(
+            ID,
+            Arc::new(v1::TicketSourceConfigureRequest {
+                locator: "synthetic-two".into(),
+                ..(*initial).clone()
+            }),
+        )
+        .unwrap();
+    assert_ne!(first, running_pid(&host));
+    let stale = old
+        .call(
+            &source::UPDATE,
+            &v1::TicketSourceUpdateRequest {
+                ticket: Some(v1::TicketSourceRef {
+                    connection_id: initial.connection_id.clone(),
+                    native_id: "007".into(),
+                }),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap_err();
+    assert_eq!(stale.code, code::UNAVAILABLE);
+    let status = replaced
+        .call(
+            &source::DESCRIBE,
+            &v1::TicketSourceDescribeRequest {
+                connection_id: initial.connection_id.clone(),
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(status.features.first().map(String::as_str), Some("1"));
+}

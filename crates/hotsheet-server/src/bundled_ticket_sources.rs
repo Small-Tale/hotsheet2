@@ -1,26 +1,19 @@
 //! Discovers manifests staged in desktop and standalone packages (HS2-5P32MR).
 
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 
 use hotsheet_plugin_host::manifest::CodePluginManifest;
 pub use hotsheet_plugin_host::manifest::installed_ticket_source_root as installed_root;
-use hotsheet_plugin_host::{HostConfig, PluginHost};
 use hotsheet_sync::paths::canonicalize;
 
 pub const DESKTOP_TICKET_SOURCES_ENV: &str = "HOTSHEET_DESKTOP_TICKET_SOURCES";
 
 const IDS: [&str; 3] = ["github", "gitlab", "jira"];
 
-/// Loads all three provider manifests before making the registry available.
-/// Discovery leaves the host's normal digest approval in place for every executable.
-pub fn discover(home: &Path, root: &Path) -> Result<Arc<PluginHost>, String> {
+/// Validate the whole first-party package set before making it available to dispatch.
+pub(crate) fn discover(root: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     let root = canonicalize(root).map_err(|_| "bundled ticket-source directory is unavailable")?;
-    let host = PluginHost::new(HostConfig::new(
-        home.to_path_buf(),
-        "hotsheet-server",
-        env!("CARGO_PKG_VERSION"),
-    ));
+    let mut packages = Vec::new();
     for id in IDS {
         let dir = root.join(id);
         let manifest_path = dir.join("manifest.toml");
@@ -41,17 +34,16 @@ pub fn discover(home: &Path, root: &Path) -> Result<Arc<PluginHost>, String> {
         if canonicalize(&program).ok().as_ref() != Some(&program) {
             return Err(format!("invalid bundled {id} executable location"));
         }
-        host.register(&dir)
-            .map_err(|_| format!("could not register bundled {id} manifest"))?;
+        packages.push((id.to_owned(), dir));
     }
-    Ok(host)
+    Ok(packages)
 }
 
 #[cfg(test)]
 mod tests {
     use std::fs;
 
-    use hotsheet_plugin_host::{PluginStatus, TrustError};
+    use hotsheet_plugin_host::{HostConfig, PluginHost, PluginStatus, TrustError};
 
     use super::*;
 
@@ -111,7 +103,12 @@ mod tests {
         }
         fs::create_dir(root.join("unrelated")).expect("unexpected package entry");
 
-        let host = discover(&home, &root).expect("discover three bundled manifests");
+        let packages = discover(&root).expect("discover three bundled manifests");
+        let host = PluginHost::new(HostConfig::new(home, "test-host", "1"));
+        for (_, package) in packages {
+            host.register(&package)
+                .expect("register discovered package");
+        }
         assert!(host.config().trusted_roots.is_empty());
         for id in IDS {
             assert!(host.manifest(id).is_some());
@@ -124,6 +121,6 @@ mod tests {
         assert!(host.manifest("unrelated").is_none());
 
         fs::remove_file(root.join("jira/manifest.toml")).expect("remove required manifest");
-        assert!(discover(&home, &root).is_err());
+        assert!(discover(&root).is_err());
     }
 }
