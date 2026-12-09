@@ -10,7 +10,19 @@ import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { ProgressBar } from '@kerfjs/ui/progress-bar';
 import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
-import { ArrowDown, ArrowUp, Box, EthernetPort, HardDrive, type IconNode, Network, Shield, Signal, Wifi } from 'lucide';
+import {
+  ArrowDown,
+  ArrowUp,
+  Box,
+  EthernetPort,
+  HardDrive,
+  type IconNode,
+  MemoryStick,
+  Network,
+  Shield,
+  Signal,
+  Wifi,
+} from 'lucide';
 
 import { gpuDeviceGrid } from '../gpu-device-cells';
 import type { HostGaugeReadings } from '../host-gauges';
@@ -325,6 +337,27 @@ function NetworkCard({ row }: { row: HostHardwareRow }) {
   );
 }
 
+/**
+ * HS2-Z6M1W2: measured memory-controller traffic. The card names the counters' scope, leads with the total and
+ * lists the read/write split in the storage cards' reading grid. No CPU/GPU/media split is published.
+ */
+function MemoryBandwidthCard({ row }: { row: HostHardwareRow }) {
+  const scope = row.devices.at(0);
+  return (
+    <ContentItem frame="framed" ariaLabel="Memory bandwidth">
+      <List gap="xs">
+        <Row gap="xs" vAlign="middle">
+          <LucideIcon icon={MemoryStick} name="memory-stick" size="s" />
+          <Text variant="span" weight="strong" wrap="truncate" title={scope?.name}>
+            {scope?.name}
+          </Text>
+        </Row>
+        {readingGrid([...row.summary, ...(scope?.readings ?? [])])}
+      </List>
+    </ContentItem>
+  );
+}
+
 /** The host header's freshness phrase (HS2-34KY0D): never claims a stale or absent report is current. */
 export function hostReportFreshness(report: HostGaugeReadings['report']): string {
   if (!report) return 'no report yet';
@@ -347,7 +380,8 @@ export interface HostStatsPageProps {
 
 /**
  * The project sidebar's second page (HS2-NJE8DW, Design v3): a host header naming the machine that serves the
- * project, its threshold callouts, then Resources, Storage and Network with each device's readings.
+ * project, its threshold callouts, then Resources, Storage, Network and Memory Bandwidth with each device's
+ * readings.
  */
 export function HostStatsPage({
   readings,
@@ -360,6 +394,7 @@ export function HostStatsPage({
   const disk = readings.hardware?.find((row) => row.kind === 'disk');
   const storage = storageCards(readings.disks, disk);
   const network = readings.hardware?.find((row) => row.kind === 'network');
+  const memory = readings.hardware?.find((row) => row.kind === 'memory');
   return (
     <List gap="l" controlInsets="tb" rootAttributes={{ 'data-host-stats-page': '' }}>
       <List gap="xs" rootAttributes={{ 'data-host-header': hostIsRemote ? 'remote' : 'local' }}>
@@ -403,6 +438,17 @@ export function HostStatsPage({
           </ListInsetText>
         )}
       </List>
+      {/* HS2-Z6M1W2: servers older than the reading send no row, so the section stays away. */}
+      {memory && (
+        <List gap="xs" rootAttributes={{ 'data-host-hardware': 'memory', 'data-reading-status': memory.status }}>
+          <ListHeader label="Memory Bandwidth" headingLevel={2} size="m" />
+          {memory.status === 'ready' ? (
+            <MemoryBandwidthCard row={memory} />
+          ) : (
+            <ListInsetText sides="rl">{HOST_HARDWARE_STATUS_LABELS[memory.status]}</ListInsetText>
+          )}
+        </List>
+      )}
     </List>
   );
 }

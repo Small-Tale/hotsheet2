@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { hostGaugeDemoReadings, remoteHostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
+import {
+  hostGaugeDemoReadings,
+  remoteHostGaugeDemoReadings,
+  unsupportedMemoryBandwidthDemoReadings,
+} from '../ux-demo/host-gauge-fixtures';
 import { HostGauges } from './host-gauges';
 
 describe('HostGauges stable numeric widths (HS2-JEFJAC)', () => {
@@ -30,5 +34,32 @@ describe('HostGauges stable numeric widths (HS2-JEFJAC)', () => {
     const missing = String(HostGauges({ readings: remoteHostGaugeDemoReadings }));
     expect(missing).not.toContain('data-stable-template="88%');
     expect(missing).toMatch(/>(Stale|Unavailable)</);
+  });
+});
+
+describe('HostGauges memory bandwidth (HS2-Z6M1W2)', () => {
+  const memoryRow = (markup: string) => markup.match(/<[^>]*data-host-hardware="memory".*$/s)?.[0] ?? '';
+
+  it('shows the measured total in compact mode and keeps it with the scoped read/write split when expanded', () => {
+    const compact = memoryRow(String(HostGauges({ readings: hostGaugeDemoReadings, compact: true })));
+    expect(compact).toContain('data-reading-status="ready"');
+    expect(compact).toContain('>Memory bandwidth<');
+    expect(compact).toMatch(/data-host-rate="Total".*?>15\.5 GB\/s</s);
+    expect(compact).not.toContain('All memory controllers');
+    expect(compact).not.toContain('data-host-rate="Read"');
+
+    const expanded = memoryRow(String(HostGauges({ readings: hostGaugeDemoReadings })));
+    expect(expanded).toMatch(/data-host-rate="Total".*?>15\.5 GB\/s</s);
+    expect(expanded).toMatch(/data-host-hardware-device="all_memory_controllers".*?>All memory controllers</s);
+    expect(expanded).toMatch(/data-host-rate="Read".*?>12\.4 GB\/s<.*?data-host-rate="Write".*?>3\.1 GB\/s</s);
+  });
+
+  it('says Unsupported when expanded and leaves the compact line out, never showing a zero', () => {
+    const expanded = memoryRow(String(HostGauges({ readings: unsupportedMemoryBandwidthDemoReadings })));
+    expect(expanded).toContain('data-reading-status="unsupported"');
+    expect(expanded).toContain('>Unsupported<');
+    expect(expanded).not.toMatch(/GB\/s|MB\/s/);
+    const compact = String(HostGauges({ readings: unsupportedMemoryBandwidthDemoReadings, compact: true }));
+    expect(compact).not.toContain('data-host-hardware="memory"');
   });
 });

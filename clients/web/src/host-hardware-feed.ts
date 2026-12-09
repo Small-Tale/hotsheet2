@@ -45,7 +45,29 @@ export interface HostHardwareReadings {
     summary_percent: number | null;
     devices: (NamedReading & { percent: number | null; vram?: HostGpuVram })[];
   };
+  /** HS2-Z6M1W2: measured host DRAM traffic; absent from servers older than the field. */
+  memory_bandwidth?: HostMemoryBandwidth;
 }
+
+/**
+ * HS2-Z6M1W2: measured memory-controller traffic. `ready` carries all three rates and the counters' scope;
+ * every other status carries none, so an unsupported or unavailable reader never reads as zero.
+ */
+export type HostMemoryBandwidth =
+  | {
+      status: 'ready';
+      scope: 'all_memory_controllers';
+      read_bytes_per_second: number;
+      write_bytes_per_second: number;
+      total_bytes_per_second: number;
+    }
+  | {
+      status: 'unsupported' | 'unavailable' | 'warming_up';
+      scope: null;
+      read_bytes_per_second: null;
+      write_bytes_per_second: null;
+      total_bytes_per_second: null;
+    };
 
 export interface HostHardwareFrame {
   seq: number;
@@ -83,6 +105,16 @@ function gpuVram(value: unknown) {
     value.total_bytes === null
   );
 }
+const MEMORY_BANDWIDTH_RATES = ['read_bytes_per_second', 'write_bytes_per_second', 'total_bytes_per_second'];
+
+function memoryBandwidth(value: unknown) {
+  if (value === undefined) return true;
+  if (!record(value) || typeof value.status !== 'string' || !AVAILABILITY.has(value.status)) return false;
+  if (value.status === 'ready')
+    return value.scope === 'all_memory_controllers' && MEMORY_BANDWIDTH_RATES.every((key) => number(value[key]));
+  return value.scope === null && MEMORY_BANDWIDTH_RATES.every((key) => value[key] === null);
+}
+
 const DISK_RATES = [
   'read_bytes_per_second',
   'write_bytes_per_second',
@@ -127,7 +159,8 @@ function hardware(value: unknown) {
     GPU_AVAILABILITY.has(gpu.status) &&
     nullablePercent(gpu.summary_percent) &&
     Array.isArray(gpu.devices) &&
-    gpu.devices.every((item) => named(item) && nullablePercent(item.percent) && gpuVram(item.vram))
+    gpu.devices.every((item) => named(item) && nullablePercent(item.percent) && gpuVram(item.vram)) &&
+    memoryBandwidth(value.memory_bandwidth)
   );
 }
 

@@ -505,7 +505,7 @@ the Rust server separate. Developer ID signing instructions are in
 ## Requirements summary (synthesized status view)
 
 The host sidebar shows per-core CPU activity when a fresh frame is available (HS2-H6CKF2).
-Disk and network throughput and driver-reported GPU activity are available on supported macOS
+Disk and network throughput, driver-reported GPU activity and measured memory bandwidth (Apple silicon only, HS2-Z6M1W2; Linux and Windows are HS2-S9PGEJ) are available on supported macOS
 hosts (HS2-YQBEC0, HS2-Y85WKB, HS2-TZBFQN). See the [host health capability and aggregation rules](host-health.md#live-disk-network-and-gpu-activity).
 
 Provider allowances have a shared authenticated host snapshot and headless read.

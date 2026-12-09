@@ -24,6 +24,7 @@ mod io;
 mod iokit;
 pub(crate) mod live_cpu;
 pub(crate) mod live_hardware;
+mod memory_bandwidth;
 pub(crate) mod routes;
 pub(crate) mod sign_in_recheck;
 pub(crate) mod source;

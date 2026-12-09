@@ -2,6 +2,7 @@ import type {
   HostDiskRates,
   HostGpuVram,
   HostHardwareFeedState,
+  HostMemoryBandwidth,
   HostNetworkKind,
   HostNetworkRates,
 } from './host-hardware-feed';
@@ -17,7 +18,7 @@ export const HOST_HARDWARE_STATUS_LABELS = {
 export type HostHardwareReading = { label: string; value: string; raw: number };
 
 export interface HostHardwareRow {
-  kind: 'disk' | 'network' | 'gpu';
+  kind: 'disk' | 'network' | 'gpu' | 'memory';
   name: string;
   status: Availability;
   summary: HostHardwareReading[];
@@ -89,8 +90,39 @@ function gpuReading(percent: number | null): HostHardwareReading[] {
   return reading('Activity', percent, (value) => `${value}%`);
 }
 
+const MEMORY_BANDWIDTH = 'Memory bandwidth';
+
+/**
+ * HS2-Z6M1W2: the measured total is the summary (the compact line); the expanded row keeps it and names the
+ * counters' scope with the read/write split beneath. No per-requester (CPU/GPU/media) split is published.
+ */
+function memoryRow(memory: HostMemoryBandwidth): HostHardwareRow {
+  const row: HostHardwareRow = {
+    kind: 'memory',
+    name: MEMORY_BANDWIDTH,
+    status: memory.status,
+    summary: [],
+    devices: [],
+  };
+  if (memory.status !== 'ready') return row;
+  return {
+    ...row,
+    summary: reading('Total', memory.total_bytes_per_second, bytesPerSecond),
+    devices: [
+      {
+        id: memory.scope,
+        name: 'All memory controllers',
+        readings: [
+          ...reading('Read', memory.read_bytes_per_second, bytesPerSecond),
+          ...reading('Write', memory.write_bytes_per_second, bytesPerSecond),
+        ],
+      },
+    ],
+  };
+}
+
 export function hostHardwareRows(feed: HostHardwareFeedState | undefined, nowMs: number): HostHardwareRow[] {
-  const names = { disk: 'Disk I/O', network: 'Network I/O', gpu: 'GPU' } as const;
+  const names = { disk: 'Disk I/O', network: 'Network I/O', gpu: 'GPU', memory: MEMORY_BANDWIDTH } as const;
   const frame = feed?.frame;
   if (!feed || (!frame && !feed.error) || (frame?.status === 'unsupported' && !frame.readings)) return [];
   const sampleAge = nowMs - Date.parse(frame?.sampled_at ?? '');
@@ -98,7 +130,7 @@ export function hostHardwareRows(feed: HostHardwareFeedState | undefined, nowMs:
   const metrics = usable && !feed.error ? frame?.readings : undefined;
   if (!metrics) {
     const status = !feed.error && frame?.status === 'starting' ? 'warming_up' : 'unavailable';
-    return (['disk', 'network', 'gpu'] as const).map((kind) => ({
+    return (['disk', 'network', 'gpu', 'memory'] as const).map((kind) => ({
       kind,
       name: names[kind],
       status,
@@ -144,5 +176,6 @@ export function hostHardwareRows(feed: HostHardwareFeedState | undefined, nowMs:
         ...(vram === undefined ? {} : { vram }),
       })),
     },
+    ...(metrics.memory_bandwidth ? [memoryRow(metrics.memory_bandwidth)] : []),
   ];
 }

@@ -1,8 +1,8 @@
-//! One demand-driven long poll for disk, network and GPU readings of the selected host.
+//! One demand-driven long poll for disk, network, GPU and memory-bandwidth readings of the selected host.
 //! The sampled values stay off the change stream and the fast sampler goes idle when the
 //! sidebar closes. Sources do not open sessions or request elevated OS instrumentation.
 
-use super::{gpu, io};
+use super::{gpu, io, memory_bandwidth};
 use crate::AppState;
 use hotsheet_sync::LockExt;
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,8 @@ struct HardwareReadings {
     #[serde(flatten)]
     io: io::IoReadings,
     gpu: gpu::GpuReadings,
+    /// Measured host DRAM traffic (HS2-Z6M1W2).
+    memory_bandwidth: memory_bandwidth::MemoryBandwidthReadings,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -65,6 +67,7 @@ impl Default for LiveHardware {
                 readings: Some(HardwareReadings {
                     io: io::IoReadings::unsupported(),
                     gpu: gpu::unsupported(),
+                    memory_bandwidth: memory_bandwidth::MemoryBandwidthReadings::unsupported(),
                 }),
             }),
             interest: Mutex::default(),
@@ -117,27 +120,42 @@ impl LiveHardware {
     }
 }
 
+/// The counter state carried between ticks.
+#[derive(Default)]
+struct Samplers {
+    io: io::IoSampler,
+    memory_bandwidth: memory_bandwidth::MemoryBandwidthSampler,
+}
+
 async fn run(state: AppState) {
     let live = &state.host_health.live_hardware;
-    let mut sampler = io::IoSampler::default();
+    let mut samplers = Samplers::default();
     loop {
         if live.idle(Instant::now()) {
             return;
         }
         let result = tokio::task::spawn_blocking(move || {
-            let io = sampler.sample(Instant::now());
+            let io = samplers.io.sample(Instant::now());
             let gpu = gpu::sample();
-            (sampler, HardwareReadings { io, gpu })
+            let memory_bandwidth = samplers.memory_bandwidth.sample(Instant::now());
+            (
+                samplers,
+                HardwareReadings {
+                    io,
+                    gpu,
+                    memory_bandwidth,
+                },
+            )
         })
         .await;
-        sampler = match result {
-            Ok((sampler, readings)) => {
+        samplers = match result {
+            Ok((samplers, readings)) => {
                 live.publish(HardwareStatus::Live, Some(readings));
-                sampler
+                samplers
             }
             Err(_) => {
                 live.publish(HardwareStatus::Unavailable, None);
-                io::IoSampler::default()
+                Samplers::default()
             }
         };
         tokio::select! {

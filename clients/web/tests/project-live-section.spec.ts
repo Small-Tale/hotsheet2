@@ -2386,7 +2386,7 @@ test('HS2-H6CKF2 Host Stats shows selected remote CPU cores or history and keeps
   }
 });
 
-test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and expanded device readings', async ({
+test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware totals and expanded device readings', async ({
   page,
 }, testInfo) => {
   test.setTimeout(120_000);
@@ -2426,6 +2426,13 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
             { id: 'gpu', name: 'GPU 1', percent: 0 },
             { id: 'gpu-two', name: 'GPU 2', percent: 64 },
           ],
+        },
+        memory_bandwidth: {
+          status: 'unsupported',
+          scope: null,
+          read_bytes_per_second: null,
+          write_bytes_per_second: null,
+          total_bytes_per_second: null,
         },
       },
     };
@@ -2484,6 +2491,7 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
     const disk = host.locator('[data-host-hardware="disk"]');
     const network = host.locator('[data-host-hardware="network"]');
     const gpu = host.locator('[data-host-hardware="gpu"]');
+    const memoryBandwidth = host.locator('[data-host-hardware="memory"]');
     await expect(
       host.locator('[data-host-header="remote"]').getByRole('heading', { name: 'Remote hardware host' }),
     ).toBeInViewport();
@@ -2508,6 +2516,12 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
     await expect(network.getByText('0.2 MB/s', { exact: true }).first()).toBeVisible();
     await expect(network.getByText('utun1', { exact: true })).toBeVisible();
     await expect(network.getByText('0.5 MB/s', { exact: true })).toBeVisible();
+    // HS2-Z6M1W2: the measured total and the scoped read/write split follow Network.
+    await expect(memoryBandwidth).toHaveAttribute('data-reading-status', 'ready');
+    await expect(memoryBandwidth.getByRole('heading', { name: 'Memory Bandwidth' })).toBeVisible();
+    await expect(memoryBandwidth.getByText('All memory controllers', { exact: true })).toBeVisible();
+    for (const value of ['15.5 GB/s', '12.4 GB/s', '3.1 GB/s'])
+      await expect(memoryBandwidth.getByText(value, { exact: true })).toBeVisible();
     await expect(resources.getByRole('region', { name: 'GPU: 0%' })).toBeVisible();
     // One GPU is the Resources gauge alone; the devices card would only repeat it (HS2-Y4ZTZ3).
     await expect(gpu).toHaveCount(0);
@@ -2520,6 +2534,7 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
         await expect(disk).toBeVisible();
         await expect(network).toBeVisible();
         await expect(disk.getByText('42 ops/s', { exact: true })).toBeVisible();
+        await expect(memoryBandwidth.getByText('15.5 GB/s', { exact: true })).toBeVisible();
         const [bytes, readOps, writeOps] = await disk.locator('.host-stats-page__readings').evaluate((grid) =>
           ['2 MB/s', '42 ops/s', '0 ops/s'].map((reading) => {
             // Each rate is a StableValue; measure its painted value, not the width template (HS2-KJH8H0).
@@ -2538,6 +2553,9 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
         expect(Math.abs(readOps.right - writeOps.right)).toBeLessThanOrEqual(1);
         expect(await host.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
         await host.screenshot({ path: testInfo.outputPath(`sidebar-hardware-${scheme}-${step}-${width}.png`) });
+        await memoryBandwidth.screenshot({
+          path: testInfo.outputPath(`sidebar-memory-bandwidth-${scheme}-${step}-${width}.png`),
+        });
       }
     }
 
@@ -2550,6 +2568,10 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
     await expect(network).toHaveAttribute('data-reading-status', 'unsupported');
     await expect(network).toContainText('Unsupported');
     await expect(network.getByText('No active interfaces')).toHaveCount(0);
+    await expect(memoryBandwidth).toHaveAttribute('data-reading-status', 'unsupported');
+    await expect(memoryBandwidth).toContainText('Unsupported');
+    await expect(memoryBandwidth.getByText('15.5 GB/s', { exact: true })).toHaveCount(0);
+    await memoryBandwidth.screenshot({ path: testInfo.outputPath('sidebar-memory-bandwidth-unsupported.png') });
     await expect(resources.getByRole('region', { name: 'GPU: Unavailable' })).toBeVisible();
     // HS2-5KN88Q: each device has its own dial in the cells grid; no "No host total" line.
     await expect(gpu.getByRole('region', { name: 'GPU 1: 0%' })).toBeVisible();

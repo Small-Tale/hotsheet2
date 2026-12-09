@@ -5,7 +5,11 @@ import type { HostGpuVram } from '../host-hardware-feed';
 import { formatByteRate, type HostHardwareRow } from '../host-hardware-readings';
 import { allowanceSummary } from '../provider-allowances';
 import type { DemoModule } from './demo-module';
-import { hostGaugeDemoReadings, remoteHostGaugeDemoReadings } from './host-gauge-fixtures';
+import {
+  hostGaugeDemoReadings,
+  remoteHostGaugeDemoReadings,
+  unsupportedMemoryBandwidthDemoReadings,
+} from './host-gauge-fixtures';
 import { DEMO_HOST_CALLOUTS, DemoFrame, projectSidebarLiveSummary } from './project-sidebar-demo';
 import { edgeAllowances, normalAllowances } from './provider-allowance-fixtures';
 
@@ -94,6 +98,13 @@ export function HostStatsPageDemo() {
       </DemoFrame>
       <CatalogExample label="Every Network Interface Type" viewport={{ width: 'sidebar' }}>
         <HostStatsPage readings={everyNetworkTypeReadings} />
+      </CatalogExample>
+      <CatalogExample
+        label="Memory Bandwidth Unsupported"
+        note="Hosts without a verified memory-controller reader say Unsupported instead of a zero (HS2-Z6M1W2)."
+        viewport={{ width: 'sidebar' }}
+      >
+        <HostStatsPage readings={unsupportedMemoryBandwidthDemoReadings} />
       </CatalogExample>
       <CatalogExample label="Stale and Unavailable Readings" viewport={{ width: 'sidebar' }}>
         <HostStatsPage readings={remoteHostGaugeDemoReadings} />

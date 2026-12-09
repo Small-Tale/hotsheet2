@@ -2,9 +2,13 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 
 import { HostGauges } from '../components/host-gauges';
 import type { DemoModule } from './demo-module';
-import { hostGaugeDemoReadings, remoteHostGaugeDemoReadings } from './host-gauge-fixtures';
+import {
+  hostGaugeDemoReadings,
+  remoteHostGaugeDemoReadings,
+  unsupportedMemoryBandwidthDemoReadings,
+} from './host-gauge-fixtures';
 
-/** The sidebar's host gauges with current, per-core, and old or missing remote readings. */
+/** The sidebar's host gauges with current, per-core, compact, unsupported-bandwidth and old or missing remote readings. */
 function HostGaugesDemo() {
   return (
     <>
@@ -13,6 +17,12 @@ function HostGaugesDemo() {
       </CatalogExample>
       <CatalogExample label="Current Readings" viewport={{ width: 'sidebar' }}>
         <HostGauges readings={hostGaugeDemoReadings} showTrend />
+      </CatalogExample>
+      <CatalogExample label="Compact Readings" viewport={{ width: 'sidebar' }}>
+        <HostGauges readings={hostGaugeDemoReadings} compact />
+      </CatalogExample>
+      <CatalogExample label="Memory Bandwidth Unsupported" viewport={{ width: 'sidebar' }}>
+        <HostGauges readings={unsupportedMemoryBandwidthDemoReadings} />
       </CatalogExample>
       <CatalogExample label="Remote Host with Old or Missing Readings" viewport={{ width: 'sidebar' }}>
         <HostGauges readings={remoteHostGaugeDemoReadings} />

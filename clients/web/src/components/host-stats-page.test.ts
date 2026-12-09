@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { BYTE_RATE_TEMPLATE, type HostHardwareRow } from '../host-hardware-readings';
 import { allowanceProviders, allowanceSummary } from '../provider-allowances';
-import { hostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
+import { hostGaugeDemoReadings, unsupportedMemoryBandwidthDemoReadings } from '../ux-demo/host-gauge-fixtures';
 import { edgeAllowances, normalAllowances } from '../ux-demo/provider-allowance-fixtures';
 import { AiAllowanceSummary } from './ai-allowance-summary';
 import { activeNetworkDevices, hostReportFreshness, HostStatsPage, NETWORK_KIND_ICONS } from './host-stats-page';
@@ -107,7 +107,10 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     // Read and Write each hold a rate cell and an ops/s cell, each sized from its own template.
     expect(readings.match(/data-stable-template="888\.8 MB\/s"/g)).toHaveLength(2);
     expect(readings.match(/data-stable-template="888\.8 ops\/s"/g)).toHaveLength(2);
-    const grid = markup.slice(markup.indexOf('host-stats-page__network-grid'));
+    const grid = markup.slice(
+      markup.indexOf('host-stats-page__network-grid'),
+      markup.indexOf('data-host-hardware="memory"'),
+    );
     const interfaces = (grid.match(/data-network-interface=/g) ?? []).length;
     expect(interfaces).toBeGreaterThan(0);
     // Down and Up on every interface row; the header cells stay plain labels.
@@ -303,6 +306,31 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(markup).toContain('Storage activity: Warming up');
     expect(markup).toContain('900 GB free');
     expect(markup).not.toContain('No active interfaces');
+  });
+});
+
+describe('Memory Bandwidth on Host Stats (HS2-Z6M1W2)', () => {
+  const section = (markup: string) => markup.match(/<[^>]*data-host-hardware="memory".*$/s)?.[0] ?? '';
+
+  it('comes after Network with the scope, the measured total and the read/write split', () => {
+    const markup = String(HostStatsPage({ readings: hostGaugeDemoReadings }));
+    expect(markup.indexOf('Network</')).toBeLessThan(markup.indexOf('Memory Bandwidth</'));
+    const memory = section(markup);
+    expect(memory).toContain('data-reading-status="ready"');
+    expect(memory).toContain('All memory controllers');
+    expect(memory).toContain('data-lucide="memory-stick"');
+    expect(memory).toMatch(/>Total<.*?>15\.5 GB\/s<.*?>Read<.*?>12\.4 GB\/s<.*?>Write<.*?>3\.1 GB\/s</s);
+  });
+
+  it('says Unsupported instead of a zero, and older servers show no section', () => {
+    const memory = section(String(HostStatsPage({ readings: unsupportedMemoryBandwidthDemoReadings })));
+    expect(memory).toContain('data-reading-status="unsupported"');
+    expect(memory).toContain('>Unsupported<');
+    expect(memory).not.toMatch(/MB\/s|GB\/s/);
+    const older = hostGaugeDemoReadings.hardware?.filter((row) => row.kind !== 'memory');
+    expect(String(HostStatsPage({ readings: { ...hostGaugeDemoReadings, hardware: older } }))).not.toContain(
+      'Memory Bandwidth',
+    );
   });
 });
 

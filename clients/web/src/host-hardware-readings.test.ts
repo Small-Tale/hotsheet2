@@ -82,6 +82,22 @@ describe('host sidebar hardware', () => {
         ],
       },
       { kind: 'gpu', summary: [{ value: '0%' }], devices: [{ name: 'GPU 1', readings: [{ value: '0%' }] }] },
+      {
+        kind: 'memory',
+        name: 'Memory bandwidth',
+        status: 'ready',
+        summary: [{ label: 'Total', value: '15.5 GB/s' }],
+        devices: [
+          {
+            id: 'all_memory_controllers',
+            name: 'All memory controllers',
+            readings: [
+              { label: 'Read', value: '12.4 GB/s' },
+              { label: 'Write', value: '3.1 GB/s' },
+            ],
+          },
+        ],
+      },
     ]);
   });
 
@@ -91,6 +107,7 @@ describe('host sidebar hardware', () => {
     frame.readings!.gpu.devices.push({ id: 'second', name: 'GPU 2', percent: 60 });
     expect(hostHardwareRows({ frame }, now)[2]).toMatchObject({ status: 'ready', summary: [], devices: [{}, {}] });
     expect(hostHardwareRows({ frame }, now + 15_000).map(({ status }) => status)).toEqual([
+      'unavailable',
       'unavailable',
       'unavailable',
       'unavailable',
@@ -111,6 +128,56 @@ describe('host sidebar hardware', () => {
     expect(parseHostHardwareFrame(frame)).toEqual(frame);
     frame.readings!.network.aggregate!.receive_bytes_per_second = Number.NaN;
     expect(() => parseHostHardwareFrame(frame)).toThrow();
+  });
+
+  it('HS2-Z6M1W2 keeps a measured zero, shows no value when unsupported or unavailable and rejects drift', () => {
+    const withBandwidth = (memory_bandwidth: unknown) => {
+      const copy = demoHardwareFrame(now);
+      copy.readings!.memory_bandwidth = memory_bandwidth as HostHardwareReadings['memory_bandwidth'];
+      return copy;
+    };
+    const none = {
+      scope: null,
+      read_bytes_per_second: null,
+      write_bytes_per_second: null,
+      total_bytes_per_second: null,
+    };
+    const zero = {
+      status: 'ready',
+      scope: 'all_memory_controllers',
+      read_bytes_per_second: 0,
+      write_bytes_per_second: 0,
+      total_bytes_per_second: 0,
+    };
+    const memoryRow = (value: unknown) =>
+      hostHardwareRows({ frame: parseHostHardwareFrame(withBandwidth(value)) }, now)[3];
+    expect(memoryRow(zero)).toMatchObject({ status: 'ready', summary: [{ value: '0 MB/s' }] });
+    for (const status of ['unsupported', 'unavailable', 'warming_up'])
+      expect(memoryRow({ status, ...none })).toEqual({
+        kind: 'memory',
+        name: 'Memory bandwidth',
+        status,
+        summary: [],
+        devices: [],
+      });
+    // A server older than the field sends no memory row.
+    const older = demoHardwareFrame(now);
+    delete older.readings!.memory_bandwidth;
+    expect(hostHardwareRows({ frame: parseHostHardwareFrame(older) }, now).map(({ kind }) => kind)).toEqual([
+      'disk',
+      'network',
+      'gpu',
+    ]);
+    for (const drifted of [
+      { ...zero, scope: null },
+      { ...zero, total_bytes_per_second: null },
+      { ...zero, read_bytes_per_second: -1 },
+      { status: 'unsupported', ...none, scope: 'all_memory_controllers' },
+      { status: 'unavailable', ...none, total_bytes_per_second: 0 },
+      { status: 'live', ...none },
+      null,
+    ])
+      expect(() => parseHostHardwareFrame(withBandwidth(drifted)), JSON.stringify(drifted)).toThrow();
   });
 
   it('HS2-5KN88Q carries each GPU memory reading, accepts servers without it and rejects drift', () => {

@@ -298,7 +298,8 @@ stops after fifteen seconds without interest. A request holding the current sequ
 for a newer frame or return it on timeout. A zero timeout returns immediately, the default is
 ten seconds, and the server caps waits at twenty-five seconds. These frames stay off the
 threshold event ring. Disabling the host sampler or selecting an unsupported platform yields
-unsupported disk, network and GPU readings. Starting and sampling-task failures carry no readings.
+unsupported disk, network, GPU and memory-bandwidth readings. Starting and sampling-task failures
+carry no readings.
 
 The macOS readers use native IORegistry disk and GPU properties and the interface statistics
 reported by the routing subsystem. The Linux disk and network readers (HS2-257Y7D) use
@@ -360,13 +361,35 @@ The rules below apply to every platform.
 
 ### Host memory bandwidth
 
-The measured DRAM-throughput investigation (HS2-Z6M1W2) has no verified reader in this feed.
-macOS IORegistry memory size is occupancy. Public Metal performance tooling can profile GPU
-bandwidth for an app or pass. It does not expose a documented aggregate host DRAM counter for
-this reader. Private controller descriptors on Apple silicon do not establish units, accounting
-coverage or sampling overhead. The model-specific Linux memory-controller candidate needs a
-physical host with existing permitted counter access and verified bytes-per-event and controller
-scope. The sidebar publishes neither an inferred bandwidth nor an unverified CPU/GPU/media split.
+The hardware frame's `memory_bandwidth` (HS2-Z6M1W2) is measured DRAM traffic at the host's
+memory controllers. **It is macOS on Apple silicon only.** Linux, Windows and Intel Macs report
+`unsupported`; their candidate counters (Linux uncore IMC events, vendor drivers on Windows) need a
+physical host with already-permitted counter access to verify bytes-per-event and controller
+scope, and the CI runners are virtual machines without those counters (HS2-S9PGEJ).
+
+- **Reader.** The cumulative `DCS RD` and `DCS WR` byte channels (unit label `B`) of each memory
+  controller driver in the IOReport `AMC Stats` / `Perf Counters` group, sampled with the rest of
+  the frame every two seconds as the existing user; nothing is elevated. A sample takes well under
+  a millisecond after a one-time subscription. The library is private, so the server opens it at
+  run time: a Mac without it or without the group reports `unsupported` instead of failing.
+- **Verified units.** On an M5 Pro under synthetic load, a 32 GiB sequential read added about
+  37 GB to `DCS RD` above the measured idle rate, and an 8 GiB fill added about 9.3 GB to `DCS WR`,
+  so the channels count bytes.
+- **Fields.** `status` is `unsupported`, `unavailable`, `warming_up` or `ready`. Only `ready`
+  carries `scope` (`all_memory_controllers`: every requester at every controller) and
+  `read_bytes_per_second`, `write_bytes_per_second` and `total_bytes_per_second`; every other
+  status carries nulls. Servers older than the field omit it.
+- **States.** The first sample, and the first after any gap, is `warming_up`. A failed sample, a
+  counter that goes backwards (reset or wrap), a changed controller set, missing read or write
+  channels, or no elapsed time is `unavailable` for that tick and restarts the baseline. A
+  completed interval with no traffic is a real zero.
+- **Sidebar.** The compact host line shows "Memory bandwidth" with its total. The expanded row
+  keeps the total and adds "All memory controllers" with its read and write rates. An unsupported,
+  unavailable or warming reading shows its status word when expanded and no compact line, never
+  zero. RAM occupancy, peak specifications and power estimates are never substituted.
+- **No requester split.** Per-agent channels (CPU clusters, GPU, display, media) exist, but their
+  attribution has not been reconciled to the controller total, so no CPU/GPU/media breakdown is
+  published.
 
 ## Capacity readings
 

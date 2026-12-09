@@ -37,8 +37,29 @@ export function demoHardwareFrame(now: number): HostHardwareFrame {
         ],
       },
       gpu: { status: 'ready', summary_percent: 0, devices: [{ id: 'gpu', name: 'GPU 1', percent: 0 }] },
+      // HS2-Z6M1W2: measured memory-controller traffic, the total and its read/write split.
+      memory_bandwidth: {
+        status: 'ready',
+        scope: 'all_memory_controllers',
+        read_bytes_per_second: 12_400_000_000,
+        write_bytes_per_second: 3_100_000_000,
+        total_bytes_per_second: 15_500_000_000,
+      },
     },
   };
+}
+
+/** HS2-Z6M1W2: a host with no verified memory-bandwidth reader (Linux, Windows, Intel Macs). */
+export function demoHardwareFrameWithoutMemoryBandwidth(now: number): HostHardwareFrame {
+  const frame = demoHardwareFrame(now);
+  frame.readings!.memory_bandwidth = {
+    status: 'unsupported',
+    scope: null,
+    read_bytes_per_second: null,
+    write_bytes_per_second: null,
+    total_bytes_per_second: null,
+  };
+  return frame;
 }
 
 const sampleTime = Date.UTC(2026, 0, 1);
@@ -70,6 +91,11 @@ export const hostGaugeDemoReadings: HostGaugeReadings = {
       hours_to_full: null,
     },
   ],
+};
+
+export const unsupportedMemoryBandwidthDemoReadings: HostGaugeReadings = {
+  ...hostGaugeDemoReadings,
+  hardware: hostHardwareRows({ frame: demoHardwareFrameWithoutMemoryBandwidth(sampleTime) }, sampleTime),
 };
 
 export const remoteHostGaugeDemoReadings: HostGaugeReadings = {

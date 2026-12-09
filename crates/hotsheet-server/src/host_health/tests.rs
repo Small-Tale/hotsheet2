@@ -1521,7 +1521,14 @@ mod server {
             "readings": {
                 "disk": { "status": "unsupported", "aggregate": null, "devices": [] },
                 "network": { "status": "unsupported", "aggregate": null, "interfaces": [] },
-                "gpu": { "status": "unsupported", "summary_percent": null, "devices": [] }
+                "gpu": { "status": "unsupported", "summary_percent": null, "devices": [] },
+                "memory_bandwidth": {
+                    "status": "unsupported",
+                    "scope": null,
+                    "read_bytes_per_second": null,
+                    "write_bytes_per_second": null,
+                    "total_bytes_per_second": null
+                }
             }
         });
 
