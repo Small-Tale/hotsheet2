@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { type TitleClipEnvironment, titleIsClipped, wireTicketTitleClip } from './ticket-title-clip';
+import {
+  type TitleClipEnvironment,
+  type TitleClipMutation,
+  titleIsClipped,
+  wireTicketTitleClip,
+} from './ticket-title-clip';
 
 describe('titleIsClipped (HS2-2V0XVP)', () => {
   it('reports a clamp that hides content and ignores sub-pixel slack', () => {
@@ -21,9 +26,16 @@ function disclosure(scrollHeight: number, clientHeight: number, expanded = false
   return { node, title };
 }
 
+/** A record on a disclosure, the kind the wiring acts on (HS2-8R0NV7 filters the rest). */
+const disclosureRecord = {
+  type: 'attributes',
+  attributeName: 'data-title-expanded',
+  target: { nodeType: 1, matches: () => true, hasAttribute: () => true },
+} as unknown as TitleClipMutation;
+
 function harness(items: ReturnType<typeof disclosure>[]) {
   let resize: () => void = () => undefined;
-  let mutate: () => void = () => undefined;
+  let mutate: (records: readonly TitleClipMutation[]) => void = () => undefined;
   const frames: (() => void)[] = [];
   const environment: TitleClipEnvironment = {
     createResizeObserver: (callback) => {
@@ -44,7 +56,7 @@ function harness(items: ReturnType<typeof disclosure>[]) {
       resize();
     },
     mutate: () => {
-      mutate();
+      mutate([disclosureRecord]);
     },
     flush: () => {
       frames.splice(0).forEach((run) => {

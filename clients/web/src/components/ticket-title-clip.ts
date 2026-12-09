@@ -6,6 +6,10 @@
  * disclosure. The stylesheet shows the toggle for a clipped title, or for an expanded one so it can
  * collapse again. A `ResizeObserver` follows width changes and a `MutationObserver` picks up
  * disclosures as they render and re-publishes the flag when a re-render drops it.
+ *
+ * HS2-8R0NV7: the observer watches the whole app, so it only schedules a measurement for records
+ * that can change a disclosure (see `mutationAffectsTitleDisclosure`). Streamed chat chunks and
+ * editor typing elsewhere in the page cost a record check, not a query and layout read per title.
  */
 const DISCLOSURE_SELECTOR = '[data-ticket-title-disclosure]';
 const TITLE_SELECTOR = ':scope > h1';
@@ -15,9 +19,47 @@ export function titleIsClipped(box: { scrollHeight: number; clientHeight: number
   return box.scrollHeight > box.clientHeight + 1;
 }
 
+/** The part of a `MutationRecord` the filter reads. */
+export type TitleClipMutation = Pick<
+  MutationRecord,
+  'type' | 'target' | 'addedNodes' | 'removedNodes' | 'attributeName'
+>;
+
+function isElement(node: Node): node is Element {
+  return node.nodeType === 1;
+}
+
+/** Whether `node` is a disclosure or holds one in its subtree (removed subtrees are still searchable). */
+function holdsDisclosure(node: Node): boolean {
+  return isElement(node) && (node.matches(DISCLOSURE_SELECTOR) || node.querySelector(DISCLOSURE_SELECTOR) !== null);
+}
+
+/**
+ * HS2-8R0NV7: whether a mutation can change what a title disclosure shows or its published flag.
+ * It counts when its target is, or sits inside, a disclosure (heading text, re-render, the expanded
+ * flag, or a re-render dropping `data-title-clipped`), or when it adds or removes a disclosure.
+ * Setting `data-title-clipped` is the wiring's own write and never counts, so a publish cannot feed
+ * itself. Anything else, such as a streamed chat chunk, cannot affect a title.
+ */
+export function mutationAffectsTitleDisclosure(record: TitleClipMutation): boolean {
+  if (record.type === 'attributes') {
+    const target = record.target;
+    if (!isElement(target) || !target.matches(DISCLOSURE_SELECTOR)) return false;
+    return record.attributeName !== 'data-title-clipped' || !target.hasAttribute('data-title-clipped');
+  }
+  const host = isElement(record.target) ? record.target : record.target.parentElement;
+  if (host?.closest(DISCLOSURE_SELECTOR)) return true;
+  if (record.type !== 'childList') return false;
+  for (const node of Array.from(record.addedNodes)) if (holdsDisclosure(node)) return true;
+  for (const node of Array.from(record.removedNodes)) if (holdsDisclosure(node)) return true;
+  return false;
+}
+
 export interface TitleClipEnvironment {
   createResizeObserver: (callback: () => void) => Pick<ResizeObserver, 'observe' | 'unobserve' | 'disconnect'>;
-  createMutationObserver: (callback: () => void) => Pick<MutationObserver, 'observe' | 'disconnect'>;
+  createMutationObserver: (
+    callback: (records: readonly TitleClipMutation[]) => void,
+  ) => Pick<MutationObserver, 'observe' | 'disconnect'>;
   requestFrame: (callback: () => void) => number;
   cancelFrame: (handle: number) => void;
 }
@@ -70,21 +112,21 @@ export function wireTicketTitleClip(root: HTMLElement, environment?: TitleClipEn
     for (const disclosure of flagged) if (!disclosure.isConnected) flagged.delete(disclosure);
   };
   let frame: number | undefined;
-  const mutations = env.createMutationObserver(() => {
-    if (frame !== undefined) return;
+  const mutations = env.createMutationObserver((records) => {
+    if (frame !== undefined || !records.some(mutationAffectsTitleDisclosure)) return;
     frame = env.requestFrame(() => {
       frame = undefined;
       sync();
     });
   });
-  // Structure and the disclosure's own expanded flag; `data-title-clipped` is not watched, so a
-  // publish never feeds itself.
+  // Structure, the disclosure's own expanded flag, and the published flag so a re-render that drops
+  // it is noticed; the filter ignores the wiring's own writes, so a publish never feeds itself.
   mutations.observe(root, {
     childList: true,
     subtree: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ['data-title-expanded'],
+    attributeFilter: ['data-title-expanded', 'data-title-clipped'],
   });
   sync();
   return () => {
