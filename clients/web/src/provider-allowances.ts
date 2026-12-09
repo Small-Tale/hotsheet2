@@ -118,7 +118,7 @@ export interface AllowanceProviderView {
   /** The provider, and the account when it is not the default one: "Codex", "Codex · work". */
   name: string;
   windows: AllowanceWindowView[];
-  /** A reading without a percent: "Unavailable", "Not supported", "Not reported", or a credit balance. */
+  /** A reading without a percent: "Unavailable", "Not reported", or a credit balance. */
   detail?: string;
 }
 
@@ -183,11 +183,6 @@ export function allowanceTone(percent: number): AllowanceTone {
   return percent <= 0 ? 'danger' : percent < 25 ? 'warning' : 'brand';
 }
 
-const DETAIL: Readonly<Record<Exclude<UsageAvailability, 'available' | 'stale'>, string>> = {
-  unavailable: 'Unavailable',
-  unsupported: 'Not supported',
-};
-
 function windowView(
   bucketId: string,
   windowId: string,
@@ -222,38 +217,63 @@ function creditsDetail(credits: AllowanceCredits | null): string | undefined {
   return credits.has_credits ? undefined : 'No credits';
 }
 
+const accountName = (account: ProviderAccountUsage) =>
+  account.account && account.account !== 'default'
+    ? `${providerName(account.provider)} · ${account.account}`
+    : providerName(account.provider);
+
 /**
  * Every account of the snapshot as provider rows, each window shortest first. An account without a
- * window percent says why: its availability, a credit balance, or "Not reported".
+ * window percent says why: unavailable, a credit balance, or "Not reported". An account whose provider
+ * does not support usage reading has no row; the footer names it (HS2-1QZ8BK).
  */
 export function allowanceProviders(
   snapshot: ProviderUsageSnapshot,
   now: number,
   locale?: string,
 ): AllowanceProviderView[] {
-  return snapshot.accounts.map((account) => {
-    const name =
-      account.account && account.account !== 'default'
-        ? `${providerName(account.provider)} · ${account.account}`
-        : providerName(account.provider);
-    const key = JSON.stringify([account.provider, account.account]);
-    if (account.availability === 'unavailable' || account.availability === 'unsupported')
-      return { key, name, windows: [], detail: DETAIL[account.availability] };
-    const buckets = Object.entries(account.subscription.buckets);
-    const showBucket = buckets.length > 1;
-    const windows = buckets
-      .flatMap(([bucketId, bucket]) =>
-        Object.entries(bucket.windows).map(([windowId, window]) => ({
-          view: windowView(bucketId, windowId, window, showBucket, now, locale),
-          minutes: window.duration_minutes ?? Number.MAX_SAFE_INTEGER,
-        })),
-      )
-      .filter((entry): entry is { view: AllowanceWindowView; minutes: number } => entry.view !== undefined)
-      .sort((a, b) => a.minutes - b.minutes)
-      .map(({ view }) => view);
-    const credits = buckets.map(([, bucket]) => creditsDetail(bucket.credits)).find(Boolean);
-    return windows.length > 0
-      ? { key, name, windows, ...(credits ? { detail: credits } : {}) }
-      : { key, name, windows, detail: credits ?? 'Not reported' };
-  });
+  return snapshot.accounts
+    .filter((account) => account.availability !== 'unsupported')
+    .map((account) => {
+      const name = accountName(account);
+      const key = JSON.stringify([account.provider, account.account]);
+      if (account.availability === 'unavailable') return { key, name, windows: [], detail: 'Unavailable' };
+      const buckets = Object.entries(account.subscription.buckets);
+      const showBucket = buckets.length > 1;
+      const windows = buckets
+        .flatMap(([bucketId, bucket]) =>
+          Object.entries(bucket.windows).map(([windowId, window]) => ({
+            view: windowView(bucketId, windowId, window, showBucket, now, locale),
+            minutes: window.duration_minutes ?? Number.MAX_SAFE_INTEGER,
+          })),
+        )
+        .filter((entry): entry is { view: AllowanceWindowView; minutes: number } => entry.view !== undefined)
+        .sort((a, b) => a.minutes - b.minutes)
+        .map(({ view }) => view);
+      const credits = buckets.map(([, bucket]) => creditsDetail(bucket.credits)).find(Boolean);
+      return windows.length > 0
+        ? { key, name, windows, ...(credits ? { detail: credits } : {}) }
+        : { key, name, windows, detail: credits ?? 'Not reported' };
+    });
+}
+
+/** HS2-1QZ8BK: the accounts whose provider does not support usage reading, by name, each once. */
+export function unsupportedProviders(snapshot: ProviderUsageSnapshot): string[] {
+  return [...new Set(snapshot.accounts.filter((account) => account.availability === 'unsupported').map(accountName))];
+}
+
+const NAME_LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
+
+/** HS2-1QZ8BK: one footer for every unsupported provider, "Not supported: Claude Code and Opencode". */
+export function unsupportedFooter(names: readonly string[] | undefined): string | undefined {
+  return names && names.length > 0 ? `Not supported: ${NAME_LIST.format(names)}` : undefined;
+}
+
+/** The AI Allowances readout's rows and its unsupported providers, read at `now`. */
+export function allowanceSummary(
+  snapshot: ProviderUsageSnapshot,
+  now: number,
+  locale?: string,
+): { providers: AllowanceProviderView[]; unsupported: string[] } {
+  return { providers: allowanceProviders(snapshot, now, locale), unsupported: unsupportedProviders(snapshot) };
 }

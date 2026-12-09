@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   allowanceProviders,
+  allowanceSummary,
   allowanceTime,
   allowanceTone,
   parseProviderUsageSnapshot,
   providerName,
+  unsupportedFooter,
+  unsupportedProviders,
   windowDuration,
   windowLabel,
 } from './provider-allowances';
@@ -220,6 +223,46 @@ describe('provider allowances (HS2-DWH09K)', () => {
     expect(rows[1].windows[0]).toMatchObject({ percent: 41, tone: 'brand', stale: true });
   });
 
+  it('names unsupported providers once, in one footer, instead of a row each (HS2-1QZ8BK)', () => {
+    const edge = edgeAllowances(NOW);
+    expect(allowanceProviders(edge, NOW, 'en-US').map((row) => row.name)).not.toContain('Opencode');
+    expect(allowanceProviders(edge, NOW, 'en-US').some((row) => row.detail === 'Not supported')).toBe(false);
+    expect(unsupportedProviders(edge)).toEqual(['Claude Code', 'Opencode']);
+    expect(unsupportedProviders(normalAllowances(NOW))).toEqual(['Opencode']);
+    expect(allowanceSummary(edge, NOW, 'en-US')).toEqual({
+      providers: allowanceProviders(edge, NOW, 'en-US'),
+      unsupported: ['Claude Code', 'Opencode'],
+    });
+    // An account per provider, a named account, and a repeated provider.
+    const unsupported = (provider: string, account = 'default') => ({
+      provider,
+      account,
+      availability: 'unsupported' as const,
+      subscription: { buckets: {} },
+    });
+    expect(
+      unsupportedProviders({
+        host_id: null,
+        as_of_ms: NOW,
+        accounts: [
+          unsupported('opencode'),
+          unsupported('claude'),
+          unsupported('opencode'),
+          unsupported('grok', 'work'),
+        ],
+      }),
+    ).toEqual(['Opencode', 'Claude Code', 'Grok · work']);
+    expect(unsupportedProviders({ host_id: null, as_of_ms: NOW, accounts: [] })).toEqual([]);
+    // Natural joining for one, two, and three or more; no footer for none.
+    expect(unsupportedFooter(['Opencode'])).toBe('Not supported: Opencode');
+    expect(unsupportedFooter(['Claude Code', 'Opencode'])).toBe('Not supported: Claude Code and Opencode');
+    expect(unsupportedFooter(['Claude Code', 'Opencode', 'Grok'])).toBe(
+      'Not supported: Claude Code, Opencode, and Grok',
+    );
+    expect(unsupportedFooter([])).toBeUndefined();
+    expect(unsupportedFooter(undefined)).toBeUndefined();
+  });
+
   it('handles unsupported accounts, null and unavailable windows, several buckets, and credit states', () => {
     const at = { observed_at_ms: NOW };
     const rows = allowanceProviders(
@@ -299,7 +342,6 @@ describe('provider allowances (HS2-DWH09K)', () => {
     expect(
       rows.map((row) => [row.name, row.detail, row.windows.map((window) => [window.label, window.percent])]),
     ).toEqual([
-      ['Codex', 'Not supported', []],
       [
         'Codex · team',
         'Unlimited credits',

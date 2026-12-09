@@ -350,7 +350,7 @@ import {
   type ProjectTicketRefresh,
 } from '../project-ticket-refresh';
 import { createProjectWarmCache } from '../project-warm-cache';
-import { allowanceProviders } from '../provider-allowances';
+import { allowanceSummary } from '../provider-allowances';
 import { createProviderQueueObservation, type ProviderQueueState } from '../provider-queue-observation';
 import { createRefreshBarrier } from '../refresh-barrier';
 import { createRemoteHostHealth, createRemoteProviderUsage, projectHostHealth } from '../remote-host-health';
@@ -5853,10 +5853,7 @@ export async function startHotSheetWebClient() {
     const state = isRemoteProjectId(current.id) ? remoteProviderUsage.reading(current.id) : providerUsage.state.value;
     // The live clock ages "as of" and reset times while the gauges show; it issues no request.
     const now = Math.max(liveClock.value, Date.now());
-    return {
-      providers: state?.snapshot ? allowanceProviders(state.snapshot, now) : undefined,
-      error: state?.error,
-    };
+    return { ...(state?.snapshot ? allowanceSummary(state.snapshot, now) : {}), error: state?.error };
   };
   // The compact CI chip's `CI · 1:05` face moves each second (HS2-505PHC): a second render-only clock,
   // running only while the page and sidebar show (the section is always compact, HS2-D1QK9S) and the selected project's

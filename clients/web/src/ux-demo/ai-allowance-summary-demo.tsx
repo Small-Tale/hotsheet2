@@ -11,8 +11,14 @@ export function AiAllowanceSummaryDemo() {
       <CatalogExample label="Windows, Limits, and Credits" viewport={{ width: 'sidebar' }}>
         <AiAllowanceSummary {...demoAllowances('normal')} />
       </CatalogExample>
-      <CatalogExample label="Accounts, Stale, Unavailable, and Not Reported" viewport={{ width: 'sidebar' }}>
+      <CatalogExample
+        label="Accounts, Stale, Unavailable, Not Reported, and Not Supported"
+        viewport={{ width: 'sidebar' }}
+      >
         <AiAllowanceSummary {...demoAllowances('edge')} />
+      </CatalogExample>
+      <CatalogExample label="Only Unsupported Providers" viewport={{ width: 'sidebar' }}>
+        <AiAllowanceSummary providers={[]} unsupported={['Claude Code', 'Opencode', 'Grok']} />
       </CatalogExample>
       <CatalogExample label="Before the First Reading" viewport={{ width: 'sidebar' }}>
         <AiAllowanceSummary />

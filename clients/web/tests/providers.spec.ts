@@ -30633,6 +30633,11 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
   // HS2-3JR4KA: Antigravity names its window `weekly` without a duration; it reads "Weekly" like Codex.
   await expect(bar('antigravity/weekly')).toContainText('Weekly · resets');
   await expect(summary.getByText(/weekly/u)).toHaveCount(0);
+  // HS2-1QZ8BK: an unsupported provider has no row of its own; one footer after the rows names it.
+  const unsupported = summary.locator('[data-allowance-unsupported]');
+  await expect(unsupported).toHaveText('Not supported: Opencode');
+  await expect(summary.locator('[data-allowance-provider]')).toHaveCount(3);
+  await expect(summary.getByLabel(/Not supported/u)).toHaveCount(0);
   // Under Resources, with the CPU and memory gauges, and above Storage.
   const [resources, allowances, storage] = await Promise.all([
     pager.getByRole('heading', { name: 'Resources' }).boundingBox(),
@@ -30668,8 +30673,19 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
   await expect(bar('claude/primary').first().getByRole('progressbar')).toHaveJSProperty('value', 100);
   await expect(summary.getByLabel('Codex: Unavailable')).toBeVisible();
   await expect(summary.getByLabel('Gemini CLI: Not reported')).toBeVisible();
+  await expect(unsupported).toHaveText('Not supported: Claude Code and Opencode');
+  await expect(summary.locator('[data-allowance-provider]')).toHaveCount(4);
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const width of [1440, 1024, 390, 1440]) {
+      await showProjectSidebarAt(page, width);
+      await section.scrollIntoViewIfNeeded();
+      await expect(unsupported).toBeInViewport();
+      expect(await section.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+      await section.screenshot({ path: `target/visual-captures/hs2-dwh09k-edge-${scheme}-${width}.png` });
+    }
+  }
   await page.emulateMedia({ colorScheme: 'light' });
-  await section.screenshot({ path: 'target/visual-captures/hs2-dwh09k-edge-light-1440.png' });
   // An unrelated event reads nothing (a real observation window for a negative check, not a settle delay).
   for (const socket of sockets)
     socket.send(JSON.stringify({ cursor: 102, store: '', kind: 'host_health', id: 'snapshot', slug: 'normal' }));

@@ -473,7 +473,12 @@ A remote tab reads its own server's snapshot.
 - A stale window keeps its bar and reads "as of <time>" instead of its reset. When several
   buckets report, each label starts with its bucket id.
 - A reading without a percent is a quiet value on the account's line: "Unavailable", "Not
-  supported", "Not reported", or a credit balance.
+  reported", or a credit balance.
+- A provider that does not support usage reading gets no line of its own (HS2-1QZ8BK). One quiet
+  footer after the last account names every such provider once, joined naturally: "Not supported:
+  Opencode", "Not supported: Claude Code and Opencode", "Not supported: Claude Code, Opencode, and
+  Grok". With none there is no footer. When every account is unsupported, the section shows only
+  the footer.
 - Before the first read, the section reads "Reading AI allowances". With no accounts it reads
   "No AI allowance readings", and after a failed first read "AI allowances unavailable".
 

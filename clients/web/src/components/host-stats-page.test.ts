@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { HostHardwareRow } from '../host-hardware-readings';
-import { allowanceProviders } from '../provider-allowances';
+import { allowanceProviders, allowanceSummary } from '../provider-allowances';
 import { hostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
 import { edgeAllowances, normalAllowances } from '../ux-demo/provider-allowance-fixtures';
 import { AiAllowanceSummary } from './ai-allowance-summary';
@@ -312,6 +312,23 @@ describe('AI allowances on Host Stats (HS2-DWH09K)', () => {
     expect(edge).toContain('data-allowance-stale="true"');
     expect(edge).toContain('aria-label="Codex: Unavailable"');
     expect(edge).toContain('aria-label="Gemini CLI: Not reported"');
+  });
+
+  it('lists unsupported providers in one footer after the rows, not a row each (HS2-1QZ8BK)', () => {
+    const edge = String(AiAllowanceSummary(allowanceSummary(edgeAllowances(now), now, 'en-US')));
+    expect(edge).toContain('data-allowance-unsupported=""');
+    expect(edge).toContain('Not supported: Claude Code and Opencode');
+    expect(edge).not.toContain('aria-label="Opencode: Not supported"');
+    expect(edge).not.toContain('data-allowance-provider="[&quot;opencode&quot;');
+    expect(edge.indexOf('Not supported:')).toBeGreaterThan(edge.indexOf('Gemini CLI'));
+    // No unsupported providers, no footer.
+    const plain = String(AiAllowanceSummary({ providers: allowanceProviders(edgeAllowances(now), now, 'en-US') }));
+    expect(plain).not.toContain('data-allowance-unsupported');
+    expect(String(AiAllowanceSummary({ providers: [], unsupported: [] }))).toContain('No AI allowance readings');
+    // Every account unsupported: the frame shows only the footer, not "no readings".
+    const only = String(AiAllowanceSummary({ providers: [], unsupported: ['Claude Code', 'Opencode', 'Grok'] }));
+    expect(only).toContain('Not supported: Claude Code, Opencode, and Grok');
+    expect(only).not.toContain('No AI allowance readings');
   });
 
   it('says when there is nothing to show yet, none, or the read failed', () => {

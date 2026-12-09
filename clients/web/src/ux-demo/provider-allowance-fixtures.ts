@@ -36,7 +36,8 @@ const account = (
 
 /**
  * Claude Code and Codex with 5-hour and weekly windows, one under 25% and one exhausted, and
- * Antigravity's credits with a window it names `weekly` without a duration (HS2-3JR4KA).
+ * Antigravity's credits with a window it names `weekly` without a duration (HS2-3JR4KA), and
+ * Opencode, which does not support usage reading (HS2-1QZ8BK).
  */
 export function normalAllowances(now: number): ProviderUsageSnapshot {
   return {
@@ -57,11 +58,15 @@ export function normalAllowances(now: number): ProviderUsageSnapshot {
         balance: { amount: '12.40', observed_at_ms: now },
         observed_at_ms: now,
       }),
+      account('opencode', 'default', {}, 'unsupported'),
     ],
   };
 }
 
-/** Two accounts of one provider (full and stale), an unavailable one, and one that reports nothing. */
+/**
+ * Two accounts of one provider (full and stale), an unavailable one, one that reports nothing, and two
+ * providers that do not support usage reading (HS2-1QZ8BK's footer).
+ */
 export function edgeAllowances(now: number): ProviderUsageSnapshot {
   return {
     host_id: 'demo-host',
@@ -71,6 +76,8 @@ export function edgeAllowances(now: number): ProviderUsageSnapshot {
       account('claude', 'personal', { primary: window(now, 41, 300, 1, 'stale', 1) }),
       account('codex', 'default', {}, 'unavailable'),
       account('gemini', 'default', {}),
+      account('claude', 'default', {}, 'unsupported'),
+      account('opencode', 'default', {}, 'unsupported'),
     ],
   };
 }

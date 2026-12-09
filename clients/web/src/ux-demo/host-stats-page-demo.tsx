@@ -3,7 +3,7 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 import { HostStatsPage } from '../components/host-stats-page';
 import type { HostGpuVram } from '../host-hardware-feed';
 import { formatByteRate, type HostHardwareRow } from '../host-hardware-readings';
-import { allowanceProviders } from '../provider-allowances';
+import { allowanceSummary } from '../provider-allowances';
 import type { DemoModule } from './demo-module';
 import { hostGaugeDemoReadings, remoteHostGaugeDemoReadings } from './host-gauge-fixtures';
 import { DEMO_HOST_CALLOUTS, DemoFrame, projectSidebarLiveSummary } from './project-sidebar-demo';
@@ -12,7 +12,7 @@ import { edgeAllowances, normalAllowances } from './provider-allowance-fixtures'
 /** HS2-DWH09K: synthetic allowance rows read at the demo's render time. */
 export const demoAllowances = (scenario: 'normal' | 'edge') => {
   const now = Date.now();
-  return { providers: allowanceProviders((scenario === 'normal' ? normalAllowances : edgeAllowances)(now), now) };
+  return allowanceSummary((scenario === 'normal' ? normalAllowances : edgeAllowances)(now), now);
 };
 
 const GIB = 1024 ** 3;
