@@ -5,17 +5,25 @@ import {
   automationDecides,
   formatPermissionCountdown,
   formatPermissionDelay,
+  machinePermissionKey,
   parsePermissionAutomation,
   parsePermissionHistory,
   parsePermissionResolution,
   PERMISSION_DELAYS,
+  permissionBadgesProjectTab,
   permissionBelongsToProject,
   permissionDelaysFor,
   PermissionInbox,
+  permissionMachineCarrier,
+  permissionMachineScope,
+  permissionOwner,
   permissionRuleKey,
+  permissionShownInProject,
   projectPermissionRules,
+  THIS_MACHINE_LABEL,
   VisiblePermissionTimer,
 } from './permission-notifications';
+import { remoteProjectId } from './remote-projects/identity';
 
 const project = { id: 'p', name: 'Project', root: '/p', apiPath: '/p' };
 const request = { id: 1, connection: 'c', tool: 'Bash', action: 'npm test', always_allow_supported: true };
@@ -253,8 +261,73 @@ describe('permission notifications', () => {
     expect(permissionBelongsToProject(asked, [], projects, 'q')).toBe(false);
     expect(permissionBelongsToProject({ ...request, project: undefined }, viaConnection, projects, 'q')).toBe(true);
     expect(permissionBelongsToProject({ ...request, project: undefined }, viaConnection, projects, 'p')).toBe(false);
-    // An identity naming no open checkout keeps the existing unattributed fallback.
-    expect(permissionBelongsToProject({ ...request, project: 'checkout:closed' }, [], projects, 'p')).toBe(true);
+    // An identity naming no open checkout belongs to no project; it is listed in machine scope (HS2-VA5MGY).
+    expect(permissionBelongsToProject({ ...request, project: 'checkout:closed' }, [], projects, 'p')).toBe(false);
+    expect(permissionBelongsToProject({ ...request, project: 'checkout:closed' }, [], projects, 'q')).toBe(false);
+  });
+  it('names the owner of an attributable request and none for an unattributed one (HS2-VA5MGY)', () => {
+    const projects = [project, { id: 'q', name: 'Other', root: '/q', stores: ['/q.hs2'], apiPath: '/q' }];
+    expect(permissionOwner({ ...request, project: 'checkout:q' }, [], projects)).toBe('q');
+    expect(permissionOwner({ ...request, project: '/q.hs2' }, [], projects)).toBe('q');
+    expect(permissionOwner({ ...request, project: '/p' }, [], projects)).toBe('p');
+    expect(permissionOwner(request, [], projects)).toBeUndefined();
+    expect(permissionOwner({ ...request, project: 'unregistered:/Users/synthetic/x' }, [], projects)).toBeUndefined();
+    expect(permissionOwner({ ...request, project: 'checkout:closed' }, [], projects)).toBeUndefined();
+  });
+  it('scopes unattributed requests to their machine and counts them on no tab (HS2-VA5MGY)', () => {
+    const binding = '01M5Y379SCRHHP6X4V523FXDJR',
+      remote = {
+        id: remoteProjectId(binding, 'r'),
+        name: 'r',
+        root: '',
+        apiPath: '/r',
+        remoteHost: ' synthetic-host ',
+      };
+    expect(permissionMachineScope(project)).toEqual({ id: 'machine:local', label: THIS_MACHINE_LABEL });
+    expect(permissionMachineScope(remote)).toEqual({ id: `machine:${binding}`, label: 'synthetic-host' });
+    expect(permissionMachineScope({ ...remote, remoteHost: undefined }).label).toBe('Remote machine');
+    expect(permissionMachineCarrier('machine:local', [remote, project])).toBe(project);
+    expect(permissionMachineCarrier(`machine:${binding}`, [project, remote])).toBe(remote);
+    expect(permissionMachineCarrier('machine:other', [project])).toBeUndefined();
+    expect(machinePermissionKey('machine:local', 4)).toBe('machine:local:4');
+
+    const inbox = new PermissionInbox(),
+      machine = permissionMachineScope(project),
+      other = { ...project, id: 'q', name: 'Other', root: '/q', apiPath: '/q' };
+    inbox.reconcile(project, [{ ...request, id: 1 }], [], 1);
+    inbox.reconcile(project, [{ ...request, id: 2, action: 'unattributed' }], [], 2, machine);
+    expect(inbox.pending().map((item) => [item.key, item.projectName, item.projectRoot, item.machineScope])).toEqual([
+      ['p:1', 'Project', '/p', undefined],
+      ['machine:local:2', THIS_MACHINE_LABEL, undefined, 'machine:local'],
+    ]);
+    const [own, onMachine] = inbox.pending();
+    expect([permissionBadgesProjectTab(own, 'p'), permissionBadgesProjectTab(onMachine, 'p')]).toEqual([true, false]);
+    expect([permissionShownInProject(onMachine, 'p'), permissionShownInProject(onMachine, 'q')]).toEqual([true, true]);
+    expect([permissionShownInProject(own, 'q'), automationDecides(onMachine), automationDecides(own)]).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    // A project's reconcile never retires the machine requests it carries, and vice versa.
+    expect(inbox.reconcile(project, [], [], 3)).toBe(true);
+    expect(inbox.pending().map((item) => item.key)).toEqual(['machine:local:2']);
+    inbox.reconcile(project, [{ ...request, id: 5 }], [], 4);
+    expect(inbox.discardProject('p')).toBe(true);
+    expect(inbox.pending().map((item) => item.key)).toEqual(['machine:local:2']);
+    // A new carrier takes the request over; the same request is never listed twice.
+    expect(inbox.reconcile(other, [{ ...request, id: 2, action: 'unattributed' }], [], 5, machine)).toBe(true);
+    expect(inbox.pending()).toMatchObject([{ key: 'machine:local:2', projectId: 'q', receivedAt: 2 }]);
+    expect(inbox.reconcile(other, [{ ...request, id: 2, action: 'unattributed' }], [], 6, machine)).toBe(false);
+    // Identical-request groups never mix a machine request with its carrier's own request.
+    inbox.reconcile(other, [{ ...request, id: 6, action: 'unattributed' }], [], 7);
+    expect(inbox.identical('machine:local:2').map((item) => item.key)).toEqual(['machine:local:2']);
+    expect(inbox.discardMachine('machine:local')).toBe(true);
+    expect(inbox.discardMachine('machine:local')).toBe(false);
+    expect(inbox.pending().map((item) => item.key)).toEqual(['q:6']);
+    // A withdrawn machine request is retired into history as answered elsewhere.
+    inbox.reconcile(other, [{ ...request, id: 8 }], [], 8, machine);
+    inbox.reconcile(other, [], [], 9, machine);
+    expect(inbox.history(9)[0]).toMatchObject({ key: 'machine:local:8', decision: 'external' });
   });
 });
 

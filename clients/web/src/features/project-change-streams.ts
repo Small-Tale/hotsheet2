@@ -20,7 +20,7 @@ import type { HostHealthResource, ProviderUsageResource } from '../host-health-r
 import type { Project } from '../interactions/types';
 import type { LiveStateStore } from '../live-state';
 import type { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
-import { parsePermissionResolution } from '../permission-notifications';
+import { machinePermissionKey, parsePermissionResolution, permissionMachineScope } from '../permission-notifications';
 import {
   containsAutomationChange,
   containsGroupRegistrySyncChange,
@@ -590,9 +590,13 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             const acceptedTurns = new Set(turnStreamEvents(response));
             for (const event of response.events) {
               if (event.kind === 'permission_resolved') {
-                const resolution = parsePermissionResolution(event.message),
-                  key = `${current.id}:${event.id}`;
-                serverResolvedPermission(key, resolution);
+                const resolution = parsePermissionResolution(event.message);
+                // The answered request is this project's own or, unattributed, its machine's (HS2-VA5MGY).
+                serverResolvedPermission(`${current.id}:${event.id}`, resolution);
+                serverResolvedPermission(
+                  machinePermissionKey(permissionMachineScope(current).id, event.id),
+                  resolution,
+                );
               }
               if (
                 event.kind === 'turn_event' &&

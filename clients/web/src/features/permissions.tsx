@@ -34,11 +34,13 @@ import {
   parsePermissionAutomation,
   parsePermissionHistory,
   type PermissionAutomation,
+  permissionBadgesProjectTab,
   PermissionInbox,
   type PermissionItem,
   type PermissionPattern,
   type PermissionRule,
   permissionRuleKey,
+  permissionShownInProject,
   projectPermissionRules,
   VisiblePermissionTimer,
 } from '../permission-notifications';
@@ -227,13 +229,17 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     allowingImmediately = false;
   const pendingPermissions = () => permissionInbox.pending();
   const permissionHistory = () => permissionInbox.history();
+  // A project's toolbar bell and Notifications list its own requests and every machine-scope request;
+  // its tab badge counts only its own (HS2-VA5MGY).
   const projectPendingPermissions = (projectId = selectedProjectId.value) =>
-    pendingPermissions().filter((item) => item.projectId === projectId);
+    pendingPermissions().filter((item) => permissionShownInProject(item, projectId));
   const projectPermissionHistory = (projectId = selectedProjectId.value) =>
-    permissionHistory().filter((item) => item.projectId === projectId);
+    permissionHistory().filter((item) => permissionShownInProject(item, projectId));
   const visiblePermission = () => (notificationsPaused.value ? undefined : permissionInbox.visible());
   const permissionCount = (projectId?: string) =>
-    pendingPermissions().filter((item) => !projectId || item.projectId === projectId).length;
+    pendingPermissions().filter((item) => !projectId || permissionShownInProject(item, projectId)).length;
+  const projectTabPermissionCount = (projectId: string) =>
+    pendingPermissions().filter((item) => permissionBadgesProjectTab(item, projectId)).length;
   const permissionAutomation = (projectId: string) =>
     permissionAutomationByProject.value[projectId] ?? DEFAULT_PERMISSION_AUTOMATION;
   const persistPermissionHistory = () => {
@@ -1206,6 +1212,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     projectPendingPermissions,
     projectPermissionHistory,
     permissionCount,
+    projectTabPermissionCount,
     permissionAutomation,
     persistPermissionHistory,
     refreshPermissions,

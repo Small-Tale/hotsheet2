@@ -177,13 +177,16 @@ export function PermissionRequestCard({
   const preview = history ? undefined : rememberedPermissionPreview(item.key);
   const previewScope = preview?.scope;
   const orchestrator = item.orchestrator;
+  // HS2-VA5MGY: a machine-scope request names no open project; its pill names the machine.
   const ruleOwner = orchestrator
     ? `Orchestration project: ${orchestrator.owner_label}`
-    : item.project === `checkout:${item.projectId}`
-      ? `Code project: ${item.projectName} · ${item.projectRoot ?? 'path unavailable'}`
-      : item.project
-        ? `Legacy ticket-source request: ${item.project}`
-        : `Project identity unavailable (${item.projectName})`;
+    : item.machineScope
+      ? `Not in an open project: ${item.project || 'no project identity'}`
+      : item.project === `checkout:${item.projectId}`
+        ? `Code project: ${item.projectName} · ${item.projectRoot ?? 'path unavailable'}`
+        : item.project
+          ? `Legacy ticket-source request: ${item.project}`
+          : `Project identity unavailable (${item.projectName})`;
   const statusLabel = history
     ? `${item.tool}: ${historyLabel(item)}`
     : reviewAlreadyAllowed

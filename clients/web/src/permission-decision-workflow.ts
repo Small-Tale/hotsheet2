@@ -8,6 +8,9 @@ import {
   type PermissionDecision,
   type PermissionInbox,
   type PermissionItem,
+  permissionMachineCarrier,
+  permissionMachineScope,
+  permissionOwner,
   type PermissionPattern,
   type PermissionScope,
   type VisiblePermissionTimer,
@@ -70,6 +73,17 @@ export function createPermissionDecisionWorkflow(dependencies: PermissionDecisio
     resolutionEpoch = 0;
   const projectsToRefresh = new Set<string>();
 
+  /**
+   * The open tab whose API answers `item`: its project, or for a machine-scope request (HS2-VA5MGY)
+   * the carrier, falling back to the machine's current first tab when the carrier has closed.
+   */
+  function permissionRoute(item: Pick<PermissionItem, 'projectId' | 'machineScope'>) {
+    return (
+      projects.value.find((value) => value.id === item.projectId) ??
+      (item.machineScope ? permissionMachineCarrier(item.machineScope, projects.value) : undefined)
+    );
+  }
+
   function markPermissionRulesStale(projectId?: string) {
     const fresh = freshPermissionRules.peek();
     if (projectId === undefined ? fresh.size > 0 : fresh.has(projectId))
@@ -101,6 +115,11 @@ export function createPermissionDecisionWorkflow(dependencies: PermissionDecisio
               requests: requests.filter((request) =>
                 permissionBelongsToProject(request, connections, projects.value, current.id),
               ),
+              // HS2-VA5MGY: the list is machine-wide, so every tab on a machine reads the same unattributed
+              // requests; they are reconciled once per machine below, never once per project.
+              unattributed: requests.filter(
+                (request) => permissionOwner(request, connections, projects.value) === undefined,
+              ),
               connections,
             };
           } catch {
@@ -119,7 +138,9 @@ export function createPermissionDecisionWorkflow(dependencies: PermissionDecisio
           changed = inbox.reconcile(result.current, result.requests, result.connections, Date.now()) || changed;
           continue;
         }
-        const stale = inbox.pending().filter((item) => item.projectId === result.current.id);
+        const stale = inbox
+          .pending()
+          .filter((item) => item.machineScope === undefined && item.projectId === result.current.id);
         for (const item of stale) {
           timer.remove(item.key);
           clearDescription(item.key);
@@ -130,9 +151,28 @@ export function createPermissionDecisionWorkflow(dependencies: PermissionDecisio
           );
         changed = inbox.discardProject(result.current.id) || changed;
       }
+      // HS2-VA5MGY: one reconcile per machine from its first successful read, carried by the first open
+      // tab on that machine. A failed read leaves the machine's requests until a later read succeeds.
+      const reconciledMachines = new Set<string>();
+      for (const result of results) {
+        if (!result.unattributed) continue;
+        const machine = permissionMachineScope(result.current),
+          carrier = permissionMachineCarrier(machine.id, projects.value);
+        if (!carrier || reconciledMachines.has(machine.id)) continue;
+        reconciledMachines.add(machine.id);
+        changed = inbox.reconcile(carrier, result.unattributed, result.connections, Date.now(), machine) || changed;
+      }
+      for (const item of inbox.pending())
+        if (item.machineScope && !permissionMachineCarrier(item.machineScope, projects.value)) {
+          timer.remove(item.key);
+          clearDescription(item.key);
+          changed = inbox.discardMachine(item.machineScope) || changed;
+        }
       if (projectId === undefined) {
         const openIds = new Set(projects.value.map((item) => item.id));
-        const detached = inbox.pending().filter((pending) => !openIds.has(pending.projectId));
+        const detached = inbox
+          .pending()
+          .filter((pending) => pending.machineScope === undefined && !openIds.has(pending.projectId));
         for (const item of detached) {
           timer.remove(item.key);
           clearDescription(item.key);
@@ -177,7 +217,7 @@ export function createPermissionDecisionWorkflow(dependencies: PermissionDecisio
     pattern?: PermissionPattern,
     continueReview = false,
   ) {
-    const owning = projects.value.find((value) => value.id === item.projectId);
+    const owning = permissionRoute(item);
     if (!owning) return;
     const group = grouped ? inbox.identical(item.key) : [item];
     if (group.length > 1) {
@@ -223,7 +263,7 @@ export function createPermissionDecisionWorkflow(dependencies: PermissionDecisio
         updateTimer();
         permissionRevision.value += 1;
       }
-      if (noLongerPending) await refreshPermissions(item.projectId);
+      if (noLongerPending) await refreshPermissions(owning.id);
     }
   }
 

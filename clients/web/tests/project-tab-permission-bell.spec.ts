@@ -113,6 +113,137 @@ test('shows the project tab bell only on projects with their own pending permiss
   }
 });
 
+// HS2-VA5MGY: an ask that names no open project is listed once in machine scope: the toolbar bell
+// counts it in every project, the popup labels it "This machine", no project tab badges it, and one
+// answer reaches the asking hook.
+test('lists an unattributed permission request once in machine scope (HS2-VA5MGY)', async ({
+  context,
+  baseURL,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const app = await desktopApp(context, baseURL!);
+  const pending = new Set<AbortController>();
+  try {
+    const page = await app.launch();
+    await openNewTicket(page, true);
+    await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+    const first = app.server.checkoutId,
+      other = await app.addProject(page);
+    const ask = (project: string, action: string) => {
+      const controller = new AbortController();
+      pending.add(controller);
+      const answer = fetch(`${app.server.url}/permissions/ask`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'X-Hotsheet-Secret': app.server.secret },
+        body: JSON.stringify({ project, connection: '', tool: 'Bash', action }),
+        signal: controller.signal,
+      })
+        .then((response) => response.json() as Promise<{ decision: string }>)
+        .catch(() => ({ decision: 'withdrawn' }))
+        .finally(() => {
+          pending.delete(controller);
+        });
+      return {
+        answer,
+        withdraw: () => {
+          controller.abort();
+        },
+      };
+    };
+    const projectTab = (name: string) =>
+      page
+        .locator('[data-tab-kind="project"]')
+        .filter({ has: page.locator('.kui-tab-bar-item__name', { hasText: new RegExp(`^${name}$`, 'u') }) });
+    const tabBells = page.locator('[data-tab-kind="project"] .project-tab__notification');
+    const toolbarBell = page.getByRole('button', { name: /^Notifications View/u });
+    const refreshed = () =>
+      Promise.all(
+        [first, other].map((checkout) =>
+          page.waitForResponse(
+            (response) =>
+              response.url().includes(`/__hotsheet/project-api/${checkout}/permissions`) &&
+              response.request().method() === 'GET',
+          ),
+        ),
+      );
+    const popup = page.locator('[data-component="permission-request-popup"]');
+    const cards = page.locator('[data-component="permission-request-card"]', { hasText: 'synthetic machine ask' });
+
+    // Both tabs read the machine-wide list; the request is listed once and badges neither tab.
+    let read = refreshed();
+    const machineAsk = ask('unregistered:/Users/synthetic/outside-every-checkout', 'echo synthetic machine ask');
+    await read;
+    await expect(popup).toContainText('synthetic machine ask');
+    await expect(popup).toContainText('This machine');
+    await expect(cards).toHaveCount(1);
+    await expect(toolbarBell).toHaveAccessibleName('Notifications View, 1 pending');
+    await expect(tabBells).toHaveCount(0);
+    // Wide to narrow to wide: no tab, phone Project select trigger, or option badges the machine request.
+    for (const [label, width] of [
+      ['wide', 1280],
+      ['medium', 900],
+      ['narrow', 390],
+      ['wide-again', 1280],
+    ] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(popup).toContainText('This machine');
+      if (isMobileViewport(width)) await expect(page.locator('[data-project-notification-count]')).toHaveCount(0);
+      else await expect(tabBells).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: testInfo.outputPath(`hs2-va5mgy-${label}-popup.png`), animations: 'disabled' });
+    }
+
+    // A project's own request badges only its tab; the toolbar counts it beside the machine request.
+    read = refreshed();
+    const ownAsk = ask(`checkout:${first}`, 'echo synthetic own');
+    await read;
+    await expect(projectTab('drafts').locator('.project-tab__notification')).toHaveAttribute(
+      'aria-label',
+      '1 pending notification',
+    );
+    await expect(tabBells).toHaveCount(1);
+    await expect(toolbarBell).toHaveAccessibleName('Notifications View, 1 pending');
+    await projectTab('drafts').getByRole('tab').click();
+    await expect(toolbarBell).toHaveAccessibleName('Notifications View, 2 pending');
+
+    // The Notifications view lists the machine request once.
+    await toolbarBell.click();
+    const center = page.locator('[data-component="notification-center"]');
+    await expect(center).toBeVisible();
+    await expect(center.locator('[data-component="permission-request-card"]')).toHaveCount(2);
+    await expect(
+      center.locator('[data-component="permission-request-card"]', { hasText: 'synthetic machine ask' }),
+    ).toHaveCount(1);
+    await page.screenshot({ path: testInfo.outputPath('hs2-va5mgy-wide-notifications.png'), animations: 'disabled' });
+
+    // Answering the machine request posts once and clears it from every project.
+    await expect(popup).toContainText('synthetic machine ask');
+    read = refreshed();
+    await popup.getByRole('button', { name: 'Deny', exact: true }).click();
+    await read;
+    expect(await machineAsk.answer).toEqual({ decision: 'deny' });
+    await expect(cards).toHaveCount(0);
+    await expect(toolbarBell).toHaveAccessibleName('Notifications View, 1 pending');
+    await projectTab('other-project').getByRole('tab').click();
+    await expect(toolbarBell).toHaveAccessibleName('Notifications View');
+    await projectTab('drafts').getByRole('tab').click();
+    await expect(popup).toContainText('synthetic own');
+    await popup.getByRole('button', { name: 'Deny', exact: true }).click();
+    expect(await ownAsk.answer).toEqual({ decision: 'deny' });
+    await expect(tabBells).toHaveCount(0);
+
+    // A withdrawn machine request clears without an answer.
+    const withdrawn = ask('checkout:synthetic-closed-checkout', 'echo synthetic machine ask again');
+    await expect(popup).toContainText('synthetic machine ask again');
+    withdrawn.withdraw();
+    await expect(popup).toBeHidden();
+    await expect(toolbarBell).toHaveAccessibleName('Notifications View');
+  } finally {
+    for (const controller of pending) controller.abort();
+    await app.stop();
+  }
+});
+
 // HS2-90JEXX: on a phone the project tabs become the Project select; each option and the closed
 // trigger carry the same per-project bell and count the tabs show at wide widths. Each option's
 // count is a warning choice badge, and its accessible name spells it (HS2-49NJRA).

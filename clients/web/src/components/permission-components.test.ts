@@ -849,6 +849,14 @@ describe('chat-scoped permission answers (HS2-JNHAYB)', () => {
     expect(String(PermissionRequestCard({ item: { ...pending, project: undefined } }))).toContain(
       'Rule owner</dt><dd>Project identity unavailable (Hot Sheet 2)',
     );
+    // HS2-VA5MGY: a machine-scope request names its identity, not the carrier tab's project.
+    const machine = { ...pending, machineScope: 'machine:local', projectName: 'This machine' };
+    expect(String(PermissionRequestCard({ item: { ...machine, project: 'checkout:closed' } }))).toContain(
+      'Rule owner</dt><dd>Not in an open project: checkout:closed',
+    );
+    expect(String(PermissionRequestCard({ item: { ...machine, project: undefined } }))).toContain(
+      'Rule owner</dt><dd>Not in an open project: no project identity',
+    );
     setRememberedPermissionPreview(pending.key);
   });
 

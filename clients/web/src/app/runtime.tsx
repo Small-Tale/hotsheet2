@@ -1642,6 +1642,7 @@ export async function startHotSheetWebClient() {
     projectPendingPermissions,
     projectPermissionHistory,
     permissionCount,
+    projectTabPermissionCount,
     permissionAutomation,
     refreshPermissions,
     startPermissionUpdates,
@@ -8062,6 +8063,9 @@ export async function startHotSheetWebClient() {
     pairingRequestCount: () => pairingRequests.waiting.value.length + pairingRequests.renewals.value.length,
     permissionCount: (projectId?: string) =>
       permissionCount(projectId) + clientNotifications.pending(projectId ?? selectedProjectId.value).length,
+    // HS2-VA5MGY: a tab badge counts its own requests; machine-scope requests show on the toolbar bell only.
+    projectTabNotificationCount: (projectId: string) =>
+      projectTabPermissionCount(projectId) + clientNotifications.pending(projectId).length,
     workersLive: (projectId: string) =>
       workersLive(projectLiveSummary(sidebarLiveStates.forProject(projectId), liveClock.value)),
     jobInspector: () => {

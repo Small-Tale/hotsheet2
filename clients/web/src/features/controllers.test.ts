@@ -1402,7 +1402,7 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
       a: { action: 'allow', delayMs: 0 },
       b: { action: 'deny', delayMs: 15_000 },
     };
-    let pendingA = [{ id: 1, connection: 'c', tool: 'Bash', action: 'npm test' }];
+    let pendingA = [{ id: 1, project: 'a', connection: 'c', tool: 'Bash', action: 'npm test' }];
     fetchMock.mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (init?.method === 'POST') {
@@ -1411,7 +1411,8 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
         return json({ connection: 'c', decision: 'allow', persisted: false });
       }
       if (url === '/api/a/permissions') return json(pendingA);
-      if (url === '/api/b/permissions') return json([{ id: 2, connection: 'd', tool: 'Edit', action: 'b.ts' }]);
+      if (url === '/api/b/permissions')
+        return json([{ id: 2, project: 'b', connection: 'd', tool: 'Edit', action: 'b.ts' }]);
       return json([]);
     });
     await owner.refreshPermissions();

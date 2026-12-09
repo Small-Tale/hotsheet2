@@ -4391,8 +4391,21 @@ with pending requests shows its count as a trailing warning choice badge with th
 (Kerf `SelectChoice` `badge`, `KF-CVW76R`); the visible label stays the project name, and the
 option's accessible name spells the count, e.g. "beta — 2 pending notifications" (HS2-49NJRA).
 An option that also needs attention keeps the attention icon and words and its accessible name
-names both states. A request that names no open
-project still reaches every project (HS2-VA5MGY). A
+names both states.
+
+A request that names no open project, because it has no identity, comes from an unregistered
+terminal (`unregistered:<path>`), or names a checkout that is not open here, belongs to its
+machine rather than to any project (HS2-VA5MGY, choice A). It is listed once per machine:
+local tabs share "This machine", and a remote machine's tabs share that machine, labelled with
+its name. Its card's project pill names the machine, and its rule-owner line reads "Not in an
+open project: <identity>". It badges no project tab or phone Project select option. The toolbar
+bell, the Notifications view, and the Notifications sidebar counts list it once in every
+project, beside that project's own requests. The first open tab on that machine carries it only
+to route the answer, so answering posts once. The request moves to the next tab when that tab
+closes, and it is dropped when the machine has no open tab. A failed read of one tab keeps it
+listed. No project's Auto-allow or Auto-deny decides it, because it belongs to no project; a
+person answers it, as for an orchestrator card. A `permission_resolved` event clears it by its
+machine key. A
 replayable `permission_resolved` event triggers the same reconciliation, so decisions made
 by another client or transport become history entries instead of silently disappearing;
 empty-action generic requests such as `ToolSearch` follow the same lifecycle. That

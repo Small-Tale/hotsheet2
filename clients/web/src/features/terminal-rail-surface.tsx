@@ -25,7 +25,7 @@ import {
 } from '../components/workspace-header';
 import { effectiveSearch, type InlineSearchToken } from '../inline-search';
 import { type Project } from '../interactions/types';
-import type { PermissionHistoryItem, PermissionItem } from '../permission-notifications';
+import { type PermissionHistoryItem, type PermissionItem, permissionShownInProject } from '../permission-notifications';
 import { ticketBoardGroups } from '../ticket-board-layout';
 import { canBulkUpdate, ticketUpNextDisabledReason } from '../ticket-bulk-operations';
 import { columnTicketDropKey, isTicketDropTarget } from '../ticket-drop-target';
@@ -174,8 +174,8 @@ export function createTerminalRailSurface(dependencies: TerminalRailSurfaceDepen
       shown = matches ? shown.filter((ticket) => matches.has(ticketSearchKey(ticket))) : [];
     const activeSort = activeWorkspaceSort();
     shown = shown.slice().sort((a, b) => compareWorkspaceTickets(a, b, activeSort.sort, activeSort.sortDirection));
-    const pending = current ? pendingPermissions().filter((item) => item.projectId === current.id) : [],
-      history = current ? permissionHistory().filter((item) => item.projectId === current.id) : [];
+    const pending = current ? pendingPermissions().filter((item) => permissionShownInProject(item, current.id)) : [],
+      history = current ? permissionHistory().filter((item) => permissionShownInProject(item, current.id)) : [];
     // The rail's columns view pages one snapped column at a time, like the phone board (HS2-656Q43);
     // it shows every filtered ticket, so columns carry no continuation.
     const content = (() => {

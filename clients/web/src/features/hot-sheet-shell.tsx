@@ -172,6 +172,8 @@ export interface HotSheetShellDependencies {
   pendingPermissions: () => PermissionItem[];
   pendingRestoreEntries: <T>(item: (root: string) => T) => { rank: number; item: T }[];
   permissionCount: (projectId?: string) => number;
+  /** HS2-VA5MGY: a project tab's bell count; machine-scope permission requests badge no tab. */
+  projectTabNotificationCount?: (projectId: string) => number;
   /** Pairing requests waiting for this host's approval, counted on the Settings choice (HS2-BZHMEV). */
   pairingRequestCount?: () => number;
   /** Live AI workers for the Workers view choice's name and title (HS2-6B9S7P). */
@@ -314,6 +316,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     pendingPermissions,
     pendingRestoreEntries,
     permissionCount,
+    projectTabNotificationCount = permissionCount,
     pairingRequestCount = () => 0,
     workersLive,
     orchestration,
@@ -468,7 +471,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
                 ?.last_failure),
           ),
           selected: !restoreFailure && !openingRoot && !remotePlaceholder && item.id === selectedProjectId.value,
-          notificationCount: permissionCount(item.id),
+          notificationCount: projectTabNotificationCount(item.id),
           // A halted session or unanswered AI question in this project's terminals needs the user; the
           // icon's label names each such session (HS2-BM4Y6J).
           ...attentionProps(
