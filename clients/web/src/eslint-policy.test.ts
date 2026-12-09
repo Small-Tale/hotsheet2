@@ -437,6 +437,23 @@ describe('web ESLint policy', () => {
     expect(spec.match(/@ci-webkit/g)).toHaveLength(2);
   });
 
+  it('HS2-21YB1W runs the in-page attachment-group and command-list drags in the required WebKit route', () => {
+    // HS2-1CW64N made these targets accept on `dragenter`; only WebKit drops right after an enter-only move.
+    const packageSource = readFileSync(new URL('../package.json', import.meta.url), 'utf8');
+    const script = packageSource.match(/"test:ci:webkit": "([^"]+)"/)?.[1];
+    expect(script).toContain('tests/in-page-drags.spec.ts');
+    const spec = readFileSync(new URL('../tests/in-page-drags.spec.ts', import.meta.url), 'utf8');
+    expect(
+      spec.match(
+        /'HS2-21YB1W moves an attachment to another group when released right after crossing onto it @ci-webkit'/g,
+      ),
+    ).toHaveLength(1);
+    expect(
+      spec.match(/'HS2-21YB1W reorders a command when released right after crossing onto another row @ci-webkit'/g),
+    ).toHaveLength(1);
+    expect(spec.match(/@ci-webkit/g)).toHaveLength(2);
+  });
+
   it('HS2-3KQVNM runs the drawer chat end-following resize regression in the required WebKit route', () => {
     // WebKit has no scroll anchoring, so a late drawer reflow after a narrow-to-wide resize left a stale
     // position that once unpinned a transcript following its end; only WebKit catches that.

@@ -1413,8 +1413,10 @@ fast for an idle client. Two rules follow:
   A separate bounded WebKit job runs the tests marked `@ci-webkit` in WebKit as the default
   engine: the inspector popup-anchor regression (HS2-HASXWP), the native prompt
   replacements, the chat message menu (HS2-FZ4RQN), and the cross-column ticket drags whose
-  crossing move WebKit accepts only on `dragenter` (HS2-SSD28G, HS2-KXDYT0). On 2026-12-07
-  that was 14 tests in 5 files, not a WebKit run of the suite.
+  crossing move WebKit accepts only on `dragenter` (HS2-SSD28G, HS2-KXDYT0), and the in-page
+  attachment-group and command-list drags released right after that crossing move
+  (`tests/in-page-drags.spec.ts`, HS2-1CW64N, HS2-21YB1W). On 2026-12-08 that was 22 tests
+  in 8 files, not a WebKit run of the suite.
 - **Live-server vitest suites (HS2-2ZE24K).** The four Vitest files gated by
   `HOTSHEET_LIVE_SERVER=1` (`remote-auth-server-integration`, `remote-auth-lifecycle-integration`,
   `checkouts-server-integration` and `migration-server-integration`) skip in the `check` job. The
@@ -1446,12 +1448,12 @@ Environment opt-in profilers (`firefox-pty-profile`, `real-pty-profile`,
 
 <!-- browser-engine-matrix:begin -->
 
-| Workflow        | Job            | Default engine | Selection                                                                                                                                          | Spec-launched engines                                                          |
-| --------------- | -------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `ci.yml`        | `webkit-popup` | webkit         | drawer-tab-reveal, native-prompt-replacements, note-click-reflow, project-live-section, providers, terminal-drawer, ticket-groups; grep @ci-webkit | none                                                                           |
-| `ci.yml`        | `check`        | chromium       | providers; grep @ci-smoke                                                                                                                          | none                                                                           |
-| `ci.yml`        | `browser-full` | chromium       | all specs                                                                                                                                          | webkit: browser-draft-files, browser-ids-lan, terminal-replay, terminal-safari |
-| `platforms.yml` | `core`         | chromium       | all specs                                                                                                                                          | webkit: browser-draft-files, browser-ids-lan, terminal-replay, terminal-safari |
+| Workflow        | Job            | Default engine | Selection                                                                                                                                                         | Spec-launched engines                                                          |
+| --------------- | -------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `ci.yml`        | `webkit-popup` | webkit         | drawer-tab-reveal, in-page-drags, native-prompt-replacements, note-click-reflow, project-live-section, providers, terminal-drawer, ticket-groups; grep @ci-webkit | none                                                                           |
+| `ci.yml`        | `check`        | chromium       | providers; grep @ci-smoke                                                                                                                                         | none                                                                           |
+| `ci.yml`        | `browser-full` | chromium       | all specs                                                                                                                                                         | webkit: browser-draft-files, browser-ids-lan, terminal-replay, terminal-safari |
+| `platforms.yml` | `core`         | chromium       | all specs                                                                                                                                                         | webkit: browser-draft-files, browser-ids-lan, terminal-replay, terminal-safari |
 
 <!-- browser-engine-matrix:end -->
 
