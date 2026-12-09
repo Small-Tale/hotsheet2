@@ -291,7 +291,13 @@ stream-json [--resume <id>]`; input `{"type":"user",…}`; output `system`/`init
 > descendant lookup uses the native child-process API so cleanup still works when a restricted
 > sandbox denies launching `ps` (HS2-CSMC2G). If native lookup fails, a verified `ps` table is
 > tried; if neither can enumerate the tree, Stop and timeout report incomplete tool-subprocess
-> cleanup instead of a confirmed interruption (HS2-9PVHHC). The turn
+> cleanup instead of a confirmed interruption (HS2-9PVHHC). A tool that detached with `setsid`
+> or a double fork is reparented away before the walk, so every spawn also carries its own
+> `HOTSHEET_STOP_SCOPE_<token>=1` environment variable, which children inherit; after the walk a
+> forced stop freezes and kills every process whose environment holds it (Linux `/proc/<pid>/environ`,
+> macOS `KERN_PROCARGS2`; best effort, the walk alone decides confirmed cleanup) (HS2-0H7QVV).
+> macOS hides Apple platform binaries' environments, so those still escape (HS2-X6BBSA); Windows
+> kills only the turn process until it gets a job object (HS2-E1S5C3). The turn
 > process deliberately stays in the caller's process group, so a foreground
 > `hotsheet-cli trigger` still delivers terminal Ctrl-C to it (HS2-M08WMC).
 > **Live-verified (2026-08-21, isolated temp cwd + strict empty MCP config → nothing else

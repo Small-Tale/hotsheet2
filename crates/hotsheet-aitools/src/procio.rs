@@ -64,6 +64,25 @@ pub(crate) struct StreamChild {
     stdin: ChildStdin,
     stdout: ChildStdout,
     exit_hint: Arc<std::sync::atomic::AtomicU8>,
+    /// The environment variable that marks this child and everything it starts (HS2-0H7QVV).
+    stop_scope: String,
+}
+
+/// Prefix of the per-spawn environment variable that tags a child and all of its descendants,
+/// so a forced stop can find tool processes that detached (`setsid`, double fork) and were
+/// reparented away from the child before the descendant walk (HS2-0H7QVV). Each spawn gets its
+/// own variable *name*, so a nested Hot Sheet launch adds its scope instead of overwriting ours.
+const STOP_SCOPE_PREFIX: &str = "HOTSHEET_STOP_SCOPE_";
+
+/// A fresh stop-scope variable name, unique among this host's live processes: our pid, a
+/// per-process counter and the spawn time (HS2-0H7QVV).
+fn new_stop_scope() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!("{STOP_SCOPE_PREFIX}{}_{n}_{nanos}", std::process::id())
 }
 
 #[derive(Clone)]
@@ -125,6 +144,8 @@ impl StreamChild {
         for (k, v) in envs {
             cmd.env(k, v);
         }
+        let stop_scope = new_stop_scope();
+        cmd.env(&stop_scope, "1");
         let child = cmd.spawn()?;
         let child_id = child.id();
         let child = Arc::new(Mutex::new(child));
@@ -184,6 +205,7 @@ impl StreamChild {
             stdin,
             stdout,
             exit_hint,
+            stop_scope,
         })
     }
 
@@ -207,6 +229,7 @@ impl StreamChild {
         Box::new(ChildSignals {
             child: self.child.clone(),
             exit_hint: self.exit_hint.clone(),
+            stop_scope: self.stop_scope.clone(),
         })
     }
 
@@ -229,6 +252,7 @@ impl StreamChild {
 struct ChildSignals {
     child: Arc<Mutex<Child>>,
     exit_hint: Arc<std::sync::atomic::AtomicU8>,
+    stop_scope: String,
 }
 
 impl ProcessSignals for ChildSignals {
@@ -257,8 +281,16 @@ impl ProcessSignals for ChildSignals {
             // group, so a foreground CLI's terminal Ctrl-C still reaches it.
             #[cfg(unix)]
             let cleanup_complete = kill_descendants(child.id());
+            // Then anything still carrying this child's stop scope: a tool that detached with
+            // `setsid` or a double fork before the walk (HS2-0H7QVV). Best effort; the walk
+            // above alone decides whether cleanup is confirmed (HS2-9PVHHC).
+            #[cfg(unix)]
+            kill_scope(&self.stop_scope);
             #[cfg(not(unix))]
-            let cleanup_complete = true;
+            let cleanup_complete = {
+                let _ = &self.stop_scope; // HS2-E1S5C3: a Windows job object is pending.
+                true
+            };
             let _ = child.kill(); // best-effort: it may already have exited
             let _ = child.wait(); // best-effort reap after the kill
             cleanup_complete
@@ -428,6 +460,161 @@ fn kill_descendants_with(root: u32, mut discover: impl FnMut(u32) -> Option<Vec<
 #[cfg(unix)]
 fn kill_descendants(root: u32) -> bool {
     kill_descendants_with(root, discover_descendants)
+}
+
+/// Freeze and kill every process whose environment carries `scope` (HS2-0H7QVV), with the
+/// same freeze-then-rescan loop as the descendant walk. A process that scrubs its own
+/// environment still escapes; hosts without a scanner keep only the walk. macOS hides the
+/// environment of Apple platform binaries, so those still escape there (HS2-X6BBSA).
+#[cfg(unix)]
+fn kill_scope(scope: &str) {
+    let me = std::process::id();
+    // Best effort: completeness belongs to the descendant walk (HS2-9PVHHC).
+    kill_descendants_with(0, |_| {
+        scoped_processes(scope).map(|pids| pids.into_iter().filter(|&p| p != me).collect())
+    });
+}
+
+/// Whether a NUL-separated environment block holds a `name=` entry (HS2-0H7QVV).
+#[cfg(any(target_os = "linux", target_os = "macos", all(test, unix)))]
+fn environment_has(block: &[u8], name: &str) -> bool {
+    block.split(|&b| b == 0).any(|entry| {
+        entry.len() > name.len() && entry.starts_with(name.as_bytes()) && entry[name.len()] == b'='
+    })
+}
+
+/// The environment block of a `KERN_PROCARGS2` buffer: `argc`, the executable path, NUL
+/// padding, `argc` arguments, then the environment strings. Only the environment is matched,
+/// so a scope name that appears in some process's arguments never selects it (HS2-0H7QVV).
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn procargs_environment(buf: &[u8]) -> Option<&[u8]> {
+    let argc = i32::from_ne_bytes(buf.get(..4)?.try_into().ok()?);
+    let mut rest = &buf[4..];
+    // Executable path, then its NUL padding.
+    let end = rest.iter().position(|&b| b == 0)?;
+    rest = &rest[end..];
+    let start = rest.iter().position(|&b| b != 0)?;
+    rest = &rest[start..];
+    for _ in 0..argc.max(0) {
+        let end = rest.iter().position(|&b| b == 0)?;
+        rest = &rest[end + 1..];
+    }
+    Some(rest)
+}
+
+/// Every process (any parent) whose environment holds `scope`, from `/proc` (HS2-0H7QVV).
+#[cfg(target_os = "linux")]
+fn scoped_processes(scope: &str) -> Option<Vec<u32>> {
+    let entries = std::fs::read_dir("/proc").ok()?;
+    Some(
+        entries
+            .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<u32>().ok())
+            .filter(|pid| {
+                // Unreadable (another user's) or vanished processes cannot be ours.
+                std::fs::read(format!("/proc/{pid}/environ"))
+                    .is_ok_and(|block| environment_has(&block, scope))
+            })
+            .collect(),
+    )
+}
+
+/// Every process (any parent) whose environment holds `scope`, through libproc and
+/// `KERN_PROCARGS2`, which need no `ps` launch under a restricted sandbox (HS2-0H7QVV).
+#[cfg(target_os = "macos")]
+fn scoped_processes(scope: &str) -> Option<Vec<u32>> {
+    Some(
+        all_pids()?
+            .into_iter()
+            .filter(|&pid| {
+                // Another user's process is unreadable and cannot be ours.
+                procargs(pid).is_some_and(|buf| {
+                    procargs_environment(&buf).is_some_and(|env| environment_has(env, scope))
+                })
+            })
+            .collect(),
+    )
+}
+
+/// Hosts without an environment scanner rely on the descendant walk alone (HS2-0H7QVV).
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+fn scoped_processes(_scope: &str) -> Option<Vec<u32>> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn all_pids() -> Option<Vec<u32>> {
+    #[link(name = "proc")]
+    unsafe extern "C" {
+        fn proc_listallpids(buffer: *mut libc::c_void, buffersize: libc::c_int) -> libc::c_int;
+    }
+
+    let mut capacity = 1024usize;
+    loop {
+        let mut pids = vec![0 as libc::pid_t; capacity];
+        let byte_len = pids.len().checked_mul(std::mem::size_of::<libc::pid_t>())?;
+        let byte_len = libc::c_int::try_from(byte_len).ok()?;
+        // SAFETY: the buffer has `byte_len` writable bytes and remains live for the call.
+        let count = unsafe { proc_listallpids(pids.as_mut_ptr().cast(), byte_len) };
+        if count < 0 {
+            return None;
+        }
+        let count = count as usize;
+        if count < capacity {
+            pids.truncate(count);
+            return Some(
+                pids.into_iter()
+                    .filter_map(|pid| u32::try_from(pid).ok())
+                    .filter(|&pid| pid != 0)
+                    .collect(),
+            );
+        }
+        capacity = capacity.checked_mul(2)?;
+    }
+}
+
+/// A process's `KERN_PROCARGS2` buffer, or `None` when it is unreadable or gone.
+#[cfg(target_os = "macos")]
+fn procargs(pid: u32) -> Option<Vec<u8>> {
+    let mut argmax: libc::c_int = 0;
+    let mut size = std::mem::size_of::<libc::c_int>();
+    let mut mib = [libc::CTL_KERN, libc::KERN_ARGMAX];
+    // SAFETY: `argmax` is a writable c_int and `size` holds its length.
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            2,
+            (&raw mut argmax).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 || argmax <= 0 {
+        return None;
+    }
+    let mut buf = vec![0u8; usize::try_from(argmax).ok()?];
+    let mut size = buf.len();
+    let mut mib = [
+        libc::CTL_KERN,
+        libc::KERN_PROCARGS2,
+        libc::c_int::try_from(pid).ok()?,
+    ];
+    // SAFETY: `buf` has `size` writable bytes and remains live for the call.
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            3,
+            buf.as_mut_ptr().cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    buf.truncate(size);
+    Some(buf)
 }
 
 struct PipeWriter {
@@ -673,6 +860,143 @@ mod tests {
             "orphaned tool processes survived the forced stop: {pids:?}"
         );
         cleanup.0 = None;
+    }
+
+    /// HS2-0H7QVV: only `name=` entries of the environment block match, never a longer name
+    /// sharing the prefix, a bare name or a value.
+    #[test]
+    fn environment_has_matches_exact_variable_names_only() {
+        let block = b"PATH=/bin\0HOTSHEET_STOP_SCOPE_1_2_3=1\0OTHER=HOTSHEET_STOP_SCOPE_9=1\0";
+        assert!(environment_has(block, "HOTSHEET_STOP_SCOPE_1_2_3"));
+        assert!(environment_has(block, "PATH"));
+        assert!(!environment_has(block, "HOTSHEET_STOP_SCOPE_1_2"));
+        assert!(!environment_has(block, "HOTSHEET_STOP_SCOPE_9"));
+        assert!(!environment_has(
+            b"HOTSHEET_STOP_SCOPE_1\0",
+            "HOTSHEET_STOP_SCOPE_1"
+        ));
+        assert!(!environment_has(b"", "PATH"));
+    }
+
+    /// HS2-0H7QVV: a `KERN_PROCARGS2` buffer is split so arguments never count as environment.
+    #[test]
+    fn procargs_environment_skips_the_path_padding_and_arguments() {
+        let mut buf = 2i32.to_ne_bytes().to_vec();
+        buf.extend_from_slice(b"/bin/sh\0\0\0\0sh\0HOTSHEET_STOP_SCOPE_A=1\0");
+        buf.extend_from_slice(b"HOME=/Users/synthetic\0HOTSHEET_STOP_SCOPE_B=1\0\0");
+        let env = procargs_environment(&buf).expect("well-formed buffer");
+        assert!(environment_has(env, "HOTSHEET_STOP_SCOPE_B"));
+        assert!(environment_has(env, "HOME"));
+        assert!(
+            !environment_has(env, "HOTSHEET_STOP_SCOPE_A"),
+            "an argument is not an environment entry"
+        );
+        assert!(procargs_environment(&[1, 0]).is_none(), "truncated argc");
+        let mut short = 3i32.to_ne_bytes().to_vec();
+        short.extend_from_slice(b"/bin/sh\0sh\0");
+        assert!(procargs_environment(&short).is_none(), "missing arguments");
+    }
+
+    /// HS2-0H7QVV: each spawn gets its own scope variable name, and the child sees it.
+    #[test]
+    fn every_spawn_carries_a_distinct_stop_scope() {
+        let first = new_stop_scope();
+        let second = new_stop_scope();
+        assert_ne!(first, second);
+        assert!(first.starts_with(STOP_SCOPE_PREFIX));
+        let child = shell("env");
+        let scope = child.stop_scope.clone();
+        let (_writer, mut reader) = child.into_halves();
+        let mut seen = false;
+        while let Some(line) = reader.recv().unwrap() {
+            seen |= line == format!("{scope}=1");
+        }
+        assert!(seen, "the child environment holds {scope}");
+    }
+
+    /// Set only for the detached sleeper that the setsid test starts (HS2-0H7QVV).
+    const SLEEPER_FIXTURE: &str = "HOTSHEET_TEST_0H7QVV_SLEEPER";
+
+    /// HS2-0H7QVV fixture: a no-op in the suite; the detached tool of the setsid test when
+    /// [`SLEEPER_FIXTURE`] is set (bounded so a failed run cannot leave it forever).
+    #[test]
+    fn stop_scope_sleeper_fixture() {
+        if std::env::var_os(SLEEPER_FIXTURE).is_some() {
+            std::thread::sleep(Duration::from_secs(30));
+        }
+    }
+
+    /// HS2-0H7QVV: a stand-in `claude` that ignores SIGTERM starts a tool that forks, calls
+    /// `setsid` and is reparented away before the forced stop. The descendant walk cannot see
+    /// it, so only the stop-scope sweep stops it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_forced_stop_also_kills_a_tool_that_detached_with_setsid() {
+        struct KillOnDrop(Vec<i32>);
+        impl Drop for KillOnDrop {
+            fn drop(&mut self) {
+                for &pid in &self.0 {
+                    // SAFETY: the pid is this test's detached fixture, confirmed alive and
+                    // ours when it was recorded; the guard is disarmed once it is gone.
+                    unsafe {
+                        libc::kill(pid, libc::SIGKILL);
+                    }
+                }
+            }
+        }
+
+        // The detached tool is this test binary running the sleeper fixture below: macOS hides
+        // the environment of Apple platform binaries such as /bin/sleep from other processes.
+        let exe = std::env::current_exe().expect("test binary path");
+        let child = StreamChild::spawn(
+            "sh",
+            &[
+                "-c",
+                "trap '' TERM; \
+                 perl -MPOSIX -e 'exit 0 if fork; my $sid = POSIX::setsid() or die; \
+                   print qq($$ $sid\\n); open STDOUT, q(>), q(/dev/null); exec @ARGV' \
+                   \"$FIXTURE_EXE\" --exact procio::tests::stop_scope_sleeper_fixture; \
+                 echo ready; while :; do sleep 1; done",
+            ],
+            Path::new("."),
+            &[
+                ("FIXTURE_EXE".into(), exe.display().to_string()),
+                (SLEEPER_FIXTURE.into(), "1".into()),
+            ],
+        )
+        .expect("spawn stand-in turn");
+        let root = child.id();
+        let mut signals = child.signals();
+        let (_writer, mut reader) = child.into_halves();
+        let line = reader.recv().unwrap().expect("detached pid line");
+        let fields: Vec<i32> = line
+            .split_whitespace()
+            .map(|f| f.parse().unwrap())
+            .collect();
+        let (detached, session) = (fields[0], fields[1]);
+        let mut cleanup = KillOnDrop(vec![detached]);
+        assert_eq!(detached, session, "the tool leads its own session");
+        assert_eq!(reader.recv().unwrap().as_deref(), Some("ready"));
+        assert!(alive(detached), "the detached tool is running");
+        // Its forking parent has exited, so the detached tool is no longer in the tree.
+        let walked = discover_descendants(root).expect("descendant lookup");
+        assert!(
+            !walked.contains(&(detached as u32)),
+            "fixture must escape the walk: {walked:?}"
+        );
+        assert_eq!(
+            stop_process(signals.as_mut(), Duration::from_millis(200)),
+            StopOutcome::Killed
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while alive(detached) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            !alive(detached),
+            "the setsid-detached tool {detached} survived the forced stop"
+        );
+        cleanup.0.clear();
     }
 
     /// A cooperative child that exits on SIGTERM is never escalated, so its tree is left to it.

@@ -284,7 +284,9 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
     ),
     (
         "hotsheet-aitools/src/procio.rs",
-        "cwd=1 env_dynamic=1",
+        // HS2-0H7QVV: the second dynamic variable is the per-spawn stop-scope marker
+        // (`HOTSHEET_STOP_SCOPE_<pid>_<n>_<nanos>=1`); it never affects program resolution.
+        "cwd=1 env_dynamic=2",
         Verdict::Resolved,
     ),
     (
