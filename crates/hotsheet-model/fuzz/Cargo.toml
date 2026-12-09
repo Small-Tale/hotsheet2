@@ -3,7 +3,7 @@
 # tries to build it — it needs nightly + libFuzzer.
 #
 # Run:  cargo +nightly fuzz run parse_file
-# (install once: cargo install cargo-fuzz)
+# (install once: cargo install cargo-fuzz --locked)
 
 [package]
 name = "hotsheet-model-fuzz"

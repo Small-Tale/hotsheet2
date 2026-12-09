@@ -904,7 +904,8 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   and client routes fall back to `index.html`. The built `/ux-demo` catalog is available by default
   (HS2-EF4BGZ). Maintainer shortcuts: `server:rebuild`
   rebuilds the server and CLI, installs `hotsheet-cli` and `hotsheet-mcp` into Cargo's bin
-  directory (`cargo install --path`), and stops the running machine server (found via the bridge's
+  directory (`cargo install --locked --path`, so the installed binaries use the
+  committed `Cargo.lock` that CI tests; HS2-YND25G), and stops the running machine server (found via the bridge's
   bootstrap store, `${HOTSHEET_HOME:-~/.hotsheet2}/server-bootstrap.hs2`) so the next project
   open starts the new binary, unless the production host owns that server (see pinned-server
   ownership below; `npm run server:rebuild -- --force` overrides); `dev:rebuild`

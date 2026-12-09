@@ -67,7 +67,10 @@ test('HS2-5BNWVN keeps the shared provisional gate and local assignment rules', 
   assert.match(agents, /Use gate events without polling/);
   assert.match(agents, /requires an assignment reservation and honors\s+`speculate:never`/);
   // HS2-AD3CKS: automatic selection follows the speculation policy, as HS2-J77XJA and HS2-XYF4YT shipped.
-  assert.match(agents, /`claim-next` and `plan-dispatch` stay confirmed-only\s+unless the speculation policy is enabled/);
+  assert.match(
+    agents,
+    /`claim-next` and `plan-dispatch` stay confirmed-only\s+unless the speculation policy is enabled/,
+  );
 });
 
 test('HS2-DKSN1H installs the selected playbook skills in both tool mirrors', () => {
@@ -567,4 +570,43 @@ test('HS2-536K1P the discard scan reads reasons, bindings and test scopes', () =
   ]) {
     assert.equal(isProductionRustSource(path), false, path);
   }
+});
+
+// HS2-YND25G: `cargo install` without `--locked` ignores `Cargo.lock` and resolves the newest
+// compatible dependencies, so an installed `hotsheet-cli` or `hotsheet-mcp` would not match what CI
+// tests. Every `cargo install` command in a tracked file (package scripts, `scripts/`, docs, code
+// comments) carries `--locked`. A command ends at a shell separator, a quote, a backtick, a closing
+// parenthesis or the end of the line.
+const CARGO_INSTALL = /\bcargo install(?![\w-])[^\n&;|`"')]*/g;
+const unlockedCargoInstalls = (text) =>
+  [...text.matchAll(CARGO_INSTALL)].filter((match) => !/(?:^|\s)--locked(?![\w-])/.test(match[0]));
+
+test('HS2-YND25G every cargo install command uses the committed lockfile', () => {
+  const violations = [];
+  for (const file of trackedFiles()) {
+    // This file names the command in prose and assembles its rejected probes at run time.
+    if (file === 'scripts/instruction-policy.test.mjs') continue;
+    const text = trackedText(file);
+    if (text === null) continue;
+    for (const match of unlockedCargoInstalls(text)) {
+      violations.push(`${file}:${text.slice(0, match.index).split('\n').length}: ${match[0].trim()}`);
+    }
+  }
+  assert.deepEqual(violations, [], 'add --locked so installed binaries use the dependency versions CI tests');
+});
+
+test('HS2-YND25G the cargo install scan reads each command separately', () => {
+  // Assembled at run time so this file never holds the commands it rejects.
+  const install = ['cargo', 'install'].join(' ');
+  const hits = (text) => unlockedCargoInstalls(text).map((match) => match[0].trim());
+  assert.deepEqual(hits(`${install} --path crates/a --force`), [`${install} --path crates/a --force`]);
+  assert.deepEqual(hits(`${install} --locked --path crates/a --force`), []);
+  assert.deepEqual(hits(`${install} sccache --locked`), []);
+  assert.deepEqual(hits(`${install} --path a --locked && ${install} --path b --force`), [
+    `${install} --path b --force`,
+  ]);
+  assert.deepEqual(hits(`"${install} --path a" --locked`), [`${install} --path a`]);
+  assert.deepEqual(hits(`(\`${install} --path\`)`), [`${install} --path`]);
+  assert.deepEqual(hits(`${install} --path a --locked-ish`), [`${install} --path a --locked-ish`]);
+  assert.deepEqual(hits('Windows without cargo installed; cargo install-update'), []);
 });
