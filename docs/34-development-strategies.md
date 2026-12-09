@@ -33,6 +33,13 @@ ID (HS2-GX570J). The direct lookup requires a completed, successful CI run from
 a push to the selected branch and verifies commit ancestry in Git. It uses the
 checkout's repository context even when `GH_REPO` is set.
 
+Main CI keeps only the newest pending run (HS2-FFHHCX). The `CI` workflow's
+concurrency group lets a run in progress finish and replaces any run still
+queued when a newer push arrives, because the newest green run covers every
+older commit. A cancelled run is not red; the covering check reads the newest
+green run. The `integration` branch and pull requests get one group per commit,
+so every staged SHA still has its own run.
+
 ## Cooperative publication ownership (HS2-BZ36JS)
 
 This opt-in protects managed publication to this repository's `origin` branches `main` and `integration`. Install the current tracked Git hooks in every participating clone and set `git config --local hotsheet.managedPublication true` in each. Linked worktrees share that clone's setting and identity. Ordinary publication in clones with the opt-in unset follows the existing strategy. Other staging branch names and remote aliases are outside this pilot.

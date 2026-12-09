@@ -10,6 +10,14 @@ on:
     branches: [main, integration]
   pull_request:
 
+# HS2-FFHHCX: on main, keep only the newest pending run. A run in progress finishes, and a
+# newer push replaces any run still waiting, because under CI First the newest green run
+# covers every older commit (scripts/ci-gate.mjs). Every other ref, including the ci-staged
+# `integration` branch whose every staged SHA needs its own run, gets one group per commit.
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && 'newest' || github.sha }}
+  cancel-in-progress: false
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
