@@ -283,8 +283,40 @@ A local experiment suppressed that property, so the morph had nothing to remove,
 these medians: selection 40 ms (11 ms), Up Next 24 ms (13 ms) and status change 28 ms (16 ms).
 Without the churn, the app's own post-render reads cost 3–14 ms, because they only pay the one
 recalculation the frame needs anyway. Batching or deferring those reads would not shorten the
-paint, so they are unchanged. The fix is on Kerf main but in no release yet. `HS2-C6G9EJ` adopts
-it and records the after numbers here.
+paint, so they are unchanged. The fix shipped in Kerf 5.0.0-beta.157, which `HS2-AZGFMW` adopted;
+`HS2-C6G9EJ` measured the result below.
+
+### After adopting KF-DS79PK (HS2-C6G9EJ, 2026-12-08)
+
+Same gate on `@kerfjs/ui` and `kerfjs` 5.0.0-beta.157, one worker, retries off, warm-up round
+discarded, host load average 10–16 on 15 cores. Five gate runs (three of the 138-ticket test
+alone, then the whole `npm run test:performance` twice), all passing. Median paint, with the
+update time in brackets:
+
+| Interaction             | beta.156    | beta.157, five runs | Predicted by the experiment |
+| ----------------------- | ----------- | ------------------- | --------------------------- |
+| Ticket selection        | 88 ms (11)  | 40–56 ms (11–16)    | 40 ms                       |
+| Up Next toggle          | 75 ms (12)  | 25–35 ms (12–19)    | 24 ms                       |
+| Inspector status change | 75 ms (39)  | 28–41 ms (16–25)    | 28 ms                       |
+| Project change          | about 49 ms | 35–49 ms (11–14)    |                             |
+| Workspace mode change   |             | 38–54 ms (19–28)    |                             |
+
+A Chromium trace of the measured rounds (`devtools.timeline` plus invalidation tracking, the
+same method as above) shows no whole-main recalculation for selection or status change: their
+largest style recalculations are 7–11 ms over 200–600 elements, and the post-render forced
+layouts total 0.6–4 ms per interaction. `.kui-workbench__main` is no longer restyled twice, so
+the app's own reads (`syncTerminalDrawerMaximum`, `clampPosition`, `titleIsClipped`) stay
+unchanged. Removing a ticket from Up Next still has one 26–31 ms recalculation over about 4,330
+elements, attributed to the morph's `moveNode` with every ancestor reported as "Affected by
+:has()". Adding it back has none. `HS2-37H7J3` isolates that restyle; the Up Next paint is
+already well inside the budget.
+
+The HS2-458QGG typing profile (below) changed little, as expected, because style recalculation
+per key was already about 0.1 ms. New ticket title and details: task p50 2.3 and 2.4 ms (2.6 and
+2.5 ms before); the deferred render after the last key costs 13–17 ms of main-thread time
+(15–32 ms before). Workspace search: task p50 2.4 ms per key (2.0 ms before), first key median
+28.3 ms (20.6–33.2 ms before) and results drawn 222.8 ms after the last key (217–239 ms before),
+all within run-to-run noise at this load.
 
 The app's measured project click-to-next-paint ranged roughly 52–92 ms
 before terminal and AI activity. Returning to the large project with
