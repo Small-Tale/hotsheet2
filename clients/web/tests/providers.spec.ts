@@ -16722,6 +16722,7 @@ type InstrumentedWindow = typeof window & {
     reset(options?: { trace?: boolean }): void;
     snapshot(): RenderMetricsSnapshot;
     origins(): string[];
+    mutationTargets(): string[];
   };
 };
 interface RowMotionWork {
@@ -16813,6 +16814,10 @@ const renderMetrics = (page: import('@playwright/test').Page) =>
 // zero-render assertion says which work rendered instead of only how many passes ran.
 const renderPassOrigins = (page: import('@playwright/test').Page) =>
   page.evaluate(() => (window as InstrumentedWindow).__hotsheetRenderMetrics?.origins() ?? []);
+// HS2-E86RR6: after a tracing reset, name each mutated node, so a zero-mutation failure with zero
+// passes (a write outside any render pass) says which element changed and how.
+const renderMutationTargets = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => (window as InstrumentedWindow).__hotsheetRenderMetrics?.mutationTargets() ?? []);
 
 test('shows no spurious permission popup or repeated work while an open project is idle', async ({ page }) => {
   const permissionRequests: string[] = [];
@@ -16834,10 +16839,13 @@ test('shows no spurious permission popup or repeated work while an open project 
   await expect.poll(() => permissionLoads).toBeGreaterThanOrEqual(2);
   await page.waitForTimeout(1_000);
   permissionRequests.length = 0;
-  await resetRenderMetrics(page);
+  await resetRenderMetrics(page, true);
   await page.waitForTimeout(1_700);
   expect(permissionRequests).toEqual([]);
-  expect(await renderMetrics(page)).toEqual({ passes: 0, mutations: 0 });
+  // A failure names the pass writers and the mutated nodes (HS2-E86RR6).
+  const idleWork = await renderMetrics(page);
+  const idleDiagnostics = [...(await renderPassOrigins(page)), ...(await renderMutationTargets(page))].join('\n');
+  expect(idleWork, idleDiagnostics).toEqual({ passes: 0, mutations: 0 });
   await expect(page.locator('[data-component="permission-request-popup"]')).toHaveCount(0);
   await page.screenshot({ path: 'target/visual-captures/hs2-n4r6f3-no-spurious-permission-popup.png', fullPage: true });
 });

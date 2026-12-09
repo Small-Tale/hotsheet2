@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createRenderMetrics, renderPassOrigin } from './render-metrics';
+import { createRenderMetrics, describeMutation, renderPassOrigin } from './render-metrics';
 
 class FakeMutationObserver {
   static latest?: FakeMutationObserver;
@@ -15,6 +15,28 @@ class FakeMutationObserver {
     return this.records.splice(0);
   }
 }
+
+// Minimal node shapes for `describeMutation`; the unit project has no DOM (HS2-E86RR6).
+function element(
+  localName: string,
+  attributes: Partial<Record<string, string>> = {},
+  parentNode: Node | null = null,
+): Node {
+  return {
+    nodeType: 1,
+    nodeName: localName.toUpperCase(),
+    localName,
+    id: attributes.id ?? '',
+    className: attributes.class ?? '',
+    getAttribute: (name: string) => attributes[name] ?? null,
+    hasAttribute: (name: string) => name in attributes,
+    parentNode,
+  } as unknown as Node;
+}
+function text(parentNode: Node): Node {
+  return { nodeType: 3, nodeName: '#text', textContent: 'Customer words', parentNode } as unknown as Node;
+}
+const nodes = (...items: Node[]) => items as unknown as NodeList;
 
 describe('render metrics', () => {
   afterEach(() => {
@@ -82,5 +104,55 @@ describe('render metrics', () => {
     );
     expect(renderPassOrigin(stack, 1)).toBe('HotSheetApp (src/features/hot-sheet-app.tsx:224:20)');
     expect(renderPassOrigin(undefined)).toBe('');
+  });
+
+  it('names traced mutations by element path, bounded and cleared by a plain reset (HS2-E86RR6)', () => {
+    vi.stubGlobal('MutationObserver', FakeMutationObserver);
+    const app = element('div', { id: 'app' });
+    const list = element('div', { 'data-component': 'list' }, app);
+    const span = element('span', { class: 'ticket-row__title extra' }, list);
+    const metrics = createRenderMetrics(app as Element);
+    const observer = FakeMutationObserver.latest!;
+    const record = { type: 'attributes', target: span, attributeName: 'style' } as unknown as MutationRecord;
+
+    observer.records.push(record);
+    expect(metrics.mutationTargets()).toEqual([]);
+
+    metrics.reset({ trace: true });
+    observer.records.push(record);
+    expect(metrics.mutationTargets()).toEqual(['attributes div[data-component=list] > span.ticket-row__title [style]']);
+    expect(metrics.snapshot()).toEqual({ passes: 0, mutations: 1 });
+    for (let index = 0; index < 30; index += 1) observer.records.push(record);
+    expect(metrics.snapshot().mutations).toBe(31);
+    expect(metrics.mutationTargets()).toHaveLength(20);
+
+    metrics.reset();
+    observer.records.push(record);
+    expect(metrics.mutationTargets()).toEqual([]);
+  });
+
+  it('describes text and child-list mutations without their content (HS2-E86RR6)', () => {
+    const app = element('div', { id: 'app' });
+    const paragraph = element('p', {}, app);
+    const words = text(paragraph);
+    const section = element('section');
+    const base = { attributeName: null, addedNodes: nodes(), removedNodes: nodes() };
+
+    const characterData = describeMutation({ ...base, type: 'characterData', target: words });
+    expect(characterData).toBe('characterData div#app > p > #text');
+    expect(characterData).not.toContain('Customer');
+    expect(
+      describeMutation({
+        ...base,
+        type: 'childList',
+        target: app,
+        addedNodes: nodes(section),
+        removedNodes: nodes(words),
+      }),
+    ).toBe('childList div#app +section -#text');
+    expect(describeMutation({ ...base, type: 'childList', target: app })).toBe('childList div#app');
+    expect(describeMutation({ ...base, type: 'attributes', target: app, attributeName: null })).toBe(
+      'attributes div#app []',
+    );
   });
 });
