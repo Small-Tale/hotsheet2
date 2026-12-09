@@ -659,6 +659,34 @@ fixed-interval loop ran while the UI idled. The log's other slow-request warning
 counted against the 100 ms API budget (HS2-PHTZ5Y). If the hook path still exceeds its budget once
 this ships, HS2-J5AG96 replaces the file walk with a watcher-maintained claim set.
 
+### Sync-pass claim reconciliation (HS2-H80D6P)
+
+`claim_gate::reconcile` runs after every sync pass that pulls. It used the strict
+`FsStore::list_tickets`, which parsed every ticket. One corrupt file made the whole pass fail, and
+the sync loop ignored the error. Now `FsStore::list_tickets_prefiltered` hands each file's complete
+frontmatter to a predicate. It parses only tickets that may hold this host's live claim:
+
+- For a bound store, a ticket needs a holder, this host as `claim_host`, and an unexpired lease.
+- For an unbound store, a ticket needs a holder and a mention of this host in its claim history.
+
+A file with an escape sequence or a non-plain value is always parsed. A corrupt possible claim is
+skipped and returned in `Reconciled::skipped`, and the sync loop logs it. The rest of the store is
+still reconciled.
+
+Measured 2026-12-09 with a temporary test, in a debug build on a synthetic store of 6,500 tickets.
+Each ticket had a body of about 2 KB and a three-event claim history from this host. 22 tickets
+were still claimed. The machine's load average was about 7 from other agents.
+
+| Pass                      | Tickets parsed | Time (3 rounds) |
+| ------------------------- | -------------- | --------------- |
+| Before: `list_tickets`    | 6,500          | 1,006-1,033 ms  |
+| After: bound pre-filter   | 11             | 183-209 ms      |
+| After: unbound pre-filter | 22             | 180-194 ms      |
+
+What remains is one open and one read per file. The tests `hs2_h80d6p_*` in
+`crates/hotsheet-ticketing/src/claim_gate_tests.rs` cover the pre-filter matrix, a corrupt file,
+long frontmatter, and bound and unbound passes.
+
 ## Rollout criteria
 
 First reduce the measured ticket and terminal rendering cost and capture

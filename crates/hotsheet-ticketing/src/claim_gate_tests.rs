@@ -586,7 +586,7 @@ fn hs2_wjf0d8_reconcile_reports_a_claim_lost_to_another_machine() {
     claim(&f.a, &id, "worker-a").unwrap();
     claim(&f.b, &id, "worker-b").unwrap();
     go_online(&f, &f.a);
-    let conflicts = reconcile(&f.a, &now()).unwrap();
+    let conflicts = reconcile(&f.a, &now()).unwrap().conflicts;
     assert_eq!(conflicts.len(), 1);
     assert_eq!(
         (conflicts[0].worker.as_str(), conflicts[0].holder.as_str()),
@@ -1994,14 +1994,14 @@ fn hs2_jkmv7q_a_merged_claim_lost_on_an_unbound_store_is_recorded_once() {
     let base = f.a.read_ticket(&id).unwrap();
     // Uncontested: this host's own claim is never reported.
     let ours = claim(&f.a, &id, "worker-a").unwrap();
-    assert!(reconcile(&f.a, &now()).unwrap().is_empty());
+    assert!(reconcile(&f.a, &now()).unwrap().conflicts.is_empty());
 
     let theirs = other_machine_claim(&base, "worker-b");
     let merged = crate::merge::merge_tickets(&base, &ours, &theirs).ticket;
     assert_eq!(merged.claimed_by.as_deref(), Some("worker-b"));
     f.a.write_ticket_committing(&merged).unwrap();
 
-    let conflicts = reconcile(&f.a, &now()).unwrap();
+    let conflicts = reconcile(&f.a, &now()).unwrap().conflicts;
     assert_eq!(conflicts.len(), 1, "{conflicts:?}");
     assert_eq!(
         (
@@ -2032,10 +2032,10 @@ fn hs2_jkmv7q_a_merged_claim_lost_on_an_unbound_store_is_recorded_once() {
     ));
 
     // A later pass records nothing more, before or after the session was told.
-    assert!(reconcile(&f.a, &now()).unwrap().is_empty());
+    assert!(reconcile(&f.a, &now()).unwrap().conflicts.is_empty());
     assert_eq!(pending_conflicts(&f.a).len(), 1);
     acknowledge_conflicts(&f.a, &[id]);
-    assert!(reconcile(&f.a, &now()).unwrap().is_empty());
+    assert!(reconcile(&f.a, &now()).unwrap().conflicts.is_empty());
     assert!(pending_conflicts(&f.a).is_empty());
     assert_eq!(standing(&f.a, id), None);
 }
@@ -2131,4 +2131,271 @@ fn hs2_jkmv7q_only_a_live_unreleased_local_claim_overridden_elsewhere_is_lost() 
     // Claims this host never wrote are never its losses.
     let foreign = ticket(Some("worker-a"), OTHER_HOST, vec![theirs]);
     assert_eq!(lost_local_claim(&foreign, host, &at), None);
+}
+
+/// HS2-H80D6P: break a ticket file so it no longer parses, keeping its frontmatter.
+/// Returns the original text.
+fn corrupt_body(store: &FsStore, id: &Ulid) -> String {
+    let path = store.ticket_path(id);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let broken = text.replace("<!-- hotsheet:body:end -->", "");
+    assert_ne!(broken, text);
+    std::fs::write(&path, &broken).unwrap();
+    assert!(store.read_ticket(id).is_err(), "the file must not parse");
+    text
+}
+
+fn file_bytes(store: &FsStore, id: &Ulid) -> Vec<u8> {
+    std::fs::read(store.ticket_path(id)).unwrap()
+}
+
+/// HS2-H80D6P: the bound pre-filter rules a ticket out only from proof, across the
+/// holder, host and lease states `reconcile` acts on. Escapes and non-plain values keep it.
+#[test]
+fn hs2_h80d6p_bound_prefilter_rules_out_only_proven_non_claims() {
+    let host = "SYNTHETICLOCALHOST";
+    let at = Timestamp::new("2026-08-19T01:00:00Z");
+    let live = "2026-08-19T01:30:00Z";
+    let expired = "2026-08-19T00:30:00Z";
+    let fm = |claimed: Option<&str>, claim_host: Option<&str>, lease: Option<&str>| {
+        let mut text = String::from("id: 01ARZ3NDEKTSV4RRFFQ69G5FC9\nstatus: started\n");
+        for (key, value) in [
+            ("claimed_by", claimed),
+            ("claim_lease_expires_at", lease),
+            ("claim_host", claim_host),
+        ] {
+            if let Some(value) = value {
+                text.push_str(&format!("{key}: {value}\n"));
+            }
+        }
+        text
+    };
+    let may = |text: &str, host: Option<&str>| bound_claim_may_be_live(text, host, &at);
+    // A live claim of this host is kept.
+    assert!(may(&fm(Some("w"), Some(host), Some(live)), Some(host)));
+    // No holder, another host, no host recorded, no lease, an expired lease.
+    assert!(!may(&fm(None, Some(host), Some(live)), Some(host)));
+    assert!(!may(
+        &fm(Some("w"), Some(OTHER_HOST), Some(live)),
+        Some(host)
+    ));
+    assert!(!may(&fm(Some("w"), None, Some(live)), Some(host)));
+    assert!(!may(&fm(Some("w"), Some(host), None), Some(host)));
+    assert!(!may(&fm(Some("w"), Some(host), Some(expired)), Some(host)));
+    assert!(!may(
+        &fm(Some("w"), Some(host), Some(at.as_str())),
+        Some(host)
+    ));
+    // An unknown local host matches only a claim without a recorded host.
+    assert!(may(&fm(Some("w"), None, Some(live)), None));
+    assert!(!may(&fm(Some("w"), Some(host), Some(live)), None));
+    // Values the line scan cannot read exactly are kept for the parser.
+    let quoted_host = format!("'{host}'");
+    assert!(may(
+        &fm(Some("w"), Some(&quoted_host), Some(live)),
+        Some(host)
+    ));
+    assert!(may(&fm(Some("w"), Some("null"), Some(live)), None));
+    assert!(may(&fm(Some("w"), Some("~"), Some(live)), None));
+    let quoted_lease = format!("'{expired}'");
+    assert!(may(
+        &fm(Some("w"), Some(host), Some(&quoted_lease)),
+        Some(host)
+    ));
+    assert!(may(&fm(Some("'w x'"), Some(host), Some(live)), Some(host)));
+    let repeated = format!(
+        "{}claim_host: {OTHER_HOST}\n",
+        fm(Some("w"), Some(host), Some(live))
+    );
+    assert!(may(&repeated, Some(host)));
+    let commented = fm(Some("w"), Some(&format!("{OTHER_HOST} # note")), Some(live));
+    assert!(may(&commented, Some(host)));
+    // Any escape sequence could spell a key or value, so it is parsed.
+    assert!(may("claimed\\x5fby: w\n", Some(host)));
+    // A history entry's indented `host:` or `lease_expires_at:` is not the claim's.
+    let history = format!(
+        "claimed_by: w\nclaim_host: {OTHER_HOST}\nclaim_lease_expires_at: {live}\n\
+         claim_history:\n- kind: claim\n  host: {host}\n  lease_expires_at: {live}\n"
+    );
+    assert!(!may(&history, Some(host)));
+}
+
+/// HS2-H80D6P: the unbound pre-filter keeps every ticket with a holder whose frontmatter
+/// mentions this host anywhere (its Claim events live in `claim_history`).
+#[test]
+fn hs2_h80d6p_unbound_prefilter_needs_a_holder_and_this_host() {
+    let host = "SYNTHETICLOCALHOST";
+    let history = format!("claim_history:\n- kind: claim\n  worker: a\n  host: {host}\n");
+    assert!(unbound_claim_may_be_lost(
+        &format!("claimed_by: b\nclaim_host: {OTHER_HOST}\n{history}"),
+        host
+    ));
+    assert!(!unbound_claim_may_be_lost(&history, host), "no holder");
+    assert!(!unbound_claim_may_be_lost(
+        &format!("claimed_by: b\nclaim_host: {OTHER_HOST}\n"),
+        host
+    ));
+    assert!(unbound_claim_may_be_lost("claimed_by: \"\\u0041\"\n", host));
+}
+
+/// HS2-H80D6P: the frontmatter handed to the pre-filter is exactly what the parser reads,
+/// and a block that cannot be isolated is never judged.
+#[test]
+fn hs2_h80d6p_frontmatter_block_matches_the_parser_split() {
+    use crate::store::frontmatter_block;
+    assert_eq!(frontmatter_block("---\na: 1\n---\nbody"), Some("a: 1"));
+    assert_eq!(frontmatter_block("\u{feff}---\na: 1\n---\n"), Some("a: 1"));
+    assert_eq!(frontmatter_block("---\na: 1\n---"), Some("a: 1"));
+    assert_eq!(frontmatter_block("---\na: 1\n"), None, "unterminated");
+    assert_eq!(frontmatter_block("a: 1\n---\n"), None, "no opening fence");
+    assert_eq!(frontmatter_block("---\r\na: 1\r\n---\r\n"), None);
+}
+
+/// HS2-H80D6P: a frontmatter longer than the bounded head (a long claim history) is read
+/// whole before the pre-filter judges it, so a Claim event past the head is never missed.
+#[test]
+fn hs2_h80d6p_prefiltered_listing_reads_a_frontmatter_past_the_head() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("CL")).unwrap();
+    let local = "SYNTHETICLOCALHOST";
+    let event = |host: &str| ClaimEvent {
+        id: Ulid::new(),
+        kind: ClaimEventKind::Renew,
+        worker: "worker-a".into(),
+        at: now(),
+        lease_expires_at: Some(lease(30)),
+        eta_at: None,
+        worker_label: None,
+        host: Some(host.into()),
+    };
+    let mut ticket = Ticket::new(Ulid::new(), "CL-1", "synthetic", "task", now(), now());
+    ticket.claimed_by = Some("worker-b".into());
+    ticket.claim_history = (0..80).map(|_| event(OTHER_HOST)).collect();
+    ticket.claim_history.push(event(local));
+    let path = store.write_ticket(&ticket).unwrap();
+    let text = std::fs::read_to_string(path).unwrap();
+    let fm = crate::store::frontmatter_block(&text).unwrap();
+    assert!(
+        fm.rfind(local).unwrap() > 4096,
+        "the host must sit past the head"
+    );
+
+    let found = store
+        .list_tickets_prefiltered(|fm| unbound_claim_may_be_lost(fm, local))
+        .unwrap();
+    assert_eq!(
+        found.tickets.iter().map(|t| t.id).collect::<Vec<_>>(),
+        vec![ticket.id]
+    );
+    let none = store
+        .list_tickets_prefiltered(|fm| unbound_claim_may_be_lost(fm, "ABSENTHOST"))
+        .unwrap();
+    assert!(none.tickets.is_empty() && none.corrupt.is_empty());
+}
+
+/// HS2-H80D6P: a bound reconcile parses only possible live claims of this host. A lost
+/// claim is still repaired and reported when another possible claim is corrupt: that file
+/// is skipped and reported; released, expired and unclaimed tickets are never parsed or
+/// rewritten; an uncontested claim is left as it is; and a repaired file is reconciled on
+/// the next pass.
+#[test]
+fn hs2_h80d6p_bound_reconcile_skips_a_corrupt_claim_and_reads_only_live_ones() {
+    let f = fleet(6, OfflinePolicy::Provisional);
+    let [lost, released, expired, broken, held, idle] = f.tickets.as_slice() else {
+        panic!("expected six synthetic tickets");
+    };
+    // Online: an exclusive claim, a released claim, and a claim whose lease lapsed.
+    claim(&f.a, held, "worker-a").unwrap();
+    claim(&f.a, released, "worker-a").unwrap();
+    ops::release(&f.a, released, now(), "worker-a", false).unwrap();
+    claim(&f.a, expired, "worker-a").unwrap();
+    let mut lapsed = f.a.read_ticket(expired).unwrap();
+    lapsed.claim_lease_expires_at = Some(now().plus_minutes(-5));
+    f.a.write_ticket_committing(&lapsed).unwrap();
+    // Offline: two provisional claims; the other machine wins one of them.
+    go_offline(&f.a);
+    claim(&f.a, lost, "worker-a").unwrap();
+    claim(&f.a, broken, "worker-a").unwrap();
+    claim(&f.b, lost, "worker-b").unwrap();
+    go_online(&f, &f.a);
+
+    let broken_text = corrupt_body(&f.a, broken);
+    corrupt_body(&f.a, released);
+    corrupt_body(&f.a, expired);
+    corrupt_body(&f.a, idle);
+    let untouched = [released, expired, idle, held];
+    let before: Vec<_> = untouched.iter().map(|id| file_bytes(&f.a, id)).collect();
+
+    let pass = reconcile(&f.a, &now()).unwrap();
+    assert_eq!(pass.conflicts.len(), 1, "{:?}", pass.conflicts);
+    assert_eq!(pass.conflicts[0].ticket, *lost);
+    assert_eq!(
+        f.a.read_ticket(lost).unwrap().claimed_by.as_deref(),
+        Some("worker-b")
+    );
+    let skipped: Vec<_> = pass.skipped.iter().map(|c| c.id).collect();
+    assert_eq!(
+        skipped,
+        vec![Some(*broken)],
+        "only possible claims are parsed"
+    );
+    let after: Vec<_> = untouched.iter().map(|id| file_bytes(&f.a, id)).collect();
+    assert_eq!(
+        before, after,
+        "tickets without a contested claim are untouched"
+    );
+    assert!(provisional_claims(&f.a).contains_key(broken));
+
+    // Once repaired, the next pass confirms the skipped provisional claim.
+    std::fs::write(f.a.ticket_path(broken), &broken_text).unwrap();
+    let pass = reconcile(&f.a, &now()).unwrap();
+    assert!(
+        pass.conflicts.is_empty() && pass.skipped.is_empty(),
+        "{pass:?}"
+    );
+    assert!(!provisional_claims(&f.a).contains_key(broken));
+    assert_eq!(marker(&f, broken).unwrap().worker, "worker-a");
+}
+
+/// HS2-H80D6P: an unbound reconcile reports a corrupt possible claim instead of giving up,
+/// still records the claim another machine won, and never parses a ticket without a holder.
+#[test]
+fn hs2_h80d6p_unbound_reconcile_skips_a_corrupt_claim_and_reports_it() {
+    let f = fleet(3, OfflinePolicy::FailClosed);
+    std::fs::remove_file(
+        f.a.root()
+            .join(crate::claim_backends::PROJECT_REGISTRY_FILE),
+    )
+    .unwrap();
+    assert!(ticket_gate(&f.a).unwrap().is_none());
+    let [lost, broken, released] = f.tickets.as_slice() else {
+        panic!("expected three synthetic tickets");
+    };
+    let base = f.a.read_ticket(lost).unwrap();
+    let ours = claim(&f.a, lost, "worker-a").unwrap();
+    let theirs = other_machine_claim(&base, "worker-b");
+    let merged = crate::merge::merge_tickets(&base, &ours, &theirs).ticket;
+    f.a.write_ticket_committing(&merged).unwrap();
+    claim(&f.a, broken, "worker-a").unwrap();
+    claim(&f.a, released, "worker-a").unwrap();
+    ops::release(&f.a, released, now(), "worker-a", false).unwrap();
+    corrupt_body(&f.a, broken);
+    corrupt_body(&f.a, released);
+    let released_bytes = file_bytes(&f.a, released);
+
+    let pass = reconcile(&f.a, &now()).unwrap();
+    assert_eq!(
+        pass.conflicts
+            .iter()
+            .map(|c| (c.ticket, c.holder.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(*lost, "worker-b")]
+    );
+    let skipped: Vec<_> = pass.skipped.iter().map(|c| c.id).collect();
+    assert_eq!(skipped, vec![Some(*broken)]);
+    assert_eq!(file_bytes(&f.a, released), released_bytes);
+    // A later pass reports the same corrupt file again and no new conflict.
+    let again = reconcile(&f.a, &now()).unwrap();
+    assert!(again.conflicts.is_empty());
+    assert_eq!(again.skipped.len(), 1);
 }

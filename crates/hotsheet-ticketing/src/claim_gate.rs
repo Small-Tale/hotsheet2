@@ -776,17 +776,34 @@ pub fn take_conflicts(store: &FsStore) -> Vec<ClaimConflict> {
     conflicts
 }
 
+/// What one [`reconcile`] pass found (HS2-H80D6P).
+#[derive(Debug, Default)]
+pub struct Reconciled {
+    /// The claims this host lost to another holder, newly recorded.
+    pub conflicts: Vec<ClaimConflict>,
+    /// Ticket files that might hold one of this host's claims but could not be read or
+    /// parsed. They were skipped; every other ticket was still reconciled.
+    pub skipped: Vec<crate::CorruptTicket>,
+}
+
 /// Check every live claim this host holds in `store` against its backend marker: confirm
 /// provisional claims, and repair and report a claim another machine holds. Returns the
-/// conflicts found. An unbound store has no backend to ask, so its pulled history is
-/// checked instead ([`reconcile_unbound`]).
-pub fn reconcile(store: &FsStore, now: &Timestamp) -> Result<Vec<ClaimConflict>, StoreError> {
+/// conflicts found and the corrupt files skipped. An unbound store has no backend to ask,
+/// so its pulled history is checked instead ([`reconcile_unbound`]).
+///
+/// HS2-H80D6P: this runs after every sync pass that pulls, so only tickets whose
+/// frontmatter may hold a live claim of this host are parsed
+/// ([`bound_claim_may_be_live`]); a corrupt candidate is skipped and reported rather than
+/// ending the pass.
+pub fn reconcile(store: &FsStore, now: &Timestamp) -> Result<Reconciled, StoreError> {
     let Some(gate) = ticket_gate(store)? else {
         return reconcile_unbound(store, now);
     };
     let host = crate::claim_host::local_host_id();
+    let listing =
+        store.list_tickets_prefiltered(|fm| bound_claim_may_be_live(fm, host.as_deref(), now))?;
     let mut conflicts = Vec::new();
-    for ticket in store.list_tickets()? {
+    for ticket in listing.tickets {
         let Some(worker) = ticket.claimed_by.clone() else {
             continue;
         };
@@ -829,7 +846,10 @@ pub fn reconcile(store: &FsStore, now: &Timestamp) -> Result<Vec<ClaimConflict>,
             conflicts.push(conflict);
         }
     }
-    Ok(conflicts)
+    Ok(Reconciled {
+        conflicts,
+        skipped: listing.corrupt,
+    })
 }
 
 /// HS2-JKMV7Q: claim contention between two machines on a store without a bound claim
@@ -838,12 +858,13 @@ pub fn reconcile(store: &FsStore, now: &Timestamp) -> Result<Vec<ClaimConflict>,
 /// machine's holder. For each such ticket the losing attempt is closed with a Release
 /// event (committed, so a later pull never reports it again, as [`adopt_holder`] does for
 /// a bound store) and a conflict is recorded for the losing session.
-fn reconcile_unbound(store: &FsStore, now: &Timestamp) -> Result<Vec<ClaimConflict>, StoreError> {
+fn reconcile_unbound(store: &FsStore, now: &Timestamp) -> Result<Reconciled, StoreError> {
     let Some(host) = crate::claim_host::local_host_id() else {
-        return Ok(Vec::new());
+        return Ok(Reconciled::default());
     };
+    let listing = store.list_tickets_prefiltered(|fm| unbound_claim_may_be_lost(fm, &host))?;
     let mut conflicts = Vec::new();
-    for ticket in store.list_tickets()? {
+    for ticket in listing.tickets {
         if lost_local_claim(&ticket, &host, now).is_none() {
             continue;
         }
@@ -875,7 +896,61 @@ fn reconcile_unbound(store: &FsStore, now: &Timestamp) -> Result<Vec<ClaimConfli
             conflicts.push(conflict);
         }
     }
-    Ok(conflicts)
+    Ok(Reconciled {
+        conflicts,
+        skipped: listing.corrupt,
+    })
+}
+
+/// HS2-H80D6P: whether a ticket's frontmatter text `fm` may hold a live claim of `host`
+/// that a bound [`reconcile`] checks: `claimed_by` set, `claim_host` equal to `host`, and
+/// a lease later than `now` (the [`crate::ops::claim_available`] rule). It answers `false`
+/// only from proof: no `claimed_by` text at all, a plain `claim_host` naming another host
+/// (or none where `host` is known), or no lease or a plain lease at or before `now`. Any
+/// escape sequence, or a value that is not a plain token, keeps the ticket.
+pub(crate) fn bound_claim_may_be_live(fm: &str, host: Option<&str>, now: &Timestamp) -> bool {
+    if fm.contains('\\') {
+        return true;
+    }
+    if !fm.contains("claimed_by") {
+        return false;
+    }
+    match plain_value(fm, "claim_host") {
+        Some(value) if host != Some(value) => return false,
+        Some(_) => {}
+        None if host.is_some() && !fm.contains("claim_host") => return false,
+        None => {}
+    }
+    if !fm.contains("claim_lease_expires_at") {
+        return false;
+    }
+    !plain_value(fm, "claim_lease_expires_at").is_some_and(|lease| {
+        Timestamp::new(lease).chronological_cmp(now) != Some(std::cmp::Ordering::Greater)
+    })
+}
+
+/// HS2-H80D6P: whether a ticket's frontmatter text `fm` may show a claim `host` lost, as
+/// [`lost_local_claim`] decides: it needs a holder and a Claim event this host wrote, so
+/// text without `claimed_by` or without the host id rules it out. Any escape sequence
+/// keeps the ticket, since it could spell either.
+pub(crate) fn unbound_claim_may_be_lost(fm: &str, host: &str) -> bool {
+    fm.contains('\\') || (fm.contains("claimed_by") && fm.contains(host))
+}
+
+/// The value of the single unindented `key:` line in frontmatter text, when it is a plain
+/// YAML token the parser reads back verbatim as a string: not quoted, commented, null-like
+/// or repeated. Anything else is `None`, which proves nothing (HS2-H80D6P).
+fn plain_value<'a>(fm: &'a str, key: &str) -> Option<&'a str> {
+    let mut values = fm
+        .lines()
+        .filter_map(|line| line.strip_prefix(key)?.strip_prefix(':'));
+    let value = values.next()?.trim();
+    if values.next().is_some() || matches!(value, "null" | "Null" | "NULL" | "~") {
+        return None;
+    }
+    let plain =
+        |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':' | b'+');
+    (!value.is_empty() && value.bytes().all(plain)).then_some(value)
 }
 
 /// The `(losing worker, readable holder)` when `ticket` shows a live claim `host` took

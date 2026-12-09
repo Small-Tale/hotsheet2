@@ -209,7 +209,20 @@ fn reconcile_claims(root: &Path) {
         return;
     };
     let now = hotsheet_model::Timestamp::from_datetime(time::OffsetDateTime::now_utc());
-    let _ = crate::claim_gate::reconcile(&store, &now);
+    // HS2-H80D6P: a skipped file or a failed pass is reported, never silently dropped.
+    match crate::claim_gate::reconcile(&store, &now) {
+        Ok(reconciled) => {
+            for corrupt in &reconciled.skipped {
+                eprintln!(
+                    "warning: claim reconciliation skipped unreadable ticket {} ({}): {}",
+                    corrupt.path.display(),
+                    corrupt.error_code,
+                    corrupt.error
+                );
+            }
+        }
+        Err(error) => eprintln!("warning: claim reconciliation failed: {error}"),
+    }
 }
 
 /// Whether the store publishes to a Git remote of its own: it has a remote and is not a

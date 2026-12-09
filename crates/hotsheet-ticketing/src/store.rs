@@ -1400,6 +1400,55 @@ impl FsStore {
         Ok(Some(out))
     }
 
+    /// Every ticket whose frontmatter `may_match` cannot rule out, read resiliently
+    /// (HS2-H80D6P). `may_match` receives a file's complete YAML frontmatter, split exactly
+    /// as the parser splits it; a file it rejects is never parsed, so a scan costs one read
+    /// per file rather than one YAML parse. A file whose frontmatter cannot be isolated
+    /// (no fence, a carriage return, text that is not UTF-8) is always parsed. A possible
+    /// match that fails to read or parse is reported in `corrupt` instead of aborting the
+    /// scan; a corrupt file the predicate rules out is skipped unseen.
+    pub fn list_tickets_prefiltered(
+        &self,
+        may_match: impl Fn(&str) -> bool,
+    ) -> Result<StoreListing, StoreError> {
+        let rules_out = |text: &str| frontmatter_block(text).is_some_and(|fm| !may_match(fm));
+        let mut tickets = Vec::new();
+        let mut corrupt = Vec::new();
+        for path in self.ticket_file_paths()? {
+            // The leading block usually holds the whole frontmatter; read the rest only
+            // when it does not, or for a possible match.
+            let text = match read_head_lines(&path, CLAIM_SCAN_HEAD_BYTES) {
+                Ok(head) if rules_out(&head) => continue,
+                Ok(_) => fs::read_to_string(&path),
+                Err(error) => Err(error),
+            };
+            let text = match text {
+                Ok(text) => text,
+                // Deleted between listing and reading: it holds nothing now.
+                Err(source) if source.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(source) => {
+                    let error = StoreError::IoAt {
+                        operation: "reading ticket",
+                        path: path.clone(),
+                        source,
+                    };
+                    corrupt.push(CorruptTicket::from_error(path, &error));
+                    continue;
+                }
+            };
+            if rules_out(&text) {
+                continue;
+            }
+            match self.parse_ticket_text(&path, &text) {
+                Ok(ticket) => tickets.push(ticket),
+                Err(error) => corrupt.push(CorruptTicket::from_error(path, &error)),
+            }
+        }
+        tickets.sort_by_key(|t| t.id);
+        corrupt.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(StoreListing { tickets, corrupt })
+    }
+
     /// The attachments directory for a ticket: `attachments/<ULID>/`.
     pub fn attachment_dir(&self, id: &Ulid) -> PathBuf {
         self.root.join("attachments").join(id.to_string())
@@ -2322,6 +2371,22 @@ fn read_head_lines(path: &Path, limit: usize) -> std::io::Result<String> {
         bytes.truncate(end);
     }
     Ok(String::from_utf8(bytes).unwrap_or_default())
+}
+
+/// The YAML frontmatter of a ticket file's text, split exactly as
+/// `hotsheet_model::parse_file` splits it, or `None` when it cannot be isolated with
+/// certainty: no opening fence, no closing fence in `text` (a bounded head may stop before
+/// it), or a carriage return the parser would normalize (HS2-H80D6P).
+pub(crate) fn frontmatter_block(text: &str) -> Option<&str> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if text.contains('\r') {
+        return None;
+    }
+    let rest = text.strip_prefix("---\n")?;
+    match rest.split_once("\n---\n") {
+        Some((frontmatter, _)) => Some(frontmatter),
+        None => rest.strip_suffix("\n---"),
+    }
 }
 
 /// Whether a ticket file's frontmatter alone proves it is not a started ticket held by one
