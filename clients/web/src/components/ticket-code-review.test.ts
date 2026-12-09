@@ -389,7 +389,7 @@ describe('TicketCodeReview', () => {
     );
     expect(markup).not.toContain('ticket-inspector-panel');
     expect(markup).toContain('role="heading" aria-level="2"');
-    expect(markup).toContain('<span class="kui-toolbar-text__text">Commits</span>');
+    expect(markup).toContain('<span class="kui-toolbar-text__text" data-toolbar-text-title>Commits</span>');
     expect(markup).toContain('data-action="open-repository-review"');
     expect(markup).toContain('data-lucide="git-compare"');
     expect(markup).toContain('Select the <strong>B</strong> side');

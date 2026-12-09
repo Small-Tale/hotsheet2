@@ -1137,8 +1137,8 @@ describe('application shell components', () => {
     expect(markup).toContain('class="app-shell__composer">compose');
     expect(markup.indexOf('app-shell__composer')).toBeLessThan(markup.indexOf('Ticket Workspace'));
     expect(markup).toContain('role="heading" aria-level="1"');
-    expect(markup).toContain('class="kui-toolbar__leading">head');
-    expect(markup).toContain('class="kui-toolbar__trailing">actions');
+    expect(markup).toContain('class="kui-toolbar__leading" data-toolbar-zone="leading">head');
+    expect(markup).toContain('class="kui-toolbar__trailing" data-toolbar-zone="trailing">actions');
     expect(markup).toContain('aria-label="Add Project"');
     expect(markup).toContain('kui-tab-bar__end"><span class="quick-ticket-composer__launcher"');
     expect(markup).toContain('tab-action');

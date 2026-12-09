@@ -254,12 +254,15 @@ describe('WorkspaceHeader', () => {
     expect(markup).not.toContain('All Tickets');
     expect(markup).toContain('data-component="toolbar-text"');
     expect(markup).toContain('data-hide-below="224px"');
-    expect(markup).toContain('<span class="kui-toolbar-text__text">Hot Sheet 2');
+    expect(markup).toContain('<span class="kui-toolbar-text__text" data-toolbar-text-title>Hot Sheet 2');
     expect(markup).toContain('aria-label="View mode"');
     expect(markup).toContain(
       'data-segment-value="settings" data-selected="true" aria-label="Settings View" aria-pressed="true"',
     );
-    expect(markup).not.toContain('data-search-field-editor="workspace-search"');
+    // Kerf 5.0.0-beta.158 keeps the editor mounted while collapsed; the field's own state says it is closed.
+    expect(markup).toMatch(
+      /data-search-field-id="workspace-search"[^>]*data-disabled="true"[^>]*data-expanded="false"/,
+    );
     const guidance = String(
       WorkspaceControls({
         mode: 'settings',
@@ -567,7 +570,7 @@ describe('WorkspaceHeader', () => {
   it('omits every project control for global shell modes', () => {
     const markup = String(WorkspaceHeader({ projectName: 'Terminals', mode: 'list', controlsVisible: false }));
     expect(markup).toMatch(/^<header class="kui-toolbar workspace-header" data-component="toolbar"/);
-    expect(markup).toContain('<div class="kui-toolbar__trailing"></div>');
+    expect(markup).toContain('<div class="kui-toolbar__trailing" data-toolbar-zone="trailing"></div>');
     expect(markup).not.toContain('toolbar-control-group');
     expect(markup).not.toContain('Search tickets');
   });

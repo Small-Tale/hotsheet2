@@ -484,7 +484,9 @@ describe('ProjectSidebar component slice', () => {
     expect(markup).toMatch(
       /aria-label="Project sidebar"><div class="kui-list" data-component="list"[^>]*data-control-insets="tb" style="--_kui-list-gap:var\(--kui-space-m\)">/,
     );
-    expect(markup).toMatch(/<footer class="kui-pane__footer"><div class="kui-list"[^>]*data-control-insets="trbl"/);
+    expect(markup).toMatch(
+      /<footer class="kui-pane__footer"[^>]*><div class="kui-list"[^>]*data-control-insets="trbl"/,
+    );
     const css = readFileSync(new URL('./project-sidebar.css', import.meta.url), 'utf8');
     // The pane shell owns only card chrome; the sidebar styles no child component (HS2-4APEJP).
     expect(markup).toMatch(/data-control-insets="rl"[^>]*><button type="button" class="project-summary"/);

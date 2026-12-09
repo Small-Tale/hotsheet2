@@ -120,7 +120,7 @@ describe('TicketInspector', () => {
         source: { provider: 'github', name: 'GitHub Issues' },
       }),
     );
-    expect(markup).toContain('class="kui-toolbar-text__text">#5</span>');
+    expect(markup).toContain('class="kui-toolbar-text__text" data-toolbar-text-title>#5</span>');
     expect(markup).toContain('data-ticket-slug="Small-Tale/hotsheet2#5"');
     expect(markup).toContain('aria-label="Copy ticket number Small-Tale/hotsheet2#5"');
   });
@@ -308,7 +308,7 @@ describe('TicketInspector', () => {
       expect(markup).toContain('data-action="toggle-ticket-inspector"');
       expect(markup).toContain('data-lucide="panel-right-close"');
       expect(markup).toContain(
-        'data-component="toolbar-text" data-size="small"><span class="kui-toolbar-text__text">HS2-TEST',
+        'data-component="toolbar-text" data-size="small"><span class="kui-toolbar-text__text" data-toolbar-text-title>HS2-TEST',
       );
       expect(markup).toContain(
         'data-action="copy-ticket-slug" data-ticket-slug="HS2-TEST" aria-label="Copy ticket number HS2-TEST"',
@@ -373,11 +373,11 @@ describe('TicketInspector', () => {
   it('places the ticket number in the leading toolbar slot for the sidebar and reader (HS2-9MCJ2B, HS2-FZ5HB2)', () => {
     const slugChild = 'class="ticket-inspector__slug"';
     const sidebar = String(TicketInspector({ ...base }));
-    expect(sidebar).toContain(`kui-toolbar__leading"><button type="button" ${slugChild}`);
-    expect(sidebar).not.toContain(`kui-toolbar__center"><button type="button" ${slugChild}`);
+    expect(sidebar).toContain(`kui-toolbar__leading" data-toolbar-zone="leading"><button type="button" ${slugChild}`);
+    expect(sidebar).not.toContain(`kui-toolbar__center" data-toolbar-zone="center"><button type="button" ${slugChild}`);
     const reader = String(TicketInspector({ ...base, presentation: 'reader' }));
-    expect(reader).toContain(`kui-toolbar__leading"><button type="button" ${slugChild}`);
-    expect(reader).not.toContain(`kui-toolbar__center"><button type="button" ${slugChild}`);
+    expect(reader).toContain(`kui-toolbar__leading" data-toolbar-zone="leading"><button type="button" ${slugChild}`);
+    expect(reader).not.toContain(`kui-toolbar__center" data-toolbar-zone="center"><button type="button" ${slugChild}`);
   });
 
   it('uses the same capability surface at reader scale with dialog close semantics', () => {

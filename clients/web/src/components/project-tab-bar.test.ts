@@ -73,7 +73,7 @@ describe('ProjectTabBar actions (HS2-402AXQ, HS2-PNCDAE)', () => {
     );
     expect(markup).toContain('data-component="toolbar"');
     expect(markup).toMatch(
-      /kui-toolbar__leading"><div class="kui-toolbar-control-group"[^>]*aria-label="Global Dashboards"[^]*data-shell-mode="stats" aria-label="Cross-Project Stats" aria-pressed="true"[^]*name="mobile-project"[^]*data-action="choose-project" aria-label="Add Project"/,
+      /kui-toolbar__leading" data-toolbar-zone="leading"><div class="kui-toolbar-control-group"[^>]*aria-label="Global Dashboards"[^]*data-shell-mode="stats" aria-label="Cross-Project Stats" aria-pressed="true"[^]*name="mobile-project"[^]*data-action="choose-project" aria-label="Add Project"/,
     );
     // Still-opening projects are selectable choices labeled as opening (HS2-XGSSK1).
     expect(markup).toContain('value="opening"');

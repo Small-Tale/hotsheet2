@@ -142,7 +142,8 @@ describe('connected workspace demo state', () => {
     workspaceSearchHelpOpen.value = false;
     const reset = String(TerminalTicketRailDemo());
     expect(reset).toContain('data-expanded="false"');
-    expect(reset).not.toContain('data-search-field-editor="workspace-search"');
+    // Kerf 5.0.0-beta.158 keeps the editor mounted while collapsed; the field's own state says it is closed.
+    expect(reset).toMatch(/data-search-field-id="workspace-search"[^>]*data-expanded="false"/);
     expect(reset).not.toContain('data-help-open="true"');
     expect(reset.match(/data-component="summary-row"/g)).toHaveLength(7);
   });

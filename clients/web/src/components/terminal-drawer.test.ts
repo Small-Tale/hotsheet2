@@ -622,7 +622,8 @@ describe('TerminalDrawer', () => {
     expect(collapsed).toMatch(
       /kui-tab-bar__end[\s\S]*data-appearance="borderless"[^>]*data-content="search"[\s\S]*data-search-field-id="terminal-search"[^>]*data-collapsible="true" data-expanded="false"[\s\S]*data-action="expand-search-field" aria-label="Search Terminal"[\s\S]*data-lucide="search"[\s\S]*terminal-drawer__actions[\s\S]*clear-terminal[\s\S]*toggle-terminal-drawer/,
     );
-    expect(collapsed).not.toContain('data-search-field-editor="terminal-search"');
+    // Kerf 5.0.0-beta.158 keeps the editor mounted while collapsed; the field's own state says it is closed.
+    expect(collapsed).toMatch(/data-search-field-id="terminal-search"[^>]*data-expanded="false"/);
     const open = drawer('one', true);
     expect(open).toMatch(/data-appearance="contained"[^>]*data-expanded="true"[^>]*data-content="search"/);
     expect(open).toContain('data-search-field-editor="terminal-search"');

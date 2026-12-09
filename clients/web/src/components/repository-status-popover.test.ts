@@ -135,7 +135,7 @@ describe('RepositoryStatusPopover', () => {
     expect(markup).toContain('data-state="uninitialized"');
     expect(markup).toContain('data-setup-step="initialize"');
     expect(markup).toMatch(
-      /<span class="kui-toolbar-text__text" id="repository-status-title"[^>]*>This folder is not a Git repository</,
+      /<span class="kui-toolbar-text__text"[^>]*id="repository-status-title"[^>]*>This folder is not a Git repository</,
     );
     expect(markup).not.toContain('>Repository Status<');
     expect(markup).toContain('data-action="initialize-repository"');
@@ -270,9 +270,11 @@ describe('RepositoryStatusPopover', () => {
       /kui-toolbar__trailing[\s\S]*data-appearance="contained"[\s\S]*toggle-repository-comparison[\s\S]*refresh-repository-status/,
     );
     expect(markup).toMatch(
-      /kui-toolbar__trailing"><div[^>]*aria-label="Repository Comparison"[\s\S]*<\/div><div[^>]*aria-label="Repository Refresh"/,
+      /kui-toolbar__trailing" data-toolbar-zone="trailing"><div[^>]*aria-label="Repository Comparison"[\s\S]*<\/div><div[^>]*aria-label="Repository Refresh"/,
     );
-    expect(markup).not.toMatch(/kui-toolbar__trailing"><div[^>]*data-component="toolbar-control-group"[^>]*><div/);
+    expect(markup).not.toMatch(
+      /kui-toolbar__trailing" data-toolbar-zone="trailing"><div[^>]*data-component="toolbar-control-group"[^>]*><div/,
+    );
     expect(markup.match(/data-component="toolbar-control-group"/g)).toHaveLength(3);
   });
 

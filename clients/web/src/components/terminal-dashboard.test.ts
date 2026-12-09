@@ -403,7 +403,9 @@ describe('TerminalDashboard', () => {
     expect(markup).toContain(
       '<div class="terminal-dashboard-controls__visibility-group" data-visibility-scope="dashboard"><header class="kui-toolbar"',
     );
-    expect(markup).toMatch(/<div class="kui-toolbar__trailing"><div class="kui-toolbar-control-group"/);
+    expect(markup).toMatch(
+      /<div class="kui-toolbar__trailing" data-toolbar-zone="trailing"><div class="kui-toolbar-control-group"/,
+    );
     expect(markup).not.toContain('visibility-toolbar');
     // Kerf caps the Select's renderSelected trigger without an app width wrapper.
     expect(markup).toContain('terminal-dashboard-controls__visibility-select"');
