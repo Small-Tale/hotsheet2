@@ -11,6 +11,7 @@ import {
   ATTACHMENTS_AND_GALLERY_ACTIONS,
   ATTACHMENTS_AND_GALLERY_TARGETS,
 } from '../interaction-attrs/attachments-and-gallery';
+import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { type AttachmentContextMenuKind } from './attachment-context-menu';
 
 const ATTACHMENT_MENU_EDGE_INSET = 8;
@@ -23,7 +24,10 @@ export interface AttachmentContextMenuRequest extends ContextMenuPosition {
   readonly origin: AttachmentContextMenuOrigin;
   /** The ellipsis/gallery trigger that was clicked, or the right-clicked `[data-attachment-url]` element. */
   readonly target: HTMLElement;
-  /** The menu button the menu anchors to; absent for a right-click, which opens at the pointer. */
+  /**
+   * The menu button, or the keyboard-focused element (HS2-PR3HXJ), the menu anchors to; absent for a
+   * right-click, which opens at the pointer.
+   */
   readonly trigger?: MenuTrigger;
 }
 
@@ -97,6 +101,19 @@ export function wireAttachmentContextMenuOpeners(
         ...attachmentContextMenuPointerTarget(element),
         target: element,
       });
+    }),
+  );
+  // HS2-PR3HXJ: Shift+F10 or the context-menu key opens the same menu below the focused row, chip or
+  // reference, which gets focus back on dismissal; WebKit sends no keyboard `contextmenu` to the path above.
+  lifetime.add(
+    wireKeyboardContextMenu(root, '[data-attachment-url]', (element, keyboard) => {
+      if (!(bindings.canOpenFromPointer?.(element) ?? true)) return false;
+      bindings.open({
+        ...keyboardMenuTrigger(element, keyboard),
+        ...attachmentContextMenuPointerTarget(element),
+        target: element,
+      });
+      return true;
     }),
   );
   return () => {

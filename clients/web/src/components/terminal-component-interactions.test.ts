@@ -145,6 +145,48 @@ describe('terminal dashboard menu and text-size wiring (HS2-05NMW0)', () => {
     vi.unstubAllGlobals();
   });
 
+  it('opens a preview tile’s menu from Shift+F10 or the context-menu key below the focused tile (HS2-PR3HXJ)', () => {
+    vi.stubGlobal('window', { innerWidth: 400, innerHeight: 300 });
+    const bindings = { open: vi.fn(), clearHalt: vi.fn() };
+    const dispose = wireTerminalDashboardMenu({} as HTMLElement, bindings);
+    const keydown = handler('keydown', '[data-component="terminal-tile"]');
+    const tile = (dataset: Record<string, string>) => ({
+      dataset,
+      closest: () => null,
+      contains: () => true,
+      getBoundingClientRect: () => ({ left: 12, right: 200, bottom: 140 }),
+    });
+    const key = (target: unknown, init: Record<string, unknown> = {}) => ({
+      key: 'F10',
+      shiftKey: true,
+      target,
+      preventDefault: vi.fn(),
+      ...init,
+    });
+    const preview = tile({ terminalKey: 'a' }),
+      opened = key(preview);
+    keydown(opened, preview);
+    expect(opened.preventDefault).toHaveBeenCalled();
+    expect(bindings.open).toHaveBeenLastCalledWith({
+      key: 'a',
+      x: 12,
+      y: 140,
+      trigger: { element: preview, placement: 'bottom-start' },
+    });
+    // A magnified tile has no tile menu, and a key inside the live terminal's text field stays the terminal's.
+    const magnified = tile({ magnified: 'true', terminalKey: 'b' }),
+      kept = key(magnified, { key: 'ContextMenu', shiftKey: false });
+    keydown(kept, magnified);
+    const terminalInput = { closest: (selector: string) => (selector.includes('textarea') ? {} : null) },
+      typed = key(terminalInput);
+    keydown(typed, tile({ terminalKey: 'c' }));
+    expect(kept.preventDefault).not.toHaveBeenCalled();
+    expect(typed.preventDefault).not.toHaveBeenCalled();
+    expect(bindings.open).toHaveBeenCalledOnce();
+    dispose();
+    vi.unstubAllGlobals();
+  });
+
   it('chooses or clears the feedback-primary session from the menu, ignoring a disabled item (HS2-H3S7YQ)', () => {
     const bindings = { open: vi.fn(), clearHalt: vi.fn(), feedbackPrimary: vi.fn() };
     const dispose = wireTerminalDashboardMenu({} as HTMLElement, bindings);

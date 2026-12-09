@@ -130,4 +130,51 @@ describe('attachment context-menu open and positioning (HS2-1RQA1E)', () => {
     dispose();
     expect(registrations.every((item) => !item.attached)).toBe(true);
   });
+  it('opens the same menu from Shift+F10 or the context-menu key, anchored to the focused control (HS2-PR3HXJ)', () => {
+    const opened: AttachmentContextMenuRequest[] = [];
+    let editable = true;
+    wireAttachmentContextMenuOpeners({} as HTMLElement, {
+      open: (request) => opened.push(request),
+      canOpenFromPointer: () => editable,
+    });
+    const keydown = handler('keydown', '[data-attachment-url]');
+    // The focused ellipsis inside a row: the row's kind, anchored below that button's leading edge.
+    const button = element({}, { left: 1238, right: 1270, bottom: 790 }),
+      row = Object.assign(element({ attachmentMenuKind: 'item' }), { contains: () => true }),
+      key = (init: Record<string, unknown>) => ({
+        key: 'F10',
+        shiftKey: true,
+        target: button,
+        preventDefault: vi.fn(),
+        ...init,
+      });
+    const first = key({});
+    keydown(first, row);
+    expect(first.preventDefault).toHaveBeenCalledOnce();
+    expect(opened.at(-1)).toMatchObject({
+      kind: 'item',
+      origin: 'row',
+      x: 1238,
+      y: 790,
+      target: row,
+      trigger: { element: button, placement: 'bottom-start' },
+    });
+    // Gallery media focused itself: host kind from the gallery.
+    const media = Object.assign(
+      element(
+        {},
+        { left: 400, right: 480, bottom: 300 },
+        { [ATTACHMENTS_AND_GALLERY_TARGETS.attachmentGallery.selector]: {} },
+      ),
+      { contains: () => true },
+    );
+    keydown(key({ key: 'ContextMenu', shiftKey: false, target: media }), media);
+    expect(opened.at(-1)).toMatchObject({ kind: 'host', origin: 'gallery', x: 400, y: 300 });
+    // Read-only: the key keeps its default, as a right-click keeps the native menu.
+    editable = false;
+    const readOnly = key({});
+    keydown(readOnly, row);
+    expect(opened).toHaveLength(2);
+    expect(readOnly.preventDefault).not.toHaveBeenCalled();
+  });
 });

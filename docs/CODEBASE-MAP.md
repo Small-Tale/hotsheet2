@@ -497,6 +497,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/components/project-tab-bar.tsx + project-strip-actions.tsx + project-summary.tsx # Project-specific Stats keeps its project tab and sidebar summary selected; the global Stats switch is separate. app/runtime.tsx retains Stats across project switches and returns to the last ticket view on repeat selection (HS2-JK3DXP)
     src/project-minimization.ts # Identity-keyed minimized project display preference, selected-tab fallback, restore order, duplicate-name descriptions (HS2-4Q9DVS), and the shared open-then-minimized grouping for project lists (HS2-RNW1YT); app/runtime.tsx keeps services alive while the shell hides those tabs
     src/context-menu-position.ts # Shared viewport-edge clamping for fixed context menus
+    src/keyboard-context-menu.ts # Shift+F10 and context-menu key opener for app context menus, with the Chromium echo guard (HS2-PR3HXJ)
     src/components/terminal-drawer.tsx # Drawer create action menu uses Kerf PopupMenu placement and keyboard behavior
     src/components/terminal-visibility-dialog.tsx + terminal-visibility-dialog.css # Workspace visibility group tabs and equal-width type controls stay above one scrolling item list (HS2-AEM9P5, HS2-220DT0)
     src/components/terminal-visibility-name-dialog.tsx # Add/rename visibility group prompt on a Kerf Form (HS2-FY0D9M)

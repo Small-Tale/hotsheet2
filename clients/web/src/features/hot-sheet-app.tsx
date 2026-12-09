@@ -52,7 +52,7 @@ import { type TerminalDashboardGroup } from '../components/terminal-dashboard';
 import { TerminalEditMenu, type TerminalEditMenuState } from '../components/terminal-edit-menu';
 import { TerminalPasteDialog, type TerminalPasteState } from '../components/terminal-paste-dialog';
 import { TerminalRenameDialog, type TerminalRenameTarget } from '../components/terminal-rename-dialog';
-import { TerminalVisibilityDialog } from '../components/terminal-visibility-dialog';
+import { TerminalVisibilityDialog, type TerminalVisibilityMenuState } from '../components/terminal-visibility-dialog';
 import {
   TerminalVisibilityNameDialog,
   type TerminalVisibilityNamePrompt,
@@ -256,7 +256,7 @@ export interface HotSheetAppDependencies {
   terminalPaste: Signal<TerminalPasteState | undefined>;
   terminalRename: Signal<TerminalRenameTarget | undefined>;
   terminalVisibility: Signal<TerminalVisibilityState>;
-  terminalVisibilityContextMenu: Signal<{ id: string; x: number; y: number } | undefined>;
+  terminalVisibilityContextMenu: Signal<TerminalVisibilityMenuState | undefined>;
   terminalVisibilityDialogScope: Signal<string | undefined>;
   terminalVisibilityNamePrompt: Signal<TerminalVisibilityNamePrompt | undefined>;
   ticketCloseDialog: Signal<TicketCloseDialogState | undefined>;

@@ -74,6 +74,31 @@ describe('wireTicketGroups (HS2-WZ3JGZ, HS2-TX17CM, HS2-8CDFKR)', () => {
     expect(bindings.openMenu).toHaveBeenCalledTimes(2);
   });
 
+  it('opens the group menu from Shift+F10 or the context-menu key below the focused header control (HS2-PR3HXJ)', () => {
+    const keydown = registrations.find(
+        (item) => item.event === 'keydown' && item.selector.includes('[data-component="list-header"]'),
+      )!.handle,
+      before = bindings.openMenu.mock.calls.length,
+      toggleButton = { closest: () => null, getBoundingClientRect: () => ({ left: 24, right: 40, bottom: 132 }) },
+      header = {
+        dataset: {},
+        closest: (selector: string) => (selector.includes('ticket-group') ? groupElement : null),
+        contains: () => true,
+      } as unknown as Element,
+      key = fake({ key: 'F10', shiftKey: true, target: toggleButton });
+    keydown(key, header);
+    expect(prevented(key)).toHaveBeenCalled();
+    expect(bindings.openMenu).toHaveBeenLastCalledWith('Board', 24, 132, 'started', {
+      element: toggleButton,
+      placement: 'bottom-start',
+    });
+    // A header outside any group keeps the key's default.
+    const stray = fake({ key: 'ContextMenu', target: toggleButton });
+    keydown(stray, { dataset: {}, closest: () => null, contains: () => true } as unknown as Element);
+    expect(prevented(stray)).not.toHaveBeenCalled();
+    expect(bindings.openMenu).toHaveBeenCalledTimes(before + 1);
+  });
+
   it('anchors the group menu to the header overflow button without toggling (HS2-HKXSB1, HS2-52JZA3)', () => {
     const overflow = handler('click', '[data-action="open-ticket-group-menu"]'),
       before = bindings.openMenu.mock.calls.length,

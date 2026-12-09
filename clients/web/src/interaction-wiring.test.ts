@@ -86,6 +86,7 @@ const registrations = new Set([
   'wireTicketTitleEditor',
   'wireTicketTagEditor',
   'wireAttachmentContextMenuOpeners',
+  'wireKeyboardContextMenu',
   'wireFeedbackChoices',
   'wireBlockedReasonEditor',
   'wireTerminalKeyBar',

@@ -4,6 +4,7 @@ import { createScope } from 'kerfjs/scope';
 import { type CiClearTarget, ciClearTargetOf } from '../ci-presentation';
 import { revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
+import { isContextMenuKey } from '../keyboard-context-menu';
 import { wireContextMenuDismissal } from './context-menu-dismissal';
 import type { LiveCiMenuState } from './live-ci-context-menu';
 
@@ -14,9 +15,8 @@ export interface LiveCiMenuBindings {
   readonly clear: (target: CiClearTarget) => Promise<void> | void;
 }
 
-/** The context-menu key, or Shift+F10 where a keyboard has none (macOS). */
-export const isContextMenuKey = (event: Pick<KeyboardEvent, 'key' | 'shiftKey'>) =>
-  event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
+/** The context-menu key, or Shift+F10 (HS2-PR3HXJ: one definition, in the shared keyboard menu helper). */
+export { isContextMenuKey };
 
 /** A press that opens a context menu: the secondary button, or Control with the primary on macOS. */
 export const isSecondaryPress = (event: Pick<MouseEvent, 'button' | 'ctrlKey'>) =>

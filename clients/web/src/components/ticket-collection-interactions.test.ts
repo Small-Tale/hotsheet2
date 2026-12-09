@@ -21,10 +21,13 @@ vi.mock('kerfjs', async (original) => ({
   },
 }));
 const rowSelector = '[data-action="select-ticket-row"]';
+/** Every delegate on `event` and `selector`, run in registration order as one dispatch would (HS2-PR3HXJ). */
 function handler(event: string, selector: string) {
-  const found = registrations.find((item) => item.event === event && item.selector === selector);
-  expect(found, `${event} ${selector}`).toBeDefined();
-  return found!.handle;
+  const found = registrations.filter((item) => item.event === event && item.selector === selector);
+  expect(found.length, `${event} ${selector}`).toBeGreaterThan(0);
+  return (dispatched: Event, target: Element) => {
+    for (const item of found) item.handle(dispatched, target);
+  };
 }
 const rows = new Map<string, HTMLElement>();
 function row(slug: string) {
@@ -46,11 +49,7 @@ function keyedRow(key: string, slug: string) {
   rows.set(key, element);
   return element;
 }
-/** Listeners the wiring adds on the root itself (the keyboard menu's `keyup` release, HS2-QF2D1F). */
-const rootListeners = new Map<string, () => void>();
 const root = {
-  addEventListener: (type: string, listener: () => void) => rootListeners.set(type, listener),
-  removeEventListener: (type: string) => rootListeners.delete(type),
   querySelector: (selector: string) => {
     const key = /data-ticket-key="([^"]+)"/.exec(selector)?.[1];
     if (key) return rows.get(key) ?? null;
@@ -96,7 +95,6 @@ function bindings(selected: string[] = []) {
 beforeEach(() => {
   registrations.length = 0;
   rows.clear();
-  rootListeners.clear();
   focused.length = 0;
   vi.stubGlobal('window', { innerWidth: 1440, innerHeight: 900 });
   vi.stubGlobal('CSS', { escape: (value: string) => value });
@@ -228,16 +226,12 @@ describe('wireTicketCollection (HS2-RWY78R)', () => {
       trigger: { element: a, placement: 'bottom-start' },
       ticketKey: 'A',
     });
-    // Chromium's own contextmenu for the same key only suppresses the browser menu: no second open.
-    const echoPrevented = vi.fn();
-    contextmenu(event('contextmenu', { clientX: 60, clientY: 116, preventDefault: echoPrevented }), a);
-    expect(echoPrevented).toHaveBeenCalled();
-    expect(state.setContextMenu).toHaveBeenCalledOnce();
-    // WebKit sends none: the key coming back up re-arms pointer menus, so the next right-click opens.
+    // The context-menu key opens the next row's menu the same way; the shared helper's own tests cover
+    // Chromium's echo `contextmenu` (keyboard-context-menu.test.ts).
     keydown(event('keydown', { key: 'ContextMenu' }), anchored('B'));
     expect(state.select).toHaveBeenCalledOnce();
     expect(state.contextMenu()).toMatchObject({ ticketKey: 'B', trigger: { placement: 'bottom-start' } });
-    rootListeners.get('keyup')!();
+    // A right-click still opens at the pointer.
     contextmenu(event('contextmenu', { clientX: 10, clientY: 20 }), row('C'));
     expect(state.setContextMenu).toHaveBeenCalledTimes(3);
     expect(state.contextMenu()).toEqual({ x: 10, y: 20, ticketKey: 'C' });
@@ -246,7 +240,6 @@ describe('wireTicketCollection (HS2-RWY78R)', () => {
     keydown(event('keydown', { key: 'a', shiftKey: true }), anchored('A'));
     expect(state.setContextMenu).toHaveBeenCalledTimes(3);
     dispose();
-    expect(rootListeners.has('keyup')).toBe(false);
   });
 
   it('keeps the keyboard menu off rows in a worker view and milestone inspector cards (HS2-QF2D1F)', () => {

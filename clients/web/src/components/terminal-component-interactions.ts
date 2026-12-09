@@ -3,6 +3,7 @@ import { createScope } from 'kerfjs/scope';
 
 import { type MenuTrigger, menuTriggerAnchor, viewportSafePointerPosition } from '../context-menu-position';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
+import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import type { FeedbackPrimaryCommand } from '../terminal-feedback-primary';
 import type { TerminalModifier, TerminalSpecialKey } from '../terminal-keys';
 
@@ -205,6 +206,19 @@ export function wireTerminalDashboardMenu(root: HTMLElement, bindings: TerminalD
         key: tile.terminalKey ?? tile.itemId ?? '',
         ...viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
       });
+    }),
+  );
+  // HS2-PR3HXJ: WebKit sends no keyboard `contextmenu`, so Shift+F10 or the context-menu key on a focused
+  // preview tile, or on its menu button, opens the same menu below it. A key inside the live terminal stays
+  // the terminal's (the helper skips its text field), and a magnified tile has no tile menu.
+  lifetime.add(
+    wireKeyboardContextMenu(root, TERMINALS_TARGETS.terminalTile.selector, (tile, keyboard) => {
+      if (tile.dataset.magnified === 'true') return false;
+      bindings.open({
+        key: tile.dataset.terminalKey ?? tile.dataset.itemId ?? '',
+        ...keyboardMenuTrigger(tile, keyboard),
+      });
+      return true;
     }),
   );
   lifetime.add(

@@ -351,6 +351,14 @@ opens below the row at its leading edge, the row is selected, arrow keys move th
 and Escape returns focus to the row. Repeat once in Chromium. The browser regression covers Chromium
 and WebKit; this checks the native WebView and a physical context-menu key.
 
+### Other context menus from the keyboard in the Mac app (HS2-PR3HXJ)
+
+In the Mac app, focus each of these and press Shift+F10: an attachment row's file name, a media chip,
+a ticket group header's collapse toggle, a milestone inspector card, a saved view in the sidebar, a
+custom group tab in the terminal visibility dialog, and a terminal dashboard preview tile. Confirm one
+menu opens below the focused control, and Escape returns focus to it. In a live terminal, confirm
+Shift+F10 still reaches the terminal and opens no menu.
+
 ### Codex terminal MCP attribution (HS2-MRR6Z0)
 
 CI uses fake Codex parents; this checks an installed Codex against the user's own daemon, which automated runs must not start or stop.

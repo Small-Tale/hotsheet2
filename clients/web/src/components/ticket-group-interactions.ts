@@ -6,6 +6,7 @@ import { type MenuTrigger, menuTriggerAnchor, viewportSafePointerPosition } from
 import { coalescedDraft, scheduleDraft } from '../draft-input-coalescing';
 import { TICKET_GROUP_ACTIONS, TICKET_GROUP_TARGETS } from '../interaction-attrs/ticket-groups';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
+import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { insideOrchestrationView } from './orchestration-timeline-interactions';
 import type { TicketSelectionIntent } from './ticket-selection';
 
@@ -125,6 +126,19 @@ export function wireTicketGroups(root: HTMLElement, bindings: TicketGroupBinding
           window.innerHeight,
         );
       bindings.openMenu(group, position.x, position.y, scopeOf(target));
+    }),
+  );
+  // HS2-PR3HXJ: Shift+F10 or the context-menu key on a focused header control (the collapse toggle or the
+  // overflow button) opens the same menu below that control, which gets focus back on dismissal. WebKit
+  // sends no keyboard `contextmenu` to the path above.
+  lifetime.add(
+    wireKeyboardContextMenu(root, `${groupSelector} [data-component="list-header"]`, (header, keyboard) => {
+      const group = groupOf(header);
+      if (!group || insideOrchestrationView(header)) return false;
+      opener = undefined;
+      const anchor = keyboardMenuTrigger(header, keyboard);
+      bindings.openMenu(group, anchor.x, anchor.y, scopeOf(header), anchor.trigger);
+      return true;
     }),
   );
   lifetime.add(

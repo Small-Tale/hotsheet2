@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { MilestoneMember } from '../api';
+import type { MenuTrigger } from '../context-menu-position';
 import { createMilestoneWorkspace } from '../features/milestone-workspace';
 import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
@@ -124,7 +125,7 @@ describe('milestone inspector shared ticket cards (HS2-TB9YAR)', () => {
 
 describe('milestone inspector card context menu (HS2-9WXBGF)', () => {
   function wireMenu(root: HTMLElement) {
-    const openTicketMenu = vi.fn<(member: MilestoneMember, x: number, y: number) => void>();
+    const openTicketMenu = vi.fn<(member: MilestoneMember, x: number, y: number, trigger?: MenuTrigger) => void>();
     const dispose = wireMilestones(root, {
       workspace: createMilestoneWorkspace({} as never),
       showTickets: () => undefined,
@@ -157,6 +158,33 @@ describe('milestone inspector card context menu (HS2-9WXBGF)', () => {
     const { openTicketMenu, dispose } = wireMenu(root);
     card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     expect(openTicketMenu).toHaveBeenCalledWith(member, 216, 332);
+    dispose();
+  });
+
+  it('opens from Shift+F10 or the context-menu key at the card, once, in WebKit and Chromium (HS2-PR3HXJ)', () => {
+    const { root, card } = signalCard('git:01A', 'HS-1', 'HS-1: Publish the notes');
+    card.getBoundingClientRect = () => ({ left: 200, top: 300, right: 520, bottom: 372, height: 72 }) as DOMRect;
+    const { openTicketMenu, dispose } = wireMenu(root);
+    for (const init of [{ key: 'F10', shiftKey: true }, { key: 'ContextMenu' }]) {
+      const key = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+      card.dispatchEvent(key);
+      expect(key.defaultPrevented).toBe(true);
+      expect(openTicketMenu).toHaveBeenLastCalledWith(member, 200, 372, { element: card, placement: 'bottom-start' });
+      // Chromium's own keyboard contextmenu only suppresses the browser menu; WebKit sends none.
+      const echo = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+      card.dispatchEvent(echo);
+      expect(echo.defaultPrevented).toBe(true);
+    }
+    expect(openTicketMenu).toHaveBeenCalledTimes(2);
+    // After the keyboard menus a right-click (its press first) opens at the pointer again.
+    card.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 }));
+    card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 60 }));
+    expect(openTicketMenu).toHaveBeenLastCalledWith(member, 40, 60);
+    // Plain F10 is not the menu key.
+    const plain = new KeyboardEvent('keydown', { key: 'F10', bubbles: true, cancelable: true });
+    card.dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(false);
+    expect(openTicketMenu).toHaveBeenCalledTimes(3);
     dispose();
   });
 

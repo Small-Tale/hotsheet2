@@ -15,6 +15,7 @@ import { type AppTabMenuState } from '../components/project-tab-context-menu';
 import { type RepositoryFileMenu } from '../components/repository-status-popover';
 import { type SavedViewContextMenuState } from '../components/saved-view-context-menu';
 import { type TerminalEditMenuState } from '../components/terminal-edit-menu';
+import { type TerminalVisibilityMenuState } from '../components/terminal-visibility-dialog';
 import { groupMemberKeys, ticketRowKey } from '../components/ticket-collection-interactions';
 import { type WorkspaceViewMode } from '../components/workspace-header';
 import {
@@ -139,7 +140,7 @@ export interface ShellAndGlobalInteractionsDependencies {
   readonly terminalContextMenu: Signal<{ key: string; x: number; y: number } | undefined>;
   /** Long-press terminal edit menu (HS2-KKP8YJ). */
   readonly terminalEditMenu: Signal<TerminalEditMenuState | undefined>;
-  readonly terminalVisibilityContextMenu: Signal<{ id: string; x: number; y: number } | undefined>;
+  readonly terminalVisibilityContextMenu: Signal<TerminalVisibilityMenuState | undefined>;
   readonly savedViewMenu: Signal<SavedViewContextMenuState | undefined>;
   readonly driveOptionsOpen: Signal<boolean>;
   readonly repositoryFileMenu: Signal<RepositoryFileMenu | undefined>;

@@ -23,6 +23,7 @@ import { type TerminalDashboardGroup, type TerminalDashboardSession } from '../c
 import { type TerminalEditMenuState } from '../components/terminal-edit-menu';
 import { type TerminalPasteState } from '../components/terminal-paste-dialog';
 import { type TerminalRenameTarget } from '../components/terminal-rename-dialog';
+import { type TerminalVisibilityMenuState } from '../components/terminal-visibility-dialog';
 import { type TerminalVisibilityNamePrompt } from '../components/terminal-visibility-name-dialog';
 import {
   type MenuTrigger,
@@ -34,6 +35,7 @@ import { copyWithSelection } from '../copy-text';
 import { type DrawerTabCloseAction, drawerTabCloseIds } from '../drawer-tab-order';
 import { projectAttentionLabel } from '../halted-sessions';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
+import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { isAppleShortcutPlatform } from '../keyboard-shortcuts';
 import { type MobileTerminalFocusState } from '../mobile-terminal-focus';
 import { type DrawerAIChat } from '../project-drive';
@@ -116,7 +118,7 @@ export interface TerminalInteractionsDependencies {
   readonly terminalVisibilityScopeFor: (target: Element) => string;
   readonly terminalVisibility: Signal<TerminalVisibilityState>;
   readonly persistTerminalVisibility: (next: TerminalVisibilityState) => void;
-  readonly terminalVisibilityContextMenu: Signal<{ id: string; x: number; y: number } | undefined>;
+  readonly terminalVisibilityContextMenu: Signal<TerminalVisibilityMenuState | undefined>;
   readonly terminalVisibilityDialogScope: Signal<string | undefined>;
   readonly terminalVisibilityNamePrompt: Signal<TerminalVisibilityNamePrompt | undefined>;
   readonly terminalKeysForVisibilityDialog: (projectId?: string) => string[];
@@ -969,6 +971,18 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
       // Kerf's context PopupMenu flips and clamps itself at the pointer, so the raw point is the anchor.
       terminalVisibilityContextMenu.value = { id, x: pointer.clientX, y: pointer.clientY };
       revealContextPopupMenu('terminal-visibility-group');
+    }),
+  );
+  // HS2-PR3HXJ: WebKit sends no keyboard `contextmenu`, so Shift+F10 or the context-menu key on a focused
+  // group tab opens the same menu below the tab, which gets focus back on dismissal.
+  lifetime.add(
+    wireKeyboardContextMenu(document.body, '[data-visibility-group-id]', (target, keyboard) => {
+      const id = data(target).visibilityGroupId;
+      if (!id || id === 'default') return false;
+      const state = { id, ...keyboardMenuTrigger(target, keyboard) };
+      terminalVisibilityContextMenu.value = state;
+      revealContextPopupMenu('terminal-visibility-group', state);
+      return true;
     }),
   );
   lifetime.add(

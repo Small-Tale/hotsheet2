@@ -140,6 +140,7 @@ import { type TerminalEditMenuState } from '../components/terminal-edit-menu';
 import { GRID_SIDEBAR_PAGED_VIEW_ID } from '../components/terminal-operations-sidebar';
 import { type TerminalPasteState } from '../components/terminal-paste-dialog';
 import { type TerminalRenameTarget } from '../components/terminal-rename-dialog';
+import { type TerminalVisibilityMenuState } from '../components/terminal-visibility-dialog';
 import { type TerminalVisibilityNamePrompt } from '../components/terminal-visibility-name-dialog';
 import { type TicketCloseDialogState } from '../components/ticket-close-dialog';
 import { wireTicketGroupSettings } from '../components/ticket-group-settings-interactions';
@@ -994,7 +995,7 @@ export async function startHotSheetWebClient() {
   const magnifiedTerminalKey = signal<string | undefined>(undefined),
     terminalVisibility = signal(parseTerminalVisibilityState(localStorage.getItem(TERMINAL_VISIBILITY_STORAGE_KEY))),
     terminalVisibilityDialogScope = signal<string | undefined>(undefined),
-    terminalVisibilityContextMenu = signal<{ id: string; x: number; y: number } | undefined>(undefined),
+    terminalVisibilityContextMenu = signal<TerminalVisibilityMenuState | undefined>(undefined),
     terminalVisibilityNamePrompt = signal<TerminalVisibilityNamePrompt | undefined>(undefined);
   const terminalNames = signal(parseTerminalNames(localStorage.getItem('hotsheet.terminals.names'))),
     terminalContextMenu = signal<{ key: string; x: number; y: number } | undefined>(undefined),
@@ -8613,9 +8614,10 @@ export async function startHotSheetWebClient() {
       void openTicketLinkMatch(milestoneMemberLink(current, member));
     },
     // HS2-9WXBGF: the ticket menu for this one card's ticket; the workspace selection stays as it is.
-    openTicketMenu: (member, x, y) => {
+    openTicketMenu: (member, x, y, trigger) => {
       ticketContextMenu.value = {
         ...viewportSafePointerPosition(x, y, window.innerWidth, window.innerHeight),
+        ...(trigger ? { trigger } : {}),
         ticketKey: `${member.connection_id}:${member.id}`,
         qualifiedId: `${member.connection_id}:${member.id}`,
         hideUpNext: true,

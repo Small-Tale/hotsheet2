@@ -138,6 +138,7 @@ terminals	delegate	document.body	'kui-request-close'	'[data-terminal-visibility-
 terminals	delegate	document.body	'change'	'[name="terminal-visibility-group"]'
 terminals	delegate	document.body	'click'	'[data-action="select-terminal-visibility-tab"]'
 terminals	delegate	document.body	'contextmenu'	'[data-visibility-group-id]'
+terminals	wireKeyboardContextMenu	document.body
 terminals	delegate	document.body	'click'	'[data-action="add-terminal-visibility-group"]'
 terminals	delegate	document.body	'click'	'[data-action="rename-terminal-visibility-group"]'
 terminals	delegate	document.body	'click'	'[data-action="remove-terminal-visibility-group"]'
@@ -210,6 +211,7 @@ views-and-saved-views	delegate	document.body	'click'	'[data-action="select-view"
 views-and-saved-views	delegateCapture	document.body	'click'	'[data-action="add-view"]'
 views-and-saved-views	delegate	document.body	'click'	'[data-action="open-saved-view-menu"]'
 views-and-saved-views	delegate	document.body	'contextmenu'	'[data-saved-view-id]'
+views-and-saved-views	wireKeyboardContextMenu	document.body
 views-and-saved-views	delegate	document.body	'click'	'[data-action="edit-saved-view"]'
 views-and-saved-views	delegate	document.body	'click'	'[data-action="delete-saved-view"]'
 views-and-saved-views	delegate	document.body	'input'	'[name="saved-view-name"]'

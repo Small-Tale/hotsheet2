@@ -14,6 +14,7 @@ import {
   VIEWS_AND_SAVED_VIEWS_ACTIONS,
   VIEWS_AND_SAVED_VIEWS_TARGETS,
 } from '../interaction-attrs/views-and-saved-views';
+import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { type TicketView } from '../ticket-views';
 import { data } from './dom';
 import { type Control } from './types';
@@ -146,6 +147,18 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
         label,
         ...viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
       };
+    }),
+  );
+  // HS2-PR3HXJ: Shift+F10 or the context-menu key on a saved view's focused row opens the same menu below
+  // it; WebKit sends no keyboard `contextmenu`. The row's More Actions button stays the visible route.
+  lifetime.add(
+    wireKeyboardContextMenu(document.body, '[data-saved-view-id]', (target, keyboard) => {
+      const row = target.closest<HTMLElement>('.view-navigation__item') ?? target,
+        id = data(row).savedViewId,
+        label = data(row).savedViewLabel;
+      if (!id || !label) return false;
+      savedViewMenu.value = { id, label, ...keyboardMenuTrigger(target, keyboard) };
+      return true;
     }),
   );
   lifetime.add(

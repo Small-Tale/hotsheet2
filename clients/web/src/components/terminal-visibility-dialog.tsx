@@ -16,7 +16,7 @@ import { Text } from '@kerfjs/ui/text';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import { Eye, EyeOff, MessageSquare, Pencil, Plus, Sparkles, Terminal, Trash2 } from 'lucide';
 
-import { contextMenuAnchor } from '../context-menu-position';
+import { contextMenuAnchor, type TriggeredMenuState } from '../context-menu-position';
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
 import { MINIMIZED_PROJECTS_LABEL, partitionMinimizedProjects } from '../project-minimization';
 import {
@@ -31,6 +31,14 @@ import {
 } from '../terminal-visibility';
 import type { TerminalDashboardGroup } from './terminal-dashboard';
 
+/**
+ * A visibility group's open context menu: at the pointer, or anchored to the keyboard-focused tab that
+ * gets focus back on dismissal (HS2-PR3HXJ).
+ */
+export interface TerminalVisibilityMenuState extends TriggeredMenuState {
+  readonly id: string;
+}
+
 export interface TerminalVisibilityDialogProps {
   open: boolean;
   state: TerminalVisibilityState;
@@ -44,7 +52,7 @@ export interface TerminalVisibilityDialogProps {
    * open projects' under a Minimized Projects heading.
    */
   minimizedProjectIds?: readonly string[];
-  contextMenu?: { id: string; x: number; y: number };
+  contextMenu?: TerminalVisibilityMenuState;
 }
 
 export const TERMINAL_VISIBILITY_SCROLL_TARGET = {
