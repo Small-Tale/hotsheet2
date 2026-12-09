@@ -470,6 +470,11 @@ A remote tab reads its own server's snapshot.
 - Every provider names its windows the same way (HS2-3JR4KA): a window without a duration that
   the provider names by period (Antigravity's `weekly`) reads like its duration, "Weekly", as
   Codex's 10080-minute window does. Other provider window and bucket ids keep their spelling.
+- An Antigravity bucket that reports no window has no period to name (the server keys it
+  `reported`, which is not a name). Its bar reads as its reset, sentence style: "Resets Dec 16",
+  "Limit until Thu" at 0%, "As of 1:05 PM" when stale (HS2-BQCQ7V). When bucket ids are shown, the
+  bucket id leads in its own spelling ("a-pro · resets Dec 16"); with no reset either, the bar reads
+  "Allowance".
 - A stale window keeps its bar and reads "as of <time>" instead of its reset. When several
   buckets report, each label starts with its bucket id.
 - A reading without a percent is a quiet value on the account's line: "Unavailable", "Not

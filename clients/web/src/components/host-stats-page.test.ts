@@ -312,6 +312,10 @@ describe('AI allowances on Host Stats (HS2-DWH09K)', () => {
     expect(edge).toContain('data-allowance-stale="true"');
     expect(edge).toContain('aria-label="Codex: Unavailable"');
     expect(edge).toContain('aria-label="Gemini CLI: Not reported"');
+    // HS2-BQCQ7V: Antigravity's unnamed window reads as its reset, not the server's `reported` key.
+    expect(edge).toContain('data-allowance-window="antigravity/reported"');
+    expect(edge).toContain('Resets Dec 16');
+    expect(edge).not.toMatch(/>reported|reported ·/u);
   });
 
   it('lists unsupported providers in one footer after the rows, not a row each (HS2-1QZ8BK)', () => {

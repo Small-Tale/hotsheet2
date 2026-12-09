@@ -1,4 +1,9 @@
-import type { AllowanceWindow, ProviderAccountUsage, ProviderUsageSnapshot } from '../provider-allowances';
+import {
+  type AllowanceWindow,
+  type ProviderAccountUsage,
+  type ProviderUsageSnapshot,
+  UNNAMED_WINDOW,
+} from '../provider-allowances';
 
 /**
  * HS2-DWH09K: synthetic provider allowance snapshots for the demo and tests, in the server's shape.
@@ -64,7 +69,8 @@ export function normalAllowances(now: number): ProviderUsageSnapshot {
 }
 
 /**
- * Two accounts of one provider (full and stale), an unavailable one, one that reports nothing, and two
+ * Two accounts of one provider (full and stale), an unavailable one, one that reports nothing, an
+ * Antigravity bucket that reports no window (the server's `reported` key, HS2-BQCQ7V), and two
  * providers that do not support usage reading (HS2-1QZ8BK's footer).
  */
 export function edgeAllowances(now: number): ProviderUsageSnapshot {
@@ -76,6 +82,7 @@ export function edgeAllowances(now: number): ProviderUsageSnapshot {
       account('claude', 'personal', { primary: window(now, 41, 300, 1, 'stale', 1) }),
       account('codex', 'default', {}, 'unavailable'),
       account('gemini', 'default', {}),
+      account('antigravity', 'default', { [UNNAMED_WINDOW]: window(now, 30, null, 8 * 24) }),
       account('claude', 'default', {}, 'unsupported'),
       account('opencode', 'default', {}, 'unsupported'),
     ],

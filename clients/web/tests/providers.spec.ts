@@ -30673,8 +30673,12 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
   await expect(bar('claude/primary').first().getByRole('progressbar')).toHaveJSProperty('value', 100);
   await expect(summary.getByLabel('Codex: Unavailable')).toBeVisible();
   await expect(summary.getByLabel('Gemini CLI: Not reported')).toBeVisible();
+  // HS2-BQCQ7V: Antigravity's bucket without a window reads as its reset, never the server's `reported` key.
+  await expect(bar('antigravity/reported')).toContainText(/Resets [A-Z][a-z]{2} \d{1,2}/u);
+  await expect(bar('antigravity/reported').getByRole('progressbar')).toHaveJSProperty('value', 30);
+  await expect(summary.getByText(/reported ·/iu)).toHaveCount(0);
   await expect(unsupported).toHaveText('Not supported: Claude Code and Opencode');
-  await expect(summary.locator('[data-allowance-provider]')).toHaveCount(4);
+  await expect(summary.locator('[data-allowance-provider]')).toHaveCount(5);
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const width of [1440, 1024, 390, 1440]) {

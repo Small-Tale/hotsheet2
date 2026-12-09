@@ -7,6 +7,7 @@ import {
   allowanceTone,
   parseProviderUsageSnapshot,
   providerName,
+  UNNAMED_WINDOW,
   unsupportedFooter,
   unsupportedProviders,
   windowDuration,
@@ -207,7 +208,64 @@ describe('provider allowances (HS2-DWH09K)', () => {
           when as string | undefined,
         ),
       ),
-    ).toEqual(['Daily', 'Daily', 'Hourly · resets 2:00 PM', 'Monthly', 'a-weekly · Weekly', 'reported', 'constructor']);
+    ).toEqual([
+      'Daily',
+      'Daily',
+      'Hourly · resets 2:00 PM',
+      'Monthly',
+      'a-weekly · Weekly',
+      'Allowance',
+      'constructor',
+    ]);
+  });
+
+  it("names Antigravity's unnamed window by its reset, never by the server's `reported` key (HS2-BQCQ7V)", () => {
+    // The server stores a bucket that reports no window under `reported`; that key is not a name.
+    expect(UNNAMED_WINDOW).toBe('reported');
+    expect(
+      [
+        [undefined, null, UNNAMED_WINDOW, 'resets Dec 16'],
+        [undefined, null, UNNAMED_WINDOW, 'limit until Thu'],
+        [undefined, null, UNNAMED_WINDOW, 'as of 1:05 PM'],
+        [undefined, null, UNNAMED_WINDOW, undefined],
+        // A shown bucket id leads and keeps its spelling; the reset clause follows as it does elsewhere.
+        ['a-pro', null, UNNAMED_WINDOW, 'resets Dec 16'],
+        ['A-Pro', null, UNNAMED_WINDOW, undefined],
+        // A duration still names the window; other ids, in any case, are provider data.
+        [undefined, 10_080, UNNAMED_WINDOW, 'resets Dec 16'],
+        [undefined, null, 'Reported', 'resets Dec 16'],
+        [undefined, null, 'reported-pro', undefined],
+      ].map(([bucket, minutes, windowId, when]) =>
+        windowLabel(
+          bucket as string | undefined,
+          minutes as number | null,
+          windowId as string,
+          when as string | undefined,
+        ),
+      ),
+    ).toEqual([
+      'Resets Dec 16',
+      'Limit until Thu',
+      'As of 1:05 PM',
+      'Allowance',
+      'a-pro · resets Dec 16',
+      'A-Pro',
+      'Weekly · resets Dec 16',
+      'Reported · resets Dec 16',
+      'reported-pro',
+    ]);
+    // Through the snapshot: one bucket hides its id, so the bar reads only its reset.
+    const [row] = allowanceProviders(
+      {
+        host_id: null,
+        as_of_ms: NOW,
+        accounts: edgeAllowances(NOW).accounts.filter((account) => account.provider === 'antigravity'),
+      },
+      NOW,
+      'en-US',
+    );
+    expect(row).toMatchObject({ name: 'Antigravity', windows: [{ key: 'antigravity/reported', percent: 30 }] });
+    expect(row.windows.map((window) => window.label)).toEqual(['Resets Dec 16']);
   });
 
   it('keeps accounts apart and says why a reading has no percent', () => {
@@ -217,6 +275,7 @@ describe('provider allowances (HS2-DWH09K)', () => {
       ['Claude Code · personal', undefined, ['5h · as of 11:00\u00a0AM']],
       ['Codex', 'Unavailable', []],
       ['Gemini CLI', 'Not reported', []],
+      ['Antigravity', undefined, ['Resets Dec 16']],
     ]);
     expect(rows[0].windows[0]).toMatchObject({ percent: 100, tone: 'brand' });
     // A stale reading keeps its bar; only the label says when it was read.

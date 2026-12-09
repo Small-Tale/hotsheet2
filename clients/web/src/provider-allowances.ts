@@ -104,7 +104,7 @@ export type AllowanceTone = 'brand' | 'warning' | 'danger';
 
 export interface AllowanceWindowView {
   key: string;
-  /** "5 hours · resets 3:40 PM", "Weekly · limit until Thu", or "5 hours · as of 1:05 PM". */
+  /** "5h · resets 3:40 PM", "Weekly · limit until Thu", "5h · as of 1:05 PM", or "Resets Dec 16". */
   label: string;
   percent: number;
   /** The accessible and visible value: "62% left". */
@@ -154,9 +154,20 @@ export function windowDuration(minutes: number | null): string | undefined {
 }
 
 /**
+ * HS2-BQCQ7V: the window id the server gives an Antigravity bucket that reports no window
+ * (`antigravity_allowance` in `crates/hotsheet-aitools/src/provider_usage.rs`). It is a key, not a
+ * name: such a window has no period to name, so its label names only what is known.
+ */
+export const UNNAMED_WINDOW = 'reported';
+
+/**
  * HS2-3JR4KA: every provider's window label, built one way, so "Weekly" reads the same whether the
  * provider gave a duration (Codex, Claude Code) or only named the period (Antigravity's `weekly`).
  * Other provider ids, such as a bucket or an unknown window, keep their own spelling.
+ *
+ * HS2-BQCQ7V: a window without a duration or a name reads as its reset ("Resets Dec 16"), after its
+ * bucket id when one is shown, and "Allowance" when nothing else is known. Only the app's own reset
+ * clause is sentence-cased when it leads; provider ids never are.
  */
 export function windowLabel(
   bucket: string | undefined,
@@ -164,8 +175,12 @@ export function windowLabel(
   windowId: string,
   when: string | undefined,
 ): string {
-  const name = windowDuration(minutes) ?? PERIOD_NAMES.get(windowId.toLowerCase()) ?? windowId;
-  return [bucket, name, when].filter(Boolean).join(' · ');
+  const name =
+    windowDuration(minutes) ??
+    PERIOD_NAMES.get(windowId.toLowerCase()) ??
+    (windowId === UNNAMED_WINDOW ? undefined : windowId);
+  if (name || bucket) return [bucket, name, when].filter(Boolean).join(' · ');
+  return when ? when[0].toUpperCase() + when.slice(1) : 'Allowance';
 }
 
 /** A clock time today, else the weekday within a week, else the date. */

@@ -147,6 +147,8 @@ pub fn antigravity_allowance(
             .window
             .as_deref()
             .and_then(identifier)
+            // A key, not a name: the client labels this window by its reset
+            // (`UNNAMED_WINDOW` in `clients/web/src/provider-allowances.ts`, HS2-BQCQ7V).
             .unwrap_or("reported");
         let remaining = bucket
             .remaining_fraction
