@@ -992,7 +992,7 @@
       "id": "ai-allowance-summary",
       "name": "AiAllowanceSummary",
       "kind": "component",
-      "purpose": "The host's AI provider allowances on the Host Stats page: a strong line per provider account; per allowance window a compact ProgressBar (warning and danger tones) with its percent left beside it at one fixed width, over a row with the window name and its quiet right-aligned reset (HS2-DWH09K, HS2-Q41CVA); and a quiet value for readings without a percent.",
+      "purpose": "The host's AI provider allowances on the Host Stats page: a framed card per provider account led by a strong line (HS2-SV0JQ9); per allowance window a compact ProgressBar (warning and danger tones) with its percent left beside it at one fixed width, over a row with the window name and its quiet right-aligned reset (HS2-DWH09K, HS2-Q41CVA); and a quiet value for readings without a percent.",
       "source": "src/components/ai-allowance-summary.tsx",
       "publicExports": [
         {
@@ -1021,7 +1021,7 @@
         "responsive": {
           "owner": "component",
           "behaviors": [
-            "Each allowance window's compact ProgressBar takes the width left of its fixed-width percent, so the readout follows the sidebar width and every bar ends at the same place; the window name and reset share one row under it, and a provider line keeps its quiet value on the same row."
+            "Each allowance window's compact ProgressBar takes the width left of its fixed-width percent, so the readout follows the sidebar width and every bar ends at the same place; the window name and reset share one row under it, and a provider line keeps its quiet value on the same row. Provider cards stack full width with the unsupported footer under them."
           ]
         },
         "layout": {

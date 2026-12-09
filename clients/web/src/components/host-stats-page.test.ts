@@ -403,6 +403,25 @@ describe('AI allowances on Host Stats (HS2-DWH09K)', () => {
     expect(edge.match(/data-allowance-when=""/gu)).toHaveLength(3);
   });
 
+  it('frames each provider account as its own named card, with no shared frame (HS2-SV0JQ9)', () => {
+    const markup = String(AiAllowanceSummary(allowanceSummary(edgeAllowances(now), now, 'en-US')));
+    const cards = [...markup.matchAll(/<[^>]*data-allowance-provider="[^"]*"[^>]*>/gu)].map(([tag]) => tag);
+    expect(cards).toHaveLength(5);
+    for (const tag of cards) expect(tag).toMatch(/role="region"/u);
+    expect(cards.map((tag) => /aria-label="([^"]*)"/u.exec(tag)?.[1])).toEqual([
+      'Claude Code · work',
+      'Claude Code · personal',
+      'Codex',
+      'Gemini CLI',
+      'Antigravity',
+    ]);
+    // The summary root is a plain list, not a region or frame around the cards.
+    const root = /<[^>]*data-ai-allowance-summary=""[^>]*>/u.exec(markup)![0];
+    expect(root).not.toMatch(/role="region"|aria-label=/u);
+    // The footer follows the last card, outside it.
+    expect(markup.indexOf('data-allowance-unsupported')).toBeGreaterThan(markup.lastIndexOf('Resets Dec 16'));
+  });
+
   it('lists unsupported providers in one footer after the rows, not a row each (HS2-1QZ8BK)', () => {
     const edge = String(AiAllowanceSummary(allowanceSummary(edgeAllowances(now), now, 'en-US')));
     expect(edge).toContain('data-allowance-unsupported=""');

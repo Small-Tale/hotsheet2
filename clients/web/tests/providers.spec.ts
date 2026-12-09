@@ -30804,6 +30804,51 @@ async function expectAllowanceWindowLayout(summary: import('@playwright/test').L
   expect(widths((w) => w.track).size).toBe(1);
 }
 
+/**
+ * HS2-SV0JQ9: each provider account is its own framed card (a region named like its visible name), in
+ * order, apart from its neighbors, sharing one text edge; the unsupported footer sits under the last card.
+ */
+async function expectProviderCards(summary: import('@playwright/test').Locator) {
+  const cards = await summary.locator('[data-allowance-provider]').evaluateAll((elements) =>
+    elements.map((element) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return {
+        role: element.getAttribute('role'),
+        label: element.getAttribute('aria-label'),
+        name: element.querySelector('strong')?.textContent ?? null,
+        top: rect.top,
+        bottom: rect.bottom,
+        left: rect.left,
+        right: rect.right,
+        border: style.borderTopStyle !== 'none' && Number.parseFloat(style.borderTopWidth) > 0,
+        nameLeft: element.querySelector('strong')?.getBoundingClientRect().left ?? Number.NaN,
+      };
+    }),
+  );
+  expect(cards.length).toBeGreaterThan(1);
+  for (const [index, card] of cards.entries()) {
+    expect([card.role, card.label, card.border]).toEqual(['region', card.name, true]);
+    expect(Math.round(card.left)).toBe(Math.round(cards[0].left));
+    expect(Math.round(card.right)).toBe(Math.round(cards[0].right));
+    expect(Math.round(card.nameLeft)).toBe(Math.round(cards[0].nameLeft));
+    if (index > 0) expect(card.top).toBeGreaterThan(cards[index - 1].bottom);
+  }
+  // No shared frame around the cards: the summary itself draws no border.
+  expect(
+    await summary.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return style.borderTopStyle === 'none' || Number.parseFloat(style.borderTopWidth) === 0;
+    }),
+  ).toBe(true);
+  const footer = summary.locator('[data-allowance-unsupported]');
+  if ((await footer.count()) > 0) {
+    const box = await footer.boundingBox();
+    expect(box!.y).toBeGreaterThanOrEqual(cards.at(-1)!.bottom);
+    expect(await summary.locator('[data-allowance-provider] [data-allowance-unsupported]').count()).toBe(0);
+  }
+}
+
 test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on provider_usage events', async ({
   page,
 }) => {
@@ -30876,6 +30921,7 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
       await expect(bar('codex/secondary')).toBeInViewport();
       expect(await section.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
       await expectAllowanceWindowLayout(summary);
+      await expectProviderCards(summary);
       await section.screenshot({ path: `target/visual-captures/hs2-dwh09k-normal-${scheme}-${width}.png` });
       if (width === 390) await page.screenshot({ path: `target/visual-captures/hs2-dwh09k-page-${scheme}-390.png` });
     }
@@ -30909,6 +30955,7 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
       await expect(unsupported).toBeInViewport();
       expect(await section.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
       await expectAllowanceWindowLayout(summary);
+      await expectProviderCards(summary);
       await section.screenshot({ path: `target/visual-captures/hs2-dwh09k-edge-${scheme}-${width}.png` });
     }
   }

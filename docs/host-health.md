@@ -462,8 +462,10 @@ Resources (HS2-DWH09K). The maintainer placed the detail on Host Stats, not on t
 The page's host header already names the host, local or remote, so the readout adds no host line.
 A remote tab reads its own server's snapshot.
 
-- Each account is a strong line: the provider ("Codex", "Claude Code") and, for an account other
-  than the default, its name ("Claude Code · work").
+- Each account is its own framed card, as each drive is under Storage, so providers stay apart
+  (HS2-SV0JQ9). The card is a region named like its first line, a strong line with the provider
+  ("Codex", "Claude Code") and, for an account other than the default, its name ("Claude Code ·
+  work"). There is no shared frame around the cards.
 - Each window with a percent is a compact Kerf `ProgressBar`, shortest window first, with the
   percent left beside it ("62% left") at one fixed width, the width of "100% left", so every bar
   ends at the same place and never moves as the percent changes (HS2-Q41CVA). Under the bar, one
@@ -487,10 +489,10 @@ A remote tab reads its own server's snapshot.
   (HS2-QFJDCA). An integer of more than 5 digits is scaled by the largest of K, M, B and T that
   leaves at least 1 in front: "123K credits", "1M credits"; one that rounds to 1000 of a suffix
   reads as the next ("999999" reads "1M"). A balance that is not a number shows as sent.
-- A provider that does not support usage reading gets no line of its own (HS2-1QZ8BK). One quiet
-  footer after the last account names every such provider once, joined naturally: "Not supported:
-  Opencode", "Not supported: Claude Code and Opencode", "Not supported: Claude Code, Opencode, and
-  Grok". With none there is no footer. When every account is unsupported, the section shows only
+- A provider that does not support usage reading gets no card of its own (HS2-1QZ8BK). One quiet
+  footer under the last card, outside it, names every such provider once, joined naturally: "Not
+  supported: Opencode", "Not supported: Claude Code and Opencode", "Not supported: Claude Code,
+  Opencode, and Grok". With none there is no footer. When every account is unsupported, the section shows only
   the footer.
 - Before the first read, the section reads "Reading AI allowances". With no accounts it reads
   "No AI allowance readings", and after a failed first read "AI allowances unavailable".

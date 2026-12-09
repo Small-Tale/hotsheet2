@@ -1,5 +1,6 @@
 import { ContentItem } from '@kerfjs/ui/content-item';
 import { List } from '@kerfjs/ui/list';
+import { ListInsetText } from '@kerfjs/ui/list-inset-text';
 import { ProgressBar } from '@kerfjs/ui/progress-bar';
 import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
@@ -21,12 +22,13 @@ export interface AiAllowanceSummaryProps {
 
 /**
  * HS2-DWH09K: how much of each AI provider's allowance is left, on the Host Stats page under its own
- * header. Each provider is a strong line. Each allowance window is a compact Kerf ProgressBar, named by
- * its window and reset, with the percent left beside it at one fixed width so every bar ends at the
- * same place whatever its value; under it, one row names the window and, right-aligned and quiet, its
- * reset (HS2-Q41CVA). A reading without a
+ * header. Each provider account is its own framed card (HS2-SV0JQ9), led by a strong line. Each
+ * allowance window is a compact Kerf ProgressBar, named by its window and reset, with the percent left
+ * beside it at one fixed width so every bar ends at the same place whatever its value; under it, one
+ * row names the window and, right-aligned and quiet, its reset (HS2-Q41CVA). A reading without a
  * percent (unavailable, not reported, or a credit balance) is a quiet value on the line. Providers
- * that do not support usage reading get no line; one quiet footer lists them (HS2-1QZ8BK).
+ * that do not support usage reading get no card; one quiet footer under the cards lists them
+ * (HS2-1QZ8BK).
  */
 export function AiAllowanceSummary({ providers, error, unsupported }: AiAllowanceSummaryProps) {
   const footer = unsupportedFooter(unsupported);
@@ -39,10 +41,15 @@ export function AiAllowanceSummary({ providers, error, unsupported }: AiAllowanc
       </ContentItem>
     );
   return (
-    <ContentItem frame="framed" ariaLabel="AI allowances" rootAttributes={{ 'data-ai-allowance-summary': '' }}>
-      <List gap="xs">
-        {providers.map((provider) => (
-          <List gap="xs" rootAttributes={{ 'data-allowance-provider': provider.key }}>
+    <List gap="xs" rootAttributes={{ 'data-ai-allowance-summary': '' }}>
+      {providers.map((provider) => (
+        // HS2-SV0JQ9: each provider account is its own framed card, like each drive under Storage.
+        <ContentItem
+          frame="framed"
+          ariaLabel={provider.name}
+          rootAttributes={{ 'data-allowance-provider': provider.key }}
+        >
+          <List gap="xs">
             <Row
               hAlign="full"
               gap="xs"
@@ -96,15 +103,15 @@ export function AiAllowanceSummary({ providers, error, unsupported }: AiAllowanc
               </List>
             ))}
           </List>
-        ))}
-        {footer ? (
-          <Row controlInsets="rl" rootAttributes={{ 'data-allowance-unsupported': '' }}>
-            <Text variant="span" size="compact" tone="quiet">
-              {footer}
-            </Text>
-          </Row>
-        ) : null}
-      </List>
-    </ContentItem>
+        </ContentItem>
+      ))}
+      {footer ? (
+        <ListInsetText sides="rl" rootAttributes={{ 'data-allowance-unsupported': '' }}>
+          <Text variant="span" size="compact" tone="quiet">
+            {footer}
+          </Text>
+        </ListInsetText>
+      ) : null}
+    </List>
   );
 }
