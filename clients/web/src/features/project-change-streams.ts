@@ -178,8 +178,8 @@ export interface ProjectChangeStreamsDependencies {
   };
   /**
    * A remote tab's server may have changed this computer's session there (HS2-X8E1M2): its
-   * `browser_grants` events, each resync after the first, and the stream failing after it was live
-   * ask the runtime to re-read that server's session. No timer asks.
+   * `browser_grants` events, each resync after the first, and the first failure of each failing
+   * streak (HS2-F7FARH) ask the runtime to re-read that server's session. No timer asks.
    */
   remoteSessionChanged?: (projectId: string) => void;
   /** Stats' Overnight timeline (HS2-9AN4DN): each stream resync re-reads the recorded history once. */
@@ -514,7 +514,11 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         streamWakes.set(current.id, wake);
         // HS2-X8E1M2: a remote tab follows its server's view of this computer's session.
         const remoteSession = isRemoteProjectId(current.id) ? remoteSessionChanged : undefined;
-        let streamLive = false;
+        // A failure re-reads the session once per failing streak: the first failure after the stream
+        // was live, and the first failure of a stream that never reached its handshake, which a session
+        // revoked or expired between opening the tab and the stream's first request otherwise leaves on
+        // a page whose retries all answer 401 (HS2-F7FARH). Retries in one streak read nothing more.
+        let sessionRecheckDue = true;
         const stopStream = startStream(current, {
           wake,
           client: new Api(current.apiPath),
@@ -525,7 +529,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           // after an outage or overflow (opening the project already loaded them).
           onResync: contained(async (reason, cursor) => {
             if (reason === 'initial') handshakeGap.handshake(cursor);
-            streamLive = true;
+            sessionRecheckDue = true;
             onStreamHealth?.(current.id, true);
             // Opening the tab already read the session; a later resync may have missed a grants event.
             if (reason !== 'initial') remoteSession?.(current.id);
@@ -557,17 +561,18 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           onError: (reason) => {
             onStreamHealth?.(current.id, false);
             if (isProjectSessionLost(reason)) projectSessionLost?.(current);
-            // A stream that stops after it was live may have lost its session; retries do not re-read.
-            // That covers this page's own remote-mode session too: one that expired while open sends
-            // no event, so the drop re-reads it once and an ended session shows its screen (HS2-HFEZ96).
-            if (streamLive) {
+            // A stream that stops may have lost its session; retries in the same streak do not re-read.
+            // That covers this page's own remote-mode session too: one that expired or was revoked
+            // while open, even before the stream's first handshake, sends this page no event, so the
+            // failure re-reads it once and an ended session shows its screen (HS2-HFEZ96, HS2-F7FARH).
+            if (sessionRecheckDue) {
               remoteSession?.(current.id);
               void browserGrants?.resync();
             }
-            streamLive = false;
+            sessionRecheckDue = false;
           },
           onEvents: contained(async (response) => {
-            streamLive = true;
+            sessionRecheckDue = true;
             onStreamHealth?.(current.id, true);
             if (remoteSession && remoteSessionMayHaveChanged(response.events)) remoteSession(current.id);
             if (!response.overflow) providerQueue?.events(current.id, response.events);

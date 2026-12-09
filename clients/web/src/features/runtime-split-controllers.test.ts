@@ -801,6 +801,59 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     owner.dispose();
   });
 
+  it('change streams: a stream that fails before its first handshake re-reads this page session once (HS2-F7FARH)', async () => {
+    const projects = signal([project('a')]),
+      noop = vi.fn(async () => undefined),
+      browserGrants = { applyEvents: vi.fn(() => undefined), resync: vi.fn(async () => undefined) },
+      owner = createProjectChangeStreamsController({
+        projects,
+        project: () => projects.value[0],
+        shellMode: signal('stats'),
+        statsProjectId: signal(undefined),
+        localTicketMutationBarrier: createRefreshBarrier(),
+        localTicketChangeAcknowledgements: new LocalTicketChangeAcknowledgements(),
+        projectTabRefresh: { request: noop },
+        turnStreamEvents: () => [],
+        conversationPersistence: { flush: vi.fn() } as never,
+        updateConversation: vi.fn(),
+        conversationForActivity: vi.fn(),
+        refreshDriveConnections: noop,
+        refreshPermissions: noop,
+        serverResolvedPermission: vi.fn(),
+        permissionRulesChanged: vi.fn(),
+        applyTerminalRenamed: vi.fn(),
+        refreshTerminalDashboard: noop,
+        refreshProviderOutbox: noop,
+        refreshCommands: noop,
+        refreshCustomViews: noop,
+        refreshRepositoryStatus: noop,
+        loadConfidenceReport: noop,
+        loadRepositorySize: noop,
+        browserGrants,
+      });
+    owner.syncProjectChangeStreams();
+    // The host revoked this browser between opening the project and the stream's first request: every
+    // attempt answers 401 and no grants event can reach the page. The first failure re-reads once.
+    streams.onError.get('/api/a')!(new Error('Change multiplex failed with 401.'));
+    expect(browserGrants.resync).toHaveBeenCalledTimes(1);
+    // Backed-off retries in the same failing streak read nothing more, even over an hour.
+    streams.onError.get('/api/a')!(new Error('Change multiplex failed with 401.'));
+    streams.onError.get('/api/a')!(new Error('offline'));
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(browserGrants.resync).toHaveBeenCalledTimes(1);
+    // Continuity returns (its handshake re-reads), then a later streak re-reads once more.
+    await streams.onResync.get('/api/a')!('initial');
+    expect(browserGrants.resync).toHaveBeenCalledTimes(2);
+    streams.onError.get('/api/a')!(new Error('offline'));
+    streams.onError.get('/api/a')!(new Error('offline'));
+    expect(browserGrants.resync).toHaveBeenCalledTimes(3);
+    // Events alone also end a streak: the next failure re-reads once.
+    await streams.onEvents.get('/api/a')!({ cursor: 2, overflow: false, events: [] });
+    streams.onError.get('/api/a')!(new Error('offline'));
+    expect(browserGrants.resync).toHaveBeenCalledTimes(4);
+    owner.dispose();
+  });
+
   it('change streams: a remote tab re-reads its server session on grants events, later resyncs and a drop, never idle (HS2-X8E1M2)', async () => {
     const remote = { ...project('remote'), id: 'remote:01ARZ3NDEKTSV4RRFFQ69G5FAV:launch' };
     const projects = signal([project('a'), remote]),

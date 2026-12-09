@@ -412,7 +412,9 @@ and a desktop's remote server binding: the binding stores the session token as `
   answering" screen. An open page reaches that screen without a reload by the user. A revocation
   arrives as a `browser_grants` event. An approval that expires while the page is open sends no
   event, so when a live change stream drops, the page re-reads its own `/remote-auth/me` once
-  (HS2-HFEZ96). A desktop remote tab shows:
+  (HS2-HFEZ96). A session that ends before a newly opened project's stream completes its first
+  handshake gets no event either: the first failure of each failing streak re-reads it, and
+  retries in that streak read nothing more (HS2-F7FARH). A desktop remote tab shows:
   - Renew for an expired approval, which is never retried in a loop;
   - Pair Again for a revoked one;
   - the reconnecting backoff for an unreachable host;
@@ -537,7 +539,8 @@ peer, a certificate binding or an unreachable host) leaves the actions enabled.
 `browser_grants` change event (HS2-A3TDNH) to every subscriber when any session's role,
 renewal or validity changes, and a remote tab's change stream passes it through the bridge
 unchanged. On that event, on each resync after the first (which may have missed one), and
-when the stream drops after it was live, the desktop re-reads that server's
+on the first failure of each failing streak, including a stream that never completed its
+first handshake (HS2-F7FARH), the desktop re-reads that server's
 `GET /remotes/{id}/session`. Reads coalesce per server: every tab on one server and a burst
 of events share one read, and one more follows a change during a read. Nothing reads on a
 timer. So an upgrade attaches existing terminals and re-enables the drawer while the tab
