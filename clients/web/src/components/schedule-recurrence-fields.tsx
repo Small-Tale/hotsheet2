@@ -211,12 +211,14 @@ export function ScheduleRecurrenceFields({
               {timeFields('Time (24-hour)', 'HH:mm')}
             </>
           ) : (
-            // Collapsed on every open; the platform keeps a person's open state across re-renders.
+            // Collapsed on every open; the platform keeps a person's open state across re-renders. The key keeps the
+            // morph from moving it when the kind's fields above change: Chromium's moveBefore() of a closed <details>
+            // left its fields rendered under the collapsed summary (HS2-R3YXP8, KF-497T4B).
             <Disclosure
               title="Time Range"
               detail={timeRangeSummary(draft)}
               appearance="framed"
-              rootAttributes={{ 'data-schedule-time-range': 'true' }}
+              rootAttributes={{ 'data-key': 'schedule-time-range', 'data-schedule-time-range': 'true' }}
             >
               <Grid minColumnWidth={px(144)} gap="m">
                 <TextField
