@@ -256,24 +256,34 @@ per-core CPU every 2 seconds:
   half a second apart, and later frames compare readings 2 seconds apart. The sampler stops 15
   seconds after the last request, so nothing samples while no one watches.
 - **Frame.** A frame carries `seq`, `status`, `sampled_at`, `busy_percent` (the whole machine),
-  `core_percent` (each logical core, in OS order), `core_kind` when known, and `interval_ms`. Its
+  `core_percent` (each logical core, in OS order), `core_kind` and `core_kind_names` when known, and
+  `interval_ms`. Its
   `status` is:
   - `live`: the frame carries values.
   - `starting`: the sampler has one reading and waits for the next.
   - `unavailable`: the reader failed, so the values are empty, never guessed.
   - `unsupported`: there is no reader.
 - **Core kinds (HS2-MS8V19).** `core_kind` gives each core's kind, parallel to `core_percent`:
-  `performance`, `standard`, `efficiency`, or `unknown`. The sampler reads the topology once per
-  run and never infers it from core order:
-  - macOS reads each IODeviceTree `/cpus` entry's `logical-cpu-id` and `cluster-type`. `P` is
-    performance, `M` is standard, and `E` is efficiency. Chips with `P` ("Super") and `M`
-    ("Performance") clusters, such as the M5 Pro, therefore show two tiers, and two-tier chips
-    show `P` and `E`. The `hw.perflevelN` sysctls give counts only, so they are not used.
+  `performance`, `standard`, `efficiency`, or `unknown`. A kind is a tier's rank: performance
+  above standard above efficiency. The sampler reads the topology once per run and never infers
+  it from core order:
+  - macOS reads each IODeviceTree `/cpus` entry's `logical-cpu-id` and `cluster-type`. The
+    cluster type only assigns the core to a tier: `P` ranks first, `M` second, and `E` last, so
+    `P` is performance, `M` standard, and `E` efficiency.
+  - **Tier names (HS2-DZT1E2).** On macOS, `core_kind_names` names each kind with the OS's
+    `hw.perflevelN.name`. Perflevel 0 is the highest tier, so the kinds present, highest
+    first, are perflevels 0, 1, and so on. An M5 Pro has 5 Super and 10 Performance cores and
+    no efficiency cores, so it names `performance` "Super" and `standard` "Performance". An M1
+    to M4 chip names its tiers Performance and Efficiency. The names apply only when
+    `hw.nperflevels` equals the number of tiers present and each `hw.perflevelN.logicalcpu`
+    equals its tier's core count. A core without a cluster type, an unreadable sysctl, or any
+    mismatch omits the names. Linux and other platforms name no tiers. Without names, clients
+    show the generic kinds.
   - Linux uses the Intel hybrid lists `/sys/devices/cpu_core/cpus` (performance) and
     `/sys/devices/cpu_atom/cpus` (efficiency). Otherwise it buckets each CPU's `cpu_capacity`:
     the highest tier is performance, the lowest efficiency, and any between standard. Kinds are
     aligned to the `/proc/stat` CPU ids, so offline CPUs do not shift them.
-  - The field is omitted when no core's kind is known (a uniform machine, Windows, other
+  - The fields are omitted when no core's kind is known (a uniform machine, Windows, other
     platforms), and from any frame whose core count differs.
 - **No ring traffic.** Frames are not change events. They never enter the cursored ring or
   `/ws/poll`, so the threshold-crossing replay is unchanged.
@@ -284,11 +294,16 @@ per-core CPU every 2 seconds:
   again, starting at 1 second and doubling to at most 30 seconds. A good frame resets the wait.
   The This Mac CPU card shows the live busy percent, the core count, and a per-core meter
   (`CpuCoreMeter`). It falls back to the snapshot whenever the feed has no live frame.
-- **Core types in the meter (HS2-MS8V19).** With kinds, the meter draws efficiency columns at half
-  width and standard columns at three-quarter width, and leaves a wider gap where the kind
-  changes (the maintainer's design choice B, "Width + cluster gap"). It stays monochrome. The
-  title and accessible name count each kind and name every core's kind, so the difference does
-  not rely on the drawing. Without kinds, or with all `unknown`, the meter draws as before.
+- **Core types in the meter (HS2-MS8V19).** With kinds, the meter draws the highest-performance
+  tier first and the lowest last (HS2-DZT1E2). Cores keep their OS order within a tier, and
+  `unknown` cores come last. Column width follows the tier's rank among the tiers present: the
+  first tier draws at full width, the second at three-quarter width, and a third at half width.
+  An `unknown` core draws at full width. A wider gap separates the tiers (the maintainer's design
+  choice B, "Width + cluster gap"), and the meter stays monochrome. The title and accessible name
+  follow the drawn order. They count each tier, highest first, and name every core's tier with
+  the OS's name when the frame has one ("15 cores (5 Super, 10 Performance): core 1 (Super)
+  …"), or with the generic kind otherwise. The difference therefore does not rely on the
+  drawing. Without kinds, or with all `unknown`, the meter draws as before, in OS order.
 
 ## Live disk, network, and GPU activity
 

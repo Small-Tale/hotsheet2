@@ -13,6 +13,9 @@ export type HostCpuStatus = 'live' | 'starting' | 'unavailable' | 'unsupported';
 /** A logical core's kind from the host's CPU topology (HS2-MS8V19). */
 export type HostCpuCoreKind = 'performance' | 'standard' | 'efficiency' | 'unknown';
 
+/** The OS's name for each core kind (HS2-DZT1E2), such as `{ performance: 'Super' }` on an Apple M5 Pro. */
+export type HostCpuCoreKindNames = Partial<Record<Exclude<HostCpuCoreKind, 'unknown'>, string>>;
+
 export interface HostCpuFrame {
   seq: number;
   status: HostCpuStatus;
@@ -25,6 +28,11 @@ export interface HostCpuFrame {
    * apart, from older servers, and on uniform machines.
    */
   core_kind?: HostCpuCoreKind[];
+  /**
+   * The OS's name for each kind in `core_kind` (HS2-DZT1E2). Absent when the OS names no tiers (Linux, older
+   * servers), so the meter keeps the generic labels.
+   */
+  core_kind_names?: HostCpuCoreKindNames;
   interval_ms: number;
 }
 
@@ -32,6 +40,11 @@ const STATUSES: readonly string[] = ['live', 'starting', 'unavailable', 'unsuppo
 const CORE_KINDS: readonly string[] = ['performance', 'standard', 'efficiency', 'unknown'];
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+const isKindNames = (value: unknown) =>
+  isRecord(value) &&
+  Object.entries(value).every(
+    ([kind, name]) => kind !== 'unknown' && CORE_KINDS.includes(kind) && typeof name === 'string',
+  );
 
 export const parseHostCpuFrame: ResponseParser<HostCpuFrame> = (value) => {
   const ok =
@@ -45,6 +58,7 @@ export const parseHostCpuFrame: ResponseParser<HostCpuFrame> = (value) => {
     value.core_percent.every((item) => typeof item === 'number') &&
     (value.core_kind === undefined ||
       (Array.isArray(value.core_kind) && value.core_kind.every((item) => CORE_KINDS.includes(item as string)))) &&
+    (value.core_kind_names === undefined || isKindNames(value.core_kind_names)) &&
     typeof value.interval_ms === 'number';
   if (!ok) throw new ServerResponseShapeError('live CPU');
   return value as unknown as HostCpuFrame;
@@ -61,6 +75,17 @@ export function frameCoreKinds(
   return kinds?.length && kinds.length === frame?.core_percent.length && kinds.some((kind) => kind !== 'unknown')
     ? kinds
     : undefined;
+}
+
+/**
+ * The OS's names for a frame's core kinds (HS2-DZT1E2), only beside kinds that describe its cores and when it
+ * names at least one tier. Anything else keeps the generic labels.
+ */
+export function frameCoreKindNames(
+  frame: Pick<HostCpuFrame, 'core_percent' | 'core_kind' | 'core_kind_names'> | undefined,
+): HostCpuCoreKindNames | undefined {
+  const names = frame?.core_kind_names;
+  return frameCoreKinds(frame) && names && Object.values(names).some((name) => name.trim() !== '') ? names : undefined;
 }
 
 export interface HostPollFeedState<Frame> {

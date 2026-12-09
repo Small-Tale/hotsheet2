@@ -8,7 +8,7 @@
 //! [`LIVE_CPU_IDLE`] after the last one. Frames are not change events, so they never enter the
 //! cursored ring the threshold crossings use. Values are metrics only.
 
-use super::core_kind::CoreKind;
+use super::core_kind::{CoreKind, CoreKindNames, CoreTopology};
 use crate::AppState;
 use hotsheet_sync::LockExt;
 use serde::{Deserialize, Serialize};
@@ -32,9 +32,10 @@ const POLL_MAX_MS: u64 = 25_000;
 pub(crate) trait CoreSource: Send {
     /// `None` when the reader failed this tick.
     fn ticks(&mut self) -> Option<Vec<(u64, u64)>>;
-    /// Each core's kind in tick order (HS2-MS8V19); empty when the platform cannot tell.
-    fn kinds(&mut self) -> Vec<CoreKind> {
-        Vec::new()
+    /// Each core's kind in tick order (HS2-MS8V19) and the OS's tier names (HS2-DZT1E2); empty
+    /// when the platform cannot tell.
+    fn topology(&mut self) -> CoreTopology {
+        CoreTopology::default()
     }
 }
 
@@ -68,6 +69,10 @@ pub(crate) struct LiveCpuFrame {
     /// known or the counts differ, so older clients and uniform machines see no change.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) core_kind: Vec<CoreKind>,
+    /// The OS's name for each kind in `core_kind` (HS2-DZT1E2), such as `{"performance": "Super"}`.
+    /// Omitted with `core_kind`, and when the OS names no tiers (the client keeps generic labels).
+    #[serde(skip_serializing_if = "CoreKindNames::is_empty")]
+    pub(crate) core_kind_names: CoreKindNames,
     /// The sampling cadence, so a client can label the frame's freshness.
     pub(crate) interval_ms: u64,
 }
@@ -81,6 +86,7 @@ impl LiveCpuFrame {
             busy_percent: None,
             core_percent: Vec::new(),
             core_kind: Vec::new(),
+            core_kind_names: CoreKindNames::new(),
             interval_ms: millis(interval),
         }
     }
@@ -190,9 +196,9 @@ impl LiveCpu {
         self.source.with_lock(|slot| slot.is_some())
     }
 
-    fn read_kinds(&self) -> Vec<CoreKind> {
+    fn read_topology(&self) -> CoreTopology {
         self.source
-            .with_lock(|slot| slot.as_mut().map(|source| source.kinds()))
+            .with_lock(|slot| slot.as_mut().map(|source| source.topology()))
             .unwrap_or_default()
     }
 
@@ -207,7 +213,12 @@ impl LiveCpu {
         self.running.load(Ordering::SeqCst)
     }
 
-    fn publish(&self, status: LiveCpuStatus, values: Option<(f64, Vec<f64>)>, kinds: &[CoreKind]) {
+    fn publish(
+        &self,
+        status: LiveCpuStatus,
+        values: Option<(f64, Vec<f64>)>,
+        topology: &CoreTopology,
+    ) {
         let sampled_at = super::rfc3339(crate::client_drive::now_ms());
         self.frame.send_modify(|frame| {
             frame.seq += 1;
@@ -218,11 +229,12 @@ impl LiveCpu {
                 None => (None, Vec::new()),
             };
             // A kind list that no longer matches the cores (a core went offline) is dropped.
-            frame.core_kind = if kinds.len() == frame.core_percent.len() {
-                kinds.to_vec()
-            } else {
-                Vec::new()
-            };
+            (frame.core_kind, frame.core_kind_names) =
+                if topology.kinds.len() == frame.core_percent.len() {
+                    (topology.kinds.clone(), topology.names.clone())
+                } else {
+                    (Vec::new(), CoreKindNames::new())
+                };
         });
     }
 
@@ -303,19 +315,19 @@ async fn run(state: AppState) {
     let mut mirrored = 0;
     let mut previous: Option<Vec<(u64, u64)>> = None;
     // The topology is read once per run; it does not change while the sampler watches.
-    let kinds = live.read_kinds();
+    let topology = live.read_topology();
     let mut wait = LiveCpu::duration(&live.first_interval_ms);
     while let Some(reading) = live.read_ticks() {
         match (reading, previous.take()) {
             (Some(now), Some(before)) => {
                 match frame_values(&before, &now) {
-                    Some(values) => live.publish(LiveCpuStatus::Live, Some(values), &kinds),
-                    None => live.publish(LiveCpuStatus::Starting, None, &kinds),
+                    Some(values) => live.publish(LiveCpuStatus::Live, Some(values), &topology),
+                    None => live.publish(LiveCpuStatus::Starting, None, &topology),
                 }
                 previous = Some(now);
             }
             (Some(now), None) => previous = Some(now),
-            (None, _) => live.publish(LiveCpuStatus::Unavailable, None, &kinds),
+            (None, _) => live.publish(LiveCpuStatus::Unavailable, None, &topology),
         }
         mirror_frame(&state, &mut mirrored);
         if !watched(&state) {

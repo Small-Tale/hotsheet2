@@ -459,8 +459,8 @@ impl super::live_cpu::CoreSource for SystemCoreSource {
         platform_core_ticks()
     }
 
-    fn kinds(&mut self) -> Vec<super::core_kind::CoreKind> {
-        super::core_kind::system_kinds()
+    fn topology(&mut self) -> super::core_kind::CoreTopology {
+        super::core_kind::system_topology()
     }
 }
 

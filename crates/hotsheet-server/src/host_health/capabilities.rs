@@ -418,7 +418,7 @@ pub(crate) fn platform_facts() -> PlatformFacts {
 }
 
 #[cfg(target_os = "macos")]
-mod macos {
+pub(super) mod macos {
     use super::{GpuCapability, mac_pci_display_vendor};
     use core_foundation::base::{CFAllocatorRef, CFType, CFTypeRef, TCFType};
     use core_foundation::data::CFData;
@@ -538,13 +538,13 @@ mod macos {
         })
     }
 
-    pub(super) fn sysctl_string(name: &str) -> Option<String> {
+    pub(in crate::host_health) fn sysctl_string(name: &str) -> Option<String> {
         let bytes = sysctl_bytes(name)?;
         let text = bytes.split(|byte| *byte == 0).next()?;
         String::from_utf8(text.to_vec()).ok()
     }
 
-    pub(super) fn sysctl_u32(name: &str) -> Option<u32> {
+    pub(in crate::host_health) fn sysctl_u32(name: &str) -> Option<u32> {
         let bytes: [u8; 4] = sysctl_bytes(name)?.get(..4)?.try_into().ok()?;
         Some(u32::from_ne_bytes(bytes))
     }

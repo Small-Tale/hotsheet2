@@ -326,9 +326,10 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   meter for the This Mac CPU card, one LED column per logical core lit from the bottom in fifths, the
   top segment in the warning tone. Values are in its title and accessible name. It narrows to its
   container on machines with many cores. Kerf's `Gauge` shows one value, so this is an app-owned
-  visualization. With core kinds from the live feed it draws efficiency columns at half width and
-  standard columns at three quarters, with a wider gap between clusters, and names each core's kind in
-  its title (HS2-MS8V19). Its `pending` form draws every column unlit and is named "N cores: waiting
+  visualization. With core kinds from the live feed it draws the highest tier first, the second tier at
+  three quarters width and a third at half, with a wider gap between tiers. Its title names each core's
+  tier, using the OS's name when the host gives one, such as Super and Performance on an M5 Pro
+  (HS2-MS8V19, HS2-DZT1E2). Its `pending` form draws every column unlit and is named "N cores: waiting
   for a reading"; Host Stats shows it while a newly selected host's first live frame is on its way
   (HS2-A7E4H1).
 

@@ -39003,6 +39003,20 @@ components:
               - standard
               - efficiency
               - unknown
+        core_kind_names:
+          description: >
+            The OS's name for each kind in core_kind (HS2-DZT1E2), such as {"performance": "Super", "standard":
+            "Performance"} on an Apple M5 Pro (macOS hw.perflevelN.name). Kinds rank performance above standard above
+            efficiency. Omitted with core_kind, and when the OS names no tiers, so clients keep generic labels.
+          type: object
+          properties:
+            performance:
+              type: string
+            standard:
+              type: string
+            efficiency:
+              type: string
+          additionalProperties: false
         interval_ms:
           type: integer
       additionalProperties: false

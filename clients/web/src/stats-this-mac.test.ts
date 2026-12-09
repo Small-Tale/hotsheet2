@@ -152,6 +152,13 @@ describe('HS2-NS0AYR This Mac cards', () => {
     // HS2-MS8V19: matching core kinds travel with the cores.
     const kinded = { ...live, core_kind: ['performance' as const, 'efficiency' as const] };
     expect(thisMacCards(snapshot, kinded)[2]).toMatchObject({ coreKinds: ['performance', 'efficiency'] });
+    expect(thisMacCards(snapshot, kinded)[2]?.coreKindNames).toBeUndefined();
+    // HS2-DZT1E2: the OS's tier names travel with the kinds.
+    const named = { ...kinded, core_kind_names: { performance: 'Super', efficiency: 'Efficiency' } };
+    expect(thisMacCards(snapshot, named)[2]).toMatchObject({
+      coreKinds: ['performance', 'efficiency'],
+      coreKindNames: { performance: 'Super', efficiency: 'Efficiency' },
+    });
     // Anything but a live frame leaves the sampled reading alone.
     for (const status of ['starting', 'unavailable', 'unsupported'] as const)
       expect(thisMacCards(snapshot, { ...live, status, busy_percent: null, core_percent: [] })[2]).toMatchObject({

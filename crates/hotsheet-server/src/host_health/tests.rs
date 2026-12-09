@@ -887,10 +887,10 @@ impl crate::host_health::live_cpu::CoreSource for ScriptedCores {
     }
 }
 
-/// [`ScriptedCores`] that also reports core kinds (HS2-MS8V19).
+/// [`ScriptedCores`] that also reports core kinds (HS2-MS8V19) and tier names (HS2-DZT1E2).
 struct KindedCores {
     cores: ScriptedCores,
-    kinds: Vec<super::core_kind::CoreKind>,
+    topology: super::core_kind::CoreTopology,
 }
 
 impl crate::host_health::live_cpu::CoreSource for KindedCores {
@@ -898,8 +898,8 @@ impl crate::host_health::live_cpu::CoreSource for KindedCores {
         self.cores.ticks()
     }
 
-    fn kinds(&mut self) -> Vec<super::core_kind::CoreKind> {
-        self.kinds.clone()
+    fn topology(&mut self) -> super::core_kind::CoreTopology {
+        self.topology.clone()
     }
 }
 
@@ -1734,16 +1734,30 @@ mod server {
 
     #[tokio::test]
     async fn ms8v19_live_frames_carry_core_kinds_only_when_they_match_the_cores() {
-        use super::super::core_kind::CoreKind;
+        use super::super::core_kind::{CoreKind, CoreKindNames, CoreTopology};
         use std::time::Duration;
-        for (kinds, expected) in [
+        // HS2-DZT1E2: the M5 Pro's OS tier names travel with the kinds they name.
+        let m5_names: CoreKindNames = [
+            (CoreKind::Performance, "Super".to_owned()),
+            (CoreKind::Standard, "Performance".to_owned()),
+        ]
+        .into();
+        for (kinds, names, expected, expected_names) in [
             (
                 vec![CoreKind::Efficiency, CoreKind::Performance],
+                CoreKindNames::new(),
                 Some(serde_json::json!(["efficiency", "performance"])),
+                None,
             ),
-            // A count that does not match the cores is dropped, not realigned.
-            (vec![CoreKind::Performance], None),
-            (Vec::new(), None),
+            (
+                vec![CoreKind::Standard, CoreKind::Performance],
+                m5_names.clone(),
+                Some(serde_json::json!(["standard", "performance"])),
+                Some(serde_json::json!({ "performance": "Super", "standard": "Performance" })),
+            ),
+            // A count that does not match the cores is dropped, names included, not realigned.
+            (vec![CoreKind::Performance], m5_names, None, None),
+            (Vec::new(), CoreKindNames::new(), None, None),
         ] {
             let (_dir, state) = state();
             let router = app(state.clone());
@@ -1758,7 +1772,7 @@ mod server {
                     reads: 0,
                     fail_at: None,
                 },
-                kinds,
+                topology: CoreTopology { kinds, names },
             }));
             let (_, frame) = json(
                 &router,
@@ -1770,6 +1784,7 @@ mod server {
             assert_eq!(frame["status"], "live");
             assert_eq!(frame["core_percent"], serde_json::json!([50.0, 0.0]));
             assert_eq!(frame.get("core_kind").cloned(), expected);
+            assert_eq!(frame.get("core_kind_names").cloned(), expected_names);
         }
     }
 

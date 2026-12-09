@@ -124,6 +124,19 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
       expect(hostGaugeReadings(sampled, feed, 'Studio', now).cpuCoreKinds).toBeUndefined();
     // Kinds never outlive the cores: a stale frame drops both.
     expect(hostGaugeReadings(sampled, { frame, error: 'offline' }, 'Studio', now).cpuCoreKinds).toBeUndefined();
+    // HS2-DZT1E2: the OS's tier names travel only beside the kinds they name.
+    const names = { performance: 'Super', efficiency: 'Efficiency' };
+    expect(hostGaugeReadings(sampled, { frame: { ...frame, core_kind_names: names } }, 'Studio', now)).toMatchObject({
+      cpuCoreKinds: ['efficiency', 'performance'],
+      cpuCoreKindNames: names,
+    });
+    expect(hostGaugeReadings(sampled, { frame }, 'Studio', now).cpuCoreKindNames).toBeUndefined();
+    for (const unnamed of [
+      { ...frame, core_kind: ['performance' as const], core_kind_names: names },
+      { ...frame, core_kind_names: { performance: ' ' } },
+      { ...frame, core_kind_names: {} },
+    ])
+      expect(hostGaugeReadings(sampled, { frame: unnamed }, 'Studio', now).cpuCoreKindNames).toBeUndefined();
   });
 
   it('distinguishes expired and missing host samples and preserves host identity', () => {
@@ -223,6 +236,12 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
     expect(at({}, remembered)).toEqual(remembered);
     // A starting frame already names its cores; its own layout wins over memory.
     expect(at({ frame: starting }, remembered)).toEqual({ count: 2, kinds: ['efficiency', 'performance'] });
+    // HS2-DZT1E2: the layout carries the OS's tier names too.
+    expect(at({ frame: { ...starting, core_kind_names: { performance: 'Super' } } })).toEqual({
+      count: 2,
+      kinds: ['efficiency', 'performance'],
+      kindNames: { performance: 'Super' },
+    });
     expect(at({ frame: { ...starting, core_percent: [] } }, remembered)).toEqual(remembered);
     // Live cores, an unsupported, unavailable or failed feed, a stale frame, or no selected feed: never pending.
     for (const feed of [

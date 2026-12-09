@@ -630,16 +630,18 @@ test('HS2-D2TY03 labels the Resources CPU metric with the core count, "CPU (10 c
   }
 });
 
-test('HS2-MS8V19 draws per-core bars by core type: narrower efficiency columns and a gap between clusters', async ({
+test('HS2-MS8V19 HS2-DZT1E2 draws per-core bars by tier: highest first, narrower lower tiers, OS tier names', async ({
   page,
 }, testInfo) => {
   test.setTimeout(150_000);
   const server = await realTicketServer();
   try {
     const now = Date.now();
-    // A synthetic two-tier laptop chip: two efficiency cores, then eight performance cores.
-    const cores = [6, 3, 72, 41, 18, 86, 54, 33, 9, 61];
-    const kinds = ['efficiency', 'efficiency', ...Array<'performance'>(8).fill('performance')] as const;
+    // HS2-DZT1E2: an M5 Pro-shaped chip in OS order, ten Performance (`M`, generic `standard`) cores on the low
+    // logical ids, then five Super (`P`, generic `performance`) cores, with the OS's tier names.
+    const cores = [6, 3, 72, 41, 18, 86, 54, 33, 9, 61, 95, 12, 44, 27, 70];
+    const kinds = [...Array<'standard'>(10).fill('standard'), ...Array<'performance'>(5).fill('performance')] as const;
+    const drawnKinds = [...kinds.slice(10), ...kinds.slice(0, 10)];
     const cpu: HostCpuFrame = {
       seq: 1,
       status: 'live',
@@ -647,6 +649,7 @@ test('HS2-MS8V19 draws per-core bars by core type: narrower efficiency columns a
       busy_percent: 40,
       core_percent: cores,
       core_kind: [...kinds],
+      core_kind_names: { performance: 'Super', standard: 'Performance' },
       interval_ms: 2_000,
     };
     await page.clock.setFixedTime(now);
@@ -659,12 +662,14 @@ test('HS2-MS8V19 draws per-core bars by core type: narrower efficiency columns a
     const resources = host.locator('[data-host-resource-summary="page"]');
     const meter = resources.locator('[data-component="cpu-core-meter"]');
     await expect(meter).toHaveAttribute('data-core-kinds', 'true', { timeout: 30_000 });
-    // The type is in the accessible name and tooltip, not only in the drawing.
+    // The tier is in the accessible name and tooltip, by the OS's name and highest tier first, not only in the
+    // drawing; the Super cores the OS numbers last come first.
     await expect(meter).toHaveAttribute(
       'aria-label',
-      /^10 cores \(8 performance, 2 efficiency\): core 1 \(efficiency\) 6%/u,
+      /^15 cores \(5 Super, 10 Performance\): core 1 \(Super\) 95%, core 2 \(Super\) 12%/u,
     );
-    await expect(meter.locator('title')).toHaveText(/core 3 \(performance\) 72%/u);
+    await expect(meter.locator('title')).toHaveText(/core 6 \(Performance\) 6%, core 7 \(Performance\) 3%/u);
+    await expect(meter.locator('title')).not.toHaveText(/standard|efficiency/u);
     /** Each column's rendered left edge and width, from its bottom segment. */
     const columns = () =>
       meter.locator('rect').evaluateAll((rects) =>
@@ -685,18 +690,23 @@ test('HS2-MS8V19 draws per-core bars by core type: narrower efficiency columns a
         let drawn = await columns();
         await expect
           .poll(async () => (drawn = await columns()).map((column) => column.kind), { message: `${scheme} ${width}` })
-          .toEqual([...kinds]);
-        const [e1, e2, p1, p2] = drawn;
-        // Efficiency columns are half a performance column, and the cluster gap is three ordinary gaps.
-        expect(e1.width / p1.width, `${scheme} ${width}`).toBeCloseTo(0.5, 1);
-        const gap = p2.left - (p1.left + p1.width);
-        expect((p1.left - (e2.left + e2.width)) / gap, `${scheme} ${width}`).toBeCloseTo(3, 1);
+          .toEqual(drawnKinds);
+        const [s1, s2] = drawn;
+        const lastSuper = drawn[4];
+        const firstPerformance = drawn[5];
+        // The second tier's columns are three quarters of the first tier's, and the tier gap is three ordinary gaps.
+        expect(firstPerformance.width / s1.width, `${scheme} ${width}`).toBeCloseTo(0.75, 1);
+        const gap = s2.left - (s1.left + s1.width);
+        expect((firstPerformance.left - (lastSuper.left + lastSuper.width)) / gap, `${scheme} ${width}`).toBeCloseTo(
+          3,
+          1,
+        );
         // The meter still spans the box (HS2-MKCJZN).
         const box = (await resources.boundingBox())!;
         const meterBox = (await meter.boundingBox())!;
         expect(meterBox.x, `${scheme} ${width}`).toBeGreaterThanOrEqual(box.x);
         expect(meterBox.x + meterBox.width, `${scheme} ${width}`).toBeLessThanOrEqual(box.x + box.width + 0.5);
-        await resources.screenshot({ path: testInfo.outputPath(`hs2-ms8v19-${scheme}-${step}-${width}.png`) });
+        await resources.screenshot({ path: testInfo.outputPath(`hs2-dzt1e2-${scheme}-${step}-${width}.png`) });
       }
     }
   } finally {

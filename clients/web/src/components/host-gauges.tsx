@@ -150,7 +150,11 @@ export function HostGauges({
         {showTrend &&
           !compact &&
           (readings.cpuCores ? (
-            <CpuCoreMeter cores={readings.cpuCores} kinds={readings.cpuCoreKinds} />
+            <CpuCoreMeter
+              cores={readings.cpuCores}
+              kinds={readings.cpuCoreKinds}
+              kindNames={readings.cpuCoreKindNames}
+            />
           ) : readings.cpuTrend.length > 1 ? (
             <GlanceSparkline values={readings.cpuTrend} max={100} tone="brand" label="Recent CPU usage, percent" />
           ) : null)}

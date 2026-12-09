@@ -188,7 +188,9 @@ export function StatsThisMac({
                   >
                     {card.headline}
                   </Text>
-                  {card.cores && <CpuCoreMeter cores={card.cores} kinds={card.coreKinds} />}
+                  {card.cores && (
+                    <CpuCoreMeter cores={card.cores} kinds={card.coreKinds} kindNames={card.coreKindNames} />
+                  )}
                 </Row>
                 {card.trend && (
                   <GlanceSparkline

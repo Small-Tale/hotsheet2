@@ -9,10 +9,17 @@ const MIXED = [96, 81, 62, 44, 33, 21, 12, 6, 2, 0];
 const MANY = Array.from({ length: 64 }, (_, index) => (index * 37) % 101);
 const kinds = (...runs: [HostCpuCoreKind, number][]) =>
   runs.flatMap(([kind, count]) => Array<HostCpuCoreKind>(count).fill(kind));
-/** HS2-MS8V19 synthetic topologies: a two-tier laptop chip, a three-tier chip, and a 24-core hybrid desktop. */
+/**
+ * HS2-MS8V19 synthetic topologies: a two-tier laptop chip, a three-tier chip, and a 24-core hybrid desktop. Each
+ * lists its cores in OS order; the meter draws the highest tier first (HS2-DZT1E2).
+ */
 const TWO_TIER = kinds(['efficiency', 2], ['performance', 8]);
-const THREE_TIER = kinds(['standard', 10], ['performance', 5]);
-const THREE_TIER_CORES = [8, 22, 41, 13, 5, 37, 60, 18, 2, 29, 94, 71, 88, 46, 83];
+const THREE_TIER = kinds(['standard', 4], ['efficiency', 4], ['performance', 2]);
+/** HS2-DZT1E2: an M5 Pro-shaped chip, 10 Performance (`M`) cores on the low ids, then 5 Super (`P`) cores. */
+const SUPER_PERFORMANCE = kinds(['standard', 10], ['performance', 5]);
+const SUPER_PERFORMANCE_CORES = [8, 22, 41, 13, 5, 37, 60, 18, 2, 29, 94, 71, 88, 46, 83];
+const SUPER_PERFORMANCE_NAMES = { performance: 'Super', standard: 'Performance' };
+const APPLE_P_E_NAMES = { performance: 'Performance', efficiency: 'Efficiency' };
 const HYBRID = kinds(['performance', 8], ['efficiency', 16]);
 const HYBRID_CORES = Array.from({ length: 24 }, (_, index) => (index * 41) % 97);
 
@@ -43,12 +50,18 @@ export function CpuCoreMeterDemo() {
       </CatalogExample>
       <CatalogExample
         label="Core Types"
-        note="When the host reports core types, efficiency columns are half width and standard columns three quarters, with a wider gap between clusters; the title names each core's type (HS2-MS8V19)."
+        note="When the host reports core types, the highest tier draws first at full width, the second tier at three quarters and a third at half, with a wider gap between tiers; the title names each core's tier with the OS's name when it gives one (HS2-MS8V19, HS2-DZT1E2)."
       >
         <Row gap="m" vAlign="middle" wrap>
-          {CpuCoreMeter({ cores: MIXED, kinds: TWO_TIER })}
-          {CpuCoreMeter({ cores: THREE_TIER_CORES, kinds: THREE_TIER })}
+          {CpuCoreMeter({ cores: MIXED, kinds: TWO_TIER, kindNames: APPLE_P_E_NAMES })}
+          {CpuCoreMeter({ cores: MIXED, kinds: THREE_TIER })}
         </Row>
+      </CatalogExample>
+      <CatalogExample
+        label="Super and Performance Cores"
+        note="An Apple M5 Pro names its tiers Super and Performance and has no efficiency cores. The five Super cores draw first even though the OS numbers them last (HS2-DZT1E2)."
+      >
+        {CpuCoreMeter({ cores: SUPER_PERFORMANCE_CORES, kinds: SUPER_PERFORMANCE, kindNames: SUPER_PERFORMANCE_NAMES })}
       </CatalogExample>
       <CatalogExample
         label="Core Types at Full Width"

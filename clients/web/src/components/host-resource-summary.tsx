@@ -136,7 +136,13 @@ function AiUsage({ summary, nowMs }: { summary?: ProjectLiveSummary; nowMs?: num
 /** HS2-A7E4H1: the full-width per-core meter, unlit, when the layout is known; else a skeleton of its height. */
 function CpuCorePlaceholder({ layout }: { layout: CpuCoreLayout }) {
   return layout.count ? (
-    <CpuCoreMeter cores={Array.from({ length: layout.count }, () => 0)} kinds={layout.kinds} width="fill" pending />
+    <CpuCoreMeter
+      cores={Array.from({ length: layout.count }, () => 0)}
+      kinds={layout.kinds}
+      kindNames={layout.kindNames}
+      width="fill"
+      pending
+    />
   ) : (
     <Skeleton
       width={pct(100)}
@@ -187,7 +193,12 @@ export function HostResourceSummary({
         // details (HS2-MKCJZN, reviewer's choice).
         <List gap="m">
           {readings.cpuCores?.length ? (
-            <CpuCoreMeter cores={readings.cpuCores} kinds={readings.cpuCoreKinds} width="fill" />
+            <CpuCoreMeter
+              cores={readings.cpuCores}
+              kinds={readings.cpuCoreKinds}
+              kindNames={readings.cpuCoreKindNames}
+              width="fill"
+            />
           ) : readings.cpuCoresPending ? (
             // HS2-A7E4H1: while a newly selected host's first live frame is on its way, hold the meter's place
             // instead of showing the history chart for a moment.

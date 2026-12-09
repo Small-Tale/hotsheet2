@@ -1,4 +1,10 @@
-import { frameCoreKinds, type HostCpuCoreKind, type HostCpuFeedState } from './host-cpu-feed';
+import {
+  frameCoreKindNames,
+  frameCoreKinds,
+  type HostCpuCoreKind,
+  type HostCpuCoreKindNames,
+  type HostCpuFeedState,
+} from './host-cpu-feed';
 import type { HostHardwareFeedState } from './host-hardware-feed';
 import { type HostHardwareRow, hostHardwareRows } from './host-hardware-readings';
 import type { HostHealthCpuHistory, HostHealthDiskVolume } from './host-health';
@@ -18,6 +24,8 @@ export interface HostGaugeReadings {
   cpuCores?: readonly number[];
   /** Each of `cpuCores`' kind (HS2-MS8V19); absent when the host cannot tell its cores apart. */
   cpuCoreKinds?: readonly HostCpuCoreKind[];
+  /** The OS's names for `cpuCoreKinds` (HS2-DZT1E2); absent keeps the generic labels. */
+  cpuCoreKindNames?: HostCpuCoreKindNames;
   /** Logical cores in the host's newest live CPU frame (HS2-D2TY03), the per-core meter's count; it does not go stale. */
   cpuCoreCount?: number;
   /**
@@ -44,6 +52,8 @@ export interface HostGaugeReadings {
 export interface CpuCoreLayout {
   count?: number;
   kinds?: readonly HostCpuCoreKind[];
+  /** The OS's names for `kinds` (HS2-DZT1E2). */
+  kindNames?: HostCpuCoreKindNames;
 }
 
 /** HS2-A7E4H1: the layout a frame describes, if it lists any cores. */
@@ -51,7 +61,8 @@ export function cpuCoreLayout(frame: HostCpuFeedState['frame']): CpuCoreLayout |
   const count = coreCount(frame);
   if (count === undefined) return undefined;
   const kinds = frameCoreKinds(frame);
-  return kinds ? { count, kinds } : { count };
+  const kindNames = frameCoreKindNames(frame);
+  return kinds ? { count, kinds, ...(kindNames ? { kindNames } : {}) } : { count };
 }
 
 const FAST_FRAME_MAX_AGE_MS = 15_000;
@@ -149,7 +160,11 @@ export function hostGaugeReadings(
     memory,
     ...(total != null && Number.isFinite(total) && total > 0 ? { memoryTotalBytes: total } : {}),
     ...(cores?.length && cores.every((value) => asPercent(value) !== undefined)
-      ? { cpuCores: cores, ...(frameCoreKinds(frame) ? { cpuCoreKinds: frameCoreKinds(frame) } : {}) }
+      ? {
+          cpuCores: cores,
+          ...(frameCoreKinds(frame) ? { cpuCoreKinds: frameCoreKinds(frame) } : {}),
+          ...(frameCoreKindNames(frame) ? { cpuCoreKindNames: frameCoreKindNames(frame) } : {}),
+        }
       : {}),
     ...(coreCount(frame) ? { cpuCoreCount: coreCount(frame) } : {}),
     ...(coresPending ? { cpuCoresPending: pendingLayout } : {}),

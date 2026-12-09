@@ -39,6 +39,9 @@ describe('HS2-CPFBWP live CPU feed', () => {
     const kinded = { ...frame(4), core_kind: ['efficiency', 'performance'] };
     expect(parseHostCpuFrame(kinded)).toEqual(kinded);
     expect(parseHostCpuFrame(frame(4)).core_kind).toBeUndefined();
+    // HS2-DZT1E2: the OS's tier names pass through beside the kinds.
+    const named = { ...kinded, core_kind_names: { performance: 'Super', standard: 'Performance' } };
+    expect(parseHostCpuFrame(named)).toEqual(named);
     for (const drifted of [
       null,
       { ...frame(1), status: 'busy' },
@@ -48,6 +51,10 @@ describe('HS2-CPFBWP live CPU feed', () => {
       { ...frame(1), interval_ms: undefined },
       { ...frame(1), core_kind: ['big'] },
       { ...frame(1), core_kind: 'performance' },
+      { ...frame(1), core_kind_names: ['Super'] },
+      { ...frame(1), core_kind_names: { performance: 7 } },
+      { ...frame(1), core_kind_names: { unknown: 'Mystery' } },
+      { ...frame(1), core_kind_names: { big: 'Big' } },
     ])
       expect(() => parseHostCpuFrame(drifted)).toThrow(ServerResponseShapeError);
   });
