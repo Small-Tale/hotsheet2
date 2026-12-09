@@ -14,7 +14,10 @@
 //!   terminal attach are intentionally long-lived and are never timed.
 //! - [`RequestClass::LongWait`]: an ordinary request whose response waits for a human or an
 //!   external event (a permission ask parks for up to 24 h; the GitHub device-auth wait parks
-//!   until the person authorizes). Never timed, and never offloaded (HS2-V3S89Q).
+//!   until the person authorizes), and the cursor long polls whose wait is for the next event
+//!   (target events, the live host-health frames). Never timed, and never offloaded
+//!   (HS2-V3S89Q, HS2-PHTZ5Y). A policy test pins every source that reads a long-poll wait
+//!   parameter to its classified routes.
 //!
 //! A request that had to wait for an API offload slot (the blocking pool was saturated) is
 //! also reported, with a `queue` entry in `Server-Timing` and a warning naming the wait and
@@ -68,6 +71,12 @@ pub(crate) const LONG_WAIT_ROUTES: &[&str] = &[
     "/resource-claims/{namespace}/{resource}/wait",
     // Parks until the remote device list changes, up to 25 s (HS2-DXM0YN).
     "/remote-auth/owner/changes",
+    // HS2-PHTZ5Y: parks until a followed checkout's next ticket change, up to the follower's
+    // wait (8 s). Its store work already runs in its own `spawn_blocking`.
+    "/checkouts/{checkout}/target-events",
+    // HS2-PHTZ5Y: park until the host sampler publishes a newer frame (in-memory watch).
+    "/host-health/cpu",
+    "/host-health/hardware",
 ];
 
 /// Classify a matched route template (for example `/checkouts/{reference}/tickets/{id}`).
@@ -213,6 +222,9 @@ mod tests {
             "/resource-claims/{namespace}/{resource}/acquire",
             "/resource-claims/{namespace}/{resource}/wait",
             "/remote-auth/owner/changes",
+            "/checkouts/{checkout}/target-events",
+            "/host-health/cpu",
+            "/host-health/hardware",
         ] {
             assert_eq!(classify(route), RequestClass::LongWait, "{route}");
             assert_eq!(classify(route).budget(), None);
@@ -225,8 +237,197 @@ mod tests {
             "/resource-claims/{namespace}/{resource}",
             "/resource-claims/{namespace}/{resource}/renew",
             "/resource-claim-token/{action}",
+            // HS2-PHTZ5Y: the snapshot reads beside the host-health long polls stay timed.
+            "/host-health",
+            "/host-health/provider-usage",
+            "/checkouts/{checkout}/target-milestones",
         ] {
             assert_eq!(classify(route), RequestClass::Api, "{route}");
+        }
+    }
+
+    /// A source that reads a long-poll wait parameter, and the route templates it serves as
+    /// long polls.
+    struct LongPollSource {
+        /// Path relative to the `crates` directory.
+        path: &'static str,
+        /// Occurrences of the wait-parameter names in its non-test code.
+        markers: usize,
+        routes: &'static [&'static str],
+    }
+
+    /// HS2-PHTZ5Y: every source that reads `wait_ms` or `timeout_ms`, pinned with its count so
+    /// a new long poll (even in a listed file) fails here until its route is classified.
+    const LONG_POLL_SOURCES: &[LongPollSource] = &[
+        LongPollSource {
+            path: "hotsheet-orchestration/src/orchestration/request.rs",
+            markers: 21,
+            routes: &[
+                "/checkouts/{checkout}/target-events",
+                "/checkouts/{checkout}/target-resource-wait",
+                "/checkouts/{checkout}/target-capacity",
+                "/checkouts/{checkout}/target-deployments",
+                "/checkouts/{checkout}/target-gates",
+                "/checkouts/{checkout}/target-branch-head",
+                "/checkouts/{checkout}/target-validations",
+                "/checkouts/{owner}/orchestration/run-events",
+                "/checkouts/{owner}/orchestration/timeline",
+                "/checkouts/{owner}/orchestration/summary",
+                "/checkouts/{owner}/orchestration/target-lines",
+                "/checkouts/{owner}/orchestration/targets/{target}/capacity",
+                "/remotes/{id}/checkouts/{checkout}/orchestration/target-lines",
+            ],
+        },
+        LongPollSource {
+            path: "hotsheet-server/src/host_health/live_cpu.rs",
+            markers: 3,
+            routes: &["/host-health/cpu"],
+        },
+        LongPollSource {
+            path: "hotsheet-server/src/host_health/live_hardware.rs",
+            markers: 2,
+            routes: &["/host-health/hardware"],
+        },
+        // The `--ai-probe-timeout-ms` flag, not a request parameter.
+        LongPollSource {
+            path: "hotsheet-server/src/main.rs",
+            markers: 2,
+            routes: &[],
+        },
+        LongPollSource {
+            path: "hotsheet-server/src/realtime/routes.rs",
+            markers: 3,
+            routes: &["/rt/{channel}/poll"],
+        },
+        LongPollSource {
+            path: "hotsheet-server/src/routes/checkout_workers.rs",
+            markers: 9,
+            routes: &["/checkouts/{reference}/workers"],
+        },
+        LongPollSource {
+            path: "hotsheet-server/src/routes/orchestration.rs",
+            markers: 3,
+            routes: &["/checkouts/{checkout}/target-events"],
+        },
+        LongPollSource {
+            path: "hotsheet-server/src/routes/remote_auth.rs",
+            markers: 3,
+            routes: &["/remote-auth/redeem"],
+        },
+        LongPollSource {
+            path: "hotsheet-server/src/routes/resource_claims.rs",
+            markers: 1,
+            routes: &[
+                "/resource-claims/{namespace}/{resource}/acquire",
+                "/resource-claims/{namespace}/{resource}/wait",
+            ],
+        },
+        LongPollSource {
+            path: "hotsheet-server/src/routes/store_scoped.rs",
+            markers: 4,
+            routes: &["/ws/poll"],
+        },
+        LongPollSource {
+            path: "hotsheet-server/src/routes/terminals/signals.rs",
+            markers: 3,
+            routes: &["/terminals/{id}/question"],
+        },
+    ];
+
+    /// Long polls still classified as timed, offloaded API requests. Only shrink this list:
+    /// HS2-EDX523 classifies them (several templates also serve ordinary reads).
+    const TIMED_LONG_POLLS: &[&str] = &[
+        "/checkouts/{checkout}/target-resource-wait",
+        "/checkouts/{checkout}/target-capacity",
+        "/checkouts/{checkout}/target-deployments",
+        "/checkouts/{checkout}/target-gates",
+        "/checkouts/{checkout}/target-branch-head",
+        "/checkouts/{checkout}/target-validations",
+        "/checkouts/{owner}/orchestration/run-events",
+        "/checkouts/{owner}/orchestration/timeline",
+        "/checkouts/{owner}/orchestration/summary",
+        "/checkouts/{owner}/orchestration/target-lines",
+        "/checkouts/{owner}/orchestration/targets/{target}/capacity",
+        "/remotes/{id}/checkouts/{checkout}/orchestration/target-lines",
+        "/checkouts/{reference}/workers",
+        "/remote-auth/redeem",
+        "/terminals/{id}/question",
+    ];
+
+    /// Wait-parameter occurrences in a source's non-test code (an inline `mod tests` tail and
+    /// whole test files are skipped).
+    fn long_poll_markers(source: &str) -> usize {
+        let code = source
+            .find("#[cfg(test)]\nmod ")
+            .map_or(source, |tail| &source[..tail]);
+        code.matches("wait_ms").count() + code.matches("timeout_ms").count()
+    }
+
+    fn rust_sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name != "tests") {
+                    rust_sources(&path, found);
+                }
+            } else if path.extension().is_some_and(|extension| extension == "rs")
+                && !path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.ends_with("tests.rs"))
+            {
+                found.push(path);
+            }
+        }
+    }
+
+    /// HS2-PHTZ5Y: a long poll whose wait counts against the API budget floods the log with
+    /// false slow warnings and, offloaded, holds an API slot for the whole wait. Every source
+    /// reading a wait parameter is pinned to its routes, and each route is untimed (so also
+    /// never offloaded) or a listed exception with its follow-up.
+    #[test]
+    fn hs2_phtz5y_every_long_poll_route_is_untimed() {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap();
+        let mut sources = Vec::new();
+        rust_sources(&crates.join("hotsheet-server/src"), &mut sources);
+        sources.push(crates.join("hotsheet-orchestration/src/orchestration/request.rs"));
+        let mut found = std::collections::BTreeMap::new();
+        for path in sources {
+            let markers = long_poll_markers(&std::fs::read_to_string(&path).unwrap());
+            if markers > 0 {
+                let relative = path.strip_prefix(crates).unwrap();
+                found.insert(relative.to_string_lossy().replace('\\', "/"), markers);
+            }
+        }
+        let pinned = LONG_POLL_SOURCES
+            .iter()
+            .map(|source| (source.path.to_string(), source.markers))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(
+            found, pinned,
+            "a source's long-poll wait parameters changed: classify its routes in \
+             LONG_WAIT_ROUTES (or Streaming), then update LONG_POLL_SOURCES"
+        );
+        let registered =
+            std::fs::read_to_string(crates.join("hotsheet-server/src/lib.rs")).unwrap();
+        let mut long_polls = std::collections::BTreeSet::new();
+        for route in LONG_POLL_SOURCES.iter().flat_map(|source| source.routes) {
+            assert!(
+                registered.contains(&format!("\"{route}\"")),
+                "{route} is not a registered route template"
+            );
+            long_polls.insert(*route);
+            let untimed = classify(route).budget().is_none();
+            assert_ne!(
+                untimed,
+                TIMED_LONG_POLLS.contains(route),
+                "{route}: a long poll must be untimed, or listed in TIMED_LONG_POLLS until fixed"
+            );
+        }
+        for route in TIMED_LONG_POLLS {
+            assert!(long_polls.contains(route), "stale exception {route}");
         }
     }
 

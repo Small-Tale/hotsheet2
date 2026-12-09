@@ -1897,8 +1897,13 @@ deadline. The shared
   Long-wait routes, whose response waits on a person or an external event rather than local
   work, are never offloaded and never timed (HS2-V3S89Q): `POST /permissions/ask` (parks for
   up to the 24 h permission timeout) and `GET /github-auth/device/{session_id}` (parks until
-  device authorization finishes). Any number of pending prompts therefore leaves all 256 API
-  slots free. The pending permission ask also waits asynchronously on the bridge, so it parks
+  device authorization finishes). Cursor long polls whose wait is for the next event are
+  classified the same way (HS2-PHTZ5Y): `GET /checkouts/{checkout}/target-events` (a run
+  follower waits up to 8 s) and `GET /host-health/cpu` / `GET /host-health/hardware` (wait for
+  the sampler's next frame). They no longer log false slow-request warnings or hold an API slot
+  while they wait. A policy test pins every source that reads a `wait_ms` or `timeout_ms`
+  parameter to its routes. Long polls that are still timed are listed there until HS2-EDX523
+  classifies them. Any number of pending prompts therefore leaves all 256 API slots free. The pending permission ask also waits asynchronously on the bridge, so it parks
   no blocking-pool thread either (HS2-43YT58): more open hooks than the 512-thread pool still
   leave offloaded requests prompt. A hook that disconnects drops the wait, which withdraws its
   prompt as a one-time deny; tool threads keep the synchronous `request_blocking` API. When the pool is saturated anyway, a request that waited for a slot carries a

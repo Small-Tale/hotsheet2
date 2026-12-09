@@ -190,6 +190,10 @@ mod tests {
             "/terminals/{id}/attach",
             "/permissions/ask",
             "/github-auth/device/{session_id}",
+            // HS2-PHTZ5Y: cursor long polls wait for the next event off the pool.
+            "/checkouts/{checkout}/target-events",
+            "/host-health/cpu",
+            "/host-health/hardware",
         ] {
             assert!(!offloads(route), "{route}");
         }
@@ -263,24 +267,35 @@ mod tests {
         .unwrap_or_else(|_| panic!("timed out waiting for {what}: {:?}", stats()));
     }
 
-    /// More pending permission asks than there are API slots must not delay an unrelated
-    /// request, and they are counted as long waits, not slots in use (HS2-V3S89Q).
+    /// More pending long waits than there are API slots must not delay an unrelated request,
+    /// and they are counted as long waits, not slots in use: permission asks (HS2-V3S89Q) and
+    /// the target-events and host-health cursor long polls (HS2-PHTZ5Y).
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn pending_long_waits_never_take_api_slots() {
         let _serial = OFFLOAD_TIMING_TESTS.lock().await;
         let asks = MAX_OFFLOADED + 16;
+        let parked = || async {
+            std::future::pending::<()>().await;
+            "never"
+        };
         let app = Router::new()
-            .route(
-                "/permissions/ask",
-                get(|| async {
-                    std::future::pending::<()>().await;
-                    "never"
-                }),
-            )
+            .route("/permissions/ask", get(parked))
+            .route("/checkouts/{checkout}/target-events", get(parked))
+            .route("/host-health/cpu", get(parked))
+            .route("/host-health/hardware", get(parked))
             .route("/tickets", get(|| async { "fast" }))
             .layer(axum::middleware::from_fn(offload));
+        let uris = [
+            "/permissions/ask",
+            "/checkouts/synthetic-checkout/target-events?since=1&wait_ms=8000",
+            "/host-health/cpu?after=1&timeout_ms=25000",
+            "/host-health/hardware?after=1&timeout_ms=25000",
+        ];
         let pending: Vec<_> = (0..asks)
-            .map(|_| tokio::spawn(app.clone().oneshot(get_request("/permissions/ask"))))
+            .map(|index| {
+                let uri = uris[index % uris.len()];
+                tokio::spawn(app.clone().oneshot(get_request(uri)))
+            })
             .collect();
         wait_until("every ask to park", || stats().long_waits == asks).await;
         assert_eq!(stats().in_use, 0, "a parked ask holds an API slot");
