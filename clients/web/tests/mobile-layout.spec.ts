@@ -1766,6 +1766,112 @@ test('keeps the Project Pane until the selected host reports and remembers Host 
   }
 });
 
+test('Project and Host Stats pages each drive the sidebar Pane scroll dividers (HS2-Q7GQWJ)', async ({
+  page,
+}, testInfo) => {
+  // Kerf pairs Pane chrome with a sole-child PagedView's active page (KF-71MMW9, KF-ES1T1R) through the
+  // same app-root wireScrollDividers call that HS2-TAZJ0V pins for the single-page Pane.
+  const cpuEndpoint = /\/host-health\/cpu\?/u;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await openDemoProject(page);
+  await page.route(cpuEndpoint, async (route) => {
+    // Each fresh subscription (a remount re-subscribes) gets one report, which enables the second
+    // page; a long poll for the next sample stays open until teardown.
+    const after = new URL(route.request().url()).searchParams.get('after');
+    if (after !== null && after !== '0') {
+      await held;
+      return route.abort().catch(() => undefined);
+    }
+    const frame: HostCpuFrame = {
+      seq: 1,
+      status: 'live',
+      sampled_at: new Date().toISOString(),
+      busy_percent: 42,
+      core_percent: [42],
+      interval_ms: 2_000,
+    };
+    return route.fulfill({ json: frame });
+  });
+
+  const sidebar = page.locator('#app-left-rail [data-component="pane"]').first(),
+    header = sidebar.locator('> .kui-pane__header'),
+    footer = sidebar.locator('> .kui-pane__footer'),
+    pager = sidebar.locator('#project-sidebar-pages'),
+    scroller = (id: string) => pager.locator(`.kui-paged-view__page[data-paged-view-page="${id}"]`);
+
+  /** Scroll the page to `at` (0 start, 0.5 middle, 1 end) and expect the chrome to follow it. */
+  async function expectDividers(id: string, at: number, capture?: string) {
+    const page_ = scroller(id);
+    const range = await page_.evaluate((node, fraction) => {
+      node.scrollTo({ top: Math.round((node.scrollHeight - node.clientHeight) * fraction), behavior: 'instant' });
+      return node.scrollHeight - node.clientHeight;
+    }, at);
+    // The page must overflow, or a missing divider would prove nothing.
+    expect(range).toBeGreaterThan(16);
+    if (at > 0) await expect(header).toHaveAttribute('data-scroll-divider', /b/u);
+    else await expect(header).not.toHaveAttribute('data-scroll-divider', /b/u);
+    if (at < 1) await expect(footer).toHaveAttribute('data-scroll-divider', /t/u);
+    else await expect(footer).not.toHaveAttribute('data-scroll-divider', /t/u);
+    if (capture) await sidebar.screenshot({ path: testInfo.outputPath(capture), animations: 'disabled' });
+  }
+
+  async function select(id: 'project' | 'host-stats') {
+    const label = id === 'project' ? 'Page 1 of 2: Project' : 'Page 2 of 2: Host Stats';
+    // Both pages exist while the host reports; clicking the already-selected tab is a no-op.
+    await expect(pager).toHaveAttribute('data-page', /^(?:project|host-stats)$/u);
+    if ((await pager.getAttribute('data-page')) !== id) await pager.getByRole('tab', { name: label }).click();
+    await expect(pager).toHaveAttribute('data-page', id);
+    // Wait for the page slide to come to rest, so the chrome and captures show the settled page.
+    await expect
+      .poll(() =>
+        scroller(id).evaluate((node) =>
+          Math.round(node.getBoundingClientRect().left - node.parentElement!.getBoundingClientRect().left),
+        ),
+      )
+      .toBe(0);
+  }
+
+  try {
+    await showProjectSidebarAt(page, 1440, 600);
+    await expect(pager).toHaveAttribute('data-page', 'project');
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width] of [
+        ['wide', 1440],
+        ['medium', 1024],
+        ['narrow', 390],
+        ['wide-return', 1440],
+      ] as const) {
+        // Short enough that both pages overflow, at the phone height HS2-TAZJ0V uses.
+        await showProjectSidebarAt(page, width, width < 1024 ? 420 : 600);
+        await expectProjectSidebarLayout(page, true);
+        await select('project');
+        // Each page keeps its own scroll position; the checks below scroll it to start, middle and end.
+        await expectDividers('project', 0, `project-top-${label}-${scheme}.png`);
+        await expectDividers('project', 0.5, `project-middle-${label}-${scheme}.png`);
+        await expectDividers('project', 1, `project-bottom-${label}-${scheme}.png`);
+        await select('host-stats');
+        // The Project page stays at its end while the Host Stats page's own position drives the chrome.
+        await expectDividers('host-stats', 0, `host-stats-top-${label}-${scheme}.png`);
+        await expectDividers('host-stats', 0.5, `host-stats-middle-${label}-${scheme}.png`);
+        await expectDividers('host-stats', 1, `host-stats-bottom-${label}-${scheme}.png`);
+        // Back on Project, its retained end position drives the chrome again.
+        await select('project');
+        await expect(header).toHaveAttribute('data-scroll-divider', /b/u);
+        await expect(footer).not.toHaveAttribute('data-scroll-divider', /t/u);
+        await expectDividers('project', 0);
+      }
+    }
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
+});
+
 test('opening project statistics on a phone leaves the UI interactive, with no stranded scrim (HS2-S2XQP8)', async ({
   page,
 }) => {
