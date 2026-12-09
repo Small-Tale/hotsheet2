@@ -27,6 +27,7 @@ pub mod guidance_recommendations;
 pub mod guidance_sources;
 pub mod guidance_updates;
 mod jsonc;
+pub mod launch_order;
 pub mod mcp_local_layer;
 pub mod native_auth_profile;
 pub mod rulesync_consolidation;

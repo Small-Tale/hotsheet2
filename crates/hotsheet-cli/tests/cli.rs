@@ -8303,6 +8303,123 @@ fn trigger_preflight_blocks_hs1_and_requires_setup() {
         .stderr(predicate::str::contains("isn't set up"));
 }
 
+/// HS2-XYX602: `trigger` without a tool walks the saved AI order (skipping a limited tool and
+/// one that cannot be prepared), while a named tool is used as given and never falls back.
+#[cfg(unix)]
+#[test]
+fn hs2_xyx602_trigger_without_a_tool_walks_the_saved_order() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let bin = root.path().join("bin");
+    let store = root.path().join("tickets.hs2");
+    let project = root.path().join("project");
+    for dir in [&home, &bin, &store, &project] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    // Only these two built-in tools are detected: their binaries are the only ones on PATH.
+    for tool in ["claude", "codex"] {
+        let path = bin.join(tool);
+        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let cli = || {
+        let mut command = Command::new(workspace_bin::path("hotsheet-cli"));
+        command
+            .arg("--test-fixture-credentials")
+            .env("HOTSHEET_HOME", &home)
+            .env("PATH", &path)
+            .env_remove("HOTSHEET_ACTOR_ROLE")
+            .env_remove("HOTSHEET_ACTOR_ID")
+            .arg("-C")
+            .arg(&store);
+        command
+    };
+    cli().arg("init").assert().success();
+    cli()
+        .args([
+            "ai-settings",
+            "set",
+            "--tool",
+            "claude",
+            "--tool",
+            "codex",
+            "--global",
+        ])
+        .assert()
+        .success();
+    // Every run fails: Claude is not set up in the project, and the fake Codex exits at once.
+    let trigger = |tool: Option<&str>| {
+        let mut command = cli();
+        command.arg("trigger");
+        if let Some(tool) = tool {
+            command.arg(tool);
+        }
+        let output = command.arg("--project").arg(&project).output().unwrap();
+        assert!(!output.status.success(), "no fake tool completes a turn");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let now_ms = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap();
+    let limit = |tool: &str| {
+        hotsheet_ticketing::orchestration::ToolCapacityRegistry::new(&home)
+            .record(
+                &hotsheet_ticketing::orchestration::LimitSignal {
+                    tool: tool.into(),
+                    account: None,
+                    kind: hotsheet_ticketing::orchestration::SignalKind::UsageLimit,
+                    at_ms: now_ms,
+                    resets_at_ms: Some(now_ms + 3_600_000),
+                    cost_cents: None,
+                    session: None,
+                },
+                now_ms,
+            )
+            .unwrap();
+    };
+
+    // The default cannot be prepared, so its backup starts, and both facts are printed.
+    let stderr = trigger(None);
+    assert!(stderr.contains("Claude could not start:"), "{stderr}");
+    assert!(stderr.contains("isn't set up"), "{stderr}");
+    assert!(
+        stderr.contains("Started Codex from the saved AI tool order."),
+        "{stderr}"
+    );
+    assert!(stderr.contains("driving codex"), "{stderr}");
+
+    // A usage limit on the default skips it without trying it, naming the reset.
+    limit("claude");
+    let stderr = trigger(None);
+    assert!(
+        stderr.contains("Claude is at its usage limit until"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("could not start"), "{stderr}");
+    assert!(stderr.contains("Started Codex"), "{stderr}");
+
+    // A named tool is an explicit pick: its own error and no walk, even while it is limited.
+    let stderr = trigger(Some("claude"));
+    assert!(stderr.contains("isn't set up"), "{stderr}");
+    assert!(!stderr.contains("saved"), "{stderr}");
+    assert!(!stderr.contains("codex"), "{stderr}");
+
+    // With every tool limited the default is tried anyway; here it fails, so nothing starts.
+    limit("codex");
+    let stderr = trigger(None);
+    assert!(
+        stderr.contains("no AI tool in the saved order could start (codex: limited; claude:"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("Started"), "{stderr}");
+    assert!(!stderr.contains("driving codex"), "{stderr}");
+}
+
 #[test]
 fn blocked_by_set_clear_and_reject() {
     let dir = tempfile::tempdir().unwrap();

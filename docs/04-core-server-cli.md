@@ -2113,9 +2113,13 @@ continuous config sync remain client work (HS2-8B0YZX).
 **Drive a tool (the headless "play") + the work loop:**
 
 ```
-hotsheet trigger <tool> [--prompt …] [--project DIR] [--mcp-config F] [--env K=V]
-hotsheet work <tool> [--max 50] [--max-stall 3] [--project DIR] [--worker]
+hotsheet trigger [<tool>] [--prompt …] [--project DIR] [--mcp-config F] [--env K=V]
+hotsheet work [<tool>] [--max 50] [--max-stall 3] [--project DIR] [--worker]
 ```
+
+The tool argument of `trigger`, `work` and `launch` is optional (HS2-XYX602). A named tool is
+an explicit pick and never falls back; omitting it starts the first available tool in the saved
+AI order and prints which one started ([13](13-drive-transport-interface.md) §13.13).
 
 `work` is the **headless loop (HS2-118)**, the north-star bootstrap step: it drives the
 tool one turn at a time — each turn takes the single highest-priority Up Next ticket —

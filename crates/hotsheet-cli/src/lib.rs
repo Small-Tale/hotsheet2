@@ -12,6 +12,7 @@
 //! should carry (`docs/07-migration.md` §7.2).
 
 pub mod broken_pipe;
+pub mod default_tool;
 /// Moved to the plugin host so the server needs no CLI dependency (HS2-JK8Z75, HS2-2RZVFF).
 pub use hotsheet_plugin_host::code_plugin;
 pub mod import;

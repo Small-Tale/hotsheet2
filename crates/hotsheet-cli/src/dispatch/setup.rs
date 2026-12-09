@@ -11,8 +11,9 @@ use hotsheet_model::Ulid;
 use hotsheet_ticketing::{FsStore, SortKey, StoreMetadata, TicketQuery, ops};
 
 use crate::{
-    Cmd, GuidanceCmd, ai_settings_target, binary_on_path, confirm, discovered_ai_tools,
-    effective_ai_defaults, now_ts, settings_for_cli, stored_ai_defaults, urlencoding_component,
+    Cmd, GuidanceCmd, ai_settings_target, binary_on_path, confirm, default_launch_order,
+    discovered_ai_tools, effective_ai_defaults, now_ts, report_default_launch, settings_for_cli,
+    stored_ai_defaults, urlencoding_component,
 };
 
 use super::{Ctx, misrouted};
@@ -540,7 +541,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         } => cmd_launch(
             path,
             cwd,
-            &tool,
+            tool.as_deref(),
             project,
             ticket_store,
             create_ticket_store,
@@ -550,6 +551,30 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         Cmd::Work(args) => cmd_work(path, args),
         _ => misrouted("setup"),
     }
+}
+
+/// HS2-XYX602: prepare the first tool in the saved order that `prepare` accepts for a
+/// `trigger` or `work` without a tool argument, and print which one started. The saved order
+/// is the project's (the `--project` checkout, else the current directory), else the machine's.
+fn default_trigger(
+    store_path: &Path,
+    project: Option<&Path>,
+    mut prepare: impl FnMut(
+        &hotsheet_plugins::launch_order::LaunchProvider,
+        Option<PathBuf>,
+    ) -> Result<hotsheet_aitools::SafeTrigger>,
+) -> Result<(String, hotsheet_aitools::SafeTrigger)> {
+    let cwd = match project {
+        Some(project) => project.to_path_buf(),
+        None => std::env::current_dir()?,
+    };
+    let settings = settings_for_cli(store_path, &cwd);
+    let (order, installed) = default_launch_order(store_path, &settings, |_| true)?;
+    let started = hotsheet_cli::default_tool::start_first(order, |provider| {
+        prepare(provider, project.map(Path::to_path_buf))
+    })?;
+    report_default_launch(&started.outcome, &started.provider.tool, &installed);
+    Ok((started.provider.tool, started.prepared))
 }
 
 pub(crate) fn cmd_trigger(store_path: &Path, args: TriggerArgs) -> Result<()> {
@@ -564,18 +589,38 @@ pub(crate) fn cmd_trigger(store_path: &Path, args: TriggerArgs) -> Result<()> {
         worker,
         shared_daemon,
     } = args;
-    let tool = tool.as_str();
     use hotsheet_aitools::{ConnectionRegistry, DoneReason, prepare_trigger};
 
-    let safe = prepare_trigger(
-        store_path,
-        tool,
-        project,
-        mcp_config,
-        permission_mode,
-        envs,
-        shared_daemon,
-    )?;
+    let (tool, safe) = match tool {
+        Some(tool) => {
+            let safe = prepare_trigger(
+                store_path,
+                &tool,
+                project,
+                mcp_config,
+                permission_mode,
+                envs,
+                shared_daemon,
+            )?;
+            (tool, safe)
+        }
+        // HS2-XYX602: the saved order, each tool with its own saved permission mode unless
+        // `--permission-mode` names one.
+        None => default_trigger(store_path, project.as_deref(), |provider, project| {
+            prepare_trigger(
+                store_path,
+                &provider.tool,
+                project,
+                mcp_config.clone(),
+                permission_mode
+                    .clone()
+                    .or_else(|| provider.permission_mode.clone()),
+                envs.clone(),
+                shared_daemon,
+            )
+        })?,
+    };
+    let tool = tool.as_str();
     eprintln!("▶ driving {tool} in {} …", safe.cwd.display());
     let mut registry = ConnectionRegistry::new(30_000);
     let done = safe.run_turn(
@@ -621,7 +666,6 @@ pub(crate) fn cmd_work(store_path: &Path, args: WorkArgs) -> Result<()> {
         worker,
         shared_daemon,
     } = args;
-    let tool = tool.as_str();
     use hotsheet_aitools::{ConnectionRegistry, DoneReason, prepare_trigger};
     use hotsheet_cli::workloop::{Stall, queue_signature};
 
@@ -641,7 +685,33 @@ pub(crate) fn cmd_work(store_path: &Path, args: WorkArgs) -> Result<()> {
 
     // The loop is the shared daemon's best case: one isolated CODEX_HOME + one codex
     // instance reused across every turn, torn down when this SafeTrigger drops (HS2-9M6T68).
-    let safe = prepare_trigger(store_path, tool, project, None, None, vec![], shared_daemon)?;
+    // HS2-XYX602: without a named tool the saved order is resolved once, here; a limit later in
+    // the loop does not switch tools (HS2-E0QB55 owns mid-run limits).
+    let safe = match tool {
+        Some(tool) => prepare_trigger(
+            store_path,
+            &tool,
+            project,
+            None,
+            None,
+            vec![],
+            shared_daemon,
+        )?,
+        None => {
+            default_trigger(store_path, project.as_deref(), |provider, project| {
+                prepare_trigger(
+                    store_path,
+                    &provider.tool,
+                    project,
+                    None,
+                    provider.permission_mode.clone(),
+                    vec![],
+                    shared_daemon,
+                )
+            })?
+            .1
+        }
+    };
     let mut registry = ConnectionRegistry::new(30_000);
     let mut stall = Stall::default();
     let mut completed = 0u32;
@@ -1027,7 +1097,7 @@ fn report_claude_turn_hook(
 pub(crate) fn cmd_launch(
     store: &Path,
     cwd: &Path,
-    tool: &str,
+    tool: Option<&str>,
     project: Option<PathBuf>,
     ticket_store: Option<PathBuf>,
     create_ticket_store: Option<PathBuf>,
@@ -1068,9 +1138,32 @@ pub(crate) fn cmd_launch(
             &StoreMetadata::new(hotsheet_ticketing::DEFAULT_TICKET_PREFIX),
         )?;
     }
-    hotsheet_cli::setup::run_setup(&bootstrap, &project, Some(tool), false)?;
-    hotsheet_cli::external_launch::ensure_running_server(&bootstrap, &home)?;
-    let launch = hotsheet_cli::external_launch::prepare(&bootstrap, tool, args, &home)?;
+    let prepare = |tool: &str| -> Result<hotsheet_cli::external_launch::ExternalLaunch> {
+        hotsheet_cli::setup::run_setup(&bootstrap, &project, Some(tool), false)?;
+        hotsheet_cli::external_launch::ensure_running_server(&bootstrap, &home)?;
+        hotsheet_cli::external_launch::prepare(&bootstrap, tool, args.clone(), &home)
+    };
+    let (tool, launch) = match tool {
+        Some(tool) => (tool.to_string(), prepare(tool)?),
+        // HS2-XYX602: the project's saved order, limited to tools with an interactive launch
+        // and a native permission hook (the only ones this path can start).
+        None => {
+            let settings = match registry.resolve(project.to_string_lossy().as_ref()) {
+                Ok(checkout) => checkout.settings(),
+                Err(_) => settings_for_cli(store, &project),
+            };
+            let (order, installed) = default_launch_order(store, &settings, |tool| {
+                hotsheet_plugins::find(&tool.id).is_some_and(|plugin| {
+                    plugin.manifest.launch.is_some() && plugin.manifest.hooks.is_some()
+                })
+            })?;
+            let started =
+                hotsheet_cli::default_tool::start_first(order, |provider| prepare(&provider.tool))?;
+            report_default_launch(&started.outcome, &started.provider.tool, &installed);
+            (started.provider.tool, started.prepared)
+        }
+    };
+    let tool = tool.as_str();
     let mut open_body = serde_json::json!({"root": project});
     if let Some(store) = selected.as_ref() {
         open_body["stores"] = serde_json::json!([store]);
@@ -1908,8 +2001,11 @@ fn notify_running_servers(path: &str) -> Result<()> {
 
 #[derive(Args)]
 pub(crate) struct TriggerArgs {
-    /// The tool to drive (e.g. `claude`, `codex`).
-    tool: String,
+    /// The tool to drive (e.g. `claude`, `codex`). A named tool is used as given and never falls
+    /// back. Omit it to start the first available tool in the saved AI order (`ai-settings`):
+    /// the default, then its backups, skipping a tool at its usage limit or one that cannot be
+    /// prepared. The tool that started is printed (HS2-XYX602).
+    tool: Option<String>,
     /// The turn content. Defaults to a "work the top Up Next ticket" prompt.
     #[arg(long)]
     prompt: Option<String>,
@@ -1944,8 +2040,11 @@ pub(crate) struct TriggerArgs {
 
 #[derive(Args)]
 pub(crate) struct WorkArgs {
-    /// The tool to drive (e.g. `claude`).
-    tool: String,
+    /// The tool to drive (e.g. `claude`). A named tool is used as given and never falls back.
+    /// Omit it to start the first available tool in the saved AI order (`ai-settings`), chosen
+    /// once when the loop starts and kept for every turn. The tool that started is printed
+    /// (HS2-XYX602).
+    tool: Option<String>,
     /// Project directory the tool runs in (defaults to the store path).
     #[arg(long)]
     project: Option<PathBuf>,
@@ -2543,5 +2642,56 @@ mod permission_discard_tests {
                 .to_string()
                 .contains("conflicting")
         );
+    }
+}
+
+#[cfg(test)]
+mod default_tool_argument_tests {
+    use clap::Parser;
+
+    use crate::{Cli, Cmd};
+
+    fn parse(args: &'static [&'static str]) -> Cmd {
+        // The full debug clap tree exceeds the default test thread stack (HS2-H0MF53).
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || {
+                Cli::try_parse_from(std::iter::once("hotsheet-cli").chain(args.iter().copied()))
+                    .unwrap()
+                    .command
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn hs2_xyx602_launch_tool_is_optional_and_trailing_args_stay_the_tools() {
+        let Cmd::Launch { tool, args, .. } = parse(&["launch", "--", "--flag", "codex"]) else {
+            panic!("launch did not parse as launch");
+        };
+        assert_eq!(tool, None);
+        assert_eq!(args, ["--flag", "codex"]);
+        let Cmd::Launch { tool, args, .. } = parse(&["launch", "claude", "--", "--flag"]) else {
+            panic!("launch did not parse as launch");
+        };
+        assert_eq!(tool.as_deref(), Some("claude"));
+        assert_eq!(args, ["--flag"]);
+    }
+
+    #[test]
+    fn hs2_xyx602_trigger_and_work_tool_is_optional() {
+        let Cmd::Trigger(trigger) = parse(&["trigger", "--prompt", "hi"]) else {
+            panic!("trigger did not parse as trigger");
+        };
+        assert_eq!(trigger.tool, None);
+        let Cmd::Trigger(trigger) = parse(&["trigger", "codex"]) else {
+            panic!("trigger did not parse as trigger");
+        };
+        assert_eq!(trigger.tool.as_deref(), Some("codex"));
+        let Cmd::Work(work) = parse(&["work", "--max", "2"]) else {
+            panic!("work did not parse as work");
+        };
+        assert_eq!(work.tool, None);
     }
 }

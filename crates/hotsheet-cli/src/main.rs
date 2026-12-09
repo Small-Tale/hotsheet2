@@ -946,8 +946,12 @@ enum Cmd {
     /// Launch an interactive AI tool for a code project, opening every configured ticket
     /// source and routing permission requests through the machine-local project server.
     Launch {
-        /// The hook-capable tool to launch (currently `claude` or `codex`).
-        tool: String,
+        /// The hook-capable tool to launch (currently `claude` or `codex`). A named tool is
+        /// used as given and never falls back. Omit it to launch the first available
+        /// hook-capable tool in the saved AI order (`ai-settings`): the default, then its
+        /// backups, skipping a tool at its usage limit or one that cannot be prepared. The
+        /// tool that started is printed (HS2-XYX602).
+        tool: Option<String>,
         /// Project directory in which to run the tool (defaults to the current directory).
         #[arg(long)]
         project: Option<PathBuf>,
@@ -1768,26 +1772,109 @@ fn effective_ai_defaults(
     global: bool,
 ) -> Result<hotsheet_plugins::AiToolDefaults> {
     let tools = discovered_ai_tools();
-    let project = if global {
-        None
-    } else {
-        saved_ai_defaults(
-            &settings_for_cli(store, cwd),
-            hotsheet_ticketing::Scope::Local,
-            &tools,
-        )?
+    let project = (!global).then(|| settings_for_cli(store, cwd));
+    effective_ai_defaults_in(store, project.as_ref(), &tools)
+}
+
+/// [`effective_ai_defaults`] for already-discovered `tools`, reading the project's choice from
+/// `project` settings when given.
+fn effective_ai_defaults_in(
+    store: &Path,
+    project: Option<&hotsheet_ticketing::Settings>,
+    tools: &[hotsheet_plugins::AiToolDescriptor],
+) -> Result<hotsheet_plugins::AiToolDefaults> {
+    let project = match project {
+        Some(settings) => saved_ai_defaults(settings, hotsheet_ticketing::Scope::Local, tools)?,
+        None => None,
     };
     let saved = match project {
         Some(defaults) => Some(defaults),
         None => saved_ai_defaults(
             &hotsheet_ticketing::Settings::new(store),
             hotsheet_ticketing::Scope::Global,
-            &tools,
+            tools,
         )?,
     };
     saved
-        .or_else(|| hotsheet_plugins::default_ai_settings(&tools))
+        .or_else(|| hotsheet_plugins::default_ai_settings(tools))
         .ok_or_else(|| anyhow::anyhow!("no drivable AI tools are installed"))
+}
+
+/// HS2-XYX602: the saved provider order a command without a tool argument walks, limited to
+/// the installed tools `usable` accepts, and the installed tools' display names.
+fn default_launch_order(
+    store: &Path,
+    project: &hotsheet_ticketing::Settings,
+    usable: impl Fn(&hotsheet_plugins::AiToolDescriptor) -> bool,
+) -> Result<(
+    hotsheet_plugins::launch_order::LaunchOrder,
+    Vec<hotsheet_plugins::AiToolDescriptor>,
+)> {
+    let installed = discovered_ai_tools();
+    let saved = effective_ai_defaults_in(store, Some(project), &installed)?;
+    let usable_tools = installed
+        .iter()
+        .filter(|tool| usable(tool))
+        .cloned()
+        .collect::<Vec<_>>();
+    let entries = hotsheet_ticketing::orchestration::ToolCapacityRegistry::new(
+        &hotsheet_plugins::hotsheet_home(),
+    )
+    .entries()
+    .unwrap_or_default();
+    let now_ms = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis(),
+    )
+    .unwrap_or(u64::MAX);
+    Ok((
+        hotsheet_plugins::launch_order::ordered_launch_providers(
+            &saved,
+            &usable_tools,
+            &entries,
+            now_ms,
+        ),
+        installed,
+    ))
+}
+
+/// HS2-XYX602: print how a command without a tool argument chose its tool, on stderr so a
+/// streamed turn's stdout stays the tool's own output.
+fn report_default_launch(
+    outcome: &hotsheet_plugins::launch_order::LaunchOutcome,
+    started: &str,
+    installed: &[hotsheet_plugins::AiToolDescriptor],
+) {
+    let name = |id: &str| {
+        installed
+            .iter()
+            .find(|tool| tool.id == id)
+            .map(|tool| tool.display_name.clone())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| id.to_string())
+    };
+    for line in hotsheet_cli::default_tool::report_lines(outcome, started, name, local_reset_time) {
+        eprintln!("{line}");
+    }
+}
+
+/// A limit's reset time in this machine's time zone: the clock time today, else the date too.
+fn local_reset_time(until_ms: u64) -> String {
+    let Ok(at) = i64::try_from(until_ms)
+        .map_err(anyhow::Error::from)
+        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).map_err(anyhow::Error::from))
+    else {
+        return until_ms.to_string();
+    };
+    let zone = jiff::tz::TimeZone::system();
+    let at = at.to_zoned(zone.clone());
+    if at.date() == jiff::Timestamp::now().to_zoned(zone).date() {
+        at.strftime("%-I:%M %p").to_string()
+    } else {
+        at.strftime("%b %-d %-I:%M %p").to_string()
+    }
 }
 
 fn settings_for_cli(store: &Path, cwd: &Path) -> hotsheet_ticketing::Settings {

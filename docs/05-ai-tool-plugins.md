@@ -4383,8 +4383,9 @@ its limit." A default AI shell does the same (HS2-3NE8RA): `POST /terminals` `co
 provider with its own saved model and effort, and the terminal reply carries the started `tool`
 and the same `launch` outcome; the client names the tab from that tool ("Claude 1") and shows the
 same toast. Drive and first-turn limits (HS2-E0QB55), the
-Continue action on blocked chats and limit halts (HS2-NAR3Y0), and the CLI (HS2-XYX602) follow
-in their own slices.
+Continue action on blocked chats and limit halts (HS2-NAR3Y0) follow in their own slices. The CLI
+`launch`, `trigger` and `work` commands take the same order when their tool argument is omitted
+(HS2-XYX602, [13](13-drive-transport-interface.md) §13.13).
 
 Sync-repair launches follow the same order (HS2-ZX9CKC): the server and the
 headless CLI start the first configured, installed and allowed tool not already

@@ -481,6 +481,7 @@ one unavailable provider cannot hide another resumable conversation (HS2-YHQCS2)
 - Permission bridge: [05-ai-tool-plugins.md](05-ai-tool-plugins.md) §5.7
 - Testability + the fake agent: [12-code-organization-and-testing.md](12-code-organization-and-testing.md) §12.7.7
 - Messaging a live interactive session: §13.12 below
+- Choosing the tool for CLI `launch`, `trigger` and `work`: §13.13 below
 
 ## 13.12 Messaging a live interactive session (session push, HS2-PEJ962)
 
@@ -698,3 +699,33 @@ like this:
 The route, error codes, and connection action stay shared. A new reported adapter needs its
 mechanism in `is_reported_mechanism` and `adapter_for_reported`, plus a `[session_push]`
 section in its manifest.
+
+## 13.13 Choosing the tool for CLI `launch`, `trigger` and `work` (HS2-XYX602)
+
+The tool argument of `hotsheet-cli launch`, `trigger` and `work` is optional. Its meaning follows
+CHOICE 1 and CHOICE 4 of HS2-1D2JED:
+
+- **A named tool is an explicit pick.** `trigger codex` drives Codex, or fails with Codex's own
+  error; it never falls back to another tool, even when Codex is at its usage limit.
+- **Omitting the tool uses the saved AI order** (`hotsheet-cli ai-settings`: the project's
+  machine-local choice, else the machine-wide one, else the discovered default). The command
+  walks the default, then its backups, through the same pure order the server's default AI
+  sessions use (`hotsheet_plugins::launch_order`, [05](05-ai-tool-plugins.md) §5.11, "Default AI chats start on a backup"):
+  - A tool that is not installed is passed over. A tool whose machine capacity record is Limited
+    is skipped until its reset passes; Degraded and Unknown tools are tried.
+  - A tool whose launch cannot be prepared (not set up, no interactive launch) is passed over for
+    the next.
+  - When every tool is Limited, the default starts anyway, since the reading may be stale.
+- **The command prints the choice on stderr**: one line per tool passed over ("Claude Code is at
+  its usage limit until 3:40 PM; skipped it.") and one naming the tool that started ("Started
+  Codex from the saved AI tool order.", or "Every AI tool looks limited. Started Claude Code
+  anyway; it may stop at its limit.").
+
+Per command:
+
+- `launch` considers only tools with an interactive launch and a native permission hook (today
+  Claude and Codex), and passes `-- <args>` to whichever starts.
+- `trigger` and `work` use each tool's saved permission mode unless `--permission-mode` names one.
+  The saved project order comes from the `--project` checkout, else the current directory.
+- `work` chooses once, when the loop starts, and keeps that tool for every turn; switching tools
+  after a limit mid-loop belongs to HS2-E0QB55.
