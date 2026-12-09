@@ -1959,6 +1959,9 @@ pub(crate) struct RepositoryMonitorProbe {
     ignored: Mutex<Vec<std::path::PathBuf>>,
     /// Streams started (the first one and each replacement).
     streams: AtomicU64,
+    /// HS2-3YY505: Git-status reads by the start-up bridge, and by the live monitor.
+    bridge_reads: AtomicU64,
+    reads: AtomicU64,
     /// The directories the live stream leaves out.
     excluded: Mutex<Vec<std::path::PathBuf>>,
     /// HS2-BN9MMJ: an in-process stream that replaces the platform's, so a test does not
@@ -2014,6 +2017,18 @@ impl RepositoryMonitorProbe {
     #[cfg(test)]
     pub(crate) fn streams(&self) -> u64 {
         self.streams.load(Ordering::SeqCst)
+    }
+
+    /// HS2-3YY505: comparisons the start-up bridge finished (each announced any change).
+    #[cfg(test)]
+    pub(crate) fn bridge_reads(&self) -> u64 {
+        self.bridge_reads.load(Ordering::SeqCst)
+    }
+
+    /// HS2-3YY505: comparisons the live monitor finished (each announced any change).
+    #[cfg(test)]
+    pub(crate) fn reads(&self) -> u64 {
+        self.reads.load(Ordering::SeqCst)
     }
 
     #[cfg(test)]
@@ -2258,6 +2273,7 @@ pub(crate) fn run_native_repository_monitor_with(
                 announce_group_registry_change(&root, registries, &checkout_id, events, event_log);
                 announce_milestones_change(&root, registries, &checkout_id, events, event_log);
                 announce_repository_change(&root, &mut previous, &checkout_id, events, event_log);
+                probe.bridge_reads.fetch_add(1, Ordering::SeqCst);
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
         }
@@ -2384,6 +2400,7 @@ pub(crate) fn run_native_repository_monitor_with(
             announce_milestones_change(&root, registries, &checkout_id, events, event_log);
         }
         announce_repository_change(&root, &mut previous, &checkout_id, events, event_log);
+        probe.reads.fetch_add(1, Ordering::SeqCst);
         // Events without a status change are usually new ignored output; a status change may
         // be a `.gitignore` edit or a forced add that stops Git ignoring a directory. Either
         // way, learn the ignored set again (HS2-2HZN2C; before, only the first case).
@@ -3519,6 +3536,8 @@ mod watcher_tests {
         worker: Option<std::thread::JoinHandle<()>>,
         /// HS2-GMYHNT: what the monitor's handle would ask a catch-up through.
         catch_up: super::RepositoryCatchUp,
+        /// HS2-3YY505: what the monitor has done.
+        probe: Arc<super::RepositoryMonitorProbe>,
     }
 
     impl Drop for InProcessRepositoryMonitor {
@@ -3552,6 +3571,27 @@ mod watcher_tests {
         stream: &hotsheet_jobs::watch::InProcessStream,
         registries: super::RegistryObservation,
     ) -> InProcessRepositoryMonitor {
+        let monitor = spawn_in_process_monitor(root, checkout_id, events, stream, registries);
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while monitor.probe.streams() == 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the in-process stream never started"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        monitor
+    }
+
+    /// [`in_process_monitor_observing`] without waiting for the stream to start, so a test
+    /// can hold that start (HS2-3YY505).
+    fn spawn_in_process_monitor(
+        root: &std::path::Path,
+        checkout_id: &str,
+        events: tokio::sync::broadcast::Sender<super::ChangeEvent>,
+        stream: &hotsheet_jobs::watch::InProcessStream,
+        registries: super::RegistryObservation,
+    ) -> InProcessRepositoryMonitor {
         let (stop_tx, stop_rx) = std::sync::mpsc::channel();
         let catch_up = super::RepositoryCatchUp::default();
         let thread_catch_up = catch_up.clone();
@@ -3574,20 +3614,139 @@ mod watcher_tests {
                 &thread_probe,
             );
         });
-        let monitor = InProcessRepositoryMonitor {
+        InProcessRepositoryMonitor {
             stop: stop_tx,
             worker: Some(worker),
             catch_up,
-        };
-        let deadline = std::time::Instant::now() + Duration::from_secs(30);
-        while probe.streams() == 0 {
+            probe,
+        }
+    }
+
+    /// How long a slow-start test waits for an outcome on the in-process stream
+    /// (HS2-3YY505): the bridge's 750 ms rounds and the monitor's settle many times over.
+    const SLOW_START_BOUND: Duration = Duration::from_secs(30);
+
+    fn wait_for_monitor(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = std::time::Instant::now() + SLOW_START_BOUND;
+        while !done() {
             assert!(
                 std::time::Instant::now() < deadline,
-                "the in-process stream never started"
+                "timed out waiting for {what}"
             );
             std::thread::sleep(Duration::from_millis(20));
         }
-        monitor
+    }
+
+    /// HS2-3YY505: while the native stream's start is held (a busy `fseventsd` holding
+    /// FSEventStreamStart), the Git-status bridge announces a working-tree change before
+    /// any stream exists, and announces it once: neither its next round nor the comparison
+    /// that follows the stream's start repeats it. Once the stream is live the bridge reads
+    /// no more, and a change the stream reports is announced once.
+    #[tokio::test]
+    async fn hs2_3yy505_the_repository_bridge_covers_a_slow_stream_start_then_stops() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = &hotsheet_sync::paths::canonicalize(dir.path()).unwrap();
+        git(root, &["init", "--quiet"]);
+        let (events, _) = tokio::sync::broadcast::channel(16);
+        let mut receiver = events.subscribe();
+        let stream = hotsheet_jobs::watch::InProcessStream::default();
+        let gate = stream.hold_starts();
+        let monitor =
+            spawn_in_process_monitor(root, "checkout-slow", events, &stream, Default::default());
+        assert!(
+            gate.wait_for_waiting(1, SLOW_START_BOUND),
+            "the monitor starts its stream"
+        );
+        let probe = monitor.probe.clone();
+
+        std::fs::write(
+            root.join("before-live.txt"),
+            "written while the stream starts",
+        )
+        .unwrap();
+        let event = tokio::time::timeout(SLOW_START_BOUND, receiver.recv())
+            .await
+            .expect("the bridge announced a change made while the stream started")
+            .unwrap();
+        assert_eq!(event.kind, "repository_changed");
+        assert_eq!(event.store, "checkout-slow");
+        assert_eq!(probe.streams(), 0, "announced before any stream started");
+        assert_eq!(stream.starts(), 0);
+        // A whole bridge round after the announcing one finds nothing new.
+        let announced_by = probe.bridge_reads();
+        wait_for_monitor("another bridge round", || {
+            probe.bridge_reads() >= announced_by + 2
+        });
+        assert!(
+            receiver.try_recv().is_err(),
+            "the bridge announced one change twice"
+        );
+
+        gate.open();
+        wait_for_monitor("the comparison that follows the stream's start", || {
+            probe.streams() == 1 && probe.reads() >= 1
+        });
+        assert!(
+            receiver.try_recv().is_err(),
+            "the live monitor repeated a change the bridge announced"
+        );
+        let bridge_reads = probe.bridge_reads();
+
+        std::fs::write(root.join("after-live.txt"), "reported by the stream").unwrap();
+        stream.changed(&root.join("after-live.txt"));
+        let event = tokio::time::timeout(SLOW_START_BOUND, receiver.recv())
+            .await
+            .expect("the live stream's change was announced")
+            .unwrap();
+        assert_eq!(event.kind, "repository_changed");
+        let reads = probe.reads();
+        assert!(reads >= 2);
+        assert!(receiver.try_recv().is_err(), "one change, one announcement");
+        assert_eq!(
+            probe.bridge_reads(),
+            bridge_reads,
+            "the bridge stopped once the stream was live"
+        );
+        assert_eq!(probe.streams(), 1);
+        drop(monitor);
+    }
+
+    /// HS2-3YY505: a monitor stopped while its stream's start is held exits without waiting
+    /// for that start, and the stream that starts afterwards is dropped at once: no thread
+    /// waits on the monitor and no registration outlives it.
+    #[test]
+    fn hs2_3yy505_stopping_the_repository_monitor_mid_start_leaks_no_thread_or_watcher() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = &hotsheet_sync::paths::canonicalize(dir.path()).unwrap();
+        git(root, &["init", "--quiet"]);
+        let (events, _) = tokio::sync::broadcast::channel(16);
+        let stream = hotsheet_jobs::watch::InProcessStream::default();
+        let gate = stream.hold_starts();
+        let monitor =
+            spawn_in_process_monitor(root, "checkout-stop", events, &stream, Default::default());
+        assert!(gate.wait_for_waiting(1, SLOW_START_BOUND));
+        let probe = monitor.probe.clone();
+        // Dropping stops the monitor and joins its thread.
+        let (stopped_tx, stopped) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(monitor);
+            let _ = stopped_tx.send(());
+        });
+        stopped
+            .recv_timeout(SLOW_START_BOUND)
+            .expect("the monitor thread exited while its stream start was held");
+        assert_eq!(gate.waiting(), 1, "the start is still held");
+        assert_eq!(probe.streams(), 0);
+
+        gate.open();
+        wait_for_monitor("the late stream to start and be dropped", || {
+            stream.starts() == 1 && stream.watched().is_empty()
+        });
+        assert_eq!(
+            probe.streams(),
+            0,
+            "the stopped monitor never took the stream"
+        );
     }
 
     /// The native monitor announces working-tree and commit changes, but not ignored build
@@ -5773,6 +5932,13 @@ mod in_process_native {
         /// HS2-R72NB4: makes the next stop block, as a backlogged `fseventsd` does: the
         /// stopping watcher reports that it entered, then waits to be released.
         stop_gate: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
+        /// HS2-3YY505: makes the next start block, as a busy `fseventsd` holds
+        /// FSEventStreamStart: the starting watcher reports that it entered, then waits to
+        /// be released.
+        start_gate: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
+        /// HS2-3YY505: streams started, and those not yet stopped.
+        starts: usize,
+        live: usize,
     }
 
     struct InProcessWatcher(InProcessStream);
@@ -5784,6 +5950,11 @@ mod in_process_native {
                 let _ = entered.send(());
                 let _ = release.recv();
             }
+            // A stopped stream drops its handler, as the platform's does (HS2-3YY505).
+            let mut state = self.0.0.lock().unwrap();
+            state.live -= 1;
+            state.handler = None;
+            state.watched.clear();
         }
     }
 
@@ -5818,7 +5989,16 @@ mod in_process_native {
         pub(super) fn hooks(&self) -> Option<(super::NativeStreamFactory, super::ProbeObserver)> {
             let stream = self.clone();
             let factory: super::NativeStreamFactory = Box::new(move |handler| {
-                stream.0.lock().unwrap().handler = Some(handler);
+                let gate = stream.0.lock().unwrap().start_gate.take();
+                if let Some((entered, release)) = gate {
+                    let _ = entered.send(());
+                    let _ = release.recv();
+                }
+                let mut state = stream.0.lock().unwrap();
+                state.handler = Some(handler);
+                state.starts += 1;
+                state.live += 1;
+                drop(state);
                 Ok(Box::new(InProcessWatcher(stream)) as super::NativeWatcher)
             });
             let stream = self.clone();
@@ -5868,6 +6048,23 @@ mod in_process_native {
 
         pub(super) fn registrations(&self) -> usize {
             self.0.lock().unwrap().registrations
+        }
+
+        /// Make the next start block until the returned sender sends or drops; the receiver
+        /// reports when that start began (HS2-3YY505).
+        pub(super) fn block_next_start(
+            &self,
+        ) -> (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>) {
+            let (entered_tx, entered) = std::sync::mpsc::channel();
+            let (release, release_rx) = std::sync::mpsc::channel();
+            self.0.lock().unwrap().start_gate = Some((entered_tx, release_rx));
+            (release, entered)
+        }
+
+        /// Streams started so far, and those still running (HS2-3YY505).
+        pub(super) fn streams(&self) -> (usize, usize) {
+            let state = self.0.lock().unwrap();
+            (state.starts, state.live)
         }
 
         /// Make the next stop block until the returned sender sends or drops; the
@@ -6333,6 +6530,143 @@ mod stream_proof_tests {
             .recv_timeout(IN_PROCESS_BOUND)
             .expect("the stream is still stopped, off the dropping thread");
         drop(release);
+    }
+
+    /// Announcements received so far, by ticket id; an aggregate invalidation (a reconcile
+    /// that changed the index, which makes every client reread it) counts under `""`
+    /// (HS2-3YY505).
+    fn announced(
+        changes: &mut tokio::sync::broadcast::Receiver<crate::ChangeEvent>,
+        counts: &mut std::collections::HashMap<String, usize>,
+    ) {
+        while let Ok(event) = changes.try_recv() {
+            *counts.entry(event.id).or_default() += 1;
+        }
+    }
+
+    /// HS2-3YY505: while the native stream's start is held (a busy `fseventsd` holding
+    /// FSEventStreamStart), the bridge window indexes and announces a write, and the index
+    /// goes live through it. Which of the bridge's two re-checks gets there first (its
+    /// reconcile, announced as an aggregate invalidation, or its poll, announced per
+    /// ticket) is timing, so either counts. The ticket is announced per ticket at most once.
+    /// Once the start returns, the stream is proven, the bridge retires, and the reconcile
+    /// that follows announces nothing again; a write the live stream reports is announced
+    /// once.
+    #[test]
+    fn hs2_3yy505_the_store_bridge_covers_a_slow_stream_start_without_repeating_itself() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("store");
+        let store = FsStore::init(&root, &StoreMetadata::new("HS")).unwrap();
+        let state = crate::AppState::new(store.clone(), "secret".into()).unwrap();
+        let mut changes = state.events.subscribe();
+        let target = super::default_watch_target(&state);
+        let entry = target.entry.clone();
+        let freshness = entry.freshness.clone();
+        let stream = InProcessStream::default();
+        let (release_start, start_entered) = stream.block_next_start();
+        let handle = super::spawn_watcher_in_scope_with_startup_hooks(
+            target,
+            WatcherBackend::Recommended,
+            Arc::new(TicketsWatchScope::for_store(&root)),
+            super::StartupHooks {
+                stream: stream.hooks(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        start_entered
+            .recv_timeout(IN_PROCESS_BOUND)
+            .expect("the watcher starts its stream");
+        assert!(handle.native_bridge_held(), "the bridge covers the start");
+
+        let early = create(&store, "written while the stream starts");
+        wait_within_bound("the bridge to index the early write", || {
+            freshness.in_sync() && indexed(&entry, &early)
+        });
+        let early_id = early.id.to_string();
+        let mut counts = std::collections::HashMap::new();
+        wait_within_bound("the bridge window to announce the early write", || {
+            announced(&mut changes, &mut counts);
+            counts.contains_key(&early_id) || counts.contains_key("")
+        });
+        assert_eq!(stream.streams(), (0, 0), "no stream has started yet");
+        assert!(handle.native_bridge_held());
+        let aggregates = counts.get("").copied().unwrap_or(0);
+        assert!(
+            aggregates <= 1,
+            "one reconcile indexed the write: {counts:?}"
+        );
+
+        drop(release_start);
+        wait_within_bound(
+            "the started stream to be proven and retire the bridge",
+            || stream.streams() == (1, 1) && !handle.native_bridge_held() && freshness.in_sync(),
+        );
+        let late = create(&store, "reported by the live stream");
+        stream.wrote(&store, &late);
+        wait_within_bound("the live stream to index a later write", || {
+            indexed(&entry, &late)
+        });
+        // A verification lands after every resync queued before it, including the one that
+        // followed the bridge's retirement.
+        assert!(freshness.verify(IN_PROCESS_BOUND));
+        announced(&mut changes, &mut counts);
+        assert!(
+            counts.get(&early_id).copied().unwrap_or(0) <= 1,
+            "the early write is announced per ticket at most once: {counts:?}"
+        );
+        assert_eq!(
+            counts.get("").copied().unwrap_or(0),
+            aggregates,
+            "the live stream's reconcile announced the bridged index again: {counts:?}"
+        );
+        assert_eq!(
+            counts.get(&late.id.to_string()),
+            Some(&1),
+            "the later write is announced once: {counts:?}"
+        );
+        drop(handle);
+    }
+
+    /// HS2-3YY505: a watcher dropped while its stream's start is held leaks nothing. Once
+    /// the start returns, the supervisor discards the stream, and every thread that fed the
+    /// index (the supervisor, the bridge's poller and the watch loop) exits.
+    #[test]
+    fn hs2_3yy505_dropping_the_store_watcher_mid_start_leaks_no_thread_or_watcher() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("store");
+        let store = FsStore::init(&root, &StoreMetadata::new("HS")).unwrap();
+        let state = crate::AppState::new(store, "secret".into()).unwrap();
+        let target = super::default_watch_target(&state);
+        let freshness = target.entry.freshness.clone();
+        // What holds the store's freshness once the watcher's threads have dropped theirs
+        // (the target goes to the watch loop).
+        let idle = Arc::strong_count(&freshness) - 1;
+        let stream = InProcessStream::default();
+        let (release_start, start_entered) = stream.block_next_start();
+        let handle = super::spawn_watcher_in_scope_with_startup_hooks(
+            target,
+            WatcherBackend::Recommended,
+            Arc::new(TicketsWatchScope::for_store(&root)),
+            super::StartupHooks {
+                stream: stream.hooks(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        start_entered
+            .recv_timeout(IN_PROCESS_BOUND)
+            .expect("the watcher starts its stream");
+        assert!(handle.native_bridge_held());
+        drop(handle);
+        drop(release_start);
+        wait_within_bound("the late stream to start and stop", || {
+            stream.streams() == (1, 0)
+        });
+        wait_within_bound("every watcher thread to exit", || {
+            Arc::strong_count(&freshness) == idle
+        });
+        assert!(!freshness.has_verifier());
     }
 
     /// A registration that never reports a probe (an `fseventsd` backlog) is covered by

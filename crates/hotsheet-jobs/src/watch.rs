@@ -31,7 +31,7 @@ use backend::Watcher;
 pub use backend::{Error, Event, EventKind, RecursiveMode, event};
 
 /// HS2-BN9MMJ: the in-process stand-in for the platform's file-event service.
-pub use crate::in_process_stream::InProcessStream;
+pub use crate::in_process_stream::{InProcessStream, StartGate};
 
 /// HS2-JP9ZBH (HS2-9GGNQQ): a raw platform stream for the `fseventsd` round-trip pre-flight of
 /// real-stream tests in crates that have no watcher library of their own (HS2-N1QDZW keeps
