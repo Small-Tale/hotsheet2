@@ -329,7 +329,7 @@ test('HS2-VK3FC7 configures the Ubuntu archive before both browser shard install
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const shard = ci.slice(ci.indexOf('\n  browser-full:'), ci.indexOf('\n  browser-full-report:'));
   const archive = shard.indexOf('run: bash .github/scripts/prefer-ubuntu-archive.sh');
-  const native = shard.indexOf('sudo apt-get');
+  const native = shard.indexOf('run: bash .github/scripts/apt-install-retry.sh libdav1d-dev');
   const browser = shard.indexOf('npx playwright install --with-deps chromium webkit');
   assert.ok(native > archive && archive >= 0, 'configure APT before fetching native build dependencies');
   assert.ok(browser > native, 'install browser dependencies after native build dependencies');
@@ -632,11 +632,9 @@ test('HS2-V1EKWV reclaim keeps named binaries, linker inputs, and JUnit', { skip
 });
 
 test('HS2-G172SG installs both Linux native dependency sets through the bounded retry helper', () => {
-  const nativeApt = workflow
-    .split('\n')
-    .filter((line) => /\bapt-get\b/u.test(line) && !line.includes('fonts-liberation'));
-  assert.deepEqual(nativeApt, [], 'native dependency steps call .github/scripts/apt-install-retry.sh');
-  const steps = workflow.split(/\n(?= {6}- name: )/u).filter((step) => step.includes('apt-install-retry.sh'));
+  const steps = workflow
+    .split(/\n(?= {6}- name: )/u)
+    .filter((step) => step.includes('apt-install-retry.sh libdav1d-dev'));
   assert.equal(steps.length, 2, 'the core and Tauri Linux legs both use the helper');
   for (const step of steps) {
     assert.match(step, /if: matrix\.os == 'linux'/u);
@@ -727,3 +725,42 @@ test(
     assert.deepEqual(empty.calls, []);
   },
 );
+
+// HS2-RHH42B: the per-commit gate and the Platforms font step install through the same helper,
+// so a mid-publish mirror 404 is retried everywhere rather than failing a single-shot apt-get.
+test('HS2-RHH42B leaves no single-shot apt-get install in ci.yml or platforms.yml', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const expected = { 'ci.yml': 6, 'platforms.yml': 3 };
+  for (const [name, text] of [
+    ['ci.yml', ci],
+    ['platforms.yml', workflow],
+  ]) {
+    const raw = text.split('\n').filter((line) => /\bapt-get\s+(\S+\s+)*(install|update)\b/u.test(line));
+    // Comments may name apt-get; no command line may run it.
+    assert.deepEqual(
+      raw.filter((line) => !line.trimStart().startsWith('#')),
+      [],
+      `${name}: install apt packages through .github/scripts/apt-install-retry.sh`,
+    );
+    assert.doesNotMatch(text, /^\s+[^#\n]*\bsudo apt(-get)? /mu, `${name}: no direct sudo apt command`);
+    const steps = text.split(/\n(?= {6}- name: )/u).filter((step) => step.includes('apt-install-retry.sh'));
+    assert.equal(steps.length, expected[name], `${name}: every apt step uses the helper`);
+    for (const step of steps) {
+      // The helper bounds each command; the step bound caps three attempts and the backoff.
+      assert.match(step, /\n {8}timeout-minutes: 30\n/u, `${name}: ${step.split('\n')[0].trim()} has a step bound`);
+      assert.match(step, /bash \.github\/scripts\/apt-install-retry\.sh [a-z0-9]/u);
+    }
+  }
+  // The check job's Secret Service packages install with its native step, before the tests.
+  const check = ci.slice(ci.indexOf('\n  check:'), ci.indexOf('\n  windows-cfg:'));
+  const install = check.indexOf('apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm zsh libsecret-tools');
+  assert.ok(install > 0 && install < check.indexOf('cargo nextest run --all-features'));
+  for (const [job, text] of [
+    ['ci.yml browser-full', ci.slice(ci.indexOf('\n  browser-full:'))],
+    ['platforms.yml core', workflow],
+  ]) {
+    const font = text.indexOf('apt-install-retry.sh fonts-liberation');
+    assert.ok(font > 0, `${job}: installs fonts-liberation through the helper`);
+    assert.ok(font < text.indexOf('cp .github/fontconfig/fonts.conf'), `${job}: install the font before pinning it`);
+  }
+});

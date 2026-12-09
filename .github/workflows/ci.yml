@@ -50,10 +50,11 @@ jobs:
       - name: Prefer the Ubuntu archive for Playwright dependencies
         run: bash .github/scripts/prefer-ubuntu-archive.sh
 
+      # HS2-RHH42B: every apt install goes through the bounded retry helper (HS2-G172SG), because a
+      # mid-publish Ubuntu mirror can answer 404 for a package its fresh index lists.
       - name: Install native fixture build dependencies
-        run: |
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- update
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- install -y libdav1d-dev meson ninja-build cmake nasm
+        timeout-minutes: 30
+        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm
 
       - name: Install Playwright WebKit and Linux dependencies
         working-directory: clients/web
@@ -129,10 +130,10 @@ jobs:
 
       - name: Install the AVIF decoder
         # These are Ubuntu packages; unrelated runner-image sources can fail independently.
-        # The local gate isolation regression starts an interactive Zsh (HS2-XM6M6M).
-        run: |
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- update
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- install -y libdav1d-dev meson ninja-build cmake nasm zsh
+        # The local gate isolation regression starts an interactive Zsh (HS2-XM6M6M). The Test
+        # step's Secret Service packages install here too, so every apt fetch retries (HS2-RHH42B).
+        timeout-minutes: 30
+        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm zsh libsecret-tools gnome-keyring dbus-user-session
 
       - name: Format
         run: cargo fmt --all --check
@@ -148,7 +149,6 @@ jobs:
 
       - name: Test
         run: |
-          sudo apt-get install -y libsecret-tools gnome-keyring dbus-user-session
           dbus-run-session -- bash .github/scripts/with-secret-service.sh cargo nextest run --all-features
 
       # Node side: the migrator + the cross-language conformance test (docs/12 §12.7).
@@ -379,9 +379,8 @@ jobs:
 
       - name: Install the AVIF decoder
         # These are Ubuntu packages; unrelated runner-image sources can fail independently.
-        run: |
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- update
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- install -y libdav1d-dev meson ninja-build cmake nasm libsecret-tools gnome-keyring dbus-user-session
+        timeout-minutes: 30
+        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm libsecret-tools gnome-keyring dbus-user-session
 
       - name: Install git-filter-repo for compaction tests
         run: |
@@ -495,9 +494,8 @@ jobs:
 
       - name: Install the AVIF decoder
         # These are Ubuntu packages; unrelated runner-image sources can fail independently.
-        run: |
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- update
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- install -y libdav1d-dev meson ninja-build cmake nasm libsecret-tools gnome-keyring dbus-user-session
+        timeout-minutes: 30
+        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm libsecret-tools gnome-keyring dbus-user-session
 
       - name: Build the CLI and server that the real-server flows spawn
         run: cargo build -p hotsheet-cli -p hotsheet-server --bins --features hotsheet-aitools/test-permission-vault
@@ -551,8 +549,9 @@ jobs:
       # The runner's default sans-serif, DejaVu Sans, sets text about 15% wider than the macOS
       # and Windows UI fonts the layout specs are calibrated against (HS2-6H4M85).
       - name: Pin the browsers' UI font to metric-compatible Liberation Sans
+        timeout-minutes: 30
         run: |
-          sudo apt-get install -y fonts-liberation
+          bash .github/scripts/apt-install-retry.sh fonts-liberation
           mkdir -p ~/.config/fontconfig
           cp .github/fontconfig/fonts.conf ~/.config/fontconfig/fonts.conf
           fc-match system-ui | grep -q 'Liberation Sans'
@@ -726,9 +725,8 @@ jobs:
         run: bash .github/scripts/prefer-ubuntu-archive.sh
 
       - name: Install the AVIF decoder
-        run: |
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- update
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- install -y libdav1d-dev meson ninja-build cmake nasm
+        timeout-minutes: 30
+        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm
 
       # hotsheet-cli's bins include hotsheet-migrate, which the migration suite runs.
       - name: Build the CLI, server and migrate binaries the suites spawn

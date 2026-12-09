@@ -1226,7 +1226,13 @@ fast for an idle client. Two rules follow:
   per-language thresholds in `migrator/vitest.config.mjs`) + lint + the cross-language
   conformance. Ubuntu AVIF build dependencies are installed using Ubuntu package
   sources only, so unrelated runner-image apt mirrors cannot block these jobs
-  (HS2-EFZZE8). A separate **`coverage` job** collects Rust coverage once
+  (HS2-EFZZE8). Every ci.yml apt install (the AVIF build dependencies, Zsh, the
+  Secret Service packages, which the `check` job now installs with its native step,
+  and `fonts-liberation`) runs through `.github/scripts/apt-install-retry.sh` under a
+  30-minute step bound, so a mid-publish mirror 404 is retried with a fresh
+  `apt-get update` instead of failing the gate; `scripts/platform-matrix.test.mjs`
+  rejects any direct `apt-get install` or `update` in ci.yml and platforms.yml
+  (HS2-RHH42B, following HS2-G172SG). A separate **`coverage` job** collects Rust coverage once
   (`cargo llvm-cov nextest --no-report`), uploads an lcov artifact (a _separate_
   per-language summary, not one merged lcov), and **gates** on a conservative line
   floor (`report --fail-under-lines`). The coverage job builds with debug line
@@ -1275,7 +1281,7 @@ fast for an idle client. Two rules follow:
   the isolated fixture build. That suite runs in Chromium; WebKit runs only in the specs that
   launch it (see the browser engine matrix, HS2-HW6VED). Every suite runs even when an
   earlier one fails, the Rust suite runs every test after its first failure (HS2-D4HJZC), and each target uploads its JUnit and JSON reports and Playwright
-  failure output as `platform-reports-<target>`. The Linux targets free unused preinstalled toolchains before the cache restore (`.github/scripts/free-runner-disk.sh`) and, after the Rust suite and its profile, reclaim clippy output, incremental caches and test executables with `.github/scripts/free-rust-test-output.sh`, logging `df -h /` before and after and again before the browser suite, because one runner disk holds every suite (HS2-P9S2VT). The Linux core and Tauri jobs install their native apt dependencies with `.github/scripts/apt-install-retry.sh`: up to three attempts, each running `apt-get update` again before `install`, because a mid-publish Ubuntu mirror can answer 404 for packages its fresh index lists (Platforms run `48130136854`). Each apt command is bounded at 8 minutes and the step at 30; a timeout ends the step instead of retrying, as for the Playwright installs, and the last failed attempt reports a `::error::` (HS2-G172SG). Windows targets install dav1d from vcpkg
+  failure output as `platform-reports-<target>`. The Linux targets free unused preinstalled toolchains before the cache restore (`.github/scripts/free-runner-disk.sh`) and, after the Rust suite and its profile, reclaim clippy output, incremental caches and test executables with `.github/scripts/free-rust-test-output.sh`, logging `df -h /` before and after and again before the browser suite, because one runner disk holds every suite (HS2-P9S2VT). The Linux core and Tauri jobs install their native apt dependencies, and the core job its `fonts-liberation` UI font (HS2-RHH42B), with `.github/scripts/apt-install-retry.sh`: up to three attempts, each running `apt-get update` again before `install`, because a mid-publish Ubuntu mirror can answer 404 for packages its fresh index lists (Platforms run `48130136854`). Each apt command is bounded at 8 minutes and the step at 30; a timeout ends the step instead of retrying, as for the Playwright installs, and the last failed attempt reports a `::error::` (HS2-G172SG). Windows targets install dav1d from vcpkg
   with the `x64-windows-static-md` or `arm64-windows-static-md` triplet. The Windows
   arm64 core and Tauri jobs install a commit-pinned, SHA-256-verified
   `gas-preprocessor.pl` for dav1d's MSVC ARM assembly (HS2-BCCF8J). Windows targets
