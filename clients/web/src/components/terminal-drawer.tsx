@@ -15,6 +15,7 @@ import { StateBanner } from '@kerfjs/ui/state-banner';
 import { TabBar } from '@kerfjs/ui/tab-bar';
 import { TabBarItem } from '@kerfjs/ui/tab-bar-item';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
+import type { ReadonlySignal } from 'kerfjs';
 import type { SafeHtml } from 'kerfjs/jsx-runtime';
 import {
   ALargeSmall,
@@ -82,7 +83,8 @@ export interface TerminalDrawerChatTab {
    */
   toolbar?: SafeHtml;
   busy?: boolean;
-  summary?: string;
+  /** The grid tile's summary; a running turn's is a value hole the turn clock advances (HS2-AP0W1V). */
+  summary?: string | ReadonlySignal<string>;
   error?: string;
   /** The chat's active permission mode (HS2-NHRDMW), shown as a shield on its tab. */
   permissionMode?: { label: string; warning?: string };

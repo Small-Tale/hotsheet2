@@ -44765,8 +44765,9 @@ test('streams output into its own bubble without re-rendering the app per chunk 
   await expect(bubble).toContainText('Paragraph 12 of the streamed answer');
   expect(await transcript.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
   await expect.poll(atEnd).toBe(true);
-  // Twelve chunks over about 0.6 s render the app at most for the trailing catch-up and the turn clock.
-  expect((await renderMetrics(page))?.passes).toBeLessThanOrEqual(2);
+  // Twelve chunks over about 0.6 s render the app not at all: neither a trailing catch-up nor the turn
+  // clock renders it, since the time text and tile summaries are value holes (HS2-AP0W1V).
+  expect((await renderMetrics(page))?.passes).toBe(0);
   expect(
     await bubble.evaluate(
       (element) => element === (window as typeof window & { __streamBubble?: Element }).__streamBubble,
@@ -44801,6 +44802,72 @@ test('streams output into its own bubble without re-rendering the app per chunk 
     ...Array.from({ length: 20 }, (_, index) => chunk(index + 1).trim()),
   ]);
   await expect.poll(atEnd).toBe(true);
+});
+
+// HS2-AP0W1V: the running-turn clock advances the progress line's elapsed and last-activity text in
+// place, as Kerf value holes, instead of re-rendering the whole app once a second.
+test('advances a running turn clock without re-rendering the app each second (HS2-AP0W1V)', async ({ page }) => {
+  await mockProject(page);
+  let connectionId: string | undefined,
+    cursor = 0;
+  const sockets: import('@playwright/test').WebSocketRoute[] = [];
+  await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
+  page.on('request', (request) => {
+    const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
+    if (match && request.method() === 'POST') connectionId = decodeURIComponent(match[1]);
+  });
+  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
+    sockets.push(route);
+    route.onClose(() => {
+      const index = sockets.indexOf(route);
+      if (index >= 0) sockets.splice(index, 1);
+    });
+  });
+  await page.goto('/');
+  await openMockedProject(page);
+  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+  const drawer = page.locator('[data-component="terminal-drawer"]');
+  await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+  await drawer.locator('[data-terminal-drawer-create]').getByText('AI Chat').click();
+  const composer = drawer.getByRole('textbox', { name: 'Message Codex' });
+  await composer.fill('Think for a while before answering');
+  await composer.press('Enter');
+  await expect.poll(() => connectionId).toBeTruthy();
+  const line = drawer.locator('.ai-conversation__composer .ai-conversation__turn-progress');
+  await expect(line).toHaveAttribute('data-state', 'working');
+  const elapsed = async () => Number((/Working · (\d+)s/u.exec((await line.textContent()) ?? '') ?? [])[1]);
+  // Let the send's own renders settle before counting.
+  await page.waitForTimeout(1_200);
+  await resetRenderMetrics(page);
+  await line.evaluate((element) => {
+    (window as typeof window & { __progressLine?: Element }).__progressLine = element;
+  });
+  const start = await elapsed();
+  // The clock still advances the line: at least three ticks pass.
+  await expect.poll(elapsed, { timeout: 6_000 }).toBeGreaterThanOrEqual(start + 3);
+  await expect(line).toContainText(/Working · \d+s · last activity/u);
+  // Before HS2-AP0W1V each tick rendered the whole app; now none does.
+  expect((await renderMetrics(page))?.passes).toBe(0);
+  expect(
+    await line.evaluate(
+      (element) => element === (window as typeof window & { __progressLine?: Element }).__progressLine,
+    ),
+  ).toBe(true);
+  // The turn's done event is a real state change, so it still renders the app.
+  cursor += 1;
+  sockets[0].send(
+    JSON.stringify({
+      cursor,
+      store: '/work/demo.hs2',
+      kind: 'turn_event',
+      id: connectionId,
+      slug: 'codex',
+      turn: { connection_id: connectionId, event: { type: 'done', reason: 'completed' } },
+    }),
+  );
+  await expect.poll(async () => (await renderMetrics(page))?.passes ?? 0).toBeGreaterThan(0);
 });
 
 test('keeps an accepted new conversation turn streaming after an older idle connection snapshot resolves (HS2-AZVE3P)', async ({

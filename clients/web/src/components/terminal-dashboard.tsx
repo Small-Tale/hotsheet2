@@ -10,6 +10,7 @@ import { PopupMenu, type PopupMenuEntry } from '@kerfjs/ui/popup-menu';
 import { Text } from '@kerfjs/ui/text';
 import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
+import { computed, type ReadonlySignal } from 'kerfjs';
 import {
   CircleCheck,
   ExternalLink,
@@ -103,7 +104,8 @@ export interface WorkspaceGridChat {
   name: string;
   tool: string;
   busy?: boolean;
-  summary?: string;
+  /** A running turn's summary is a value hole the turn clock advances in place (HS2-AP0W1V). */
+  summary?: string | ReadonlySignal<string>;
 }
 
 /** Phone-only presentation of the magnified terminal (HS2-WMN626): the overlay tracks the visual
@@ -198,6 +200,14 @@ export function createDedicatedTerminalTileViewport(projectId: string, terminalI
   return element;
 }
 
+/** A chat tile's preview text; a running turn's summary stays a value hole (HS2-AP0W1V). */
+function chatTileSummary(chat: WorkspaceGridChat) {
+  const fallback = `Open ${chat.name} to continue the conversation.`,
+    summary = chat.summary;
+  if (summary === undefined || typeof summary === 'string') return summary || fallback;
+  return <span>{computed(() => summary.value || fallback)}</span>;
+}
+
 function WorkspaceGridChatCard({ chat, previewScale = 1 }: { chat: WorkspaceGridChat; previewScale?: number }) {
   const key = chatKeyFor(chat),
     state = chat.busy ? 'Working' : 'Ready',
@@ -231,7 +241,7 @@ function WorkspaceGridChatCard({ chat, previewScale = 1 }: { chat: WorkspaceGrid
               <strong>{chat.tool} AI Chat</strong>
             </Text>
             <Text variant="p" size="medium" tone="quiet" wrap="anywhere" maxLines={3} flush>
-              {chat.summary || `Open ${chat.name} to continue the conversation.`}
+              {chatTileSummary(chat)}
             </Text>
           </div>
         </div>

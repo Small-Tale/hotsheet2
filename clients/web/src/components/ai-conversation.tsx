@@ -67,6 +67,11 @@ export interface AIConversationProps {
   progress?: string;
   /** The running turn's elapsed time, last activity, and in-flight tool or stuck state (HS2-XV1VCR). */
   turnProgress?: ConversationTurnProgress;
+  /**
+   * The progress line's text as a value hole the turn clock advances in place, so a running turn
+   * does not re-render the app each second (HS2-AP0W1V). Without it the line shows `turnProgress.label`.
+   */
+  turnProgressLabel?: ReadonlySignal<string>;
   interruptible: boolean;
   permissions?: PermissionItem[];
   activity?: ConversationActivity[];
@@ -383,11 +388,13 @@ export function embeddedComposerLayout(availableHeight: number | undefined): {
  */
 function ConversationTurnProgressLine({
   progress,
+  label,
   tool,
   interruptible,
   compact = false,
 }: {
   progress: ConversationTurnProgress;
+  label?: ReadonlySignal<string>;
   tool: string;
   interruptible: boolean;
   compact?: boolean;
@@ -420,7 +427,12 @@ function ConversationTurnProgressLine({
   return (
     <div class="ai-conversation__turn-progress" data-state={progress.state}>
       <Badge tone="neutral" appearance="outline" shape="pill" maxWidth={rem(20)} icon={<LoadingSpinner size="s" />}>
-        {progress.label}
+        {label ? (
+          // A bound label: the span carries the truncated badge's full-text tooltip, as a string label's badge does.
+          <span title={label}>{label}</span>
+        ) : (
+          progress.label
+        )}
       </Badge>
     </div>
   );
@@ -684,6 +696,7 @@ export function AIConversation(props: AIConversationProps) {
       {busy && turnProgress && (
         <ConversationTurnProgressLine
           progress={turnProgress}
+          label={props.turnProgressLabel}
           tool={tool}
           interruptible={interruptible}
           compact={formLayout.compact}

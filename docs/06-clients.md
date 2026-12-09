@@ -3048,8 +3048,13 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   open, or "Waiting for permission · …" while a permission request for the chat is pending. The
   timing comes from the server (`turn_started_at_ms`, `last_event_at_ms`, `in_flight_tool` on the
   connection and `at_ms` / `in_flight_tool` on each stream envelope; see
-  [13](13-drive-transport-interface.md)); a local render-only clock re-renders it once a second
+  [13](13-drive-transport-interface.md)); a local render-only clock advances it once a second
   while any connection is busy and issues no network request (`clients/web/src/turn-clock.ts`).
+  The line's text and the chat tab and tile summaries are Kerf value holes over that clock and the
+  conversation state, so a tick updates only those text nodes, not the app (HS2-AP0W1V,
+  `clients/web/src/turn-clock-text.ts`). A tick renders the app only when something a Kerf UI prop
+  takes as a plain string changed: the progress state (for example a turn becoming stuck), the
+  stuck banner's title and detail, and the conversation dialog header's short progress.
   "Now" is the project's server clock (HS2-GA5ASE): every stamped stream envelope samples
   `at_ms` against the browser's monotonic clock, the largest anchor seen (the least-delayed
   delivery) estimates the server's time, and it applies only when it differs from the browser
@@ -3107,8 +3112,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   once per 80 ms; turn completion and direct user actions publish immediately (HS2-0PFQ8V).
   A chunk that only adds text to the streaming answer writes into that message's own bubble
   instead: its Markdown body is a client-updated slot (`data-morph-skip-children`) that
-  `conversation-stream-render.ts` re-renders and keeps following the transcript end, and the app
-  render catches up elapsed time and tab summaries within a second. The first chunk, files, usage,
+  `conversation-stream-render.ts` re-renders and keeps following the transcript end. The
+  last-activity text and tab summaries follow the state as value holes, with no app render
+  (HS2-AP0W1V). The first chunk, files, usage,
   progress, activity, errors and completion still render the app, and the turn's final render owns
   the bubble again, so streamed output never re-renders the ticket list per chunk (HS2-G2AN7J).
   On server restart, the client pairs that history with the server's durable newest-first session catalog and recreates

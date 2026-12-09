@@ -507,6 +507,38 @@ main-thread frames, so a keystroke waits for a frame before it paints. That is K
 KF-VYET8E, adopted by HS2-8VM2Y8. The remaining script is the turn clock's whole-app render once
 a second (HS2-AP0W1V).
 
+## Running-turn clock updates only its text (HS2-AP0W1V)
+
+While any AI turn ran, the HS2-XV1VCR turn clock scheduled the conversation render revision once a
+second, so each tick re-rendered the whole app and its 400-row ticket list just to advance the
+progress line's elapsed and last-activity text and the chat tile summaries. HS2-G2AN7J's
+content-only chunks also deferred an app render within a second for the same text.
+
+Now `turn-clock-text.ts` gives the clock a signal. The progress line's label and the tab and tile
+summaries are Kerf value holes (`computed` over that signal and the conversation state, Kerf rule
+"values bind, structure re-renders"), so a tick or a chunk updates only those text nodes. A tick
+renders the app only when a value a Kerf UI prop takes as a plain string changed: the progress
+state (a turn becoming stuck), the stuck `StateBanner` title and detail, or the dialog header's
+`ToolbarText` description. Content-only chunks no longer defer an app render. Those remaining
+plain strings are HS2-2F5K7F.
+
+Same profile (`tests/typing-latency-profile.spec.ts`, conversation composer, real Chromium, real
+`hotsheet-server`, 400 tickets), 43 keys 60 ms apart, 2026-12-08. The base already had
+HS2-G2AN7J. Idle dialog typing was 0.78-0.91 ms of script per key in all three runs:
+
+| Dialog chat composer row | Measure                   | Before  | After (two runs) |
+| ------------------------ | ------------------------- | ------- | ---------------- |
+| Drawer turn running      | Script per key            | 1.71 ms | 0.83, 1.01 ms    |
+| Drawer turn running      | Main-thread tasks per key | 4.41 ms | 3.32, 3.97 ms    |
+| Drawer turn streaming    | Script per key            | 2.23 ms | 1.54, 1.54 ms    |
+| Drawer turn streaming    | Main-thread tasks per key | 6.21 ms | 6.24, 6.43 ms    |
+
+A silent running turn now costs the same script as no turn at all. While streaming, the remaining
+script is the per-chunk bubble morph. The keydowns over 16 ms in both rows are still the Kerf
+`LoadingSpinner` frame cadence (KF-VYET8E, HS2-8VM2Y8), not script. The browser spec
+`advances a running turn clock without re-rendering the app each second` pins zero app render
+passes over three ticks, and the HS2-G2AN7J spec now pins zero over twelve chunks.
+
 ## Rollout criteria
 
 First reduce the measured ticket and terminal rendering cost and capture

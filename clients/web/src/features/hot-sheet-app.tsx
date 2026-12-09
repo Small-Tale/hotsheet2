@@ -100,6 +100,7 @@ import {
 } from '../ticket-scroll-state';
 import { type TicketView } from '../ticket-views';
 import type { TrackedSizeObserver } from '../tracked-size-observer';
+import type { TurnClockText } from '../turn-clock-text';
 import { syncVideoPosters } from '../video-posters';
 import type { StoredPendingAttachment } from '../workspace-session';
 import type { createReaderLayersSurface } from './reader-layers-surface';
@@ -156,6 +157,8 @@ export interface HotSheetAppDependencies {
   conversationRenderRevision: Signal<number>;
   /** Fill streaming bubbles the render left as client-updated slots (HS2-G2AN7J). */
   syncConversationStreams: (root: ParentNode) => void;
+  /** Running-turn time text; each render pass records the plain values it shows (HS2-AP0W1V). */
+  turnClockText: Pick<TurnClockText, 'beginRender'>;
   corruptTickets: Signal<CorruptTicket[]>;
   createdGitTicketStore: Signal<string>;
   customViewsFor: (projectId?: string) => CustomView[];
@@ -325,6 +328,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
     conversationOpen,
     conversationRenderRevision,
     syncConversationStreams,
+    turnClockText,
     corruptTickets,
     createdGitTicketStore,
     customViewsFor,
@@ -441,6 +445,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
   let renderedTicketCollectionKey = initialRenderedTicketCollectionKey;
   function HotSheetApp() {
     void permissionRevision.value;
+    turnClockText.beginRender();
     // Capture before Kerf morphs the magnified terminal. Moving its live viewport or presenting its
     // top-layer popover can drop the xterm input's focus (HS2-PSV7BG).
     const active = document.activeElement;

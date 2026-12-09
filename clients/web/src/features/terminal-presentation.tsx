@@ -1,11 +1,12 @@
 import { type SearchFieldModel } from '@kerfjs/ui/search-field-model';
-import type { Signal } from 'kerfjs';
+import type { ReadonlySignal, Signal } from 'kerfjs';
 import type { SafeHtml } from 'kerfjs/jsx-runtime';
 
 import {
   conversationError,
   type ConversationMessage,
   type ConversationState,
+  type ConversationTurnProgress,
   conversationTurnProgress,
   conversationTurnSummary,
   conversationUsage,
@@ -31,6 +32,7 @@ import type { DrawerAccessNotice } from '../remote-session-access';
 import { type ServerClocks, serverClocks } from '../server-clock';
 import { terminalDrawerSearch, type TerminalSearchResults } from '../terminal-search';
 import { TERMINAL_DASHBOARD_VISIBILITY_SCOPE, type TerminalVisibilityType } from '../terminal-visibility';
+import type { TurnClockText } from '../turn-clock-text';
 import type { createAiConfigurationController } from './ai-configuration';
 import type { createPermissionsController } from './permissions';
 import type { StatsGlanceController } from './stats-glance';
@@ -106,6 +108,8 @@ export interface TerminalPresentationDependencies {
       connectionId: string,
       messages: readonly ConversationMessage[],
     ) => ConversationMessage[];
+    /** Running-turn time text bound to the turn clock; without it the text is fixed at render (HS2-AP0W1V). */
+    turnClockText?: Pick<TurnClockText, 'live' | 'fixed'>;
   };
   ai: Pick<
     ReturnType<typeof createAiConfigurationController>,
@@ -168,6 +172,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
     conversationOpen,
     conversationConnectionId,
     conversationSelectedMessages,
+    turnClockText,
   } = dependencies.conversations;
   const { aiToolLabel, conversationAiSelection, aiToolOptions, aiTools, effectiveDriveSelection } = dependencies.ai;
   const { pendingPermissions, permissionPopupSurface } = dependencies.permissions;
@@ -191,6 +196,61 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
     });
   }
 
+  /** A chat tab or tile summary: a running turn's short progress, else its latest text. */
+  function chatSummary(state: ConversationState, progress: ConversationTurnProgress | undefined) {
+    return (
+      conversationTurnSummary(progress) ??
+      state.progress ??
+      state.messages.at(-1)?.content ??
+      state.activity?.at(-1)?.summary
+    );
+  }
+
+  /**
+   * A chat's progress from the current conversation state and connection. `read` peeks for a value
+   * checked at a clock tick, or reads `.value` inside a value hole's computed so it follows the state.
+   */
+  function currentChatTurn(projectId: string, connectionId: string, read: <T>(source: ReadonlySignal<T>) => T) {
+    const connection = (read(driveConnectionsByProject)[projectId] ?? []).find((item) => item.id === connectionId),
+      state = read(conversationStates)[connectionId] ?? EMPTY_CONVERSATION;
+    return { state, progress: chatTurnProgress(projectId, connectionId, state, connection) };
+  }
+  const peek = <T,>(source: ReadonlySignal<T>) => source.peek(),
+    tracked = <T,>(source: ReadonlySignal<T>) => source.value;
+
+  /** What a progress line shows apart from its time text: a change here needs the app render. */
+  function turnProgressStructure(progress: ConversationTurnProgress | undefined) {
+    if (!progress) return '';
+    // The stuck banner's title and detail are plain StateBanner strings, not value holes.
+    const stuck = progress.state === 'stuck' ? `${progress.label}|${progress.short}|${progress.detail ?? ''}` : '';
+    return `${progress.state}|${String(progress.timed)}|${stuck}`;
+  }
+
+  /**
+   * A running chat's time text for one render (HS2-AP0W1V): the progress line's label and the tab or
+   * tile summary are value holes the turn clock advances in place; the progress state is recorded so
+   * the clock renders the app when it changes, for example when a silent turn becomes stuck.
+   */
+  function chatTurnText(
+    projectId: string,
+    connectionId: string,
+    state: ConversationState,
+    progress: ConversationTurnProgress | undefined,
+  ): { label?: ReadonlySignal<string>; summary: string | ReadonlySignal<string> | undefined } {
+    const summary = chatSummary(state, progress);
+    if (!turnClockText || !progress) return { summary };
+    turnClockText.fixed(() => turnProgressStructure(currentChatTurn(projectId, connectionId, peek).progress));
+    return {
+      label: turnClockText.live(
+        () => currentChatTurn(projectId, connectionId, tracked).progress?.label ?? progress.label,
+      ),
+      summary: turnClockText.live(() => {
+        const current = currentChatTurn(projectId, connectionId, tracked);
+        return chatSummary(current.state, current.progress) ?? '';
+      }),
+    };
+  }
+
   function workspaceTerminalGroups(): TerminalDashboardGroup[] {
     const conversations = conversationStates.peek();
     return terminalGroups.value.map((group) => {
@@ -206,11 +266,12 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
             tool: aiToolLabel(chat.tool),
             busy: connection?.busy ?? false,
             error: conversationError(state, connection),
-            summary:
-              conversationTurnSummary(chatTurnProgress(group.projectId, chat.connectionId, state, connection)) ??
-              state.progress ??
-              state.messages.at(-1)?.content ??
-              state.activity?.at(-1)?.summary,
+            summary: chatTurnText(
+              group.projectId,
+              chat.connectionId,
+              state,
+              chatTurnProgress(group.projectId, chat.connectionId, state, connection),
+            ).summary,
           };
         });
       return { ...group, chats, itemOrder: drawerTabOrder(group.projectId) };
@@ -291,6 +352,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
             (message) => message.id,
           ),
           turnProgress = chatTurnProgress(current.id, chat.connectionId, state, connection),
+          turnText = chatTurnText(current.id, chat.connectionId, state, turnProgress),
           conversation: AIConversationProps = {
             open: true,
             presentation: 'embedded',
@@ -306,6 +368,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
             busy: connection?.busy ?? false,
             progress: state.progress,
             turnProgress,
+            turnProgressLabel: turnText.label,
             interruptible: Boolean(connection?.actions?.includes('interrupt')),
             permissions: pendingPermissions().filter(
               (item) => item.projectId === current.id && item.connection === chat.connectionId,
@@ -339,11 +402,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
           tool,
           busy: connection?.busy ?? false,
           error: conversationError(state, connection),
-          summary:
-            conversationTurnSummary(turnProgress) ??
-            state.progress ??
-            state.messages.at(-1)?.content ??
-            state.activity?.at(-1)?.summary,
+          summary: turnText.summary,
           permissionMode: activePermissionMode(selection.permissionModes, selection.permissionMode),
           content: <AIConversation {...conversation} />,
           toolbar: <AIConversationToolbar {...conversation} />,
@@ -400,10 +459,15 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
     const connection = (driveConnectionsByProject.value[current.id] ?? []).find((item) => item.id === connectionId);
     if (!connection) return null;
     const state = conversationStates.peek()[connectionId] ?? EMPTY_CONVERSATION,
+      turnProgress = chatTurnProgress(current.id, connectionId, state, connection),
+      turnText = chatTurnText(current.id, connectionId, state, turnProgress),
       selection = conversationAiSelection(connectionId),
       descriptor = selection.descriptor,
       permissionSidecar = permissionPopupSurface(),
       repairSidecar = dependencies.noteRepairSidecar?.();
+    // The dialog header's description is a plain ToolbarText string: its short progress re-renders
+    // the app when it changes, once a second for a turn's first minute (HS2-AP0W1V).
+    if (turnProgress) turnClockText?.fixed(() => currentChatTurn(current.id, connectionId, peek).progress?.short);
     return (
       <AIConversationSurface
         conversation={{
@@ -417,7 +481,8 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
           draft: conversationDrafts.value[connectionId] ?? '',
           busy: connection.busy,
           progress: state.progress,
-          turnProgress: chatTurnProgress(current.id, connectionId, state, connection),
+          turnProgress,
+          turnProgressLabel: turnText.label,
           interruptible: Boolean(connection.actions?.includes('interrupt')),
           permissions: pendingPermissions().filter(
             (item) => item.projectId === current.id && item.connection === connectionId,

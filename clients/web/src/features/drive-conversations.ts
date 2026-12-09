@@ -48,6 +48,7 @@ import {
 } from '../project-drive';
 import { responseDateMs, type ServerClocks, serverClocks } from '../server-clock';
 import { createTurnClock } from '../turn-clock';
+import { createTurnClockText } from '../turn-clock-text';
 import type { createAiConfigurationController } from './ai-configuration';
 
 type AiConfiguration = Pick<
@@ -136,11 +137,14 @@ export function createDriveConversationsController(dependencies: DriveConversati
   const conversationRenderScheduler = createConversationRenderScheduler(() => {
     conversationRenderRevision.value += 1;
   });
-  // Running turns re-render their elapsed and last-activity times once a second (HS2-XV1VCR).
+  // Running turns advance their elapsed and last-activity times once a second (HS2-XV1VCR). The tick
+  // updates the bound time text in place and renders the app only when a plain value it showed, such
+  // as the stuck state, changed (HS2-AP0W1V).
+  const turnClockText = createTurnClockText();
   const turnClock = createTurnClock(
     () => Object.values(driveConnectionsByProject.peek()).some((list) => list.some((item) => item.busy)),
     () => {
-      conversationRenderScheduler.schedule();
+      if (turnClockText.advance()) conversationRenderScheduler.schedule();
     },
   );
   effect(() => {
@@ -236,13 +240,13 @@ export function createDriveConversationsController(dependencies: DriveConversati
       next = update(previous ?? EMPTY_CONVERSATION),
       states = { ...conversations, [connectionId]: next };
     // A chunk that only adds text to the streaming message updates that bubble, not the app. The state
-    // and its persistence still take every event in order; the app render that follows within a second
-    // (and the running-turn clock) catches up elapsed time and tab summaries (HS2-G2AN7J).
+    // and its persistence still take every event in order (HS2-G2AN7J). The last-activity text and the
+    // chat tile summaries are value holes over this state, so they follow it without an app render
+    // (HS2-AP0W1V).
     if (streamed && streamedContentOnly(previous, next) !== undefined) {
       conversationStates.value = states;
       conversationPersistence.schedule();
       queueConversationStreamSync();
-      conversationRenderScheduler.defer();
       return;
     }
     replaceConversationStates(states, streamed);
@@ -552,6 +556,8 @@ export function createDriveConversationsController(dependencies: DriveConversati
     conversationPersistence,
     replaceConversationStates,
     updateConversation,
+    /** The running-turn clock's bound time text (HS2-AP0W1V). */
+    turnClockText,
     /** Bring streaming bubbles under `root` up to date after an app render (HS2-G2AN7J). */
     syncConversationStreams: (root: ParentNode) => syncConversationStreams(root, conversationStates.peek()),
     conversationForActivity,
