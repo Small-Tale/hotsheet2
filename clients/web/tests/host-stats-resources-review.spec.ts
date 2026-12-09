@@ -904,7 +904,8 @@ test('HS2-KJH8H0 holds the Storage and Network I/O numeric columns still while t
         const label = `${scheme} ${width}`;
         const before = { storage: await slots(storage), network: await slots(network) };
         expect(before.storage, label).toHaveLength(4);
-        expect(before.network, label).toHaveLength(2);
+        // The down/up totals (HS2-Y824Y2), then the interface row's Down and Up.
+        expect(before.network, label).toHaveLength(4);
         for (let turn = 0; turn < steps.length; turn++) {
           current = (current + 1) % steps.length;
           const step = steps[current];
@@ -1024,6 +1025,98 @@ test('HS2-NKXKVY always keeps a visible gap between the Network I/O Down and Up 
             await card.screenshot({ path: testInfo.outputPath(`hs2-nkxkvy-${scheme}-${index}-${width}.png`) });
           current = (current + 1) % steps.length;
           publish(frame(steps[current]));
+        }
+      }
+    }
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-Y824Y2 holds the Network I/O totals and their arrows still, each value left-aligned by its arrow', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    // The reviewer's capture (`<0.1 MB/s` both ways), then totals that change length in each direction.
+    const steps = [
+      { down: 20_000, up: 30_000 },
+      { down: 888_800_000, up: 1_200_000_000 },
+      { down: 0, up: 888_800_000 },
+      { down: 1_200_000_000, up: 4_000 },
+    ];
+    const frame = (step: (typeof steps)[number]) => {
+      const hardware = demoHardwareFrame(now);
+      hardware.readings!.network.aggregate = {
+        receive_bytes_per_second: step.down,
+        transmit_bytes_per_second: step.up,
+      };
+      return hardware;
+    };
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { host, publish } = await openHostStatsPage(page, server, {
+      snapshot: hostSnapshot(now),
+      hardware: frame(steps[0]),
+    });
+    const card = host.locator('[aria-label="Active network interfaces"]');
+    const totals = card.locator('[data-network-totals] .stable-value__value');
+    await expect(totals.first()).toHaveText('<0.1 MB/s', { timeout: 30_000 });
+
+    /** Each arrow's and each total slot's edges from the card's left edge, plus each value's painted left
+     * edge, which must sit at its slot's left edge. */
+    const geometry = () =>
+      card.evaluate(async (root) => {
+        await document.fonts.ready;
+        const origin = root.getBoundingClientRect().left;
+        const at = (value: number) => Math.round((value - origin) * 2) / 2;
+        const line = root.querySelector('[data-network-totals]')!;
+        const arrows = [...line.querySelectorAll('[data-lucide]')].map((node) => {
+          const box = node.getBoundingClientRect();
+          return [at(box.left), at(box.right)];
+        });
+        const slots = [...line.querySelectorAll('.stable-value')].map((node) => {
+          const box = node.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(node.querySelector('.stable-value__value')!);
+          return { edges: [at(box.left), at(box.right)], textLeft: range.getBoundingClientRect().left - box.left };
+        });
+        return { arrows, slots };
+      });
+    let current = 0;
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [index, width] of WIDTHS.entries()) {
+        await showProjectSidebarAt(page, width);
+        await settled(page, host);
+        const before = await geometry();
+        const label = `${scheme} ${width}`;
+        expect(before.arrows, label).toHaveLength(2);
+        expect(before.slots, label).toHaveLength(2);
+        // Each total starts right after its own arrow.
+        for (const [slot, { edges }] of before.slots.entries())
+          expect(edges[0], `${label} slot ${slot}`).toBeGreaterThan(before.arrows[slot][1]);
+        for (let turn = 0; turn < steps.length; turn++) {
+          current = (current + 1) % steps.length;
+          const step = steps[current];
+          publish(frame(step));
+          await expect(totals.first()).toHaveText(formatByteRate(step.down));
+          await expect(totals.last()).toHaveText(formatByteRate(step.up));
+          const after = await geometry();
+          const at = `${label} step ${current}`;
+          // Neither arrow nor either slot moves, whatever the values' lengths.
+          expect(after.arrows, at).toEqual(before.arrows);
+          expect(
+            after.slots.map((slot) => slot.edges),
+            at,
+          ).toEqual(before.slots.map((slot) => slot.edges));
+          // Each value's text is left-aligned in its slot, beside its arrow.
+          for (const slot of after.slots) expect(Math.abs(slot.textLeft), at).toBeLessThanOrEqual(0.5);
+          await expectTextsInside(card, at);
+          if (current === 0)
+            await card.screenshot({ path: testInfo.outputPath(`hs2-y824y2-${scheme}-${index}-${width}.png`) });
         }
       }
     }

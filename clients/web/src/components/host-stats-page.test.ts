@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { HostHardwareRow } from '../host-hardware-readings';
+import { BYTE_RATE_TEMPLATE, type HostHardwareRow } from '../host-hardware-readings';
 import { allowanceProviders, allowanceSummary } from '../provider-allowances';
 import { hostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
 import { edgeAllowances, normalAllowances } from '../ux-demo/provider-allowance-fixtures';
@@ -166,6 +166,19 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(row).toContain('data-h-align="center"');
     expect(card.slice(totals, table)).toContain('data-lucide="arrow-down"');
     expect(card.slice(totals, table)).toContain('0.8 MB/s');
+  });
+
+  it('HS2-Y824Y2 holds each Network I/O total at the max-value width, left-aligned beside its arrow', () => {
+    const markup = String(HostStatsPage({ readings: hostGaugeDemoReadings }));
+    const card = markup.slice(markup.indexOf('aria-label="Active network interfaces"'));
+    const totals = card.slice(card.indexOf('data-network-totals'), card.indexOf('host-stats-page__network-grid'));
+    // Each arrow is followed by a start-aligned slot sized from the numeric columns' own template.
+    for (const arrow of ['arrow-down', 'arrow-up']) {
+      const after = totals.slice(totals.indexOf(`data-lucide="${arrow}"`));
+      const slot = /class="stable-value" data-align="(\w+)" data-stable-template="([^"]+)"/.exec(after);
+      expect(slot?.slice(1)).toEqual(['start', BYTE_RATE_TEMPLATE]);
+    }
+    expect(totals.match(/class="stable-value"/g)).toHaveLength(2);
   });
 
   it('HS2-R2DEM4 sets interfaces the network total leaves out apart in a quiet tone with a hover reason', () => {

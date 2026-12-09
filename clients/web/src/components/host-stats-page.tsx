@@ -244,19 +244,17 @@ function NetworkCard({ row }: { row: HostHardwareRow }) {
             I/O
           </Text>
         </Row>
-        {/* HS2-1XG2G9: the down/up totals are centered on their own line under the title. */}
+        {/* HS2-1XG2G9: the down/up totals are centered on their own line under the title. HS2-Y824Y2: each
+            total holds the numeric columns' max-value width, its text left-aligned beside its arrow, so
+            neither the arrows nor the centered line move as the values change. */}
         <Row gap="m" hAlign="center" vAlign="middle" wrap rootAttributes={{ 'data-network-totals': '' }}>
           <Row gap="2xs" vAlign="middle">
             <LucideIcon icon={ArrowDown} name="arrow-down" size="s" />
-            <Text variant="span" size="compact" wrap="nowrap">
-              {paired(row.summary, 'RX')?.value ?? '—'}
-            </Text>
+            <StableValue value={paired(row.summary, 'RX')?.value ?? '—'} template={BYTE_RATE_TEMPLATE} align="start" />
           </Row>
           <Row gap="2xs" vAlign="middle">
             <LucideIcon icon={ArrowUp} name="arrow-up" size="s" />
-            <Text variant="span" size="compact" wrap="nowrap">
-              {paired(row.summary, 'TX')?.value ?? '—'}
-            </Text>
+            <StableValue value={paired(row.summary, 'TX')?.value ?? '—'} template={BYTE_RATE_TEMPLATE} align="start" />
           </Row>
         </Row>
         {devices.length > 0 ? (

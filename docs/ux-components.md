@@ -422,8 +422,8 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   reading drawn over an invisible max-value template (`888.8 MB/s`, `888.8 ops/s`, from
   `host-hardware-readings.ts`) in the same Kerf `Text` size, with tabular digits, so its slot never
   narrows as the value changes. The template is hidden from assistive technology. A wider value
-  still shows whole. Host Stats uses it for the Storage rate and ops/s columns and the Network I/O
-  Down/Up columns, and `HostGauges` for its rates and percents (HS2-JEFJAC).
+  still shows whole. Host Stats uses it for the Storage rate and ops/s columns, the Network I/O
+  Down/Up columns and, start-aligned beside their arrows, the I/O down/up totals (HS2-Y824Y2), and `HostGauges` for its rates and percents (HS2-JEFJAC).
 
 - `HostStatsPage` — **shipped** (HS2-NJE8DW, `components/host-stats-page.tsx`). The project
   sidebar's second `PagedView` page: Resources, a capacity card per present disk (HS2-TB428B), and

@@ -256,7 +256,9 @@ final annotation: the host/update metadata shares the Resources header's left ed
   gap apart, whatever their lengths (HS2-NKXKVY). Network uses directional icons and fixed Interface/Down/Up columns;
   interfaces whose real RX and TX rates are both zero are omitted (HS2-36NG1C, HS2-CS9NXD,
   HS2-TB428B). Under the Network heading its box is titled "I/O" (HS2-7NM16H), and its down/up totals are
-  centered on their own line under the title, above the interface table (HS2-1XG2G9). Interfaces the
+  centered on their own line under the title, above the interface table (HS2-1XG2G9). Each total holds
+  the same `888.8 MB/s` minimum width, its text left-aligned beside its arrow, so neither the arrows nor
+  the line move as the totals change (HS2-Y824Y2). Interfaces the
   total leaves out (tunnels and virtual links, see [host health](host-health.md#live-disk-network-and-gpu-activity))
   read in a quieter tone with "not counted in the total" on hover (HS2-R2DEM4). Each interface name
   follows a labeled icon for its best-guess type: Wi-Fi, Ethernet, cellular, VPN, virtual, or other
