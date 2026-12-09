@@ -148,6 +148,11 @@ crate boundary preserves. Decision + rationale: [09](09-technology-decisions.md)
 
 - Errors: `thiserror` in libraries, `anyhow` at binary edges; `Result` throughout.
 - Logging: `tracing` structured logs.
+- Rust toolchain: `rust-toolchain.toml` pins an exact stable release, bumped
+  deliberately. The workspace `rust-version` (and the desktop shell's) is that pin's
+  major.minor, raised in the same commit, so the resolver never holds dependencies back
+  for an older compiler that nothing builds with. `scripts/instruction-policy.test.mjs`
+  enforces the match (HS2-EGKPBP).
 - Workspace-level dependency versions; `rustfmt` + the repository `cargo lint` Clippy
   alias are enforced in CI. Every code package also exposes a zero-warning lint command;
   TypeScript clients use the shared Glassbox-derived ESLint baseline. The web application

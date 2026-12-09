@@ -355,7 +355,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
   .hotsheet2/settings.json   # committed project settings, incl. the Quality AI command group (HS2-11285R)
   .claude/skills/{check-requirements-against-code,check-code-hygiene,analyze-code-quality}/ # quality-check skills run by those commands (Codex mirror: .agents/skills/)
   .claude/skills/{ui-ux-review,security-review,feature-health}/ # pinned ai-playbook skills selected via guidance/rulesync (HS2-DKSN1H); write docs/security/ and docs/feature-health.md on first run (Codex mirror: .agents/skills/)
-  rust-toolchain.toml        # pinned stable + rustfmt + clippy
+  rust-toolchain.toml        # pinned stable + rustfmt + clippy; workspace and desktop `rust-version` equal its major.minor (HS2-EGKPBP; tests: instruction-policy.test.mjs)
   spikes/kerf-webawesome/    # Kerf 5.0.0-beta.117 + Web Awesome Vite/Playwright compatibility proof
   spikes/plugin-transport/   # HS2-XE0ZVB plugin transport benchmark (standalone crate, not a workspace member)
   clients/web/               # Kerf + Web Awesome API-only web/Tauri UI foundation

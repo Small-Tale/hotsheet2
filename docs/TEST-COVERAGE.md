@@ -22,6 +22,10 @@ maximum, and rejects `prettier-ignore` directives in every tracked text file. Ru
 assembled probes cover each directive and comment form, prose and string mentions, and
 `eslint-enable`. Existing web and script disables gained the slug of their originating ticket.
 
+HS2-EGKPBP: `scripts/instruction-policy.test.mjs` requires the workspace and desktop
+`rust-version` to equal the `rust-toolchain.toml` channel's major.minor; synthetic
+manifests cover an older, a newer, a patch-level, an inherited-only and an unpinned case.
+
 HS2-Y9QYFC: `clients/web/src/browser-node-imports.test.ts` walks the browser import graph
 from the page, UX demo and screen-saver entries (following lazy imports and worker
 modules) and rejects any reachable Node built-in or Node-only package with its import

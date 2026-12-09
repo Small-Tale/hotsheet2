@@ -33,7 +33,7 @@ version = "0.0.0"
 license = "MIT"
 authors = ["Small Tale Inc."]
 repository = "https://github.com/Small-Tale/hotsheet2"
-rust-version = "1.89"
+rust-version = "1.97"
 
 [workspace.dependencies]
 base64 = "0.22"

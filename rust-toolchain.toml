@@ -1,6 +1,8 @@
 # Pinned (not floating `stable`) so local == CI: a new stable's clippy lints can't
 # surprise-break CI on an unrelated push. Bump this deliberately (and run the full
 # `cargo clippy -D warnings` pass when you do).
+# HS2-EGKPBP: bump `rust-version` in Cargo.toml and clients/web/src-tauri/Cargo.toml to
+# this channel's major.minor in the same commit; instruction-policy.test.mjs enforces it.
 [toolchain]
 channel = "1.97.0"
 components = ["rustfmt", "clippy"]

@@ -6,7 +6,7 @@ authors = ["Small Tale Inc."]
 license = "MIT"
 repository = "https://github.com/Small-Tale/hotsheet2"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.97"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

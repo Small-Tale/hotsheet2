@@ -610,3 +610,45 @@ test('HS2-YND25G the cargo install scan reads each command separately', () => {
   assert.deepEqual(hits(`${install} --path a --locked-ish`), [`${install} --path a --locked-ish`]);
   assert.deepEqual(hits('Windows without cargo installed; cargo install-update'), []);
 });
+
+// HS2-EGKPBP: the declared minimum Rust is the pinned toolchain. With resolver 3 a lower
+// `rust-version` holds dependencies back for a compiler nothing builds or tests with.
+const RUST_VERSION_MANIFESTS = ['Cargo.toml', 'clients/web/src-tauri/Cargo.toml'];
+const majorMinor = (version) => /^(\d+)\.(\d+)/.exec(version)?.slice(1, 3).join('.') ?? null;
+const toolchainChannel = (text) => /^\s*channel\s*=\s*"([^"]+)"/m.exec(text)?.[1] ?? null;
+const manifestRustVersions = (text) => [...text.matchAll(/^\s*rust-version\s*=\s*"([^"]+)"/gm)].map((m) => m[1]);
+const rustVersionMismatches = (toolchainText, manifests) => {
+  const pinned = majorMinor(toolchainChannel(toolchainText) ?? '');
+  if (!pinned) return ['rust-toolchain.toml: channel is not a pinned major.minor[.patch] version'];
+  const mismatches = [];
+  for (const [file, text] of Object.entries(manifests)) {
+    const declared = manifestRustVersions(text);
+    if (!declared.length) mismatches.push(`${file}: declares no rust-version`);
+    for (const version of declared) {
+      if (majorMinor(version) !== pinned) mismatches.push(`${file}: rust-version ${version} != toolchain ${pinned}`);
+    }
+  }
+  return mismatches;
+};
+
+test('HS2-EGKPBP rust-version matches the pinned toolchain channel', () => {
+  const manifests = Object.fromEntries(RUST_VERSION_MANIFESTS.map((file) => [file, read(file)]));
+  assert.deepEqual(
+    rustVersionMismatches(read('rust-toolchain.toml'), manifests),
+    [],
+    'bump rust-version to the rust-toolchain.toml major.minor in the same commit',
+  );
+});
+
+test('HS2-EGKPBP the rust-version check catches a mismatch', () => {
+  const toolchain = '[toolchain]\nchannel = "1.97.0"\n';
+  const check = (manifest) => rustVersionMismatches(toolchain, { 'a/Cargo.toml': manifest });
+  assert.deepEqual(check('rust-version = "1.97"\n'), []);
+  assert.deepEqual(check('rust-version = "1.97.0"\n'), []);
+  assert.deepEqual(check('rust-version = "1.89"\n'), ['a/Cargo.toml: rust-version 1.89 != toolchain 1.97']);
+  assert.deepEqual(check('rust-version = "1.98"\n'), ['a/Cargo.toml: rust-version 1.98 != toolchain 1.97']);
+  assert.deepEqual(check('rust-version.workspace = true\n'), ['a/Cargo.toml: declares no rust-version']);
+  assert.deepEqual(rustVersionMismatches('[toolchain]\nchannel = "stable"\n', { 'a/Cargo.toml': '' }), [
+    'rust-toolchain.toml: channel is not a pinned major.minor[.patch] version',
+  ]);
+});
