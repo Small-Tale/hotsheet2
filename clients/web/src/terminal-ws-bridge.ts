@@ -18,6 +18,8 @@ import { closeLikeUpstream } from './ws-close-relay';
 
 const browserAttach = /^\/__hotsheet\/project-api\/([^/]+)\/terminals\/([^/]+)\/attach$/;
 const browserSync = /^\/__hotsheet\/project-api\/([^/]+)\/ws\/sync$/;
+/** A real-time channel socket (HS2-78H260, docs/40); it reaches the project's server like `/ws/sync`. */
+const browserRealtime = /^\/__hotsheet\/project-api\/([^/]+)\/rt\/(tickets|host|terminal)\/ws$/;
 type TargetResolver = (projectId: string, terminalId: string) => string | undefined | Promise<string | undefined>;
 type SyncTargetResolver = (projectId: string, client?: string) => string | undefined | Promise<string | undefined>;
 
@@ -79,7 +81,23 @@ export async function browserProjectWebSocketTarget(
 ): Promise<string | undefined> {
   if (!requestUrl) return undefined;
   const url = new URL(requestUrl, 'http://localhost'),
-    sync = url.pathname.match(browserSync);
+    sync = url.pathname.match(browserSync),
+    realtime = url.pathname.match(browserRealtime);
+  if (realtime) {
+    // The project's authenticated server address, with the channel's path in place of the change
+    // stream's; the channel takes no tab or checkout parameters (HS2-5K3XFW).
+    try {
+      const resolved = await resolveSync(decodeURIComponent(realtime[1]));
+      if (resolved === undefined) return undefined;
+      const target = new URL(resolved);
+      target.pathname = `/rt/${realtime[2]}/ws`;
+      target.searchParams.delete('client');
+      target.searchParams.delete('checkout');
+      return target.toString();
+    } catch {
+      return undefined;
+    }
+  }
   if (sync) {
     try {
       return await resolveSync(decodeURIComponent(sync[1]), url.searchParams.get('client') ?? undefined);
@@ -94,7 +112,12 @@ export async function browserProjectWebSocketTarget(
 export function isProjectWebSocketPath(requestUrl: string | undefined): boolean {
   if (!requestUrl) return false;
   const { pathname } = new URL(requestUrl, 'http://localhost');
-  return pathname === CHANGE_WS_MUX_PATH || browserSync.test(pathname) || browserAttach.test(pathname);
+  return (
+    pathname === CHANGE_WS_MUX_PATH ||
+    browserSync.test(pathname) ||
+    browserRealtime.test(pathname) ||
+    browserAttach.test(pathname)
+  );
 }
 
 function serveChangeMux(

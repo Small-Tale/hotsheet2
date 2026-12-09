@@ -34,6 +34,12 @@ replaces.
   only when the WebSocket cannot connect (two consecutive failed opens), and goes back to the
   WebSocket the next time the channel starts.
 - An unknown channel is 404. Both routes run on the async workers like other streaming routes.
+- **Through the web host.** A page reaches a project's channel at
+  `<apiPath>/rt/{channel}/ws` (`/__hotsheet/project-api/<project>/rt/{channel}/ws`). The web host's
+  bridge (`clients/web/src/terminal-ws-bridge.ts`) resolves the project's server the same way it
+  resolves `/ws/sync`, adds the server-only credential, and pipes the frames. The long poll rides
+  the ordinary project API proxy. A remote browser reaches `/rt/` through the peer gateway
+  (HS2-MMEADV). HS2-5K3XFW added the bridge path.
 
 ## 40.3 Messages
 

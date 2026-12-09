@@ -141,6 +141,45 @@ describe('terminal WebSocket bridge', () => {
     await once(client, 'close');
   });
 
+  it('bridges a real-time channel socket to its project server with the server-only secret (HS2-5K3XFW)', async () => {
+    const upstreamHttp = createServer(),
+      upstream = new WebSocketServer({ server: upstreamHttp }),
+      requested: string[] = [];
+    servers.push(upstream, upstreamHttp);
+    upstream.on('connection', (socket, request) => {
+      requested.push(request.url ?? '');
+      socket.on('message', (data, binary) => {
+        socket.send(data, { binary });
+      });
+    });
+    const upstreamPort = await listen(upstreamHttp),
+      bridgeHttp = createServer(),
+      sync = vi.fn(() => `ws://127.0.0.1:${upstreamPort}/ws/sync?secret=server-only&checkout=p&client=tab`);
+    servers.push(bridgeHttp);
+    installProjectWebSocketBridge({ httpServer: bridgeHttp }, () => undefined, sync);
+    const bridgePort = await listen(bridgeHttp);
+    // The browser's own query never reaches the server: the bridge supplies the credential.
+    const client = new WebSocket(`ws://127.0.0.1:${bridgePort}/__hotsheet/project-api/p/rt/host/ws?secret=browser`);
+    await once(client, 'open');
+    client.send('{"type":"hello"}');
+    const [echo] = await once(client, 'message');
+    expect(echo.toString()).toBe('{"type":"hello"}');
+    expect(requested).toEqual(['/rt/host/ws?secret=server-only']);
+    expect(sync).toHaveBeenCalledWith('p');
+    client.close();
+    await once(client, 'close');
+    for (const path of ['tickets', 'host', 'terminal'])
+      expect(isProjectWebSocketPath(`/__hotsheet/project-api/p/rt/${path}/ws`), path).toBe(true);
+    expect(isProjectWebSocketPath('/__hotsheet/project-api/p/rt/other/ws')).toBe(false);
+    await expect(
+      browserProjectWebSocketTarget(
+        '/__hotsheet/project-api/p/rt/tickets/ws',
+        () => undefined,
+        () => undefined,
+      ),
+    ).resolves.toBeUndefined();
+  });
+
   it('passes a terminal-ended close code to the browser, and a plain close stays plain (HS2-QWT94V)', async () => {
     const upstreamHttp = createServer(),
       upstream = new WebSocketServer({ server: upstreamHttp });
