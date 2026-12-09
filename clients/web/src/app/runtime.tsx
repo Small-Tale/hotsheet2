@@ -395,7 +395,7 @@ import {
   TIME_ZONE_KEY,
   TRASH_CLEANUP_DAYS_KEY,
 } from '../setting-scopes';
-import { createSidebarHostCpu, createSidebarHostFeed } from '../sidebar-host-cpu';
+import { createSidebarHostCpu, createSidebarHostFeed, sidebarCpuHostKey } from '../sidebar-host-cpu';
 import { systemJobColumns } from '../system-jobs';
 import { interleaveByRank, type TabDropPosition } from '../tab-order';
 import type { TerminalBulkInputState } from '../terminal-bulk-input';
@@ -5846,6 +5846,8 @@ export async function startHotSheetWebClient() {
       remote ? (current.remoteHost ?? 'Remote host') : 'This Computer',
       now,
       sidebarHardware.reading(current.apiPath),
+      // HS2-A7E4H1: the per-core meter keeps this host's layout while a newly selected feed warms up.
+      sidebarCpu.coreLayout(sidebarCpuHostKey(current.id)),
     );
   };
   const sidebarProviderAllowances = (current: Project) => {
@@ -7612,7 +7614,7 @@ export async function startHotSheetWebClient() {
     hostGaugesShown.value =
       visible && (onProject || onGrid || (shellMode.value === 'stats' && Boolean(statsProjectId.value)));
     const hostPath = visible && (onProject || onGrid) ? current.apiPath : undefined;
-    sidebarCpu.select(hostPath);
+    sidebarCpu.select(hostPath, current && sidebarCpuHostKey(current.id));
     sidebarHardware.select(hostPath);
   });
   const ticketSchedule = createTicketScheduleEditor({

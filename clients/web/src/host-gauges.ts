@@ -20,6 +20,12 @@ export interface HostGaugeReadings {
   cpuCoreKinds?: readonly HostCpuCoreKind[];
   /** Logical cores in the host's newest live CPU frame (HS2-D2TY03), the per-core meter's count; it does not go stale. */
   cpuCoreCount?: number;
+  /**
+   * HS2-A7E4H1: the selected host's live CPU feed has not delivered its first live frame yet (nothing, or only
+   * `starting`), so the per-core meter is on its way. Carries the core layout when the starting frame or this
+   * host's last layout tells it. Absent once cores arrive, and for a feed that is unsupported, failed or stale.
+   */
+  cpuCoresPending?: CpuCoreLayout;
   cpuTrend: readonly number[];
   hardware?: readonly HostHardwareRow[];
   disks?: readonly HostHealthDiskVolume[];
@@ -32,6 +38,20 @@ export interface HostGaugeReadings {
    * frame arrives, never on an unrelated render; absent while no live frame is current.
    */
   nowMs?: number;
+}
+
+/** A host's per-core meter layout: how many logical cores, and their kinds when the host tells them apart. */
+export interface CpuCoreLayout {
+  count?: number;
+  kinds?: readonly HostCpuCoreKind[];
+}
+
+/** HS2-A7E4H1: the layout a frame describes, if it lists any cores. */
+export function cpuCoreLayout(frame: HostCpuFeedState['frame']): CpuCoreLayout | undefined {
+  const count = coreCount(frame);
+  if (count === undefined) return undefined;
+  const kinds = frameCoreKinds(frame);
+  return kinds ? { count, kinds } : { count };
 }
 
 const FAST_FRAME_MAX_AGE_MS = 15_000;
@@ -71,6 +91,8 @@ export function hostGaugeReadings(
   fallbackName: string,
   nowMs: number,
   hardware?: HostHardwareFeedState,
+  /** HS2-A7E4H1: this host's last known core layout, for the meter shown before the first live frame. */
+  rememberedCores?: CpuCoreLayout,
 ): HostGaugeReadings {
   const snapshot = health?.snapshot;
   const sampledAt = Date.parse(snapshot?.sampled_at ?? '');
@@ -109,6 +131,9 @@ export function hostGaugeReadings(
   ];
   const tickAt = liveTimes.length ? Math.max(...liveTimes) : undefined;
   const failed = Boolean(health?.error || cpuFeed?.error || hardware?.error);
+  // A selected feed still waiting for its first live frame (HS2-A7E4H1); no feed means no sidebar meter at all.
+  const coresPending = cpuFeed !== undefined && !cpuFeed.error && (frame === undefined || frame.status === 'starting');
+  const pendingLayout = cpuCoreLayout(frame) ?? rememberedCores ?? {};
   const hasReport =
     snapshot !== undefined ||
     frame?.sampled_at != null ||
@@ -127,6 +152,7 @@ export function hostGaugeReadings(
       ? { cpuCores: cores, ...(frameCoreKinds(frame) ? { cpuCoreKinds: frameCoreKinds(frame) } : {}) }
       : {}),
     ...(coreCount(frame) ? { cpuCoreCount: coreCount(frame) } : {}),
+    ...(coresPending ? { cpuCoresPending: pendingLayout } : {}),
     cpuTrend: stale ? [] : recentCpuTrend(snapshot?.signals.cpu.history),
     ...(hardware ? { hardware: hostHardwareRows(hardware, nowMs) } : {}),
     // A feed that answered without a sample time (starting, unavailable) makes no freshness claim unless it failed.

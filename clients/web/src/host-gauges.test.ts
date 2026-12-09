@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { HostCpuFeedState } from './host-cpu-feed';
+import type { HostCpuCoreKind, HostCpuFeedState } from './host-cpu-feed';
 import { hostGaugeReadings } from './host-gauges';
 import type { HostHardwareFrame } from './host-hardware-feed';
 import type { HostHealthResourceState } from './host-health-resource';
@@ -205,6 +205,37 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
       ageMs: 16_000,
       current: false,
     });
+  });
+
+  it('HS2-A7E4H1 marks the per-core meter pending only while a selected feed awaits its first live frame', () => {
+    const sampled = health(gib, 16 * gib);
+    const live = {
+      ...fastCpu(40, 2_000).frame,
+      core_percent: [5, 90],
+      core_kind: ['efficiency', 'performance'] as HostCpuCoreKind[],
+    };
+    const starting = { ...live, status: 'starting' as const, sampled_at: null, busy_percent: null };
+    const remembered = { count: 8 };
+    const at = (feed: HostCpuFeedState | undefined, memory?: { count?: number }) =>
+      hostGaugeReadings(sampled, feed, 'Studio', now, undefined, memory).cpuCoresPending;
+    // Selected, nothing answered yet: pending, with this host's remembered layout when there is one.
+    expect(at({})).toEqual({});
+    expect(at({}, remembered)).toEqual(remembered);
+    // A starting frame already names its cores; its own layout wins over memory.
+    expect(at({ frame: starting }, remembered)).toEqual({ count: 2, kinds: ['efficiency', 'performance'] });
+    expect(at({ frame: { ...starting, core_percent: [] } }, remembered)).toEqual(remembered);
+    // Live cores, an unsupported, unavailable or failed feed, a stale frame, or no selected feed: never pending.
+    for (const feed of [
+      { frame: live },
+      { frame: { ...live, status: 'unsupported' as const } },
+      { frame: { ...live, status: 'unavailable' as const } },
+      { error: 'offline' },
+      { frame: starting, error: 'offline' },
+      fastCpu(40, 15_000),
+      undefined,
+    ])
+      expect(at(feed, remembered), JSON.stringify(feed)).toBeUndefined();
+    expect(hostGaugeReadings(sampled, { frame: live }, 'Studio', now).cpuCores).toEqual([5, 90]);
   });
 
   it('HS2-4F4EBG distinguishes first-host reports from absent endpoints and sampler startup', () => {

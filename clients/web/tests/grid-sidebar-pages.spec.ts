@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { LiveStoreState } from '../src/api';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { appRequests } from './app-requests';
+import { showProjectSidebarAt } from './project-sidebar-layout';
 import { ticketsJson } from './ticket-page-fixture';
 
 test.use({ deviceScaleFactor: 2 });
@@ -80,8 +81,18 @@ function liveStore(id: string, checkout: string, now: number, overrides: Partial
   };
 }
 
-/** Two open projects through the production shell, with mocked server routes and live state. */
+/** Open projects through the production shell, with mocked server routes and live state. */
 async function openWorkspaceGrid(page: Page, beforeLoad?: () => Promise<void>) {
+  await openMockedProjects(page, beforeLoad);
+  await page.getByRole('button', { name: 'Workspace Grid' }).click();
+  const sidebar = page.locator('#app-left-rail');
+  const pager = sidebar.locator('#grid-sidebar-pages');
+  await expect(pager).toBeVisible();
+  return { sidebar, pager };
+}
+
+/** The same three local projects (demo, other, quiet) in the project shell, demo selected. */
+async function openMockedProjects(page: Page, beforeLoad?: () => Promise<void>) {
   // The fixture and browser share a clock so token buckets cannot roll over while asserting the gauges.
   await page.clock.setFixedTime(FIXTURE_NOW);
   await page.addInitScript(() => {
@@ -167,11 +178,6 @@ async function openWorkspaceGrid(page: Page, beforeLoad?: () => Promise<void>) {
   await beforeLoad?.();
   await page.goto('/');
   await expect(page.locator('[data-component="app-shell"]')).toBeVisible({ timeout: 10_000 });
-  await page.getByRole('button', { name: 'Workspace Grid' }).click();
-  const sidebar = page.locator('#app-left-rail');
-  const pager = sidebar.locator('#grid-sidebar-pages');
-  await expect(pager).toBeVisible();
-  return { sidebar, pager };
 }
 
 const storedPage = (page: Page) => page.evaluate(() => localStorage.getItem('hotsheet.terminals.sidebar-page'));
@@ -307,6 +313,128 @@ test('HS2-JEFJAC the Gauges page host readout holds its columns still while CPU 
       }
     }
   }
+});
+
+test('HS2-A7E4H1 Host Stats goes straight to the per-core meter when switching projects', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const sampledAt = new Date(FIXTURE_NOW).toISOString();
+  type Frame = { seq: number; status: 'live' | 'starting'; cores: number[] };
+  // One server-paced CPU feed per project; a project's requests wait until the test publishes a newer frame.
+  const feeds = new Map<string, { frames: Frame[]; wake: () => void; next: Promise<void> }>();
+  const feed = (project: string) => {
+    let entry = feeds.get(project);
+    if (!entry) {
+      entry = { frames: [], wake: () => {}, next: Promise.resolve() };
+      entry.next = new Promise<void>((resolve) => (entry!.wake = resolve));
+      feeds.set(project, entry);
+    }
+    return entry;
+  };
+  const publish = (project: string, status: Frame['status'], cores: number[]) => {
+    const entry = feed(project);
+    entry.frames.push({ seq: entry.frames.length + 1, status, cores });
+    const wake = entry.wake;
+    entry.next = new Promise<void>((resolve) => (entry.wake = resolve));
+    wake();
+  };
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openMockedProjects(page, async () => {
+    const snapshot = hostHealthFixture('normal');
+    snapshot.sampled_at = sampledAt;
+    snapshot.valid_until_ms = FIXTURE_NOW + MINUTE;
+    // History is on hand, so the old fallback chart would show if the meter were not held (the reviewer's capture).
+    snapshot.signals.cpu.history = { bucket_seconds: 300, ends_at: sampledAt, average_percent: [12, 14, 17] };
+    await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
+    await page.route('**/host-health/cpu*', async (route) => {
+      const url = new URL(route.request().url());
+      const project = decodeURIComponent(/project-api\/([^/]+)\//.exec(url.pathname)?.[1] ?? '');
+      const entry = feed(project);
+      const after = Number(url.searchParams.get('after') ?? 0);
+      while ((entry.frames.at(-1)?.seq ?? 0) <= after) await entry.next;
+      const { seq, status, cores } = entry.frames.at(-1)!;
+      const live = status === 'live';
+      await route
+        .fulfill({
+          json: {
+            seq,
+            status,
+            sampled_at: live ? sampledAt : null,
+            busy_percent: live ? 40 : null,
+            core_percent: cores,
+            interval_ms: 2000,
+          },
+        })
+        .catch(() => undefined);
+    });
+  });
+  const sidebar = page.getByRole('region', { name: 'Project sidebar' }).first();
+  await sidebar.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
+  const host = sidebar.locator('[data-host-resource-summary="page"]');
+  const meter = host.locator('[data-component="cpu-core-meter"]');
+  const trend = host.getByRole('img', { name: 'Recent CPU usage, percent' });
+  await expect(host).toBeVisible();
+  // Record any moment the history chart is painted in the sidebar from here on.
+  await page.evaluate(() => {
+    const seen = window as unknown as { sawCpuTrend: boolean };
+    seen.sawCpuTrend = false;
+    const check = () => {
+      if (document.querySelector('[aria-label="Project sidebar"] [aria-label="Recent CPU usage, percent"]'))
+        seen.sawCpuTrend = true;
+    };
+    new MutationObserver(check).observe(document.body, { subtree: true, childList: true, attributes: true });
+    check();
+  });
+  const sawTrend = () => page.evaluate(() => (window as unknown as { sawCpuTrend: boolean }).sawCpuTrend);
+
+  // First visit to this computer, before any frame: a meter-height skeleton, never the history chart.
+  await expect(host.locator('[data-cpu-core-placeholder]')).toBeVisible();
+  await host.screenshot({ path: testInfo.outputPath('hs2-a7e4h1-first-skeleton.png') });
+  // A starting frame names its cores: the meter's own shape, unlit. Then the live values.
+  publish('demo-checkout', 'starting', [0, 0, 0, 0, 0, 0, 0, 0]);
+  await expect(meter).toHaveAttribute('data-pending', 'true');
+  await expect(meter).toHaveAttribute('data-cores', '8');
+  publish('demo-checkout', 'live', [10, 90, 40, 70, 5, 55, 20, 100]);
+  await expect(host.getByRole('img', { name: /^8 cores: core 1 10%, core 2 90%/ })).toBeVisible();
+  await expect(meter).not.toHaveAttribute('data-pending', 'true');
+
+  // Another project on this computer, its feed still silent: the meter, at once, in this host's layout.
+  await page.getByRole('tab', { name: 'other' }).click();
+  await expect(page.getByRole('tab', { name: 'other' })).toHaveAttribute('aria-selected', 'true');
+  await expect(meter).toHaveAttribute('data-pending', 'true');
+  await expect(meter).toHaveAttribute('data-cores', '8');
+  await expect(host.getByRole('img', { name: '8 cores: waiting for a reading' })).toBeVisible();
+  await expect(host.locator('[data-cpu-core-placeholder]')).toHaveCount(0);
+  await host.screenshot({ path: testInfo.outputPath('hs2-a7e4h1-switch-pending.png') });
+  publish('other-checkout', 'live', [80, 80, 80, 80, 80, 80, 80, 80]);
+  await expect(host.getByRole('img', { name: /^8 cores: core 1 80%/ })).toBeVisible();
+
+  // Back to the first project, whose new feed answers with its newest frame.
+  await page.getByRole('tab', { name: 'demo' }).click();
+  await expect(host.getByRole('img', { name: /^8 cores: core 1 10%, core 2 90%/ })).toBeVisible();
+
+  // The pending meter fits the sidebar at every width and in both schemes (the third project never answers).
+  await page.getByRole('tab', { name: 'quiet' }).click();
+  await expect(meter).toHaveAttribute('data-pending', 'true');
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [step, width] of [1280, 760, 390, 1280].entries()) {
+      await showProjectSidebarAt(page, width);
+      await expect(meter).toHaveAttribute('data-pending', 'true');
+      const fit = await host.evaluate((root) => {
+        const card = root.getBoundingClientRect();
+        const svg = root.querySelector('[data-component="cpu-core-meter"]')!.getBoundingClientRect();
+        return { overflow: root.scrollWidth - root.clientWidth, share: svg.width / card.width };
+      });
+      expect(fit.overflow, `${scheme} ${width}`).toBeLessThanOrEqual(1);
+      // Full width, like the live meter (HS2-MKCJZN), never the half-width history chart.
+      expect(fit.share, `${scheme} ${width}`).toBeGreaterThan(0.8);
+      await host.screenshot({ path: testInfo.outputPath(`hs2-a7e4h1-pending-${scheme}-${step}-${width}.png`) });
+    }
+  }
+  expect(await sawTrend()).toBe(false);
+  await expect(trend).toHaveCount(0);
 });
 
 test('pages the workspace grid sidebar by dot, arrow key, and trackpad scroll and remembers the page (HS2-EZSQDF)', async ({

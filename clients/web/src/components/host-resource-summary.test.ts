@@ -209,3 +209,44 @@ describe('CPU core count label (HS2-D2TY03)', () => {
     expect(unknown).toMatch(/aria-label="CPU: 42%"[^]*?>\s*CPU\s*</);
   });
 });
+
+describe('HS2-A7E4H1 Host Stats CPU while a switched host warms up', () => {
+  const trendOnly = { ...hostGaugeDemoReadings, cpuCores: undefined };
+
+  it('holds the full-width meter in the host layout instead of the history chart', () => {
+    const readings = {
+      ...trendOnly,
+      cpuCoresPending: { count: 4, kinds: ['performance', 'performance', 'efficiency', 'efficiency'] as const },
+    };
+    const page = String(HostResourceSummary({ readings, layout: 'page' }));
+    expect(page).toContain('data-pending="true"');
+    expect(page).toContain('data-cores="4"');
+    expect(page).toContain('data-width="fill"');
+    expect(page).toContain('4 cores: waiting for a reading');
+    expect(page).not.toContain('Recent CPU usage, percent');
+    expect(page.indexOf('data-component="cpu-core-meter"')).toBeLessThan(page.indexOf('CPU: 42%'));
+  });
+
+  it('holds the meter height with a labeled skeleton before any frame names the cores', () => {
+    const page = String(HostResourceSummary({ readings: { ...trendOnly, cpuCoresPending: {} }, layout: 'page' }));
+    expect(page).toContain('data-cpu-core-placeholder');
+    expect(page).toContain('Per-core CPU meter: waiting for a reading');
+    expect(page).not.toContain('data-component="cpu-core-meter"');
+    expect(page).not.toContain('Recent CPU usage, percent');
+  });
+
+  it('shows live cores over a pending flag, keeps the history fallback without one, and leaves compact alone', () => {
+    const live = String(
+      HostResourceSummary({
+        readings: { ...hostGaugeDemoReadings, cpuCores: [10, 90], cpuCoresPending: { count: 2 } },
+        layout: 'page',
+      }),
+    );
+    expect(live).toContain('2 cores: core 1 10%, core 2 90%');
+    expect(live).not.toContain('data-pending');
+    expect(String(HostResourceSummary({ readings: trendOnly, layout: 'page' }))).toContain('Recent CPU usage, percent');
+    const compact = String(HostResourceSummary({ readings: { ...trendOnly, cpuCoresPending: { count: 4 } } }));
+    expect(compact).not.toContain('data-component="cpu-core-meter"');
+    expect(compact).not.toContain('data-cpu-core-placeholder');
+  });
+});

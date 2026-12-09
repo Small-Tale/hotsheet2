@@ -324,7 +324,9 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   container on machines with many cores. Kerf's `Gauge` shows one value, so this is an app-owned
   visualization. With core kinds from the live feed it draws efficiency columns at half width and
   standard columns at three quarters, with a wider gap between clusters, and names each core's kind in
-  its title (HS2-MS8V19).
+  its title (HS2-MS8V19). Its `pending` form draws every column unlit and is named "N cores: waiting
+  for a reading"; Host Stats shows it while a newly selected host's first live frame is on its way
+  (HS2-A7E4H1).
 
 - `StatsRightNow` — **demo built** (`components/stats-right-now.tsx`, HS2-ERTNJ7,
   docs/34-glance-surfaces.md §34.8): the Stats page's **Right now** section above Ticket flow and

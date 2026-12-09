@@ -1,12 +1,14 @@
 import './host-resource-summary.css';
 
 import { ContentItem } from '@kerfjs/ui/content-item';
+import { pct, rem } from '@kerfjs/ui/css-values';
 import { Grid } from '@kerfjs/ui/grid';
 import { List } from '@kerfjs/ui/list';
+import { Skeleton } from '@kerfjs/ui/skeleton';
 import { Text } from '@kerfjs/ui/text';
 
 import { aiUsageTrendPolyline } from '../ai-usage-trend';
-import type { HostGaugeReading, HostGaugeReadings } from '../host-gauges';
+import type { CpuCoreLayout, HostGaugeReading, HostGaugeReadings } from '../host-gauges';
 import type { ProjectLiveSummary } from '../project-live-summary';
 import { formatBytes } from '../stats-this-mac';
 import { CpuCoreMeter } from './cpu-core-meter';
@@ -131,6 +133,21 @@ function AiUsage({ summary, nowMs }: { summary?: ProjectLiveSummary; nowMs?: num
   );
 }
 
+/** HS2-A7E4H1: the full-width per-core meter, unlit, when the layout is known; else a skeleton of its height. */
+function CpuCorePlaceholder({ layout }: { layout: CpuCoreLayout }) {
+  return layout.count ? (
+    <CpuCoreMeter cores={Array.from({ length: layout.count }, () => 0)} kinds={layout.kinds} width="fill" pending />
+  ) : (
+    <Skeleton
+      width={pct(100)}
+      height={rem(19 / 16)}
+      block
+      label="Per-core CPU meter: waiting for a reading"
+      rootAttributes={{ 'data-cpu-core-placeholder': '' }}
+    />
+  );
+}
+
 export function HostResourceSummary({
   readings,
   summary,
@@ -171,6 +188,10 @@ export function HostResourceSummary({
         <List gap="m">
           {readings.cpuCores?.length ? (
             <CpuCoreMeter cores={readings.cpuCores} kinds={readings.cpuCoreKinds} width="fill" />
+          ) : readings.cpuCoresPending ? (
+            // HS2-A7E4H1: while a newly selected host's first live frame is on its way, hold the meter's place
+            // instead of showing the history chart for a moment.
+            <CpuCorePlaceholder layout={readings.cpuCoresPending} />
           ) : readings.cpuTrend.length > 1 ? (
             <GlanceSparkline values={readings.cpuTrend} max={100} tone="brand" label="Recent CPU usage, percent" />
           ) : null}

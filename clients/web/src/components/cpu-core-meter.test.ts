@@ -82,3 +82,26 @@ describe('HS2-MS8V19 core kinds (option B: width and cluster gap)', () => {
     }
   });
 });
+
+describe('HS2-A7E4H1 pending CpuCoreMeter', () => {
+  it('draws every column unlit in the host layout and says it is waiting, never a value', () => {
+    const html = String(
+      CpuCoreMeter({
+        cores: [0, 0, 0],
+        kinds: ['performance', 'efficiency', 'efficiency'],
+        width: 'fill',
+        pending: true,
+      }),
+    );
+    expect(html).toContain('data-pending="true"');
+    expect(html).toContain('data-cores="3"');
+    expect(html).toContain('data-core-kinds="true"');
+    expect(html).toContain('data-width="fill"');
+    expect(lit(html)).toBe(0);
+    expect(html).toContain('aria-label="3 cores: waiting for a reading"');
+    expect(html).not.toContain('0%');
+    // Pending ignores any values it is handed; a live meter carries no pending marker.
+    expect(lit(String(CpuCoreMeter({ cores: [100, 100], pending: true })))).toBe(0);
+    expect(String(CpuCoreMeter({ cores: [100, 100] }))).not.toContain('data-pending');
+  });
+});

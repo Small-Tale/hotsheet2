@@ -441,7 +441,13 @@ busy percentages when the selected host supplies a fresh frame (HS2-H6CKF2, HS2-
 Stats the per-core meter (or the history fallback) leads the Resources card at its full content width,
 above the CPU and GPU percentages (HS2-MKCJZN). Both keep the
 aggregate CPU reading visible and use recent history when per-core values are unavailable. The
-Project page keeps its compact aggregate CPU glance.
+Project page keeps its compact aggregate CPU glance. While a newly selected host's live CPU feed has
+not delivered its first live frame (a project switch, especially to a remote project), Host Stats holds
+the per-core meter's place instead of showing the history chart for a moment (HS2-A7E4H1): the meter
+draws unlit, named "N cores: waiting for a reading", in the layout the starting frame names or the one
+this sidebar last saw for that machine (local projects share one; a remote machine is its reviewed
+binding), and before any layout is known a meter-height skeleton stands in. A feed that is
+unsupported, unavailable, failed or stale still falls back to history.
 
 The same selected host supplies disk read and write throughput, network RX and TX throughput, and
 GPU activity when its platform exposes those measurements (HS2-YQBEC0, HS2-Y85WKB, HS2-TZBFQN).

@@ -45,6 +45,19 @@ export function HostResourceSummaryDemo() {
           layout="page"
         />
       </CatalogExample>
+      <CatalogExample label="Host Stats Waiting for Per-Core CPU" viewport={{ width: 'sidebar' }}>
+        {/* HS2-A7E4H1: a switched host before its first live frame, with and without a known core layout. */}
+        <HostResourceSummary
+          readings={{ ...hostGaugeDemoReadings, cpuCoresPending: { count: 8 } }}
+          summary={projectSidebarLiveSummary}
+          layout="page"
+        />
+        <HostResourceSummary
+          readings={{ ...hostGaugeDemoReadings, cpuCoresPending: {} }}
+          summary={projectSidebarLiveSummary}
+          layout="page"
+        />
+      </CatalogExample>
       <CatalogExample label="Busy AI Rate" viewport={{ width: 'sidebar' }}>
         <HostResourceSummary readings={hostGaugeDemoReadings} summary={busyAiSummary} />
       </CatalogExample>

@@ -16,6 +16,11 @@ export interface CpuCoreMeterProps {
    * difference never relies on the drawing alone. Absent, mismatched or all `unknown` kinds draw every core alike.
    */
   kinds?: readonly HostCpuCoreKind[];
+  /**
+   * HS2-A7E4H1: the host's first live reading has not arrived yet. Every column draws unlit and the name says the
+   * meter is waiting, so a project switch shows the meter's own shape instead of another chart.
+   */
+  pending?: boolean;
 }
 
 /** Lit segments per column; the top segment lights only at 80% or more. */
@@ -76,10 +81,10 @@ function meterLabel(cores: readonly number[], kinds: readonly HostCpuCoreKind[] 
  * this, so it is an app-owned domain visualization like the glance sparkline. The values are in its
  * title and accessible name; it carries no visible text.
  */
-export function CpuCoreMeter({ cores, width: sizing = 'natural', kinds: given }: CpuCoreMeterProps) {
+export function CpuCoreMeter({ cores, width: sizing = 'natural', kinds: given, pending = false }: CpuCoreMeterProps) {
   const kinds = usableKinds(cores, given);
   const { columns, width } = cpuCoreMeterLayout(cores.length, kinds);
-  const label = meterLabel(cores, kinds);
+  const label = pending ? `${cores.length} cores: waiting for a reading` : meterLabel(cores, kinds);
   return (
     <svg
       class="cpu-core-meter"
@@ -87,6 +92,7 @@ export function CpuCoreMeter({ cores, width: sizing = 'natural', kinds: given }:
       data-cores={String(cores.length)}
       data-width={sizing}
       data-core-kinds={kinds ? 'true' : undefined}
+      data-pending={pending ? 'true' : undefined}
       viewBox={`0 0 ${width} ${HEIGHT}`}
       preserveAspectRatio="none"
       style={`--_cpu-core-meter-width: ${width / 16}rem`}
@@ -95,7 +101,7 @@ export function CpuCoreMeter({ cores, width: sizing = 'natural', kinds: given }:
     >
       <title>{label}</title>
       {cores.map((value, column) => {
-        const lit = cpuCoreMeterLevel(value);
+        const lit = pending ? 0 : cpuCoreMeterLevel(value);
         return Array.from({ length: CPU_CORE_METER_SEGMENTS }, (_, segment) => (
           <rect
             class="cpu-core-meter__segment"

@@ -56,6 +56,12 @@ export function CpuCoreMeterDemo() {
       >
         {CpuCoreMeter({ cores: HYBRID_CORES, kinds: HYBRID, width: 'fill' })}
       </CatalogExample>
+      <CatalogExample
+        label="Waiting for a Reading"
+        note="After a project switch, before the host's first live frame, every column draws unlit in the host's layout (HS2-A7E4H1)."
+      >
+        {CpuCoreMeter({ cores: HYBRID_CORES.map(() => 0), kinds: HYBRID, width: 'fill', pending: true })}
+      </CatalogExample>
     </CatalogExampleStack>
   );
 }
