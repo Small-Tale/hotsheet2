@@ -185,6 +185,28 @@ gate edit. It works from three kinds of hooks:
   `[data-component=hs1-cleanup-banner] > [data-component=state-banner]`. Names are
   added only after the class-based surface and the parent walk above, so they
   widen a selection and never narrow one.
+- **Other blocks' elements and its own `data-*` names (HS2-HPT7HX).** A module's
+  surface also includes the BEM elements of another block that it writes
+  (`ticket-search-help.tsx` renders `class="ticket-search-field__help"`). It also
+  includes the multi-word `data-*` attribute names that no other shipped module
+  renders (`data-syntax-group`). The 6348ea8ae escape showed why: the syntax help
+  owned no class with its own stem, so the walk reached only `ticket-search-field`,
+  and the `ux-demo.spec.ts` test that queries `.ticket-search-field__help` and
+  `[data-syntax-group]` was neither run nor deferred. A `data-*` name that several
+  modules render (`data-ticket-slug`, `data-note-id`) identifies a record rather
+  than the module, so it does not count. One-word names (`data-key`, `data-state`)
+  do not count either. Like `data-component` names, these are added after the walk.
+  They widen a selection and never narrow one.
+
+  The change was measured on 2026-12-09, changing each of the 904 shipped client
+  modules alone. A selection unit is a selected spec file or grep title. Before the
+  change, these selections summed to 21,857 units; after it, 22,074 (+1.0%). The
+  median stayed at 2 units. 51 modules grew, by a median of 3 units, and none
+  narrowed. The largest growth was `ticket-board-column.tsx` (22 to 48) and
+  `workspace-controls.tsx` (2 to 26). BEM elements alone added 109 units. Counting
+  every multi-word `data-*` name would have added 923 units (+4.2%);
+  `command-schedule-dialog.tsx` would have gone from 0 to 119 through
+  `data-ticket-slug`.
 
 Each spec is split into top-level test, `test.describe`, and helper blocks. A hook
 selects specs as follows:
@@ -997,8 +1019,10 @@ from other commits in the same run were excluded.
 Of 15 attributable failures, the plan selected 8 and listed 6 as deferred to CI,
 which is CI First working as designed (a selected stage can still be clock-deferred at
 run time). One was a real selection gap: a module
-that renders another block's BEM element (`ticket-search-field__help`) does not
-own that class as a hook. HS2-HPT7HX tracks it. The `dom-pilot` failure fixed by
+that renders another block's BEM element (`ticket-search-field__help`) did not
+own that class as a hook. HS2-HPT7HX closed it. The same replay of 6348ea8ae
+now keeps "organizes search syntax help in the WorkspaceHeader demo" in the
+changed-module `ux-demo.spec.ts` grep stage. The `dom-pilot` failure fixed by
 b7e666793 and the parallel-landing type error fixed by 8915ff9ac were not planner
 misses: `test:unit` runs every Vitest project, and the type check is a floor stage.
 This is a correctness replay, not a timing or flake measurement.

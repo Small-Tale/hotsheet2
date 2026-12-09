@@ -35,6 +35,8 @@ import {
   LIFECYCLE_BINDINGS,
   markedTitles,
   ownHooks,
+  renderedDataAttributes,
+  renderedElementClasses,
   routeHooks,
   specimenInventoryTitles,
   withSpecimenInventory,
@@ -1615,6 +1617,81 @@ test('HS2-MZJQYD a data-component forwarded through a shared banner selects the 
     exerciseIndexForRepo(repoRoot, [web('src/components/shell-banner.tsx')]),
   );
   assert.ok(stages.some((stage) => stage.command.includes("'tests/hs1-migration.spec.ts'")));
+});
+
+test('HS2-HPT7HX a module that renders another block BEM element selects the spec tests that query it', () => {
+  const field = [
+    "import { TicketSearchHelp } from './ticket-search-help';",
+    'export function TicketSearchField() {',
+    '  return <div class="ticket-search-field"><TicketSearchHelp /></div>;',
+    '}',
+  ].join('\n');
+  const help = [
+    'export function TicketSearchHelp({ id, groups }) {',
+    '  return (',
+    '    <div class="ticket-search-surfaces ticket-search-field__help" data-ticket-slug={id}>',
+    '      {groups.map((group) => <span data-syntax-group={group.label} data-key={group.key} />)}',
+    '    </div>',
+    '  );',
+    '}',
+  ].join('\n');
+  const row = 'export function TicketRow({ slug }) {\n  return <li class="ticket-row" data-ticket-slug={slug} />;\n}';
+  const sources = new Map([
+    [web('src/components/ticket-search-field.tsx'), field],
+    [web('src/components/ticket-search-help.tsx'), help],
+    [web('src/components/ticket-row.tsx'), row],
+  ]);
+  const demoSpec = [
+    "test('organizes search syntax help in the WorkspaceHeader demo', async ({ page }) => {",
+    "  await expect(page.locator('.ticket-search-field__help')).toBeVisible();",
+    '});',
+    "test('lists the syntax groups', async ({ page }) => {",
+    "  await expect(page.locator('[data-syntax-group]')).toHaveCount(4);",
+    '});',
+    "test('opens the search field', async ({ page }) => {",
+    "  await page.locator('.ticket-search-field').click();",
+    '});',
+    "test('selects a ticket row', async ({ page }) => {",
+    '  await page.locator(\'[data-ticket-slug="HS2-SYNTH1"]\').click();',
+    '});',
+    "test('pages through keyed rows', async ({ page }) => {",
+    "  await page.locator('[data-key]').first().click();",
+    '});',
+  ].join('\n');
+  const specs = new Map([[web('tests/ux-demo.spec.ts'), demoSpec]]);
+  const index = exerciseIndex([web('src/components/ticket-search-help.tsx')], { sources, specs });
+  // Widened by the rendered element and the data-* name only this module renders; the walk to the
+  // field still contributes its own hook, so nothing the old plan selected is lost.
+  assert.deepEqual(index.demoTitles, [
+    'lists the syntax groups',
+    'opens the search field',
+    'organizes search syntax help in the WorkspaceHeader demo',
+  ]);
+  assert.ok(index.reasons.some((reason) => reason.includes('ticket-search-field__help')));
+  // The rendered element does not make the hookless module stop the walk to its shipped parent.
+  assert.deepEqual(ownHooks(web('src/components/ticket-search-help.tsx'), help).classes, []);
+  // The parent's own selection is unchanged: it renders no other block's element.
+  assert.deepEqual(exerciseIndex([web('src/components/ticket-search-field.tsx')], { sources, specs }).demoTitles, [
+    'opens the search field',
+  ]);
+  assert.deepEqual(renderedElementClasses(web('src/components/ticket-search-help.tsx'), help), [
+    'ticket-search-field__help',
+  ]);
+  assert.deepEqual(
+    renderedElementClasses(web('src/components/note-card.tsx'), "x = 'note-card__body kui-button__label other__part';"),
+    ['other__part'],
+  );
+  assert.deepEqual(renderedElementClasses(web('src/components/note-card.css'), '.other__part {}'), []);
+  assert.deepEqual(
+    renderedDataAttributes('<a data-syntax-group={x} data-key="k" data-component="a-b" data-open-now\n/>'),
+    ['data-open-now', 'data-syntax-group'],
+  );
+  // The real tree: the 6348ea8ae escape.
+  const real = exerciseIndexForRepo(repoRoot, [web('src/components/ticket-search-help.tsx')]);
+  assert.ok(
+    real.files.includes('tests/ux-demo.spec.ts') ||
+      real.demoTitles.some((title) => title.includes('search syntax help in the WorkspaceHeader demo')),
+  );
 });
 
 test('HS2-MZJQYD data-component helpers read literal, forwarded and passed names', () => {

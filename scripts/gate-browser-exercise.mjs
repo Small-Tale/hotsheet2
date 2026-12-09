@@ -9,6 +9,9 @@
 //    - The class tokens the module owns: literals prefixed by its file stem (the root-class
 //      convention), and classes defined in its sibling stylesheet.
 //    - The route shapes it builds or matches, such as `/terminals/${id}/attach` (terminals/*/attach).
+//    - After the walk below, and only adding to it: the `data-component` names it renders
+//      (HS2-MZJQYD), other blocks' BEM elements it renders, and the `data-*` names no other shipped
+//      module renders (HS2-HPT7HX).
 // 2. Delegated helpers: a module also carries the hooks of the plain `.ts` client modules it
 //    imports directly; terminal-viewport-runtime opens the attach socket that terminal-viewport.ts
 //    names. Child `.tsx` components keep their own surfaces, so a parent does not inherit them.
@@ -98,6 +101,36 @@ export function dataComponentNames(source) {
   const names = new Set();
   for (const match of source.matchAll(/data-component=(?:\{\s*)?(['"`])([a-z][a-z0-9-]*)\1/g))
     if (!match[2].startsWith('kui-') && (match[2].match(CLASS_TOKEN) ?? [])[0] === match[2]) names.add(match[2]);
+  return [...names].sort();
+}
+
+/**
+ * HS2-HPT7HX: the BEM elements of another block that a module writes in its own literals. The
+ * syntax help renders `class="ticket-search-field__help"` inside the field's popup, and the demo spec
+ * queries `.ticket-search-field__help`, yet the token is not prefixed by `ticket-search-help`, so it
+ * was no own hook and that test was never selected. An element token (`<block>__<element>`) names
+ * markup, never prose, so a module that writes one renders it.
+ */
+export function renderedElementClasses(path, source) {
+  if (path.endsWith('.css')) return [];
+  const stem = stemOf(path);
+  const tokens = new Set();
+  for (const literal of source.matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`]*)`/g))
+    for (const token of (literal[1] ?? literal[2] ?? literal[3]).match(CLASS_TOKEN) ?? [])
+      if (token.includes('__') && !token.startsWith('kui-') && !isOwnedToken(token, stem)) tokens.add(token);
+  return [...tokens].sort();
+}
+
+/**
+ * HS2-HPT7HX: the multi-word `data-*` attribute names a module renders as JSX attributes
+ * (`data-syntax-group={…}`), which specs query as `[data-syntax-group]`. One-word names
+ * (`data-key`, `data-state`) are shared vocabulary, and `data-component` has its own rule. The index
+ * keeps only the names a single shipped module renders.
+ */
+export function renderedDataAttributes(source) {
+  const names = new Set();
+  for (const match of source.matchAll(/(?<=\s)(data-[a-z][a-z0-9]*(?:-[a-z0-9]+)+)(?=\s*=|\s|\/?>)/g))
+    if (match[1] !== 'data-component') names.add(match[1]);
   return [...names].sort();
 }
 
@@ -423,6 +456,12 @@ export function exerciseIndex(changes, { sources, specs }) {
         addNames(path, names);
       }
     }
+  // HS2-HPT7HX: which shipped modules render each multi-word `data-*` attribute name.
+  const dataRenderers = new Map();
+  for (const [path, text] of sources)
+    if (MODULE.test(path) && !isTest(path) && !UX_DEMO.test(path))
+      for (const name of renderedDataAttributes(text))
+        dataRenderers.set(name, new Set([...(dataRenderers.get(name) ?? []), path]));
   const siblingCss = (path) => sources.get(path.replace(/\.tsx?$/, '.css')) ?? '';
   const own = (path, options) =>
     ownHooks(path, sources.get(path) ?? '', path.endsWith('.css') ? '' : siblingCss(path), options);
@@ -503,7 +542,16 @@ export function exerciseIndex(changes, { sources, specs }) {
     // HS2-MZJQYD: the changed module's `data-component` names only add to the surface found above.
     // They neither stop the walk to a hookless module's parents nor make a parent count as hooked,
     // so the selection stays a superset of the class- and route-based one.
-    const names = [...(componentNames.get(module) ?? [])];
+    // HS2-HPT7HX: so do the other blocks' BEM elements it renders, and the `data-*` names that only
+    // it renders. A name several modules render (`data-ticket-slug`, `data-note-id`) identifies a
+    // record rather than the module, and counting those selected about four times as many tests.
+    const rendered = UX_DEMO.test(module)
+      ? []
+      : [
+          ...renderedElementClasses(module, sources.get(module) ?? ''),
+          ...renderedDataAttributes(sources.get(module) ?? '').filter((name) => dataRenderers.get(name)?.size === 1),
+        ];
+    const names = [...(componentNames.get(module) ?? []), ...rendered];
     if (names.length) {
       hooks = mergeHooks(hooks, { classes: names, routes: [] });
       if (!via.includes(module)) via = [...via, module];
