@@ -6568,7 +6568,10 @@ unsupported, so they cannot create this state through Hot Sheet.
   frames), and a double-click on the prompt body in the sidebar does the same (the reader's
   single clicks stay inline-reply targets). Either opens the ordinary note editor in place
   of the response editor and hides Respond to Feedback; the edit autosaves on blur like any
-  note and keeps the note a `feedback_needed` prompt marked as human-edited. In a linked
+  note and keeps the note a `feedback_needed` prompt marked as human-edited. A note edit
+  survives a layout crossing (the reader redrawn as a pushed phone view, or back as the wide
+  reader dialog): the redrawn edit takes focus and keeps its text, and the redraw is not a blur,
+  so the edit stays open until the person leaves it (HS2-H9ZB5N). In a linked
   reader frame, Respond and No Response Needed both post to that frame's own ticket, never
   to the workspace selection (HS2-04XTV5). The server enforces the split too: a human text
   edit of an AI-authored `feedback_needed` note is refused with 409 Conflict unless the

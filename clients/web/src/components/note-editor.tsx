@@ -19,6 +19,7 @@ export function NoteEditor({
   actions = false,
   placeholder,
   dismissible = true,
+  navFocus = false,
 }: {
   id: string;
   source: string;
@@ -28,6 +29,14 @@ export function NoteEditor({
   actions?: boolean;
   placeholder?: string;
   dismissible?: boolean;
+  /**
+   * An explicit edit the person is typing into. A layout crossing redraws the reader, so the field is
+   * the redrawn surface's preferred initial focus: `data-nav-focus` when it becomes a pushed phone view
+   * (Kerf NavStack) and `autofocus` when it becomes the wide reader dialog (Kerf DialogSurface). Focus
+   * then stays in the edit instead of landing on the view heading or the dialog panel, and the edit's
+   * blur still saves it (HS2-H9ZB5N).
+   */
+  navFocus?: boolean;
 }) {
   return (
     <div class="note-card__editor">
@@ -36,6 +45,8 @@ export function NoteEditor({
         name="note-body"
         data-note-id={id}
         data-note-response={response ? 'true' : undefined}
+        data-nav-focus={navFocus ? '' : undefined}
+        autofocus={navFocus}
         aria-label={response ? 'Feedback response' : 'Note body'}
         placeholder={placeholder}
       >

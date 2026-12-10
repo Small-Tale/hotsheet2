@@ -153,22 +153,55 @@ describe('ticket content editor wiring (HS2-KM3DNM)', () => {
     expect(bindings.begin).not.toHaveBeenCalled();
   });
 
-  it('drafts notes and replies, finishes only note edits on focus-leave, and saves', () => {
+  it('drafts notes and replies, finishes only note edits on focus-leave, and saves', async () => {
     const bindings = { begin: vi.fn(), beginPrompt: vi.fn(), input: vi.fn(), finish: vi.fn(), save: vi.fn() };
     wireNoteEditor({} as HTMLElement, bindings);
-    const edit = { dataset: { noteId: 'n1' } },
-      reply = { dataset: { noteId: 'n2', noteResponse: 'true' } };
+    const page = { activeElement: null, querySelectorAll: () => [] },
+      edit = { dataset: { noteId: 'n1' }, isConnected: true, ownerDocument: page },
+      reply = { dataset: { noteId: 'n2', noteResponse: 'true' }, isConnected: true };
     handler('input', 'note-body')({}, edit);
     handler('input', 'note-body')({}, reply);
     handler('focusout', 'note-body')({}, edit);
     handler('focusout', 'note-body')({}, reply);
     handler('click', 'save-note-edit')({}, reply);
+    await Promise.resolve();
     expect(bindings.input.mock.calls).toEqual([
       [edit, 'n1', false],
       [reply, 'n2', true],
     ]);
     expect(bindings.finish.mock.calls).toEqual([[edit]]);
     expect(bindings.save).toHaveBeenCalledWith(reply);
+  });
+
+  it('keeps a note edit open when a layout redraw removed its focused field and drew the edit again (HS2-H9ZB5N)', async () => {
+    const bindings = { begin: vi.fn(), beginPrompt: vi.fn(), input: vi.fn(), finish: vi.fn(), save: vi.fn() };
+    wireNoteEditor({} as HTMLElement, bindings);
+    const field = (noteId: string, noteResponse?: string) => ({
+      dataset: { noteId, ...(noteResponse ? { noteResponse } : {}) },
+      getAttribute: (name: string) => (name === 'name' ? 'note-body' : null),
+    });
+    // The page now holds n1's redrawn edit, n2's reply editor (no n2 edit), and n3's redrawn edit.
+    const redrawnN1 = field('n1'),
+      redrawnN3 = field('n3'),
+      page = { activeElement: null as unknown, querySelectorAll: vi.fn(() => [redrawnN1, field('n2', 'true')]) },
+      leaving = (noteId: string, isConnected: boolean) => ({ ...field(noteId), isConnected, ownerDocument: page });
+    // Chromium reports a redraw removing the focused field as a focus leave; n1's edit was drawn again.
+    handler('focusout', 'note-body')({}, leaving('n1', false));
+    // A removed field whose edit was not drawn again (the edit closed) still finishes.
+    const closed = leaving('n2', false);
+    handler('focusout', 'note-body')({}, closed);
+    await Promise.resolve();
+    expect(bindings.finish.mock.calls).toEqual([[closed]]);
+    // The wide reader dialog takes focus into n3's redrawn edit while the old field is still drawn.
+    page.activeElement = redrawnN3;
+    handler('focusout', 'note-body')({}, leaving('n3', true));
+    await Promise.resolve();
+    // Focus leaving a connected edit for anything else finishes it.
+    page.activeElement = { getAttribute: () => null, dataset: {} };
+    const left = leaving('n1', true);
+    handler('focusout', 'note-body')({}, left);
+    await Promise.resolve();
+    expect(bindings.finish.mock.calls).toEqual([[closed], [left]]);
   });
 
   it('enters, drafts, and leaves the Markdown editor, distinguishing moves inside the editor', () => {

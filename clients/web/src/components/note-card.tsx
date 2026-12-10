@@ -344,6 +344,7 @@ export function NoteCard({
           response={feedbackResponse}
           actions={feedbackEditor}
           dismissible={!responseRemoved}
+          navFocus={editing}
           placeholder={
             feedbackResponse && choiceGroup
               ? 'Additional response (optional)'

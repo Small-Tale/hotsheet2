@@ -14121,6 +14121,12 @@ test('answers two feedback requests independently and keeps review visible until
   await expect(ticket.locator('.ticket-list-row__feedback')).toContainText('Needs review');
   await inspector.locator('article[data-note-id="N4"]').getByRole('button', { name: 'Respond to Feedback' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
+  // HS2-H9ZB5N: the crossing redraws the reader as a pushed phone view; capture it once it has settled,
+  // not the wide dialog node the redraw is replacing.
+  await expect(
+    reader.locator('article[data-note-id="N4"]').getByRole('button', { name: 'No Response Needed' }),
+  ).toBeVisible();
+  await waitForSettledMotion(page);
   await reader.screenshot({ path: 'target/visual-captures/hs2-w1enzd-one-pending-phone.png' });
   await reader.locator('article[data-note-id="N4"]').getByRole('button', { name: 'No Response Needed' }).click();
   await expect

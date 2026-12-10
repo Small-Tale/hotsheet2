@@ -119,6 +119,33 @@ export interface NoteEditorBindings {
   readonly save: (button: HTMLElement) => void;
 }
 
+/** Whether `element` is a note edit field (not a reply) for note `id` other than `field`. */
+function sameNoteEdit(element: Element | null, field: HTMLTextAreaElement, id: string): boolean {
+  const other = element as HTMLElement | null;
+  return (
+    other !== null &&
+    other !== field &&
+    other.getAttribute('name') === 'note-body' &&
+    other.dataset.noteId === id &&
+    other.dataset.noteResponse !== 'true'
+  );
+}
+
+/**
+ * Whether the edit `field` held continues in a redrawn field: focus moved into the same note's
+ * redrawn edit, or a redraw removed `field` and drew that edit again (it takes focus next).
+ */
+function editContinuesElsewhere(field: HTMLTextAreaElement): boolean {
+  const id = field.dataset.noteId;
+  if (!id) return false;
+  const document = field.ownerDocument;
+  if (sameNoteEdit(document.activeElement, field, id)) return true;
+  if (field.isConnected) return false;
+  for (const other of document.querySelectorAll(INSPECTOR_AND_EDITOR_TARGETS.noteBodyField.selector))
+    if (sameNoteEdit(other, field, id)) return true;
+  return false;
+}
+
 /** Wire NoteCard inline edit entry, drafting, focus-leave autosave, and save under `root`. */
 export function wireNoteEditor(root: HTMLElement, bindings: NoteEditorBindings): () => void {
   const lifetime = createScope(),
@@ -167,7 +194,14 @@ export function wireNoteEditor(root: HTMLElement, bindings: NoteEditorBindings):
   lifetime.add(
     delegate(root, 'focusout', INSPECTOR_AND_EDITOR_TARGETS.noteBodyField.selector, (_event, target) => {
       const field = target as HTMLTextAreaElement;
-      if (field.dataset.noteResponse !== 'true') bindings.finish(field);
+      if (field.dataset.noteResponse === 'true') return;
+      // HS2-H9ZB5N: a layout crossing redraws the reader (a pushed phone view, or the wide reader
+      // dialog), and Chromium reports the redraw removing the focused field, or the new surface taking
+      // focus, as focus leaving it. Once the redraw settles, an edit that continues in the redrawn field
+      // is still the person's edit; only a real leave finishes it.
+      queueMicrotask(() => {
+        if (!editContinuesElsewhere(field)) bindings.finish(field);
+      });
     }),
   );
   lifetime.add(

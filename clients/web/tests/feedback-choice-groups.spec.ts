@@ -420,10 +420,16 @@ test('edits a feedback prompt from the reader Edit Note action without posting a
   await expect(note.locator('textarea[data-note-response="true"]')).toHaveCount(0);
   await expect(note.getByRole('button', { name: 'Respond' })).toHaveCount(0);
   await editor.fill('Which PAT should I use?');
+  // HS2-H9ZB5N: a layout crossing redraws the reader (a pushed phone view, then the wide dialog); the
+  // edit keeps focus and its text across both, so its blur still saves it.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(editor).toBeVisible();
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue('Which PAT should I use?');
   await note.screenshot({ path: 'target/visual-captures/hs2-zxgefe-reader-editing-390.png' });
   await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue('Which PAT should I use?');
   await editor.evaluate((field) => {
     (field as HTMLTextAreaElement).blur();
   });
