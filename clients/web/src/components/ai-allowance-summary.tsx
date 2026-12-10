@@ -43,7 +43,8 @@ export function AiAllowanceSummary({ providers, error, unsupported }: AiAllowanc
   return (
     <List gap="xs" rootAttributes={{ 'data-ai-allowance-summary': '' }}>
       {providers.map((provider) => (
-        // HS2-SV0JQ9: each provider account is its own framed card, like each drive under Storage.
+        // HS2-SV0JQ9: each provider account is its own framed card, like each drive under Storage. HS2-MW1QXE:
+        // the card owns the text inset, so its rows add none and share the Storage cards' text edges.
         <ContentItem
           frame="framed"
           ariaLabel={provider.name}
@@ -53,7 +54,6 @@ export function AiAllowanceSummary({ providers, error, unsupported }: AiAllowanc
             <Row
               hAlign="full"
               gap="xs"
-              controlInsets="rl"
               ariaLabel={provider.detail ? `${provider.name}: ${provider.detail}` : undefined}
             >
               <Text variant="span" weight="strong">
@@ -73,7 +73,7 @@ export function AiAllowanceSummary({ providers, error, unsupported }: AiAllowanc
                   'data-allowance-stale': window.stale ? 'true' : undefined,
                 }}
               >
-                <Row gap="none" vAlign="middle" controlInsets="r">
+                <Row gap="none" vAlign="middle">
                   <List flex rootAttributes={{ 'data-allowance-track': '' }}>
                     <ProgressBar
                       ariaLabel={window.label}
@@ -88,7 +88,7 @@ export function AiAllowanceSummary({ providers, error, unsupported }: AiAllowanc
                     <StableValue value={window.valueText} template={PERCENT_TEMPLATE} />
                   </span>
                 </Row>
-                <Row hAlign={window.name ? 'full' : 'right'} gap="xs" controlInsets="rl">
+                <Row hAlign={window.name ? 'full' : 'right'} gap="xs">
                   {window.name ? (
                     <Text variant="span" size="compact" rootAttributes={{ 'data-allowance-name': '' }}>
                       {window.name}

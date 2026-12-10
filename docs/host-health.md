@@ -503,7 +503,9 @@ A remote tab reads its own server's snapshot.
 - Each account is its own framed card, as each drive is under Storage, so providers stay apart
   (HS2-SV0JQ9). The card is a region named like its first line, a strong line with the provider
   ("Codex", "Claude Code") and, for an account other than the default, its name ("Claude Code ·
-  work"). There is no shared frame around the cards.
+  work"). There is no shared frame around the cards. The card's content sits on the same left
+  and right text edges as the Storage, Resources and Network cards: the Kerf `ContentItem` owns
+  the inset, and the rows inside add none of their own (HS2-MW1QXE).
 - Each window with a percent is a compact Kerf `ProgressBar`, shortest window first, with the
   percent left beside it ("62% left") at one fixed width, the width of "100% left", so every bar
   ends at the same place and never moves as the percent changes (HS2-Q41CVA). Under the bar, one

@@ -30999,6 +30999,67 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
   expect(reads).toBe(baseline + 1);
 });
 
+/**
+ * HS2-MW1QXE: an AI Allowances provider card has the Storage cards' composition, a framed Kerf ContentItem
+ * whose rows add no inset of their own, so its text starts and ends on the same edges as each drive's.
+ */
+test('HS2-MW1QXE aligns AI Allowances card text with the Storage cards on Host Stats', async ({
+  page,
+  browserName,
+}) => {
+  const engine = browserName;
+  const now = Date.now();
+  await mockProject(page);
+  await page.route('**/host-health', (route) => route.fulfill({ json: hostHealthFixture('disks') }));
+  await page.route('**/host-health/provider-usage', (route) => route.fulfill({ json: normalAllowances(now) }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const pager = page.locator('#project-sidebar-pages');
+  await pager.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
+  const allowances = pager.locator('[data-host-allowances]');
+  const storage = pager.locator('[data-host-hardware="disk"]');
+  await expect(allowances.locator('[data-allowance-provider]').first()).toBeVisible();
+  await expect(storage.locator('[data-storage-name]').first()).toBeVisible();
+  const edges = async () => {
+    const storageEdges = await storage.locator('[data-storage-name]').evaluateAll((names) =>
+      names.map((name) => {
+        const card = name.closest('[role="region"]')!;
+        const free = card.querySelector('.host-stats-page__capacity > :last-child')!;
+        return { left: name.getBoundingClientRect().left, right: free.getBoundingClientRect().right };
+      }),
+    );
+    const allowanceEdges = await allowances.locator('[data-allowance-provider]').evaluateAll((cards) =>
+      cards.map((card) => {
+        const name = card.querySelector('strong')!.getBoundingClientRect();
+        const values = [...card.querySelectorAll('[data-allowance-value], [data-allowance-when]')].map(
+          (element) => element.getBoundingClientRect().right,
+        );
+        return { left: name.left, right: Math.max(...values) };
+      }),
+    );
+    return { storageEdges, allowanceEdges };
+  };
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [step, width] of [1440, 1024, 390, 1440].entries()) {
+      // Tall enough that the allowance and storage cards show together in each capture.
+      await showProjectSidebarAt(page, width, 1500);
+      await allowances.scrollIntoViewIfNeeded();
+      await expect(storage.locator('[data-storage-name]').first()).toBeInViewport();
+      const { storageEdges, allowanceEdges } = await edges();
+      expect(storageEdges.length).toBeGreaterThan(0);
+      expect(allowanceEdges.length).toBeGreaterThan(1);
+      for (const card of allowanceEdges) {
+        // The reviewer's guides: the same left and right text edges as the Storage cards.
+        expect(Math.abs(card.left - storageEdges[0].left)).toBeLessThanOrEqual(1);
+        expect(Math.abs(card.right - storageEdges[0].right)).toBeLessThanOrEqual(1);
+      }
+      await page.screenshot({ path: `target/visual-captures/hs2-mw1qxe-${engine}-${scheme}-${step}-${width}.png` });
+    }
+  }
+});
+
 test('Stats This Mac CPU card follows its feed only while Stats shows with the sidebar closed (HS2-CPFBWP)', async ({
   page,
 }) => {
