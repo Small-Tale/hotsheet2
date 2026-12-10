@@ -904,7 +904,15 @@ impl FsStore {
 
     /// Explicitly activate the current pre-release format after the caller has
     /// announced the compatibility boundary and stopped older writers.
+    ///
+    /// HS2-F8WJG2: the whole migration runs under the store's ticket lock, the one every
+    /// read–revise–write takes, so a current writer waits and then edits the migrated copy
+    /// instead of an old path the migration is about to delete.
     pub fn activate_current_format(&self) -> Result<(), StoreError> {
+        self.with_ticket_transaction(|| self.activate_current_format_locked())
+    }
+
+    fn activate_current_format_locked(&self) -> Result<(), StoreError> {
         self.ensure_compaction_recovered()?;
         let mut metadata = self.metadata()?;
         if metadata.schema_version > STORE_SCHEMA_VERSION {
@@ -925,8 +933,20 @@ impl FsStore {
             let Ok(ticket) = self.read_ticket_at(&source) else {
                 continue;
             };
+            #[cfg(test)]
+            activation_test_hooks::after_read();
             let destination = self.ticket_path_for_shard(&ticket.id, SHARD_ID_SUFFIX_2);
-            self.write_ticket_unchecked_at(&ticket, destination.clone())?;
+            if source != destination && destination.exists() {
+                // HS2-F8WJG2: an interrupted run left both copies. Readers and writers
+                // prefer the suffix copy (`ticket_path`), so every edit since then is
+                // there: keep it and drop only the stale legacy copy. An unreadable suffix
+                // copy keeps both files untouched for recovery.
+                if self.read_ticket_at(&destination).is_err() {
+                    continue;
+                }
+            } else {
+                self.write_ticket_unchecked_at(&ticket, destination.clone())?;
+            }
             if source != destination {
                 fs::remove_file(&source).map_err(|source_error| StoreError::IoAt {
                     operation: "removing migrated ticket path",
@@ -941,8 +961,16 @@ impl FsStore {
         metadata.schema_version = STORE_SCHEMA_VERSION;
         metadata.shard = SHARD_ID_SUFFIX_2.to_string();
         let json = serde_json::to_string_pretty(&metadata)?;
-        fs::write(self.root.join(STORE_METADATA_FILE), format!("{json}\n"))?;
-        Ok(())
+        // HS2-F8WJG2: replace the metadata atomically, so a crash leaves the old or the new
+        // file, never a truncated one that makes the store unopenable.
+        let path = self.root.join(STORE_METADATA_FILE);
+        write_file_atomically(&path, format!("{json}\n").as_bytes()).map_err(|source| {
+            StoreError::IoAt {
+                operation: "writing store metadata",
+                path,
+                source,
+            }
+        })
     }
 
     /// Write a ticket, then **auto-commit** the change to the store's git repo and
@@ -2452,8 +2480,11 @@ pub(crate) fn write_file_atomically(path: &Path, bytes: &[u8]) -> std::io::Resul
         std::process::id(),
         SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
-    let result =
-        fs::write(&staged, bytes).and_then(|()| hotsheet_sync::files::replace(&staged, path));
+    let result = fs::write(&staged, bytes).and_then(|()| {
+        #[cfg(test)]
+        activation_test_hooks::before_replace(path)?;
+        hotsheet_sync::files::replace(&staged, path)
+    });
     if result.is_err() {
         let _ = fs::remove_file(&staged); // best-effort cleanup
     }
@@ -2487,6 +2518,44 @@ impl CommitJob {
         if let Err(e) = self.store.autocommit_paths(&self.message, &self.paths) {
             eprintln!("warning: hotsheet autocommit failed: {e}");
         }
+    }
+}
+
+/// Test-only fault points for format activation (HS2-F8WJG2), armed per thread.
+#[cfg(test)]
+mod activation_test_hooks {
+    use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
+
+    thread_local! {
+        /// Runs once, right after activation reads a ticket and before it writes it.
+        pub(super) static AFTER_READ: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::new(None);
+        /// Fails the next atomic write to this path after staging, before the replace: what
+        /// a crash at that moment leaves behind.
+        pub(super) static CRASH_BEFORE_REPLACE: RefCell<Option<PathBuf>> =
+            const { RefCell::new(None) };
+    }
+
+    pub(super) fn after_read() {
+        if let Some(hook) = AFTER_READ.with(|hook| hook.borrow_mut().take()) {
+            hook();
+        }
+    }
+
+    pub(super) fn before_replace(path: &Path) -> std::io::Result<()> {
+        let armed = CRASH_BEFORE_REPLACE.with(|target| {
+            let mut target = target.borrow_mut();
+            if target.as_deref() == Some(path) {
+                target.take();
+                true
+            } else {
+                false
+            }
+        });
+        if armed {
+            return Err(std::io::Error::other("injected crash before replace"));
+        }
+        Ok(())
     }
 }
 
@@ -3586,6 +3655,105 @@ mod tests {
         assert!(migrated.is_file());
         assert!(!legacy_path.exists());
         assert_eq!(store.read_ticket(&ticket.id).unwrap(), ticket);
+    }
+
+    /// A schema-2 prefix-sharded store holding `ticket` at its legacy path.
+    fn prefix_two_store_with(ticket: &Ticket) -> (tempfile::TempDir, FsStore, PathBuf) {
+        let (dir, store) = temp_store();
+        let raw = "{\n  \"schemaVersion\": 2,\n  \"ticketPrefix\": \"HS\",\n  \"idStrategy\": \"ulid\",\n  \"shard\": \"id-prefix-2\"\n}\n";
+        fs::write(store.root().join(STORE_METADATA_FILE), raw).unwrap();
+        let legacy = store.ticket_path_for_shard(&ticket.id, SHARD_ID_PREFIX_2);
+        fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        fs::write(&legacy, to_file_string(ticket)).unwrap();
+        (dir, store, legacy)
+    }
+
+    #[test]
+    fn hs2_f8wjg2_a_write_during_activation_waits_and_is_kept() {
+        let ticket = sample(ulid("01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+        let (_dir, store, legacy) = prefix_two_store_with(&ticket);
+        let (handle_tx, handle_rx) = std::sync::mpsc::channel();
+        let writer_store = store.clone();
+        let id = ticket.id;
+        activation_test_hooks::AFTER_READ.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move || {
+                let (done_tx, done_rx) = std::sync::mpsc::channel();
+                let writer = std::thread::spawn(move || {
+                    writer_store
+                        .with_ticket_transaction(|| {
+                            let mut current = writer_store.read_ticket(&id)?;
+                            current.title = "Edited during activation".into();
+                            writer_store.write_ticket(&current).map(|_| ())
+                        })
+                        .unwrap();
+                    let _ = done_tx.send(());
+                });
+                // Activation has read the ticket and not yet written it. Without the store
+                // lock the writer finishes inside this window and its edit is then lost.
+                let _ = done_rx.recv_timeout(Duration::from_millis(500));
+                handle_tx.send(writer).unwrap();
+            }));
+        });
+
+        store.activate_current_format().unwrap();
+        handle_rx.recv().unwrap().join().unwrap();
+
+        assert!(!legacy.exists());
+        assert_eq!(
+            store.ticket_path(&id),
+            store.ticket_path_for_shard(&id, SHARD_ID_SUFFIX_2)
+        );
+        assert_eq!(
+            store.read_ticket(&id).unwrap().title,
+            "Edited during activation"
+        );
+    }
+
+    #[test]
+    fn hs2_f8wjg2_a_rerun_after_interruption_keeps_the_edit_in_the_new_copy() {
+        let ticket = sample(ulid("01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+        let (_dir, store, legacy) = prefix_two_store_with(&ticket);
+        // An interrupted run wrote the suffix copy and stopped before removing the legacy
+        // one; an edit then lands in the suffix copy, which `ticket_path` prefers.
+        let suffix = store.ticket_path_for_shard(&ticket.id, SHARD_ID_SUFFIX_2);
+        store
+            .write_ticket_unchecked_at(&ticket, suffix.clone())
+            .unwrap();
+        let mut edited = ticket.clone();
+        edited.title = "Edited after interruption".into();
+        assert_eq!(store.write_ticket(&edited).unwrap(), suffix);
+
+        store.activate_current_format().unwrap();
+
+        assert!(!legacy.exists());
+        assert_eq!(store.metadata().unwrap().shard, SHARD_ID_SUFFIX_2);
+        assert_eq!(
+            store.read_ticket(&ticket.id).unwrap().title,
+            "Edited after interruption"
+        );
+    }
+
+    #[test]
+    fn hs2_f8wjg2_a_crash_while_writing_metadata_leaves_an_openable_store() {
+        let ticket = sample(ulid("01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+        let (_dir, store, _legacy) = prefix_two_store_with(&ticket);
+        let metadata_path = store.root().join(STORE_METADATA_FILE);
+        let before = fs::read_to_string(&metadata_path).unwrap();
+        activation_test_hooks::CRASH_BEFORE_REPLACE
+            .with(|target| *target.borrow_mut() = Some(metadata_path.clone()));
+
+        assert!(store.activate_current_format().is_err());
+
+        assert_eq!(fs::read_to_string(&metadata_path).unwrap(), before);
+        let reopened = FsStore::open(store.root()).unwrap();
+        assert_eq!(reopened.metadata().unwrap().schema_version, 2);
+        assert_eq!(reopened.read_ticket(&ticket.id).unwrap(), ticket);
+        reopened.activate_current_format().unwrap();
+        assert_eq!(
+            reopened.metadata().unwrap().schema_version,
+            STORE_SCHEMA_VERSION
+        );
+        assert_eq!(reopened.read_ticket(&ticket.id).unwrap(), ticket);
     }
 
     #[test]

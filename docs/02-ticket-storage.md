@@ -300,7 +300,12 @@ require activation. `hotsheet-cli activate-format
 --acknowledge-pre-release-breakage` writes every healthy ticket to its suffix shard,
 removes the corresponding legacy path, and advances metadata to
 `hotsheet/v3-random-suffix-shards` only after all moves succeed. Corrupt ticket bytes
-stay in place for recovery. The migration is safely repeatable after interruption and
+stay in place for recovery. The migration holds the store's ticket lock throughout, so a
+current writer waits and then edits the migrated copy. It is safely repeatable after
+interruption: when both copies of a ticket exist, the suffix copy (where every later edit
+landed) is kept and only the legacy copy is removed, and an unreadable suffix copy leaves
+both files for recovery. The metadata is replaced atomically, so a crash leaves the old or
+the new file, never a truncated one (HS2-F8WJG2). The command
 announces that older processes must be stopped. An older HS2 binary rejects the schema-3
 guard with upgrade guidance instead of writing a duplicate prefix-path ticket. See
 `docs/TEST-COVERAGE.md` → `corruption-resilience`.
