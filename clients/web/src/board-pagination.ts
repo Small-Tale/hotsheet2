@@ -44,6 +44,21 @@ export function boardGroupMoveTargets(
   );
 }
 
+/**
+ * HS2-Z5Y2DS: whether a ticket with `status` already sits in a board column, read from the column's
+ * drop status and, when it holds more than that (the Completed column with Verified merged in), its
+ * space-separated `data-ticket-column-statuses`. A drop on a column that already holds a ticket
+ * never changes its status, like Move Group to (`boardGroupMoveTargets`) never offers that column.
+ */
+export function boardColumnHolds(
+  column: { ticketDropStatus?: string; ticketColumnStatuses?: string },
+  status: string | undefined,
+): boolean {
+  if (status === undefined) return false;
+  const members = column.ticketColumnStatuses?.split(' ').filter(Boolean);
+  return members?.length ? members.includes(status) : status === column.ticketDropStatus;
+}
+
 /** The ordered list of wire statuses a board column paginates, paged in turn (HS2-F2N4ZN). Most
  * columns own a single status, but when the "Hide Verified column" project setting merges Verified
  * into Completed, the Completed column pages `completed` first and then `verified`, so verified rows

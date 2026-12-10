@@ -2149,3 +2149,62 @@ test('HS2-S6DZTY moves focus to the nearest remaining group row after a delete o
     });
   }, page);
 });
+
+test('HS2-Z5Y2DS drops in the merged Completed column never rewrite verified tickets', async ({ page }) => {
+  test.setTimeout(180_000);
+  await withServer(async (server) => {
+    const checkout = `/checkouts/${server.checkoutId}`,
+      RELEASE = 'Release checklist';
+    const make = async (title: string, status: string, groupName?: string) => {
+      const created = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+        title,
+        category: 'task',
+        tags: [],
+        group: groupName,
+      });
+      return server.request<FullTicket>(`${checkout}/tickets/${created.id}`, 'PATCH', { status });
+    };
+    const shipped = await make('Ship the release notes', 'verified', RELEASE),
+      tagged = await make('Tag the release build', 'completed', RELEASE),
+      loose = await make('Archive the old installers', 'verified');
+    // Hide Verified column merges Verified into Completed for this project (a per-viewer setting).
+    await page.addInitScript((id) => {
+      localStorage.setItem(`hotsheet.project.${id}.hide-verified-column`, 'true');
+    }, server.checkoutId);
+    await open(page, server);
+    await showView(page, 'Columns View');
+    const columns = board(page),
+      completed = columns.locator('[data-column-id="completed"]'),
+      release = group(columns, RELEASE, 'completed');
+    await expect(columns.locator('[data-column-id="verified"]')).toHaveCount(0);
+    await expect(completed).toHaveAttribute('data-ticket-column-statuses', 'completed verified');
+    await expect(release.locator('[data-ticket-slug]')).toHaveCount(2);
+    await expect(rowOf(completed, loose.slug)).toBeVisible();
+
+    // A verified ticket dropped on a group in its own column joins the group and stays verified.
+    await drag(page, rowOf(completed, loose.slug), release.locator('[data-component="list-header"]'), async () => {
+      await expect(release).toHaveAttribute('data-drop-target', 'true');
+    });
+    await expect.poll(() => statusAndGroupOf(server, loose.id)).toEqual(['verified', RELEASE]);
+    await expect(release.locator('[data-ticket-slug]')).toHaveCount(3);
+
+    // Dropped back in its own column outside every group, it leaves the group and stays verified.
+    await drag(page, rowOf(completed, loose.slug), completed.locator('.ticket-board-column__header'));
+    await expect.poll(() => statusAndGroupOf(server, loose.id)).toEqual(['verified', null]);
+    await expect(release.locator('[data-ticket-slug]')).toHaveCount(2);
+
+    // A whole group dropped on its own column changes nothing, for its verified and completed members.
+    await drag(
+      page,
+      release.locator('[data-component="list-header"]'),
+      completed.locator('.ticket-board-column__header'),
+    );
+    await expect.poll(() => statusAndGroupOf(server, shipped.id)).toEqual(['verified', RELEASE]);
+    await expect.poll(() => statusAndGroupOf(server, tagged.id)).toEqual(['completed', RELEASE]);
+    await expect(release.locator('[data-ticket-slug]')).toHaveCount(2);
+
+    // A drop on another column still changes the status (and keeps the group).
+    await drag(page, rowOf(completed, shipped.slug), columns.locator('[data-column-id="started"]'));
+    await expect.poll(() => statusAndGroupOf(server, shipped.id)).toEqual(['started', RELEASE]);
+  }, page);
+});

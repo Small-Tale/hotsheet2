@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyBoardColumnFetch,
   boardColumnHasMore,
+  boardColumnHolds,
   type BoardColumnPage,
   boardColumnStatus,
   boardColumnStatuses,
@@ -172,5 +173,33 @@ describe('HS2-4AYKJK board group move targets', () => {
     expect(boardGroupMoveTargets('completed', true)).toEqual(['not_started', 'started']);
     expect(boardGroupMoveTargets('list', false)).toEqual([]);
     expect(boardGroupMoveTargets('backlog', false)).toEqual([]);
+  });
+});
+
+describe('HS2-Z5Y2DS board column membership for drops', () => {
+  it('counts verified tickets as already in the merged Completed column', () => {
+    const merged = { ticketDropStatus: 'completed', ticketColumnStatuses: 'completed verified' };
+    expect(boardColumnHolds(merged, 'completed')).toBe(true);
+    expect(boardColumnHolds(merged, 'verified')).toBe(true);
+    expect(boardColumnHolds(merged, 'started')).toBe(false);
+    expect(boardColumnHolds(merged, undefined)).toBe(false);
+  });
+  it('falls back to the drop status for a single-status column, an empty list, or another target', () => {
+    expect(boardColumnHolds({ ticketDropStatus: 'completed' }, 'completed')).toBe(true);
+    expect(boardColumnHolds({ ticketDropStatus: 'completed' }, 'verified')).toBe(false);
+    expect(boardColumnHolds({ ticketDropStatus: 'verified', ticketColumnStatuses: '' }, 'verified')).toBe(true);
+    expect(boardColumnHolds({ ticketDropStatus: 'not_started' }, 'not_started')).toBe(true);
+    expect(boardColumnHolds({}, 'started')).toBe(false);
+  });
+  it('agrees with Move Group to: a column it holds a status for is never a move target', () => {
+    for (const hideVerified of [false, true])
+      for (const column of ['not-started', 'started', 'completed', 'verified']) {
+        const statuses = boardColumnStatuses(column, hideVerified);
+        if (!statuses.length) continue;
+        const dataset = { ticketDropStatus: boardColumnStatus(column), ticketColumnStatuses: statuses.join(' ') };
+        const targets = boardGroupMoveTargets(column, hideVerified);
+        for (const status of ['not_started', 'started', 'completed', 'verified'])
+          if (boardColumnHolds(dataset, status)) expect(targets).not.toContain(status);
+      }
   });
 });

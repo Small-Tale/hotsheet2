@@ -218,7 +218,10 @@ once more when loaded tickets name an id it has no name for; it never polls.
   only the status and keeps each ticket's group. A column's or group's drop
   highlight stays while the pointer moves between its children, such as from a
   group header's label onto its toggle or overflow button, and clears only when
-  the pointer leaves it or the tickets drop (HS2-1BBXER).
+  the pointer leaves it or the tickets drop (HS2-1BBXER). While Verified is merged into
+  Completed (Hide Verified column), that column holds both statuses: a verified or completed
+  ticket, or a group of them, dropped there is already in its column, so the drop changes only
+  its group and never its status, as Move Group to never offers that column (HS2-Z5Y2DS).
 - **Leaving a group by dragging.** In the list view, dropping a grouped ticket on
   the list outside every group removes its group. In the column view, dropping it
   in its own column outside every group removes its group; dropping it in another

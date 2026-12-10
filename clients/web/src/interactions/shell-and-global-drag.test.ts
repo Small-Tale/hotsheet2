@@ -142,3 +142,102 @@ describe('ticket drop targets accept on dragenter (HS2-SSD28G)', () => {
     expect(overGroup.preventDefault).not.toHaveBeenCalled();
   });
 });
+
+describe('HS2-Z5Y2DS drops on the merged Completed column', () => {
+  let dependencies: ShellAndGlobalInteractionsDependencies;
+  let execute: ReturnType<typeof vi.fn>, bulk: ReturnType<typeof vi.fn>, setGroup: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    registrations.length = 0;
+    ticketDropTarget.value = undefined;
+    vi.stubGlobal('window', { addEventListener: vi.fn(), matchMedia: () => ({ matches: false }) });
+    vi.stubGlobal('document', { body: {}, addEventListener: vi.fn() });
+    execute = vi.fn();
+    bulk = vi.fn();
+    setGroup = vi.fn();
+    const known: Record<string, unknown> = {
+      draggedTickets: undefined,
+      project: () => source,
+      projects: signal([source]),
+      tickets: signal([
+        { slug: 'HS2-V', qualified_id: 'git:v', status: 'verified', group: 'G1' },
+        { slug: 'HS2-C', qualified_id: 'git:c', status: 'completed', group: 'G1' },
+        { slug: 'HS2-S', qualified_id: 'git:s', status: 'started' },
+      ]),
+      selectedTicketKeys: signal([]),
+      ticketGroups: { disabledReason: () => undefined, setGroup },
+      history: () => ({ execute }),
+      executeBulkTicketAction: bulk,
+    };
+    dependencies = new Proxy(known, {
+      get: (target, key: string) => (key in target ? target[key] : Object.assign(vi.fn(), { value: undefined })),
+      set: (target, key: string, value) => {
+        target[key] = value;
+        return true;
+      },
+    }) as unknown as ShellAndGlobalInteractionsDependencies;
+    wireShellAndGlobalInteractions(dependencies);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** The merged column and a group inside it, with `closest` resolving both selectors. */
+  function mergedColumn() {
+    const column: FakeElement = {
+      dataset: { ticketDropStatus: 'completed', ticketColumnStatuses: 'completed verified' },
+      closest: (selector) =>
+        selector.includes('ticket-board-column') || selector.includes('drop-status') ? column : null,
+      matches: () => false,
+      contains: () => true,
+    };
+    const group: FakeElement = {
+      dataset: { ticketDropGroup: '', ticketGroup: 'G2', ticketGroupScope: 'completed' },
+      parent: column,
+      closest: (selector) =>
+        selector.includes('ticket-drop-group') ? group : selector.includes('ticket-board-column') ? column : null,
+      matches: () => false,
+      contains: () => true,
+    };
+    return { column, group };
+  }
+  const drop = (target: FakeElement) => ({ ...dragEvent('drop', target), stopPropagation: vi.fn() });
+
+  it('lets a group in the merged column take a verified ticket, and a started one not', () => {
+    const { group } = mergedColumn(),
+      [enter] = handlers('dragenter', '[data-ticket-drop-group]');
+    dependencies.draggedTickets = { keys: ['git:v'], source };
+    const verified = dragEvent('dragenter', group);
+    enter.handle(verified as never, group as never);
+    expect(verified.preventDefault).toHaveBeenCalledOnce();
+    dependencies.draggedTickets = { keys: ['git:s'], source };
+    const started = dragEvent('dragenter', group);
+    enter.handle(started as never, group as never);
+    expect(started.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('joins the group without a status for a verified ticket dropped on a group in its own column', () => {
+    const { column, group } = mergedColumn(),
+      [onColumn] = handlers('drop', '[data-ticket-drop-status]');
+    dependencies.draggedTickets = { keys: ['git:v'], source };
+    onColumn.handle(drop(group) as never, column as never);
+    expect(setGroup).toHaveBeenCalledWith(['git:v'], 'G2');
+    expect(execute).not.toHaveBeenCalled();
+    expect(bulk).not.toHaveBeenCalled();
+  });
+
+  it('never rewrites verified or completed tickets, or a whole group, dropped on their own merged column', () => {
+    const { column } = mergedColumn(),
+      [onColumn] = handlers('drop', '[data-ticket-drop-status]');
+    for (const draggedTickets of [
+      { keys: ['git:v'], source },
+      { keys: ['git:v', 'git:c'], source, wholeGroup: true },
+    ]) {
+      dependencies.draggedTickets = draggedTickets;
+      onColumn.handle(drop(column) as never, column as never);
+    }
+    expect(execute).not.toHaveBeenCalled();
+    expect(bulk).not.toHaveBeenCalled();
+    // A ticket from another column still takes the column's status.
+    dependencies.draggedTickets = { keys: ['git:s'], source };
+    onColumn.handle(drop(column) as never, column as never);
+    expect(execute).toHaveBeenCalledWith('git:s', { status: 'completed' });
+  });
+});

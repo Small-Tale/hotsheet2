@@ -53,6 +53,11 @@ export interface TicketBoardColumnProps {
    * render that changed no ticket leaves them untouched; without it they render as plain mapped markup.
    */
   listKey?: string;
+  /**
+   * HS2-Z5Y2DS: every status the column holds when that is more than its drop status (the merged
+   * Completed column holds completed and verified); a drop never moves such a ticket out of it.
+   */
+  memberStatuses?: readonly string[];
 }
 
 export function TicketBoardColumn({
@@ -71,6 +76,7 @@ export function TicketBoardColumn({
   header = 'select',
   trailing,
   listKey,
+  memberStatuses,
 }: TicketBoardColumnProps) {
   const segments = ticketGroupSegments(tickets),
     collectionKey = listKey === undefined ? undefined : `${listKey}:column:${id}`;
@@ -109,6 +115,7 @@ export function TicketBoardColumn({
       data-component="ticket-board-column"
       data-column-id={id}
       data-ticket-drop-status={droppable ? dropStatus : undefined}
+      data-ticket-column-statuses={droppable && memberStatuses ? memberStatuses.join(' ') : undefined}
       data-ticket-drop-key={droppable ? columnTicketDropKey(id) : undefined}
       data-dragging-ticket={dropTarget ? 'true' : undefined}
       aria-label={`${title} Column`}

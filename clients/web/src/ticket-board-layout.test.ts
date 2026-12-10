@@ -128,3 +128,18 @@ describe('ticketBoardGroups', () => {
     expect(ticketBoardGroupTotal('started', 10, 'custom:mine', counts, false)).toBe(10);
   });
 });
+
+describe('HS2-Z5Y2DS merged Completed column members', () => {
+  it('names both statuses only while Verified is merged into Completed', () => {
+    const tickets = [ticket('completed'), ticket('verified'), ticket('started')];
+    const merged = ticketBoardGroups(tickets, 'all', true).find((group) => group.id === 'completed');
+    expect(merged?.memberStatuses).toEqual(['completed', 'verified']);
+    expect(merged?.tickets.map((row) => row.status)).toEqual(['completed', 'verified']);
+    const separate = ticketBoardGroups(tickets, 'all', false);
+    expect(separate.find((group) => group.id === 'completed')?.memberStatuses).toBeUndefined();
+    expect(separate.find((group) => group.id === 'verified')?.memberStatuses).toBeUndefined();
+    expect(
+      ticketBoardGroups(tickets, 'all', true).find((group) => group.id === 'started')?.memberStatuses,
+    ).toBeUndefined();
+  });
+});

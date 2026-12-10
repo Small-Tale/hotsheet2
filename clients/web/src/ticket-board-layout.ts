@@ -5,6 +5,12 @@ export interface TicketBoardGroup {
   id: string;
   title: string;
   tickets: TicketRow[];
+  /**
+   * HS2-Z5Y2DS: the statuses of the tickets this column holds when it holds more than its drop
+   * status, as the Completed column does while Verified is merged into it. A ticket with one of these
+   * statuses is already in the column, so a drop there never rewrites its status.
+   */
+  memberStatuses?: readonly string[];
 }
 
 export function ticketBoardGroupTotal(
@@ -46,6 +52,7 @@ export function ticketBoardGroups(
     {
       id: 'completed',
       title: 'Completed',
+      ...(hideVerified ? { memberStatuses: ['completed', 'verified'] } : {}),
       tickets: [
         ...tickets.filter((ticket) => ticket.status === 'completed'),
         ...(hideVerified ? tickets.filter((ticket) => ticket.status === 'verified') : []),

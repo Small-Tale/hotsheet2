@@ -388,3 +388,32 @@ describe('TicketBoard read-only signal variant (HS2-MSQQVP)', () => {
     expect(defaults).not.toContain('data-inset="none"');
   });
 });
+
+describe('HS2-Z5Y2DS TicketBoardColumn member statuses', () => {
+  it('marks a merged column with every status it holds, and only a droppable one', () => {
+    const merged = String(
+      TicketBoardColumn({
+        id: 'completed',
+        title: 'Completed',
+        tickets: [ticket],
+        memberStatuses: ['completed', 'verified'],
+      }),
+    );
+    expect(merged).toContain('data-ticket-drop-status="completed"');
+    expect(merged).toContain('data-ticket-column-statuses="completed verified"');
+    expect(String(TicketBoardColumn({ id: 'completed', title: 'Completed', tickets: [ticket] }))).not.toContain(
+      'data-ticket-column-statuses',
+    );
+    expect(
+      String(
+        TicketBoardColumn({
+          id: 'completed',
+          title: 'Completed',
+          tickets: [ticket],
+          droppable: false,
+          memberStatuses: ['completed', 'verified'],
+        }),
+      ),
+    ).not.toContain('data-ticket-column-statuses');
+  });
+});

@@ -8,6 +8,7 @@ import { createScope } from 'kerfjs/scope';
 
 import { type TicketRow as WireTicketRow } from '../api';
 import { type AppRegionId, normalizeAppRegionSize, terminalDrawerDragDecision } from '../app-region-resize';
+import { boardColumnHolds } from '../board-pagination';
 import { createCommandHold } from '../command-hold';
 import { type DismissibleContextMenu, wireContextMenuDismissal } from '../components/context-menu-dismissal';
 import { type ProjectTabBarMode } from '../components/project-tab-bar';
@@ -606,8 +607,8 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
     if (!drag) return false;
     const column = group.closest<HTMLElement>('[data-component="ticket-board-column"]');
     if (!column) return true;
-    const status = data(column).ticketDropStatus;
-    return draggedRows(drag.keys).every((ticket) => ticket.status === status);
+    const held = data(column);
+    return draggedRows(drag.keys).every((ticket) => boardColumnHolds(held, ticket.status));
   }
   /** The group under the pointer inside the board column `column`, when it accepts this drag. */
   function columnGroupDropElement(event: Event, column: Element) {
@@ -688,9 +689,10 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
       event.stopPropagation();
       const dropGroup = columnGroupDropElement(event, target)?.dataset.ticketGroup;
       if (dropGroup) {
-        // Only tickets already in this column reach here, so the drop changes just the group.
+        // Only tickets already in this column reach here, so the drop changes just the group and
+        // never a status: a verified ticket in the merged Completed column stays verified (HS2-Z5Y2DS).
         clearTicketDrag();
-        void ticketGroups.setGroup(drag.keys, dropGroup, data(target).ticketDropStatus);
+        void ticketGroups.setGroup(drag.keys, dropGroup);
         return;
       }
       // Dropped in its own board column outside every group, a grouped ticket leaves its group;
@@ -699,7 +701,7 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
       const leaving =
         target.matches('[data-component="ticket-board-column"]') && groupableDrag() && !groupDropElement(event, target)
           ? draggedRows(drag.keys)
-              .filter((ticket) => ticket.status === data(target).ticketDropStatus && ticketGroupValue(ticket))
+              .filter((ticket) => boardColumnHolds(data(target), ticket.status) && ticketGroupValue(ticket))
               .map((ticket) => ticket.qualified_id)
           : [];
       if (leaving.length) void ticketGroups.setGroup(leaving, null);
@@ -709,7 +711,7 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
         eligible = rows.filter((ticket) =>
           nextStatus === 'not_started' && itemId === 'all'
             ? ['backlog', 'archive', 'deleted', 'moved'].includes(ticket.status ?? '')
-            : ticket.status !== nextStatus,
+            : !boardColumnHolds(data(target), ticket.status),
         );
       clearTicketDrag();
       if (eligible.length === 1) void history().execute(eligible[0].qualified_id, { status: nextStatus });
