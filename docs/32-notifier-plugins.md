@@ -77,7 +77,8 @@ Before delivery, each message is rendered for the channel's capabilities:
 2. **Title.** A notifier without a title field gets the title as the first line of the
    body (spoken as "Title. Body").
 3. **Links.** Without a click-URL field, the URL becomes an "Open in Hot Sheet" link in
-   the body. Audio drops URLs entirely.
+   the body. Audio drops URLs entirely: a named link speaks only its name, and an
+   autolink or a bare URL in the title or body says nothing (HS2-XQ67GR).
 4. **Attachments.** Files that exceed the count, size, total, or image-only limits are
    dropped. The body then says "N attachments omitted: names", so the reader knows.
 5. **Truncation.** Text over a byte limit is cut on a UTF-8 boundary and ends with

@@ -58,7 +58,15 @@ pub fn render(message: &Message, caps: &Capabilities) -> Rendered {
     };
     let mut truncated = false;
     let title = if caps.max_title_bytes > 0 {
-        let (title, cut) = truncate_utf8(message.title.trim(), caps.max_title_bytes);
+        // HS2-XQ67GR: a spoken title says no URL either.
+        let spoken;
+        let source = if caps.audio {
+            spoken = tidy_spoken(&without_urls(message.title.trim()));
+            spoken.as_str()
+        } else {
+            message.title.trim()
+        };
+        let (title, cut) = truncate_utf8(source, caps.max_title_bytes);
         truncated |= cut;
         Some(title)
     } else {
@@ -199,6 +207,15 @@ pub fn markdown_to_plain(markdown: &str, audio: bool) -> String {
     let mut list_depth = 0usize;
     for event in Parser::new_ext(markdown, Options::ENABLE_STRIKETHROUGH) {
         match event {
+            // HS2-XQ67GR: audio drops URLs entirely (docs/32 §32.4): an autolink's text is
+            // its URL, and a bare URL in the text is one too. A named link keeps its name.
+            Event::Text(text) | Event::Code(text) | Event::Html(text) | Event::InlineHtml(text)
+                if audio =>
+            {
+                if link.as_deref() != Some(text.as_ref()) {
+                    out.push_str(&without_urls(&text));
+                }
+            }
             Event::Text(text) | Event::Code(text) | Event::Html(text) | Event::InlineHtml(text) => {
                 out.push_str(&text)
             }
@@ -239,7 +256,60 @@ pub fn markdown_to_plain(markdown: &str, audio: bool) -> String {
             _ => {}
         }
     }
+    if audio {
+        // Removed URLs leave doubled spaces and spaces before punctuation behind.
+        out = tidy_spoken(&out);
+    }
     out.trim().to_string()
+}
+
+/// HS2-XQ67GR: `text` without bare URLs (a word starting with a URL scheme or `www.`),
+/// keeping any sentence punctuation that followed one.
+fn without_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(|c: char| !c.is_whitespace()) {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let word = &rest[..end];
+        let lower = word.to_ascii_lowercase();
+        let bare = lower.trim_start_matches(['(', '<', '"', '\'']);
+        if bare.starts_with("http://")
+            || bare.starts_with("https://")
+            || bare.starts_with("www.")
+            || bare.starts_with("mailto:")
+        {
+            // Keep only the sentence punctuation after it, not its closing brackets.
+            let url = word.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '>', '"', '\'']);
+            out.extend(word[url.len()..].chars().filter(|c| ".,;:!?".contains(*c)));
+        } else {
+            out.push_str(word);
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Collapse the gaps a removed URL leaves: runs of spaces, a space before punctuation,
+/// and a line that is left empty.
+fn tidy_spoken(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.split('\n') {
+        let mut tidy = line
+            .split(' ')
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        for mark in [" .", " ,", " ;", " :", " !", " ?"] {
+            tidy = tidy.replace(mark, &mark[1..]);
+        }
+        out.push_str(&tidy);
+        out.push('\n');
+    }
+    out.pop();
+    out
 }
 
 fn end_block(out: &mut String) {
@@ -353,6 +423,44 @@ mod tests {
         let r = render(&message(), &c);
         assert_eq!(r.format, BodyFormat::Plain);
         assert_eq!(r.body, "HS2-1 is blocked. Waiting on review of the PR.");
+    }
+
+    /// HS2-XQ67GR: audio drops URLs entirely (docs/32 §32.4). An autolink and a bare URL
+    /// say nothing; a named link says its name; sentence punctuation after a URL stays.
+    #[test]
+    fn hs2_xq67gr_audio_speaks_link_names_and_drops_every_url() {
+        let mut c = caps(vec![BodyFormat::Markdown]);
+        c.max_title_bytes = 0;
+        c.audio = true;
+        let mut m = Message::new(
+            EventKind::TicketBlocked,
+            "Review https://example.test/t/1 now",
+        );
+        m.body = "See <https://example.test/pr>, read https://example.test/docs. \
+                  Then open [the PR](https://example.test/pr) (www.example.test)."
+            .into();
+        let r = render(&m, &c);
+        assert_eq!(r.body, "Review now. See, read. Then open the PR.");
+        for url in ["https://", "www."] {
+            assert!(!r.body.contains(url), "{}", r.body);
+        }
+        // A title kept apart from the body drops its URL too.
+        c.max_title_bytes = 100;
+        let r = render(&m, &c);
+        assert_eq!(r.title.as_deref(), Some("Review now"));
+        // Text that only looks like a URL scheme in the middle of a word stays.
+        assert_eq!(
+            markdown_to_plain("Use the shttp://-free form, see `wwwx`.", true),
+            "Use the shttp://-free form, see wwwx."
+        );
+        // A visual channel keeps every URL as before.
+        assert_eq!(
+            markdown_to_plain(
+                "See <https://example.test/pr> and https://example.test/docs",
+                false
+            ),
+            "See https://example.test/pr and https://example.test/docs"
+        );
     }
 
     #[test]
