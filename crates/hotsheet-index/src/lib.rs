@@ -56,6 +56,12 @@ fn timestamp_sort_blob(key: TimestampSortKey<'_>) -> Vec<u8> {
     }
 }
 
+/// HS2-TRY0RD: `index_meta` key prefix for a ticket the index wrote since the Git state
+/// was last recorded (`written:<ULID>`). The fast-path reconcile re-checks each one, so a
+/// watcher or server write that was later reverted or reset away (while the server was
+/// down, say) cannot hide behind an unchanged `head` and dirty set.
+const WRITTEN_META_PREFIX: &str = "written:";
+
 /// `index_meta` key naming the repository that recorded `head` (HS2-ABV2J3).
 const GIT_OWNER_META: &str = "git_owner";
 
@@ -823,6 +829,43 @@ impl Index {
             "UPDATE tickets SET content_hash=?1 WHERE store_id=?2 AND id=?3",
             params![content_hash, self.store_id, id.to_string()],
         )?;
+        self.note_written(&id.to_string())
+    }
+
+    /// HS2-TRY0RD: remember that the index wrote this ticket since the Git state was last
+    /// recorded, so the next fast-path reconcile re-reads its file.
+    fn note_written(&self, id: &str) -> Result<(), IndexError> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO index_meta(key, value) VALUES(?1, '')",
+            params![format!("{WRITTEN_META_PREFIX}{id}")],
+        )?;
+        Ok(())
+    }
+
+    /// The tickets written since the Git state was last recorded (HS2-TRY0RD).
+    fn written_ids(&self) -> Result<Vec<Ulid>, IndexError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT key FROM index_meta WHERE substr(key, 1, ?1) = ?2")?;
+        let keys = statement
+            .query_map(
+                params![WRITTEN_META_PREFIX.len() as i64, WRITTEN_META_PREFIX],
+                |row| row.get::<_, String>(0),
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(keys
+            .iter()
+            .filter_map(|key| key.strip_prefix(WRITTEN_META_PREFIX))
+            .filter_map(|id| Ulid::from_string(id).ok())
+            .collect())
+    }
+
+    /// Forget the written tickets once a reconcile or rebuild has read them all.
+    fn clear_written(&self) -> Result<(), IndexError> {
+        self.conn.execute(
+            "DELETE FROM index_meta WHERE substr(key, 1, ?1) = ?2",
+            params![WRITTEN_META_PREFIX.len() as i64, WRITTEN_META_PREFIX],
+        )?;
         Ok(())
     }
 
@@ -991,7 +1034,7 @@ impl Index {
             "UPDATE tickets SET content_hash=?1 WHERE store_id=?2 AND id=?3",
             params![content_hash, self.store_id, id],
         )?;
-        Ok(())
+        self.note_written(&id)
     }
 
     /// HS2-GSF7AH: run one ticket's index write as a single unit. Outside a transaction it
@@ -1080,7 +1123,7 @@ impl Index {
             "DELETE FROM phase_spans WHERE store_id=?1 AND ticket_id=?2",
             params![self.store_id, id],
         )?;
-        Ok(())
+        self.note_written(&id)
     }
 
     /// Typical (median) duration per estimated Started phase across this store's indexed
@@ -1243,6 +1286,9 @@ impl Index {
                 if let Some(mut ids) = committed {
                     ids.extend(baseline.dirty.iter().copied());
                     ids.extend(self.previous_dirty_ids()?);
+                    // HS2-TRY0RD: and every ticket the watcher or a server write indexed
+                    // since, which a revert or reset may have taken back out of the files.
+                    ids.extend(self.written_ids()?);
                     ids.sort();
                     ids.dedup();
                     let result = self.reconcile_ids(store, ids, details)?;
@@ -1326,7 +1372,7 @@ impl Index {
                     "DELETE FROM index_meta WHERE key IN ('head', 'dirty_ticket_ids', ?1)",
                     params![GIT_OWNER_META],
                 )?;
-                Ok(())
+                self.clear_written()
             }
         }
     }
@@ -1345,7 +1391,8 @@ impl Index {
             )
             .unwrap_or_else(|_| "[]".into()),
         )?;
-        Ok(())
+        // Every written ticket has just been read against its file (HS2-TRY0RD).
+        self.clear_written()
     }
 
     /// Full hash-walk reconcile: re-read every ticket file, upsert those whose content

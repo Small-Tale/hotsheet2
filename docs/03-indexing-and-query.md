@@ -552,6 +552,12 @@ therefore parse only committed or uncommitted changed ticket files rather than s
 the tree — O(changes), not O(tickets). A missing baseline or non-Git store uses the safe
 full walk.
 
+The index also remembers each ticket it wrote outside a reconcile or rebuild (a watcher or
+server write) until the next one records the Git state, and that reconcile re-reads those
+files too (HS2-TRY0RD). So an edit the watcher indexed and that was then reverted with
+`git checkout --`, or a server write whose autocommit was reset away, while the server was
+down, is refreshed on the next open even though `head` and both dirty sets look unchanged.
+
 The baseline must come from the repository that owns the store (HS2-ABV2J3,
 `hotsheet_ticketing::store_git`). One scrubbed `rev-parse` classifies the store as
 **owned** (its root is a working-tree top level, including a linked worktree's `.git`

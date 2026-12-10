@@ -4337,3 +4337,152 @@ fn hs2_wbszkq_reindex_recovers_a_corrupt_index() {
     assert_eq!(count, 2);
     assert_eq!(ix.ticket_count().unwrap(), 2);
 }
+
+/// HS2-TRY0RD: a store that is its own Git repository with everything committed, its
+/// file-backed index reconciled once (so it holds a Git baseline), and one ticket.
+fn git_backed() -> (tempfile::TempDir, FsStore, std::path::PathBuf, Ulid) {
+    let git = |dir: &std::path::Path, args: &[&str]| {
+        let out = hotsheet_ticketing::git::command()
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("store");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["config", "user.email", "synthetic@example.test"]);
+    git(&root, &["config", "user.name", "Synthetic"]);
+    let store = FsStore::init(&root, &StoreMetadata::new("HS")).unwrap();
+    let id = ulid("01ARZ3NDEKTSV4RRFFQ69G5FB0");
+    ops::create(
+        &store,
+        id,
+        "HS",
+        Timestamp::new("2026-12-01T00:00:00Z"),
+        NewTicket {
+            title: "Original title".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "baseline", "--allow-empty"]);
+    let db = dir.path().join("index.sqlite");
+    let index = Index::open(&db, "s1").unwrap();
+    index.reconcile(&store).unwrap();
+    assert!(
+        index.get_meta("head").unwrap().is_some(),
+        "a Git baseline is recorded"
+    );
+    (dir, store, db, id)
+}
+
+fn git_in(store: &FsStore, args: &[&str]) -> String {
+    let out = hotsheet_ticketing::git::command()
+        .arg("-C")
+        .arg(store.root())
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// The index row agrees with the ticket file on disk.
+fn matches_file(index: &Index, store: &FsStore, id: &Ulid) {
+    let bytes = std::fs::read(store.ticket_path(id)).unwrap();
+    assert_eq!(
+        index.content_hash(id).unwrap().as_deref(),
+        Some(hash_bytes(&bytes).as_str()),
+        "the row's hash is the file's"
+    );
+    assert!(
+        finds(index, by_text("Original")),
+        "the file's title is searchable"
+    );
+    assert!(
+        !finds(index, by_text("Discarded")),
+        "the reverted edit is gone"
+    );
+}
+
+/// HS2-TRY0RD: an edit the watcher indexed and that was then reverted with
+/// `git checkout --` while the server was down is re-read on the next open: the fast-path
+/// reconcile re-checks every ticket the index wrote since the Git state was recorded.
+#[test]
+fn hs2_try0rd_an_indexed_edit_reverted_while_down_is_refreshed() {
+    let (_dir, store, db, id) = git_backed();
+    {
+        // An editor changes the file; the watcher indexes it (outside reconcile).
+        let mut edited = store.read_ticket(&id).unwrap();
+        edited.title = "Discarded edit".into();
+        let path = store.ticket_path(&id);
+        let text = hotsheet_model::to_file_string(&edited);
+        std::fs::write(&path, &text).unwrap();
+        let index = Index::open(&db, "s1").unwrap();
+        index
+            .upsert(
+                &edited,
+                &path.display().to_string(),
+                &hash_bytes(text.as_bytes()),
+            )
+            .unwrap();
+        assert!(finds(&index, by_text("Discarded")));
+    }
+    // The server is down: the edit is discarded with Git.
+    let relative = store
+        .ticket_path(&id)
+        .strip_prefix(store.root())
+        .unwrap()
+        .display()
+        .to_string();
+    git_in(&store, &["checkout", "--", &relative]);
+    assert_eq!(git_in(&store, &["status", "--porcelain"]), "");
+    // Restart.
+    let index = Index::open(&db, "s1").unwrap();
+    let (changed, _) = index.reconcile(&store).unwrap();
+    assert_eq!(changed, 1, "the reverted ticket is re-indexed");
+    matches_file(&index, &store, &id);
+    // Nothing is left to re-check: the next open stays on the fast path with no work.
+    assert_eq!(index.reconcile(&store).unwrap(), (0, 0));
+}
+
+/// HS2-TRY0RD: a server write that autocommitted and was then reset away while the
+/// server was down is re-read on the next open, although `head` is back where the index
+/// recorded it.
+#[test]
+fn hs2_try0rd_an_autocommitted_write_reset_away_while_down_is_refreshed() {
+    let (_dir, store, db, id) = git_backed();
+    let before = git_in(&store, &["rev-parse", "HEAD"]);
+    {
+        let index = Index::open(&db, "s1").unwrap();
+        let written = ops::update(
+            &store,
+            &id,
+            Timestamp::new("2026-12-01T00:01:00Z"),
+            TicketPatch {
+                title: Some("Discarded server write".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_ne!(
+            git_in(&store, &["rev-parse", "HEAD"]),
+            before,
+            "the write autocommitted"
+        );
+        let path = store.ticket_path(&id);
+        let bytes = std::fs::read(&path).unwrap();
+        index
+            .upsert(&written, &path.display().to_string(), &hash_bytes(&bytes))
+            .unwrap();
+    }
+    git_in(&store, &["reset", "-q", "--hard", &before]);
+    let index = Index::open(&db, "s1").unwrap();
+    index.reconcile(&store).unwrap();
+    matches_file(&index, &store, &id);
+}
