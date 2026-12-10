@@ -998,20 +998,27 @@ impl TicketProvider for JiraProvider {
         {
             return self.unsupported("dependencies");
         }
+        // HS2-DQTN62: the description is rich ADF (media, mentions, links, tables) that the
+        // text round trip below cannot keep, so it is written only when the edit changes its
+        // text. Trash, Restore, moves and title, type, priority or tag edits leave it alone.
         let current_details = adf_to_text(current.fields.description.as_ref());
-        let mut details = patch.details.unwrap_or_else(|| current_details.clone());
-        if let Some(suffix) = transfer_suffix(&current_details)
-            && !details.contains("<!-- hotsheet-transfer ")
-        {
-            details.push_str(&suffix);
-        }
-        let fields = json!({
+        let description = patch.details.and_then(|mut details| {
+            if let Some(suffix) = transfer_suffix(&current_details)
+                && !details.contains("<!-- hotsheet-transfer ")
+            {
+                details.push_str(&suffix);
+            }
+            (details != current_details).then(|| text_to_adf(&details))
+        });
+        let mut fields = json!({
             "summary":patch.title.unwrap_or(current.fields.summary),
-            "description":text_to_adf(&details),
             "issuetype":{"name":patch.category.unwrap_or(current.fields.issue_type.name)},
             "priority":{"name":priority_name(patch.priority.unwrap_or_else(||current.fields.priority.as_ref().and_then(|value|parse_priority(&value.name)).unwrap_or_default()))},
             "labels":trash::labels_with_trash(patch.tags.unwrap_or(current.fields.labels), trashed)
         });
+        if let Some(description) = description {
+            fields["description"] = description;
+        }
         let write_started = Instant::now();
         self.request(
             "PUT",

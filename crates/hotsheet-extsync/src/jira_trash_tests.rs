@@ -1060,3 +1060,99 @@ fn hs2_qxaj94_git_transfer_keeps_jira_attachment_bytes_across_replays() {
         assert_eq!(source.attachment_bytes("ENG-7", id).unwrap(), bytes);
     }
 }
+
+/// HS2-DQTN62: a rich ADF description: an inline image, a mention, a link, a hard break and a
+/// table. The text round trip keeps none of these, so only an edit of the description text may
+/// rewrite it.
+fn rich_description() -> Value {
+    json!({"type":"doc","version":1,"content":[
+        {"type":"paragraph","content":[
+            {"type":"text","text":"See "},
+            {"type":"mention","attrs":{"id":"synthetic-account","text":"@Synthetic"}},
+            {"type":"text","text":" and the ","marks":[]},
+            {"type":"text","text":"spec","marks":[{"type":"link","attrs":{"href":"https://example.test/spec"}}]},
+            {"type":"hardBreak"},
+            {"type":"text","text":"second line"}
+        ]},
+        {"type":"mediaSingle","content":[{"type":"media","attrs":{"id":"synthetic-media","type":"file","collection":"c"}}]},
+        {"type":"table","content":[{"type":"tableRow","content":[
+            {"type":"tableCell","content":[{"type":"paragraph","content":[{"type":"text","text":"cell"}]}]}
+        ]}]}
+    ]})
+}
+
+fn descriptions_sent(fake: &FakeJira) -> usize {
+    fake.requests
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(method, _, body)| {
+            method == "PUT"
+                && body
+                    .as_ref()
+                    .and_then(|body| body.pointer("/fields/description"))
+                    .is_some()
+        })
+        .count()
+}
+
+#[test]
+fn hs2_dqtn62_trash_moves_and_field_edits_never_rewrite_a_rich_description() {
+    let fake = FakeJira::new(DeleteAccess::Allowed);
+    fake.seed("ENG-1", "indeterminate", &["customer"]);
+    fake.issues.lock().unwrap().get_mut("ENG-1").unwrap()["fields"]["description"] =
+        rich_description();
+    let jira = provider(&fake);
+    let description =
+        |fake: &FakeJira| fake.issues.lock().unwrap()["ENG-1"]["fields"]["description"].clone();
+
+    // Delete to Trash and Restore: an exact round trip, the description untouched.
+    delete(&jira, "ENG-1");
+    jira.restore("ENG-1", now()).unwrap();
+    // A title, type, priority and tag edit.
+    jira.update(
+        "ENG-1",
+        now(),
+        ProviderPatch {
+            title: Some("Renamed".into()),
+            category: Some("Bug".into()),
+            tags: Some(vec!["customer".into(), "triaged".into()]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    // A details value equal to the current text (an editor saving every field) changes nothing.
+    let text = jira.get("ENG-1").unwrap().details;
+    jira.update(
+        "ENG-1",
+        now(),
+        ProviderPatch {
+            details: Some(text),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        descriptions_sent(&fake),
+        0,
+        "no write carried a description"
+    );
+    assert_eq!(
+        description(&fake),
+        rich_description(),
+        "the rich description is byte-identical"
+    );
+
+    // Editing the description text still writes it.
+    jira.update(
+        "ENG-1",
+        now(),
+        ProviderPatch {
+            details: Some("New plain details.".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(descriptions_sent(&fake), 1);
+    assert_eq!(description(&fake), text_to_adf("New plain details."));
+}

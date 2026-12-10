@@ -1260,7 +1260,11 @@ because its write API requires numeric provider-native user IDs. Jira Cloud maps
 issue keys, browse URLs, ADF descriptions/comments, status categories, priorities,
 types, labels, and account IDs; uses enhanced JQL search with opaque page tokens; and
 declines close/status transitions unless a future connection supplies an explicit
-project-workflow mapping. Both expose opaque optimistic-concurrency tokens, typed
+project-workflow mapping. Hot Sheet reads a Jira description as its plain text; an edit writes
+the description only when it changes that text, and then as plain ADF paragraphs, so media,
+mentions, links, tables and other rich nodes of that description are not kept. Delete,
+Restore, moves and title, type, priority or tag edits never send the description, so they
+leave the rich ADF untouched (HS2-DQTN62). Both expose opaque optimistic-concurrency tokens, typed
 authentication/rate-limit failures, local date-bound filtering, server-owned
 credential references, deterministic fake-transport coverage, and opt-in live drift
 tests.
