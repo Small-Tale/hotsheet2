@@ -162,10 +162,11 @@ fn now_ms() -> u64 {
 /// No credentials, path, query or fragment: the key is added to the query here, never read from
 /// a setting.
 pub fn validate_endpoint(endpoint: &str) -> Result<(), String> {
-    let loopback = ["ws://127.0.0.1", "ws://localhost", "ws://[::1]"]
-        .iter()
-        .any(|p| endpoint.starts_with(p));
-    if !(endpoint.starts_with("wss://") || loopback) {
+    let plain = endpoint.strip_prefix("ws://");
+    // HS2-69T19N: plain ws:// only when the host is exactly a loopback name, never a host
+    // that merely starts with one (`ws://localhost.example.net`), so the key never leaves
+    // the machine without TLS.
+    if !(endpoint.starts_with("wss://") || plain.is_some_and(is_loopback_authority)) {
         return Err("the endpoint must be wss:// (plain ws:// only to a loopback address)".into());
     }
     let rest = endpoint.split_once("://").map_or("", |(_, r)| r);
@@ -182,6 +183,21 @@ pub fn validate_endpoint(endpoint: &str) -> Result<(), String> {
                 .into(),
         )
     }
+}
+
+/// Whether `authority` is `localhost`, `127.0.0.1` or `[::1]`, optionally with a `:port`.
+fn is_loopback_authority(authority: &str) -> bool {
+    let (host, port) = match authority.strip_prefix("[::1]") {
+        Some(port) => ("[::1]", port),
+        None => authority
+            .find(':')
+            .map_or((authority, ""), |i| authority.split_at(i)),
+    };
+    let port_ok = port.is_empty()
+        || port.strip_prefix(':').is_some_and(|digits| {
+            !digits.is_empty() && digits.len() <= 5 && digits.bytes().all(|b| b.is_ascii_digit())
+        });
+    port_ok && matches!(host, "localhost" | "127.0.0.1" | "[::1]")
 }
 
 fn redact(message: &str, key: &str) -> String {

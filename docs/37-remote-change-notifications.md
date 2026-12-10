@@ -150,8 +150,9 @@ hotsheet-cli remote-change bind checkout:<checkout id> --connection shared \
   --channel repo-events --repository owner/name
 ```
 
-The optional `endpoint` setting (`wss://host[:port]`, or `ws://` to a loopback address in
-development) overrides `wss://main.realtime.ably.net`. The webhook's _publish_ URL and key belong
+The optional `endpoint` setting (`wss://host[:port]`, or `ws://` in development only when the host
+is exactly `localhost`, `127.0.0.1` or `[::1]`, so `ws://localhost.example.net` is refused,
+HS2-69T19N) overrides `wss://main.realtime.ably.net`. The webhook's _publish_ URL and key belong
 to GitHub and Ably only: Hot Sheet never stores them, and the subscribe key never reaches a browser.
 
 **The connection.** Blocking `tungstenite` over `wss` (TLS built with the ring provider and the

@@ -616,11 +616,25 @@ fn hs2_bwjwwx_endpoints_are_checked_and_tls_is_built_with_an_explicit_provider()
         "wss://eu.example.net:8443",
         "ws://127.0.0.1:9",
         "ws://localhost",
+        "ws://localhost:8080",
+        "ws://127.0.0.1",
+        "ws://[::1]",
+        "ws://[::1]:9",
+        "wss://localhost.example.net",
+        "wss://127.0.0.1.example.net",
     ] {
         assert!(validate_endpoint(good).is_ok(), "{good}");
     }
     for bad in [
         "ws://example.net",
+        // HS2-69T19N: a host that only starts like a loopback one is not loopback.
+        "ws://localhost.example.net",
+        "ws://127.0.0.1.example.net",
+        "ws://[::1].evil",
+        "ws://localhostevil",
+        "ws://localhost:",
+        "ws://localhost:80x",
+        "ws://127.0.0.1:9.example.net",
         "https://main.realtime.ably.net",
         "wss://user:pw@host",
         "wss://host/path",
