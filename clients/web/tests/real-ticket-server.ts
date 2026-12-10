@@ -17,6 +17,37 @@ const execute = promisify(execFile);
 const fixtureCleanup = { recursive: true, force: true, maxRetries: 5, retryDelay: 50 } as const;
 
 /**
+ * `hotsheet-cli` processes whose command line names `paths` (macOS and Linux; Windows has no such
+ * listing here). Only the CLI: a fixture's terminal broker runs the server binary and lives until
+ * this worker exits (HS2-PGA8Z8).
+ */
+async function cliProcessesNaming(paths: readonly string[]): Promise<string[]> {
+  if (process.platform === 'win32') return [];
+  const { stdout } = await execute('ps', ['-axww', '-o', 'pid=,args=']);
+  return stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => /hotsheet-cli(\.exe)?\s/u.test(line) && paths.some((path) => line.includes(path)));
+}
+
+/**
+ * HS2-7WVW4B: wait until no Hot Sheet CLI process names the fixture directory. The Vite dev bridge runs
+ * `hotsheet-cli -C <store> setup --refresh --project <root>` when a page opens the project; one
+ * still running when the directory was removed wrote its setup files or the store's worklist back,
+ * leaving a `hotsheet-browser-*` folder behind. Node cannot wait on processes it did not start, so
+ * this re-checks the real process list with a growing interval, at most `budgetMs`.
+ */
+async function waitForWriters(paths: readonly string[], budgetMs = 30_000): Promise<void> {
+  let running = await cliProcessesNaming(paths);
+  for (let waited = 0, step = 25; running.length > 0 && waited < budgetMs; waited += step) {
+    await new Promise((resolveWait) => setTimeout(resolveWait, step));
+    step = Math.min(250, step * 2);
+    running = await cliProcessesNaming(paths);
+  }
+  if (running.length > 0) throw new Error(`Processes still use the fixture directory:\n${running.join('\n')}`);
+}
+
+/**
  * Upstream sockets that test `routeWebSocket` handlers opened to a real server, by its host, and
  * the hosts whose server has stopped (HS2-N8FTCK). Playwright 1.63 has no way to remove a
  * WebSocket route (`unrouteAll` clears only HTTP routes), so a page that reconnects after `stop()`
@@ -252,7 +283,19 @@ export async function realTicketServer(
       await attempt(() =>
         execute(cli, ['job', 'watch', 'stop'], { cwd: root, env, timeout: 30_000 }).then(() => undefined),
       );
-    await attempt(() => rm(directory, fixtureCleanup));
+    // HS2-7WVW4B: a page still open after `stop()` can make the bridge start another setup refresh
+    // while the directory is being removed, and that refresh then writes it back. Remove, wait for
+    // any such writer to finish, and remove what it wrote, until a writer-free check finds it gone.
+    await attempt(async () => {
+      const paths = [...new Set([directory, await realpath(directory).catch(() => directory)])];
+      for (let pass = 0; pass < 3; pass += 1) {
+        await waitForWriters(paths);
+        await rm(directory, fixtureCleanup);
+        await waitForWriters(paths);
+        if (!existsSync(directory)) return;
+      }
+      throw new Error(`The fixture directory was written again after removal: ${directory}`);
+    });
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) throw new AggregateError(errors, 'Real ticket server fixture cleanup failed.');
   };

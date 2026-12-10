@@ -209,6 +209,23 @@ pub fn regenerate_for_project_from_tickets<'a>(
     )
 }
 
+/// HS2-7WVW4B: the automatic refresh after a ticket write, for an ad-hoc checkout (no
+/// registered checkout backs the store). Unlike an explicit regeneration it never recreates
+/// a project or store root that is gone; it writes nothing then.
+pub fn refresh_for_project_from_tickets<'a>(
+    tickets: &[Ticket],
+    path: &Path,
+    project_root: &Path,
+    legacy_stores: impl IntoIterator<Item = &'a Path>,
+) -> Result<usize, StoreError> {
+    regenerate_tickets_at(
+        tickets,
+        path,
+        &Settings::with_legacy_stores(project_root, legacy_stores),
+        Root::Existing,
+    )
+}
+
 fn regenerate_with_settings(
     store: &FsStore,
     path: &Path,
@@ -223,6 +240,15 @@ fn regenerate_tickets_with_settings(
     path: &Path,
     settings: &Settings,
 ) -> Result<usize, StoreError> {
+    regenerate_tickets_at(tickets, path, settings, Root::Create)
+}
+
+fn regenerate_tickets_at(
+    tickets: &[Ticket],
+    path: &Path,
+    settings: &Settings,
+    root: Root,
+) -> Result<usize, StoreError> {
     let n = tickets
         .iter()
         .filter(|ticket| ticket.up_next && ticket.status.is_active())
@@ -230,7 +256,7 @@ fn regenerate_tickets_with_settings(
     let entries = auto_context::effective(settings)
         .map_err(|e| StoreError::Io(io::Error::new(io::ErrorKind::InvalidData, e)))?;
     let body = render_with_auto_context(tickets, &entries);
-    write_worklist(path, &body)?;
+    write_worklist_at(path, &body, root)?;
     Ok(n)
 }
 
@@ -279,19 +305,46 @@ pub fn regenerate_checkout_from_tickets(
         return Ok(n);
     }
     let body = render_with_auto_context(tickets, &entries);
-    write_worklist(&root.join(CHECKOUT_WORKLIST), &body)?;
+    // HS2-7WVW4B: a root removed after the check above is not recreated either.
+    write_worklist_at(&root.join(CHECKOUT_WORKLIST), &body, Root::Existing)?;
     Ok(n)
 }
 
-fn write_worklist(path: &Path, body: &str) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
+/// Whether writing a checkout worklist may create its checkout root.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Root {
+    /// An explicit target (`worklist --output`, a new project): create what is missing.
+    Create,
+    /// HS2-7WVW4B: an automatic refresh after a ticket write. Like a registered checkout
+    /// (HS2-HM0Y6X), a checkout or ticket store that is gone is never recreated to hold its
+    /// worklist. A refresh that opened the store just before it was deleted otherwise left a
+    /// folder holding only this file.
+    Existing,
+}
+
+fn write_worklist_at(path: &Path, body: &str, root: Root) -> io::Result<()> {
     if path.ends_with(CHECKOUT_WORKLIST) {
-        let checkout = path
+        let directory = path
             .parent()
-            .and_then(Path::parent)
             .expect("checkout worklist always has .hotsheet2 parent");
+        let checkout = directory
+            .parent()
+            .expect("checkout worklist always has .hotsheet2 parent");
+        if root == Root::Existing {
+            // `create_dir` makes only `.hotsheet2`, so a root removed after this check
+            // still fails instead of being resurrected.
+            if !checkout.is_dir() {
+                return Ok(());
+            }
+            match std::fs::create_dir(directory) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(error),
+            }
+        } else {
+            std::fs::create_dir_all(directory)?;
+        }
         let Some((ignore, pattern)) = local_git_exclude(checkout) else {
             return std::fs::write(path, body);
         };
@@ -303,10 +356,20 @@ fn write_worklist(path: &Path, body: &str) -> io::Result<()> {
             contents.push_str(&pattern);
             contents.push('\n');
             if let Some(parent) = ignore.parent() {
-                std::fs::create_dir_all(parent)?;
+                if root == Root::Existing {
+                    // HS2-070XT5: a refresh creates only `info/` inside a Git directory
+                    // that still exists, so a checkout removed meanwhile stays removed.
+                    crate::merge_driver::create_git_admin_dir(parent)?;
+                } else {
+                    std::fs::create_dir_all(parent)?;
+                }
             }
             std::fs::write(ignore, contents)?;
         }
+        return std::fs::write(path, body);
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
     }
     std::fs::write(path, body)
 }
@@ -666,8 +729,18 @@ mod tests {
             .unwrap();
         assert!(status.success());
         let nested = root.path().join("tickets");
-        write_worklist(&nested.join(CHECKOUT_WORKLIST), "# Worklist\n").unwrap();
-        write_worklist(&nested.join(CHECKOUT_WORKLIST), "# Worklist\n").unwrap();
+        write_worklist_at(
+            &nested.join(CHECKOUT_WORKLIST),
+            "# Worklist\n",
+            Root::Create,
+        )
+        .unwrap();
+        write_worklist_at(
+            &nested.join(CHECKOUT_WORKLIST),
+            "# Worklist\n",
+            Root::Create,
+        )
+        .unwrap();
         let exclude = std::fs::read_to_string(root.path().join(".git/info/exclude")).unwrap();
         let anchored = format!("/tickets/{CHECKOUT_WORKLIST}");
         assert_eq!(
@@ -764,6 +837,54 @@ mod tests {
         std::fs::create_dir(&project).unwrap();
         assert_eq!(regenerate_checkout(&checkout).unwrap(), 2);
         assert!(project.join(CHECKOUT_WORKLIST).is_file());
+    }
+
+    /// HS2-7WVW4B: an ad-hoc refresh (no registered checkout, so the worklist goes under the
+    /// store or project root itself) that runs after that root was deleted writes nothing.
+    /// Browser fixtures were left holding only `tickets/.hotsheet2/worklist.md` when the dev
+    /// bridge's `setup --refresh` finished after the fixture removed its directory.
+    #[test]
+    fn hs2_7wvw4b_an_ad_hoc_worklist_never_recreates_a_deleted_root() {
+        let parent = tempfile::tempdir().unwrap();
+        let gone = parent.path().join("tickets");
+        std::fs::create_dir(&gone).unwrap();
+        let path = gone.join(CHECKOUT_WORKLIST);
+        assert_eq!(
+            refresh_for_project_from_tickets(&[], &path, &gone, [gone.as_path()]).unwrap(),
+            0
+        );
+        assert!(path.is_file(), "an existing root gets its worklist");
+        std::fs::remove_dir_all(&gone).unwrap();
+        assert_eq!(
+            refresh_for_project_from_tickets(&[], &path, &gone, [gone.as_path()]).unwrap(),
+            0
+        );
+        assert!(!gone.exists(), "a deleted root must not be resurrected");
+        assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
+    }
+
+    /// HS2-7WVW4B with HS2-070XT5: a refresh resolves the checkout's Git directory before it
+    /// writes the exclude rule. A Git directory removed in between is not rebuilt to hold
+    /// `info/exclude`; an explicit regeneration still creates it.
+    #[test]
+    fn hs2_7wvw4b_a_refresh_never_recreates_a_removed_git_directory() {
+        let parent = tempfile::tempdir().unwrap();
+        let checkout = parent.path().join("checkout");
+        std::fs::create_dir(&checkout).unwrap();
+        let git_dir = parent.path().join("gone.git");
+        std::fs::write(
+            checkout.join(".git"),
+            format!("gitdir: {}\n", git_dir.display()),
+        )
+        .unwrap();
+        let path = checkout.join(CHECKOUT_WORKLIST);
+        assert!(write_worklist_at(&path, "# Worklist\n", Root::Existing).is_err());
+        assert!(
+            !git_dir.exists(),
+            "a removed Git directory must stay removed"
+        );
+        write_worklist_at(&path, "# Worklist\n", Root::Create).unwrap();
+        assert!(git_dir.join("info/exclude").is_file());
     }
 
     #[test]

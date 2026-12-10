@@ -1675,7 +1675,8 @@ fn refresh_checkout_worklists(store_path: &Path, cwd: &Path) -> Result<()> {
         let checkout_root = local_checkout_root(&store_path, cwd);
         let store = FsStore::open(&store_path)?;
         let tickets = indexed_up_next_tickets(&store)?;
-        hotsheet_ticketing::worklist::regenerate_for_project_from_tickets(
+        // HS2-7WVW4B: an automatic refresh never recreates a store or project that is gone.
+        hotsheet_ticketing::worklist::refresh_for_project_from_tickets(
             &tickets,
             &checkout_root.join(hotsheet_ticketing::worklist::CHECKOUT_WORKLIST),
             &checkout_root,

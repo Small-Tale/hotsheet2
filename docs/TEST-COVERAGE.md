@@ -2502,6 +2502,15 @@ checkouts through dry run, removal, and an idempotent rerun, and skips a tempora
 registry; `worklist::tests` deletes and recreates a registered root; and the CLI
 `checkout_remove` tests prune a non-temporary home end to end and skip a test home.
 
+HS2-7WVW4B covers removed roots that writers recreated. In
+`crates/hotsheet-ticketing/src/worklist.rs`, `hs2_7wvw4b_an_ad_hoc_worklist_never_recreates_a_deleted_root`
+shows an automatic refresh writing nothing for a deleted root, and
+`hs2_7wvw4b_a_refresh_never_recreates_a_removed_git_directory` shows it leaving a removed Git
+directory absent instead of rebuilding `info/exclude` (HS2-070XT5). In `crates/hotsheet-cli/tests/cli.rs`,
+`hs2_7wvw4b_a_refresh_never_recreates_a_removed_project` shows `setup --refresh` refusing a project
+that is gone. The browser fixture's `stop()` (`clients/web/tests/real-ticket-server.ts`) waits for
+any `hotsheet-cli` process that names its directory, before and after removing it.
+
 HS2-61ZMVA covers the managed project `.gitignore` block in
 `crates/hotsheet-ticketing/src/project_gitignore_tests.rs`: missing, trailing-blank,
 unterminated, CRLF, legacy-line, hand-written-equivalent, edited, duplicated, and

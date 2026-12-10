@@ -19524,3 +19524,21 @@ fn hs2_wwh6q3_concurrent_roster_adds_merge_across_clones() {
     let info = std::fs::read_to_string(b.join(".git/info/attributes")).unwrap();
     assert!(info.contains("people.json merge=hotsheet-roster"), "{info}");
 }
+
+/// HS2-7WVW4B: `setup --refresh` for a project that is gone fails and writes nothing, so a
+/// refresh racing the removal of a test fixture cannot recreate its directory.
+#[test]
+fn hs2_7wvw4b_a_refresh_never_recreates_a_removed_project() {
+    let root = tempfile::tempdir().unwrap();
+    let store = root.path().join("tickets");
+    std::fs::create_dir(&store).unwrap();
+    hs(&store).arg("init").assert().success();
+    let gone = root.path().join("project");
+    hs(&store)
+        .args(["setup", "--refresh", "--project"])
+        .arg(&gone)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("no longer exists"));
+    assert!(!gone.exists(), "the removed project must not be recreated");
+}

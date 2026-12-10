@@ -1417,6 +1417,15 @@ pub(crate) fn cmd_setup(
     {
         FsStore::open_without_maintenance(store)?.metadata()?;
     }
+    // HS2-7WVW4B: a refresh keeps an existing project current; it never recreates one that
+    // is gone. The dev bridge refreshes on project open, and a refresh that started after a
+    // test fixture removed its directory wrote the project's setup files back.
+    if refresh && !project_dir.is_dir() {
+        bail!(
+            "project {} no longer exists; there is nothing to refresh",
+            project_dir.display()
+        );
+    }
     if let Some(owner) = guidance_owner {
         let before = hotsheet_plugins::setup::guidance_owner_in(&project_dir)?;
         hotsheet_plugins::setup::set_guidance_owner_in(&project_dir, &owner)?;
