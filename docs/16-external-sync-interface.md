@@ -525,7 +525,9 @@ Every transfer carries a stable operation id plus the source's qualified referen
 The destination provider records that provenance using a native idempotency facility
 or a namespaced metadata marker. Retrying the same operation—including from another
 collaborator—resolves the already-created destination ticket instead of creating a
-duplicate. This metadata supports deduplication and traceability; it does not establish
+duplicate. The destination looks the operation up fresh, never in a cached issue list, and
+a write whose answer is lost drops that cache, so a retry after a create that GitHub applied
+but whose response never arrived finds that issue (HS2-CCCC4S). This metadata supports deduplication and traceability; it does not establish
 an ongoing mirror relationship.
 
 ## 16.8 Auth, loading, and trust

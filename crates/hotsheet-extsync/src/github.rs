@@ -566,30 +566,35 @@ impl GitHubProvider {
             ("X-GitHub-Api-Version", API_VERSION.into()),
             ("User-Agent", "hotsheet2".into()),
         ];
+        // HS2-CCCC4S: a write may change the issue list whatever its answer, even when the
+        // answer never arrives (the request was sent and the connection reset), so the cached
+        // list is dropped before the write and again after any outcome below.
+        let write = method != "GET" && !url.ends_with("/graphql");
+        if write {
+            self.invalidate_issue_list();
+        }
         let response = self
             .transport
             .request(method, url, &headers, body)
-            .map_err(|message| http_failure::unavailable(&self.config.connection_id, message))?;
+            .map_err(|message| {
+                if write {
+                    self.invalidate_issue_list();
+                }
+                http_failure::unavailable(&self.config.connection_id, message)
+            })?;
         let response_status = response.status;
         let response_has_sso = response.headers.contains_key("x-github-sso");
-        match http_failure::classify_status(
+        let classified = http_failure::classify_status(
             ProviderHttpPolicy::GitHub,
             &self.config.connection_id,
             url,
             response,
-        ) {
-            Ok(response) => {
-                if method != "GET"
-                    && !url.ends_with("/graphql")
-                    && let Some(cache) = &self.issues_cache
-                {
-                    {
-                        let mut cached = cache.lock_or_recover();
-                        *cached = None;
-                    }
-                }
-                Ok(response)
-            }
+        );
+        if write {
+            self.invalidate_issue_list();
+        }
+        match classified {
+            Ok(response) => Ok(response),
             Err(ProviderError::RateLimited {
                 retry_after_seconds,
                 ..
@@ -963,6 +968,13 @@ impl GitHubProvider {
             .map_err(|error| self.pagination_error(error))
     }
 
+    /// Drop the cached issue list, so the next read walks GitHub again.
+    fn invalidate_issue_list(&self) {
+        if let Some(cache) = &self.issues_cache {
+            *cache.lock_or_recover() = None;
+        }
+    }
+
     fn list_issues(&self, updated_after: Option<&str>) -> Result<Vec<GitHubIssue>, ProviderError> {
         if updated_after.is_none()
             && let Some(cache) = &self.issues_cache
@@ -1248,8 +1260,11 @@ impl TicketProvider for GitHubProvider {
     }
 
     fn find_transfer(&self, operation_id: &str) -> Result<Option<ApiTicket>, ProviderError> {
+        // HS2-CCCC4S: always a fresh walk, never the cached list: a retry must see an issue a
+        // create made even when that create's answer was lost.
         Ok(self
-            .list_issues(None)?
+            .fetch_issues(None)?
+            .0
             .into_iter()
             .find(|issue| {
                 transfer_marker(&issue.body, "operation").as_deref() == Some(operation_id)
@@ -4272,6 +4287,105 @@ mod tests {
         let page = provider.query_page(&query, None, 100).unwrap();
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].native_id, "1");
+    }
+
+    /// HS2-CCCC4S: answers in order; `Err` stands for a request that was sent and lost.
+    struct LossyTransport {
+        answers: Mutex<VecDeque<Result<HttpResponse, String>>>,
+        posts: Mutex<usize>,
+    }
+
+    impl GitHubTransport for LossyTransport {
+        fn request(
+            &self,
+            method: &str,
+            _: &str,
+            _: &[(&str, String)],
+            _: Option<&Value>,
+        ) -> Result<HttpResponse, String> {
+            if method == "POST" {
+                *self.posts.lock_or_recover() += 1;
+            }
+            self.answers
+                .lock_or_recover()
+                .pop_front()
+                .unwrap_or_else(|| Err("unexpected request".into()))
+        }
+    }
+
+    /// HS2-CCCC4S: GitHub applies a transfer's create but the answer is lost. A retry with the
+    /// same operation id, within the issue list's cache time, finds the issue the lost create
+    /// made instead of creating a second one, although a board read had warmed the cache.
+    #[test]
+    fn hs2_cccc4s_a_retry_after_a_lost_create_answer_finds_the_issue() {
+        let marker_body = r#"body
+
+<!-- hotsheet-transfer {"operation":"op-1","source":"git:ABC"} -->"#;
+        let transport = Arc::new(LossyTransport {
+            answers: Mutex::new(
+                vec![
+                    // A board read warms the cache.
+                    Ok(response(200, json!([]))),
+                    // The create looks the operation up, then POSTs; GitHub creates #7, but the
+                    // connection resets before the answer arrives.
+                    Ok(response(200, json!([]))),
+                    Err("connection reset by peer".into()),
+                    // The retry's lookup reads GitHub again and finds #7.
+                    Ok(response(200, json!([issue(7, "copied", marker_body)]))),
+                ]
+                .into(),
+            ),
+            posts: Mutex::new(0),
+        });
+        let mut provider = provider(transport.clone());
+        provider.issues_cache = Some(Arc::new(Mutex::new(None)));
+        assert!(provider.query(&TicketQuery::default()).unwrap().is_empty());
+        let draft = ProviderDraft {
+            group: None,
+            title: "copied".into(),
+            category: "task".into(),
+            priority: Priority::Default,
+            status: hotsheet_model::Status::NotStarted,
+            details: "body".into(),
+            tags: vec![],
+            up_next: false,
+            blocked_by: vec![],
+            transfer: Some(hotsheet_ticketing::TransferProvenance {
+                operation_id: "op-1".into(),
+                source: hotsheet_ticketing::TicketRef {
+                    connection_id: "git".into(),
+                    native_id: "ABC".into(),
+                },
+            }),
+            created_by: None,
+            due_on: None,
+            milestone: None,
+        };
+        let context = || MutationContext {
+            now: Timestamp::new("2026-08-26T00:00:00Z"),
+            generated_id: hotsheet_model::Ulid::new(),
+        };
+        assert!(matches!(
+            provider.create(context(), draft.clone()),
+            Err(ProviderError::Unavailable { .. })
+        ));
+        let retry = provider.create(context(), draft).unwrap();
+        assert_eq!(retry.native_id, "7");
+        assert_eq!(retry.transferred_from.as_deref(), Some("git:ABC"));
+        assert_eq!(
+            *transport.posts.lock_or_recover(),
+            1,
+            "no second issue was created"
+        );
+        assert!(
+            provider
+                .issues_cache
+                .as_ref()
+                .unwrap()
+                .lock_or_recover()
+                .is_none(),
+            "the lost write dropped the cached list"
+        );
     }
 
     #[test]
