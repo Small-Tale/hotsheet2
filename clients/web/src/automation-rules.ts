@@ -141,15 +141,28 @@ export function automationRuleHint(rule: AutomationRule, commands: readonly Auto
   return `${when} · Then start “${command}” ${place}`;
 }
 
-/** Move one rule up (`-1`) or down (`1`); out-of-range moves return the list unchanged. */
-export function moveAutomationRule(rules: readonly AutomationRule[], id: string, delta: -1 | 1): AutomationRule[] {
-  const from = rules.findIndex((rule) => rule.id === id),
-    to = from + delta;
-  if (from < 0 || to < 0 || to >= rules.length) return [...rules];
-  const next = [...rules];
-  const [moved] = next.splice(from, 1);
-  next.splice(to, 0, moved);
-  return next;
+/** Where dragged rules land: beside the rule `id`, `before` or `after` it (Kerf `ListReorderTarget`). */
+export interface AutomationRuleDropTarget {
+  id: string;
+  position: 'before' | 'after';
+}
+
+/**
+ * Move `sourceIds` (kept in their current relative order) to `target`'s side of the target rule
+ * (HS2-6ZC49J). An unknown target, a target that is itself moving, or no known sources leave the
+ * order unchanged.
+ */
+export function reorderAutomationRules(
+  rules: readonly AutomationRule[],
+  sourceIds: readonly string[],
+  target: AutomationRuleDropTarget,
+): AutomationRule[] {
+  const moving = new Set(sourceIds);
+  const moved = rules.filter((rule) => moving.has(rule.id));
+  if (!moved.length || moving.has(target.id) || !rules.some((rule) => rule.id === target.id)) return [...rules];
+  const rest = rules.filter((rule) => !moving.has(rule.id));
+  const at = rest.findIndex((rule) => rule.id === target.id) + (target.position === 'after' ? 1 : 0);
+  return [...rest.slice(0, at), ...moved, ...rest.slice(at)];
 }
 
 /** Replace the rule with `rule.id`, or append it when it is new. */

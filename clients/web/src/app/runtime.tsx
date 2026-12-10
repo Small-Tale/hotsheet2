@@ -9058,8 +9058,8 @@ export async function startHotSheetWebClient(
       void automationRules.toggle(rule, enabled);
     },
     edit: automationRules.edit,
-    move: (rule, delta) => {
-      void automationRules.move(rule, delta);
+    reorder: (sourceIds, target) => {
+      void automationRules.reorder(sourceIds, target);
     },
     remove: (rule) => {
       void automationRules.remove(rule);

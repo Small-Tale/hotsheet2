@@ -10,8 +10,6 @@ export const AUTOMATION_ACTIONS = {
   newAutomationRule: action('new-automation-rule'),
   toggleAutomationRule: action('toggle-automation-rule'),
   editAutomationRule: action('edit-automation-rule'),
-  moveAutomationRuleUp: action('move-automation-rule-up'),
-  moveAutomationRuleDown: action('move-automation-rule-down'),
   deleteAutomationRule: action('delete-automation-rule'),
   submitAutomationRule: action('submit-automation-rule'),
   cancelAutomationRule: action('cancel-automation-rule'),

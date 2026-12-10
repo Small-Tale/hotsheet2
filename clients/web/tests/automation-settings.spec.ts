@@ -6,6 +6,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import type { AutomationRule, FullTicket } from '../src/api';
 import { isMobileViewport } from '../src/mobile-layout';
+import { focusTabKey } from './engine-input';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { expectTrailingSwitch } from './switch-geometry';
@@ -14,8 +15,9 @@ import { resizeToLayout } from './viewport-layout';
 /**
  * HS2-Q60S9A: Project Settings › Automation on a real isolated server. The built-in Group new
  * tickets rule comes first; New Rule… creates instructions and session rules through Edit Automation
- * Rule, which writes only on Save Changes (HS2-RE1PS6); each rule's switch and "…" menu (Edit…,
- * Move Up, Move Down, Delete…) write the whole list; a server refusal shows in the dialog.
+ * Rule, which writes only on Save Changes (HS2-RE1PS6); each rule's switch, "…" menu (Edit…,
+ * Delete…) and drag or Alt+Shift+Arrow reorder (HS2-6ZC49J) write the whole list; a server refusal
+ * shows in the dialog.
  */
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
 const captures = join('target', 'visual-captures', 'hs2-q60s9a');
@@ -159,21 +161,48 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
     await expect.poll(async () => (await rules())[0].enabled).toBe(false);
     await expect(triageSwitch).not.toBeChecked();
 
-    // Move Up through the row's "…" menu.
+    // The "…" menu holds Edit… and Delete… only; rules reorder by drag or Alt+Shift+Arrow (HS2-6ZC49J).
     const menu = async (rule: string, item: string) => {
       await region.getByRole('button', { name: `${rule} Rule Actions` }).click();
       await page.getByRole('menuitem', { name: item }).click();
     };
     await region.getByRole('button', { name: 'Split UX review captures Rule Actions' }).click();
-    await expect(page.getByRole('menuitem', { name: 'Move Down' })).toBeDisabled();
-    await expect(page.getByRole('menuitem', { name: 'Run on Existing Tickets…' })).toHaveCount(0);
+    await expect(page.getByRole('menuitem')).toHaveText(['Edit…', 'Delete…']);
     await shot('rule-menu-1440');
-    await page.getByRole('menuitem', { name: 'Move Up' }).click();
-    await expect
-      .poll(async () => (await rules()).map((rule) => rule.name))
-      .toEqual(['Split UX review captures', 'Triage incoming bugs']);
-    const rows = region.locator('[data-automation-rule-row]');
+    await page.keyboard.press('Escape');
+    const rows = region.locator('[data-automation-rule-row]'),
+      row = (name: string) => rows.filter({ hasText: name }),
+      order = async () => (await rules()).map((rule) => rule.name),
+      shown = () => rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-automation-rule-row')));
     await expect(rows).toHaveCount(3);
+    // The built-in rule stays put; each project rule is draggable.
+    await expect(rows.first()).not.toHaveAttribute('draggable', 'true');
+    await expect(row('Triage incoming bugs')).toHaveAttribute('draggable', 'true');
+    // A pointer drag drops the rule before the one it lands on, and clears every drag marker.
+    await row('Split UX review captures').dragTo(row('Triage incoming bugs'), { targetPosition: { x: 40, y: 4 } });
+    await expect.poll(order).toEqual(['Split UX review captures', 'Triage incoming bugs']);
+    await expect(rows.nth(1)).toContainText('Split UX review captures');
+    await expect(region.locator('[data-dragging], [data-drop-position]')).toHaveCount(0);
+    // The row is its own Tab stop and its "…" menu keeps another (KF-JN5PSE): Tab reaches the menu and
+    // Shift+Tab returns to the row. Alt+Shift+Arrow on the focused rule moves it, the first key arming the
+    // wiring; focus stays on it.
+    const split = row('Split UX review captures');
+    await split.focus();
+    await page.keyboard.press(focusTabKey(browserName));
+    await expect(region.getByRole('button', { name: 'Split UX review captures Rule Actions' })).toBeFocused();
+    await page.keyboard.press(focusTabKey(browserName, { back: true }));
+    await expect(split).toBeFocused();
+    await page.keyboard.press('Alt+Shift+ArrowDown');
+    await expect.poll(order).toEqual(['Triage incoming bugs', 'Split UX review captures']);
+    await expect(row('Split UX review captures')).toBeFocused();
+    await shot('rule-keyboard-reorder-1440');
+    await page.keyboard.press('Alt+Shift+ArrowUp');
+    await expect.poll(order).toEqual(['Split UX review captures', 'Triage incoming bugs']);
+    // Above the first project rule there is nowhere to go: the built-in rule is not a target.
+    const reorderWrites = puts.length;
+    await page.keyboard.press('Alt+Shift+ArrowUp');
+    await expect.poll(shown).toEqual([expect.any(String), saved[1].id, saved[0].id]);
+    expect(puts).toHaveLength(reorderWrites);
     await expect(rows.nth(1)).toContainText('Split UX review captures');
     await shot('several-rules-1440');
 

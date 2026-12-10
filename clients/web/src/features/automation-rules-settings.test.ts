@@ -40,15 +40,18 @@ function setup(initial: AutomationRule[] = [rule('a'), rule('b')]) {
 }
 
 describe('Automation rules settings controller (HS2-Q60S9A)', () => {
-  it('reads the list, then toggles, moves and deletes by writing the whole list', async () => {
+  it('reads the list, then toggles, reorders and deletes by writing the whole list', async () => {
     const { controller, writes, confirm } = setup();
     expect(controller.view('p').rules).toBeUndefined();
     await controller.refresh();
     expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['a', 'b']);
     await controller.toggle('b', false);
     expect(writes.at(-1)?.map((entry) => entry.enabled)).toEqual([true, false]);
-    await controller.move('b', -1);
+    await controller.reorder(['b'], { id: 'a', position: 'before' });
     expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['b', 'a']);
+    // A drop that changes nothing writes nothing (HS2-6ZC49J).
+    await controller.reorder(['b'], { id: 'a', position: 'before' });
+    expect(writes).toHaveLength(2);
     await controller.remove('a');
     expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Delete “a”?', tone: 'danger' }));
     expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['b']);

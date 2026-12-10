@@ -34,13 +34,7 @@ describe('AutomationSettings (HS2-Q60S9A)', () => {
     expect(markup).toContain('When tag:ux-review · Then start “Process UX review intake” in the background');
     expect(markup).toContain('When any ticket is created · Then start an AI session in the background');
     expect(markup).toContain('Split UX review captures Rule Actions');
-    for (const action of [
-      'toggle-automation-rule',
-      'edit-automation-rule',
-      'move-automation-rule-up',
-      'move-automation-rule-down',
-      'delete-automation-rule',
-    ])
+    for (const action of ['toggle-automation-rule', 'edit-automation-rule', 'delete-automation-rule'])
       expect(markup).toContain(action);
     // The built-in row has no menu: it can only be switched.
     expect(markup).not.toContain('Group new tickets Rule Actions');

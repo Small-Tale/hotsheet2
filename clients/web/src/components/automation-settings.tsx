@@ -9,7 +9,7 @@ import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Switch } from '@kerfjs/ui/switch';
 import { Text } from '@kerfjs/ui/text';
 import type { SafeHtml } from 'kerfjs';
-import { ArrowDown, ArrowUp, Ellipsis, Pencil, Trash2 } from 'lucide';
+import { Ellipsis, Pencil, Trash2 } from 'lucide';
 
 import type { AutomationRule } from '../api';
 import { type AutomationCommandChoice, automationRuleHint, BUILT_IN_GROUP_RULE_ID } from '../automation-rules';
@@ -41,9 +41,10 @@ const BUILT_IN_HINT = "When any ticket is created · Then group it with this pro
 /**
  * Project Settings › Automation (HS2-Q60S9A; HS2-S54KA4 Design v1 with the 2026-12-07 decisions):
  * the built-in Group new tickets rule first, then the project's own rules in the order they run.
- * Each rule is an on/off Switch whose hint reads "When … · Then …", with a "…" menu (Edit…, Move
- * Up, Move Down, Delete…), in its own row of a Kerf grouped List so a separator divides the rules
- * (HS2-ZTCBEY, HS2-5F2DF7). New Rule… sits in the settings heading's action slot.
+ * Each rule is an on/off Switch whose hint reads "When … · Then …", with a "…" menu (Edit…,
+ * Delete…), in its own row of a Kerf grouped List so a separator divides the rules (HS2-ZTCBEY,
+ * HS2-5F2DF7). The project's rules reorder by drag or Alt+Shift+ArrowUp/ArrowDown (HS2-6ZC49J,
+ * KF-JN5PSE); the built-in rule stays first. New Rule… sits in the settings heading's action slot.
  */
 export function AutomationSettings({
   rules,
@@ -81,7 +82,7 @@ export function AutomationSettings({
         {(builtIn || own.length > 0) && (
           // A Kerf grouped List of static rows (KF-CQYM8J, HS2-5F2DF7): each rule names itself and its
           // "When … · Then …" hint; its "…" menu and then its Switch (hidden label) trail, so every track
-          // lines up at the row's end (HS2-MPWBX4). Rule order is changed from each rule's menu (HS2-6ZC49J tracks dragging).
+          // lines up at the row's end (HS2-MPWBX4).
           <List
             presentation="grouped"
             surface="base"
@@ -124,13 +125,18 @@ export function AutomationSettings({
                 }
               />
             )}
-            {own.map((rule, index) => {
+            {own.map((rule) => {
               const attributes = { 'data-automation-rule': rule.id };
               return (
+                // A static row that drags and takes Alt+Shift+Arrow as a whole while its menu and switch keep
+                // their own keys (KF-JN5PSE, HS2-6ZC49J). It stays draggable during a write, so a moved row
+                // keeps its focus; writes run one after another.
                 <ListItem
                   label={rule.name}
                   description={automationRuleHint(rule, commands)}
                   multiline
+                  itemId={rule.id}
+                  draggable
                   rootAttributes={{ 'data-key': rule.id, 'data-automation-rule-row': rule.id }}
                   trailing={
                     <>
@@ -145,21 +151,6 @@ export function AutomationSettings({
                             label: 'Edit…',
                             icon: <LucideIcon name="pencil" icon={Pencil} />,
                             action: AUTOMATION_ACTIONS.editAutomationRule.value,
-                            attributes,
-                          },
-                          { kind: 'divider' },
-                          {
-                            label: 'Move Up',
-                            icon: <LucideIcon name="arrow-up" icon={ArrowUp} />,
-                            disabled: index === 0,
-                            action: AUTOMATION_ACTIONS.moveAutomationRuleUp.value,
-                            attributes,
-                          },
-                          {
-                            label: 'Move Down',
-                            icon: <LucideIcon name="arrow-down" icon={ArrowDown} />,
-                            disabled: index === own.length - 1,
-                            action: AUTOMATION_ACTIONS.moveAutomationRuleDown.value,
                             attributes,
                           },
                           { kind: 'divider' },

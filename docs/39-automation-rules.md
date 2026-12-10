@@ -164,10 +164,11 @@ The web client's project settings category **Automation** comes right after Mile
   switch bound to `auto_group_new_tickets` through `/ticket-creation-settings`, with its storage
   scope chip. It can only be switched on or off, and it is hidden while the Automatic ticket
   grouping feature is off. The project's own rules follow in the order they run. Each is a switch
-  (the rule's name, with the hint "When … · Then …") and a "…" menu: **Edit…**, **Move Up**,
-  **Move Down**, **Delete…** (confirmed). The switch, moves and Delete write the whole list
-  (`PUT /automation-rules`) at once. Drag to reorder (HS2-6ZC49J) waits on a draggable Kerf settings
-  row that can hold a switch (KF-WYGJVF); until then Move Up and Move Down stay in the menu. A refused or failed write keeps the last saved list and shows
+  (the rule's name, with the hint "When … · Then …") and a "…" menu: **Edit…** and **Delete…**
+  (confirmed). The project's rules reorder by dragging a row, or by Alt+Shift+ArrowUp/ArrowDown on
+  the focused row, while the menu and switch keep their own keys (HS2-6ZC49J, Kerf `KF-JN5PSE`); the
+  built-in rule stays first and is not a drop target. The switch, a reorder and Delete write the whole
+  list (`PUT /automation-rules`) at once; a drop that changes nothing writes nothing. A refused or failed write keeps the last saved list and shows
   a banner; a failed read offers Retry.
 - **New Rule…** sits in the settings heading's action slot ("Rule…" when compact), as New
   Milestone… does, and opens **New Automation Rule**.

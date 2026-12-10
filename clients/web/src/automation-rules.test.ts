@@ -11,7 +11,7 @@ import {
   automationRuleId,
   BUILT_IN_GROUP_RULE_ID,
   emptyAutomationDraft,
-  moveAutomationRule,
+  reorderAutomationRules,
   upsertAutomationRule,
 } from './automation-rules';
 import { parseAutomationRules } from './server-response-parsers';
@@ -121,12 +121,27 @@ describe('automation rules (HS2-Q60S9A)', () => {
     expect(automationDraftProblem({ ...base, name: 'Ok', kind: 'session', commandId: 'c' })).toBeUndefined();
   });
 
-  it('moves, replaces and appends rules without touching the input', () => {
+  it('reorders, replaces and appends rules without touching the input', () => {
     const rules = [triage, session];
-    expect(moveAutomationRule(rules, session.id, -1).map((rule) => rule.id)).toEqual([session.id, triage.id]);
-    expect(moveAutomationRule(rules, triage.id, -1)).toEqual(rules);
-    expect(moveAutomationRule(rules, session.id, 1)).toEqual(rules);
-    expect(moveAutomationRule(rules, 'missing', 1)).toEqual(rules);
+    expect(
+      reorderAutomationRules(rules, [session.id], { id: triage.id, position: 'before' }).map((rule) => rule.id),
+    ).toEqual([session.id, triage.id]);
+    expect(
+      reorderAutomationRules(rules, [triage.id], { id: session.id, position: 'after' }).map((rule) => rule.id),
+    ).toEqual([session.id, triage.id]);
+    expect(reorderAutomationRules(rules, [triage.id], { id: session.id, position: 'before' })).toEqual(rules);
+    // A target that is moving, an unknown target, and unknown sources leave the order unchanged.
+    expect(reorderAutomationRules(rules, [triage.id], { id: triage.id, position: 'after' })).toEqual(rules);
+    expect(reorderAutomationRules(rules, [triage.id], { id: 'missing', position: 'after' })).toEqual(rules);
+    expect(reorderAutomationRules(rules, ['missing'], { id: triage.id, position: 'before' })).toEqual(rules);
+    // Several moved rules keep their relative order (HS2-6ZC49J).
+    const third = { ...session, id: 'third', name: 'Third' };
+    expect(
+      reorderAutomationRules([triage, session, third], [third.id, triage.id], {
+        id: session.id,
+        position: 'after',
+      }).map((rule) => rule.id),
+    ).toEqual([session.id, triage.id, third.id]);
     expect(upsertAutomationRule(rules, { ...triage, name: 'New' })[0].name).toBe('New');
     expect(upsertAutomationRule([triage], session)).toEqual(rules);
     expect(rules.map((rule) => rule.id)).toEqual([triage.id, session.id]);

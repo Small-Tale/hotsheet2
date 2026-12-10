@@ -6,11 +6,12 @@ import {
   automationDraftFromRule,
   automationDraftProblem,
   type AutomationRuleDraft,
+  type AutomationRuleDropTarget,
   automationRuleFromDraft,
   automationRuleId,
   emptyAutomationDraft,
   MAX_AUTOMATION_RULES,
-  moveAutomationRule,
+  reorderAutomationRules,
   upsertAutomationRule,
 } from '../automation-rules';
 import type { ConfirmationOptions } from '../confirmation';
@@ -55,7 +56,7 @@ export interface AutomationRulesSettingsDependencies<P extends ControllerProject
 /**
  * Project Settings › Automation (HS2-Q60S9A): the project's ordered automation rules and the Edit
  * Automation Rule dialog. Every change writes the whole list (`PUT /automation-rules`); the switch,
- * Move Up/Down and Delete write at once, and the dialog writes only on Save Changes, never while
+ * a drag or keyboard reorder and Delete write at once, and the dialog writes only on Save Changes, never while
  * typing (HS2-RE1PS6). Each read keeps only the newest answer for a project.
  */
 /** HS2-QRQ3JJ: why Save Changes refuses an edit of a rule that was deleted elsewhere. */
@@ -128,10 +129,14 @@ export function createAutomationRulesSettings<P extends ControllerProject>(
     );
   }
 
-  function move(id: string, delta: -1 | 1): Promise<void> {
+  /** A drag or Alt+Shift+Arrow reorder (HS2-6ZC49J); a move that changes nothing writes nothing. */
+  function reorder(sourceIds: readonly string[], target: AutomationRuleDropTarget): Promise<void> {
     const current = project();
     if (!current) return Promise.resolve();
-    return save(current, (rules) => moveAutomationRule(rules, id, delta)).then(() => undefined);
+    const rules = listed(current.id),
+      next = reorderAutomationRules(rules, sourceIds, target);
+    if (next.every((rule, index) => rule.id === rules[index]?.id)) return Promise.resolve();
+    return save(current, (latest) => reorderAutomationRules(latest, sourceIds, target)).then(() => undefined);
   }
 
   async function remove(id: string): Promise<boolean> {
@@ -245,7 +250,7 @@ export function createAutomationRulesSettings<P extends ControllerProject>(
     view,
     refresh,
     toggle,
-    move,
+    reorder,
     remove,
     openNew,
     edit,

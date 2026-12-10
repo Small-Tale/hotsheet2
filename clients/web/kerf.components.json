@@ -10380,7 +10380,7 @@
       "id": "automation-settings",
       "name": "AutomationSettings",
       "kind": "component",
-      "purpose": "Project Settings \u203a Automation: the built-in Group new tickets rule, then the project's ordered automation rules as switches with a When \u2026 \u00b7 Then \u2026 hint and Edit, Move Up, Move Down, and Delete actions.",
+      "purpose": "Project Settings \u203a Automation: the built-in Group new tickets rule, then the project's ordered automation rules as switches with a When \u2026 \u00b7 Then \u2026 hint, Edit and Delete actions, and drag or Alt+Shift+Arrow reordering.",
       "source": "src/components/automation-settings.tsx",
       "publicExports": [
         {
@@ -10435,7 +10435,7 @@
       },
       "selection": {
         "useWhen": [
-          "Hot Sheet needs project Settings \u203a Automation: the built-in Group new tickets rule, then the project's ordered automation rules as switches with a When \u2026 \u00b7 Then \u2026 hint and Edit, Move Up, Move Down, and Delete actions."
+          "Hot Sheet needs project Settings \u203a Automation: the built-in Group new tickets rule, then the project's ordered automation rules as switches with a When \u2026 \u00b7 Then \u2026 hint, Edit and Delete actions, and drag or Alt+Shift+Arrow reordering."
         ],
         "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific AutomationSettings behavior."],
         "documentation": "../../docs/ux-components.md"

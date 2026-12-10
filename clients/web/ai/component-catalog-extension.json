@@ -437,9 +437,9 @@
       "id": "automation-settings",
       "name": "AutomationSettings",
       "kind": "component",
-      "purpose": "Project Settings › Automation: the built-in Group new tickets rule, then the project's ordered automation rules as switches with a When … · Then … hint and Edit, Move Up, Move Down, and Delete actions.",
+      "purpose": "Project Settings › Automation: the built-in Group new tickets rule, then the project's ordered automation rules as switches with a When … · Then … hint, Edit and Delete actions, and drag or Alt+Shift+Arrow reordering.",
       "useWhen": [
-        "Hot Sheet needs project Settings › Automation: the built-in Group new tickets rule, then the project's ordered automation rules as switches with a When … · Then … hint and Edit, Move Up, Move Down, and Delete actions."
+        "Hot Sheet needs project Settings › Automation: the built-in Group new tickets rule, then the project's ordered automation rules as switches with a When … · Then … hint, Edit and Delete actions, and drag or Alt+Shift+Arrow reordering."
       ],
       "avoidWhen": [
         "The interaction does not need Hot Sheet's domain-specific AutomationSettings behavior."

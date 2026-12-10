@@ -1,6 +1,8 @@
-import { delegate } from 'kerfjs';
+import { wireListReorder } from '@kerfjs/ui/wire-list-reorder';
+import { delegate, delegateCapture } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
+import type { AutomationRuleDropTarget } from '../automation-rules';
 import { AUTOMATION_ACTIONS, AUTOMATION_TARGETS } from '../interaction-attrs/automation';
 
 /** What Project Settings › Automation does for each action (HS2-Q60S9A). */
@@ -8,7 +10,8 @@ export interface AutomationSettingsBindings {
   newRule(): void;
   toggle(rule: string, enabled: boolean): void;
   edit(rule: string): void;
-  move(rule: string, delta: -1 | 1): void;
+  /** Move the dragged rules beside `target` (HS2-6ZC49J). */
+  reorder(sourceIds: string[], target: AutomationRuleDropTarget): void;
   remove(rule: string): void;
   /** Then changed: keep the dialog's typed fields while it swaps the action's fields. */
   changeDraft(form: FormData): void;
@@ -48,12 +51,6 @@ export function wireAutomationSettings(root: HTMLElement, bindings: AutomationSe
   each(AUTOMATION_ACTIONS.editAutomationRule.selector, (rule) => {
     bindings.edit(rule);
   });
-  each(AUTOMATION_ACTIONS.moveAutomationRuleUp.selector, (rule) => {
-    bindings.move(rule, -1);
-  });
-  each(AUTOMATION_ACTIONS.moveAutomationRuleDown.selector, (rule) => {
-    bindings.move(rule, 1);
-  });
   each(AUTOMATION_ACTIONS.deleteAutomationRule.selector, (rule) => {
     bindings.remove(rule);
   });
@@ -91,6 +88,26 @@ export function wireAutomationSettings(root: HTMLElement, bindings: AutomationSe
       bindings.cancel();
     }),
   );
+  // Rules reorder by drag and Alt+Shift+Arrow through Kerf's wireListReorder (HS2-6ZC49J), armed on the
+  // rule list by its first drag or key, as Milestones does (HS2-V89JFR), so the on-demand settings pane
+  // needs no render hook and no other list below `root` is wired.
+  let armed: HTMLElement | null = null;
+  let disposeReorder: (() => void) | undefined;
+  const arm = (_event: Event, row: Element) => {
+    const list = row.closest<HTMLElement>('[data-automation-rules]');
+    if (!list || list === armed) return;
+    disposeReorder?.();
+    armed = list;
+    disposeReorder = wireListReorder(list, {
+      onReorder({ sourceIds, target }) {
+        if (list.isConnected) bindings.reorder(sourceIds, target);
+      },
+    });
+  };
+  const reorderable = '[data-automation-rules] [data-automation-rule-row][draggable="true"]';
+  lifetime.add(delegateCapture(root, 'dragstart', reorderable, arm));
+  lifetime.add(delegateCapture(root, 'keydown', reorderable, arm));
+  lifetime.add(() => disposeReorder?.());
   return () => {
     lifetime.dispose();
   };

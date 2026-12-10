@@ -192,8 +192,8 @@ function wireAutomationSettingsDemo(root: HTMLElement): () => void {
         });
       },
       edit: controller.edit,
-      move: (rule, delta) => {
-        void controller.move(rule, delta);
+      reorder: (sourceIds, target) => {
+        void controller.reorder(sourceIds, target);
       },
       remove: (rule) => {
         void controller.remove(rule);
