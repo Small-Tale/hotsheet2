@@ -5,7 +5,8 @@
 //! The state word comes from the notification router's claim tracker
 //! ([`crate::project_activity::ProjectActivity::live`]), so clients see the states that
 //! notifications use, plus **Waiting on you**. The rest is read from the store's index and
-//! its metrics usage JSONL. Rates ship as timestamps and per-minute buckets, so clients
+//! its metrics usage JSONL. Rates ship as timestamps, per-minute buckets and 10-second buckets
+//! for the sidebar AI graph (HS2-2W0XBE), so clients
 //! compute ages and decaying rates locally without asking again; only the rolling 24-hour
 //! peaks (HS2-7CS5A4) the gauges scale to are computed here and persisted per store.
 //!
@@ -54,6 +55,15 @@ pub const PEAK_HOURS: i64 = 24;
 
 /// Hourly token buckets the snapshot carries, the current hour included (HS2-TRZGT3).
 pub const TOKEN_HOURS: i64 = 12;
+
+/// HS2-G3FYYM: how far back the snapshot's `minutes` and `buckets` reach, the current minute
+/// included. The sidebar AI graph spans six minutes and plots a trailing 60 s sum at each bucket
+/// boundary, one boundary beyond its left edge, so it needs eight minutes of history; the rate
+/// still averages only the last [`TOKEN_WINDOW_MINUTES`].
+pub const TOKEN_HISTORY_MINUTES: i64 = 8;
+
+/// HS2-2W0XBE: the fixed wall-clock bucket size of the AI graph's fine token series.
+pub const TOKEN_BUCKET_MS: i64 = 10_000;
 
 /// Waiting tickets listed by slug; `count` still counts every one.
 const WAITING_LIMIT: usize = 20;
@@ -245,7 +255,8 @@ pub struct LiveRates {
 }
 
 /// Fresh tokens per minute (cache reads excluded, HS2-ZBP3G1) = the sum of `minutes` whose start lies in the last
-/// `window_minutes` whole minutes (the current one included), divided by `window_minutes`.
+/// `window_minutes` whole minutes (the current one included), divided by `window_minutes`. `minutes` itself reaches
+/// [`TOKEN_HISTORY_MINUTES`] back for the sidebar AI graph (HS2-G3FYYM).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LiveTokenRate {
     pub window_minutes: i64,
@@ -256,6 +267,21 @@ pub struct LiveTokenRate {
     /// included, zeros kept (HS2-TRZGT3): the Stats projects sparkline.
     #[serde(default)]
     pub hours: Vec<LiveTokenHour>,
+    /// HS2-2W0XBE: the fine buckets' size, [`TOKEN_BUCKET_MS`]; 0 from an older server.
+    #[serde(default)]
+    pub bucket_ms: i64,
+    /// HS2-2W0XBE: fresh tokens per fixed `bucket_ms` wall-clock bucket for the last
+    /// [`TOKEN_HISTORY_MINUTES`], oldest first, empty buckets left out. The current, partial bucket
+    /// is included; the graph draws only complete ones.
+    #[serde(default)]
+    pub buckets: Vec<LiveTokenBucket>,
+}
+
+/// One fine bucket's fresh tokens (HS2-2W0XBE), starting at `start_ms`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiveTokenBucket {
+    pub start_ms: i64,
+    pub tokens: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -752,6 +778,10 @@ fn minute_of(ms: i64) -> i64 {
     ms.div_euclid(MINUTE_MS) * MINUTE_MS
 }
 
+fn bucket_of(ms: i64) -> i64 {
+    ms.div_euclid(TOKEN_BUCKET_MS) * TOKEN_BUCKET_MS
+}
+
 fn hour_of(ms: i64) -> i64 {
     ms.div_euclid(HOUR_MS) * HOUR_MS
 }
@@ -796,7 +826,8 @@ fn token_rate(live: &mut StoreLive, store: &FsStore, now: OffsetDateTime) -> Liv
         book.save(store, current_hour);
     }
     let current = minute_of(now_ms);
-    let first = current - (TOKEN_WINDOW_MINUTES - 1) * MINUTE_MS;
+    // HS2-G3FYYM: the graph's whole span plus its margin, not only the rate's window.
+    let first = current - (TOKEN_HISTORY_MINUTES - 1) * MINUTE_MS;
     LiveTokenRate {
         window_minutes: TOKEN_WINDOW_MINUTES,
         minutes: live
@@ -810,6 +841,16 @@ fn token_rate(live: &mut StoreLive, store: &FsStore, now: OffsetDateTime) -> Liv
             .collect(),
         peak_per_minute: book.peak_tokens(current_hour),
         hours: token_hours(&live.usage.minutes, current_hour),
+        bucket_ms: TOKEN_BUCKET_MS,
+        buckets: live
+            .usage
+            .buckets
+            .range(first..)
+            .map(|(start, tokens)| LiveTokenBucket {
+                start_ms: *start,
+                tokens: *tokens,
+            })
+            .collect(),
     }
 }
 
@@ -858,6 +899,9 @@ struct UsageTail {
     offsets: HashMap<PathBuf, u64>,
     /// Fresh tokens (`UsageEvent::fresh_tokens`, HS2-ZBP3G1) per minute start, kept for two days.
     minutes: BTreeMap<i64, u64>,
+    /// HS2-2W0XBE: the same fresh tokens per [`TOKEN_BUCKET_MS`] bucket start, kept for
+    /// [`TOKEN_HISTORY_MINUTES`] plus a margin.
+    buckets: BTreeMap<i64, u64>,
     /// The recorded cost per minute start, and the tokens of events recorded without one (an
     /// unpriced model), kept like `minutes` (HS2-9V4CGN).
     costs: BTreeMap<i64, MinuteCost>,
@@ -915,6 +959,11 @@ impl UsageTail {
                 }
                 let minute = minute_of(unix_ms(at));
                 *self.minutes.entry(minute).or_default() += tokens;
+                // Only recent buckets are kept; the first call's two-day backfill skips the rest.
+                let bucket = bucket_of(unix_ms(at));
+                if bucket >= now_ms - BUCKET_RETENTION_MS {
+                    *self.buckets.entry(bucket).or_default() += tokens;
+                }
                 // Usage is priced when it is recorded (`metrics::price_event`); an event still
                 // without a cost had no price for its model.
                 let cost = self.costs.entry(minute).or_default();
@@ -933,6 +982,7 @@ impl UsageTail {
     fn prune(&mut self, now_ms: i64) {
         let keep = now_ms - TOKEN_RETENTION_MS;
         self.minutes = self.minutes.split_off(&keep);
+        self.buckets = self.buckets.split_off(&(now_ms - BUCKET_RETENTION_MS));
         self.costs = self.costs.split_off(&keep);
         let days = [day_of(now_ms - 86_400_000), day_of(now_ms)];
         self.offsets.retain(|path, _| {
@@ -1088,6 +1138,9 @@ pub(crate) async fn store_live_state(
 
 /// How long the per-minute token series is kept (see [`UsageTail::prune`]).
 const TOKEN_RETENTION_MS: i64 = 2 * 86_400_000;
+
+/// How long the fine token buckets are kept: the snapshot's history plus two minutes of margin.
+const BUCKET_RETENTION_MS: i64 = (TOKEN_HISTORY_MINUTES + 2) * MINUTE_MS;
 
 /// Recorded fresh tokens (cache reads excluded, HS2-ZBP3G1) of one store inside a window (HS2-ZTRF4Q). The standby digest reads
 /// it once on exit, so a gap between pushed snapshots longer than the snapshot's five-minute
@@ -1444,6 +1497,65 @@ mod tests {
     }
 
     #[test]
+    fn hs2_2w0xbe_token_rate_sends_ten_second_buckets_and_eight_minutes_of_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FsStore::init(
+            dir.path().join("demo.hs2"),
+            &hotsheet_ticketing::StoreMetadata::new("HS2"),
+        )
+        .unwrap();
+        let now = at(1_800_000_000_000 + 25_000); // 2027-01-15T08:00:25Z
+        let raw = store.root().join("metrics").join("raw");
+        std::fs::create_dir_all(&raw).unwrap();
+        let line = |ts: &str, tokens: u64| {
+            format!(r#"{{"ts":"{ts}","tool":"claude","tokens_in":{tokens},"tokens_out":0}}"#)
+        };
+        let lines = [
+            line("2027-01-15T07:50:00Z", 1), // before the eight-minute history
+            line("2027-01-15T07:53:05Z", 2), // the oldest minute the graph needs
+            line("2027-01-15T07:59:41Z", 30),
+            line("2027-01-15T07:59:49Z", 40),
+            line("2027-01-15T07:59:50Z", 50),
+            line("2027-01-15T08:00:21Z", 60), // the current, partial bucket
+        ];
+        std::fs::write(
+            raw.join(format!("{}.jsonl", day_of(unix_ms(now)))),
+            lines.join("\n") + "\n",
+        )
+        .unwrap();
+        let mut live = StoreLive::default();
+        let rate = token_rate(&mut live, &store, now);
+        let base = 1_800_000_000_000;
+        assert_eq!(rate.bucket_ms, 10_000);
+        let buckets: Vec<(i64, u64)> = rate
+            .buckets
+            .iter()
+            .map(|bucket| (bucket.start_ms - base, bucket.tokens))
+            .collect();
+        assert_eq!(
+            buckets,
+            [(-420_000, 2), (-20_000, 70), (-10_000, 50), (20_000, 60)],
+            "fixed wall-clock 10 s buckets, empty ones left out"
+        );
+        let minutes: Vec<(i64, u64)> = rate
+            .minutes
+            .iter()
+            .map(|minute| (minute.start_ms - base, minute.tokens))
+            .collect();
+        assert_eq!(
+            minutes,
+            [(-7 * MINUTE_MS, 2), (-MINUTE_MS, 120), (0, 60)],
+            "eight minutes of history, more than the five-minute rate window"
+        );
+        // The rate still averages only the last five minutes.
+        assert_eq!(rate.window_minutes, TOKEN_WINDOW_MINUTES);
+        // A minute later the oldest minute and its buckets have left the history.
+        let rate = token_rate(&mut live, &store, at(base + 25_000 + MINUTE_MS));
+        assert_eq!(rate.buckets.first().unwrap().start_ms - base, -20_000);
+        assert_eq!(rate.minutes.first().unwrap().start_ms - base, -MINUTE_MS);
+    }
+
+    #[test]
     fn hs2_jttqmy_usage_tail_reads_only_appended_complete_lines_and_persists_peaks() {
         let dir = tempfile::tempdir().unwrap();
         let store = FsStore::init(
@@ -1563,6 +1675,8 @@ mod tests {
                     minutes: Vec::new(),
                     peak_per_minute: 0.0,
                     hours: Vec::new(),
+                    bucket_ms: TOKEN_BUCKET_MS,
+                    buckets: Vec::new(),
                 },
                 tickets_updated: LiveUpdatedRate {
                     window_minutes: 60,

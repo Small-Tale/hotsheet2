@@ -93,9 +93,7 @@ function AiUsage({ summary, nowMs }: { summary?: ProjectLiveSummary; nowMs?: num
     // On the gauges' tick, the line slides on a continuous six-minute axis (HS2-RV6YTR); without a
     // tick time (a static demo), it shows the whole minutes evenly spaced.
     points =
-      summary && nowMs !== undefined
-        ? aiUsageTrendPolyline(summary.tokenMinutes, nowMs)
-        : glanceSparklinePoints(values);
+      summary && nowMs !== undefined ? aiUsageTrendPolyline(summary.tokenSeries, nowMs) : glanceSparklinePoints(values);
   // The accessible name says the rate counts fresh tokens, cache reads excluded (HS2-ZBP3G1).
   const rate = summary ? `${Math.round(summary.tokensPerMinute)} fresh ${TOKEN_UNIT}` : UNAVAILABLE;
   const label = summary

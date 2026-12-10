@@ -1178,7 +1178,12 @@ const liveRates = shape('live rates', {
     },
     {},
     // HS2-TRZGT3: 12 hourly buckets; an older server omits them.
-    { hours: listOf(shape('live token hour', { start_ms: isNumber, tokens: isNumber }).check) },
+    {
+      hours: listOf(shape('live token hour', { start_ms: isNumber, tokens: isNumber }).check),
+      // HS2-2W0XBE: the AI graph's 10 s buckets; an older server omits them.
+      bucket_ms: isNumber,
+      buckets: listOf(shape('live token bucket', { start_ms: isNumber, tokens: isNumber }).check),
+    },
   ).check,
   tickets_updated: shape('live updated rate', {
     window_minutes: isNumber,

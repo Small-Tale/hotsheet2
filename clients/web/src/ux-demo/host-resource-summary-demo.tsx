@@ -3,7 +3,23 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 import { HostResourceSummary } from '../components/host-resource-summary';
 import type { DemoModule } from './demo-module';
 import { hostGaugeDemoReadings, remoteHostGaugeDemoReadings } from './host-gauge-fixtures';
+import { DEMO_LIVE_NOW_MS } from './live-section-fixtures';
 import { busyAiSummary, DemoFrame, projectSidebarLiveSummary } from './project-sidebar-demo';
+
+/**
+ * HS2-2W0XBE: the AI line on the gauges' tick, from synthetic 10 s buckets over the last eight minutes:
+ * bursts of model responses with quiet stretches, and a filling bucket that is not drawn.
+ */
+const slidingAiSummary = projectSidebarLiveSummary && {
+  ...projectSidebarLiveSummary,
+  tokenSeries: {
+    bucketMs: 10_000,
+    buckets: Array.from({ length: 48 }, (_, index) => ({
+      startMs: Math.floor(DEMO_LIVE_NOW_MS / 10_000) * 10_000 - (47 - index) * 10_000,
+      tokens: [0, 1_800, 400, 0, 0, 2_600, 3_100, 900, 0, 0, 0, 1_200][index % 12] * (1 + (index % 5) / 4),
+    })),
+  },
+};
 
 /** The non-interactive resource summary in both of its layouts (HS2-JS0ZQW). */
 export function HostResourceSummaryDemo() {
@@ -56,6 +72,12 @@ export function HostResourceSummaryDemo() {
           readings={{ ...hostGaugeDemoReadings, cpuCoresPending: {} }}
           summary={projectSidebarLiveSummary}
           layout="page"
+        />
+      </CatalogExample>
+      <CatalogExample label="Sliding AI Usage" viewport={{ width: 'sidebar' }}>
+        <HostResourceSummary
+          readings={{ ...hostGaugeDemoReadings, nowMs: DEMO_LIVE_NOW_MS }}
+          summary={slidingAiSummary}
         />
       </CatalogExample>
       <CatalogExample label="Busy AI Rate" viewport={{ width: 'sidebar' }}>

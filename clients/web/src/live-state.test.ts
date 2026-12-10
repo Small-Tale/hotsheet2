@@ -256,6 +256,22 @@ describe('live state helpers (HS2-JTTQMY)', () => {
   });
 });
 
+describe('fine token buckets (HS2-2W0XBE)', () => {
+  it('the parser accepts 10 s buckets, their absence from an older server, and rejects a bad bucket', () => {
+    const withBuckets = (buckets: { start_ms: number; tokens: number }[]) =>
+      liveFixture({
+        rates: { ...liveFixture().rates, tokens: { ...liveFixture().rates.tokens, bucket_ms: 10_000, buckets } },
+      });
+    const parsed = parseLiveStoreState(withBuckets([{ start_ms: NOW - 10_000, tokens: 7 }])).rates.tokens;
+    expect(parsed.bucket_ms).toBe(10_000);
+    expect(parsed.buckets).toEqual([{ start_ms: NOW - 10_000, tokens: 7 }]);
+    expect(parseLiveStoreState(liveFixture()).rates.tokens.buckets).toBeUndefined();
+    expect(() => parseLiveStoreState(withBuckets([{ start_ms: NOW, tokens: 'many' as unknown as number }]))).toThrow(
+      'live state',
+    );
+  });
+});
+
 describe('hourly token buckets (HS2-TRZGT3)', () => {
   const HOUR = 60 * MINUTE;
   const current = Math.floor(NOW / HOUR) * HOUR;

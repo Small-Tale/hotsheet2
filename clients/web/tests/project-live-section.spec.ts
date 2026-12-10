@@ -673,8 +673,10 @@ test('project sidebar Live section shows reported main CI as a chip only when it
 // single request; queued and failed runs read `CI · queued` and `CI failed`. Captured wide, medium, narrow,
 // and wide again, in light and dark.
 // HS2-RV6YTR: the AI graph's six-minute axis ends at the gauges' own render time, so the line slides left
-// on each host gauge tick between minute boundaries, from data already pushed: no request draws it. The test
-// serves the CPU long poll itself, so each gauge tick is one frame it sends.
+// on each host gauge tick, from data already pushed: no request draws it. The test serves the CPU long poll
+// itself, so each gauge tick is one frame it sends.
+// HS2-G3FYYM, HS2-2W0XBE: drawn history only slides. Every point of the previous tick reappears 2 s further
+// left at the same height, and the line ends at the newest complete 10 s bucket, just short of the right edge.
 test('HS2-RV6YTR slides the sidebar AI graph on the host gauge tick without requests', async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
@@ -689,12 +691,18 @@ test('HS2-RV6YTR slides the sidebar AI graph on the host gauge tick without requ
     rates: {
       ...demoLiveState('quiet').rates,
       tokens: {
-        window_minutes: 7,
+        window_minutes: 5,
         minutes: [6, 5, 4, 3, 2, 1, 0].map((ago, index) => ({
           start_ms: minute - ago * 60_000,
           tokens: [800, 1200, 400, 1600, 900, 1400, 300][index],
         })),
         peak_per_minute: 1600,
+        // Eight minutes of 10 s buckets, the current one filling; the largest burst is mid-window.
+        bucket_ms: 10_000,
+        buckets: Array.from({ length: 48 }, (_, index) => ({
+          start_ms: minute - 7 * 60_000 + index * 10_000,
+          tokens: index === 26 ? 2_400 : [0, 300, 120, 0, 450, 80][index % 6],
+        })).filter((bucket) => bucket.tokens > 0),
       },
     },
   });
@@ -741,9 +749,12 @@ test('HS2-RV6YTR slides the sidebar AI graph on the host gauge tick without requ
       graph = resources.locator('.host-resource-summary__ai'),
       cpu = resources.getByRole('region', { name: /^CPU: / }),
       points = () => line.getAttribute('points'),
-      xs = (value: string | null) => (value ?? '').split(' ').map((point) => Number(point.split(',')[0]));
+      parsePoints = (value: string | null) =>
+        (value ?? '').split(' ').map((point) => point.split(',').map(Number) as [number, number]);
     await expect(cpu).toHaveAccessibleName('CPU: 20%', { timeout: 30_000 });
-    await expect(line).toHaveAttribute('points', /^0,[\d.]+ .* 120,[\d.]+$/u);
+    // The line ends at the newest complete bucket: within 12 s (4 units) of the right edge.
+    const ends = /^0,[\d.]+ .* 11[6-9](\.\d+)?,[\d.]+$/u;
+    await expect(line).toHaveAttribute('points', ends);
     const label = await graph.getAttribute('aria-label'),
       before = requests.filter((path) => path.endsWith('/live-state')).length;
     // Three gauge ticks two seconds apart: on each, the CPU value and the AI line change together.
@@ -754,13 +765,14 @@ test('HS2-RV6YTR slides the sidebar AI graph on the host gauge tick without requ
       await tick(percent);
       await expect(cpu).toHaveAccessibleName(`CPU: ${percent}%`);
       await expect.poll(points).not.toBe(previous);
-      // Every whole-minute point moved left by 2 s of a 360 s, 120-unit window (about 0.67 units).
-      const next = xs(await points());
-      xs(previous)
-        .slice(1, -2)
-        .forEach((x, index) => {
-          expect(Math.abs(x - next[index + 1] - 2 / 3)).toBeLessThan(0.02);
-        });
+      // Every point but the cut at the left edge moved left by 2 s of a 360 s, 120-unit window (about
+      // 0.67 units) at the same height, or left the window.
+      const next = parsePoints(await points());
+      for (const [x, y] of parsePoints(previous).slice(1)) {
+        if (x - 2 / 3 < 0.02) continue;
+        expect(next.some(([nx, ny]) => Math.abs(x - nx - 2 / 3) < 0.02 && ny === y)).toBe(true);
+      }
+      await expect(line).toHaveAttribute('points', ends);
     }
     // The label stays put, and drawing asked for nothing: no live-state read since the first draw.
     await expect(graph).toHaveAttribute('aria-label', label!);
@@ -772,7 +784,7 @@ test('HS2-RV6YTR slides the sidebar AI graph on the host gauge tick without requ
     await page.emulateMedia({ colorScheme: 'light' });
     for (const width of [1024, 390, 1440]) {
       await showProjectSidebarAt(page, width);
-      await expect(line).toHaveAttribute('points', /^0,[\d.]+ .* 120,[\d.]+$/u);
+      await expect(line).toHaveAttribute('points', ends);
       await resources.screenshot({ path: testInfo.outputPath(`hs2-rv6ytr-${width}.png`) });
     }
   } finally {

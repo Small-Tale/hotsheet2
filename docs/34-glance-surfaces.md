@@ -211,10 +211,17 @@ final annotation: the host/update metadata shares the Resources header's left ed
   scaled with K, M, B and T suffixes at three significant digits (141075 reads “141K”), with its
   “tok/min” unit on its own line under the value; the accessible name keeps the exact rate (HS2-GM2JXQ).
   The AI trend is drawn on a continuous six-minute time axis that ends at the host gauges' tick, the sample
-  time of the newest current CPU or hardware frame (HS2-RV6YTR): each pushed minute sits at its start, the
-  current partial minute is drawn to the right edge as a per-minute rate (its elapsed time counts at least
-  15 s), and the oldest minute is cut at the left edge. So the line slides left with every live frame (about
-  every 2 s) instead of jumping a bucket at each minute. The tick never comes from the render's own clock:
+  time of the newest current CPU or hardware frame (HS2-RV6YTR), so the line slides left with every live
+  frame (about every 2 s). Drawn history never changes shape; it only slides (HS2-0VQ60V, HS2-G3FYYM,
+  HS2-2W0XBE). The server buckets fresh tokens by fixed 10-second wall-clock boundaries and sends the last
+  eight minutes; a point sits on each boundary and counts the tokens of the 60 s that end there, read as
+  tokens per minute. Only complete buckets are drawn: a boundary is drawn 2 s after it passes, so a snapshot
+  still on its way cannot lower it, and the bucket still filling is not drawn, so the right edge never drops
+  (the line ends at most about 12 s short of it). The boundary just beyond the left edge is kept and the line
+  is cut along that fixed segment, so the left edge slides smoothly while old buckets are dropped. The
+  vertical scale is the largest drawn value rounded up to a 1, 1.5, 2, 3, 5 or 7.5 step, so a small change in
+  the peak does not rescale the line. From an older server without 10-second buckets, the same rules apply
+  to whole minutes. The tick never comes from the render's own clock:
   a time that changed on every render made each unrelated render redraw the sidebar, which moved the phone
   list under an opening group menu. While no live frame is current, the graph shows the six whole minutes
   evenly spaced. The graph issues no request of its own and has no CSS transition; its accessible label

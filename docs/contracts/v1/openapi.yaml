@@ -38072,6 +38072,25 @@ components:
                       tokens:
                         type: integer
                         minimum: 0
+                bucket_ms:
+                  description: The size of `buckets`, 10000 (HS2-2W0XBE). An older server omits it.
+                  type: integer
+                buckets:
+                  description:
+                    Fresh tokens per fixed `bucket_ms` wall-clock bucket for the last 8 minutes, oldest first, empty
+                    buckets left out; the current bucket is partial (HS2-2W0XBE). An older server omits it.
+                  type: array
+                  items:
+                    type: object
+                    required:
+                      - start_ms
+                      - tokens
+                    properties:
+                      start_ms:
+                        type: integer
+                      tokens:
+                        type: integer
+                        minimum: 0
             tickets_updated:
               type: object
               required:

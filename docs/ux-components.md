@@ -414,8 +414,10 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   columns on the Project sidebar page and the Workspace Grid Gauges page (HS2-Y3E10H), and two on
   Host Stats. Unavailable readings say so instead of
   showing zero. The AI rate shows a suffix-scaled value over its unit (HS2-GM2JXQ). Given the readings' `nowMs`, the AI line
-  slides on a continuous six-minute axis (HS2-RV6YTR, `ai-usage-trend.ts`). The catalog
-  includes both layouts, a busy AI rate, and stale or unavailable readings.
+  slides on a continuous six-minute axis (HS2-RV6YTR, `ai-usage-trend.ts`). It draws only
+  complete 10-second buckets, so drawn history only slides and the right edge never drops
+  (HS2-G3FYYM, HS2-2W0XBE). The catalog includes both layouts, the sliding AI line, a busy AI
+  rate, and stale or unavailable readings.
 
 - `HostResourceDial` — **shipped** (HS2-5KN88Q, `components/host-resource-dial.tsx`). One usage
   dial: a caption, a Kerf `Gauge` and the percent. `HostResourceSummary` draws CPU and GPU with it,

@@ -2271,6 +2271,10 @@ export interface LiveStoreState {
       peak_per_minute: number;
       /** Tokens per whole UTC hour for the last 12 hours, the current one last (HS2-TRZGT3); absent from an older server. */
       hours?: { start_ms: number; tokens: number }[];
+      /** HS2-2W0XBE: the fine buckets' size (10 s); absent or 0 from an older server. */
+      bucket_ms?: number;
+      /** HS2-2W0XBE: fresh tokens per fixed `bucket_ms` bucket for the last 8 minutes, empty ones left out. */
+      buckets?: { start_ms: number; tokens: number }[];
     };
     tickets_updated: { window_minutes: number; at_ms: number[]; peak_per_hour: number };
   };

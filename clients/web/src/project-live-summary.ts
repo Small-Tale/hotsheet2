@@ -1,4 +1,4 @@
-import type { AiUsageMinute } from './ai-usage-trend';
+import type { AiUsageSeries } from './ai-usage-trend';
 import type { LiveStoreState, LiveWord } from './api';
 import { ciChipText, ciChipTicks, ciRunLabel, ciRunName, ciRunNaming, formatCiElapsed } from './ci-presentation';
 import type { HostHealthSignalId, HostHealthSnapshot } from './host-health';
@@ -62,10 +62,11 @@ export interface ProjectLiveSummary {
   /** Real per-minute token buckets, oldest first, for the compact AI usage trend's label. */
   tokenTrend: number[];
   /**
-   * Every pushed minute of tokens, summed across stores (HS2-RV6YTR). The graph places them on its own
-   * time axis at draw time, so a summary computed on the slower live clock never misses a new minute.
+   * Every pushed bucket of tokens, summed across stores (HS2-RV6YTR): the 10 s buckets (HS2-2W0XBE), or whole
+   * minutes from an older server. The graph places them on its own time axis at draw time, so a summary
+   * computed on the slower live clock never misses a new bucket.
    */
-  tokenMinutes: AiUsageMinute[];
+  tokenSeries: AiUsageSeries;
   tokensPeakPerMinute: number;
   ticketsUpdatedPerHour: number;
   ticketsPeakPerHour: number;
@@ -115,17 +116,13 @@ export function projectLiveSummary(states: readonly LiveStoreState[], nowMs: num
       0,
     );
   });
-  const tokensByMinute = new Map<number, number>();
-  for (const state of states)
-    for (const minute of state.rates.tokens.minutes)
-      tokensByMinute.set(minute.start_ms, (tokensByMinute.get(minute.start_ms) ?? 0) + minute.tokens);
-  const tokenMinutes = [...tokensByMinute].sort(([a], [b]) => a - b).map(([startMs, tokens]) => ({ startMs, tokens }));
+  const tokenSeries = aiUsageSeries(states);
   return {
     state: worstLiveWord(states),
     activity,
     tokensPerMinute: states.reduce((sum, state) => sum + tokensPerMinute(state, nowMs), 0),
     tokenTrend,
-    tokenMinutes,
+    tokenSeries,
     tokensPeakPerMinute: aggregate.tokensPeakPerMinute,
     ticketsUpdatedPerHour: states.reduce((sum, state) => sum + ticketsUpdatedPerHour(state, nowMs), 0),
     ticketsPeakPerHour: aggregate.ticketsPeakPerHour,
@@ -338,4 +335,21 @@ export function workersLiveTitle(workers: WorkersLive): string {
   return workers.progressAgeMs === undefined
     ? `${count} · no progress yet`
     : `${count} · last progress ${formatGlanceDuration(workers.progressAgeMs)} ago`;
+}
+
+/**
+ * The AI graph's buckets summed across stores (HS2-2W0XBE): the fine buckets when every store's server sends
+ * them, otherwise each store's whole minutes.
+ */
+export function aiUsageSeries(states: readonly LiveStoreState[]): AiUsageSeries {
+  const fine = states[0]?.rates.tokens.bucket_ms ?? 0,
+    useFine = fine > 0 && states.every((state) => state.rates.tokens.bucket_ms === fine && state.rates.tokens.buckets),
+    tokensAt = new Map<number, number>();
+  for (const state of states)
+    for (const bucket of (useFine ? state.rates.tokens.buckets : undefined) ?? state.rates.tokens.minutes)
+      tokensAt.set(bucket.start_ms, (tokensAt.get(bucket.start_ms) ?? 0) + bucket.tokens);
+  return {
+    bucketMs: useFine ? fine : MINUTE_MS,
+    buckets: [...tokensAt].sort(([a], [b]) => a - b).map(([startMs, tokens]) => ({ startMs, tokens })),
+  };
 }

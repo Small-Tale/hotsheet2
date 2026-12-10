@@ -33,7 +33,7 @@ describe('HostResourceSummary (HS2-JS0ZQW)', () => {
           tokensPerMinute: 1600,
           tokensPeakPerMinute: 6200,
           tokenTrend: [200, 400, 800, 1200, 1400, 1600],
-          tokenMinutes: [],
+          tokenSeries: { bucketMs: 10_000, buckets: [] },
           ticketsUpdatedPerHour: 14,
           ticketsPeakPerHour: 22,
           workersLive: 2,
@@ -58,10 +58,13 @@ describe('HostResourceSummary (HS2-JS0ZQW)', () => {
       start = Date.UTC(2026, 11, 9, 10, 0, 0),
       summary = {
         ...projectLiveSummary([demoLiveState('quiet')], start + 20_000)!,
-        tokenMinutes: [0, 1, 2, 3, 4, 5, 6].map((index) => ({
-          startMs: start - (6 - index) * minute,
-          tokens: (index + 1) * 100,
-        })),
+        tokenSeries: {
+          bucketMs: minute,
+          buckets: [0, 1, 2, 3, 4, 5, 6].map((index) => ({
+            startMs: start - (6 - index) * minute,
+            tokens: (index + 1) * 100,
+          })),
+        },
       };
     const render = (nowMs?: number) =>
       String(
@@ -75,9 +78,10 @@ describe('HostResourceSummary (HS2-JS0ZQW)', () => {
     const first = render(start + 20_000),
       second = render(start + 22_000);
     expect(polyline(first)).not.toBe(polyline(second));
-    // The line reaches both edges of the plot.
+    // The line starts at the left edge and ends at the newest complete minute, the one that ended at
+    // `start`: 22 s of a 360 s, 120-unit window short of the right edge (HS2-2W0XBE).
     expect(polyline(second).split(' ')[0]).toMatch(/^0,/u);
-    expect(polyline(second).split(' ').at(-1)).toMatch(/^120,/u);
+    expect(polyline(second).split(' ').at(-1)).toMatch(/^112\.67,/u);
     expect(label(first)).toBe(label(second));
     expect(first.match(/aria-label="AI: [^"]+"/u)![0]).toBe(second.match(/aria-label="AI: [^"]+"/u)![0]);
     // Without a tick time (a static demo), the whole minutes are spaced evenly as before.
@@ -120,7 +124,7 @@ describe('HS2-GM2JXQ compact AI rate', () => {
       tokensPerMinute: 141075,
       tokensPeakPerMinute: 200000,
       tokenTrend: [100000, 141075],
-      tokenMinutes: [],
+      tokenSeries: { bucketMs: 10_000, buckets: [] },
       ticketsUpdatedPerHour: 0,
       ticketsPeakPerHour: 0,
       workersLive: 1,

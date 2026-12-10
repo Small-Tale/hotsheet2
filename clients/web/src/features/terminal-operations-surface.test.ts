@@ -224,7 +224,7 @@ describe('grid sidebar live numbers and page (HS2-EZSQDF)', () => {
     const props = surface.terminalOperationsSurfaceProps();
     expect(props.host).toBe(host);
     expect(props.hostSummary).toMatchObject({ tokensPerMinute: 1200, workersLive: 2 });
-    expect(props.hostSummary?.tokenMinutes).toEqual([{ startMs: NOW, tokens: 1200 }]);
+    expect(props.hostSummary?.tokenSeries).toEqual({ bucketMs: 60_000, buckets: [{ startMs: NOW, tokens: 1200 }] });
     // Without host readings there is no readout, so no summary either.
     const hostless = surfaceWith({ liveStates, hostGauges: () => undefined });
     hostless.selectGridSidebarPage('gauges');

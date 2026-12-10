@@ -512,8 +512,11 @@ progress of the stores that show it, never with a busier store's
   project's store, not the machine server's bootstrap store, and touch that store's live
   state (HS2-B4EQ87). Claude terminals record each assistant response at its own time as
   it completes, not once at turn end, so a long autonomous turn moves the rate while it
-  runs (HS2-SSMDQ1). The snapshot carries the per-minute buckets, so the gauge decays
-  without another read. `hours` carries 12 dense UTC-hour token buckets ending with the current hour
+  runs (HS2-SSMDQ1). The snapshot carries the per-minute buckets for the last 8 minutes
+  (the rate still averages only the last 5; HS2-G3FYYM), so the gauge decays without another
+  read. `bucket_ms` and `buckets` carry the same tokens per fixed 10-second wall-clock bucket
+  for the last 8 minutes, empty buckets left out, for the sidebar AI graph (HS2-2W0XBE); an
+  older server omits them. `hours` carries 12 dense UTC-hour token buckets ending with the current hour
   (HS2-TRZGT3), built from the same tail, for the Stats projects sparkline; an older server omits it.
 - `rates.tickets_updated`: one time per distinct ticket whose last progress write is within
   60 minutes. A new ticket counts. Claim renewals do not.

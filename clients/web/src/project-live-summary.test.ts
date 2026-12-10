@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LiveStoreState } from './api';
 import {
+  aiUsageSeries,
   formatGlanceDuration,
   hostCallouts,
   lastProgressDescription,
@@ -538,5 +539,44 @@ describe('CI runs that cannot be verified (HS2-D3JJ49)', () => {
       expect(ciChips(states, clock)[0]?.text).toBe('CI · 5:01');
       timer.stop();
     });
+  });
+});
+
+describe('aiUsageSeries (HS2-2W0XBE)', () => {
+  const withTokens = (tokens: Partial<LiveStoreState['rates']['tokens']>, store = 's1'): LiveStoreState => {
+    const state = demoLiveState('quiet');
+    return { ...state, store, rates: { ...state.rates, tokens: { ...state.rates.tokens, ...tokens } } };
+  };
+
+  it('sums the 10 s buckets across stores when every store sends them', () => {
+    const a = withTokens({ bucket_ms: 10_000, buckets: [{ start_ms: NOW - 20_000, tokens: 5 }] }),
+      b = withTokens(
+        {
+          bucket_ms: 10_000,
+          buckets: [
+            { start_ms: NOW - 20_000, tokens: 7 },
+            { start_ms: NOW - 50_000, tokens: 1 },
+          ],
+        },
+        's2',
+      );
+    expect(aiUsageSeries([a, b])).toEqual({
+      bucketMs: 10_000,
+      buckets: [
+        { startMs: NOW - 50_000, tokens: 1 },
+        { startMs: NOW - 20_000, tokens: 12 },
+      ],
+    });
+  });
+
+  it('falls back to whole minutes when a store comes from an older server', () => {
+    const minutes = [{ start_ms: NOW - MINUTE, tokens: 9 }],
+      fine = withTokens({ minutes, bucket_ms: 10_000, buckets: [{ start_ms: NOW - 20_000, tokens: 5 }] }),
+      older = withTokens({ minutes }, 's2');
+    expect(aiUsageSeries([fine, older])).toEqual({
+      bucketMs: MINUTE,
+      buckets: [{ startMs: NOW - MINUTE, tokens: 18 }],
+    });
+    expect(aiUsageSeries([])).toEqual({ bucketMs: MINUTE, buckets: [] });
   });
 });
