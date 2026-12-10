@@ -470,7 +470,6 @@ mod tests {
             &store,
             &dest,
             &ticket.id,
-            "OT",
             Timestamp::new("2026-10-15T00:01:00Z"),
         )
         .unwrap();

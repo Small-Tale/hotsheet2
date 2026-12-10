@@ -111,6 +111,38 @@ fn hs2_52em6v_a_copy_commits_its_attachments_with_the_new_ticket() {
     assert!(in_head(&dest, &dest.ticket_path(&new_id)));
 }
 
+/// HS2-TM3JDS: a move records the destination's instance id, assigning one to a legacy
+/// destination (committed with it), and never a filesystem path.
+#[test]
+fn hs2_tm3jds_a_move_records_the_destination_instance_id_not_a_path() {
+    let (_s, src) = repo_store("HS");
+    let (_d, dest) = repo_store("SEC");
+    // A legacy destination without an identity.
+    let metadata_path = dest.root().join("hotsheet-store.json");
+    let mut legacy: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&metadata_path).unwrap()).unwrap();
+    legacy.as_object_mut().unwrap().remove("instanceId");
+    std::fs::write(&metadata_path, format!("{legacy:#}\n")).unwrap();
+    git(dest.root(), &["commit", "-q", "-am", "legacy metadata"]);
+    assert_eq!(dest.metadata().unwrap().instance_id, None);
+    let (id, _) = ticket_with_attachment(&src);
+    let out = move_ticket(&src, &dest, &id, Timestamp::new("2026-12-01T00:02:00Z")).unwrap();
+    let instance = dest
+        .metadata()
+        .unwrap()
+        .instance_id
+        .expect("assigned by the move");
+    assert_eq!(
+        out.tombstone.moved_to_store.as_deref(),
+        Some(instance.as_str())
+    );
+    let stored = src.read_ticket(&id).unwrap().moved_to_store.unwrap();
+    assert_eq!(stored, instance);
+    let root = dest.root().display().to_string();
+    assert!(!stored.contains('/') && !stored.contains('\\') && !root.contains(&stored));
+    assert_eq!(clean(&dest), "", "the assigned identity is committed");
+}
+
 #[test]
 fn hs2_52em6v_a_move_commits_the_attachments_and_their_removal() {
     let (_s, src) = repo_store("HS");
@@ -121,14 +153,7 @@ fn hs2_52em6v_a_move_commits_the_attachments_and_their_removal() {
         .join(attachment.to_string())
         .join("proof.txt");
     assert!(in_head(&src, &source_file));
-    move_ticket(
-        &src,
-        &dest,
-        &id,
-        "synthetic-destination",
-        Timestamp::new("2026-12-01T00:02:00Z"),
-    )
-    .unwrap();
+    move_ticket(&src, &dest, &id, Timestamp::new("2026-12-01T00:02:00Z")).unwrap();
     assert_eq!(clean(&dest), "", "the destination is committed");
     assert_eq!(
         clean(&src),
@@ -158,13 +183,7 @@ fn hs2_52em6v_an_attachment_copy_failure_leaves_one_live_ticket() {
     let blocker = dest.attachment_dir(&id);
     std::fs::create_dir_all(blocker.parent().unwrap()).unwrap();
     std::fs::write(&blocker, b"not a directory").unwrap();
-    let error = move_ticket(
-        &src,
-        &dest,
-        &id,
-        "synthetic-destination",
-        Timestamp::new("2026-12-01T00:02:00Z"),
-    );
+    let error = move_ticket(&src, &dest, &id, Timestamp::new("2026-12-01T00:02:00Z"));
     assert!(error.is_err());
     assert!(!dest.ticket_path(&id).exists(), "no destination ticket");
     assert!(dest.read_ticket(&id).is_err());
@@ -204,13 +223,7 @@ fn hs2_52em6v_a_tombstone_failure_takes_the_destination_back_out() {
     let (id, _) = ticket_with_attachment(&src);
     let shard = src.ticket_path(&id).parent().unwrap().to_path_buf();
     std::fs::set_permissions(&shard, std::fs::Permissions::from_mode(0o500)).unwrap();
-    let result = move_ticket(
-        &src,
-        &dest,
-        &id,
-        "synthetic-destination",
-        Timestamp::new("2026-12-01T00:02:00Z"),
-    );
+    let result = move_ticket(&src, &dest, &id, Timestamp::new("2026-12-01T00:02:00Z"));
     std::fs::set_permissions(&shard, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert!(result.is_err(), "the tombstone write fails");
     assert!(

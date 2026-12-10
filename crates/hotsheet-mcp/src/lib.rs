@@ -4850,14 +4850,13 @@ mod core_backend {
                     }
                     let t = self.resolve(move_id(path).unwrap())?;
                     let dest = self.open_dest(body)?;
-                    let dest_id = StoreRegistry::store_id(&dest);
-                    let outcome =
-                        ops::move_ticket(&self.store, &dest, &t.id, &dest_id, (self.now)())
-                            .map_err(op_err)?;
+                    // HS2-TM3JDS: the tombstone names the destination's instance id.
+                    let outcome = ops::move_ticket(&self.store, &dest, &t.id, (self.now)())
+                        .map_err(op_err)?;
                     Ok(with_store(
                         api_for(&dest, &outcome.moved)?,
                         &[
-                            ("store", dest_id),
+                            ("store", StoreRegistry::store_id(&dest)),
                             ("source_store", StoreRegistry::store_id(&self.store)),
                             ("tombstone", outcome.tombstone.slug.clone()),
                         ],

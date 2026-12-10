@@ -3003,21 +3003,29 @@ pub struct MoveOutcome {
 
 /// Move a ticket to another store, **keeping the same ULID** so references survive
 /// (`docs/02` §2.13). The destination gets the ticket (destination prefix → new slug) +
-/// attachments; the source keeps a `status: moved` tombstone pointing at `dest_id`. Note:
+/// attachments; the source keeps a `status: moved` tombstone whose `moved_to_store` is the
+/// destination's `instanceId` (assigned when missing), never a filesystem path, so it is
+/// the same on every clone and survives a directory move (HS2-TM3JDS). Note:
 /// git never forgets — this does **not** purge the ticket from the source's history/remote
 /// (see the retention caveat); callers surface that warning.
 pub fn move_ticket(
     src: &FsStore,
     dest: &FsStore,
     id: &Ulid,
-    dest_id: &str,
     now: Timestamp,
 ) -> Result<MoveOutcome, OpError> {
     src.with_store_pair_transaction(dest, || {
         let orig = src.read_ticket(id)?;
         guard_ordinary_retirement(src, &orig)?;
         guard_ordinary_retirement(dest, &orig)?;
-        let dest_prefix = dest.metadata()?.ticket_prefix;
+        let dest_metadata = dest.metadata()?;
+        let dest_prefix = dest_metadata.ticket_prefix;
+        // HS2-TM3JDS: a legacy destination gains its identity here, under the store lock,
+        // committed with the store as `ensure_instance_id` always does.
+        let dest_id = match dest_metadata.instance_id {
+            Some(id) => id,
+            None => dest.ensure_instance_id()?,
+        };
 
         // Destination: same ULID, destination slug; it's the live instance.
         let mut moved = orig.clone();
@@ -3055,7 +3063,7 @@ pub fn move_ticket(
         if previous_status != Status::Moved {
             append_status_transition(&mut tombstone, previous_status, Status::Moved, &now);
         }
-        tombstone.moved_to_store = Some(dest_id.to_string());
+        tombstone.moved_to_store = Some(dest_id);
         tombstone.moved_at = Some(now.clone());
         tombstone.up_next = false;
         // HS2-BY7MKY: a tombstone holds no live claim, its ETA and worker label included.
@@ -8615,7 +8623,7 @@ mod tests {
         let copy = copy_ticket(&src, &dest, &id, copy_id, ts("2026-10-06T00:02:00Z")).unwrap();
         no_claim(&copy, "returned copy");
         no_claim(&dest.read_ticket(&copy_id).unwrap(), "stored copy");
-        let out = move_ticket(&src, &dest, &id, "/stores/sec", ts("2026-10-06T00:03:00Z")).unwrap();
+        let out = move_ticket(&src, &dest, &id, ts("2026-10-06T00:03:00Z")).unwrap();
         no_claim(&out.tombstone, "returned tombstone");
         no_claim(&src.read_ticket(&id).unwrap(), "stored tombstone");
     }
@@ -8646,7 +8654,7 @@ mod tests {
         )
         .unwrap();
 
-        let out = move_ticket(&src, &dest, &id, "/stores/sec", ts("t3")).unwrap();
+        let out = move_ticket(&src, &dest, &id, ts("t3")).unwrap();
 
         // Destination: SAME ULID (references survive), destination slug, live.
         assert_eq!(out.moved.id, id);
@@ -8667,7 +8675,12 @@ mod tests {
         // Source: a moved tombstone pointing at the destination.
         let tomb = src.read_ticket(&id).unwrap();
         assert_eq!(tomb.status, Status::Moved);
-        assert_eq!(tomb.moved_to_store.as_deref(), Some("/stores/sec"));
+        // HS2-TM3JDS: the pointer is the destination's durable identity, never a path.
+        assert_eq!(
+            tomb.moved_to_store,
+            dest.metadata().unwrap().instance_id,
+            "the destination's instance id"
+        );
         assert!(tomb.moved_at.is_some());
         assert_eq!(out.tombstone.status, Status::Moved);
     }

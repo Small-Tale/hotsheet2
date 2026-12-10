@@ -1736,7 +1736,13 @@ references survive a move):
   `status: moved`, `moved_to_store: <dest-id>`, `moved_at` — which the UI hides from
   normal views. It exists so the source store's final committed state cleanly says
   _"this went to `<store>`"_ rather than showing a bare deletion, and so anyone
-  browsing the source (or its history) can follow the pointer.
+  browsing the source (or its history) can follow the pointer. `<dest-id>` is the
+  destination's `instanceId` (§2.3), the same on every clone and unchanged when the
+  store's directory moves; a move to a legacy store without one assigns it first and
+  commits it with that store (HS2-TM3JDS). It is never a filesystem path, which would
+  publish a machine-local layout into shared history and resolve nowhere else. A
+  tombstone written before this holds the destination's path, and resolution still
+  accepts that form.
 - The **index** resolves a ULID to its single **live** instance (the non-tombstone),
   keying rows by `(store_id, id)` and excluding `moved` rows from ticket lists.
 

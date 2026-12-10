@@ -8,7 +8,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use hotsheet_model::Ulid;
-use hotsheet_ticketing::{ApiTicket, StoreRegistry, ops};
+use hotsheet_ticketing::{ApiTicket, ops};
 use serde::{Deserialize, Serialize};
 
 // ---- cross-store copy / move (HS2-60 / HS2-S4H2AM) -------------------------------
@@ -90,10 +90,9 @@ pub(crate) async fn move_ticket_route(
     let src = state.default_entry();
     let dest = scoped_entry(&state, &body.to)?;
     let ticket = src.resolve(&id)?.ok_or_else(|| ApiError::not_found(&id))?;
-    // Record the destination's canonical root as `moved_to_store` — the identity the
-    // `StoreRegistry` follows when resolving the ULID to its live instance.
-    let dest_id = StoreRegistry::store_id(&dest.store);
-    let outcome = ops::move_ticket(&src.store, &dest.store, &ticket.id, &dest_id, now())?;
+    // `move_ticket` records the destination's `instanceId` as `moved_to_store`, never a
+    // path (HS2-TM3JDS); the `StoreRegistry` follows it to the live instance.
+    let outcome = ops::move_ticket(&src.store, &dest.store, &ticket.id, now())?;
     state.changed_in(&dest, "created", &outcome.moved);
     state.changed_in(&src, "moved", &outcome.tombstone);
     Ok(Json(MoveResult {

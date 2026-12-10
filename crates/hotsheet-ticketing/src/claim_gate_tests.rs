@@ -358,7 +358,7 @@ fn hs2_mrcxpx_refused_lifecycle_changes_preserve_store_refs_and_the_shared_claim
     );
     assert_eq!(f.a.read_ticket(open_trash).unwrap().status, Status::Deleted);
     assert!(matches!(
-        ops::move_ticket(&f.a, &destination, claimed, "synthetic-destination", now()),
+        ops::move_ticket(&f.a, &destination, claimed, now()),
         Err(OpError::Store(
             StoreError::ManagedLifecycleUnsupported { .. }
         ))
@@ -408,7 +408,7 @@ fn hs2_mrcxpx_refused_lifecycle_changes_preserve_store_refs_and_the_shared_claim
     assert_eq!(copied.copied_from, Some(*claimed));
     assert!(copied.claimed_by.is_none());
     assert!(matches!(
-        ops::move_ticket(&destination, &f.a, &copied.id, "synthetic-managed", now()),
+        ops::move_ticket(&destination, &f.a, &copied.id, now()),
         Err(OpError::Store(
             StoreError::ManagedLifecycleUnsupported { .. }
         ))
@@ -630,14 +630,7 @@ fn hs2_0jg1s0_moving_a_claimed_ticket_between_bound_stores_ends_the_claim_on_bot
     let attempt = attempt_id(&claimed, "worker-a").unwrap();
     assert!(marker(&source, &id).is_some());
 
-    let outcome = ops::move_ticket(
-        &source.a,
-        &destination.a,
-        &id,
-        "synthetic-destination",
-        now(),
-    )
-    .unwrap();
+    let outcome = ops::move_ticket(&source.a, &destination.a, &id, now()).unwrap();
 
     // The source write ended the claim with a Release, so its marker is gone.
     assert!(

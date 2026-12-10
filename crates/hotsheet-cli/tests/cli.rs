@@ -12162,6 +12162,24 @@ fn copy_and_move_between_stores() {
         .success()
         .stdout(predicate::str::contains("status: moved"))
         .stdout(predicate::str::contains("moved_to_store:"));
+    // HS2-TM3JDS: the committed pointer is the destination's instance id, never its path.
+    let dest_metadata: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dest.path().join("hotsheet-store.json")).unwrap(),
+    )
+    .unwrap();
+    let instance = dest_metadata["instanceId"].as_str().unwrap().to_owned();
+    let tombstone = std::fs::read_dir(src.path().join("tickets"))
+        .unwrap()
+        .flat_map(|shard| std::fs::read_dir(shard.unwrap().path()).unwrap())
+        .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+        .find(|text| text.contains("status: moved"))
+        .unwrap();
+    assert!(
+        tombstone.contains(&format!("moved_to_store: {instance}")),
+        "{tombstone}"
+    );
+    let dest_name = dest.path().file_name().unwrap().to_str().unwrap();
+    assert!(!tombstone.contains(dest_name), "no path in {tombstone}");
     // The destination has it live under a SEC slug (same ULID → resolvable by the old ULID
     // is not asserted here since the CLI shows by slug; ls proves it landed).
     hs(dest.path())

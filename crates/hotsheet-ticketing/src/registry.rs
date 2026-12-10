@@ -29,7 +29,8 @@ impl StoreRegistry {
     }
 
     /// The canonical identity of a store: its canonicalized root path. Matches the
-    /// index's `store_id` derivation, and what `move_ticket` records in `moved_to_store`.
+    /// index's `store_id` derivation. `move_ticket` records the store's `instanceId`
+    /// instead (HS2-TM3JDS); a tombstone written before that holds this path.
     pub fn store_id(store: &FsStore) -> String {
         hotsheet_sync::paths::canonicalize(store.root())
             .unwrap_or_else(|_| store.root().to_path_buf())
@@ -58,12 +59,23 @@ impl StoreRegistry {
         &self.stores
     }
 
-    /// Find the store matching `id_or_path` — either its canonical `store_id` or its raw
-    /// (uncanonicalized) root path, since `moved_to_store` may record either.
-    fn store_by_ref(&self, id_or_path: &str) -> Option<&FsStore> {
-        self.stores.iter().find(|s| {
-            Self::store_id(s) == id_or_path || s.root().display().to_string() == id_or_path
-        })
+    /// Find the store a `moved_to_store` value names: its `instanceId` (what a move
+    /// records, HS2-TM3JDS), or, for a tombstone written before that, its canonical
+    /// `store_id` or raw (uncanonicalized) root path.
+    fn store_by_ref(&self, reference: &str) -> Option<&FsStore> {
+        self.stores
+            .iter()
+            .find(|s| {
+                s.metadata()
+                    .ok()
+                    .and_then(|metadata| metadata.instance_id)
+                    .is_some_and(|instance| instance == reference)
+            })
+            .or_else(|| {
+                self.stores.iter().find(|s| {
+                    Self::store_id(s) == reference || s.root().display().to_string() == reference
+                })
+            })
     }
 
     /// Resolve a ULID to its single **live** instance across all registered stores. A
@@ -149,6 +161,49 @@ mod tests {
             reg.resolve(&unknown).unwrap().is_none(),
             "unknown id → None"
         );
+    }
+
+    /// HS2-TM3JDS: a tombstone naming its destination's instance id resolves to the live
+    /// copy, also after the destination directory moves; an old path pointer still
+    /// resolves while the path is right.
+    #[test]
+    fn hs2_tm3jds_an_instance_id_pointer_follows_the_store_across_a_directory_move() {
+        let (_da, a) = store("AA");
+        let (db, b) = store("BB");
+        let id = Ulid::from_string("01ARZ3NDEKTSV4RRFFQ69G5FMV").unwrap();
+        create(&b, id, "BB", ts("1"), NewTicket::default()).unwrap();
+        create(&a, id, "AA", ts("0"), NewTicket::default()).unwrap();
+        // The tombstone a move leaves, pointing at B by its instance id.
+        let instance = b.metadata().unwrap().instance_id.unwrap();
+        let mut tomb = a.read_ticket(&id).unwrap();
+        tomb.status = Status::Moved;
+        tomb.moved_to_store = Some(instance.clone());
+        a.write_ticket(&tomb).unwrap();
+        assert!(!instance.contains('/'));
+
+        // The destination directory moves; its instance id does not.
+        let moved_root = tempfile::tempdir().unwrap();
+        let destination = moved_root.path().join("renamed-store");
+        std::fs::rename(db.path(), &destination).unwrap();
+        let moved = FsStore::open(&destination).unwrap();
+        let mut reg = StoreRegistry::new();
+        reg.add(a);
+        reg.add(moved);
+        let (s, live) = reg.resolve(&id).unwrap().expect("follows the instance id");
+        assert_eq!(live.status, Status::NotStarted);
+        assert_eq!(s.root(), destination.as_path());
+        // The pointer itself names the moved store, not only the scan that finds it.
+        assert_eq!(
+            reg.store_by_ref(&instance).map(FsStore::root),
+            Some(destination.as_path())
+        );
+        // A legacy path pointer still names its store while the path is right.
+        let legacy = StoreRegistry::store_id(&reg.stores()[1]);
+        assert_eq!(
+            reg.store_by_ref(&legacy).map(FsStore::root),
+            Some(destination.as_path())
+        );
+        assert!(reg.store_by_ref("/no/such/store").is_none());
     }
 
     #[test]
