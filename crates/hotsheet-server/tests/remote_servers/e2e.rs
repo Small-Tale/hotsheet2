@@ -1332,6 +1332,17 @@ impl Fleet {
         // The terminals the controller hosts die with its process.
         for tab in self.drawer(Side::Controller).await {
             let id = tab["id"].as_str().unwrap();
+            // HS2-BJWDQA: a process that died runs none of its own session-exit handling.
+            // Its exit monitor would otherwise release the session worker's claims
+            // (HS2-1VAW1C) whenever it next polls, racing whatever the test checks after
+            // the restart: the run turned `intervened` mid-reconcile under load. Taking
+            // the session out of the dying controller's registry first leaves the exit
+            // monitor nothing to clean up, as a real restart leaves the claim held.
+            self.controller
+                .drive_registry()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .unregister(id);
             let (status, _) = api(
                 self.router.clone(),
                 "DELETE",

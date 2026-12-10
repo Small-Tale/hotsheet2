@@ -1019,13 +1019,15 @@ async fn hs2_2ey9dp_a_session_lost_while_its_run_waits_on_ci_is_not_replaced() {
             json!({"actor":Fleet::ai()}),
         )
         .await;
+    // HS2-BJWDQA: the session died with the controller; its worker's claim stays held.
+    assert_eq!(reconciled["state"], "dispatched", "{reconciled:#}");
     let session_finding = reconciled["reconciliation"]["findings"]
         .as_array()
-        .unwrap()
+        .unwrap_or_else(|| panic!("no reconciliation outcome: {reconciled:#}"))
         .iter()
         .find(|finding| finding["source"] == "session")
         .cloned()
-        .unwrap();
+        .unwrap_or_else(|| panic!("no session finding: {reconciled:#}"));
     assert_eq!(session_finding["reason"], "waiting_on_gate", "{reconciled}");
     let tick = fleet
         .ok("POST", "/scheduler/tick", json!({"actor":Fleet::ai()}))
