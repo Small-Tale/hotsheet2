@@ -14,6 +14,7 @@ use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkouts::{Checkout, TicketSource};
 use hotsheet_ticketing::{FsStore, StoreError, metrics};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 /// Where one turn's usage is recorded, and the ticket it is attributed to.
 #[derive(Clone)]
@@ -43,10 +44,16 @@ pub(crate) fn terminal_usage_checkout(state: &AppState, id: &str) -> Option<Stri
         .and_then(|connection| connection.usage_checkout.clone())
 }
 
+/// A store to search for a claim, with its hosted claim-attribution cache when it has one.
+type ClaimSearch = (
+    FsStore,
+    Option<Arc<Mutex<hotsheet_ticketing::ClaimCandidateCache>>>,
+);
+
 /// A linked Git source's store: the hosted entry when hosted, else opened from its path.
-fn source_store(state: &AppState, source: &TicketSource) -> Option<FsStore> {
+fn source_store(state: &AppState, source: &TicketSource) -> Option<ClaimSearch> {
     if let Some(entry) = state.host.get(&source.connection_id) {
-        return Some(entry.store);
+        return Some((entry.store, Some(entry.claims)));
     }
     FsStore::open(&source.locator)
         .inspect_err(|error| {
@@ -57,6 +64,25 @@ fn source_store(state: &AppState, source: &TicketSource) -> Option<FsStore> {
             );
         })
         .ok()
+        .map(|store| (store, None))
+}
+
+/// The ticket one of `workers` uniquely holds in `store`. A hosted store answers through
+/// its stat-validated cache, which re-reads only changed ticket files (HS2-J5AG96).
+fn held_ticket(
+    (store, cache): &ClaimSearch,
+    workers: &[&str],
+    now: &hotsheet_model::Timestamp,
+) -> Result<Option<String>, StoreError> {
+    match cache {
+        Some(cache) => metrics::active_ticket_for_workers_cached(
+            store,
+            &mut cache.lock_or_recover(),
+            workers,
+            now,
+        ),
+        None => metrics::active_ticket_for_workers(store, workers, now),
+    }
 }
 
 /// Resolve where terminal `id`'s turn records usage now, attributing it to the ticket that
@@ -84,19 +110,19 @@ pub(crate) fn usage_target_for_checkout(
         checkout_id.and_then(|checkout_id| state.checkout_registry.describe(checkout_id).ok());
     let (candidates, fallback) = match &checkout {
         Some(checkout) => {
-            let stores: Vec<FsStore> = checkout
+            let stores: Vec<ClaimSearch> = checkout
                 .claim_next_sources()
                 .unwrap_or_default()
                 .into_iter()
                 .filter_map(|source| source_store(state, source))
                 .collect();
             // `claim_next_sources` puts the usage source first.
-            let fallback = stores.first().cloned();
+            let fallback = stores.first().map(|(store, _)| store.clone());
             (stores, fallback)
         }
         None => {
             let primary = crate::multistore::store_url_id(&state.store);
-            let mut stores = vec![state.store.clone()];
+            let mut stores = vec![(state.store.clone(), Some(state.claims.clone()))];
             stores.extend(
                 state
                     .host
@@ -104,16 +130,16 @@ pub(crate) fn usage_target_for_checkout(
                     .into_iter()
                     .filter(|(id, _)| *id != primary)
                     .filter_map(|(id, _)| state.host.get(&id))
-                    .map(|entry| entry.store),
+                    .map(|entry| (entry.store, Some(entry.claims))),
             );
             (stores, None)
         }
     };
     let now = now();
     let mut held = Vec::new();
-    for store in &candidates {
-        if let Some(ticket) = metrics::active_ticket_for_workers(store, workers, &now)? {
-            held.push((store, ticket));
+    for search in &candidates {
+        if let Some(ticket) = held_ticket(search, workers, &now)? {
+            held.push((&search.0, ticket));
         }
     }
     if let [(store, ticket)] = held.as_slice() {

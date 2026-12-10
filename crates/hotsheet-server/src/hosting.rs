@@ -143,6 +143,7 @@ impl AppState {
             store: store.clone(),
             index: Arc::new(Mutex::new(index)),
             corrupt: Arc::default(),
+            claims: Arc::default(),
             freshness: Arc::default(),
         };
         self.host.register(entry.clone());

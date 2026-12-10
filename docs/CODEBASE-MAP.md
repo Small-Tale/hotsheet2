@@ -921,6 +921,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/claim_release.rs   #   exact shared ticket attempt and automatic release receipts, atomic Git admission/deletion and recovery projection through claim_gate and ops (HS2-XKAMKG)
       src/claim_host.rs      #   machine-home host id (HOTSHEET_HOME/host-id) stamped on claims as claim_host; claim_origin local/remote/unknown for wire tickets and index rows (HS2-DQJPW0)
       src/corrupt_cache.rs   #   stat-validated per-store memo of corrupt ticket files; re-parses only changed files (checkout corrupt-tickets, HS2-KYSBT2)
+      src/claim_cache.rs     #   stat-validated per-store memo of claim-attribution candidates for metrics::active_ticket_for_workers_cached; held per hosted StoreEntry (HS2-J5AG96; tests: claim_cache_tests.rs)
       src/commands.rs        #   typed program/shell/AI command schema plus portable presentation metadata; `command_groups` kept-group list (HS2-EZ5KMC)
       src/command_schedules.rs # checkout-local AI command recurrence schema, calendar expansion, sub-day slot grid, and occurrence ledger with durable retry timing (HS2-G5J2E7, HS2-29V4ZG, HS2-NAB1DA)
       src/command_cleanup.rs # HS2-27C161 provider-neutral auto-cleanup decision: `CommandCleanup` (none/archive/delete), Completed/Verified trigger, `hs2-command` tag lookup, and the cleanup-note marker that keeps a restored ticket

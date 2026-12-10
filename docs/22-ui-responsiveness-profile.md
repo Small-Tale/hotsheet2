@@ -785,8 +785,50 @@ attribution. A corrupt file that could be the worker's claim still does.
 The rest of the server's CPU in that window was agent-driven. Every kicked sync pass waits on
 `git` subprocesses, and `claim_gate::reconcile` parses every ticket on each pass (HS2-H80D6P). No
 fixed-interval loop ran while the UI idled. The log's other slow-request warnings are long polls
-counted against the 100 ms API budget (HS2-PHTZ5Y). If the hook path still exceeds its budget once
-this ships, HS2-J5AG96 replaces the file walk with a watcher-maintained claim set.
+counted against the 100 ms API budget (HS2-PHTZ5Y).
+
+### Cached claim attribution (HS2-J5AG96)
+
+Re-measured on 2026-12-09. The maintainer's running server was not yet a measurement of
+HS2-MWZWGZ: its local-host-snapshot binary still had the old lookup, and its log still showed the
+claude-activity route at about 480-1,000 ms. So the HS2-MWZWGZ lookup was timed directly, using a
+temporary benchmark that was not committed. The store was synthetic: 6,500 tickets, 12 live
+claims and roughly 3 KiB bodies. The build was release, which the local host prefers. The machine
+was under agent load, with a load average of 7 to 17. Each figure is from 30 lookups.
+
+| Lookup on 6,500 tickets (release)             | p50        | p90        |
+| --------------------------------------------- | ---------- | ---------- |
+| HS2-MWZWGZ frontmatter walk (three runs)      | 102-236 ms | 110-257 ms |
+| Ticket tree listing only                      | 16-41 ms   | 17-45 ms   |
+| Listing plus `stat` of every file             | 27-60 ms   | 29-64 ms   |
+| `ClaimCandidateCache`, warm (0 files re-read) | 52 ms      | 78 ms      |
+| `ClaimCandidateCache`, first lookup           | 270 ms     | —          |
+
+The walk stayed over the 100 ms route budget, because it opens every file. The cached lookup
+fell under it. The cached row comes from the same run as the walk's 236 ms and 257 ms, the
+run with the highest load.
+
+`hotsheet_ticketing::ClaimCandidateCache` follows the corrupt-ticket cache (HS2-KYSBT2) instead
+of trusting watcher events. Every lookup lists and `stat`s the ticket tree and re-reads only
+files whose size, modification time, inode or change time moved. A file observed within 2 s of
+its last modification is re-read next time. The cache is therefore never staler than the disk,
+including after claims by other processes, `git pull`s, edits made while the server was down,
+and missed watcher events.
+
+The cached facts depend only on a file's bytes, never on which workers ask:
+
+- a plain non-started status;
+- a healthy parsed ticket;
+- a corrupt file's plain `claimed_by`.
+
+So the answer is the same as `FsStore::started_tickets_claimed_by`. A read failure is never
+cached and still makes the answer ambiguous.
+
+Each hosted store entry, including the primary, keeps one cache. The claude-activity and Claude
+transcript usage paths use it through `usage_target_for_checkout`, and client AI turns use it in
+`permissions.rs`. A store opened only from a path keeps the uncached walk. A watcher-maintained
+set could reach about 0 ms, but it would trust events that the project already declined to trust
+for corrupt tickets. The stat walk meets the budget, so no watcher set was built.
 
 ### Sync-pass claim reconciliation (HS2-H80D6P)
 

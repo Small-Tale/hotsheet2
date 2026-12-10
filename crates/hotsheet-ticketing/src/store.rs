@@ -1299,7 +1299,7 @@ impl FsStore {
     }
 
     /// Parse already-read ticket file text exactly as [`FsStore::read_ticket_at`] would.
-    fn parse_ticket_text(&self, path: &Path, text: &str) -> Result<Ticket, StoreError> {
+    pub(crate) fn parse_ticket_text(&self, path: &Path, text: &str) -> Result<Ticket, StoreError> {
         let mut ticket = parse_file(text).map_err(|source| StoreError::Parse {
             path: path.to_path_buf(),
             source,
@@ -2343,7 +2343,7 @@ pub fn recover_ticket_identity(path: &Path) -> (Option<Ulid>, Option<String>) {
 /// Whether a frontmatter value is a bare slug token the YAML parser reads back verbatim,
 /// so comparing it textually is exact. Anything else (escapes, comments, spaces) is left
 /// to the real parser.
-fn is_plain_slug(value: &str) -> bool {
+pub(crate) fn is_plain_slug(value: &str) -> bool {
     !value.is_empty()
         && value
             .bytes()
@@ -2353,11 +2353,11 @@ fn is_plain_slug(value: &str) -> bool {
 /// How much of each ticket file [`FsStore::started_tickets_claimed_by`] reads before
 /// deciding whether to read the rest: ticket frontmatter lists `status` and `claimed_by`
 /// well within it (HS2-MWZWGZ).
-const CLAIM_SCAN_HEAD_BYTES: usize = 4096;
+pub(crate) const CLAIM_SCAN_HEAD_BYTES: usize = 4096;
 
 /// Up to `limit` leading bytes of `path`, cut back to the last complete line so a value is
 /// never read truncated. Text that is not UTF-8 there reads as empty, which proves nothing.
-fn read_head_lines(path: &Path, limit: usize) -> std::io::Result<String> {
+pub(crate) fn read_head_lines(path: &Path, limit: usize) -> std::io::Result<String> {
     use std::io::Read;
     let mut bytes = Vec::with_capacity(limit);
     fs::File::open(path)?
@@ -2404,7 +2404,7 @@ fn frontmatter_rules_out_claim(text: &str, workers: &[&str]) -> bool {
 /// tolerating a malformed body below it. Returns the trimmed, unquoted value, or `None`
 /// when there is no readable frontmatter or the key is absent/empty. Only exact,
 /// unindented top-level keys match (a nested/indented key is ignored).
-fn frontmatter_value(text: &str, key: &str) -> Option<String> {
+pub(crate) fn frontmatter_value(text: &str, key: &str) -> Option<String> {
     // Scans only the leading block, without copying the file: the slug-resolution walk
     // calls this once per ticket file (HS2-ZXFNE6).
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);

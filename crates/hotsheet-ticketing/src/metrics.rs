@@ -40,9 +40,28 @@ pub fn active_ticket_for_workers(
 ) -> Result<Option<String>, StoreError> {
     // HS2-MWZWGZ: every Claude hook and AI turn asks this, so only possible matches are
     // parsed; a full listing re-parsed thousands of tickets per hook.
-    let Some(candidates) = store.started_tickets_claimed_by(workers)? else {
-        return Ok(None);
-    };
+    let candidates = store.started_tickets_claimed_by(workers)?;
+    Ok(unique_live_claim(candidates, workers, now))
+}
+
+/// [`active_ticket_for_workers`] answered through a per-store [`crate::ClaimCandidateCache`],
+/// which re-reads only ticket files whose `stat` changed (HS2-J5AG96). Same answer.
+pub fn active_ticket_for_workers_cached(
+    store: &FsStore,
+    cache: &mut crate::ClaimCandidateCache,
+    workers: &[&str],
+    now: &Timestamp,
+) -> Result<Option<String>, StoreError> {
+    let candidates = cache.started_tickets_claimed_by(store, workers)?;
+    Ok(unique_live_claim(candidates, workers, now))
+}
+
+fn unique_live_claim(
+    candidates: Option<Vec<hotsheet_model::Ticket>>,
+    workers: &[&str],
+    now: &Timestamp,
+) -> Option<String> {
+    let candidates = candidates?;
     let mut held = candidates.into_iter().filter(|ticket| {
         ticket.status == Status::Started
             && ticket
@@ -52,7 +71,7 @@ pub fn active_ticket_for_workers(
             && !crate::ops::claim_available(ticket, now)
     });
     let first = held.next().map(|ticket| ticket.id.to_string());
-    Ok(first.filter(|_| held.next().is_none()))
+    first.filter(|_| held.next().is_none())
 }
 
 /// One usage event — the common shape every tool's telemetry maps into (`docs/14` §14.2).

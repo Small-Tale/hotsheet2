@@ -31,7 +31,7 @@ pub const RACY_WINDOW: Duration = Duration::from_secs(2);
 
 /// The `stat` facts that change whenever a file's contents are replaced.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct FileStamp {
+pub(crate) struct FileStamp {
     len: u64,
     modified: Option<SystemTime>,
     #[cfg(unix)]
@@ -41,7 +41,7 @@ struct FileStamp {
 }
 
 impl FileStamp {
-    fn of(metadata: &std::fs::Metadata) -> Self {
+    pub(crate) fn of(metadata: &std::fs::Metadata) -> Self {
         #[cfg(unix)]
         use std::os::unix::fs::MetadataExt;
         Self {
@@ -55,7 +55,7 @@ impl FileStamp {
     }
 
     /// Whether the stamp is too recent (or too odd) to trust at `observed_at`.
-    fn is_racy(&self, observed_at: SystemTime, window: Duration) -> bool {
+    pub(crate) fn is_racy(&self, observed_at: SystemTime, window: Duration) -> bool {
         match self.modified {
             None => true,
             // A modification time in the future is as untrustworthy as a recent one.

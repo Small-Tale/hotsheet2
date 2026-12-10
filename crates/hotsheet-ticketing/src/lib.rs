@@ -22,6 +22,7 @@ pub mod calibration;
 pub mod checkout_order;
 pub mod checkout_page;
 pub mod claim_backends;
+pub mod claim_cache;
 pub mod claim_codec;
 pub mod claim_gate;
 pub mod claim_host;
@@ -108,6 +109,7 @@ pub use activity_distillation::{
     LocalActivitySummarizer, SafeActivityEvent, write_distilled_note,
 };
 pub use auto_context::{AutoContextEntry, AutoContextSource, TicketAutoContext};
+pub use claim_cache::ClaimCandidateCache;
 pub use corrupt_cache::CorruptTicketCache;
 pub use distclaim::{ClaimMarker, ClaimResult, DistError};
 pub use file_lock::FileLock;

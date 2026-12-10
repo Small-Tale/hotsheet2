@@ -28,6 +28,8 @@ pub struct StoreEntry {
     pub index: Arc<Mutex<Index>>,
     /// Stat-validated memo of the store's corrupt ticket files (HS2-KYSBT2).
     pub corrupt: Arc<Mutex<hotsheet_ticketing::CorruptTicketCache>>,
+    /// Stat-validated memo of the store's claim-attribution candidates (HS2-J5AG96).
+    pub claims: Arc<Mutex<hotsheet_ticketing::ClaimCandidateCache>>,
     /// Whether the index reflects every ticket file right now, maintained by the store's
     /// watcher and index-repair queue; while it does, a slug miss skips the store walk
     /// (HS2-3R0C6G). Shared by every clone of this entry.
@@ -530,6 +532,7 @@ mod tests {
             store,
             index: Arc::new(Mutex::new(index)),
             corrupt: Arc::default(),
+            claims: Arc::default(),
             freshness: Arc::default(),
         }
     }

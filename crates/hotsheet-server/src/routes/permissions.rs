@@ -1690,13 +1690,26 @@ async fn send_drive_turn_inner(
     let prompt = request.content;
     let thread_id = id.clone();
     let turn_id = job.turn_id().to_owned();
+    // HS2-J5AG96: a hosted store answers through its stat-validated claim cache.
+    let claim_cache = thread_state
+        .host
+        .get(&crate::multistore::store_url_id(&thread_store))
+        .map(|entry| entry.claims);
     std::thread::spawn(move || {
-        let ticket = hotsheet_ticketing::metrics::active_ticket_for_workers(
-            &thread_store,
-            &[&worker],
-            &now(),
-        )
-        .unwrap_or_else(|error| {
+        let lookup = match &claim_cache {
+            Some(cache) => hotsheet_ticketing::metrics::active_ticket_for_workers_cached(
+                &thread_store,
+                &mut hotsheet_sync::LockExt::lock_or_recover(cache.as_ref()),
+                &[&worker],
+                &now(),
+            ),
+            None => hotsheet_ticketing::metrics::active_ticket_for_workers(
+                &thread_store,
+                &[&worker],
+                &now(),
+            ),
+        };
+        let ticket = lookup.unwrap_or_else(|error| {
             tracing::warn!(%error, "looking up client turn ticket failed");
             None
         });

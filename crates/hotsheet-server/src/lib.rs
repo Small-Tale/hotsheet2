@@ -332,6 +332,9 @@ pub struct AppState {
     /// The primary store's stat-validated corrupt-ticket cache (HS2-KYSBT2), shared with
     /// its hosted entry so the unprefixed and checkout routes see one cache.
     corrupt: Arc<Mutex<hotsheet_ticketing::CorruptTicketCache>>,
+    /// The primary store's stat-validated claim-attribution cache (HS2-J5AG96), shared
+    /// with its hosted entry.
+    claims: Arc<Mutex<hotsheet_ticketing::ClaimCandidateCache>>,
     /// The primary store's index freshness (HS2-3R0C6G), shared with its host entry.
     freshness: Arc<hotsheet_index::IndexFreshness>,
     /// A bounded, sequenced log of recent [`ChangeEvent`]s backing the **long-poll**
@@ -658,6 +661,7 @@ impl AppState {
         let (events, _) = broadcast::channel(256);
         let index = Arc::new(Mutex::new(index));
         let corrupt = Arc::default();
+        let claims = Arc::default();
         let freshness: Arc<hotsheet_index::IndexFreshness> = Arc::default();
         let host = StoreHost::new();
         // The primary store is the default hosted entry (shares the same index Arc, so
@@ -667,6 +671,7 @@ impl AppState {
             store: store.clone(),
             index: index.clone(),
             corrupt: Arc::clone(&corrupt),
+            claims: Arc::clone(&claims),
             freshness: Arc::clone(&freshness),
         };
         host.register(primary.clone());
@@ -766,6 +771,7 @@ impl AppState {
             events,
             index,
             corrupt,
+            claims,
             freshness,
             event_log,
             change_epoch: Ulid::new(),
@@ -1906,6 +1912,7 @@ impl AppState {
             store: self.store.clone(),
             index: self.index.clone(),
             corrupt: self.corrupt.clone(),
+            claims: self.claims.clone(),
             freshness: self.freshness.clone(),
         }
     }
