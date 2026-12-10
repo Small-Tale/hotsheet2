@@ -410,7 +410,13 @@ pub fn gate_renew(
 /// Repair `ticket`'s frontmatter to name the backend's holder: the local claim (if any)
 /// ends and the holder's claim attempt is recorded with the marker's own id, so the
 /// holder's renewals keep matching.
+///
+/// HS2-KKPWYQ: a keyed marker names its worker by digest. When this clone's history holds
+/// the worker id behind that digest ([`own_worker`]), the holder is named by that id, so a
+/// worker whose claim a merged-back repair overwrote with its own digest gets its claim
+/// back, and the digest projection of the same claim is not recorded as a release.
 pub fn adopt_holder(gate: &TicketGate, ticket: &mut Ticket, holder: &RefMarker, now: &Timestamp) {
+    let worker = own_worker(gate, ticket, holder).unwrap_or_else(|| holder.worker.clone());
     let own = ticket
         .claimed_by
         .as_deref()
@@ -426,30 +432,117 @@ pub fn adopt_holder(gate: &TicketGate, ticket: &mut Ticket, holder: &RefMarker, 
         ticket.claim_lease_expires_at = Some(holder.expires_at.clone());
         return;
     }
-    if let Some(local) = ticket.claimed_by.clone() {
+    if let Some(local) = ticket.claimed_by.clone()
+        && local != holder.worker
+    {
         crate::ops::append_claim_event(ticket, ClaimEventKind::Release, &local, now, None, None);
     }
-    ticket.claimed_by = Some(holder.worker.clone());
+    ticket.claimed_by = Some(worker.clone());
     ticket.claim_lease_expires_at = Some(holder.expires_at.clone());
     ticket.claim_eta_at = None;
     let name = gate.holder_name(holder);
-    let label = (name != holder.worker).then_some(name);
+    let label = (name != holder.worker && name != worker).then_some(name);
     ticket.worker_label.clone_from(&label);
     ticket.claim_host.clone_from(&holder.host);
     let id = Ulid::from_string(&holder.claim_id).unwrap_or_else(|_| Ulid::new());
-    if !ticket.claim_history.iter().any(|event| event.id == id) {
-        ticket.claim_history.push(ClaimEvent {
+    match ticket.claim_history.iter_mut().find(|event| event.id == id) {
+        // A digest projection of this worker's own attempt names the worker again.
+        Some(event) if event.worker == holder.worker => event.worker.clone_from(&worker),
+        Some(_) => {}
+        None => ticket.claim_history.push(ClaimEvent {
             id,
             kind: ClaimEventKind::Claim,
-            worker: holder.worker.clone(),
+            worker,
             at: holder.claimed_at.clone(),
             lease_expires_at: Some(holder.expires_at.clone()),
             eta_at: None,
             worker_label: label,
             host: holder.host.clone(),
-        });
+        }),
     }
     ticket.updated_at = now.clone();
+}
+
+/// HS2-KKPWYQ: the worker id behind a keyed `worker` digest, when this clone's claim history
+/// names it and this machine's key says the digest is that worker's: the worker of the
+/// attempt `claim_id` first, else the newest event by a worker the digest matches. `None`
+/// for a plain `worker`, or a digest no recorded worker matches (another machine's
+/// worker, or no key here).
+fn own_worker_of(
+    gate: &TicketGate,
+    ticket: &Ticket,
+    worker: &str,
+    claim_id: &str,
+) -> Option<String> {
+    use crate::claim_codec::HMAC_PREFIX;
+    if !worker.starts_with(HMAC_PREFIX) {
+        return None;
+    }
+    let plain = || {
+        ticket
+            .claim_history
+            .iter()
+            .rev()
+            .filter(|event| !event.worker.starts_with(HMAC_PREFIX))
+    };
+    plain()
+        .find(|event| event.id.to_string() == claim_id && gate.owns(worker, &event.worker))
+        .or_else(|| plain().find(|event| gate.owns(worker, &event.worker)))
+        .map(|event| event.worker.clone())
+}
+
+fn own_worker(gate: &TicketGate, ticket: &Ticket, holder: &RefMarker) -> Option<String> {
+    own_worker_of(gate, ticket, &holder.worker, &holder.claim_id)
+}
+
+/// HS2-KKPWYQ: a ticket whose `claimed_by` is the keyed digest of a worker this clone's
+/// history names (a loser's repair merged back over the holder's own claim) names that
+/// worker again, in a committed write. Returns the ticket as it now is.
+fn restore_own_projection(
+    store: &FsStore,
+    gate: &TicketGate,
+    ticket: Ticket,
+) -> Result<Ticket, StoreError> {
+    let Some(digest) = ticket.claimed_by.clone() else {
+        return Ok(ticket);
+    };
+    let attempt = attempt_id(&ticket, &digest).map(|id| id.to_string());
+    if own_worker_of(
+        gate,
+        &ticket,
+        &digest,
+        attempt.as_deref().unwrap_or_default(),
+    )
+    .is_none()
+    {
+        return Ok(ticket);
+    }
+    store.with_ticket_transaction(|| {
+        let mut current = store.read_ticket(&ticket.id)?;
+        if current.claimed_by.as_deref() != Some(digest.as_str()) {
+            return Ok(current);
+        }
+        let attempt = attempt_id(&current, &digest).map(|id| id.to_string());
+        let Some(worker) = own_worker_of(
+            gate,
+            &current,
+            &digest,
+            attempt.as_deref().unwrap_or_default(),
+        ) else {
+            return Ok(current);
+        };
+        for event in &mut current.claim_history {
+            if event.worker == digest {
+                event.worker.clone_from(&worker);
+            }
+        }
+        if current.worker_label.as_deref() == Some(worker.as_str()) {
+            current.worker_label = None;
+        }
+        current.claimed_by = Some(worker);
+        store.write_ticket_committing(&current)?;
+        Ok(current)
+    })
 }
 
 /// After a ticket write: when the write ended a claim, delete that attempt's marker.
@@ -804,12 +897,18 @@ pub fn reconcile(store: &FsStore, now: &Timestamp) -> Result<Reconciled, StoreEr
         store.list_tickets_prefiltered(|fm| bound_claim_may_be_live(fm, host.as_deref(), now))?;
     let mut conflicts = Vec::new();
     for ticket in listing.tickets {
+        if ticket.claimed_by.is_none()
+            || crate::ops::claim_available(&ticket, now)
+            || ticket.claim_host != host
+        {
+            continue;
+        }
+        // HS2-KKPWYQ: this host's own keyed claim that a merged-back repair named by its
+        // digest is this host's worker's again before it is checked.
+        let ticket = restore_own_projection(store, &gate, ticket)?;
         let Some(worker) = ticket.claimed_by.clone() else {
             continue;
         };
-        if crate::ops::claim_available(&ticket, now) || ticket.claim_host != host {
-            continue;
-        }
         let lease = ticket
             .claim_lease_expires_at
             .clone()

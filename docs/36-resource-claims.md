@@ -708,6 +708,11 @@ the backend:
 - **Ownership** compares by digest (`TicketGate::owns`), so the holder's retries, renewals
   and releases keep matching its own marker. A plain `worker` (a claim taken before the key
   existed, or by the distributed work loop) still compares plain.
+- **Own claim named by digest (HS2-KKPWYQ).** A losing clone repairs the ticket to name the
+  holder by its digest. When that repair merges back to the holder, the holder's own Claim
+  event is kept over the digest-named copy of the same attempt, and the holder's next renew
+  or the reconcile after the pull names its worker id again; nothing is recorded as
+  released. A digest no recorded worker matches stays foreign.
 - **Display** decrypts the label with the key. A machine without the key, or with another
   key, shows `(holder unreadable: configuration key not available)`, and cannot tell its own
   claim from another's until the key is imported.

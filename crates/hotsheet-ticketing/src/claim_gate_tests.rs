@@ -2463,3 +2463,110 @@ fn hs2_h80d6p_unbound_reconcile_skips_a_corrupt_claim_and_reports_it() {
     assert!(again.conflicts.is_empty());
     assert_eq!(again.skipped.len(), 1);
 }
+
+/// HS2-KKPWYQ: on a keyed configuration a losing clone repairs the ticket to name the
+/// holder by its `hmac-sha256:` digest, and that newer write merges back to the holder.
+/// The holder's own Claim event survives the merge, the holder's next renewal restores its
+/// worker id (nothing is recorded as released), a reconcile likewise restores it with no
+/// conflict, and the holder's release still deletes its marker. A plain configuration was
+/// never affected; the digest of another machine's worker stays foreign.
+#[test]
+fn hs2_kkpwyq_a_keyed_repair_merged_back_restores_the_holder() {
+    for restore_by in ["renew", "reconcile"] {
+        let id = unique_id("kkpwyq");
+        put_key(&id, 9);
+        let f = fleet_with(1, OfflinePolicy::FailClosed, &id, true);
+        let ticket = f.tickets[0];
+        let base = f.a.read_ticket(&ticket).unwrap();
+        let ours = claim(&f.a, &ticket, "worker-a").unwrap();
+        let attempt = attempt_id(&ours, "worker-a").unwrap();
+        assert!(matches!(
+            claim(&f.b, &ticket, "worker-b"),
+            Err(OpError::WrongWorker { .. })
+        ));
+        // The loser's repair names the holder by digest: foreign there, and not resolvable.
+        let theirs = f.b.read_ticket(&ticket).unwrap();
+        let digest = theirs.claimed_by.clone().unwrap();
+        assert!(
+            digest.starts_with(crate::claim_codec::HMAC_PREFIX),
+            "{digest}"
+        );
+        assert!(matches!(
+            ops::renew(&f.b, &ticket, now(), lease(60), "worker-b"),
+            Err(OpError::WrongWorker { .. })
+        ));
+        // The newer repair merges back over the holder's frontmatter; its own event stays.
+        let merged = crate::merge::merge_tickets(&base, &ours, &theirs).ticket;
+        assert_eq!(merged.claimed_by.as_deref(), Some(digest.as_str()));
+        let event = merged
+            .claim_history
+            .iter()
+            .find(|event| event.id == attempt)
+            .unwrap();
+        assert_eq!(event.worker, "worker-a", "{restore_by}");
+        f.a.write_ticket_committing(&merged).unwrap();
+
+        if restore_by == "renew" {
+            let renewed = ops::renew(&f.a, &ticket, now(), lease(60), "worker-a").unwrap();
+            assert_eq!(renewed.claimed_by.as_deref(), Some("worker-a"));
+        } else {
+            assert!(reconcile(&f.a, &now()).unwrap().conflicts.is_empty());
+            assert!(take_conflicts(&f.a).is_empty());
+            let restored = f.a.read_ticket(&ticket).unwrap();
+            assert_eq!(restored.claimed_by.as_deref(), Some("worker-a"));
+            ops::renew(&f.a, &ticket, now(), lease(60), "worker-a").unwrap();
+        }
+        let after = f.a.read_ticket(&ticket).unwrap();
+        assert!(
+            after
+                .claim_history
+                .iter()
+                .all(|event| !event.worker.starts_with(crate::claim_codec::HMAC_PREFIX)),
+            "{restore_by}: {:?}",
+            after.claim_history
+        );
+        assert!(
+            !after
+                .claim_history
+                .iter()
+                .any(|event| event.kind == ClaimEventKind::Release),
+            "{restore_by}: the digest projection was never a release"
+        );
+        assert_eq!(marker(&f, &ticket).unwrap().claim_id, attempt.to_string());
+        ops::release(&f.a, &ticket, now(), "worker-a", false).unwrap();
+        assert!(marker(&f, &ticket).is_none(), "{restore_by}");
+        drop_key(&id);
+    }
+}
+
+/// HS2-KKPWYQ: a keyed claim this host took provisionally and lost to another machine
+/// is still recorded as a conflict naming the holder's readable label; the holder's
+/// digest stays foreign here and the loser's renewal is refused.
+#[test]
+fn hs2_kkpwyq_a_keyed_claim_lost_to_another_machine_is_still_a_conflict() {
+    let id = unique_id("kkpwyq");
+    put_key(&id, 11);
+    let f = fleet_with(1, OfflinePolicy::Provisional, &id, true);
+    let ticket = f.tickets[0];
+    go_offline(&f.a);
+    claim(&f.a, &ticket, "worker-a").unwrap();
+    claim(&f.b, &ticket, "worker-b").unwrap();
+    go_online(&f, &f.a);
+    let conflicts = reconcile(&f.a, &now()).unwrap().conflicts;
+    assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+    assert_eq!(
+        (conflicts[0].worker.as_str(), conflicts[0].holder.as_str()),
+        ("worker-a", "worker-b")
+    );
+    let lost = f.a.read_ticket(&ticket).unwrap();
+    assert!(
+        lost.claimed_by
+            .as_deref()
+            .is_some_and(|holder| holder.starts_with(crate::claim_codec::HMAC_PREFIX))
+    );
+    assert!(matches!(
+        ops::renew(&f.a, &ticket, now(), lease(60), "worker-a"),
+        Err(OpError::WrongWorker { .. })
+    ));
+    drop_key(&id);
+}

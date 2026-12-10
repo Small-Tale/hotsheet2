@@ -340,10 +340,23 @@ fn merge_claim_history(
     }
     for (events, preferred) in [(theirs, !ours_wins), (ours, ours_wins)] {
         for event in events {
-            if preferred {
-                by_id.insert(event.id, event.clone());
-            } else {
-                by_id.entry(event.id).or_insert_with(|| event.clone());
+            // HS2-KKPWYQ: a clone that lost a keyed claim records the holder's attempt under
+            // the marker's `hmac-sha256:` digest. The holder's own event for that attempt
+            // names its worker id, and that one is kept whichever side is newer, so the
+            // holder can still tell the attempt is its own.
+            let projection =
+                |event: &ClaimEvent| event.worker.starts_with(crate::claim_codec::HMAC_PREFIX);
+            match by_id.get(&event.id) {
+                Some(kept) if !projection(kept) && projection(event) => {}
+                Some(kept) if projection(kept) && !projection(event) => {
+                    by_id.insert(event.id, event.clone());
+                }
+                _ if preferred => {
+                    by_id.insert(event.id, event.clone());
+                }
+                _ => {
+                    by_id.entry(event.id).or_insert_with(|| event.clone());
+                }
             }
         }
     }
