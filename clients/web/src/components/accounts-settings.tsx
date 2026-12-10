@@ -54,7 +54,7 @@ export function AccountsSettings({
           </Text>
           {accounts.length ? (
             // The cards' frames sit outside the settings text edge so their icons land on it: the
-            // wrapper zeroes FramedList's public inline-margin token (HS2-1JSPX7, HS2-EN1E76).
+            // wrapper zeroes the grouped List's public inline-margin token (HS2-1JSPX7, HS2-5F2DF7).
             <div class="ticket-provider-settings__accounts">
               <List gap="m">
                 {accounts.map((account) => {

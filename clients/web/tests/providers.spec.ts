@@ -42520,7 +42520,7 @@ test('rebinds and applies keyboard shortcuts from App Settings (HS2-QT6PGR)', as
   await expect(screen.locator('[data-shortcut-id="open-search"] .keyboard-settings__chord')).toHaveText(
     apple ? '⌘G' : 'Ctrl+G',
   );
-  await expect(screen.locator('li.keyboard-settings__row[data-shortcut-id="open-search"]')).toHaveAttribute(
+  await expect(screen.locator('.keyboard-settings__row[data-shortcut-id="open-search"]')).toHaveAttribute(
     'data-overridden',
     'true',
   );
