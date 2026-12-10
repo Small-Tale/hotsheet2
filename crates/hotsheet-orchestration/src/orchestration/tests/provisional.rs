@@ -3356,3 +3356,169 @@ fn hs2_dbcn9n_the_redo_of_a_scheduler_session_run_asks_session_start() {
         }
     }
 }
+
+/// HS2-PEFETT: B's provisional work was started as run `first`, which failed and is
+/// dispatched again while its record is live: by the scheduler as
+/// `sched-run-<step>.2`, or by a person's own dispatch under their own operation.
+/// The record keeps the first start's operation; the live run is the new one.
+/// Returns (first run, live run).
+fn redispatched_b(t: &Two, person: bool, tx: &mut Transaction<'_>) -> (String, String) {
+    let base = crate::orchestration::session_executor::run_operation(&t.step_b);
+    let first = t.dispatch(2, &t.b.clone(), &base, tx).unwrap().run.run_id;
+    assert_eq!(t.only().operation_id, base);
+    t.m.runtime
+        .run_cancel(&t.owner(), &first, Some(&worker()), tx)
+        .unwrap();
+    let live = if person {
+        t.m.runtime
+            .run_dispatch(
+                &t.owner(),
+                serde_json::from_value(json!({
+                    "ticket": {"connection_id": t.m.owner_connection(),
+                        "native_id": t.orchestration.id.to_string()},
+                    "target_id": id(2), "connection_id": t.second_connection(),
+                    "native_id": t.b.id.to_string(), "operation_id": "op-b-person",
+                    "worker_id": "worker-person",
+                }))
+                .unwrap(),
+                Some(&human()),
+                tx,
+            )
+            .unwrap()
+            .run
+            .run_id
+    } else {
+        t.dispatch(2, &t.b.clone(), &format!("{base}.2"), tx)
+            .unwrap()
+            .run
+            .run_id
+    };
+    assert_ne!(first, live);
+    // One record, still under the first start's operation.
+    assert_eq!(t.only().operation_id, base);
+    assert!(!run_of(t, &live).state.is_terminal());
+    (first, live)
+}
+
+/// HS2-PEFETT: once a fix rebases at-risk work, the orchestrator-owned session working
+/// the step's live run is told to rebase, also when that run is a later dispatch than
+/// the one the record was started under (`docs/26` §26.22).
+#[test]
+fn hs2_pefett_a_redispatched_steps_session_is_told_to_rebase() {
+    for person in [false, true] {
+        tx!(tx);
+        let mut t = two(Some(&Opt::on()), &mut tx);
+        let host = Arc::new(super::sessions::ScriptedHost::default());
+        t.m.runtime = t.m.runtime.clone().with_session_host(host.clone());
+        let owner = t.owner();
+        let (_, live) = redispatched_b(&t, person, &mut tx);
+        // An orchestrator-owned session on target 2 works the live run.
+        let session =
+            t.m.runtime
+                .session_start(
+                    &owner,
+                    serde_json::from_value(json!({
+                        "target_id": id(2), "operation_id": "op-session-b",
+                        "tool": "codex", "run_id": live,
+                    }))
+                    .unwrap(),
+                    Some(&worker()),
+                    &mut tx,
+                )
+                .unwrap()
+                .session;
+        assert_eq!(
+            session.state,
+            hotsheet_ticketing::orchestration::SessionState::Running
+        );
+        let terminal = session.hosted.as_ref().unwrap().session_id.clone();
+        let told = |host: &super::sessions::ScriptedHost| -> Vec<String> {
+            host.pushes()
+                .into_iter()
+                .filter(|(id, text)| id == &terminal && text.contains(&sha('f')))
+                .map(|(_, text)| text)
+                .collect()
+        };
+        // A's gate fails and a fix is linked: B is rebased onto it.
+        t.ci_says(&t.run_a, &sha('a'), GateState::Failed, 1, &mut tx);
+        t.m.runtime
+            .run_cancel(&owner, &t.run_a, Some(&worker()), &mut tx)
+            .unwrap();
+        let a = t.a.clone();
+        let fix_run = t.dispatch(1, &a, "op-a-fix", &mut tx).unwrap().run.run_id;
+        t.link(&fix_run, &sha('f'), &mut tx);
+        t.m.runtime.provisional_reconcile(&owner, &mut tx).unwrap();
+        assert!(
+            t.events(&t.step_b)
+                .iter()
+                .any(|(state, _)| state == "rebased"),
+            "person: {person}"
+        );
+        let pushed = told(&host);
+        assert_eq!(pushed.len(), 1, "person: {person}: {:?}", host.pushes());
+        assert!(pushed[0].contains("Rebase"), "{pushed:?}");
+        // Told once per fix: reconciling again tells nothing more.
+        t.m.runtime.provisional_reconcile(&owner, &mut tx).unwrap();
+        assert_eq!(told(&host).len(), 1, "person: {person}");
+    }
+}
+
+/// HS2-PEFETT: reopening re-dispatched work whose live run is a later dispatch asks
+/// on the orchestration ticket once, naming that live run, and leaves it running.
+#[test]
+fn hs2_pefett_reopening_a_redispatched_step_asks_once_about_its_live_run() {
+    for person in [false, true] {
+        tx!(tx);
+        let t = two(Some(&Opt::on()), &mut tx);
+        let (first, live) = redispatched_b(&t, person, &mut tx);
+        t.ci_says(&t.run_a, &sha('a'), GateState::Failed, 1, &mut tx);
+        reopen_b(&t, &mut tx).unwrap();
+        let asked = redo_asks(&t);
+        assert_eq!(asked.len(), 1, "person: {person}: {asked:?}");
+        assert!(asked[0].contains(&live), "{}", asked[0]);
+        assert!(!asked[0].contains(&first), "{}", asked[0]);
+        assert!(!run_of(&t, &live).state.is_terminal());
+        // Reopening again and reconciling ask nothing more.
+        reopen_b(&t, &mut tx).unwrap();
+        t.m.runtime
+            .provisional_reconcile(&t.owner(), &mut tx)
+            .unwrap();
+        assert_eq!(redo_asks(&t).len(), 1, "person: {person}");
+    }
+}
+
+/// HS2-PEFETT: with `redo_reopened` on, the redo of re-dispatched work cancels the
+/// step's live run, a later dispatch than the record's own, instead of settling as
+/// if the run had ended.
+#[test]
+fn hs2_pefett_the_redo_of_a_redispatched_step_cancels_its_live_run() {
+    for person in [false, true] {
+        tx!(tx);
+        let t = two(
+            Some(&Opt {
+                redo: true,
+                ..Opt::on()
+            }),
+            &mut tx,
+        );
+        let (_, live) = redispatched_b(&t, person, &mut tx);
+        t.ci_says(&t.run_a, &sha('a'), GateState::Failed, 1, &mut tx);
+        reopen_b(&t, &mut tx).unwrap();
+        let cancelled = run_of(&t, &live);
+        assert_eq!(cancelled.state, RunState::Cancelled, "person: {person}");
+        assert_eq!(
+            cancelled.history.last().unwrap().reason.as_deref(),
+            Some(crate::orchestration::provisional::REDO_REASON)
+        );
+        assert!(redo_asks(&t).is_empty());
+        let redone = t.notes("Reopened provisional work");
+        assert_eq!(redone.len(), 1, "{redone:?}");
+        assert!(redone[0].contains(&live), "{}", redone[0]);
+        // Reopening again and reconciling redo nothing more.
+        reopen_b(&t, &mut tx).unwrap();
+        t.m.runtime
+            .provisional_reconcile(&t.owner(), &mut tx)
+            .unwrap();
+        assert_eq!(t.notes("Reopened provisional work").len(), 1);
+    }
+}

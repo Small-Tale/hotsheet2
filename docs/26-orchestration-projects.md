@@ -5266,7 +5266,9 @@ cap, limit and resource. A start is marked `provisional` with the reason
   would make. An applied start passes the policy with the provisional flag, so
   `speculation` and the `provisional_dispatch` permission apply to it, and the
   started work is recorded under the start's operation id (`sched-start-<step id>`).
-  A later dispatch of the same step keeps that record.
+  A later dispatch of the same step keeps that record. The run working the step is
+  found by step, so a rebase tell, a reopen ask and a redo reach the step's active
+  run even when it is a later dispatch than the recorded one (HS2-PEFETT).
 - **Targets read.** A target with only provisional work is contacted when the policy
   opts in for it, and the targets of its prerequisites are asked for their own
   setting. Nothing more is contacted than that.

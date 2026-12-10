@@ -701,12 +701,8 @@ impl OrchestrationRuntime {
         operation_id: &str,
         tx: &mut Transaction<'_>,
     ) {
-        let Some(run) = self
-            .run_list(owner_id, false)
-            .unwrap_or_default()
-            .into_iter()
-            .find(|run| run.operation_id == operation_id && !run.state.is_terminal())
-        else {
+        let runs = self.run_list(owner_id, false).unwrap_or_default();
+        let Some(run) = self.provisional_live_run(owner_id, &runs, step_id, operation_id) else {
             return;
         };
         let orchestration = OrchestrationTicket {
@@ -788,9 +784,8 @@ impl OrchestrationRuntime {
         let runs = self.run_list(owner_id, false).unwrap_or_default();
         let sessions = self.session_list(owner_id, true).unwrap_or_default();
         for (assignment, work, operation_id) in owed {
-            let Some(run) = runs
-                .iter()
-                .find(|run| run.operation_id == work.operation_id && !run.state.is_terminal())
+            let Some(run) =
+                self.provisional_live_run(owner_id, &runs, &work.step_id, &work.operation_id)
             else {
                 // The run ended: nothing to redo, and nobody to ask.
                 self.provisional_redo_settle(owner_id, &assignment, &operation_id, true);
@@ -913,7 +908,7 @@ impl OrchestrationRuntime {
         let Ok(Some(document)) = self.provisional_store().read::<Document>(owner_id) else {
             return;
         };
-        let owed: Vec<(String, String, String)> = document
+        let owed: Vec<(String, String, String, String)> = document
             .work
             .iter()
             .filter_map(|(assignment, work)| {
@@ -937,8 +932,14 @@ impl OrchestrationRuntime {
                     .risks
                     .last()
                     .is_none_or(|risk| risk.recovery == Recovery::RebaseOntoFix);
-                (on_branch && work.told_rebase.as_deref() != Some(fix.as_str()))
-                    .then(|| (assignment.clone(), work.operation_id.clone(), fix))
+                (on_branch && work.told_rebase.as_deref() != Some(fix.as_str())).then(|| {
+                    (
+                        assignment.clone(),
+                        work.step_id.clone(),
+                        work.operation_id.clone(),
+                        fix,
+                    )
+                })
             })
             .collect();
         if owed.is_empty() {
@@ -946,10 +947,8 @@ impl OrchestrationRuntime {
         }
         let runs = self.run_list(owner_id, false).unwrap_or_default();
         let sessions = self.session_list(owner_id, true).unwrap_or_default();
-        for (assignment, operation_id, fix) in owed {
-            let Some(run) = runs
-                .iter()
-                .find(|run| run.operation_id == operation_id && !run.state.is_terminal())
+        for (assignment, step_id, operation_id, fix) in owed {
+            let Some(run) = self.provisional_live_run(owner_id, &runs, &step_id, &operation_id)
             else {
                 continue;
             };
@@ -977,6 +976,35 @@ impl OrchestrationRuntime {
                     });
             }
         }
+    }
+
+    /// HS2-PEFETT: the active run working a step's provisional work. A later dispatch
+    /// of the step (the scheduler's `<id>.<n>`, or a person's own dispatch) keeps the
+    /// live record and its first start's operation, which the milestone fence checks
+    /// (§26.22), so the run is found by step: the run under the recorded operation
+    /// while it is active, else the newest active run whose target ticket the plan
+    /// maps to the step, as the dispatch guard maps it.
+    fn provisional_live_run<'r>(
+        &self,
+        owner_id: &str,
+        runs: &'r [hotsheet_ticketing::orchestration::Run],
+        step_id: &str,
+        operation_id: &str,
+    ) -> Option<&'r hotsheet_ticketing::orchestration::Run> {
+        let active = || runs.iter().filter(|run| !run.state.is_terminal());
+        active()
+            .find(|run| run.operation_id == operation_id)
+            .or_else(|| {
+                active()
+                    .filter(|run| {
+                        self.plan()
+                            .find_target(owner_id, &run.target)
+                            .ok()
+                            .flatten()
+                            .is_some_and(|step| step.step_id == step_id)
+                    })
+                    .max_by_key(|run| run.created_at_ms)
+            })
     }
 
     /// HS2-ERYQDV: whether a step's live provisional work is under a `parked` rule.
