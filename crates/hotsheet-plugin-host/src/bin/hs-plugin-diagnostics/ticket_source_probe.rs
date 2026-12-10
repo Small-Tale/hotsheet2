@@ -10,12 +10,17 @@ use hotsheet_plugin_protocol::ticket_source::{
 use hotsheet_plugin_protocol::{Payload, PluginError, code, v1};
 use hotsheet_sync::LockExt;
 
+/// HS2-GGZB37: the native id whose title reports the process id and configured token.
+const PROCESS_ID: &str = "process";
+
 #[derive(Default)]
 pub struct TicketSourceProbe {
     counts: Mutex<HashMap<String, usize>>,
     tickets: Mutex<HashMap<(String, String), v1::TicketSourceTicket>>,
     uploads: Mutex<HashMap<String, ProbeUpload>>,
     received: Mutex<HashMap<String, Vec<u8>>>,
+    /// HS2-GGZB37: the synthetic `token` credential each connection was configured with.
+    tokens: Mutex<HashMap<String, String>>,
 }
 
 struct ProbeUpload {
@@ -61,6 +66,11 @@ impl Handler for TicketSourceProbe {
                 // HS2-C5XDRN: a plugin that logs the credential it received.
                 eprintln!("configured with {value}");
                 eprintln!("Authorization: Bearer {value}");
+            }
+            if let Some(token) = configuration.credentials.get("token") {
+                self.tokens
+                    .lock_or_recover()
+                    .insert(configuration.connection_id.clone(), token.clone());
             }
             *self
                 .counts
@@ -139,6 +149,17 @@ impl Handler for TicketSourceProbe {
             let reference = method::GET.decode_request(&payload)?;
             self.count(&reference.connection_id)?;
             let mut ticket = self.read_ticket(&reference);
+            if reference.native_id == PROCESS_ID {
+                // HS2-GGZB37: name the serving process and its configured synthetic token,
+                // so a host test can see process reuse and credential rotation.
+                let token = self.tokens.lock_or_recover();
+                let token = token.get(&reference.connection_id);
+                ticket.title = format!(
+                    "pid {} token {}",
+                    std::process::id(),
+                    token.map_or("none", String::as_str)
+                );
+            }
             if reference.native_id == "wrong-scope" {
                 ticket.ticket.as_mut().expect("probe ticket").connection_id =
                     "another-source".into();

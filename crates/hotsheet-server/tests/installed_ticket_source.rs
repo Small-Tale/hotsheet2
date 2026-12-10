@@ -57,6 +57,8 @@ mod plugin_lifecycle;
 mod purge;
 #[path = "installed_ticket_source/restore.rs"]
 mod restore;
+#[path = "installed_ticket_source/shared_supervision.rs"]
+mod shared_supervision;
 #[path = "../../test-support/signed_github_webhook.rs"]
 mod signed_github_webhook;
 #[path = "../../test-support/stage_bin.rs"]

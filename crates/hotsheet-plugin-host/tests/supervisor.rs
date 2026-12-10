@@ -1144,3 +1144,84 @@ fn hs2_c5xdrn_an_echoed_credential_is_redacted_in_logs_and_errors() {
     assert!(text.contains("configured with [redacted]"), "log: {text}");
     assert!(!text.contains(synthetic_private), "log: {text}");
 }
+
+/// HS2-GGZB37: a packaged registration and a separately installed, digest-pinned one of the
+/// same manifest id are distinct registrations on one supervisor. Each runs its own process,
+/// two digests of one id never replace each other, a pinned digest that no longer matches the
+/// installed bytes is refused, and retiring an installed registration stops only it.
+#[test]
+fn hs2_ggzb37_packaged_and_pinned_installed_registrations_keep_their_own_slots() {
+    let f = fixture();
+    let host = PluginHost::new(config(&f));
+    // The packaged authority: registered by manifest id.
+    let packaged = write_plugin(
+        &f.plugins,
+        ID,
+        &["--ticket-source-probe"],
+        &["ticket_source"],
+    );
+    let approved = host.trust_store().approve(ID, &packaged).unwrap();
+    assert_eq!(
+        host.register_bound_ticket_source(&packaged, &approved)
+            .unwrap(),
+        ID
+    );
+    // The installed authority: the same manifest id, pinned to the approved digest.
+    let installed_dir = f.plugins.join("installed");
+    std::fs::create_dir_all(&installed_dir).unwrap();
+    let installed = write_plugin(
+        &installed_dir,
+        ID,
+        &["--ticket-source-probe"],
+        &["ticket_source"],
+    );
+    let key = host
+        .register_installed_ticket_source(&installed, &approved)
+        .unwrap();
+    assert_eq!(
+        key,
+        hotsheet_plugin_host::installed_ticket_source_key(ID, &approved)
+    );
+    assert_ne!(key, ID);
+    assert_eq!(host.installed_ticket_source_keys(), vec![key.clone()]);
+    // Registering again with the same revision is the same registration.
+    assert_eq!(
+        host.register_installed_ticket_source(&installed, &approved)
+            .unwrap(),
+        key
+    );
+
+    let call = |key: &str| host.start(key).map(|_| ());
+    call(ID).expect("the packaged registration runs");
+    call(&key).expect("the installed registration runs");
+    let pid = |key: &str| match host.status(key) {
+        Some(PluginStatus::Running { pid, .. }) => pid,
+        other => panic!("{key}: {other:?}"),
+    };
+    let (packaged_pid, installed_pid) = (pid(ID), pid(&key));
+    assert_ne!(packaged_pid, installed_pid, "one process per registration");
+
+    // Another digest of the same id is a third registration; it never replaces the first,
+    // and its launch is refused because those are not the approved bytes.
+    let stale = host
+        .register_installed_ticket_source(&installed, "synthetic-older-digest")
+        .unwrap();
+    assert_ne!(stale, key);
+    assert!(host.check_trust(&stale).is_err(), "a stale pin is refused");
+    assert!(call(&stale).is_err());
+    assert_eq!(
+        pid(&key),
+        installed_pid,
+        "the approved revision kept running"
+    );
+    assert_eq!(pid(ID), packaged_pid, "the packaged source kept running");
+
+    // Retiring an installed registration stops and forgets it and nothing else.
+    assert!(host.retire(&key));
+    assert!(!host.retire(&key));
+    assert!(host.status(&key).is_none());
+    assert!(call(&key).is_err());
+    assert_eq!(pid(ID), packaged_pid);
+    assert_eq!(host.installed_ticket_source_keys(), vec![stale]);
+    host.shutdown_all();
+}

@@ -663,8 +663,22 @@ Hosted update uses the `resolve_native_id` feature and the existing update
 capability. The host verifies the qualified connection and equivalence of
 numeric ticket IDs after ResolveNativeId, then sends Update with the canonical
 ID and original expected token through the same binding (HS2-5P32MR).
-The checkout-attached third-party read path still uses its own exact-revision
-admission and process ownership.
+The server also supervises checkout-attached third-party reads (HS2-GGZB37):
+
+- **Separate registration.** Each attached package revision registers under its
+  own key, the manifest id plus the pinned digest. It never replaces a packaged
+  source with the same manifest id, nor another pinned revision of that id.
+  Reads of one revision share one process.
+- **Pinned digest.** Every read still checks the exact link, the enabled record,
+  the pinned digest and the current approval, before and after the call.
+- **Conflicting revision.** A revision whose bytes or approval no longer match
+  its pin is refused, and its process ends.
+- **Rotation.** A changed credential value replaces the process before the read
+  uses the new configuration.
+- **Detach.** A detached revision's process ends at the next checkout read.
+  Re-attaching starts a new one.
+
+The CLI and MCP keep a per-command process for these reads.
 
 `hotsheet-extsync` shrinks to the shared helpers the first-party source plugins use,
 or is folded into them. The policy test from HS2-WXBD02 then pins that host crates

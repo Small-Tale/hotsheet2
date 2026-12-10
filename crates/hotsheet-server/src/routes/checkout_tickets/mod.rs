@@ -501,6 +501,7 @@ fn resolve_checkout_ticket_with_git_read(
     id: &str,
     git_read: CheckoutGitRead,
 ) -> Result<CheckoutTicket, ApiError> {
+    state.retire_detached_installed_sources();
     if let Some((connection_id, native_id)) = id.split_once(':') {
         match state
             .checkout_registry

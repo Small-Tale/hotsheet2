@@ -125,7 +125,13 @@ pub enum PluginStatus {
 }
 
 struct Slot {
+    /// The manifest id: the trust record, data directory and handshake identity.
     id: String,
+    /// HS2-GGZB37: the registration key the slot map uses. A packaged or management
+    /// registration keeps the manifest id; a separately installed source attached to a
+    /// checkout uses [`installed_ticket_source_key`], so neither authority can replace the
+    /// other's slot.
+    key: String,
     dir: PathBuf,
     manifest: CodePluginManifest,
     expected_digest: Option<String>,
@@ -144,6 +150,15 @@ struct SlotState {
     next_backoff: Duration,
     last_error: String,
     circuit: Option<String>,
+}
+
+const INSTALLED_KEY_PREFIX: &str = "installed:";
+
+/// HS2-GGZB37: the registration key of a separately installed package attached to a
+/// checkout and pinned to `digest`. It contains `:` and `@`, which no plugin id may, so it
+/// never equals a packaged or management registration (keyed by manifest id).
+pub fn installed_ticket_source_key(id: &str, digest: &str) -> String {
+    format!("{INSTALLED_KEY_PREFIX}{id}@{digest}")
 }
 
 /// The supervisor shared by every caller in one host process.
@@ -227,16 +242,56 @@ impl PluginHost {
     /// Registers `dir/manifest.toml`. An unchanged registration keeps its process
     /// and circuit. A replacement stops the previous registration.
     pub fn register(&self, dir: &Path) -> Result<String, String> {
-        self.register_package(dir, None)
+        self.register_package(dir, None, false)
     }
 
     /// Register a machine-installed package for a connection pinned to this digest.
     /// Every launch requires both the pinned bytes and their current approval.
+    /// The registration is keyed by manifest id: a new digest replaces the previous one.
     pub fn register_bound_ticket_source(&self, dir: &Path, digest: &str) -> Result<String, String> {
-        self.register_package(dir, Some(digest))
+        self.register_package(dir, Some(digest), false)
     }
 
-    fn register_package(&self, dir: &Path, digest: Option<&str>) -> Result<String, String> {
+    /// HS2-GGZB37: register a separately installed ticket source that a checkout connection
+    /// pins to `digest`, and return its key, [`installed_ticket_source_key`], which every
+    /// later call on the registration uses. Launch checks match
+    /// [`Self::register_bound_ticket_source`], but the registration never replaces a
+    /// packaged one of the same manifest id, nor another pinned digest of it, so one shared
+    /// supervisor holds them all at once.
+    pub fn register_installed_ticket_source(
+        &self,
+        dir: &Path,
+        digest: &str,
+    ) -> Result<String, String> {
+        self.register_package(dir, Some(digest), true)
+    }
+
+    /// HS2-GGZB37: stop and forget the registration `key` (a detached installed source).
+    /// Returns whether it was registered. A later registration starts afresh.
+    pub fn retire(&self, key: &str) -> bool {
+        let Some(slot) = lock(&self.slots).remove(key) else {
+            return false;
+        };
+        self.stop_slot(&slot, true);
+        self.status_changed();
+        true
+    }
+
+    /// HS2-GGZB37: the keys of the checkout-attached installed source registrations.
+    pub fn installed_ticket_source_keys(&self) -> Vec<String> {
+        lock(&self.slots)
+            .keys()
+            .filter(|key| key.starts_with(INSTALLED_KEY_PREFIX))
+            .cloned()
+            .collect()
+    }
+
+    fn register_package(
+        &self,
+        dir: &Path,
+        digest: Option<&str>,
+        installed: bool,
+    ) -> Result<String, String> {
         let manifest = CodePluginManifest::load(dir)?;
         if digest.is_some()
             && !manifest
@@ -247,8 +302,13 @@ impl PluginHost {
             return Err("installed plugin does not implement ticket_source".into());
         }
         let id = manifest.id.clone();
+        let key = match digest {
+            Some(digest) if installed => installed_ticket_source_key(&id, digest),
+            _ => id.clone(),
+        };
         let slot = Arc::new(Slot {
             id: id.clone(),
+            key: key.clone(),
             dir: dir.to_path_buf(),
             manifest,
             expected_digest: digest.map(str::to_owned),
@@ -271,20 +331,20 @@ impl PluginHost {
             if self.stopping.load(Ordering::Acquire) {
                 return Err("plugin host is shutting down".to_owned());
             }
-            if slots.get(&id).is_some_and(|existing| {
+            if slots.get(&key).is_some_and(|existing| {
                 existing.dir == slot.dir
                     && existing.manifest == slot.manifest
                     && existing.expected_digest == slot.expected_digest
             }) {
-                return Ok(id);
+                return Ok(key);
             }
-            slots.insert(id.clone(), slot)
+            slots.insert(key.clone(), slot)
         };
         if let Some(previous) = previous {
             self.stop_slot(&previous, true);
         }
         self.status_changed();
-        Ok(id)
+        Ok(key)
     }
 
     /// The registered manifest of `id`.
@@ -831,7 +891,7 @@ impl PluginHost {
             let reason = conn
                 .close_reason()
                 .unwrap_or_else(|| "it stopped".to_string());
-            tracing::warn!(plugin = %slot.id, "plugin stopped unexpectedly: {reason}");
+            tracing::warn!(plugin = %slot.id, registration = %slot.key, "plugin stopped unexpectedly: {reason}");
             self.record_crash(slot, &mut state, reason, conn.started_at.elapsed());
         }
         drop(state);

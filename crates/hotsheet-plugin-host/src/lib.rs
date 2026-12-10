@@ -17,7 +17,10 @@ pub mod ticket_source_ticket;
 mod tree;
 pub mod trust;
 
-pub use host::{ALLOWED_ENV, CallStream, HostConfig, PLUGIN_DATA_DIR, PluginHost, PluginStatus};
+pub use host::{
+    ALLOWED_ENV, CallStream, HostConfig, PLUGIN_DATA_DIR, PluginHost, PluginStatus,
+    installed_ticket_source_key,
+};
 pub use manifest::CodePluginManifest;
 pub use ticket_source_provider::RuntimeTicketProvider;
 pub use ticket_source_scope::ScopedTicketSourceRequest;

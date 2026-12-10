@@ -157,6 +157,7 @@ fn list_checkout_ticket_page(
     reference: &str,
     params: ListParams,
 ) -> Result<serde_json::Value, ApiError> {
+    state.retire_detached_installed_sources();
     let page_size = params.page_size.unwrap_or(checkout_page::DEFAULT_PAGE_SIZE);
     if page_size == 0 || page_size > CHECKOUT_READ_MAX_ROWS {
         return Err(ApiError::new(
@@ -206,6 +207,7 @@ fn merge_checkout_page(
     page_size: usize,
     with_counts: bool,
 ) -> Result<CheckoutMergeResult, ApiError> {
+    state.retire_detached_installed_sources();
     // HS2-9KZSD4: a group name matches the ids the project's registry gives it.
     let mut params = params.clone();
     if let Some(input) = params.group.clone() {

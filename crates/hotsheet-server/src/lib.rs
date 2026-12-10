@@ -1319,7 +1319,30 @@ impl AppState {
             "hotsheet-server",
             env!("CARGO_PKG_VERSION"),
         )
+        // HS2-GGZB37: the server's lifetime supervisor serves attached package revisions.
+        .with_shared_host(Arc::clone(self.code_plugins.host()))
         .read(checkout_id, connection_id, read)
+    }
+
+    /// HS2-GGZB37: end the supervised processes of installed revisions no connection pins
+    /// any more. Checkout reads call it first, so a detach takes effect at the next read
+    /// even when the detached source is no longer linked.
+    pub(crate) fn retire_detached_installed_sources(&self) {
+        let providers = self.provider_config();
+        let keys = self.key_registry();
+        let retired = hotsheet_extsync::InstalledTicketSources::new(
+            self.machine_home(),
+            &providers,
+            &self.checkout_registry,
+            &keys,
+            "hotsheet-server",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .with_shared_host(Arc::clone(self.code_plugins.host()))
+        .retire_detached();
+        if let Err(error) = retired {
+            tracing::warn!(%error, "plugins: could not check detached installed sources");
+        }
     }
 
     /// Override checkout-registry storage (primarily for hermetic tests).

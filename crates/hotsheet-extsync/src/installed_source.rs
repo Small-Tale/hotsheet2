@@ -49,6 +49,9 @@ pub struct InstalledTicketSources<'a, S> {
     keys: &'a KeyRegistry<S>,
     host_name: &'a str,
     host_version: &'a str,
+    /// HS2-GGZB37: the server's lifetime supervisor. Without one (the CLI and MCP), each
+    /// operation uses its own host, as before.
+    shared: Option<Arc<PluginHost>>,
 }
 
 impl<'a, S: SecretStore> InstalledTicketSources<'a, S> {
@@ -67,7 +70,19 @@ impl<'a, S: SecretStore> InstalledTicketSources<'a, S> {
             keys,
             host_name,
             host_version,
+            shared: None,
         }
+    }
+
+    /// HS2-GGZB37: register on `host`, the serving process's supervisor, so one pinned
+    /// process serves every read of an attached package revision. Each revision is its own
+    /// registration ([`hotsheet_plugin_host::installed_ticket_source_key`]), apart from packaged
+    /// sources and other digests of the same manifest id. A revision no attached connection
+    /// pins any more is retired at the next operation.
+    #[must_use]
+    pub fn with_shared_host(mut self, host: Arc<PluginHost>) -> Self {
+        self.shared = Some(host);
+        self
     }
 
     /// Create a stable connection for this approved package and locator and add the
@@ -98,7 +113,7 @@ impl<'a, S: SecretStore> InstalledTicketSources<'a, S> {
             .map_err(|error| conflict(id, error.to_string()))?
             .ok_or_else(|| conflict(id, "the installed package has no machine approval"))?
             .digest;
-        let host = self.bound_host(id, &path, &digest)?;
+        let (host, key) = self.bound_host(id, &path, &digest)?;
         validate_values(&manifest, &values)?;
         let desired = Binding { digest, values };
         let provider = format!("{PROVIDER_PREFIX}{id}");
@@ -122,7 +137,7 @@ impl<'a, S: SecretStore> InstalledTicketSources<'a, S> {
             records.sort_by(|left, right| left.id.cmp(&right.id));
             Ok(row)
         })?;
-        host.check_trust(id)
+        host.check_trust(&key)
             .map_err(|error| conflict(id, error.to_string()))?;
         self.checkouts
             .add_registered_connection(self.providers, &project.id, &row, false)
@@ -138,44 +153,93 @@ impl<'a, S: SecretStore> InstalledTicketSources<'a, S> {
         connection_id: &str,
         read: impl FnOnce(&RuntimeTicketProvider) -> Result<T, ProviderError>,
     ) -> Result<T, ProviderError> {
+        self.retire_detached()?;
         let (project, connection) = self.current(checkout, connection_id)?;
         let id = plugin_id(&connection)?;
         let binding = binding(&connection)?;
         let (path, manifest) = package(self.home, id)?;
         validate_values(&manifest, &binding.values)?;
-        let host = self.bound_host(id, &path, &binding.digest)?;
+        let (host, key) = self.bound_host(id, &path, &binding.digest)?;
         let configuration = self.configuration(&connection, binding.values)?;
         self.check_current(&project, &connection)?;
-        let provider = RuntimeTicketProvider::open(
+        let open = if self.shared.is_some() {
+            // HS2-GGZB37: a changed configuration (a rotated credential or setting)
+            // replaces the shared process generation rather than being refused.
+            RuntimeTicketProvider::open_shared
+        } else {
+            RuntimeTicketProvider::open
+        };
+        let provider = open(
             host.clone(),
-            id.to_owned(),
+            key.clone(),
             Arc::new(configuration),
             descriptor(&connection)?,
         )?;
         self.check_current(&project, &connection)?;
         let result = read(&provider)?;
         self.check_current(&project, &connection)?;
-        host.check_trust(id)
+        host.check_trust(&key)
             .map_err(|error| conflict(connection_id, error.to_string()))?;
         Ok(result)
     }
 
+    /// The host and registration key for `id` pinned to `digest`: the shared supervisor
+    /// when there is one, otherwise a host of this operation's own.
     fn bound_host(
         &self,
         id: &str,
         path: &Path,
         digest: &str,
-    ) -> Result<Arc<PluginHost>, ProviderError> {
-        let host = PluginHost::new(HostConfig::new(
-            self.home.to_path_buf(),
-            self.host_name,
-            self.host_version,
-        ));
-        host.register_bound_ticket_source(path, digest)
-            .map_err(|error| conflict(id, error))?;
-        host.check_trust(id)
-            .map_err(|error| conflict(id, error.to_string()))?;
-        Ok(host)
+    ) -> Result<(Arc<PluginHost>, String), ProviderError> {
+        let host = match &self.shared {
+            Some(host) => Arc::clone(host),
+            None => PluginHost::new(HostConfig::new(
+                self.home.to_path_buf(),
+                self.host_name,
+                self.host_version,
+            )),
+        };
+        let key = match &self.shared {
+            Some(_) => host.register_installed_ticket_source(path, digest),
+            None => host.register_bound_ticket_source(path, digest),
+        }
+        .map_err(|error| conflict(id, error))?;
+        if let Err(error) = host.check_trust(&key) {
+            // HS2-GGZB37: a revoked approval or changed bytes end a shared revision's
+            // process at once instead of leaving it idle until the connection detaches.
+            if self.shared.is_some() {
+                host.retire(&key);
+            }
+            return Err(conflict(id, error.to_string()));
+        }
+        Ok((host, key))
+    }
+
+    /// HS2-GGZB37: retire the shared host's installed registrations that no connection
+    /// record pins any more (its connection was detached or re-attached to another
+    /// revision), so their processes end. Without a shared host there is nothing to retire.
+    pub fn retire_detached(&self) -> Result<(), ProviderError> {
+        let Some(host) = &self.shared else {
+            return Ok(());
+        };
+        let pinned: std::collections::BTreeSet<String> = self
+            .providers
+            .load()?
+            .iter()
+            .filter_map(|row| {
+                let id = plugin_id(row).ok()?;
+                let digest = binding(row).ok()?.digest;
+                Some(hotsheet_plugin_host::installed_ticket_source_key(
+                    id, &digest,
+                ))
+            })
+            .collect();
+        for key in host.installed_ticket_source_keys() {
+            if !pinned.contains(&key) {
+                host.retire(&key);
+            }
+        }
+        Ok(())
     }
 
     fn current(

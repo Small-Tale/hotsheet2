@@ -183,7 +183,7 @@ fn stage_sample(package: &Path) {
     fs::copy(manifest, package.join("manifest.toml")).expect("stage SDK example manifest");
 }
 
-fn cli(store: &Path, home: &Path, arguments: &[&str]) -> Output {
+pub(super) fn cli(store: &Path, home: &Path, arguments: &[&str]) -> Output {
     Command::new(workspace_bin::path("hotsheet-cli"))
         .arg("-C")
         .arg(store)
@@ -197,7 +197,7 @@ fn cli(store: &Path, home: &Path, arguments: &[&str]) -> Output {
         .expect("run isolated hotsheet-cli")
 }
 
-fn success(output: Output) -> String {
+pub(super) fn success(output: Output) -> String {
     assert!(
         output.status.success(),
         "{}",
@@ -206,7 +206,7 @@ fn success(output: Output) -> String {
     String::from_utf8(output.stdout).expect("CLI UTF-8")
 }
 
-fn refusal(output: Output, detail: &str) {
+pub(super) fn refusal(output: Output, detail: &str) {
     assert!(
         !output.status.success(),
         "scoped operation should be refused"
@@ -218,7 +218,7 @@ fn refusal(output: Output, detail: &str) {
     );
 }
 
-fn register(agent: &ureq::Agent, url: &str, root: &Path, alias: &str) -> String {
+pub(super) fn register(agent: &ureq::Agent, url: &str, root: &Path, alias: &str) -> String {
     let checkout = root.join(alias);
     fs::create_dir(&checkout).expect("synthetic checkout path");
     let response = agent
@@ -231,7 +231,7 @@ fn register(agent: &ureq::Agent, url: &str, root: &Path, alias: &str) -> String 
     value["id"].as_str().expect("checkout id").to_owned()
 }
 
-fn detail_request(
+pub(super) fn detail_request(
     agent: &ureq::Agent,
     url: &str,
     checkout: &str,
