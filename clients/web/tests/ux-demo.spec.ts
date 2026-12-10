@@ -398,7 +398,7 @@ test('preserves navigation geometry through Kerf List layouts (HS2-ZMN977)', asy
         rows = list.getByRole('button');
       if (component === 'settings-navigation') {
         // HS2-H4BKQS: the regular project demo includes the independent Milestones category (HS2-VNQ4AS),
-        // followed by Automation (HS2-Q60S9A).
+        // followed by Automation (HS2-Q60S9A). Ticket guidance follows Project guidance (HS2-6HNKGA).
         await expect(rows).toHaveText([
           'General',
           'Ticket sources',
@@ -407,6 +407,7 @@ test('preserves navigation geometry through Kerf List layouts (HS2-ZMN977)', asy
           'Ticket groups',
           'AI tools',
           'Project guidance',
+          'Ticket guidance',
           'Commands',
           'Lifecycle',
           'Terminals',
