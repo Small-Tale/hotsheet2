@@ -57,9 +57,33 @@ function literalTexts(fileName: string, text: string): string[] {
   return texts;
 }
 
+/**
+ * HS2-C9A2E4: a hex, Unicode, octal or line-continuation escape can encode any character of `.kui-`,
+ * so raw text holding one may decode to a private selector without spelling it out.
+ */
+const ENCODING_ESCAPE = /\\(?:[xu0-7]|\r\n?|\n|\u2028|\u2029)/;
+
+/**
+ * HS2-C9A2E4: whether a file's raw text could hold a `.kui-` selector in a decoded literal. Plain
+ * `.kui-` and identity escapes (`\.`, `\k`, `\-`) survive dropping backslashes; any encoding escape
+ * keeps the file too. Parsing every runtime file made this scan load-bound (over 5 s at load 45-63),
+ * so files that fail this check skip the parse with no change in findings.
+ */
+function mayHoldPrivateSelector(text: string): boolean {
+  return text.replaceAll('\\', '').includes('.kui-') || ENCODING_ESCAPE.test(text);
+}
+
 function privateSelectors(fileName: string, text: string): string[] {
+  if (!mayHoldPrivateSelector(text)) return [];
   return literalTexts(fileName, text).flatMap((literal) => literal.match(PRIVATE_SELECTOR) ?? []);
 }
+
+/**
+ * HS2-C9A2E4: the scan reads every runtime source file, so its time grows with the tree and with
+ * machine load rather than waiting on anything; it gets a budget for a whole-tree read instead of the
+ * 5 s default, which a loaded machine exceeded. A real hang still fails at this bound.
+ */
+const FULL_TREE_SCAN_TIMEOUT_MS = 60_000;
 
 describe('Kerf private selector policy (HS2-HJNN9T)', () => {
   it('finds private selectors only in string literals, not comments or custom properties', () => {
@@ -75,14 +99,42 @@ describe('Kerf private selector policy (HS2-HJNN9T)', () => {
     expect(privateSelectors('sample.ts', sample)).toEqual(['.kui-popup-menu__menu', '.kui-dialog-surface']);
   });
 
-  it('allows private .kui- selectors in runtime source only where a Kerf gap is open', () => {
-    const found: Record<string, string[]> = {};
-    for (const path of sourceFiles(SOURCE_ROOT)) {
-      const selectors = privateSelectors(path, readFileSync(path, 'utf8'));
-      if (selectors.length > 0) found[relative(SOURCE_ROOT, path).split('\\').join('/')] = selectors;
-    }
-    expect(found).toEqual(ALLOWED_PRIVATE_SELECTORS);
+  it('HS2-C9A2E4 finds a selector spelled with escapes although the raw text lacks .kui-', () => {
+    const escaped = [
+      "const hex = document.querySelector('\\x2ekui-hex-part');",
+      "const unicode = document.querySelector('\\u002ekui-unicode-part');",
+      "const braces = document.querySelector('\\u{2e}kui-brace-part');",
+      "const identity = document.querySelector('.\\kui-identity-part');",
+      "const continued = document.querySelector('.\\\nkui-continued-part');",
+      'const template = `${scope} \\x2ekui-template-part`;',
+    ];
+    for (const line of escaped) expect(line).not.toContain('.kui-');
+    expect(privateSelectors('escaped.ts', escaped.join('\n'))).toEqual([
+      '.kui-hex-part',
+      '.kui-unicode-part',
+      '.kui-brace-part',
+      '.kui-identity-part',
+      '.kui-continued-part',
+      '.kui-template-part',
+    ]);
+    // Each escape form alone still reaches the parse.
+    for (const line of escaped) expect(privateSelectors('one.ts', line)).toHaveLength(1);
+    // A file with no `.kui-` and no encoding escape is skipped without a parse.
+    expect(privateSelectors('plain.ts', "const tag = 'kui-select'; // \\n is text in a comment")).toEqual([]);
   });
+
+  it(
+    'allows private .kui- selectors in runtime source only where a Kerf gap is open',
+    () => {
+      const found: Record<string, string[]> = {};
+      for (const path of sourceFiles(SOURCE_ROOT)) {
+        const selectors = privateSelectors(path, readFileSync(path, 'utf8'));
+        if (selectors.length > 0) found[relative(SOURCE_ROOT, path).split('\\').join('/')] = selectors;
+      }
+      expect(found).toEqual(ALLOWED_PRIVATE_SELECTORS);
+    },
+    FULL_TREE_SCAN_TIMEOUT_MS,
+  );
 
   it('keeps the allowlist at or under its ceiling, each entry citing the Kerf gap at its call site', () => {
     const entries = Object.values(ALLOWED_PRIVATE_SELECTORS).flat();
