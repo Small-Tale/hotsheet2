@@ -2830,6 +2830,38 @@ impl TransferError {
     }
 }
 
+/// HS2-28BZE5: refuse a close the provider cannot record. A provider that reports
+/// `close_reasons: false` keeps only a plain completed close, so another reason or a
+/// duplicate target is refused as unsupported instead of being dropped (docs/16 §16.3:
+/// report the capability unsupported, never emulate it).
+pub fn check_close_capability(
+    provider: &dyn TicketProvider,
+    reason: CloseReason,
+    duplicate_of: Option<&str>,
+) -> Result<(), ProviderError> {
+    close_capability(&provider.descriptor(), reason, duplicate_of)
+}
+
+/// [`check_close_capability`] on a descriptor.
+pub fn close_capability(
+    descriptor: &ProviderDescriptor,
+    reason: CloseReason,
+    duplicate_of: Option<&str>,
+) -> Result<(), ProviderError> {
+    // A provider that cannot close at all answers with its own explicit refusal (for
+    // example Jira without a project workflow mapping), which names the real cause.
+    if descriptor.capabilities.close
+        && !descriptor.capabilities.close_reasons
+        && (reason != CloseReason::Completed || duplicate_of.is_some())
+    {
+        return Err(ProviderError::Unsupported {
+            connection_id: descriptor.connection_id.clone(),
+            capability: "close_reasons",
+        });
+    }
+    Ok(())
+}
+
 /// How a move retires its source once the destination exists (HS2-DAG8P8): close it where
 /// the provider can close, otherwise move it to the provider's Trash (Jira's label-only
 /// Trash, HS2-73Z1R8). Both steps are idempotent, so a retry repeats them safely.
@@ -2858,7 +2890,15 @@ impl SourceRemoval {
         now: Timestamp,
     ) -> Result<ApiTicket, ProviderError> {
         match self {
-            Self::Close => provider.close(native_id, now, CloseReason::Obsolete, None),
+            // HS2-28BZE5: a source without close reasons records the move as a plain close.
+            Self::Close => {
+                let reason = if provider.descriptor().capabilities.close_reasons {
+                    CloseReason::Obsolete
+                } else {
+                    CloseReason::Completed
+                };
+                provider.close(native_id, now, reason, None)
+            }
             Self::Trash => provider.update(
                 native_id,
                 now,
@@ -4333,6 +4373,55 @@ mod tests {
             provider.get(&id.to_string()).unwrap().status,
             Status::Backlog
         );
+    }
+
+    /// HS2-28BZE5: the host refuses a close reason or duplicate target only where the
+    /// provider reports `close_reasons: false`; a provider with close reasons takes them all.
+    #[test]
+    fn hs2_28bze5_close_capability_check_follows_the_declared_capability() {
+        struct Plain(bool);
+        impl Plain {
+            fn descriptor(&self) -> ProviderDescriptor {
+                let mut capabilities = ProviderCapabilities::git();
+                capabilities.close_reasons = self.0;
+                ProviderDescriptor {
+                    ticket_prefix: None,
+                    color: None,
+                    unverified_recovery: false,
+                    identity_review_required: false,
+                    identity_mismatch: false,
+                    store_unavailable: false,
+                    connection_id: "plain".into(),
+                    provider: "fake".into(),
+                    display_name: "Plain".into(),
+                    locator: "test".into(),
+                    default: false,
+                    capabilities,
+                }
+            }
+        }
+        let check = |supports: bool, reason: CloseReason, duplicate: Option<&str>| {
+            let descriptor = Plain(supports).descriptor();
+            close_capability(&descriptor, reason, duplicate)
+        };
+        for reason in [
+            CloseReason::NotPlanned,
+            CloseReason::WorksAsDesigned,
+            CloseReason::Obsolete,
+            CloseReason::Duplicate,
+        ] {
+            assert!(matches!(
+                check(false, reason, None),
+                Err(ProviderError::Unsupported {
+                    capability: "close_reasons",
+                    ..
+                })
+            ));
+            assert!(check(true, reason, None).is_ok());
+        }
+        assert!(check(false, CloseReason::Completed, None).is_ok());
+        assert!(check(false, CloseReason::Completed, Some("git:A")).is_err());
+        assert!(check(true, CloseReason::Duplicate, Some("git:A")).is_ok());
     }
 
     #[test]

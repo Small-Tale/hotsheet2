@@ -1258,7 +1258,11 @@ Built in the GitLab/Jira increment: both adapters use the same provider-neutral
 routes and qualified identity contract without creating git-store mirrors. GitLab
 maps project issue IIDs, URLs, labels, usernames, and notes; uses project-issue
 pagination and incremental `updated_after` reads; and explicitly declines assignment
-because its write API requires numeric provider-native user IDs. Jira Cloud maps
+because its write API requires numeric provider-native user IDs. It closes an issue only as
+completed: GitLab has no close reason, so a `not_planned`, `obsolete`, `works_as_designed` or
+duplicate close is refused as unsupported (`close_reasons`), and the host refuses the same for
+every provider that reports `close_reasons: false`. A move out of such a source closes it as
+completed (HS2-28BZE5). Jira Cloud maps
 issue keys, browse URLs, ADF descriptions/comments, status categories, priorities,
 types, labels, and account IDs; uses enhanced JQL search with opaque page tokens; and
 declines close/status transitions unless a future connection supplies an explicit

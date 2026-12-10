@@ -924,6 +924,13 @@ pub(crate) fn do_provider_close(
 ) -> Result<ApiTicket, ApiError> {
     let provider = provider_for_close(state, connection_id)?;
     let reason: CloseReason = opt_parse(Some(&req.reason))?.expect("required close reason");
+    // HS2-28BZE5: refuse a reason or duplicate the provider cannot record, before any read.
+    hotsheet_ticketing::provider::check_close_capability(
+        provider.as_ref(),
+        reason,
+        duplicate_of.as_deref(),
+    )
+    .map_err(provider_transfer_error)?;
     let actor = parse_actor(req.actor.as_ref())?;
     let remote = if actor
         .as_ref()

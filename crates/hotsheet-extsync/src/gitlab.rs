@@ -896,9 +896,15 @@ impl TicketProvider for GitLabProvider {
         &self,
         native_id: &str,
         _: Timestamp,
-        _: CloseReason,
-        _: Option<String>,
+        reason: CloseReason,
+        duplicate_of: Option<String>,
     ) -> Result<ApiTicket, ProviderError> {
+        // HS2-28BZE5: GitLab records no close reason; refuse instead of dropping it.
+        hotsheet_ticketing::provider::check_close_capability(
+            self,
+            reason,
+            duplicate_of.as_deref(),
+        )?;
         let response = self.request(
             "PUT",
             &self.endpoint(&format!("issues/{native_id}")),
@@ -1294,6 +1300,50 @@ mod tests {
             },
             fake,
         )
+    }
+
+    /// HS2-28BZE5: GitLab records no close reason, so a `not_planned`, `works_as_designed`, `obsolete` or duplicate
+    /// close is refused before any request instead of reading back as completed; a plain
+    /// completed close still closes the issue.
+    #[test]
+    fn hs2_28bze5_gitlab_refuses_close_reasons_it_cannot_record() {
+        let mut closed = issue(9, "example");
+        closed["state"] = json!("closed");
+        closed["closed_at"] = json!("2026-08-26T00:02:00Z");
+        let fake = Arc::new(Fake {
+            responses: Mutex::new(vec![response(200, closed)].into()),
+            ..Default::default()
+        });
+        let gitlab = provider(fake.clone());
+        assert!(!gitlab.descriptor().capabilities.close_reasons);
+        let at = Timestamp::new("2026-08-26T00:02:00Z");
+        for (reason, duplicate) in [
+            (CloseReason::NotPlanned, None),
+            (CloseReason::WorksAsDesigned, None),
+            (CloseReason::Obsolete, None),
+            (CloseReason::Duplicate, Some("github-main:12".to_owned())),
+            (CloseReason::Completed, Some("github-main:12".to_owned())),
+        ] {
+            assert!(
+                matches!(
+                    gitlab.close("9", at.clone(), reason, duplicate),
+                    Err(ProviderError::Unsupported {
+                        capability: "close_reasons",
+                        ..
+                    })
+                ),
+                "{reason:?}"
+            );
+        }
+        assert!(
+            fake.requests.lock_or_recover().is_empty(),
+            "nothing was written"
+        );
+        let ticket = gitlab.close("9", at, CloseReason::Completed, None).unwrap();
+        assert_eq!(ticket.close_reason, Some(CloseReason::Completed));
+        let requests = fake.requests.lock_or_recover();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].3, Some(json!({"state_event":"close"})));
     }
 
     /// HS2-6QJ59C: GitLab receives a UTC `updated_after` on every page, and rows are
