@@ -337,7 +337,7 @@ function findingsMapping(project, ticket, operation, path, branch, head, shippin
   requireProof(operationName.test(operation), 'findings operation is not a safe identifier');
 }
 
-function handoffMapping(project, common, ticket, operation, path, branch, head, shipping, assignment, batchMember, run) {
+function handoffMapping(project, common, ticket, operation, path, branch, head, shipping, assignment, batchMember, ciFirstPatch, run) {
   requireProof(operationName.test(operation), 'operation is not a safe identifier');
   const recordPath = join(common, 'hotsheet-integrations', hash(ticket.qualified), `${operation}.json`);
   requireProof(existsSync(recordPath), 'durable integration record is missing');
@@ -371,8 +371,15 @@ function handoffMapping(project, common, ticket, operation, path, branch, head, 
   } else {
     // Dispatcher batches have no legacy proposal. Their frozen source commit is in both
     // the coordinator handoff and batch member; require a canonical ticket worktree too.
+    // HS2-KVDCP3: a dispatcher code handoff integrated serially under CI First has no
+    // batch member. The coordinator's frozen handoff commit and the integrator's durable
+    // record (checked above for this exact operation, ticket, source and shipping
+    // commit) are then the two independent writers that name the source commit, as the
+    // handoff and ledger are for a batch. The shipped-patch proof and green covering CI
+    // replace the batch gate, and the archive ref and canonical worktree still bind it.
+    const serialCiFirst = ciFirstPatch && batchMember === false && assignment?.handoff?.kind === 'code';
     requireProof(
-      batchMember?.source_commit === head && assignment?.handoff?.commit === head,
+      assignment?.handoff?.commit === head && (batchMember?.source_commit === head || serialCiFirst),
       'reviewed batch has no exact source commit mapping',
     );
     sourceWorktreeIdentity(project, path, branch, ticket.ticket.slug, run);
@@ -739,7 +746,8 @@ export function cleanup(options, { run = command } = {}) {
   else if (retiredCode)
     retiredCodeMapping(project, common, identity, options.operation, path, branch, head, shipping, assignment, assignments, remote, ci, run);
   else if (options.operation)
-    handoffMapping(project, common, identity, options.operation, path, branch, head, shipping, assignment, batchPassed, run);
+    handoffMapping(project, common, identity, options.operation, path, branch, head, shipping, assignment, batchPassed,
+      ciFirstPatch, run);
   // A CI First direct worktree's shipped patch replaces directMapping's exact ancestry.
   else if (ciFirstPatch) sourceWorktreeIdentity(project, path, branch, slug, run);
   else directMapping(project, path, branch, head, slug, remote, run);

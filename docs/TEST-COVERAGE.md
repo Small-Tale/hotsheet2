@@ -800,6 +800,13 @@ claim, a missing integration record or archive ref, and a non-ticket shipping
 SHA. Other strategies and an unresolved strategy keep the integrator receipt, and
 a batch handoff still needs its smoke receipt without consulting the strategy.
 
+HS2-KVDCP3: the cleanup suite removes a serial CI First dispatcher handoff with
+no proposal and no batch member, mapped by its coordinator handoff commit and
+integration record. It refuses a mismatched handoff commit, a record that names
+another source or shipping commit, a missing record or archive ref, another
+strategy, red CI and an unshipped commit, and a mismatched ledger member still
+refuses when the handoff belongs to a batch.
+
 HS2-2R3W4M: `launch_safety.rs` tests keep the shared Codex daemon scenario on
 Unix, assert its explicit unsupported result elsewhere, and compare isolated Git
 worktree metadata through native path components. The focused and full local Rust

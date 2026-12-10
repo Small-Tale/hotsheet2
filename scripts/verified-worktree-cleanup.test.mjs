@@ -1191,3 +1191,85 @@ test('HS2-77QE0T keeps the integrator receipt for other strategies and batch han
   assert.equal(f.strategyCalls.length, 0);
   assert.equal(existsSync(f.worktree), true);
 });
+
+// HS2-KVDCP3: a dispatcher code handoff integrated serially under CI First has neither a
+// legacy CI proposal nor a batch ledger member.
+function serialDispatcherFixture() {
+  const f = fixture({ restack: true });
+  unlinkSync(f.gate);
+  unlinkSync(f.integratorGate);
+  recordReviewedHandoff(f, { proposal: false });
+  f.strategy(ciFirst);
+  f.options.operation = 'operation';
+  return f;
+}
+
+test('HS2-KVDCP3 removes a serial CI First dispatcher handoff mapped by its handoff and integration record', () => {
+  const f = serialDispatcherFixture();
+  const dry = cleanup({ ...f.options, dryRun: true }, { run: f.run });
+  assert.equal(dry.state, 'verified');
+  assert.equal(dry.proof, 'ci-first-patch');
+  const result = cleanup(f.options, { run: f.run });
+  assert.equal(result.state, 'removed');
+  assert.deepEqual(result.mutations, { worktree: 'removed', branch: 'removed' });
+  assert.equal(existsSync(f.worktree), false);
+  assert.equal(hasBranch(f), false);
+  assert.equal(git(f.project, 'rev-parse', `refs/hotsheet/integration-source/${f.source}`), f.source);
+});
+
+test('HS2-KVDCP3 refuses a serial dispatcher handoff without every independent mapping', () => {
+  for (const condition of ['handoff-commit', 'record-source', 'record-shipping', 'missing-record',
+    'missing-archive', 'not-ci-first', 'red-ci', 'unique-commit']) {
+    const f = serialDispatcherFixture();
+    const recordFile = () => {
+      const qualified = `@${projectId}/${connection}:${native}`;
+      return join(f.common, 'hotsheet-integrations', createHash('sha256').update(qualified).digest('hex'),
+        'operation.json');
+    };
+    const editRecord = (change) => {
+      const record = JSON.parse(readFileSync(recordFile(), 'utf8'));
+      change(record);
+      writeFileSync(recordFile(), JSON.stringify(record));
+    };
+    if (condition === 'handoff-commit') f.handoff('0'.repeat(40));
+    if (condition === 'record-source') editRecord((record) => { record.source_commits = ['0'.repeat(40)]; });
+    if (condition === 'record-shipping') editRecord((record) => { record.shipping_commits = ['0'.repeat(40)]; });
+    if (condition === 'missing-record')
+      rmSync(join(f.common, 'hotsheet-integrations'), { recursive: true, force: true });
+    if (condition === 'missing-archive') git(f.project, 'update-ref', '-d', `refs/hotsheet/integration-source/${f.source}`);
+    if (condition === 'not-ci-first') f.strategy({ preset: 'risk-guided', source: 'project', push_without_receipt: false });
+    if (condition === 'red-ci') f.ci('failure');
+    if (condition === 'unique-commit') {
+      writeFileSync(join(f.worktree, 'later.txt'), 'not shipped\n');
+      git(f.worktree, 'add', 'later.txt');
+      git(f.worktree, 'commit', '-m', `${slug} Add unshipped change`);
+    }
+    const reason = {
+      'handoff-commit': /exact source commit mapping/,
+      'record-source': /integration record does not map/,
+      'record-shipping': /integration record does not map/,
+      'missing-record': /integration record is missing/,
+      'missing-archive': /archive ref|Needed a single revision/,
+      'not-ci-first': /no successful exact-tree local gate in the integrator; CI First proof unavailable/,
+      'red-ci': /covering main CI is failure/,
+      'unique-commit': /source branch has commits whose patch is not on origin\/main/,
+    }[condition];
+    const head = git(f.worktree, 'rev-parse', 'HEAD');
+    for (const dryRun of [true, false])
+      assert.throws(() => cleanup({ ...f.options, dryRun }, { run: f.run }), reason, condition);
+    assert.equal(existsSync(f.worktree), true, condition);
+    assert.equal(git(f.project, 'rev-parse', f.branch), head, condition);
+  }
+});
+
+test('HS2-KVDCP3 keeps the batch member mapping when the handoff belongs to a batch', () => {
+  // A ledger member that names another source commit is never bypassed by the serial rule.
+  const f = fixture({ cherryPick: true, batch: true });
+  recordReviewedHandoff(f, { proposal: false });
+  unlinkSync(f.integratorGate);
+  f.batchEntry.tickets[0].source_commit = '0'.repeat(40);
+  f.strategy(ciFirst);
+  assert.throws(() => cleanup({ ...f.options, operation: 'operation' }, { run: f.run }),
+    /exact source commit mapping/);
+  assert.equal(existsSync(f.worktree), true);
+});
