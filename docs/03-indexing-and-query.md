@@ -641,13 +641,19 @@ One query API, consumed by the server (REST/WS) and the CLI:
 query(filter, sort, text?, paging) -> TicketRow[]
 ```
 
-- **filter:** status set, priority set, category, tags (any/all), up_next (active
+- **filter:** one status, or a built-in status `collection` (`queue`, `archive`, `trash`
+  or `all`), one priority, category, tags (a ticket must carry all of them), up_next (active
   statuses only, so a closed ticket still carrying the flag is not in it; HS2-HT20XB),
   claimed/unclaimed, blocked/unblocked, **store (by `store_id`)**,
   **`close_reason`** (§2.6a — e.g. "closed as not_planned"), **assignee /
   review-requested (by person, incl. "me")** (§10.2), date ranges. These are the
   same dimensions the **custom-view query builder** exposes (HS2-29) — so views can
   filter on the new fields (store / close_reason / assignment).
+  **Disjunctions (HS2-NYJBAZ).** `status`, `priority` and `tags` take no value sets
+  and have no any-of mode; a list such as `status=started,not_started` is rejected
+  with 400. A choice among statuses or tags is an `expr=` disjunction (below):
+  `is:started OR is:not-started`, `tag:a OR tag:b`. Priority has no search term, so a
+  choice among priorities needs one query per priority.
   **Timestamp ranges (HS2-7T5YT7).** Git-backed created, updated, completed and
   verified bounds include the boundary and compare valid RFC3339 values by instant, including
   fractional seconds and equivalent UTC offsets. Date-only and malformed values

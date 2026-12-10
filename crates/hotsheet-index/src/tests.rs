@@ -639,6 +639,95 @@ fn hs2_qzcx05_attachment_globs_match_like_the_file_scan() {
     }
 }
 
+/// HS2-NYJBAZ: docs/03 §3.5 points choices among statuses or tags to `expr` disjunctions
+/// because the `status`/`tags` filters take no sets. The documented examples parse, and the
+/// index and the file scan agree on them. Synthetic data.
+#[test]
+fn hs2_nyjbaz_documented_disjunctions_match_on_both_paths() {
+    use hotsheet_ticketing::saved_views::search_expression;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let now = Timestamp::new("2026-08-19T00:00:00Z");
+    let create = |id: &str, tags: &[&str], status: Option<Status>| {
+        let created = ops::create(
+            &store,
+            ulid(id),
+            "HS",
+            now.clone(),
+            NewTicket {
+                title: format!("Synthetic {id}"),
+                tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        if let Some(status) = status {
+            ops::update(
+                &store,
+                &created.id,
+                now.clone(),
+                TicketPatch {
+                    status: Some(status),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+    };
+    create("01ARZ3NDEKTSV4RRFFQ69G5FN0", &["a"], None);
+    create("01ARZ3NDEKTSV4RRFFQ69G5FN1", &["b"], Some(Status::Started));
+    create(
+        "01ARZ3NDEKTSV4RRFFQ69G5FN2",
+        &["a", "b"],
+        Some(Status::Completed),
+    );
+    create("01ARZ3NDEKTSV4RRFFQ69G5FN3", &["c"], Some(Status::Backlog));
+    let index = Index::open_in_memory("s1").unwrap();
+    index.rebuild_from_store(&store).unwrap();
+
+    let ids = |list: &[&str]| {
+        list.iter()
+            .map(|id| (*id).to_string())
+            .collect::<HashSet<_>>()
+    };
+    let at = now.instant().unwrap();
+    for (text, expected) in [
+        (
+            "is:started OR is:not-started",
+            ids(&["01ARZ3NDEKTSV4RRFFQ69G5FN0", "01ARZ3NDEKTSV4RRFFQ69G5FN1"]),
+        ),
+        (
+            "tag:a OR tag:b",
+            ids(&[
+                "01ARZ3NDEKTSV4RRFFQ69G5FN0",
+                "01ARZ3NDEKTSV4RRFFQ69G5FN1",
+                "01ARZ3NDEKTSV4RRFFQ69G5FN2",
+            ]),
+        ),
+    ] {
+        let q = TicketQuery {
+            expression: Some((
+                text.to_owned(),
+                search_expression(text, at).unwrap_or_else(|error| panic!("{text}: {error}")),
+            )),
+            lifecycle_now: Some(at),
+            ..Default::default()
+        };
+        let indexed = index_ids(&index.query(&q).unwrap());
+        assert_eq!(indexed, ops_ids(&store, &q), "expr={text}");
+        assert_eq!(indexed, expected, "expr={text}");
+    }
+    // The `tags` filter itself stays all-of.
+    let all_of = TicketQuery {
+        tags: vec!["a".into(), "b".into()],
+        ..Default::default()
+    };
+    let indexed = index_ids(&index.query(&all_of).unwrap());
+    assert_eq!(indexed, ops_ids(&store, &all_of));
+    assert_eq!(indexed, ids(&["01ARZ3NDEKTSV4RRFFQ69G5FN2"]));
+}
+
 /// HS2-CC8MBX: the index and the file scan follow one documented rule for title order
 /// (ASCII case folding only), a blocked reason (any whitespace trimmed), `type:` (Unicode
 /// lowercase, runs of spaces or hyphens become one underscore) and lifecycle date bounds (by
