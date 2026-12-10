@@ -77,6 +77,8 @@ pub(crate) enum ConnectionCmd {
     },
     /// Show one connection: its settings, whether its credential is stored, and its bindings.
     Show { id: String },
+    /// List every connection and binding: the same answer as `remote-change list` (HS2-DZ6YRW).
+    List,
     /// Make one cheap real call through the plugin and report the result.
     Test { id: String },
     /// Remove a connection and its credential. Refused while anything is bound to it.
@@ -156,6 +158,7 @@ pub(crate) fn run(cmd: Cmd, _ctx: &Ctx) -> Result<()> {
                 }))
             }
             ConnectionCmd::Show { id } => print(&workflow.show(&id).map_err(fail)?),
+            ConnectionCmd::List => print(&workflow.list().map_err(fail)?),
             ConnectionCmd::Test { id } => {
                 let report = workflow.test(&id).map_err(fail)?;
                 print(&serde_json::to_value(&report)?)?;

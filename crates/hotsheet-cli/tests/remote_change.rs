@@ -187,6 +187,14 @@ fn hs2_bwjwwx_the_ably_plugin_is_listed_and_a_connection_is_added_bound_listed_a
 
     let listed = run(&home, &["list"]);
     assert_eq!(listed.json["bindings"].as_array().unwrap().len(), 2);
+    // HS2-DZ6YRW: `connection list` is the same listing, byte for byte.
+    let connection_list = run(&home, &["connection", "list"]);
+    assert!(
+        connection_list.ok,
+        "{}{}",
+        connection_list.stdout, connection_list.stderr
+    );
+    assert_eq!(connection_list.stdout, listed.stdout);
     assert_eq!(
         listed.json["connections"][0]["bindings"][1]["refs"][0], "refs/heads/*",
         "the default follows branches, not tags"
