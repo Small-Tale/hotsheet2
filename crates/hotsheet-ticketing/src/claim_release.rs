@@ -182,6 +182,10 @@ pub(crate) enum TicketAcquisition {
     Unconfirmed,
 }
 
+/// HS2-24GVA4: the first pause before observing again after an update another in-flight update
+/// refused; it doubles with each attempt (25, 50, 100 and 200 ms at most).
+const CONTENDED_UPDATE_BACKOFF: std::time::Duration = std::time::Duration::from_millis(25);
+
 pub(crate) fn acquire(
     cas: &GitRefCas,
     identity: ClaimAttempt,
@@ -190,7 +194,7 @@ pub(crate) fn acquire(
     can_admit: bool,
 ) -> Result<TicketAcquisition, CasError> {
     let claim_ref = identity.claim_ref();
-    for _ in 0..gitref_cas::ATTEMPTS {
+    for attempt in 0..gitref_cas::ATTEMPTS {
         let current = cas.read(&claim_ref)?;
         if let Some((_, holder)) = &current
             && (holder.claim_id == marker.claim_id || holder.is_live(now))
@@ -255,6 +259,18 @@ pub(crate) fn acquire(
             return Ok(TicketAcquisition::Claim(Acquired::Won(confirmed.clone())));
         }
         if attempted {
+            // HS2-24GVA4: a refused update that left both refs exactly as they were changed
+            // nothing. It met another update in flight, typically a second clone's claim of
+            // the same ticket still holding the remote ref lock. Observe again shortly, when
+            // that update has either landed (and its holder refuses this claim) or gone,
+            // rather than reporting an unverifiable update.
+            let unchanged = next_record.is_none()
+                && current.as_ref().map(|(oid, _)| oid)
+                    == next_current.as_ref().map(|(oid, _)| oid);
+            if unchanged {
+                std::thread::sleep(CONTENDED_UPDATE_BACKOFF * (1u32 << attempt));
+                continue;
+            }
             if let Some((_, holder)) = next_current
                 && holder.claim_id != marker.claim_id
                 && holder.is_live(now)

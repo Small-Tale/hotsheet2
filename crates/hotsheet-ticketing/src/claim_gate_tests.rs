@@ -2805,3 +2805,61 @@ fn hs2_92bv6r_unprojected_local_claim_is_reported_without_releasing_history() {
         }
     }
 }
+
+/// HS2-24GVA4: a claim whose paired update meets another update still holding the remote ref
+/// lock (a second clone's claim of the same ticket, mid-push) changed nothing. It observes
+/// again and claims once that update is gone, instead of failing as "could not be verified".
+/// A receive-pack wrapper releases the lock right after the first, refused push.
+#[cfg(unix)]
+#[test]
+fn hs2_24gva4_a_claim_refused_by_an_update_in_flight_observes_again() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = fleet(1, OfflinePolicy::FailClosed);
+    let id = f.tickets[0];
+    let lock = f.bare.join(format!("refs/hotsheet/claims/{id}.lock"));
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    std::fs::write(&lock, "").unwrap();
+    let pushes = f._dir.path().join("pushes");
+    let wrapper = f._dir.path().join("release-after-first-push");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nprintf 'push\\n' >> '{pushes}'\ngit receive-pack \"$@\"\nstatus=$?\nrm -f '{lock}'\nexit $status\n",
+            pushes = pushes.display(),
+            lock = lock.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    git(
+        f.a.root(),
+        &[
+            "config",
+            "remote.origin.receivepack",
+            wrapper.to_str().unwrap(),
+        ],
+    );
+    let claimed = claim(&f.a, &id, "worker-a").unwrap();
+    let attempt = attempt_id(&claimed, "worker-a").unwrap().to_string();
+    assert_eq!(marker(&f, &id).unwrap().claim_id, attempt);
+    let pushes = std::fs::read_to_string(&pushes).unwrap();
+    assert_eq!(
+        pushes.lines().count(),
+        2,
+        "one refused push, then the claim"
+    );
+    // A lock that never goes away still ends in a refusal, after the bounded attempts.
+    git(
+        f.a.root(),
+        &["config", "--unset", "remote.origin.receivepack"],
+    );
+    let other = fleet(1, OfflinePolicy::FailClosed);
+    let stuck = other
+        .bare
+        .join(format!("refs/hotsheet/claims/{}.lock", other.tickets[0]));
+    std::fs::create_dir_all(stuck.parent().unwrap()).unwrap();
+    std::fs::write(&stuck, "").unwrap();
+    assert!(claim(&other.a, &other.tickets[0], "worker-a").is_err());
+    assert!(marker(&other, &other.tickets[0]).is_none());
+}
