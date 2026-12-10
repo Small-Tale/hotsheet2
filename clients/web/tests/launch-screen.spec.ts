@@ -61,11 +61,13 @@ test('a remote browser sees the generic server phase until the pairing screen mo
       await route.fulfill({ response, body: html });
     },
   );
+  // HS2-BMZV1D: a host without the start route (a remote device, an older host) leaves the page the
+  // generic phase. The dev host now answers the route itself (HS2-EVNG66), so model its absence.
+  await page.route('**/__hotsheet/server-start*', (route) => route.fulfill({ status: 404, body: '' }));
   // A fresh launch's host answers the session check only once its server has started.
   const session = await hold(page, '**/__hotsheet/remote-auth/me');
   await page.goto('/');
   await session.requested;
-  // HS2-BMZV1D: the start route is host-only, so a remote device keeps the generic phase.
   await expect(launchScreen(page)).toHaveAttribute('data-launch-phase', 'starting');
   await expect(page.getByRole('status').getByText('Starting the Hot Sheet server…')).toBeVisible();
   await expect(launchProgress(page)).toHaveAttribute('aria-valuenow', '3');
@@ -186,10 +188,16 @@ test('HS2-C10P75 an early rejection shows the failure screen until the first mou
       '<meta name="hotsheet-browser-auth" content="remote">',
     ),
   );
+  // The start reached the server wait; the bridge names its real phase there (HS2-BMZV1D). The test
+  // host's server is already up, so its own answer would be idle: script the waiting phase (HS2-EVNG66).
+  await page.route('**/__hotsheet/server-start*', (route) => {
+    const after = new URL(route.request().url()).searchParams.get('after');
+    // Held like a real long poll after the first answer, until the page aborts it.
+    return after === null ? route.fulfill({ json: { revision: 1, phase: 'starting' } }) : new Promise<void>(() => {});
+  });
   const session = await hold(page, '**/__hotsheet/remote-auth/me');
   await page.goto('/');
   await session.requested;
-  // The start reached the server wait; the bridge names its real phase there (HS2-BMZV1D).
   await expect(launchScreen(page)).toHaveAttribute(
     'data-launch-phase',
     /^(?:server|finding|starting|joining|connecting)$/u,
