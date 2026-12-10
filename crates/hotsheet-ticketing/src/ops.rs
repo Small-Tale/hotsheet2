@@ -3017,6 +3017,11 @@ pub fn move_ticket(
         // Destination: same ULID, destination slug; it's the live instance.
         let mut moved = orig.clone();
         moved.slug = derive_slug(id, &dest_prefix);
+        // HS2-0JG1S0 (docs/02 §2.13, docs/36 §36.14): a move ends a live claim. The claim
+        // was granted by the source store's backend; the destination never granted it, so
+        // carrying it would leave a frontmatter claim no destination marker backs. The
+        // holder claims again in the destination if it keeps working.
+        end_claim(&mut moved, &now);
         moved.updated_at = now.clone();
         moved.moved_to_store = None;
         moved.moved_at = None;
@@ -3033,10 +3038,12 @@ pub fn move_ticket(
         }
         tombstone.moved_to_store = Some(dest_id.to_string());
         tombstone.moved_at = Some(now.clone());
-        tombstone.updated_at = now;
         tombstone.up_next = false;
         // HS2-BY7MKY: a tombstone holds no live claim, its ETA and worker label included.
-        clear_claim_fields(&mut tombstone);
+        // HS2-0JG1S0: the Release event dated with this write lets `claim_gate::after_write`
+        // delete the source store's marker, as every other claim-ending write does.
+        end_claim(&mut tombstone, &now);
+        tombstone.updated_at = now;
         src.write_ticket_committing(&tombstone)?;
         // The attachments now live in the destination; drop the source working-tree copy
         // (git history still retains them — that's the retention caveat).

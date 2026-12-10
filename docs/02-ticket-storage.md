@@ -1715,6 +1715,10 @@ references survive a move):
   browsing the source (or its history) can follow the pointer.
 - The **index** resolves a ULID to its single **live** instance (the non-tombstone),
   keying rows by `(store_id, id)` and excluding `moved` rows from ticket lists.
+- A **live claim ends** with the move (HS2-0JG1S0). Both copies record a release
+  dated with the move. A source store bound to a claim backend deletes its marker
+  (docs/36 §36.14). The destination starts unclaimed, because its own backend never
+  granted that claim, and the holder claims it again there to keep working.
 
 **The retention caveat — say it out loud (security-relevant).** Because git never
 forgets, **moving a ticket _out_ of a shared/remote store does NOT remove it from

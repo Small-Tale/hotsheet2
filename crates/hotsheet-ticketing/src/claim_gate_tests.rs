@@ -511,6 +511,70 @@ fn hs2_wjf0d8_renew_and_release_mirror_the_marker_and_terminal_states_release_it
 }
 
 #[test]
+fn hs2_0jg1s0_moving_a_claimed_ticket_between_bound_stores_ends_the_claim_on_both_sides() {
+    let source = fleet(1, OfflinePolicy::FailClosed);
+    let destination = fleet(0, OfflinePolicy::FailClosed);
+    let id = source.tickets[0];
+    let claimed = claim(&source.a, &id, "worker-a").unwrap();
+    let attempt = attempt_id(&claimed, "worker-a").unwrap();
+    assert!(marker(&source, &id).is_some());
+
+    let outcome = ops::move_ticket(
+        &source.a,
+        &destination.a,
+        &id,
+        "synthetic-destination",
+        now(),
+    )
+    .unwrap();
+
+    // The source write ended the claim with a Release, so its marker is gone.
+    assert!(
+        marker(&source, &id).is_none(),
+        "the move deletes the source marker"
+    );
+    let tombstone = source.a.read_ticket(&id).unwrap();
+    assert_eq!(tombstone.status, Status::Moved);
+    assert!(tombstone.claimed_by.is_none());
+    let last = tombstone.claim_history.last().unwrap();
+    assert_eq!(
+        (last.kind, last.worker.as_str()),
+        (ClaimEventKind::Release, "worker-a")
+    );
+
+    // The destination starts unclaimed, so no frontmatter claim lacks a marker.
+    let moved = destination.a.read_ticket(&id).unwrap();
+    assert_eq!(moved, outcome.moved);
+    assert!(moved.claimed_by.is_none());
+    assert!(moved.claim_lease_expires_at.is_none());
+    assert_eq!(
+        moved.claim_history.last().map(|e| e.kind),
+        Some(ClaimEventKind::Release)
+    );
+    assert!(marker(&destination, &id).is_none());
+
+    // The old attempt is over: renewing it is refused as not claimed, not as a lost
+    // shared claim, and the holder claims again through the destination's backend.
+    let refused = ops::renew(&destination.a, &id, now(), lease(30), "worker-a").unwrap_err();
+    assert!(
+        !matches!(refused, OpError::ClaimUnavailable { .. }),
+        "{refused:?}"
+    );
+    let reclaimed = claim(&destination.a, &id, "worker-a").unwrap();
+    let new_attempt = attempt_id(&reclaimed, "worker-a").unwrap();
+    assert_ne!(new_attempt, attempt);
+    assert_eq!(
+        marker(&destination, &id).unwrap().claim_id,
+        new_attempt.to_string()
+    );
+    ops::renew(&destination.a, &id, now(), lease(60), "worker-a").unwrap();
+    assert!(
+        claim(&destination.b, &id, "worker-b").is_err(),
+        "the destination's other clone cannot claim the moved ticket"
+    );
+}
+
+#[test]
 fn hs2_wjf0d8_offline_fail_closed_claims_nothing() {
     let f = fleet(1, OfflinePolicy::FailClosed);
     let id = f.tickets[0];
