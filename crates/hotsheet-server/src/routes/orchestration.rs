@@ -1229,7 +1229,11 @@ impl AppState {
                 };
                 let _stop = tasks.on_stop(waiter.cancel_handle());
                 while !watcher.is_stopping() {
-                    if waiter.wait(FOLLOWER_RECHECK) && !watcher.is_stopping() {
+                    let changed = {
+                        let _idle = tasks.idle();
+                        waiter.wait(FOLLOWER_RECHECK)
+                    };
+                    if changed && !watcher.is_stopping() {
                         announce_terminal_orchestrator(&watcher, "");
                     }
                 }
@@ -1293,6 +1297,8 @@ impl AppState {
                                 .push_target_lines_now(&mut pushed)
                                 .is_ok_and(|report| !report.destinations.is_empty());
                         }
+                        // HS2-56C66H: idle while it waits, so a stop can be measured from rest.
+                        let _idle = tasks.idle();
                         match &waiter {
                             Some(waiter) => {
                                 let _ = waiter.wait(FOLLOWER_RECHECK);
@@ -1339,12 +1345,16 @@ impl AppState {
                         .as_ref()
                         .map(|waiter| tasks.on_stop(waiter.cancel_handle()));
                     while !state.is_stopping() {
-                        match &waiter {
-                            Some(waiter) => {
-                                let _ = waiter.wait(FOLLOWER_RECHECK);
-                            }
-                            None => {
-                                tasks.wait_stop(FOLLOWER_RECHECK);
+                        // HS2-56C66H: idle while it waits, so a stop can be measured from rest.
+                        {
+                            let _idle = tasks.idle();
+                            match &waiter {
+                                Some(waiter) => {
+                                    let _ = waiter.wait(FOLLOWER_RECHECK);
+                                }
+                                None => {
+                                    tasks.wait_stop(FOLLOWER_RECHECK);
+                                }
                             }
                         }
                         if state.is_stopping() {

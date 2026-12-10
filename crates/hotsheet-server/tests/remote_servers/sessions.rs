@@ -1148,6 +1148,16 @@ async fn hs2_492nhe_shutdown_interrupts_idle_orchestration_followers() {
     std::fs::write(signal.join("token"), "synthetic-start").unwrap();
     assert!(terminal_orchestrator_within(&mut events, Duration::from_secs(15)).await);
     assert_eq!(host.orchestration_tasks().threads().running(), 4);
+    // HS2-56C66H: measure the shutdown from rest. A follower still in its first pass (its
+    // runtime and the first automation pass can take seconds on a loaded machine) cannot
+    // be interrupted, so wait until all four are parked in their waits.
+    let threads = host.orchestration_tasks().threads().clone();
+    assert!(
+        tokio::task::spawn_blocking(move || threads.wait_idle(4, Duration::from_secs(30)))
+            .await
+            .unwrap(),
+        "the four followers never rested at once"
+    );
 
     let report = host
         .shutdown_orchestration(Duration::from_millis(650))

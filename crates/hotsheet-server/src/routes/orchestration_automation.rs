@@ -66,6 +66,8 @@ impl AppState {
                         .next_wake_ms
                         .map(|at| std::time::Duration::from_millis(at.saturating_sub(now_ms())))
                         .map_or(AUTOMATION_RECHECK, |until| until.min(AUTOMATION_RECHECK));
+                    // HS2-56C66H: idle while it waits, so a stop can be measured from rest.
+                    let _idle = tasks.idle();
                     match &waiter {
                         Some(waiter) => {
                             let _ = waiter.wait(wait);

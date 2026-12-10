@@ -46,7 +46,22 @@ struct TaskState {
     stopping: bool,
     /// Threads started and not yet ended.
     live: usize,
+    /// HS2-56C66H: threads parked in their wait between passes, as marked by [`Idle`].
+    idle: usize,
     handles: Vec<JoinHandle<()>>,
+}
+
+/// HS2-56C66H: marks a thread idle (parked in its wait, between passes) until it drops.
+/// A shutdown that starts while every thread is idle only has to interrupt waits.
+#[must_use = "the thread is idle only while this is held"]
+pub struct Idle(Arc<RuntimeTasks>);
+
+impl Drop for Idle {
+    fn drop(&mut self) {
+        let mut state = self.0.lock();
+        state.idle = state.idle.saturating_sub(1);
+        self.0.changed.notify_all();
+    }
 }
 
 /// How a [`RuntimeTasks::shutdown`] ended.
@@ -137,6 +152,26 @@ impl RuntimeTasks {
     /// Threads started and not yet ended.
     pub fn running(&self) -> usize {
         self.lock().live
+    }
+
+    /// HS2-56C66H: mark the calling thread idle while it waits for its next pass; hold
+    /// the result across the wait.
+    pub fn idle(self: &Arc<Self>) -> Idle {
+        self.lock().idle += 1;
+        self.changed.notify_all();
+        Idle(self.clone())
+    }
+
+    /// HS2-56C66H: wait up to `timeout` until at least `count` threads are idle at once.
+    /// Returns whether they are. For a caller that must measure a shutdown from rest
+    /// rather than from the middle of a pass (a test).
+    pub fn wait_idle(&self, count: usize, timeout: Duration) -> bool {
+        let state = self.lock();
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(state, timeout, |state| state.idle < count)
+            .unwrap_or_else(PoisonError::into_inner);
+        state.idle >= count
     }
 
     /// Start a named thread this owner keeps. Refused once the owner is stopping, so
@@ -269,6 +304,42 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const PROMPT: Duration = Duration::from_secs(5);
+
+    /// HS2-56C66H: the idle gauge counts threads parked in their waits, wakes a waiter
+    /// when enough are, and drops a thread out of it as soon as it leaves its wait.
+    #[test]
+    fn hs2_56c66h_wait_idle_follows_threads_in_and_out_of_their_waits() {
+        let tasks = Arc::new(RuntimeTasks::default());
+        assert!(!tasks.wait_idle(1, Duration::ZERO));
+        let release = Arc::new((Mutex::new(false), Condvar::new()));
+        for _ in 0..2 {
+            let release = Arc::clone(&release);
+            let owner = Arc::clone(&tasks);
+            tasks
+                .spawn("idle", move || {
+                    let _idle = owner.idle();
+                    let (lock, woken) = &*release;
+                    let guard = lock.lock().unwrap();
+                    let _guard = woken.wait_while(guard, |released| !*released).unwrap();
+                })
+                .unwrap();
+        }
+        assert!(tasks.wait_idle(2, PROMPT), "both threads rest");
+        assert!(
+            !tasks.wait_idle(3, Duration::ZERO),
+            "never more than are resting"
+        );
+        {
+            let (lock, woken) = &*release;
+            *lock.lock().unwrap() = true;
+            woken.notify_all();
+        }
+        assert_eq!(tasks.shutdown(PROMPT).outstanding, 0);
+        assert!(
+            !tasks.wait_idle(1, Duration::ZERO),
+            "an ended thread is not idle"
+        );
+    }
 
     #[test]
     fn hs2_h1cssn_shutdown_wakes_and_joins_every_waiting_thread() {
