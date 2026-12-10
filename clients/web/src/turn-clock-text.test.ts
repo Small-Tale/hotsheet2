@@ -73,4 +73,26 @@ describe('running-turn clock text (HS2-AP0W1V)', () => {
     first = 'z';
     expect(text.advance()).toBe(true);
   });
+  it('reports a stale plain value without advancing the bound values (HS2-BWXC69)', () => {
+    const text = createTurnClockText();
+    let reads = 0,
+      state = 'working';
+    const bound = text.live(() => {
+      reads += 1;
+      return state;
+    });
+    expect(bound.value).toBe('working');
+    text.beginRender();
+    text.fixed(() => state);
+    const before = reads;
+    expect(text.stale()).toBe(false);
+    state = 'tool';
+    expect(text.stale()).toBe(true);
+    // Checking is read-only: no clock tick re-ran the bound value.
+    expect(bound.value).toBe('working');
+    expect(reads).toBe(before);
+    text.beginRender();
+    text.fixed(() => state);
+    expect(text.stale()).toBe(false);
+  });
 });

@@ -702,6 +702,27 @@ the 4x search run's CPU profile, Kerf `morph` takes 1231 ms (KF-D1C1ME), and Ker
 287 ms, `followConversationEnd` 238 ms) are HS2-4MBA30. A title-clip observer on `document.body` also
 re-measures titles on every stream chunk (HS2-8R0NV7).
 
+HS2-BWXC69 (2026-12-09) stops a tool step from rendering the app. A turn event that changes only the
+running turn's progress text and timing, or an output chunk stamped with a changed in-flight tool,
+now updates the progress line, summaries and bubble in place. The app renders only when a plain
+value the last render recorded goes stale, for example when the line switches between working and
+a running tool. The profile gained a `tools` stream: server-stamped output and tool steps
+alternating every 50 ms, with no usage, since providers report usage once per turn. Same run, 4x CPU:
+
+| Tool-steps stream (4x CPU) | Measure                               | Before                 | After                 |
+| -------------------------- | ------------------------------------- | ---------------------- | --------------------- |
+| Details editor             | Render scheduler flushes              | 33 (3578 ms)           | 0                     |
+| Details editor             | Long frames ≥50 ms                    | 34 (4947 ms)           | 1 (119 ms, autosave)  |
+| Details editor             | Main-thread tasks per key             | 93.1 ms                | 32.2 ms               |
+| Details editor             | Event Timing keydown p50 / p90 / max  | 32 / 48 / 48 ms        | 24 / 32 / 32 ms       |
+| Search field               | Render scheduler flushes              | 31 (2717 ms)           | 0                     |
+| Search field               | Long frames ≥50 ms                    | 35 (3543 ms)           | 4 (352 ms)            |
+| Search field               | Keydown-to-next-frame p50 / p95 / max | 13.5 / 24.6 / 111.4 ms | 15.4 / 24.6 / 89.5 ms |
+| Search field               | Event Timing keydown p50 / p90 / max  | 40 / 48 / 136 ms       | 24 / 32 / 80 ms       |
+
+The `activity` stream, which adds a usage event every third step, still renders on each usage
+event (29–30 flushes), as intended: usage changes the message's footer structure.
+
 ## Server CPU on the maintainer host (HS2-MWZWGZ)
 
 Measured 2026-12-08 on the maintainer's own `hotsheet-server` (local-host-snapshot launcher),

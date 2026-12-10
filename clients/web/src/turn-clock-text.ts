@@ -17,6 +17,11 @@ export interface TurnClockText {
   fixed<T>(read: () => T): T;
   /** Advance the clock. Returns whether a plain value from the last render changed, so the app must render. */
   advance(): boolean;
+  /**
+   * Whether a plain value from the last render changed, without advancing the clock (HS2-BWXC69):
+   * a turn event that changed only bound text needs no app render.
+   */
+  stale(): boolean;
 }
 
 export function createTurnClockText(): TurnClockText {
@@ -39,6 +44,9 @@ export function createTurnClockText(): TurnClockText {
     },
     advance() {
       clock.value += 1;
+      return recorded.some((stale) => stale());
+    },
+    stale() {
       return recorded.some((stale) => stale());
     },
   };

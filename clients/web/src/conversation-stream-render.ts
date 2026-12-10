@@ -70,6 +70,39 @@ export function streamedContentOnly(
   return changed;
 }
 
+/**
+ * Whether `previous` to `next` changes only the running turn's progress text and timing
+ * (HS2-BWXC69): a `native_activity` event or another stamped turn event that adds no message.
+ * The chat shows those through value holes over the conversation state (the progress line, the
+ * dialog header's short progress, the tab or tile summary; HS2-AP0W1V), so such a change needs the
+ * app render only when a plain value the last render recorded went stale.
+ */
+export function liveTurnChangeOnly(previous: ConversationState | undefined, next: ConversationState): boolean {
+  if (!previous || previous === next || previous.messages !== next.messages) return false;
+  const keys = new Set([...Object.keys(previous), ...Object.keys(next)]) as Set<keyof ConversationState>;
+  for (const key of keys)
+    if (key !== 'progress' && key !== 'turnTiming' && !Object.is(previous[key], next[key])) return false;
+  return true;
+}
+
+/**
+ * The streaming message's id when `previous` to `next` adds only streamed text apart from the
+ * running turn's progress text and timing (HS2-BWXC69): a server stamps every output chunk with the
+ * tool in flight, which the progress line shows through value holes.
+ */
+export function streamedContentApartFromTurn(
+  previous: ConversationState | undefined,
+  next: ConversationState,
+): string | undefined {
+  if (!previous) return undefined;
+  const neutral: ConversationState = { ...next };
+  if (Object.hasOwn(previous, 'progress')) neutral.progress = previous.progress;
+  else delete neutral.progress;
+  if (Object.hasOwn(previous, 'turnTiming')) neutral.turnTiming = previous.turnTiming;
+  else delete neutral.turnTiming;
+  return streamedContentOnly(previous, neutral);
+}
+
 /** The text each stream host last showed, so an unchanged host is never re-rendered. */
 const renderedContent = new WeakMap<Element, string>();
 

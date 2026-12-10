@@ -6,7 +6,7 @@ import {
   type ConversationState,
   EMPTY_CONVERSATION,
 } from './ai-conversation';
-import { streamedContentOnly } from './conversation-stream-render';
+import { liveTurnChangeOnly, streamedContentApartFromTurn, streamedContentOnly } from './conversation-stream-render';
 
 const output = (content: string, files?: unknown[]) => ({
   type: 'output' as const,
@@ -91,5 +91,93 @@ describe('streamedContentOnly (HS2-G2AN7J)', () => {
     expect(streamedContentOnly(next, next)).toBeUndefined();
     // A message that is not the active one (a finished turn's) is never streamed in place.
     expect(streamedContentOnly(streaming, { ...next, activeAssistantId: undefined })).toBeUndefined();
+  });
+});
+
+describe('liveTurnChangeOnly (HS2-BWXC69)', () => {
+  const activity = (summary: string) => ({ type: 'native_activity' as const, source: 'codex', payload: { summary } });
+
+  it('accepts tool steps that change only the progress text and stamped timing, repeatedly', () => {
+    let state = applyConversationEvent(running(), output('Streaming'), 'turn-1', { at_ms: 2_000 }, 2_000);
+    for (let index = 0; index < 4; index += 1) {
+      const next = applyConversationEvent(
+        state,
+        activity(`Step ${index}`),
+        'turn-1',
+        { at_ms: 3_000 + index, in_flight_tool: { name: index % 2 ? 'Bash' : 'Read', started_at_ms: 3_000, count: 1 } },
+        3_000 + index,
+      );
+      expect(next.progress).toBe(`Step ${index}`);
+      expect(liveTurnChangeOnly(state, next)).toBe(true);
+      state = next;
+    }
+    // An unstamped activity changes only the last-activity time.
+    expect(
+      liveTurnChangeOnly(state, applyConversationEvent(state, activity('Step 9'), 'turn-1', undefined, 9_000)),
+    ).toBe(true);
+  });
+
+  it('refuses anything a render must show: text, usage, a new turn, an error, done, or no previous state', () => {
+    const state = applyConversationEvent(running(), output('Streaming'), 'turn-1', { at_ms: 2_000 }, 2_000);
+    expect(
+      liveTurnChangeOnly(state, applyConversationEvent(state, output(' more'), 'turn-1', { at_ms: 2_100 }, 2_100)),
+    ).toBe(false);
+    expect(
+      liveTurnChangeOnly(
+        state,
+        applyConversationEvent(state, { type: 'usage', tokens_in: 10, tokens_out: 5 }, 'turn-1', undefined, 2_200),
+      ),
+    ).toBe(false);
+    expect(
+      liveTurnChangeOnly(
+        state,
+        applyConversationEvent(state, { type: 'done', reason: 'completed' }, 'turn-1', undefined, 2_300),
+      ),
+    ).toBe(false);
+    expect(liveTurnChangeOnly(state, { ...state, error: 'The provider failed.' })).toBe(false);
+    expect(liveTurnChangeOnly(state, { ...state, activity: [] })).toBe(false);
+    expect(liveTurnChangeOnly(undefined, state)).toBe(false);
+    expect(liveTurnChangeOnly(state, state)).toBe(false);
+    // Equal-looking messages in a new array are a structural change.
+    expect(liveTurnChangeOnly(state, { ...state, messages: [...state.messages], progress: 'x' })).toBe(false);
+  });
+});
+
+describe('streamedContentApartFromTurn (HS2-BWXC69)', () => {
+  const tool = (name: string, at: number) => ({ at_ms: at, in_flight_tool: { name, started_at_ms: at, count: 1 } });
+
+  it('names the streaming message for a chunk stamped with a changed in-flight tool, chunk after chunk', () => {
+    let state = applyConversationEvent(running(), output('Streaming'), 'turn-1', tool('Read', 2_000), 2_000);
+    const id = activeId(state);
+    for (const [index, name] of ['Bash', 'Grep', 'Bash'].entries()) {
+      const next = applyConversationEvent(state, output(` part ${index}`), 'turn-1', tool(name, 3_000 + index), 3_000);
+      // The plain check refuses it, because the in-flight tool changed.
+      expect(streamedContentOnly(state, next)).toBeUndefined();
+      expect(streamedContentApartFromTurn(state, next)).toBe(id);
+      state = next;
+    }
+  });
+
+  it('still refuses structure: the first chunk, usage, completion, or no previous state', () => {
+    const empty = running();
+    const first = applyConversationEvent(empty, output('Start'), 'turn-1', tool('Read', 2_000), 2_000);
+    expect(streamedContentApartFromTurn(empty, first)).toBeUndefined();
+    expect(streamedContentApartFromTurn(undefined, first)).toBeUndefined();
+    const usage = applyConversationEvent(
+      first,
+      { type: 'usage', tokens_in: 3, tokens_out: 1 },
+      'turn-1',
+      undefined,
+      2_100,
+    );
+    expect(streamedContentApartFromTurn(first, usage)).toBeUndefined();
+    const done = applyConversationEvent(first, { type: 'done', reason: 'completed' }, 'turn-1', undefined, 2_200);
+    expect(streamedContentApartFromTurn(first, done)).toBeUndefined();
+    // A previous state without timing keeps the comparison on the message alone.
+    const untimed: ConversationState = { ...first };
+    delete untimed.turnTiming;
+    delete untimed.progress;
+    const more = applyConversationEvent(untimed, output(' more'), 'turn-1', tool('Bash', 2_300), 2_300);
+    expect(streamedContentApartFromTurn(untimed, more)).toBe(activeId(first));
   });
 });

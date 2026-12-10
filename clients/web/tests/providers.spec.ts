@@ -45089,6 +45089,115 @@ test('advances a running turn clock without re-rendering the app each second (HS
   await expect.poll(async () => (await renderMetrics(page))?.passes ?? 0).toBeGreaterThan(0);
 });
 
+// HS2-BWXC69: a tool-using turn's activity events change only the progress line's text and the turn's
+// timing, which are value holes; they used to render the whole app every 80 ms while the chat was open.
+test('updates a running turn tool step without re-rendering the app (HS2-BWXC69)', async ({ page }) => {
+  await mockProject(page);
+  let connectionId: string | undefined,
+    cursor = 0;
+  const sockets: import('@playwright/test').WebSocketRoute[] = [];
+  await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
+  page.on('request', (request) => {
+    const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
+    if (match && request.method() === 'POST') connectionId = decodeURIComponent(match[1]);
+  });
+  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
+    sockets.push(route);
+    route.onClose(() => {
+      const index = sockets.indexOf(route);
+      if (index >= 0) sockets.splice(index, 1);
+    });
+  });
+  await page.goto('/');
+  await openMockedProject(page);
+  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+  const drawer = page.locator('[data-component="terminal-drawer"]');
+  await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+  await drawer.locator('[data-terminal-drawer-create]').getByText('AI Chat').click();
+  const composer = drawer.getByRole('textbox', { name: 'Message Codex' });
+  await composer.fill('Use some tools before answering');
+  await composer.press('Enter');
+  await expect.poll(() => connectionId).toBeTruthy();
+  const line = drawer.locator('.ai-conversation__composer .ai-conversation__turn-progress');
+  await expect(line).toHaveAttribute('data-state', 'working');
+  const step = (summary: string, tool?: { name: string; count: number }) => {
+    cursor += 1;
+    const now = Date.now();
+    sockets[0].send(
+      JSON.stringify({
+        cursor,
+        store: '/work/demo.hs2',
+        kind: 'turn_event',
+        id: connectionId,
+        slug: 'codex',
+        turn: {
+          connection_id: connectionId,
+          at_ms: now,
+          ...(tool ? { in_flight_tool: { name: tool.name, started_at_ms: now, count: tool.count } } : {}),
+          event: { type: 'native_activity', source: 'codex', payload: { summary } },
+        },
+      }),
+    );
+  };
+  // The first tool changes the line's state from working to tool, a structural change that renders.
+  step('Reading the ticket', { name: 'Read', count: 1 });
+  await expect(line).toHaveAttribute('data-state', 'tool');
+  await expect(line).toContainText('Running Read');
+  await page.waitForTimeout(1_200);
+  await resetRenderMetrics(page);
+  await line.evaluate((element) => {
+    (window as typeof window & { __toolLine?: Element }).__toolLine = element;
+  });
+  // Further tool steps, every 60 ms as a busy turn reports them, only rewrite the bound text.
+  const tools = ['Bash', 'Grep', 'Edit', 'Bash', 'Read', 'Grep'];
+  for (const [index, name] of tools.entries()) {
+    step(`Step ${index}`, { name, count: index === tools.length - 1 ? 2 : 1 });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+  await expect(line).toContainText('Running Grep +1');
+  await expect(line).toContainText('last activity just now');
+  // Answer text stamped with a changed in-flight tool fills its own bubble and rewrites the line.
+  const answer = (content: string, name: string) => {
+    cursor += 1;
+    const now = Date.now();
+    sockets[0].send(
+      JSON.stringify({
+        cursor,
+        store: '/work/demo.hs2',
+        kind: 'turn_event',
+        id: connectionId,
+        slug: 'codex',
+        turn: {
+          connection_id: connectionId,
+          at_ms: now,
+          in_flight_tool: { name, started_at_ms: now, count: 1 },
+          event: { type: 'output', content, truncated: false },
+        },
+      }),
+    );
+  };
+  answer('Partial answer.', 'Edit');
+  // The first chunk replaces the awaiting spinner, a structural render; later chunks are not.
+  const bubble = drawer.locator('[data-conversation-stream]');
+  await expect(bubble).toContainText('Partial answer.');
+  await page.waitForTimeout(1_200);
+  await resetRenderMetrics(page);
+  answer(' More of it.', 'Bash');
+  answer(' And the rest.', 'Read');
+  await expect(bubble).toContainText('And the rest.');
+  await expect(line).toContainText('Running Read');
+  expect((await renderMetrics(page))?.passes).toBe(0);
+  expect(
+    await line.evaluate((element) => element === (window as typeof window & { __toolLine?: Element }).__toolLine),
+  ).toBe(true);
+  // The tool finishing returns the line to working: its state is structure, so that still renders.
+  step('Thinking');
+  await expect(line).toHaveAttribute('data-state', 'working');
+  expect((await renderMetrics(page))?.passes ?? 0).toBeGreaterThan(0);
+});
+
 test('keeps an accepted new conversation turn streaming after an older idle connection snapshot resolves (HS2-AZVE3P)', async ({
   page,
 }) => {

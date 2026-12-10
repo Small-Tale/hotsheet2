@@ -488,7 +488,7 @@ function conversationDriveFixture(store: string) {
     cursor = 0,
     turns = 0,
     chunks = 0,
-    streamKind: 'text' | 'activity' = 'text',
+    streamKind: 'text' | 'activity' | 'tools' = 'text',
     streaming: { connection: Connection; turnId?: string } | undefined;
   const events: DriveEvent[] = [],
     waiters = new Set<() => void>();
@@ -500,12 +500,17 @@ function conversationDriveFixture(store: string) {
   const updated = (connection: Connection) => {
     push({ kind: 'drive_updated', id: connection.id, slug: connection.tool });
   };
-  const turn = (connection: Connection, event: Record<string, unknown>, turnId?: string) => {
+  const turn = (
+    connection: Connection,
+    event: Record<string, unknown>,
+    turnId?: string,
+    stamp: Record<string, unknown> = {},
+  ) => {
     push({
       kind: 'turn_event',
       id: connection.id,
       slug: connection.tool,
-      turn: { connection_id: connection.id, ...(turnId ? { turn_id: turnId } : {}), event },
+      turn: { connection_id: connection.id, ...(turnId ? { turn_id: turnId } : {}), ...stamp, event },
     });
   };
   const replace = (connection: Connection) => {
@@ -532,13 +537,27 @@ function conversationDriveFixture(store: string) {
      * HS2-ZJERE6: `activity` streams a tool-using turn, rotating output text, a native activity
      * (a changed progress line) and a usage update, as a provider reports while it works.
      */
-    setStreamKind(kind: 'text' | 'activity') {
+    setStreamKind(kind: 'text' | 'activity' | 'tools') {
       streamKind = kind;
     },
     /** Stream one more chunk into the running turn, as a provider does while it answers. */
     streamChunk() {
       if (!streaming) return;
       chunks += 1;
+      if (streamKind === 'tools') {
+        // HS2-BWXC69: a server-stamped tool-using turn without usage, which a provider reports once
+        // per turn: output and tool steps alternate, each naming the tool in flight.
+        const now = Date.now();
+        turn(
+          streaming.connection,
+          chunks % 2
+            ? { type: 'native_activity', source: 'codex', payload: { summary: `Running tool step ${chunks}` } }
+            : { type: 'output', content: ' and another streamed phrase', truncated: false },
+          streaming.turnId,
+          { at_ms: now, in_flight_tool: { name: ['Read', 'Bash', 'Grep'][chunks % 3], started_at_ms: now, count: 1 } },
+        );
+        return;
+      }
       const step = streamKind === 'activity' ? chunks % 3 : 0;
       turn(
         streaming.connection,
@@ -1169,6 +1188,7 @@ test('profiles typing in ticket editors while an AI turn streams', async ({ page
       ['details turn running, no chunks', undefined],
       ['details streaming text', 'text'],
       ['details streaming tool activity', 'activity'],
+      ['details streaming tool steps', 'tools'],
     ] as const) {
       if (which && !label.includes(which)) continue;
       drive.setStreamKind(streaming ?? 'text');
@@ -1182,11 +1202,20 @@ test('profiles typing in ticket editors while an AI turn streams', async ({ page
         (field as HTMLTextAreaElement).blur();
       })
       .catch(() => undefined);
-    if (!which || 'search streaming tool activity'.includes(which)) {
-      const toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]');
-      await toolbar.getByRole('button', { name: 'Search tickets' }).click();
-      drive.setStreamKind('activity');
-      await measure('search streaming tool activity', toolbar.getByRole('searchbox', { name: 'Search tickets' }), true);
+    const toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]');
+    // `activity` includes a usage event every third step; `tools` is a stamped tool-using turn whose
+    // usage arrives once at its end (HS2-BWXC69).
+    for (const [label, kind] of [
+      ['search streaming tool activity', 'activity'],
+      ['search streaming tool steps', 'tools'],
+    ] as const) {
+      if (which && !label.includes(which)) continue;
+      const field = toolbar.getByRole('searchbox', { name: 'Search tickets' });
+      if (!(await field.isVisible())) await toolbar.getByRole('button', { name: 'Search tickets' }).click();
+      await field.fill('');
+      drive.setStreamKind(kind);
+      await measure(label, field, true);
+      await page.waitForTimeout(800);
     }
     drive.finishStream();
   } finally {

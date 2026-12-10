@@ -3203,9 +3203,12 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   instead: its Markdown body is a client-updated slot (`data-morph-skip-children`) that
   `conversation-stream-render.ts` re-renders and keeps following the transcript end. The
   last-activity text and tab summaries follow the state as value holes, with no app render
-  (HS2-AP0W1V). The first chunk, files, usage,
-  progress, activity, errors and completion still render the app, and the turn's final render owns
-  the bubble again, so streamed output never re-renders the ticket list per chunk (HS2-G2AN7J).
+  (HS2-AP0W1V). A tool step or other stamped event that changes only the running turn's progress
+  text and timing updates the progress line and summaries in place too; it renders the app only
+  when a plain value the last render showed changed, such as the line switching between working and
+  a running tool (HS2-BWXC69). The first chunk, files, usage, activity, errors and completion still
+  render the app, and the turn's final render owns the bubble again, so streamed output never
+  re-renders the ticket list per chunk (HS2-G2AN7J).
   On server restart, the client pairs that history with the server's durable newest-first session catalog and recreates
   each latest connection/session before restoring eligible drawer tabs; corrupt local entries or
   one unavailable provider are isolated instead of discarding other conversations (HS2-YHQCS2).

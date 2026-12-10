@@ -36,7 +36,12 @@ import {
 } from '../conversation-persistence';
 import { createConversationRenderScheduler } from '../conversation-render-scheduler';
 import { pinConversationsAfterSend, syncConversationScroll } from '../conversation-scroll';
-import { streamedContentOnly, syncConversationStreams } from '../conversation-stream-render';
+import {
+  liveTurnChangeOnly,
+  streamedContentApartFromTurn,
+  streamedContentOnly,
+  syncConversationStreams,
+} from '../conversation-stream-render';
 import { mergeInterruptReply } from '../drive-interrupt-reply';
 import {
   createFirstTurnWatches,
@@ -273,6 +278,21 @@ export function createDriveConversationsController(dependencies: DriveConversati
       conversationPersistence.schedule();
       queueConversationStreamSync();
       return;
+    }
+    // A tool step, or a chunk stamped with a changed in-flight tool, changes otherwise only the
+    // running turn's progress text and timing. Those update the chat's value holes, not the app,
+    // unless a plain value the last render showed (the progress line's state, a resting chat's
+    // summary) changed (HS2-BWXC69).
+    if (streamed) {
+      const liveOnly = liveTurnChangeOnly(previous, next),
+        streamedText = !liveOnly && streamedContentApartFromTurn(previous, next) !== undefined;
+      if (liveOnly || streamedText) {
+        conversationStates.value = states;
+        conversationPersistence.schedule();
+        if (streamedText) queueConversationStreamSync();
+        if (turnClockText.stale()) conversationRenderScheduler.schedule();
+        return;
+      }
     }
     replaceConversationStates(states, streamed);
   }

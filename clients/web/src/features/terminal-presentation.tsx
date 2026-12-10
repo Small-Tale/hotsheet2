@@ -264,7 +264,15 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
     progress: ConversationTurnProgress | undefined,
   ): { text?: ConversationTurnProgressText; summary: string | ReadonlySignal<string> | undefined } {
     const summary = chatSummary(state, progress);
-    if (!turnClockText || !progress) return { summary };
+    if (!turnClockText) return { summary };
+    if (!progress) {
+      // A plain summary: a turn event that changes it renders the app (HS2-BWXC69).
+      turnClockText.fixed(() => {
+        const current = currentChatTurn(projectId, connectionId, peek);
+        return chatSummary(current.state, current.progress);
+      });
+      return { summary };
+    }
     turnClockText.fixed(() => turnProgressStructure(currentChatTurn(projectId, connectionId, peek).progress));
     const live = (read: (current: ConversationTurnProgress) => string | undefined, fallback: string) =>
       turnClockText.live(() => {
@@ -282,6 +290,22 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
         return chatSummary(current.state, current.progress) ?? '';
       }),
     };
+  }
+
+  /**
+   * The provider's progress text a chat shows beside its composer: only while busy without a timed
+   * turn line. It is a plain prop, so it is recorded and a turn event that changes it renders the
+   * app (HS2-BWXC69).
+   */
+  function shownProgress(projectId: string, connectionId: string) {
+    const read = () => {
+      const busy = (driveConnectionsByProject.peek()[projectId] ?? []).some(
+          (item) => item.id === connectionId && item.busy,
+        ),
+        current = currentChatTurn(projectId, connectionId, peek);
+      return busy && !current.progress ? current.state.progress : undefined;
+    };
+    return turnClockText ? turnClockText.fixed(read) : read();
   }
 
   function workspaceTerminalGroups(): TerminalDashboardGroup[] {
@@ -401,7 +425,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
             skippedBefore: state.skippedBefore,
             draft: conversationDrafts.value[chat.connectionId] ?? '',
             busy: connection?.busy ?? false,
-            progress: state.progress,
+            progress: shownProgress(current.id, chat.connectionId),
             turnProgress,
             turnProgressText: turnText.text,
             interruptible: Boolean(connection?.actions?.includes('interrupt')),
@@ -512,7 +536,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
           skippedBefore: state.skippedBefore,
           draft: conversationDrafts.value[connectionId] ?? '',
           busy: connection.busy,
-          progress: state.progress,
+          progress: shownProgress(current.id, connectionId),
           turnProgress,
           turnProgressText: turnText.text,
           interruptible: Boolean(connection.actions?.includes('interrupt')),
