@@ -187,8 +187,10 @@ and MCP keep it (HS2-1ZVWK0).
 run show as one Job in List, Started and Workers: watch Jobs with the same job key
 (provider, repository, branch and workflow), `run_id`, `run_attempt`, status and
 liveness form a group. The newest member leads: its title, then a quiet "+N"
-badge outside the truncating title, with every member's title in the accessible
-name and tooltip; its steps, progress, ETA, run link and details stand for the
+badge outside the truncating title, placed inline directly after the title text
+so the row's trailing edge stays free; a long title truncates and the badge stays
+whole after it (HS2-G7YHVY). Every member's title is in the accessible name
+and tooltip. The lead's steps, progress, ETA, run link and details stand for the
 group. Dismiss on a finished group dismisses every member; Cancel goes to the
 lead, since cancelling the shared run is one provider request. Each commit keeps
 its own Job record, so gates, `job show`, MCP and ticket Job indicators stay per

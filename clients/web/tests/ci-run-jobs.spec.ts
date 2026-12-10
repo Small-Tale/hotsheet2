@@ -37,6 +37,8 @@ test('HS2-0NYXW7 shows CI watches on one run as one Started Job and splits them 
       [older.id, '47766293766'],
       [newer.id, '47766293766'],
     ]);
+    // HS2-G7YHVY: titles the route presents in place of the reported ones, for short and long titles.
+    const titleOverrides = new Map<string, string>();
     await page.route(`**${apiPath}/**`, async (route) => {
       const incoming = new URL(route.request().url());
       const endpoint = incoming.pathname.slice(apiPath.length);
@@ -50,6 +52,7 @@ test('HS2-0NYXW7 shows CI watches on one run as one Started Job and splits them 
       for (const item of jobs.jobs) {
         item.kind = { family: 'watch', name: 'github-actions' };
         item.latest = { run_id: runs.get(item.id) ?? '', run_attempt: '1' };
+        item.title = titleOverrides.get(item.id) ?? item.title;
       }
       return route.fulfill({ response, json: jobs });
     });
@@ -74,6 +77,31 @@ test('HS2-0NYXW7 shows CI watches on one run as one Started Job and splits them 
       /^CI on main for 8c88cd7, CI on main for 857dc0c: Running · 68%/u,
     );
 
+    // HS2-G7YHVY: the +N badge sits inline after the title text, keeping the card's right edge free,
+    // and stays whole beside a truncated title (HS2-0NYXW7).
+    const badgePlacement = () =>
+      rows.first().evaluate((element) => {
+        const text = element.querySelector<HTMLElement>('[data-job-title]')!;
+        const title = text.getBoundingClientRect();
+        const badge = element.querySelector('[data-job-more]')!.getBoundingClientRect();
+        const card = element.querySelector('[role="option"]')!.getBoundingClientRect();
+        return {
+          gap: badge.left - title.right,
+          inside: badge.left >= card.left && badge.right <= card.right,
+          freeRight: card.right - badge.right,
+          truncated: text.scrollWidth > text.clientWidth,
+        };
+      });
+
+    // A breakpoint change can re-render the board and reset its scroll after the first scroll lands.
+    const revealStarted = () =>
+      expect(async () => {
+        await started.evaluate((element) => {
+          element.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'start' });
+        });
+        await expect(rows.first()).toBeInViewport({ ratio: 1, timeout: 1_000 });
+      }).toPass();
+
     await page.mouse.move(2, 2);
     for (const [label, width] of [
       ['wide', 1440],
@@ -82,17 +110,58 @@ test('HS2-0NYXW7 shows CI watches on one run as one Started Job and splits them 
       ['wide-again', 1440],
     ] as const) {
       await page.setViewportSize({ width, height: 900 });
-      await started.evaluate((element) => {
-        element.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'start' });
-      });
-      await expect(rows.first()).toBeInViewport();
+      await revealStarted();
       await waitForSettledMotion(page);
       await page.screenshot({ path: testInfo.outputPath(`ci-run-${label}-${width}.png`), animations: 'disabled' });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      const placement = await badgePlacement();
+      expect(placement.gap, label).toBeGreaterThanOrEqual(0);
+      expect(placement.gap, label).toBeLessThanOrEqual(12);
+      expect(placement.inside, label).toBe(true);
     }
     await page.emulateMedia({ colorScheme: 'dark' });
     await started.screenshot({ path: testInfo.outputPath('ci-run-merged-dark.png'), animations: 'disabled' });
     await page.emulateMedia({ colorScheme: 'light' });
+
+    // HS2-G7YHVY: a short merged title leaves the card's right edge free; a long one truncates and
+    // the badge still follows it, whole, at every width.
+    for (const [kind, titleFor] of [
+      ['short', () => 'CI run'],
+      ['long', (id: string) => `Release candidate verification on a synthetic long branch name for ${id}`],
+    ] as const) {
+      for (const job of [older, newer]) titleOverrides.set(job.id, titleFor(job.id));
+      for (const job of [older, newer])
+        await report({
+          action: 'progress',
+          id: job.id,
+          producer_token: job.producer_token,
+          step: 'build',
+          done: kind === 'short' ? 12 : 13,
+        });
+      await expect(rows.first().locator('[data-job-title]')).toHaveText(titleFor(newer.id));
+      await expect(rows).toHaveCount(1);
+      for (const [label, width] of [
+        ['wide', 1440],
+        ['narrow', 390],
+        ['wide-again', 1440],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await revealStarted();
+        await waitForSettledMotion(page);
+        await page.screenshot({
+          path: testInfo.outputPath(`ci-run-${kind}-${label}-${width}.png`),
+          animations: 'disabled',
+        });
+        const placement = await badgePlacement();
+        expect(placement.truncated, `${kind} ${label}`).toBe(kind === 'long');
+        expect(placement.gap, `${kind} ${label}`).toBeGreaterThanOrEqual(0);
+        expect(placement.gap, `${kind} ${label}`).toBeLessThanOrEqual(12);
+        expect(placement.inside, `${kind} ${label}`).toBe(true);
+        if (kind === 'short') expect(placement.freeRight, `${kind} ${label}`).toBeGreaterThan(48);
+        await expect(rows.first().locator('[data-job-more]')).toHaveText('+1');
+      }
+    }
+    titleOverrides.clear();
 
     // A newer run covers only the later commit: the next snapshot splits them.
     runs.set(newer.id, '47766299999');

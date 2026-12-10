@@ -259,6 +259,10 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
     expect(rest).toHaveLength(0);
     expect(merged.querySelector('[data-job-title]')?.textContent).toBe('CI on main for 8c88cd7');
     expect(merged.querySelector('[data-job-more]')?.textContent.trim()).toBe('+1');
+    // HS2-G7YHVY: the badge follows the title inline, outside its truncating text (HS2-0NYXW7).
+    const titleText = merged.querySelector('[data-job-title]')!;
+    expect(titleText.nextElementSibling?.matches('[data-job-more]')).toBe(true);
+    expect(titleText.querySelector('[data-job-more]')).toBeNull();
     expect(merged.querySelector('[data-job-title]')?.getAttribute('title')).toBe(
       'CI on main for 8c88cd7, CI on main for 857dc0c',
     );

@@ -75,17 +75,20 @@ export function JobSummary({
               valueText={spokenState}
               tone={view.tone}
             />
-            <List flex gap="none">
+            {/* HS2-G7YHVY: this Row fills the line, but the title only takes its own width, so the
+                `+N` badge follows the title text and the card's right edge stays free. A long title
+                shrinks with an ellipsis (`truncate` sets min-width 0) while the badge keeps its width. */}
+            <Row flex gap="xs" vAlign="middle">
               <Text variant="span" wrap="truncate" title={covered} data-job-title="true">
                 {job.title}
               </Text>
-            </List>
-            {members.length > 1 && (
-              // HS2-0NYXW7: outside the truncating title, so the merge stays visible in a narrow card.
-              <Badge tone="neutral" appearance="quiet" size="compact" rootAttributes={{ 'data-job-more': '' }}>
-                {`+${members.length - 1}`}
-              </Badge>
-            )}
+              {members.length > 1 && (
+                // HS2-0NYXW7: outside the truncating title, so the merge stays visible in a narrow card.
+                <Badge tone="neutral" appearance="quiet" size="compact" rootAttributes={{ 'data-job-more': '' }}>
+                  {`+${members.length - 1}`}
+                </Badge>
+              )}
+            </Row>
             {!selectable && (
               <Button
                 size="compact"

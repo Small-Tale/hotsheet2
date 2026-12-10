@@ -2468,7 +2468,9 @@ Inspect long titles and output, unknown and measured progress, queued/stalled/fa
 states, loading and errors, keyboard focus, light/dark backgrounds, widths 1440,
 900 and 390, and wide-to-narrow-to-wide in Chromium and WebKit. Local ETA ticks must
 not issue requests. The production JobSummary, JobsList and Job Inspector demos are in
-`/ux-demo`.
+`/ux-demo`. On a merged CI-run Job, the "+N" badge follows the title text inline,
+leaving the card's right edge free, and stays whole beside a truncated long title
+(HS2-G7YHVY).
 
 Select a Job by click, Enter and Space in the List and the Started column (HS2-XNTFMT).
 The row shows as selected and the Job Inspector shows it in the right rail; at 390 it is

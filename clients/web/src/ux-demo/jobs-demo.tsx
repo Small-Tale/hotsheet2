@@ -96,6 +96,18 @@ export function resetJobsDemo() {
         feed: { first_seq: 1, next_seq: 1 },
       }),
     ),
+    // HS2-G7YHVY: a merged run whose long title truncates while its +2 badge stays after it.
+    ...['3f1a2b9', '5c6d7e8', '9a0b1c2'].map((sha, index) =>
+      demoJob({
+        id: `01M6FXNGCHPJB35XDTCDS5VSQ${index}`,
+        title: `Release candidate verification on the synthetic long branch name for ${sha}`,
+        kind: { family: 'watch', name: 'github-actions' },
+        job_key: 'github:synthetic/repo:release:verify.yml',
+        created_ms: 1_800_000_000_100 + index,
+        latest: { run_id: '4790', run_attempt: '1' },
+        feed: { first_seq: 1, next_seq: 1 },
+      }),
+    ),
   ];
   const resource = createJobsResource('demo-jobs', 'demo-checkout', {
     jobs: (): Promise<JobsPage> =>
