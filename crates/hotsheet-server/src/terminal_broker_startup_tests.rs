@@ -600,6 +600,36 @@ fn counted_spawn<C>(
     }
 }
 
+/// HS2-KC6XTN: a fixture's owner-lock hold that a slow contender spawn cannot outlast. The
+/// restart path's first probe runs only after its first contender is spawned, so the hold is
+/// released 300 ms after `spawned` is first notified rather than 300 ms after the test began;
+/// under load a fork and its process-journal write alone took longer than that, and the hold
+/// ended before any probe could witness it.
+fn release_after_first_spawn<T: Send + 'static>(
+    owner: T,
+    spawned: &Arc<tokio::sync::Notify>,
+) -> tokio::task::JoinHandle<()> {
+    let spawned = spawned.clone();
+    tokio::spawn(async move {
+        spawned.notified().await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(owner);
+    })
+}
+
+/// `contender`, announcing on `spawned` once it exists (see [`release_after_first_spawn`]).
+fn announced<C>(
+    spawned: &Arc<tokio::sync::Notify>,
+    mut contender: impl FnMut() -> C,
+) -> impl FnMut() -> C {
+    let spawned = spawned.clone();
+    move || {
+        let made = contender();
+        spawned.notify_one();
+        made
+    }
+}
+
 async fn pong(client: &mut hotsheet_terminals::BrokerClient) -> bool {
     matches!(
         client
@@ -651,17 +681,17 @@ async fn hs2_v8m8yb_a_witnessed_held_to_free_transition_starts_one_successor() {
     // exit 86), then releases it without serving. One successor recovers the request.
     let home = tempfile::tempdir_in("/tmp").unwrap();
     let socket = home.path().join("handoff.sock");
-    let owner = private_owner_lock(&socket);
-    let release = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        drop(owner);
-    });
+    let spawned = Arc::new(tokio::sync::Notify::new());
+    let release = release_after_first_spawn(private_owner_lock(&socket), &spawned);
     let launches = Arc::new(AtomicUsize::new(0));
     let contender_home = home.path().to_owned();
     let mut client = TerminalBroker::at(&socket, "proj")
-        .connect_or_restart(counted_spawn(&socket, Some(2), &launches, || {
-            contended_child(&contender_home)
-        }))
+        .connect_or_restart(counted_spawn(
+            &socket,
+            Some(2),
+            &launches,
+            announced(&spawned, || contended_child(&contender_home)),
+        ))
         .await
         .unwrap();
     assert!(pong(&mut client).await);
@@ -711,17 +741,18 @@ async fn hs2_v8m8yb_unrelated_or_uncertain_failures_never_start_a_successor() {
     // An unrelated direct exit, even after a witnessed hold, fails without a successor.
     for witnessed in [false, true] {
         let socket = home.path().join(format!("unrelated-{witnessed}.sock"));
-        let owner = witnessed.then(|| private_owner_lock(&socket));
-        let release = tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            drop(owner);
-        });
+        let spawned = Arc::new(tokio::sync::Notify::new());
+        let release =
+            release_after_first_spawn(witnessed.then(|| private_owner_lock(&socket)), &spawned);
         let launches = Arc::new(AtomicUsize::new(0));
         let contender_home = home.path().to_owned();
         let error = TerminalBroker::at(&socket, "proj")
-            .connect_or_restart(counted_spawn(&socket, Some(2), &launches, || {
-                HeldChild(exited_child(&contender_home))
-            }))
+            .connect_or_restart(counted_spawn(
+                &socket,
+                Some(2),
+                &launches,
+                announced(&spawned, || HeldChild(exited_child(&contender_home))),
+            ))
             .await
             .err()
             .expect("an unrelated exit is terminal")
@@ -746,17 +777,17 @@ async fn hs2_v8m8yb_a_relayed_exit_recovers_only_a_witnessed_hold() {
     let home = tempfile::tempdir_in("/tmp").unwrap();
     // Witnessed: the lock was held while the relayed PID ran, then freed with no socket.
     let socket = home.path().join("relayed-held.sock");
-    let owner = private_owner_lock(&socket);
-    let release = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        drop(owner);
-    });
+    let spawned = Arc::new(tokio::sync::Notify::new());
+    let release = release_after_first_spawn(private_owner_lock(&socket), &spawned);
     let launches = Arc::new(AtomicUsize::new(0));
     let contender_home = home.path().to_owned();
     let mut client = TerminalBroker::at(&socket, "proj")
-        .connect_or_restart(counted_spawn(&socket, Some(2), &launches, || {
-            relayed_exited(&contender_home)
-        }))
+        .connect_or_restart(counted_spawn(
+            &socket,
+            Some(2),
+            &launches,
+            announced(&spawned, || relayed_exited(&contender_home)),
+        ))
         .await
         .unwrap();
     assert!(pong(&mut client).await);
@@ -947,17 +978,19 @@ async fn hs2_97mjxr_a_typed_unrelated_relayed_exit_is_terminal_even_after_a_witn
     let relay = serve_real_relay(relay_dir.path(), &broker);
     let home = private_relay_dir();
     let socket = home.path().join("typed-unrelated.sock");
-    let owner = private_owner_lock(&socket);
-    let release = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        drop(owner);
-    });
+    let spawned = Arc::new(tokio::sync::Notify::new());
+    let release = release_after_first_spawn(private_owner_lock(&socket), &spawned);
     let launches = Arc::new(AtomicUsize::new(0));
     let (contender_socket, journal) = (socket.clone(), home.path().to_owned());
     let error = TerminalBroker::at(&socket, "proj")
-        .connect_or_restart(counted_spawn(&socket, Some(2), &launches, || {
-            relayed_launch(&relay, &broker, &contender_socket, &journal)
-        }))
+        .connect_or_restart(counted_spawn(
+            &socket,
+            Some(2),
+            &launches,
+            announced(&spawned, || {
+                relayed_launch(&relay, &broker, &contender_socket, &journal)
+            }),
+        ))
         .await
         .err()
         .expect("a reported unrelated exit is terminal")
