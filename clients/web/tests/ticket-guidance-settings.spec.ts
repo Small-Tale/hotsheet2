@@ -5,7 +5,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import type { FullTicket } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
-import { expectProjectSidebarLayout } from './project-sidebar-layout';
+import { expectProjectSidebarLayout, setLeftRail } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -175,12 +175,11 @@ test('HS2-6HNKGA Ticket guidance edits auto_context per category and tag in the 
       for (const width of [1440, 1024, 390, 1440]) {
         await page.setViewportSize({ width, height: 1000 });
         if (width === 390) {
-          const rail = page.locator('#app-left-rail');
-          if ((await rail.getAttribute('data-collapsed')) !== 'true')
-            await page
-              .getByRole('button', { name: /^Hide .*Sidebar$/ })
-              .first()
-              .click();
+          // HS2-XDHTSR: a one-shot read of the rail right after the resize can still see the
+          // desktop layout (not collapsed), whose Hide toggle the phone layout then removes, so an
+          // unbounded click on it waited out the test. Wait for the shell's phone layout and close
+          // the Settings sidebar only while its Show toggle is missing (HS2-N7HB3E).
+          await setLeftRail(page, false, 'Settings Sidebar');
           await expectProjectSidebarLayout(page, false);
         }
         await expect(row('bug')).toBeVisible();
