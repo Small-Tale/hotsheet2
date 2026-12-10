@@ -115,8 +115,9 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   terminal's session as the holder.
 - **Prepared, not started (HS2-QZVKDV).** A rule's fence claim keeps the ticket's status, so a
   prepare-only rule (such as one that only picks a milestone) leaves it Not Started, and a
-  Backlog match stays Backlog (HS2-GC7T9C). Manual AI command runs, schedules and `claim-next`
-  still start the ticket.
+  Backlog match stays Backlog (HS2-GC7T9C). A rule's session, in the background or a terminal,
+  starts on a Backlog ticket as on a Not Started one (HS2-7P7ZXK). Manual AI command runs,
+  schedules and `claim-next` still start the ticket and keep their own active-status checks.
 - **Notes.** A note from `hotsheet-automation` records that the rule started a session, naming
   the AI tool and the command (or "with the rule's instructions"), or that it could not, with the delivery's reason code (no AI tool, the
   ticket already claimed, and so on). Delivery failures after the session started are noted and

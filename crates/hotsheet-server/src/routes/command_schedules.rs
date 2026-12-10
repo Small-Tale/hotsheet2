@@ -1288,6 +1288,13 @@ pub(crate) fn rule_claim_start(keep_status: bool) -> ops::ClaimStart {
     }
 }
 
+/// HS2-7P7ZXK: whether an automation rule's session may start on a ticket in `status`. Rules
+/// run on new Not Started and Backlog tickets, and a Backlog match stays Backlog while its
+/// session runs (HS2-GC7T9C, docs/39 §39.2); every other caller keeps its active-status guard.
+pub(crate) fn rule_session_may_start(status: hotsheet_model::Status) -> bool {
+    status.is_active() || status == hotsheet_model::Status::Backlog
+}
+
 async fn deliver_one(state: &AppState, target: DeliveryTarget<'_>) -> DeliveryAttempt {
     let candidates = match command_providers(state, target.settings, target.command).await {
         Ok(candidates) => candidates,
@@ -1312,7 +1319,13 @@ async fn try_command_providers(
         Ok(None) => return DeliveryFailure::stop("ticket_unavailable"),
         Err(_) => return DeliveryFailure::retry("ticket_unavailable"),
     };
-    if !ticket.status.is_active() {
+    // HS2-7P7ZXK: only a rule session (which keeps the status) may start on a Backlog ticket.
+    let startable = if target.keep_status {
+        rule_session_may_start(ticket.status)
+    } else {
+        ticket.status.is_active()
+    };
+    if !startable {
         return DeliveryFailure::stop("ticket_inactive");
     }
     let source = multistore::store_url_id(&entry.store);
@@ -4713,6 +4726,190 @@ mod tests {
         assert_eq!(after.claim_lease_expires_at, None);
         // The session's own claim started the ticket; the release keeps that.
         assert_eq!(after.status, hotsheet_model::Status::Started);
+    }
+
+    /// HS2-7P7ZXK: a synthetic new ticket created in `status`, with its qualified id.
+    fn ticket_in_status(
+        store: &FsStore,
+        status: hotsheet_model::Status,
+    ) -> (hotsheet_model::Ticket, String) {
+        let ticket = ops::create(
+            store,
+            Ulid::new(),
+            "SY",
+            crate::now(),
+            NewTicket {
+                title: "Synthetic new ticket".into(),
+                status,
+                ..NewTicket::default()
+            },
+        )
+        .unwrap();
+        let qualified = format!("{}:{}", multistore::store_url_id(store), ticket.id);
+        (ticket, qualified)
+    }
+
+    /// HS2-7P7ZXK: an automation rule's background session starts on a new Backlog ticket
+    /// (docs/39 §39.2), and the ticket stays Backlog: its launch claim kept the status and was
+    /// released before the turn.
+    #[tokio::test]
+    async fn hs2_7p7zxk_a_rule_session_starts_on_a_backlog_ticket_and_keeps_it_backlog() {
+        let (_root, state, checkout, _settings, store) = fixture();
+        let backend = ScheduledFakeDrive::default();
+        let state = with_scheduled_backend(state, backend.clone());
+        let (ticket, qualified) = ticket_in_status(&store, hotsheet_model::Status::Backlog);
+        let (start, turn) = start_ai_session_for_ticket(
+            &state,
+            &checkout,
+            CommandSource::Inline(Box::new(crate::automation::rule_command(
+                "milestone",
+                "Determine milestone",
+            ))),
+            &qualified,
+            &ticket.slug,
+            Some("codex"),
+            "Pick a milestone.",
+        )
+        .await;
+        assert_eq!(
+            start,
+            TicketSessionStart::Started {
+                tool: "codex".into()
+            }
+        );
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            turn.expect("turn waiter"),
+        )
+        .await
+        .expect("the rule turn ends")
+        .unwrap();
+        assert!(backend.turns.lock().unwrap()[0].contains("Pick a milestone."));
+        let after = store.read_ticket(&ticket.id).unwrap();
+        assert_eq!(after.status, hotsheet_model::Status::Backlog);
+        assert_eq!(after.claimed_by, None);
+        assert!(
+            !after
+                .notes
+                .iter()
+                .any(|note| note.text.contains("ticket_inactive")),
+            "no failure note"
+        );
+    }
+
+    /// HS2-7P7ZXK: only the rule session may start on a Backlog ticket. Any other delivery
+    /// (one that starts the ticket) keeps its active-status guard, and no caller starts on a
+    /// finished ticket.
+    #[tokio::test]
+    async fn hs2_7p7zxk_other_deliveries_keep_the_active_status_guard() {
+        use hotsheet_model::Status;
+        for (status, rule) in [
+            (Status::NotStarted, true),
+            (Status::Started, true),
+            (Status::Backlog, true),
+            (Status::Completed, false),
+            (Status::Archive, false),
+        ] {
+            assert_eq!(rule_session_may_start(status), rule, "{status:?}");
+        }
+        let (_root, state, checkout, _settings, store) = fixture();
+        let backend = ScheduledFakeDrive::default();
+        let state = with_scheduled_backend(state, backend.clone());
+        for (status, keep_status) in [
+            (Status::Backlog, false),
+            (Status::Completed, true),
+            (Status::Completed, false),
+        ] {
+            let (ticket, qualified) = ticket_in_status(&store, status);
+            let TicketCommand {
+                checkout: resolved,
+                settings,
+                command,
+                candidates,
+                ..
+            } = ticket_command(
+                &state,
+                &checkout,
+                CommandSource::Inline(Box::new(crate::automation::rule_command("r", "Rule"))),
+                Some("codex"),
+            )
+            .await
+            .unwrap();
+            let target = DeliveryTarget {
+                reference: &checkout,
+                project: &resolved.root,
+                settings: &settings,
+                command: &command,
+                action: ScheduleAction::NewAiSession,
+                ticket_id: &qualified,
+                ticket_slug: &ticket.slug,
+                occurrence_date: None,
+                now_ms: Timestamp::now().as_millisecond(),
+                prompt: Some("Do it."),
+                keep_status,
+                hold_claim: false,
+            };
+            let attempt =
+                try_command_providers(&state, &target, candidates.into_iter(), false).await;
+            let DeliveryAttempt::Failed(failure) = attempt else {
+                panic!("{status:?} keep_status={keep_status} started");
+            };
+            assert_eq!(failure.reason, "ticket_inactive", "{status:?}");
+            let after = store.read_ticket(&ticket.id).unwrap();
+            assert_eq!((after.status, after.claimed_by), (status, None));
+        }
+        assert!(backend.preparations.lock().unwrap().is_empty());
+    }
+
+    /// HS2-7P7ZXK: a terminal rule session passes the status guard for a new Backlog ticket
+    /// and leaves it Backlog and unclaimed; a finished ticket is still refused as
+    /// `ticket_inactive`. The only discovered tool is a synthetic one with no plugin, so no
+    /// real AI tool is launched: the Backlog start ends at the provider
+    /// (`ai_provider_unavailable`), past the guard.
+    #[tokio::test]
+    async fn hs2_7p7zxk_a_terminal_rule_session_passes_the_guard_for_a_backlog_ticket() {
+        use hotsheet_model::Status;
+        let (_root, state, checkout, _settings, store) = fixture();
+        let state =
+            state.with_ai_tool_discovery(std::time::Duration::from_secs(3600), |_, _, _| {
+                vec![hotsheet_plugins::AiToolDescriptor {
+                    id: "synthetic-tool".into(),
+                    display_name: "Synthetic".into(),
+                    ..Default::default()
+                }]
+            });
+        for (status, refused) in [(Status::Backlog, false), (Status::Completed, true)] {
+            let (ticket, qualified) = ticket_in_status(&store, status);
+            let (start, done) = crate::routes::ticket_terminals::start_ai_terminal_for_ticket(
+                &state,
+                crate::routes::ticket_terminals::TicketTerminalStart {
+                    reference: &checkout,
+                    command: CommandSource::Inline(Box::new(crate::automation::rule_command(
+                        "r", "Rule",
+                    ))),
+                    ticket_id: &qualified,
+                    ticket_slug: &ticket.slug,
+                    tool: Some("synthetic-tool"),
+                    prompt: "Do it.",
+                    claim_note: "Automation rule Rule",
+                },
+            )
+            .await;
+            assert!(done.is_none());
+            let TicketSessionStart::Failed { reason } = start else {
+                panic!("no terminal host in this fixture");
+            };
+            assert_eq!(
+                reason,
+                if refused {
+                    "ticket_inactive"
+                } else {
+                    "ai_provider_unavailable"
+                }
+            );
+            let after = store.read_ticket(&ticket.id).unwrap();
+            assert_eq!((after.status, after.claimed_by), (status, None));
+        }
     }
 
     /// HS2-17Y2EC: a command without an action runs headlessly as Create Ticket Only, the

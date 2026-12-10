@@ -119,7 +119,12 @@ pub(crate) async fn start_ai_terminal_for_ticket(
             Err(_) => return failed("ticket_source_unavailable"),
         };
     let ticket = match entry.resolve(&native_id) {
-        Ok(Some(ticket)) if ticket.status.is_active() => ticket,
+        // HS2-7P7ZXK: only automation rules open these terminals; a Backlog match stays Backlog.
+        Ok(Some(ticket))
+            if crate::routes::command_schedules::rule_session_may_start(ticket.status) =>
+        {
+            ticket
+        }
         Ok(Some(_)) => return failed("ticket_inactive"),
         _ => return failed("ticket_unavailable"),
     };
