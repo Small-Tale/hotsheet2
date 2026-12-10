@@ -134,10 +134,15 @@ pub fn descriptor() -> NotifierDescriptor {
     }
 }
 
+/// HS2-KXT6T5: the error names the field (and a recipient's position), never the address,
+/// so it can be logged and listed (docs/32 §32.7).
 fn mailbox(address: &str, field: &str) -> Result<Mailbox, DeliveryError> {
-    address
-        .parse()
-        .map_err(|e| DeliveryError::permanent(format!("invalid {field} address '{address}': {e}")))
+    address.parse::<Mailbox>().map_err(|e| {
+        DeliveryError::permanent(format!(
+            "invalid {field} address: {}",
+            crate::privacy::redact(&e.to_string().replace(address, "[address]"))
+        ))
+    })
 }
 
 /// Build the MIME message: plain text (and HTML when rendered) plus attachments.
@@ -151,8 +156,9 @@ pub fn build_email(rendered: &Rendered, settings: &Resolved) -> Result<Email, De
     let mut builder = Email::builder()
         .from(mailbox(settings.str("from").unwrap_or_default(), "from")?)
         .subject(rendered.title.clone().unwrap_or_else(|| "Hot Sheet".into()));
-    for to in &recipients {
-        builder = builder.to(mailbox(to, "recipient")?);
+    for (index, to) in recipients.iter().enumerate() {
+        let field = format!("recipient {} of {}", index + 1, recipients.len());
+        builder = builder.to(mailbox(to, &field)?);
     }
     let text = match rendered.format {
         BodyFormat::Html => rendered.plain_alternative.clone().unwrap_or_default(),
@@ -292,6 +298,18 @@ mod tests {
         let mut bad = settings();
         bad.0.insert("to".into(), json!(["not an address"]));
         assert!(!build_email(&r, &bad).unwrap_err().retryable);
+        // HS2-KXT6T5: the error names the recipient's position, never its address.
+        bad.0.insert(
+            "to".into(),
+            json!(["ops@example.invalid", "dev.team@@example.invalid"]),
+        );
+        let err = build_email(&r, &bad).unwrap_err();
+        assert!(
+            err.message.starts_with("invalid recipient 2 of 2 address"),
+            "{err}"
+        );
+        assert!(!err.message.contains("example.invalid"), "{err}");
+        assert!(!err.message.contains("dev.team"), "{err}");
         bad.0.insert("to".into(), json!([]));
         assert!(
             build_email(&r, &bad)

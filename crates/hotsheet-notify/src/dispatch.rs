@@ -521,7 +521,10 @@ impl Dispatcher {
         }
     }
 
-    fn finish(&self, record: DeliveryRecord) -> DeliveryRecord {
+    fn finish(&self, mut record: DeliveryRecord) -> DeliveryRecord {
+        // HS2-KXT6T5: no recipient reaches the log or a listing, whatever a notifier or its
+        // provider put in the error text (docs/32 §32.7).
+        record.error = record.error.as_deref().map(crate::privacy::redact);
         if let Some(path) = &self.log_path
             && let Err(error) = delivery_log::append_record(path, &record)
         {
@@ -731,6 +734,32 @@ mod tests {
         );
         assert_eq!(recent_deliveries(h.home.path(), 10).len(), 2);
         assert_eq!(recent_deliveries(h.home.path(), 1)[0].channel, "desk");
+    }
+
+    /// HS2-KXT6T5: whatever a notifier or its provider says, no recipient reaches the
+    /// delivery record, the log, or a listing.
+    #[test]
+    fn hs2_kxt6t5_delivery_records_never_hold_a_recipient() {
+        let h = harness(vec![Ok(HttpResponse {
+            status: 400,
+            body: "no subscriber ops.alerts@example.invalid or +44 7700 900123".into(),
+        })]);
+        let record = h
+            .dispatcher
+            .deliver_to(&config(0), "desk", &blocked())
+            .unwrap();
+        assert_eq!(record.outcome, Outcome::Failed);
+        let error = record.error.unwrap();
+        assert!(
+            error.contains("[address]") && error.contains("[number]"),
+            "{error}"
+        );
+        let log = std::fs::read_to_string(h.home.path().join(LOG_FILE)).unwrap();
+        let listed = serde_json::to_string(&recent_deliveries(h.home.path(), 10)).unwrap();
+        for text in [&log, &listed] {
+            assert!(!text.contains("example.invalid"), "{text}");
+            assert!(!text.contains("7700 900123"), "{text}");
+        }
     }
 
     #[test]

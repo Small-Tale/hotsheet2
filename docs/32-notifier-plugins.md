@@ -304,8 +304,10 @@ tail is reported. A plugin that outlives its timeout is killed.
   - project and ticket slug, truncation, and omitted attachments;
   - a 64-bit hash of the dedupe key.
 
-  It never holds a title, body, recipient, or attachment. Past 1,000 lines it is
-  compacted to the newest 500.
+  It never holds a title, body, recipient, or attachment. A failure names a recipient by
+  position ("recipient 2 of 3"), and any e-mail address or phone number in an error,
+  including one a provider echoed back, is written as `[address]` or `[number]`
+  (HS2-KXT6T5). Past 1,000 lines it is compacted to the newest 500.
 
 ## 32.8 Server event sources
 

@@ -109,7 +109,9 @@ impl Notifier for Twilio {
         let mut sent = Vec::new();
         let mut failures = Vec::new();
         let mut retryable = true;
-        for to in settings.list("to") {
+        let recipients = settings.list("to");
+        let count = recipients.len();
+        for (index, to) in recipients.into_iter().enumerate() {
             let request = HttpRequest {
                 method: "POST".into(),
                 url: url.clone(),
@@ -136,14 +138,25 @@ impl Notifier for Twilio {
                 Ok(id) => sent.push(id.unwrap_or_default()),
                 Err(error) => {
                     retryable &= error.retryable;
-                    failures.push(format!("{to}: {}", error.message));
+                    // HS2-KXT6T5: a failure names the recipient by position, never by
+                    // number, and drops the number from Twilio's echoed message.
+                    let detail = error.message.replace(to.as_str(), "[recipient]");
+                    failures.push(format!(
+                        "recipient {} of {count}: {}",
+                        index + 1,
+                        crate::privacy::redact(&detail)
+                    ));
                 }
             }
         }
         if failures.is_empty() {
             return Ok(Some(sent.join(",")).filter(|ids| !ids.is_empty()));
         }
-        let message = format!("Twilio did not deliver to {}", failures.join("; "));
+        let message = format!(
+            "Twilio did not deliver to {} of {count} recipient(s): {}",
+            failures.len(),
+            failures.join("; ")
+        );
         // A retry resends to every recipient, so retry only when nobody received it.
         Err(if retryable && sent.is_empty() {
             DeliveryError::retryable(message)
@@ -240,7 +253,7 @@ mod tests {
             .deliver("c", &rendered(), &settings(json!(["+1", "+2"])))
             .unwrap_err();
         assert!(
-            !err.retryable && err.message.contains("+2: Twilio refused"),
+            !err.retryable && err.message.contains("recipient 2 of 2: Twilio refused"),
             "{err}"
         );
 
@@ -259,6 +272,48 @@ mod tests {
                 .deliver("c", &rendered(), &settings(json!(["+1", "+2"])))
                 .unwrap_err()
                 .retryable
+        );
+    }
+
+    /// HS2-KXT6T5: a failure names recipients by position, and drops the numbers Twilio
+    /// echoes back, so the delivery log and its listings never hold a recipient.
+    #[test]
+    fn hs2_kxt6t5_failures_never_name_a_recipient() {
+        let http = Arc::new(FakeHttp::sequence(vec![
+            reply(201, r#"{"sid":"SM1"}"#),
+            reply(
+                400,
+                r#"{"code":21211,"message":"The 'To' number +15553334444 is not a valid phone number."}"#,
+            ),
+            reply(
+                400,
+                r#"{"code":21614,"message":"'To' number +1 (555) 999-0000 is not a mobile number"}"#,
+            ),
+        ]));
+        let err = Twilio::with_transport(http)
+            .deliver(
+                "c",
+                &rendered(),
+                &settings(json!(["+15551112222", "+15553334444", "+15559990000"])),
+            )
+            .unwrap_err();
+        for number in [
+            "+15551112222",
+            "+15553334444",
+            "+15559990000",
+            "555) 999-0000",
+        ] {
+            assert!(!err.message.contains(number), "{number} in {err}");
+        }
+        assert!(
+            err.message
+                .starts_with("Twilio did not deliver to 2 of 3 recipient(s): recipient 2 of 3:"),
+            "{err}"
+        );
+        assert!(err.message.contains("recipient 3 of 3:"), "{err}");
+        assert!(
+            err.message.contains("21211"),
+            "the provider's code stays: {err}"
         );
     }
 
