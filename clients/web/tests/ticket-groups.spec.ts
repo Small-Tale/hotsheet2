@@ -2039,3 +2039,113 @@ test('HS2-0J112R keeps a long group title inside its header in Columns and List'
     await page.emulateMedia({ colorScheme: 'light' });
   }, page);
 });
+
+test('HS2-S6DZTY moves focus to the nearest remaining group row after a delete or merge @ci-webkit', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await withServer(async (server) => {
+    await open(page, server);
+    const checkout = `/checkouts/${server.checkoutId}`;
+    for (const name of ['Zeta 1', 'Zeta 2', 'Zeta 3', 'Zeta 4', 'Zeta 5'])
+      await server.request<{ id: string }>(`${checkout}/groups`, 'POST', { name });
+    await page.getByLabel('Settings View').click();
+    await page
+      .getByRole('navigation', { name: 'Project Settings' })
+      .getByRole('button', { name: 'Ticket groups' })
+      .click();
+    const settings = page.locator('[data-component="ticket-group-settings"]'),
+      row = (name: string) => settings.locator('[data-group-row]').filter({ hasText: name }),
+      confirm = page.locator('[data-confirmation-dialog="true"]'),
+      workArea = page.locator('.app-shell__work-area'),
+      shots = join('target', 'visual-captures', 'hs2-s6dzty');
+    mkdirSync(shots, { recursive: true });
+    // Rows sort by name: Board drag & drop, Search syntax, Zeta 1 … Zeta 5.
+    await expect(row('Zeta 5')).toBeVisible();
+    // The page's selection menu from the keyboard, on the focused row.
+    const keyboardMenu = async (name: string, item: string) => {
+      await row(name).focus();
+      await page.keyboard.press('Shift+F10');
+      await page.getByRole('menuitem', { name: item }).click();
+    };
+    // Focus on a row, never the pane: the work area itself is not the active element.
+    const expectFocusOn = async (name: string) => {
+      await expect(row(name)).toBeFocused();
+      await expect(workArea).not.toBeFocused();
+    };
+
+    await test.step('delete a middle row from the keyboard: focus moves to the next row', async () => {
+      // Keyboard only, so the restored row shows its own focus ring in the capture.
+      await row('Zeta 2').focus();
+      await page.keyboard.press('Shift+F10');
+      await page.getByRole('menuitem', { name: 'Delete group…' }).press('Enter');
+      await confirm.getByRole('button', { name: 'Delete group' }).press('Enter');
+      await expect(row('Zeta 2')).toHaveCount(0);
+      await expectFocusOn('Zeta 3');
+      expect(await row('Zeta 3').evaluate((element) => element.matches(':focus-visible'))).toBe(true);
+      await settle(page);
+      await page.screenshot({ path: join(shots, 'after-delete-light-1440.png'), animations: 'disabled' });
+      // Medium and narrow widths, then wide again: the restored row keeps its ring and focus.
+      for (const width of [900, 420, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await settle(page);
+        await page.screenshot({ path: join(shots, `after-delete-light-${width}-resized.png`), animations: 'disabled' });
+      }
+      await expectFocusOn('Zeta 3');
+    });
+
+    await test.step('delete the last row from the pointer: focus moves to the previous row', async () => {
+      // A right-click tracks the row even where a click never focuses it (WebKit).
+      await row('Zeta 5').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Delete group…' }).click();
+      await confirm.getByRole('button', { name: 'Delete group' }).click();
+      await expect(row('Zeta 5')).toHaveCount(0);
+      await expectFocusOn('Zeta 4');
+    });
+
+    await test.step('delete a multi-selection: focus skips every removed row', async () => {
+      await row('Zeta 1').click();
+      await row('Zeta 3').click({ modifiers: ['ControlOrMeta'] });
+      await keyboardMenu('Zeta 1', 'Delete Groups…');
+      await expect(confirm).toContainText('Delete 2 groups?');
+      await confirm.getByRole('button', { name: 'Delete groups' }).click();
+      await expect(row('Zeta 1')).toHaveCount(0);
+      await expect(row('Zeta 3')).toHaveCount(0);
+      await expectFocusOn('Zeta 4');
+    });
+
+    await test.step('merge a multi-selection: focus moves to the remaining destination', async () => {
+      await row(SEARCH).click();
+      await row('Zeta 4').click({ modifiers: ['ControlOrMeta'] });
+      await keyboardMenu('Zeta 4', 'Merge Groups…');
+      const mergeDialog = page.locator('[data-dialog-component="ticket-group-merge-dialog"]');
+      await expect(mergeDialog.getByRole('combobox', { name: 'Merge Into' })).toContainText(SEARCH);
+      await mergeDialog.getByRole('button', { name: 'Merge Groups' }).click();
+      await expect(row('Zeta 4')).toHaveCount(0);
+      // Zeta 4 was last, so its nearest remaining row is the previous one, the merge destination.
+      await expectFocusOn(SEARCH);
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await settle(page);
+      await page.screenshot({ path: join(shots, 'after-merge-dark-1440.png'), animations: 'disabled' });
+      await page.emulateMedia({ colorScheme: 'light' });
+    });
+
+    await test.step('merge one row into another: focus moves to the next row', async () => {
+      await keyboardMenu(BOARD, 'Merge into…');
+      const mergeDialog = page.locator('[data-dialog-component="ticket-group-merge-dialog"]');
+      await mergeDialog.getByRole('button', { name: 'Merge Groups' }).click();
+      await expect(row(BOARD)).toHaveCount(0);
+      await expectFocusOn(SEARCH);
+    });
+
+    await test.step('delete the only row: no row is left and the pane takes no focus', async () => {
+      await keyboardMenu(SEARCH, 'Delete group…');
+      await confirm.getByRole('button', { name: 'Delete group' }).click();
+      await expect(settings.getByText('No Ticket Groups Yet')).toBeVisible();
+      await expect(workArea).not.toBeFocused();
+      await expect(page.locator('[data-work-area-focus-owner]')).not.toBeFocused();
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+      await page.screenshot({ path: join(shots, 'after-last-light-1440.png'), animations: 'disabled' });
+    });
+  }, page);
+});

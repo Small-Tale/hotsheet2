@@ -310,7 +310,11 @@ the context-menu key on a focused row, and from the workspace toolbar's **…** 
 Actions for Selected Groups"; at narrow widths the toolbar overflow's "Show Selected Groups
 Actions…"), which is disabled while nothing is selected (HS2-D66S3D). A right-click on an
 unselected row first selects just that row; on a selected row it keeps the selection. A
-refresh drops groups that no longer exist from the selection.
+refresh drops groups that no longer exist from the selection. When a delete or merge removes
+the row a person was on and focus has nowhere else to go, focus moves to the nearest remaining
+row: the next one, else the previous one. With no row left it leaves the work area, so no ring
+outlines the whole pane. Focus a person moved to another control stays there. This applies to
+every selectable settings list through the shared selection wiring (HS2-S6DZTY).
 
 - **One selected group:** **View tickets**, **Rename…**, **Merge into…** (disabled with a
   reason when there is no other group), and **Delete group…** (danger).

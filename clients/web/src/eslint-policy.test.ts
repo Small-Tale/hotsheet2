@@ -469,7 +469,12 @@ describe('web ESLint policy', () => {
     expect(
       spec.match(/'HS2-0267SC keeps the phone list still when a render lands as the group menu opens @ci-webkit'/g),
     ).toHaveLength(1);
-    expect(spec.match(/@ci-webkit/g)).toHaveLength(3);
+    // HS2-S6DZTY: focus after a settings-row delete or merge is engine-sensitive (WebKit never
+    // focuses a clicked row), so the restore runs in the WebKit route too.
+    expect(
+      spec.match(/'HS2-S6DZTY moves focus to the nearest remaining group row after a delete or merge @ci-webkit'/g),
+    ).toHaveLength(1);
+    expect(spec.match(/@ci-webkit/g)).toHaveLength(4);
   });
 
   it('HS2-21YB1W runs the in-page attachment-group and command-list drags in the required WebKit route', () => {

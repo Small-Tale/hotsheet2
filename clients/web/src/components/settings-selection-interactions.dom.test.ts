@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { TriggeredMenuState } from '../context-menu-position';
 import { EMPTY_SETTINGS_SELECTION, type SettingsSelection } from '../settings-selection';
-import { wireSettingsSelection } from './settings-selection-interactions';
+import { settingsFocusLost, wireSettingsSelection } from './settings-selection-interactions';
 
 /**
  * HS2-BR75V8, HS2-CK4088, HS2-D66S3D: the shared wiring of selectable settings lists. Rows select by
@@ -15,6 +15,7 @@ let selection: SettingsSelection;
 let menus: { page: string; at: TriggeredMenuState }[];
 let opened: string[];
 let page: string | undefined;
+let items: string[];
 
 const row = (id: string) => root.querySelector<HTMLElement>(`[data-settings-item-id="${id}"]`)!;
 const click = (target: HTMLElement, init: MouseEventInit = {}) =>
@@ -36,8 +37,9 @@ beforeEach(() => {
   menus = [];
   opened = [];
   page = 'groups';
+  items = ['a', 'b', 'c', 'd'];
   dispose = wireSettingsSelection(root, {
-    items: () => ['a', 'b', 'c', 'd'],
+    items: () => items,
     selection: () => selection,
     select: (_page, next) => {
       selection = next;
@@ -129,5 +131,77 @@ describe('wireSettingsSelection', () => {
     page = undefined;
     click(more);
     expect(menus).toHaveLength(2);
+  });
+
+  describe('HS2-S6DZTY focus after a delete or merge removes the row', () => {
+    // A refresh drops rows from the page's ids and the DOM together, as the controlled render does.
+    const remove = (...ids: string[]) => {
+      items = items.filter((id) => !ids.includes(id));
+      for (const id of ids) row(id).remove();
+    };
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const focused = () => (document.activeElement as HTMLElement | null)?.dataset.settingsItemId;
+
+    it('moves focus to the next row, else the previous one, else leaves it on the document', async () => {
+      row('b').focus();
+      remove('b');
+      await flush();
+      expect(focused()).toBe('c');
+      // The last row: the previous one.
+      row('d').focus();
+      remove('d');
+      await flush();
+      expect(focused()).toBe('c');
+      // Several at once (a multi-select delete or merge): the next remaining after the tracked row.
+      row('a').focus();
+      remove('a');
+      await flush();
+      expect(focused()).toBe('c');
+      // The only row: nothing is left, so focus stays on the document, not a container.
+      remove('c');
+      await flush();
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('follows a clicked row that never took focus (WebKit), and skips rows removed together', async () => {
+      // WebKit leaves focus on the work area for a clicked button.
+      const area = document.createElement('div');
+      area.className = 'app-shell__work-area';
+      area.tabIndex = 0;
+      area.append(root);
+      document.body.append(area);
+      area.focus();
+      click(row('b'));
+      remove('b', 'c');
+      await flush();
+      expect(focused()).toBe('d');
+      area.replaceWith(root);
+    });
+
+    it('leaves focus a person moved to another control, and an unchanged list, alone', async () => {
+      const more = root.querySelector<HTMLElement>('#toolbar-more')!;
+      row('b').focus();
+      more.focus();
+      remove('b');
+      await flush();
+      expect(document.activeElement).toBe(more);
+      // A render that only adds a row moves nothing.
+      row('c').focus();
+      root.append(document.createElement('span'));
+      await flush();
+      expect(focused()).toBe('c');
+    });
+
+    it('treats the document, a disconnected node, and the work area as lost focus, and controls as held', () => {
+      expect(settingsFocusLost(null)).toBe(true);
+      expect(settingsFocusLost(document.body)).toBe(true);
+      expect(settingsFocusLost(document.createElement('button'))).toBe(true);
+      const owner = document.createElement('main');
+      owner.setAttribute('data-work-area-focus-owner', '');
+      document.body.append(owner);
+      expect(settingsFocusLost(owner)).toBe(true);
+      owner.remove();
+      expect(settingsFocusLost(row('a'))).toBe(false);
+    });
   });
 });

@@ -63,3 +63,25 @@ export function pruneSettingsSelection(selection: SettingsSelection, items: read
     return selection;
   return anchor === undefined ? { ids: kept } : { ids: kept, anchor };
 }
+
+/**
+ * HS2-S6DZTY: the row focus moves to after a delete or merge removed `focused` (Kerf "Lists and
+ * selection"): the nearest remaining row, the next one in the old display order, else the previous
+ * one. `before` and `after` are the page's ids around the change. Returns `focused` while it is still
+ * listed, the first remaining row when `focused` was never listed, and undefined when none remain.
+ */
+export function settingsFocusSuccessor(
+  before: readonly string[],
+  after: readonly string[],
+  focused: string,
+): string | undefined {
+  const remaining = new Set(after);
+  if (remaining.has(focused)) return focused;
+  const index = before.indexOf(focused);
+  if (index >= 0) {
+    for (let next = index + 1; next < before.length; next++) if (remaining.has(before[next])) return before[next];
+    for (let previous = index - 1; previous >= 0; previous--)
+      if (remaining.has(before[previous])) return before[previous];
+  }
+  return after[0];
+}

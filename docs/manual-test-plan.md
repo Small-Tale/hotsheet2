@@ -369,7 +369,9 @@ add one with Cmd-click and a range with Shift-click, then open the selection men
 two-finger click, a Control-click, Shift+F10 on the focused row, and the toolbar's "…". Confirm
 each opens one menu for the whole selection (Merge Groups… and Delete Groups… for several),
 the menu stays on screen near the window's right and bottom edges, and Escape returns focus to
-the row or button (HS2-BR75V8, HS2-CK4088, HS2-D66S3D).
+the row or button (HS2-BR75V8, HS2-CK4088, HS2-D66S3D). In Safari, delete a middle row, the last
+row, and a multi-selection, and merge two groups: focus lands on the next remaining row (else the
+previous one), and deleting the only row leaves no ring around the whole pane (HS2-S6DZTY).
 
 ### Codex terminal MCP attribution (HS2-MRR6Z0)
 

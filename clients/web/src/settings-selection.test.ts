@@ -5,6 +5,7 @@ import {
   pruneSettingsSelection,
   selectSettingsItem,
   settingsContextSelection,
+  settingsFocusSuccessor,
 } from './settings-selection';
 
 const items = ['a', 'b', 'c', 'd', 'e'];
@@ -54,5 +55,28 @@ describe('settings selection (HS2-BR75V8)', () => {
     // Empty, then refilled: a later click starts over.
     const emptied = pruneSettingsSelection(selection, []);
     expect(selectSettingsItem(emptied, items, 'c', shift, true)).toEqual({ ids: ['c'], anchor: 'c' });
+  });
+});
+
+describe('settingsFocusSuccessor (HS2-S6DZTY)', () => {
+  const before = ['a', 'b', 'c', 'd'];
+  it('moves to the next remaining row, else the previous one', () => {
+    expect(settingsFocusSuccessor(before, ['a', 'c', 'd'], 'b')).toBe('c');
+    // The last row.
+    expect(settingsFocusSuccessor(before, ['a', 'b', 'c'], 'd')).toBe('c');
+    // The first row.
+    expect(settingsFocusSuccessor(before, ['b', 'c', 'd'], 'a')).toBe('b');
+  });
+  it('skips every row removed with it (a multi-select delete or merge)', () => {
+    expect(settingsFocusSuccessor(before, ['a', 'd'], 'b')).toBe('d');
+    expect(settingsFocusSuccessor(before, ['a'], 'c')).toBe('a');
+    // A merge keeps its destination: focus lands there when it is the nearest remaining row.
+    expect(settingsFocusSuccessor(before, ['c'], 'a')).toBe('c');
+  });
+  it('keeps a still-listed row, falls back to the first row for an unknown one, and has none when empty', () => {
+    expect(settingsFocusSuccessor(before, before, 'c')).toBe('c');
+    expect(settingsFocusSuccessor(before, ['x', 'y'], 'z')).toBe('x');
+    expect(settingsFocusSuccessor(['a'], [], 'a')).toBeUndefined();
+    expect(settingsFocusSuccessor([], [], 'a')).toBeUndefined();
   });
 });
