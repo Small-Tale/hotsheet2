@@ -2,7 +2,7 @@
 //! notifiers.
 
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use crate::capability::NotifierDescriptor;
@@ -73,6 +73,62 @@ pub trait CommandRunner: Send + Sync {
     ) -> Result<ProcessOutput, DeliveryError>;
 }
 
+/// Environment variables a notifier process inherits; everything else is cleared, so a
+/// credential in the server's or CLI's environment (a `HOTSHEET_API_KEY_*` override, a
+/// provider token) never reaches a plugin (HS2-VK4W6F, docs/32 §32.6: credentials travel
+/// only on stdin). The list matches the code plugin host's (`hotsheet_plugin_host::host::
+/// ALLOWED_ENV`, docs/38 §38.6), plus what speech and desktop notifiers need to reach the
+/// user's session and what Windows needs to resolve and run a program.
+pub const ALLOWED_ENV: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "USERNAME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "SystemRoot",
+    "SYSTEMROOT",
+    "windir",
+    "COMSPEC",
+    "PATHEXT",
+    "LANG",
+    "TZ",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "all_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+];
+
+/// Whether a variable named `name` passes to a notifier process: the allowlist and the
+/// locale family (`LC_*`). Nothing named `HOTSHEET_*` passes.
+pub fn passes_to_notifier(name: &str) -> bool {
+    !name.starts_with("HOTSHEET_") && (ALLOWED_ENV.contains(&name) || name.starts_with("LC_"))
+}
+
+/// The environment a notifier process starts with, from the parent's `vars`.
+pub fn notifier_env(
+    vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    vars.into_iter()
+        .filter(|(name, _)| name.to_str().is_some_and(passes_to_notifier))
+        .collect()
+}
+
 /// Spawns real processes, killing one that outlives `timeout`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct LiveRunner;
@@ -85,8 +141,17 @@ impl CommandRunner for LiveRunner {
         stdin: Option<&[u8]>,
         timeout: Duration,
     ) -> Result<ProcessOutput, DeliveryError> {
-        let mut child = Command::new(program)
+        let inherited = notifier_env(std::env::vars_os());
+        // HS2-E5B0K0: resolve the program against the PATH the child will have, so the
+        // cleared environment never makes the standard library fork this process.
+        let search = inherited
+            .iter()
+            .find(|(name, _)| name == "PATH")
+            .map(|(_, value)| value.clone());
+        let mut child = hotsheet_ticketing::git::launch_resolved(program, search.as_deref(), None)
             .args(args)
+            .env_clear()
+            .envs(inherited)
             .stdin(if stdin.is_some() {
                 Stdio::piped()
             } else {
@@ -208,6 +273,78 @@ mod tests {
             )
             .unwrap_err();
         assert!(!err.retryable);
+    }
+
+    /// HS2-VK4W6F: credentials and other variables of the parent never reach a notifier.
+    #[test]
+    fn hs2_vk4w6f_notifier_env_keeps_only_the_allowlist() {
+        let vars = [
+            ("PATH", "/usr/bin:/bin"),
+            ("HOME", "/Users/synthetic"),
+            ("LC_ALL", "en_US.UTF-8"),
+            ("XDG_RUNTIME_DIR", "/run/user/1000"),
+            (
+                "HOTSHEET_API_KEY_NOTIFY_TEAM_WEBHOOK_URL",
+                "https://hooks.example.invalid/secret",
+            ),
+            ("HOTSHEET_HOME", "/Users/synthetic/.hotsheet"),
+            ("GITHUB_TOKEN", "ghp_synthetic"),
+            ("AWS_SECRET_ACCESS_KEY", "synthetic"),
+            ("OPENAI_API_KEY", "sk-synthetic"),
+        ]
+        .map(|(name, value)| (name.into(), value.into()));
+        let kept: Vec<String> = notifier_env(vars)
+            .into_iter()
+            .map(|(name, _)| name.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(kept, ["PATH", "HOME", "LC_ALL", "XDG_RUNTIME_DIR"]);
+        assert!(
+            ALLOWED_ENV
+                .iter()
+                .all(|name| !name.starts_with("HOTSHEET_"))
+        );
+    }
+
+    /// HS2-VK4W6F: a real child sees only allowed variables, and still runs from `PATH`.
+    #[test]
+    fn hs2_vk4w6f_live_runner_starts_children_with_a_cleared_environment() {
+        let out = LiveRunner
+            .run(
+                "sh",
+                &["-c".into(), "env".into()],
+                None,
+                Duration::from_secs(10),
+            )
+            .unwrap();
+        assert!(out.success);
+        let names: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| line.split_once('=').map(|(name, _)| name.to_owned()))
+            .collect();
+        // A shell may set a few of its own (PWD, SHLVL, _); everything else is allowed.
+        let unexpected: Vec<&String> = names
+            .iter()
+            .filter(|name| {
+                !passes_to_notifier(name)
+                    && !["PWD", "OLDPWD", "SHLVL", "_"].contains(&name.as_str())
+            })
+            .collect();
+        assert!(unexpected.is_empty(), "{unexpected:?}");
+        // The test process has variables a notifier must not see (the test runner's own).
+        let shell_own = ["PWD", "OLDPWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"];
+        let parent_only: Vec<String> = std::env::vars()
+            .map(|(name, _)| name)
+            .filter(|name| !passes_to_notifier(name) && !shell_own.contains(&name.as_str()))
+            .collect();
+        assert!(
+            !parent_only.is_empty(),
+            "the parent has variables to withhold"
+        );
+        let leaked: Vec<&String> = parent_only
+            .iter()
+            .filter(|name| names.contains(name))
+            .collect();
+        assert!(leaked.is_empty(), "{leaked:?}");
     }
 
     #[test]

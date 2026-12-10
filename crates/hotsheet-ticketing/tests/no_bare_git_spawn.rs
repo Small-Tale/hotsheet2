@@ -251,6 +251,13 @@ enum Verdict {
 /// `exec` (HS2-H1EK8R). A new trigger fails this test until its site is settled here.
 const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
     (
+        // HS2-VK4W6F: notifier processes start with a cleared environment; the program is
+        // resolved against the allowlisted PATH first (HS2-E5B0K0).
+        "hotsheet-notify/src/notifier.rs",
+        "env_clear=1 env_dynamic=1",
+        Verdict::Resolved,
+    ),
+    (
         // HS2-KCYTG1: the approved package executable is made absolute before spawn.
         "hotsheet-plugin-host/src/connection.rs",
         "cwd=1 env_clear=1 env_dynamic=1",

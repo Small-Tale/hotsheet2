@@ -225,7 +225,11 @@ The plugin prints a result line on stdout, either `{"ok": true, "id": "<optional
 logging is safe. Exiting without a result line is a retryable failure, and the stderr
 tail is reported. A plugin that outlives its timeout is killed.
 
-- Resolved credentials travel only on stdin, never in argv or the environment.
+- Resolved credentials travel only on stdin, never in argv or the environment. A notifier
+  process starts with a cleared environment plus a short allowlist (`PATH`, `HOME`, user,
+  locale, temp, proxy, certificate, and the session variables speech and desktop notifiers
+  need), so no `HOTSHEET_*` variable or other credential of the server or CLI reaches it
+  (HS2-VK4W6F).
 - Built-in ids (`speak`, `ntfy`, `email`) win a collision.
 - A plugin directory that fails to load is listed in `load_errors` and does not hide
   the others.
