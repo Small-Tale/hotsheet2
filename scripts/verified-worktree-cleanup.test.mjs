@@ -32,7 +32,7 @@ function git(cwd, ...args) {
 }
 
 function fixture({ cherryPick = false, batch = false, superseded = false, differentReplayPatch = false,
-  retiredFindings = false, findings = false, retiredCode = false, retiredCodeSibling = false } = {}) {
+  retiredFindings = false, findings = false, retiredCode = false, retiredCodeSibling = false, restack = false } = {}) {
   const root = tempRoot('hs2-hr3zx4-');
   const project = join(root, 'project'),
     store = join(root, 'store'),
@@ -80,7 +80,16 @@ function fixture({ cherryPick = false, batch = false, superseded = false, differ
     git(replay, 'commit', '-m', `${slug} Replay synthetic change`);
     replacement = git(replay, 'rev-parse', 'HEAD');
   }
-  if (cherryPick) {
+  let unrelated = null;
+  if (restack) {
+    // HS2-9KY275: another ticket lands first, so the ticket's commit is restacked onto a
+    // moved main and ships with a new commit id and tree.
+    writeFileSync(join(project, 'other.txt'), 'synthetic other ticket\n');
+    git(project, 'add', 'other.txt');
+    git(project, 'commit', '-m', 'HS2-OTHER1 Land another synthetic change');
+    unrelated = git(project, 'rev-parse', 'HEAD');
+    git(project, 'cherry-pick', branch);
+  } else if (cherryPick) {
     git(project, 'cherry-pick', '-n', branch);
     git(project, 'commit', '-m', `${slug} Integrate synthetic change`);
   } else git(project, 'merge', '--ff-only', branch);
@@ -169,10 +178,21 @@ function fixture({ cherryPick = false, batch = false, superseded = false, differ
   let retiredPhase = 'done', retiredRecovery = 'review-note', ciHead = shipping;
   let ciUpdatedAt = '2026-11-09T00:02:00Z';
   let ciCreatedAt = '2026-11-09T00:00:00Z';
+  let ciStatus = 'completed';
+  // HS2-9KY275: a project strategy other than CI First by default; null makes the resolver fail.
+  let strategy = { preset: 'risk-guided', source: 'project', push_without_receipt: false };
+  let ticketTags = [];
+  const strategyCalls = [];
   const run = (binary, args, cwd, input) => {
     if (binary === 'hotsheet-cli') {
+      if (args.includes('development-strategy-resolve')) {
+        strategyCalls.push(args);
+        return strategy
+          ? { status: 0, stdout: JSON.stringify(strategy), stderr: '' }
+          : { status: 2, stdout: '', stderr: 'synthetic resolver unavailable' };
+      }
       if (args.includes('show'))
-        return { status: 0, stdout: `---\nid: ${native}\nslug: ${slug}\nstatus: ${ticketStatus}\nattachments:\n- id: synthetic-capture\n  filename: after.png\n---\n${notes.join('\n')}`, stderr: '' };
+        return { status: 0, stdout: `---\nid: ${native}\nslug: ${slug}\nstatus: ${ticketStatus}\n${ticketTags.length ? `tags:\n${ticketTags.map((tag) => `- ${tag}\n`).join('')}` : ''}attachments:\n- id: synthetic-capture\n  filename: after.png\n---\n${notes.join('\n')}`, stderr: '' };
       if (args.includes('resolve'))
         return {
           status: 0,
@@ -273,8 +293,8 @@ function fixture({ cherryPick = false, batch = false, superseded = false, differ
             headBranch: 'main',
             event: 'push',
             workflowName: 'CI',
-            status: 'completed',
-            conclusion: ciConclusion,
+            status: ciStatus,
+            conclusion: ciStatus === 'completed' ? ciConclusion : '',
             createdAt: ciCreatedAt,
             updatedAt: ciUpdatedAt,
             url: 'https://example.invalid/1',
@@ -321,6 +341,17 @@ function fixture({ cherryPick = false, batch = false, superseded = false, differ
     ci: (value) => {
       ciConclusion = value;
     },
+    ciStatus: (value) => {
+      ciStatus = value;
+    },
+    strategy: (value) => {
+      strategy = value;
+    },
+    tags: (value) => {
+      ticketTags = value;
+    },
+    strategyCalls,
+    unrelated,
     ciHead: (value, createdAt = '2026-11-09T00:02:00Z', updatedAt = createdAt) => {
       ciHead = value;
       ciCreatedAt = createdAt;
@@ -936,5 +967,149 @@ test('HS2-EBART6 keeps the branch when origin/main diverges after a partial clea
   assert.equal(cleanup(f.options, { run: f.run }).state, 'partial');
   divergeRemote(f);
   assert.throws(() => cleanup(f.options, { run: f.run }), /not on origin\/main/);
+  assert.equal(hasBranch(f), true);
+});
+
+// HS2-9KY275: CI First ships without an exact-tree receipt and restacks change the tree.
+const ciFirst = { preset: 'ci-first', source: 'project', push_without_receipt: true };
+function ciFirstFixture() {
+  const f = fixture({ restack: true });
+  f.phase(null);
+  unlinkSync(f.gate);
+  f.strategy(ciFirst);
+  assert.notEqual(f.shipping, f.source);
+  assert.notEqual(command('git', ['merge-base', '--is-ancestor', f.source, f.shipping], f.project).status, 0);
+  return f;
+}
+
+test('HS2-9KY275 removes a restacked CI First worktree by shipped patch and green covering CI', () => {
+  const f = ciFirstFixture();
+  const dry = cleanup({ ...f.options, dryRun: true }, { run: f.run });
+  assert.equal(dry.state, 'verified');
+  assert.equal(dry.proof, 'ci-first-patch');
+  assert.equal(existsSync(f.worktree), true);
+  assert.deepEqual(f.strategyCalls.at(-1), ['coordination', '--project', realpathSync(f.project), 'development-strategy-resolve']);
+  const result = cleanup(f.options, { run: f.run });
+  assert.equal(result.state, 'removed');
+  assert.deepEqual(result.mutations, { worktree: 'removed', branch: 'removed' });
+  assert.equal(existsSync(f.worktree), false);
+  assert.equal(hasBranch(f), false);
+  assert.equal(cleanup(f.options, { run: f.run }).state, 'already_removed');
+});
+
+test('HS2-9KY275 accepts an unrestacked CI First fast-forward without a receipt', () => {
+  const f = fixture();
+  f.phase(null);
+  unlinkSync(f.gate);
+  f.strategy(ciFirst);
+  assert.equal(cleanup(f.options, { run: f.run }).state, 'removed');
+  assert.equal(hasBranch(f), false);
+});
+
+test('HS2-9KY275 passes the ticket strategy override to the resolver', () => {
+  const f = ciFirstFixture();
+  f.tags(['tier:T1', 'development-strategy:ticket-assured']);
+  f.strategy({ preset: 'ticket-assured', source: 'ticket', push_without_receipt: false });
+  assert.throws(() => cleanup(f.options, { run: f.run }),
+    /local gate in this worktree; CI First proof unavailable: resolved strategy is ticket-assured/);
+  assert.deepEqual(f.strategyCalls.at(-1).slice(-2), ['--ticket', 'ticket-assured']);
+  f.tags(['development-strategy:ci-first', 'development-strategy:ticket-assured']);
+  assert.throws(() => cleanup(f.options, { run: f.run }), /conflicting development strategy tags/);
+  assert.equal(existsSync(f.worktree), true);
+  assert.equal(hasBranch(f), true);
+});
+
+test('HS2-9KY275 refuses CI First cleanup while covering CI is red or pending', () => {
+  for (const condition of ['failure', 'cancelled', 'in_progress', 'queued']) {
+    const f = ciFirstFixture();
+    if (condition === 'in_progress' || condition === 'queued') f.ciStatus(condition);
+    else f.ci(condition);
+    assert.throws(() => cleanup(f.options, { run: f.run }), /covering main CI is/, condition);
+    assert.equal(existsSync(f.worktree), true, condition);
+    assert.equal(hasBranch(f), true, condition);
+  }
+});
+
+test('HS2-9KY275 refuses CI First cleanup with unique local commits or dirty files', () => {
+  for (const condition of ['unique-commit', 'unique-earlier-commit', 'merge', 'tracked-edit', 'untracked',
+    'other-shipping']) {
+    const f = ciFirstFixture();
+    if (condition === 'unique-commit') {
+      writeFileSync(join(f.worktree, 'later.txt'), 'not shipped\n');
+      git(f.worktree, 'add', 'later.txt');
+      git(f.worktree, 'commit', '-m', `${slug} Add unshipped change`);
+    }
+    if (condition === 'unique-earlier-commit') {
+      // An unshipped commit below a shipped HEAD patch must still be refused.
+      git(f.worktree, 'reset', '--hard', `${f.source}^`);
+      writeFileSync(join(f.worktree, 'earlier.txt'), 'not shipped\n');
+      git(f.worktree, 'add', 'earlier.txt');
+      git(f.worktree, 'commit', '-m', `${slug} Add unshipped earlier change`);
+      git(f.worktree, 'cherry-pick', f.source);
+    }
+    if (condition === 'merge') git(f.worktree, 'merge', '--no-ff', '-m', `${slug} Merge synthetic main`, f.unrelated);
+    if (condition === 'tracked-edit') writeFileSync(join(f.worktree, 'ticket.txt'), 'uncommitted\n');
+    if (condition === 'untracked') writeFileSync(join(f.worktree, 'untracked.txt'), 'preserve\n');
+    if (condition === 'other-shipping') {
+      // The named shipping commit must be the ticket's change, not any green main commit.
+      f.options.shipping = f.unrelated;
+      f.ciHead(f.unrelated);
+    }
+    const head = git(f.worktree, 'rev-parse', 'HEAD');
+    const reason = condition === 'other-shipping' ? /not the shipped commit or its exact patch/
+      : ['tracked-edit', 'untracked'].includes(condition) ? /tracked or non-ignored untracked edits/
+        : /source branch has commits whose patch is not on origin\/main/;
+    for (const dryRun of [true, false])
+      assert.throws(() => cleanup({ ...f.options, dryRun }, { run: f.run }), reason, condition);
+    assert.equal(existsSync(f.worktree), true, condition);
+    assert.equal(git(f.project, 'rev-parse', f.branch), head, condition);
+  }
+});
+
+test('HS2-9KY275 keeps the receipt requirement for other strategies or an unresolved strategy', () => {
+  for (const value of [
+    { preset: 'risk-guided', source: 'project', push_without_receipt: false },
+    { preset: 'ticket-assured', source: 'project', push_without_receipt: false },
+    { preset: 'ci-first', source: 'project', push_without_receipt: false },
+    null,
+  ]) {
+    const f = ciFirstFixture();
+    f.strategy(value);
+    assert.throws(
+      () => cleanup(f.options, { run: f.run }),
+      /no successful exact-tree local gate in this worktree; CI First proof unavailable/,
+      value?.preset ?? 'unresolved',
+    );
+    assert.equal(existsSync(f.worktree), true);
+    assert.equal(hasBranch(f), true);
+  }
+  // A reviewed handoff keeps its integrator receipt even under CI First.
+  const f = fixture();
+  f.strategy(ciFirst);
+  unlinkSync(f.integratorGate);
+  assert.throws(() => cleanup({ ...f.options, operation: 'operation' }, { run: f.run }), /gate in the integrator$/);
+  assert.equal(f.strategyCalls.length, 0);
+});
+
+test('HS2-9KY275 resumes an interrupted CI First cleanup by re-proving the shipped patch', () => {
+  const f = ciFirstFixture();
+  f.interrupt();
+  const partial = cleanup(f.options, { run: f.run });
+  assert.equal(partial.state, 'partial');
+  assert.equal(existsSync(f.worktree), false);
+  assert.equal(hasBranch(f), true);
+  const dry = cleanup({ ...f.options, dryRun: true }, { run: f.run });
+  assert.deepEqual(dry.mutations, { worktree: 'already_removed', branch: 'verified' });
+  const resumed = cleanup(f.options, { run: f.run });
+  assert.deepEqual(resumed.mutations, { worktree: 'already_removed', branch: 'removed' });
+  assert.equal(hasBranch(f), false);
+});
+
+test('HS2-9KY275 keeps an interrupted CI First branch whose patch left origin/main', () => {
+  const f = ciFirstFixture();
+  f.interrupt();
+  assert.equal(cleanup(f.options, { run: f.run }).state, 'partial');
+  git(f.project, 'push', '--force', 'origin', `${f.unrelated}:refs/heads/main`);
+  assert.throws(() => cleanup(f.options, { run: f.run }), /not on origin\/main|not preserved/);
   assert.equal(hasBranch(f), true);
 });

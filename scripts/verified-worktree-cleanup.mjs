@@ -486,6 +486,67 @@ function directMapping(project, path, branch, head, slug, remote, run) {
   );
 }
 
+// HS2-9KY275: the CLI resolves strategy precedence, as for push (HS2-RRNZYN). Only the
+// ticket's own override is passed; a cleanup session's preference never relaxes proof.
+function ticketStrategyOverride(markdown) {
+  const frontmatter = /^---\n([\s\S]*?)\n---/.exec(markdown)?.[1] ?? '';
+  const lines = frontmatter.split('\n');
+  const start = lines.indexOf('tags:');
+  const tags = [];
+  if (start >= 0)
+    for (const line of lines.slice(start + 1)) {
+      const tag = /^- (.+)$/.exec(line)?.[1];
+      if (!tag) break;
+      tags.push(tag.trim().replace(/^['"]|['"]$/g, ''));
+    }
+  const overrides = tags.filter((tag) => tag.startsWith('development-strategy:'));
+  requireProof(overrides.length <= 1, 'ticket has conflicting development strategy tags');
+  return overrides[0]?.slice('development-strategy:'.length);
+}
+
+function ciFirstStrategy(project, markdown, run) {
+  const ticket = ticketStrategyOverride(markdown);
+  const result = run('hotsheet-cli',
+    ['coordination', '--project', project, 'development-strategy-resolve', ...(ticket ? ['--ticket', ticket] : [])],
+    project);
+  if (result.status !== 0) return { ciFirst: false, reason: result.stderr?.trim() || 'strategy resolver failed' };
+  let selection;
+  try {
+    selection = JSON.parse(result.stdout);
+  } catch {
+    return { ciFirst: false, reason: 'strategy resolver returned invalid JSON' };
+  }
+  return {
+    ciFirst: selection?.preset === 'ci-first' && selection.push_without_receipt === true,
+    reason: `resolved strategy is ${selection?.preset ?? 'unknown'}`,
+  };
+}
+
+// HS2-9KY275: every commit on the source branch has a patch-id equivalent on the live
+// origin/main, so deleting the branch loses no unique change. Merges are never judged
+// by patch identity.
+function patchShipped(project, head, remote, run) {
+  const merges = run('git', ['rev-list', '--merges', `${remote}..${head}`], project);
+  if (merges.status !== 0 || merges.stdout.trim()) return false;
+  const cherry = run('git', ['cherry', remote, head], project);
+  return cherry.status === 0 && cherry.stdout.split('\n').every((line) => !line.startsWith('+'));
+}
+
+// HS2-9KY275: CI First ships without an exact-tree receipt, and a restack onto a moving
+// main changes the shipped commit and tree. The green covering CI run for the shipping
+// commit is the gate; the source HEAD must be that shipped change (ancestor or the same
+// stable patch), and no source commit may lack an equivalent on origin/main.
+function ciFirstMapping(project, path, branch, head, slug, shipping, remote, run) {
+  sourceWorktreeIdentity(project, path, branch, slug, run);
+  requireProof(patchShipped(project, head, remote, run),
+    'source branch has commits whose patch is not on origin/main');
+  requireProof(
+    run('git', ['merge-base', '--is-ancestor', head, shipping], project).status === 0 ||
+      commitPatchId(project, head, run) === commitPatchId(project, shipping, run),
+    'source HEAD is not the shipped commit or its exact patch',
+  );
+}
+
 function liveHandles(path, project, run) {
   const result = run('lsof', ['+D', path], project);
   requireProof(
@@ -534,7 +595,7 @@ function greenCi(project, shipping, run) {
 // the worktree was already gone. A direct branch must be an ancestor of the live
 // origin/main SHA; a reviewed operation keeps its exact archive-ref proof. Any
 // failed proof or ref update preserves the branch and reports why.
-function removeBranch(project, branch, head, operation, remote, run) {
+function removeBranch(project, branch, head, operation, remote, run, ciFirstPatch = false) {
   const ref = `refs/heads/${branch}`;
   if (run('git', ['show-ref', '--verify', '--quiet', ref], project).status !== 0) return { branch: 'absent' };
   const tip = run('git', ['rev-parse', '--verify', ref], project);
@@ -544,6 +605,7 @@ function removeBranch(project, branch, head, operation, remote, run) {
   // preserves a reviewed operation's tip without an archive ref.
   const preserved =
     run('git', ['merge-base', '--is-ancestor', head, remote], project).status === 0 ||
+    (ciFirstPatch && patchShipped(project, head, remote, run)) ||
     (Boolean(operation) &&
       run('git', ['rev-parse', '--verify', `refs/hotsheet/integration-source/${head}`], project).stdout?.trim() === head);
   if (!preserved)
@@ -551,7 +613,9 @@ function removeBranch(project, branch, head, operation, remote, run) {
       branch: 'preserved',
       branchReason: operation
         ? 'source commit is neither on the confirmed origin/main nor preserved by its integration archive ref'
-        : 'source commit is not contained in the confirmed origin/main',
+        : ciFirstPatch
+          ? 'source branch has commits whose patch is not on the confirmed origin/main'
+          : 'source commit is not contained in the confirmed origin/main',
     };
   const deleted = run('git', ['update-ref', '-d', ref, head], project);
   if (deleted.status !== 0)
@@ -619,7 +683,8 @@ export function cleanup(options, { run = command } = {}) {
         );
       } else
         requireProof(
-          run('git', ['merge-base', '--is-ancestor', previous.head, remote], project).status === 0,
+          run('git', ['merge-base', '--is-ancestor', previous.head, remote], project).status === 0 ||
+            (previous.proof === 'ci-first-patch' && patchShipped(project, previous.head, remote, run)),
           'interrupted source commit is not preserved',
         );
     }
@@ -628,7 +693,8 @@ export function cleanup(options, { run = command } = {}) {
     if (options.dryRun)
       return { state: 'verified_already_removed', mutations: { worktree: 'already_removed',
         branch: ref.status === 0 ? 'verified' : 'absent' }, branch: previous.branch, reclaimedBytes: 0, ciRun: ci.id };
-    const outcome = removeBranch(project, previous.branch, previous.head, options.operation, remote, run);
+    const outcome = removeBranch(project, previous.branch, previous.head, options.operation, remote, run,
+      previous.proof === 'ci-first-patch');
     return { state: outcome.branch === 'preserved' ? 'partial' : 'already_removed',
       mutations: { worktree: 'already_removed', branch: outcome.branch },
       ...(outcome.branchReason ? { branchReason: outcome.branchReason } : {}),
@@ -650,17 +716,24 @@ export function cleanup(options, { run = command } = {}) {
   const batchPassed = options.operation && !superseded && !findings && !retiredCode
     ? batchGate(project, store, common, identity, options.operation, shipping, remote, ci, run)
     : false;
+  let ciFirstPatch = false;
   if (!batchPassed && !superseded && !findings && !retiredCode) {
-    // Direct and nonbatch handoffs still require their existing exact-tree root-gate marker.
+    // Direct and nonbatch handoffs still require their existing exact-tree root-gate marker,
+    // except a direct ticket shipped under CI First (HS2-9KY275).
     const gateCheckout = options.operation ? project : path;
     const gateDir = resolve(gateCheckout, git(run, gateCheckout, 'rev-parse', '--git-path', 'hotsheet-root-gate'));
     const gate = join(gateDir, tree);
-    requireProof(
-      existsSync(gate) && readFileSync(gate, 'utf8').trim() === tree,
-      `shipping tree has no successful exact-tree local gate in ${options.operation ? 'the integrator' : 'this worktree'}`,
-    );
+    if (!(existsSync(gate) && readFileSync(gate, 'utf8').trim() === tree)) {
+      const missing = `shipping tree has no successful exact-tree local gate in ${options.operation ? 'the integrator' : 'this worktree'}`;
+      requireProof(!options.operation, missing);
+      const strategy = ciFirstStrategy(project, identity.markdown, run);
+      requireProof(strategy.ciFirst, `${missing}; CI First proof unavailable: ${strategy.reason}`);
+      ciFirstPatch = true;
+    }
   }
-  if (superseded)
+  if (ciFirstPatch)
+    ciFirstMapping(project, path, branch, head, slug, shipping, remote, run);
+  else if (superseded)
     supersededMapping(project, common, identity, options.operation, path, branch, head, shipping, assignment, assignments, remote, ci, run);
   else if (findings)
     findingsMapping(project, identity, options.operation, path, branch, head, shipping, assignment, remote, run);
@@ -670,19 +743,22 @@ export function cleanup(options, { run = command } = {}) {
     handoffMapping(project, common, identity, options.operation, path, branch, head, shipping, assignment, batchPassed, run);
   else directMapping(project, path, branch, head, slug, remote, run);
   requireProof(
-    run('git', ['merge-base', '--is-ancestor', head, remote], project).status === 0 || options.operation,
+    run('git', ['merge-base', '--is-ancestor', head, remote], project).status === 0 || options.operation ||
+      ciFirstPatch,
     'source commit is not preserved on origin/main or an integration archive ref',
   );
   independentDependencyRoots(registered, path);
   liveHandles(path, project, run);
-  if (options.dryRun) return { state: 'verified', branch, head, shipping, ciRun: ci.id };
+  const proof = ciFirstPatch ? { proof: 'ci-first-patch' } : {};
+  if (options.dryRun) return { state: 'verified', branch, head, shipping, ciRun: ci.id, ...proof };
   if (superseded || retiredCode) {
     const archive = `refs/hotsheet/integration-source/${head}`;
     const existing = run('git', ['rev-parse', '--verify', archive], project);
     if (existing.status === 0) requireProof(existing.stdout.trim() === head, 'old source archive ref differs');
     else git(run, project, 'update-ref', archive, head, '0'.repeat(40));
   }
-  const intent = { version: 1, slug, path, branch, head, shipping, operation: options.operation ?? null, ciRun: ci.id };
+  const intent = { version: 1, slug, path, branch, head, shipping, operation: options.operation ?? null, ciRun: ci.id,
+    ...proof };
   if (previous)
     requireProof(
       JSON.stringify(previous) === JSON.stringify(intent),
@@ -698,7 +774,7 @@ export function cleanup(options, { run = command } = {}) {
   git(run, project, 'worktree', 'remove', path);
   // HS2-EBART6: the worktree is gone from here on; report each mutation separately
   // so a preserved branch is a truthful partial success, not an opaque failure.
-  const outcome = removeBranch(project, branch, head, options.operation, remote, run);
+  const outcome = removeBranch(project, branch, head, options.operation, remote, run, ciFirstPatch);
   const reclaimedBytes = Number(freeBytes(project) - before);
   return {
     state: outcome.branch === 'removed' ? 'removed' : 'partial',

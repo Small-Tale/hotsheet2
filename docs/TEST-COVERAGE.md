@@ -784,6 +784,15 @@ only-aborted history, and an aborted attempt followed by a red effective batch;
 source/shipping identity, receipt, CI, claim, dirty-tree, and open-handle guards
 remain in force. The real HS2-HA63BE source cleanup is gated on this fix shipping.
 
+HS2-9KY275: the cleanup suite restacks a synthetic direct ticket commit onto a
+moved `main` and removes its receipt-free worktree only when the resolved strategy
+is CI First and covering CI is green, including an interrupted branch retry. It
+refuses red, cancelled, in-progress, and queued CI; a later or earlier unique
+commit, a merge commit, tracked or untracked edits, and a shipping SHA that is
+not the ticket's patch. Other strategies, `ci-first` without
+`push_without_receipt`, an unavailable resolver, and reviewed handoffs keep the
+receipt refusal, and a ticket `development-strategy:` tag reaches the resolver.
+
 HS2-2R3W4M: `launch_safety.rs` tests keep the shared Codex daemon scenario on
 Unix, assert its explicit unsupported result elsewhere, and compare isolated Git
 worktree metadata through native path components. The focused and full local Rust

@@ -514,7 +514,10 @@ one later same-worker code handoff that is done and shipped through the usual gr
 batch and CI proof (HS2-X4MM1P). Active, ambiguous, or unmatched handoffs refuse.
 The command rechecks ownership, no live claim or work, an unlocked clean worktree,
 source preservation, remote `main` ancestry, the exact-tree local gate receipt,
-and covering green `main` CI immediately before removal. It uses ordinary
+and covering green `main` CI immediately before removal. A direct ticket shipped
+under CI First has no exact-tree receipt, and a restack gives it a new commit and
+tree; cleanup then uses the CI First shipped-patch proof in
+`docs/34-development-strategies.md` instead of the receipt (HS2-9KY275). It uses ordinary
 `git worktree remove`, then compare-and-deletes only the verified branch tip
 (HS2-EBART6). A direct branch must be an ancestor of the live `origin/main` SHA
 from `git ls-remote`, never the primary checkout's possibly lagging local `main`
