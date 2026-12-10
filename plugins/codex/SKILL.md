@@ -118,7 +118,9 @@ policy changes at a safe ticket/integration boundary, never during active work.
    --project <main-checkout> --store <store> --ticket <slug> --worktree <path>
    --shipping <full-main-sha>`. The command rechecks ownership, clean and idle
    state, exact-tree gate, remote ancestry, and green CI before removing the
-   worktree and its merged branch. A refusal leaves the checkout intact; record
+   worktree and its merged branch. Under CI First, which ships without a receipt,
+   the shipped patch on `origin/main` with green covering CI replaces the
+   exact-tree gate (HS2-9KY275). A refusal leaves the checkout intact; record
    its reason and retry after resolving it (HS2-HR3ZX4).
 6. **Re-read the queue after every completion.** Concurrent work and new findings can
    change the plan. Continue until no actionable Up Next ticket remains.
