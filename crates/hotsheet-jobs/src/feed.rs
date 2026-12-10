@@ -16,6 +16,30 @@ use crate::model::FeedState;
 pub const MAX_FEED_LINE_BYTES: usize = 4096;
 /// The most lines one update may append.
 pub const MAX_FEED_BATCH: usize = 256;
+/// The most text one feed report (CLI `job feed`, MCP `hotsheet_job_feed`, REST
+/// `jobs/report`) may carry; it is appended in one atomic write (HS2-3HV327).
+pub const MAX_FEED_REPORT_BYTES: usize = 1_048_576;
+
+/// HS2-3HV327: split a feed report into feed lines in order. A line longer than
+/// [`MAX_FEED_LINE_BYTES`] continues on further lines, cut at character boundaries,
+/// instead of losing its tail.
+pub fn report_lines(text: &str, stream: FeedStream) -> Vec<FeedLine> {
+    let mut lines = Vec::new();
+    for mut line in text.lines() {
+        loop {
+            let head = truncate(line);
+            lines.push(FeedLine {
+                stream,
+                text: head.to_owned(),
+            });
+            line = &line[head.len()..];
+            if line.is_empty() {
+                break;
+            }
+        }
+    }
+    lines
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -87,23 +111,43 @@ pub(crate) fn plan(
     now_ms: u64,
     cap_bytes: u64,
 ) -> io::Result<FeedWrite> {
-    let mut fresh = Vec::with_capacity(lines.len());
-    for line in lines {
-        fresh.push(FeedEntry {
-            seq: state.next_seq,
+    // HS2-3HV327: a batch larger than the whole cap keeps only the newest entries that fit
+    // in it; the older ones still take their sequence numbers, so a reader sees one gap.
+    // Building entries from the newest line backwards bounds the work by the cap, not by
+    // the batch.
+    let first_new = state.next_seq;
+    let mut fresh = Vec::new();
+    let mut fresh_len = 0_u64;
+    let mut trimmed = false;
+    for (offset, line) in lines.iter().enumerate().rev() {
+        let entry = FeedEntry {
+            seq: first_new + offset as u64,
             at_ms: now_ms,
             stream: line.stream,
             text: truncate(&line.text).to_owned(),
-        });
-        state.next_seq += 1;
+        };
+        let size = encode(std::slice::from_ref(&entry))?.len() as u64;
+        if fresh_len + size > cap_bytes {
+            trimmed = true;
+            break;
+        }
+        fresh_len += size;
+        fresh.push(entry);
     }
+    fresh.reverse();
+    state.next_seq = first_new + lines.len() as u64;
     let fresh_bytes = encode(&fresh)?;
     let (existing_len, torn) = tail_state(path)?;
-    if !torn && existing_len + fresh_bytes.len() as u64 <= cap_bytes {
+    if !trimmed && !torn && existing_len + fresh_bytes.len() as u64 <= cap_bytes {
         return Ok(FeedWrite::Append(fresh_bytes));
     }
-    // Over the cap, or a crash left a partial last line: keep the newest half-cap.
-    let mut entries = read_entries(path, state.first_seq)?;
+    // Over the cap, or a crash left a partial last line: keep the newest half-cap. After a
+    // trim every older entry predates the dropped lines, so none of them is kept.
+    let mut entries = if trimmed {
+        Vec::new()
+    } else {
+        read_entries(path, state.first_seq)?
+    };
     entries.extend(fresh);
     let mut sizes = Vec::with_capacity(entries.len());
     let mut total = 0_u64;

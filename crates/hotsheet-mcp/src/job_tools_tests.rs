@@ -77,6 +77,39 @@ fn hs2_b2pavj_serverless_reports_preserve_steps_fence_tokens_and_read_feed() {
     assert!(dispatch("hotsheet_job_feed", &json!({"checkout":fx.checkout,"id":id,"producer_token":token,"text":"late","stream":"info"}), &fx.backend).is_err());
 }
 
+/// HS2-3HV327: the tool's 1 MiB contract holds past the store's 256-line update batch, and an
+/// oversized report appends nothing.
+#[test]
+fn hs2_3hv327_serverless_feed_takes_300_lines_and_refuses_over_1_mib_whole() {
+    let fx = Fixture::new();
+    let job = fx.call(
+        "start",
+        json!({"title":"Synthetic long output","job_key":"synthetic-feed"}),
+    );
+    let (id, token) = (&job["id"], &job["producer_token"]);
+    let text: String = (1..=300)
+        .map(|line| format!("synthetic {line}\n"))
+        .collect();
+    fx.call(
+        "feed",
+        json!({"id":id,"producer_token":token,"text":text,"stream":"out","report_seq":1}),
+    );
+    let read = fx.call("get", json!({"id":id,"after":0,"limit":1000}));
+    let entries = read["feed"]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 300);
+    assert_eq!(entries[0]["text"], "synthetic 1");
+    assert_eq!(entries[299]["text"], "synthetic 300");
+    assert!(
+        dispatch(
+            "hotsheet_job_feed",
+            &json!({"checkout":fx.checkout,"id":id,"producer_token":token,"text":"y".repeat(1_048_577),"stream":"out"}),
+            &fx.backend
+        )
+        .is_err()
+    );
+    assert_eq!(fx.call("get", json!({"id":id}))["feed"]["next_seq"], 301);
+}
+
 #[test]
 fn hs2_b2pavj_invalid_registration_creates_nothing_and_tools_are_discoverable() {
     let fx = Fixture::new();

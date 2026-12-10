@@ -85,6 +85,7 @@ pub use clock::{Clock, IdSource, ManualClock, SequenceIds, SystemClock, UlidSour
 pub use error::JobError;
 pub use feed::{
     FeedEntry, FeedGap, FeedLine, FeedPage, FeedStream, MAX_FEED_BATCH, MAX_FEED_LINE_BYTES,
+    MAX_FEED_REPORT_BYTES, report_lines,
 };
 pub use fixture::{FIXTURE_KIND, FixtureWatchSource};
 pub use github::{

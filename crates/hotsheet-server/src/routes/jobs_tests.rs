@@ -960,6 +960,87 @@ async fn hs2_b2pavj_http_mcp_reports_on_the_host_and_read_only_cannot_report() {
     assert_eq!(fx.store().list(&fx.checkout).unwrap().jobs.len(), 1);
 }
 
+/// HS2-3HV327: a feed report is bounded by its 1 MiB of text, not the store's 256-line update
+/// batch, over HTTP-backed MCP and the REST report route alike, and is accepted whole or not at
+/// all.
+#[tokio::test]
+async fn hs2_3hv327_http_feed_reports_take_300_lines_and_exactly_1_mib() {
+    let fx = Fixture::new();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let router = fx.router.clone();
+    let _server = Serving(tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    }));
+    let job = mcp_job_call(
+        &base,
+        &fx.checkout,
+        "start",
+        json!({"title":"Synthetic long output", "job_key":"synthetic-feed"}),
+    )
+    .await;
+    let id = job["id"].as_str().unwrap().to_owned();
+    let token = job["producer_token"].clone();
+    // 300 short lines through HTTP-backed MCP: one report, in order.
+    let text: String = (1..=300)
+        .map(|line| format!("synthetic {line}\n"))
+        .collect();
+    mcp_job_call(
+        &base,
+        &fx.checkout,
+        "feed",
+        json!({"id":id,"producer_token":token,"text":text,"stream":"out","report_seq":1}),
+    )
+    .await;
+    let read = mcp_job_call(
+        &base,
+        &fx.checkout,
+        "get",
+        json!({"id":id,"after":0,"limit":1000}),
+    )
+    .await;
+    let entries = read["feed"]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 300);
+    assert_eq!(entries[0]["text"], "synthetic 1");
+    assert_eq!(entries[299]["text"], "synthetic 300");
+    assert!(read["feed"]["gap"].is_null());
+
+    let report = |text: String, report_seq: u64| {
+        let router = fx.router.clone();
+        let path = fx.route("/report");
+        let body = json!({"action":"feed","id":id,"producer_token":token,"text":text,"stream":"out","report_seq":report_seq});
+        async move {
+            request(
+                &router,
+                "POST",
+                &path,
+                &[("x-hotsheet-secret", SECRET)],
+                Some(body),
+            )
+            .await
+            .0
+        }
+    };
+    // One byte over 1 MiB through REST: refused, and nothing is appended.
+    assert_eq!(
+        report("y".repeat(1_048_577), 2).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        fx.store().get(&fx.checkout, &id).unwrap().feed.next_seq,
+        301
+    );
+    // Exactly 1 MiB through REST: accepted whole, so every line takes its sequence number.
+    let line = format!("{}\n", "z".repeat(1023));
+    let exact = line.repeat(1_048_576 / line.len());
+    assert_eq!(exact.len(), 1_048_576);
+    assert_eq!(report(exact, 3).await, StatusCode::OK);
+    assert_eq!(
+        fx.store().get(&fx.checkout, &id).unwrap().feed.next_seq,
+        301 + 1024
+    );
+}
+
 #[tokio::test]
 async fn hs2_eywd98_reported_writes_publish_jobs_changed_without_a_file_event() {
     // The fixture's file-event service delivers nothing unless a test reports a write, so every

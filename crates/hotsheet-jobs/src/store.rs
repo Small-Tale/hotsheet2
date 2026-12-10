@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::clock::{Clock, IdSource, SystemClock, UlidSource};
 use crate::error::JobError;
-use crate::feed::{self, FeedLine, FeedPage, FeedWrite, MAX_FEED_BATCH};
+use crate::feed::{self, FeedLine, FeedPage, FeedWrite, MAX_FEED_BATCH, MAX_FEED_REPORT_BYTES};
 use crate::lock::DirLock;
 use crate::model::{
     self, ActiveStatus, Capabilities, ExternalRef, FeedState, FinalStatus, Job, JobKind, Lease,
@@ -170,6 +170,14 @@ struct History {
 struct KeyHistory {
     updated_ms: u64,
     durations_ms: Vec<u64>,
+}
+
+/// How many feed lines one write may carry: a producer update's line batch, or a whole
+/// feed report bounded by its text size (HS2-3HV327).
+#[derive(Clone, Copy)]
+enum FeedBound {
+    Batch,
+    Report,
 }
 
 enum Saved {
@@ -500,7 +508,7 @@ impl JobStore {
         token: &LeaseToken,
         update: JobUpdate,
     ) -> Result<Job, JobError> {
-        self.update_with(checkout_id, job_id, token, |_| Ok(update))
+        self.update_with(checkout_id, job_id, token, FeedBound::Batch, |_| Ok(update))
     }
 
     /// Add or replace one parent-linked step without losing concurrent sibling edits.
@@ -512,7 +520,7 @@ impl JobStore {
         step: FlatStep,
         report_seq: Option<u64>,
     ) -> Result<Job, JobError> {
-        self.update_with(checkout_id, job_id, token, |job| {
+        self.update_with(checkout_id, job_id, token, FeedBound::Batch, |job| {
             let mut flat = flatten_steps(&job.steps);
             if let Some(existing) = flat.iter_mut().find(|existing| existing.id == step.id) {
                 *existing = step;
@@ -535,7 +543,7 @@ impl JobStore {
         token: &LeaseToken,
         report: ProgressReport,
     ) -> Result<Job, JobError> {
-        self.update_with(checkout_id, job_id, token, |job| {
+        self.update_with(checkout_id, job_id, token, FeedBound::Batch, |job| {
             let mut flat = flatten_steps(&job.steps);
             let step = flat
                 .iter_mut()
@@ -560,18 +568,52 @@ impl JobStore {
         })
     }
 
+    /// HS2-3HV327: append one feed report of up to [`MAX_FEED_REPORT_BYTES`] of line text
+    /// in a single locked write, so the report is accepted whole or not at all and its
+    /// lines keep their order and contiguous sequence numbers. Build the lines with
+    /// [`feed::report_lines`]. Like any producer report it renews the lease and honors
+    /// `report_seq`; the per-update [`MAX_FEED_BATCH`] does not apply.
+    pub fn append_feed(
+        &self,
+        checkout_id: &str,
+        job_id: &str,
+        token: &LeaseToken,
+        lines: Vec<FeedLine>,
+        report_seq: Option<u64>,
+    ) -> Result<Job, JobError> {
+        self.update_with(checkout_id, job_id, token, FeedBound::Report, |_| {
+            Ok(JobUpdate {
+                feed: lines,
+                report_seq,
+                ..JobUpdate::default()
+            })
+        })
+    }
+
     fn update_with(
         &self,
         checkout_id: &str,
         job_id: &str,
         token: &LeaseToken,
+        bound: FeedBound,
         build: impl FnOnce(&Job) -> Result<JobUpdate, JobError>,
     ) -> Result<Job, JobError> {
         let feed_path = self.feed_path(checkout_id, job_id)?;
         self.mutate(checkout_id, job_id, |job, now| {
             verify_token(job, token)?;
             let update = build(job)?;
-            if update.feed.len() > MAX_FEED_BATCH {
+            let within = match bound {
+                FeedBound::Batch => update.feed.len() <= MAX_FEED_BATCH,
+                FeedBound::Report => {
+                    update
+                        .feed
+                        .iter()
+                        .map(|line| line.text.len())
+                        .sum::<usize>()
+                        <= MAX_FEED_REPORT_BYTES
+                }
+            };
+            if !within {
                 return Err(JobError::Invalid("feed"));
             }
             if let Some(steps) = &update.steps {

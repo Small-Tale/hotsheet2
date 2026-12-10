@@ -3,9 +3,8 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use hotsheet_jobs::{
-    Acquire, ActiveStatus, Capabilities, Change, FeedLine, FeedStream, FinalStatus, FlatStep, Job,
-    JobKind, JobStore, JobUpdate, LeaseToken, NewJob, Outcome, ProducerFamily, ProgressReport,
-    TicketLink,
+    Acquire, ActiveStatus, Capabilities, Change, FeedStream, FinalStatus, FlatStep, Job, JobKind,
+    JobStore, LeaseToken, NewJob, Outcome, ProducerFamily, ProgressReport, TicketLink,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -192,25 +191,17 @@ pub fn report(home: &Path, checkout: &str, cwd: &Path, request: Report) -> Resul
             stream,
             report_seq,
         } => {
-            if text.len() > 1_048_576 {
+            if text.len() > hotsheet_jobs::MAX_FEED_REPORT_BYTES {
                 bail!("feed input exceeds 1 MiB");
             }
             reported(&store, checkout, &id)?;
-            store.update(
+            // HS2-3HV327: the whole report in one atomic append, past the 256-line batch.
+            store.append_feed(
                 checkout,
                 &id,
                 &producer_token,
-                JobUpdate {
-                    report_seq,
-                    feed: text
-                        .lines()
-                        .map(|line| FeedLine {
-                            stream,
-                            text: line.into(),
-                        })
-                        .collect(),
-                    ..JobUpdate::default()
-                },
+                hotsheet_jobs::report_lines(&text, stream),
+                report_seq,
             )?
         }
         Report::Finish {

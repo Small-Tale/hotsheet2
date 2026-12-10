@@ -332,9 +332,14 @@ nested tree or as parent-linked steps. A tree holds at most 512 steps in 8
 levels. The history estimate is the median of the last 16 successful durations of
 the job key and needs at least 3 of them.
 
-**Feed.** One update appends at most 256 lines of at most 4096 bytes each. A feed
-is capped at 256 KiB per Job; reaching the cap drops the oldest entries down to half the
-cap. A reader behind the retained range gets one gap, then the retained entries.
+**Feed.** One producer update appends at most 256 lines of at most 4096 bytes each. A
+feed report (CLI `job feed`, MCP `hotsheet_job_feed`, REST `jobs/report`) is bounded
+by its text instead: up to 1 MiB, appended in one atomic write, so it is accepted whole
+or refused with nothing appended, and a line over 4096 bytes continues on further lines
+(HS2-3HV327). A feed is capped at 256 KiB per Job; reaching the cap drops the oldest
+entries down to half the cap. A write larger than the whole cap keeps only its newest
+entries; the older ones still take their sequence numbers. A reader behind the retained
+range gets one gap, then the retained entries.
 
 **Retention.** `succeeded` and `cancelled` Jobs are removed 15 minutes after they
 finish; `failed` and `lost` Jobs after 24 hours. A checkout holds at most 64 Jobs.
@@ -885,8 +890,10 @@ command requires the id plus `--owner` and `--generation` from that response:
   measurement. `--total` changes its total, `--clear-total` makes it indeterminate,
   and `--unit` changes the unit. Omitted fields are preserved.
 - `job feed <id> <text> [--stream out|err|info]` appends lines. `--stdin` reads
-  at most 1 MiB instead of the text argument. The core's 256-line batch and
-  4096-byte line bounds still apply; an oversized batch is refused.
+  at most 1 MiB instead of the text argument. The whole text, up to 1 MiB, is one
+  atomic report past the core's 256-line update batch; a line over 4096 bytes
+  continues on further lines, and a larger input is refused with nothing appended
+  (HS2-3HV327).
 - `job finish <id> --status succeeded|failed|cancelled [--summary <text>]`
   records the immutable outcome. Identical repeats are harmless; conflicting
   outcomes and late reports are refused.
@@ -1153,7 +1160,8 @@ that token; step/progress/feed optionally carry a strictly increasing
 `report_seq`. The store rejects stale generations, stale report sequences and
 reports after completion. Step accepts one flat step with optional parent;
 progress preserves omitted total/unit and supports `clear_total`. Feed accepts
-up to 1 MiB of text, split into bounded lines, and `out`, `err` or `info` stream.
+up to 1 MiB of text, split into bounded lines and appended in one atomic write
+(HS2-3HV327), and `out`, `err` or `info` stream.
 Finish accepts succeeded, failed or cancellation confirmation and an optional
 summary. Summaries and feed must not copy customer content.
 

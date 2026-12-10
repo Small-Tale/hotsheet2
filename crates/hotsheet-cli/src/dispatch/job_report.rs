@@ -9,9 +9,8 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use hotsheet_cli::job_control::{ReportedControl, cancel_reported};
 use hotsheet_jobs::{
-    Acquire, ActiveStatus, Capabilities, Change, ChangeWaiter, FeedLine, FinalStatus, FlatStep,
-    JobKind, JobStore, JobUpdate, LeaseToken, NewJob, Outcome, ProducerFamily, ProgressReport,
-    Status, TicketLink,
+    Acquire, ActiveStatus, Capabilities, Change, ChangeWaiter, FinalStatus, FlatStep, JobKind,
+    JobStore, LeaseToken, NewJob, Outcome, ProducerFamily, ProgressReport, Status, TicketLink,
 };
 
 use super::jobs::{job_view, print_json, resolve_checkout_id};
@@ -321,23 +320,17 @@ pub(super) fn feed(home: &Path, args: FeedArgs) -> Result<()> {
     } else {
         args.text.unwrap_or_default()
     };
+    if text.len() > hotsheet_jobs::MAX_FEED_REPORT_BYTES {
+        bail!("feed input exceeds 1 MiB");
+    }
     let stream = serde_json::from_value(args.stream.into())?;
-    let lines = text
-        .lines()
-        .map(|line| FeedLine {
-            stream,
-            text: line.to_owned(),
-        })
-        .collect();
-    let job = store.update(
+    // HS2-3HV327: the same atomic report append as MCP and REST.
+    let job = store.append_feed(
         &checkout,
         &args.producer.job.id,
         &args.producer.token(),
-        JobUpdate {
-            feed: lines,
-            report_seq: args.report_seq,
-            ..JobUpdate::default()
-        },
+        hotsheet_jobs::report_lines(&text, stream),
+        args.report_seq,
     )?;
     print_json(&job_view(&job, store.now_ms())?)
 }

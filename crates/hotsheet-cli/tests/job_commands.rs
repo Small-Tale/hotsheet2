@@ -158,6 +158,25 @@ fn hs2_v4q2ma_report_steps_feed_and_finish_through_the_real_cli() {
     assert!(!fx.cli(&["jobs", "show", id]).status.success());
 }
 
+/// HS2-3HV327: `job feed` appends a whole report past the store's 256-line update batch,
+/// in order, like MCP and REST.
+#[test]
+fn hs2_3hv327_job_feed_appends_300_lines_in_one_report() {
+    let fx = Fixture::new();
+    let job = fx.start(&[]);
+    let id = job["id"].as_str().unwrap();
+    let text: String = (1..=300)
+        .map(|line| format!("synthetic {line}\n"))
+        .collect();
+    let fed = fx.accepted(&job, "feed", &[text.as_str(), "--stream", "out"]);
+    assert_eq!(fed["feed"]["next_seq"], 301);
+    let page = fx.json(&["jobs", "tail", id, "--after", "0", "--limit", "1000"]);
+    let entries = page["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 300);
+    assert_eq!(entries[0]["text"], "synthetic 1");
+    assert_eq!(entries[299]["text"], "synthetic 300");
+}
+
 #[test]
 fn hs2_v4q2ma_rejects_invalid_registration_without_creating_a_job() {
     let fx = Fixture::new();
