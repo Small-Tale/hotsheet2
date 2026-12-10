@@ -387,8 +387,12 @@ guessed, and it must be one the freshly resolved target lists.
   the target's provider, advance the link to `created` with the native id. It reuses
   the provider-neutral transfer provenance every provider already implements, so the
   created ticket records the operation id and the orchestration ticket as its
-  origin, and a repeated request returns the existing ticket (`created: false`). The
-  same operation id for a different orchestration ticket is `target_conflict`. If the
+  origin, and a repeated request returns the existing ticket (`created: false`). A Git
+  target looks the operation up and creates its ticket in one store transaction, the
+  cross-process ticket lock, so concurrent repeats make one ticket; the operation id and
+  origin are written with the ticket itself, so a host that stops mid-create leaves a
+  ticket the repeat finds (HS2-D8N1AD). The same operation id for a different
+  orchestration ticket is `target_conflict`. If the
   target ticket was created but the link could not be written, the result says
   `link.recorded: false` with `link_write_failed`; repeating the same request repairs
   it. A definitive refusal withdraws the planned link; a transient failure keeps it,

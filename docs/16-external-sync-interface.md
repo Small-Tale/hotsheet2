@@ -663,7 +663,10 @@ content, notes, assignment, and review requests; reject dependencies that lack a
 explicit mapping and fields unsupported by the destination; and store
 `transfer_operation_id` plus the qualified `transferred_from` reference. Deterministic
 destination and note ids make retries converge. Hosted requests on one server
-share an operation lock for the same operation ID (HS2-A9YR51). Each request
+share an operation lock for the same operation ID (HS2-A9YR51). A git destination also
+looks the operation id up and creates the ticket inside one store transaction, so
+concurrent creates through any provider instance or process make one ticket, and writes
+the operation id and origin in the creating write itself (HS2-D8N1AD). Each request
 checks its selected providers and credentials after acquiring the lock. A move chooses
 how to retire its source before copying (HS2-DAG8P8): a provider that can
 close (git, GitHub, GitLab) closes the source as Obsolete; one that cannot (Jira) moves it

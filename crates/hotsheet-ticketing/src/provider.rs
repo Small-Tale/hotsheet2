@@ -9,6 +9,8 @@ mod settled_read_tests;
 mod source_observation;
 #[cfg(test)]
 mod token_lock_tests;
+#[cfg(test)]
+mod transfer_create_tests;
 pub(crate) use machine_config::seed_before_untrack;
 pub use machine_config::{
     MACHINE_STORE_CONFIG_DIR, PROVIDER_CONFIG_FILE, PROVIDER_MIGRATION_FILE, ProviderConfigSeed,
@@ -1764,7 +1766,6 @@ pub struct GitProvider {
     /// index injects its index-backed resolver with [`GitProvider::with_resolver`].
     resolver: ops::TicketResolver,
     is_default: bool,
-    transfer_lock: Arc<Mutex<()>>,
     #[cfg(test)]
     fail_close_once: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
@@ -1775,6 +1776,13 @@ pub struct GitProvider {
     /// transaction.
     #[cfg(test)]
     before_settle: BeforeTicketLockHook,
+    /// HS2-D8N1AD: runs inside a transfer create, after the existing-transfer lookup and
+    /// before the creating write.
+    #[cfg(test)]
+    before_transfer_write: BeforeTicketLockHook,
+    /// HS2-D8N1AD: runs right after a transfer create's write, where a process could stop.
+    #[cfg(test)]
+    after_transfer_write: BeforeTicketLockHook,
 }
 
 /// Test-only interleaving point between resolving a ticket and taking the store's ticket
@@ -1811,7 +1819,6 @@ impl GitProvider {
             resolver: ops::TicketResolver::walk(store.clone()),
             store,
             is_default: false,
-            transfer_lock: Arc::new(Mutex::new(())),
             #[cfg(test)]
             fail_close_once: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             #[cfg(test)]
@@ -1820,6 +1827,10 @@ impl GitProvider {
             before_ticket_lock: BeforeTicketLockHook::default(),
             #[cfg(test)]
             before_settle: BeforeTicketLockHook::default(),
+            #[cfg(test)]
+            before_transfer_write: BeforeTicketLockHook::default(),
+            #[cfg(test)]
+            after_transfer_write: BeforeTicketLockHook::default(),
         }
     }
 
@@ -1859,6 +1870,18 @@ impl GitProvider {
     #[cfg(test)]
     fn before_next_ticket_lock(&self, hook: impl FnOnce() + Send + 'static) {
         *self.before_ticket_lock.0.lock_or_recover() = Some(Box::new(hook));
+    }
+
+    /// HS2-D8N1AD: run `hook` once inside the next transfer create, before its write.
+    #[cfg(test)]
+    fn before_next_transfer_write(&self, hook: impl FnOnce() + Send + 'static) {
+        *self.before_transfer_write.0.lock_or_recover() = Some(Box::new(hook));
+    }
+
+    /// HS2-D8N1AD: run `hook` once right after the next transfer create's write.
+    #[cfg(test)]
+    fn after_next_transfer_write(&self, hook: impl FnOnce() + Send + 'static) {
+        *self.after_transfer_write.0.lock_or_recover() = Some(Box::new(hook));
     }
 
     /// Run `hook` once, the next time a read has missed and is about to wait for the
@@ -2108,57 +2131,73 @@ impl TicketProvider for GitProvider {
         let blocked_by = self.blockers(None, &draft.blocked_by)?;
         let group = self.group_change(draft.group.map(Some))?.flatten();
         self.require_milestone_fields(draft.milestone.is_some(), draft.due_on.is_some())?;
-        let _transfer_guard = if draft.transfer.is_some() {
-            Some(self.transfer_lock.lock_or_recover())
-        } else {
-            None
+        let new = NewTicket {
+            title: draft.title,
+            category: draft.category,
+            priority: draft.priority,
+            status: draft.status,
+            details: draft.details,
+            tags: draft.tags,
+            up_next: draft.up_next,
+            blocked_by,
+            group,
+            milestone: draft.milestone,
+            due_on: draft.due_on,
         };
-        if let Some(transfer) = &draft.transfer
-            && let Some(existing) = self.find_transfer(&transfer.operation_id)?
-        {
-            if existing.transferred_from.as_deref() == Some(&transfer.source.qualified()) {
-                return Ok(existing);
+        let Some(transfer) = draft.transfer else {
+            let ticket = ops::create_by(
+                &self.store,
+                ctx.generated_id,
+                &prefix,
+                ctx.now,
+                new,
+                draft.created_by,
+            )?;
+            return Ok(ApiTicket::from_provider(&ticket, &self.connection_id, None));
+        };
+        let origin = transfer.source.qualified();
+        let existing_or_conflict = |existing: ApiTicket| {
+            if existing.transferred_from.as_deref() == Some(origin.as_str()) {
+                Ok(existing)
+            } else {
+                Err(ProviderError::Conflict {
+                    ticket: transfer.operation_id.clone(),
+                    message: "transfer operation id is already associated with another source"
+                        .into(),
+                })
             }
-            return Err(ProviderError::Conflict {
-                ticket: transfer.operation_id.clone(),
-                message: "transfer operation id is already associated with another source".into(),
-            });
+        };
+        // HS2-D8N1AD: a repeat of a finished transfer answers without the store lock.
+        if let Some(existing) = self.find_transfer(&transfer.operation_id)? {
+            return existing_or_conflict(existing);
         }
-        let ticket = ops::create_by(
-            &self.store,
-            ctx.generated_id,
-            &prefix,
-            ctx.now,
-            NewTicket {
-                title: draft.title,
-                category: draft.category,
-                priority: draft.priority,
-                status: draft.status,
-                details: draft.details,
-                tags: draft.tags,
-                up_next: draft.up_next,
-                blocked_by,
-                group,
-                milestone: draft.milestone,
-                due_on: draft.due_on,
-            },
-            draft.created_by,
-        )?;
-        if let Some(transfer) = draft.transfer {
-            self.store.with_ticket_transaction(|| {
-                let mut current = self.store.read_ticket(&ticket.id)?;
-                current.transfer_operation_id = Some(transfer.operation_id);
-                current.transferred_from = Some(transfer.source.qualified());
-                self.store.write_ticket_committing(&current)?;
-                Ok::<_, ProviderError>(ApiTicket::from_provider(
-                    &current,
-                    &self.connection_id,
-                    None,
-                ))
-            })
-        } else {
+        // The lookup and the create are one store transaction, the store-wide lock every
+        // ticket write in every process and provider instance takes, so two requests with
+        // one operation id cannot both find nothing and both create. The operation id and
+        // origin are part of the creating write: a crash cannot leave the ticket without
+        // them, so a repeat always finds it.
+        self.store.with_ticket_transaction(|| {
+            if let Some(existing) = self.find_transfer(&transfer.operation_id)? {
+                return existing_or_conflict(existing);
+            }
+            #[cfg(test)]
+            self.before_transfer_write.run();
+            let ticket = ops::create_prepared(
+                &self.store,
+                ctx.generated_id,
+                &prefix,
+                ctx.now,
+                new,
+                draft.created_by,
+                |ticket| {
+                    ticket.transfer_operation_id = Some(transfer.operation_id.clone());
+                    ticket.transferred_from = Some(origin.clone());
+                },
+            )?;
+            #[cfg(test)]
+            self.after_transfer_write.run();
             Ok(ApiTicket::from_provider(&ticket, &self.connection_id, None))
-        }
+        })
     }
 
     fn update(

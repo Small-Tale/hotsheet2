@@ -906,6 +906,21 @@ pub fn create_by(
     new: NewTicket,
     created_by: Option<hotsheet_model::NoteActor>,
 ) -> Result<Ticket, StoreError> {
+    create_prepared(store, id, prefix, now, new, created_by, |_| {})
+}
+
+/// HS2-D8N1AD: [`create_by`] with `prepare` filling fields `NewTicket` does not carry (a
+/// transfer's operation id and origin) before the one write that creates the ticket, so the
+/// ticket never exists without them.
+pub fn create_prepared(
+    store: &FsStore,
+    id: Ulid,
+    prefix: &str,
+    now: Timestamp,
+    new: NewTicket,
+    created_by: Option<hotsheet_model::NoteActor>,
+    prepare: impl FnOnce(&mut Ticket),
+) -> Result<Ticket, StoreError> {
     let new = normalize_new_ticket_input(new);
     let group = match new.group.as_deref() {
         Some(name) => hotsheet_model::normalize_group_name(name)?,
@@ -940,6 +955,7 @@ pub fn create_by(
     t.milestone = milestone;
     t.due_on = due_on;
     t.created_by = created_by;
+    prepare(&mut t);
     store.write_ticket_committing(&t)?;
     Ok(t)
 }
