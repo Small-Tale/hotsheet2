@@ -9,10 +9,14 @@
 //! the start of `D + 1` there, minus one millisecond, so a daylight-saving day of 23 or 25
 //! hours still ends at local midnight. The milestone roll-up, search and scheduler share the
 //! helpers below (HS2-A820C1, HS2-QY5YRN).
+//!
+//! HS2-N90CTK: names resolve against jiff's bundled copy of the IANA database, never the
+//! host's zoneinfo, so every clone and host validates, lists and converts the same way, even
+//! on a Linux image without `tzdata`. `jiff::tz::db()` would prefer the host's files.
 
 use jiff::Timestamp;
 use jiff::civil::Date;
-use jiff::tz::TimeZone;
+use jiff::tz::{TimeZone, TimeZoneDatabase};
 use serde_json::Value;
 
 use crate::settings::{Scope, Settings, SettingsError};
@@ -59,6 +63,12 @@ impl ProjectTimeZone {
     }
 }
 
+/// The bundled zone database every project time zone resolves against (HS2-N90CTK).
+pub fn zone_database() -> &'static TimeZoneDatabase {
+    static DATABASE: std::sync::OnceLock<TimeZoneDatabase> = std::sync::OnceLock::new();
+    DATABASE.get_or_init(TimeZoneDatabase::bundled)
+}
+
 /// Resolve a zone name through the zone database, returning its canonical name.
 /// `UTC` is accepted in any letter case; other names must be ones the database lists.
 pub fn resolve_time_zone(name: &str) -> Option<(String, TimeZone)> {
@@ -76,7 +86,7 @@ pub fn resolve_time_zone(name: &str) -> Option<(String, TimeZone)> {
     {
         return None;
     }
-    let zone = TimeZone::get(trimmed).ok()?;
+    let zone = zone_database().get(trimmed).ok()?;
     let canonical = zone.iana_name().unwrap_or(trimmed).to_owned();
     Some((canonical, zone))
 }
@@ -132,7 +142,7 @@ pub fn project_time_zone(settings: &Settings) -> Result<ProjectTimeZone, Setting
 
 /// Every zone name the zone database lists, sorted, with `UTC` first.
 pub fn available_time_zones() -> Vec<String> {
-    let mut names: Vec<String> = jiff::tz::db()
+    let mut names: Vec<String> = zone_database()
         .available()
         .map(|name| name.as_str().to_owned())
         .filter(|name| !name.eq_ignore_ascii_case(DEFAULT_TIME_ZONE))

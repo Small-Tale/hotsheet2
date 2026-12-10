@@ -300,3 +300,46 @@ fn hs2_szf152_relative_days_follow_the_project_zone() {
         -2
     );
 }
+
+/// HS2-N90CTK: the project zone resolves against jiff's bundled database, never the host's
+/// zoneinfo (which `jiff::tz::db()` prefers), so a host without `tzdata` or with another
+/// release validates, lists and converts `Europe/Berlin` the same as every other clone.
+#[test]
+fn hs2_n90ctk_project_zones_resolve_against_the_bundled_database() {
+    let bundled = jiff::tz::TimeZoneDatabase::bundled();
+    assert!(
+        !bundled.is_definitively_empty(),
+        "the bundle is compiled in"
+    );
+    assert_eq!(format!("{:?}", zone_database()), format!("{bundled:?}"));
+    // Every listed choice is the bundle's, so the picker is the same on every host.
+    let mut expected: Vec<String> = bundled
+        .available()
+        .map(|name| name.as_str().to_owned())
+        .filter(|name| !name.eq_ignore_ascii_case(DEFAULT_TIME_ZONE))
+        .collect();
+    expected.sort();
+    expected.dedup();
+    expected.insert(0, DEFAULT_TIME_ZONE.to_owned());
+    assert_eq!(available_time_zones(), expected);
+    assert!(
+        available_time_zones()
+            .iter()
+            .any(|name| name == "Europe/Berlin")
+    );
+    // Validation and conversion through the bundle.
+    assert_eq!(
+        validate_time_zone_write(&json!("Europe/Berlin"), Scope::Shared).unwrap(),
+        json!("Europe/Berlin")
+    );
+    let berlin = zone("Europe/Berlin");
+    // Summer (CEST, +02:00) and winter (CET, +01:00) deadlines end at local midnight.
+    assert_eq!(
+        deadline_instant_ms(date("2026-07-01"), &berlin),
+        ms("2026-07-01T21:59:59.999Z")
+    );
+    assert_eq!(
+        deadline_instant_ms(date("2026-12-01"), &berlin),
+        ms("2026-12-01T22:59:59.999Z")
+    );
+}

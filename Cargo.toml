@@ -49,7 +49,9 @@ thiserror = "2"
 clap = { version = "4", features = ["derive"] }
 anyhow = "1"
 time = { version = "0.3", features = ["formatting", "parsing"] }
-jiff = "0.2.38"
+# HS2-N90CTK: the project time zone resolves against jiff's bundled tz database on every
+# platform (docs/38 §38.3), so it never depends on a host's zoneinfo.
+jiff = { version = "0.2.38", features = ["tzdb-bundle-always"] }
 tempfile = "3"
 proptest = "1"
 assert_cmd = "2"

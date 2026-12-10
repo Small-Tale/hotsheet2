@@ -223,7 +223,10 @@ Rules for the link, whatever the source:
   machine. The default is never taken from the device's zone.
 - **Validation.** Writes accept only a zone the bundled time-zone database names (or `UTC`)
   and refuse anything else with `invalid_time_zone`. A hand-edited unknown name reads as
-  `UTC`, and the project's settings diagnostics name the bad value.
+  `UTC`, and the project's settings diagnostics name the bad value. The bundled database is
+  jiff's embedded copy of the IANA database, compiled into every binary; validation, the
+  zone list and deadline conversion never read the host's zoneinfo, so a host without
+  `tzdata` or with another tzdata release gets the same answers (HS2-N90CTK).
 - **Edited in** Project Settings → General as **Time Zone**: a select of every zone, the
   same control as the notifier quiet-hours zone ([32](32-notifier-plugins.md)), labeled with
   the zone name and its current offset, defaulting to "UTC". Headless:
