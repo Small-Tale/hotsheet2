@@ -507,7 +507,12 @@ describe('web ESLint policy', () => {
       spec.match(/'HS2-S6DZTY moves focus to the nearest remaining group row after a delete or merge @ci-webkit'/g),
     ).toHaveLength(1);
     expect(spec.match(/'HS2-XAVQH2 shows a focused settings list row’s whole focus ring @ci-webkit'/g)).toHaveLength(1);
-    expect(spec.match(/@ci-webkit/g)).toHaveLength(5);
+    // HS2-55RC78: a group drop sent while the column drop's status reply is held; the flake it fixes
+    // surfaced in WebKit, so the regression runs in the WebKit route too.
+    expect(
+      spec.match(/'HS2-55RC78 a group drop while the status drop is still answering keeps both changes @ci-webkit'/g),
+    ).toHaveLength(1);
+    expect(spec.match(/@ci-webkit/g)).toHaveLength(6);
   });
 
   it('HS2-21YB1W runs the in-page attachment-group and command-list drags in the required WebKit route', () => {

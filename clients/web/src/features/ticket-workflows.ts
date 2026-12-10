@@ -1631,6 +1631,15 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         : undefined,
       selectedBefore = project()?.id === current.id ? selectedTicket.value : null;
     const operationsByKey = new Map(operations.map((operation) => [operation.key, operation]));
+    // HS2-55RC78: a single-ticket write to one of these tickets may still be in flight, for example the
+    // status change a drop into a board column made just before this drop into one of its groups. The
+    // server has (or will have) applied it, so a token read from the rows now would predate it and the
+    // server would refuse this write as stale while the page already shows it applied. Project at once,
+    // then send only after that write commits, with the token it committed. Bumping each ticket's
+    // mutation generation keeps that write's reply from replacing this projection when it lands.
+    const awaited = new Set([...keys].filter((key) => singleTicketMutationSequencer.pending([key]) !== undefined)),
+      inFlight = singleTicketMutationSequencer.pending([...awaited]);
+    for (const key of awaited) mutationGenerations.set(key, (mutationGenerations.get(key) ?? 0) + 1);
     const optimistic = projectTabTicketRows(current.id).map((ticket) => {
         const operation = operationsByKey.get(ticket.qualified_id);
         return operation ? projectTicketPatch(ticket, operation.patch) : ticket;
@@ -1655,11 +1664,14 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       requestStarted = performance.now();
     let updateProgress: BulkUpdateHandle | undefined;
     try {
+      if (inFlight) await inFlight;
       const client = new Api(current.apiPath),
         requestOperations = operations.map((operation) => {
           const ticket = before.find((item) => item.qualified_id === operation.key),
+            committed = awaited.has(operation.key) ? committedTickets.get(operation.key) : undefined,
             token =
-              selectedBefore?.qualified_id === operation.key ? selectedBefore.concurrency_token : ticket?.updated_at;
+              committed?.concurrency_token ??
+              (selectedBefore?.qualified_id === operation.key ? selectedBefore.concurrency_token : ticket?.updated_at);
           if (!ticket) throw new Error(`Ticket ${operation.slug} is no longer available for update.`);
           return {
             ...operation,

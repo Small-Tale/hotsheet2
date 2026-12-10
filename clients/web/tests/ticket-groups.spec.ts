@@ -76,7 +76,13 @@ async function open(
   {
     rewrite,
     beforeFirstBatchReply,
-  }: { rewrite?: (path: string, body: string) => string | undefined; beforeFirstBatchReply?: () => Promise<void> } = {},
+    holdReply,
+  }: {
+    rewrite?: (path: string, body: string) => string | undefined;
+    beforeFirstBatchReply?: () => Promise<void>;
+    /** Hold a reply the server already answered until the returned promise settles (HS2-55RC78). */
+    holdReply?: (method: string, path: string, body: string) => Promise<void> | undefined;
+  } = {},
 ) {
   const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
   await page.routeWebSocket(/.*/, (route) => {
@@ -108,6 +114,8 @@ async function open(
         beforeFirstBatchReply = undefined;
         await beforeReply();
       }
+      const held = holdReply?.(route.request().method(), path, route.request().postData() ?? '');
+      if (held) await held;
       await route.fulfill(body === undefined ? { response } : { response, body });
     } catch {
       await route.abort().catch(() => undefined);
@@ -660,6 +668,44 @@ test('HS2-PRXD39 drags tickets into and out of groups @ci-webkit', async ({ page
     await drag(page, rowOf(columns, onboarding.slug), columns.locator('[data-column-id="completed"] > header'));
     await expect.poll(() => statusAndGroupOf(server, onboarding.id)).toEqual(['completed', null]);
     await expect(group(columns, SEARCH, 'completed')).toHaveCount(0);
+  }, page);
+});
+
+// HS2-55RC78: a drop into a column changes the ticket's status; a drop into one of that column's
+// groups right after it must not race that write. Here the server has applied the status change but
+// its reply is held, which is the window the load-dependent flake of HS2-PRXD39 hit: the group write
+// read the ticket's concurrency token before the status reply and was refused as stale.
+test('HS2-55RC78 a group drop while the status drop is still answering keeps both changes @ci-webkit', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await withServer(async (server, tickets) => {
+    let releaseStatus!: () => void,
+      holding = false;
+    const statusReply = new Promise<void>((resolve) => {
+      releaseStatus = resolve;
+    });
+    await open(page, server, {
+      holdReply(method, _path, body) {
+        if (holding || method !== 'PATCH' || !body.includes('"status"')) return undefined;
+        holding = true;
+        return statusReply;
+      },
+    });
+    await showView(page, 'Columns View');
+    const columns = board(page),
+      onboarding = tickets['Onboarding checklist copy review'],
+      startedColumn = columns.locator('[data-column-id="started"]'),
+      startedSearch = group(columns, SEARCH, 'started');
+    await drag(page, rowOf(columns, onboarding.slug), startedColumn.locator(':scope > header'));
+    // The server applied the status change; its reply is held before it reaches the page.
+    await expect.poll(() => holding).toBe(true);
+    await expect.poll(() => statusAndGroupOf(server, onboarding.id)).toEqual(['started', null]);
+    await drag(page, rowOf(columns, onboarding.slug), startedSearch.locator('[data-component="list-header"]'));
+    await expect(startedSearch.locator(`[data-ticket-slug="${onboarding.slug}"]`)).toBeVisible();
+    releaseStatus();
+    await expect.poll(() => statusAndGroupOf(server, onboarding.id)).toEqual(['started', SEARCH]);
+    await expect(startedSearch.locator(`[data-ticket-slug="${onboarding.slug}"]`)).toBeVisible();
   }, page);
 });
 

@@ -46,6 +46,18 @@ export class BulkTicketMutationSequencer {
     });
     return result;
   }
+
+  /**
+   * Settles once every task already queued under any of `keys` has finished, or `undefined` when
+   * none is queued, so a caller with nothing to wait for stays synchronous (HS2-55RC78).
+   */
+  pending(keys: readonly string[]): Promise<void> | undefined {
+    const tails = keys.flatMap((key) => {
+      const tail = this.tails.get(key);
+      return tail ? [tail] : [];
+    });
+    return tails.length ? Promise.all(tails).then(() => undefined) : undefined;
+  }
 }
 
 /** Keep board totals useful while a bulk response and its replacement page are pending. */

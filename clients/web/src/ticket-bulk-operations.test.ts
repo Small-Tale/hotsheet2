@@ -149,6 +149,38 @@ describe('bulk ticket operations', () => {
     expect(events).toEqual(['verified:conflict', 'archive:attempted']);
   });
 
+  // HS2-55RC78: a bulk write waits for queued single-ticket writes of the tickets it touches, so it
+  // reads their committed tokens; with nothing queued for those keys it does not wait at all.
+  it('reports pending work for the given keys only, and settles once it finishes', async () => {
+    const sequencer = new BulkTicketMutationSequencer();
+    expect(sequencer.pending(['git:A'])).toBeUndefined();
+    let releaseStatus!: () => void;
+    const statusResponse = new Promise<void>((resolve) => {
+      releaseStatus = resolve;
+    });
+    const events: string[] = [];
+    const status = sequencer.enqueue('git:A', async () => {
+      await statusResponse;
+      events.push('status:committed');
+    });
+    expect(sequencer.pending(['git:B'])).toBeUndefined();
+    const waited = sequencer.pending(['git:B', 'git:A']);
+    expect(waited).toBeInstanceOf(Promise);
+    const group = waited!.then(() => events.push('group:reads-tokens'));
+    await Promise.resolve();
+    expect(events).toEqual([]);
+    releaseStatus();
+    await Promise.all([status, group]);
+    expect(events).toEqual(['status:committed', 'group:reads-tokens']);
+    // A failed write still releases its waiters.
+    const failed = sequencer.enqueue('git:A', () => Promise.reject(new Error('conflict')));
+    const afterFailure = sequencer.pending(['git:A']);
+    await expect(failed).rejects.toThrow('conflict');
+    await expect(afterFailure).resolves.toBeUndefined();
+    await Promise.resolve();
+    expect(sequencer.pending(['git:A'])).toBeUndefined();
+  });
+
   it('does not unnecessarily serialize independent projects', async () => {
     const sequencer = new BulkTicketMutationSequencer();
     let releaseDemo!: () => void;

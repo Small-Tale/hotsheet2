@@ -1272,7 +1272,13 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   a stale-token 409 after a newer edit was made still retries and saves its own fields; a
   failed edit, superseded or not, rolls back only its own fields to the confirmed copy while
   newer edits stay shown, and its error stays reported even when a newer edit to that ticket
-  then saves. Background refresh also leaves
+  then saves.
+  A bulk write (a group, tag or status change for one
+  or more tickets, such as a drop into a ticket group) shows its change at once but, for a
+  ticket with a single-ticket edit still in flight, sends only after that edit commits and
+  with the token it committed, so a drop into a column followed at once by a drop into one
+  of its groups keeps both changes instead of the second being refused as stale (HS2-55RC78).
+  Background refresh also leaves
   an in-flight or queued autosave draft alone; the write response and token retry path
   distinguish this client's earlier partial save from a genuinely competing edit.
   Every project refresh — event-driven or direct, such as the one after an attachment
