@@ -222,6 +222,13 @@ client wants its topic.
 
 - A host without a per-core reader never samples, so a new follower gets the `unsupported` frame the
   long poll answers with, once.
+- **Hardware.** The `host_hardware` topic carries the newest disk, network, GPU and memory-bandwidth
+  frame, with the same shape as `GET /host-health/hardware`
+  (`crates/hotsheet-server/src/host_health/live_hardware.rs`). A follower starts the sampler and keeps
+  it running past the long poll's idle window. The sampler stops at its next tick after the last
+  follower leaves. A host that cannot sample (anything but macOS) gives a follower the
+  `unsupported` frame once. The follow check runs under the sampler's interest lock, so a follower
+  that arrives while the sampler stops either keeps it running or starts a new one.
 - **Client.** `createRealtimeChannels` (`clients/web/src/realtime-channels.ts`) keeps one
   `RealtimeChannel` per server and channel, opened through `Api.realtimeWebSocketUrl` and
   `Api.realtimePoll`; a 409 `realtime_protocol_mismatch` becomes `RealtimeIncompatibleError`.
@@ -229,5 +236,7 @@ client wants its topic.
   with the same shape as the long-poll feed, and falls back to the long poll on an incompatible server.
 
 The Stats page, the sidebar CPU and the Systems screen still read `GET /host-health/cpu`. HS2-A6AYZ7
-switches them to `createChannelHostCpuFeed`. Moving the hardware and machine-capacity feeds onto the
-`host` channel and removing those long polls are later stages of HS2-5K3XFW.
+switches them to `createChannelHostCpuFeed`. The hardware topic has no client
+consumer yet: the sidebar still reads `GET /host-health/hardware`. Moving the machine-capacity feed
+onto the `host` channel, switching the clients and removing those long polls are later stages of
+HS2-5K3XFW.

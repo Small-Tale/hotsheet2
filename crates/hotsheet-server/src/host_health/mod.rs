@@ -1452,6 +1452,8 @@ impl AppState {
         }
         self.spawn_host_health_sampler_with(Box::new(source::SystemSource::new(self.store.root())));
         self.host_health.live_hardware.enable();
+        // A `host` channel client following the hardware topic starts its sampler (HS2-5K3XFW).
+        live_hardware::follow_channel_demand(self.clone());
         // The live CPU feed reads per-core ticks only where the platform has a reader; elsewhere
         // it answers `unsupported` and the client stops asking (HS2-CPFBWP).
         if source::core_ticks_supported() {

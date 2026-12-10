@@ -1654,6 +1654,103 @@ mod server {
         hub.demand().release([&topic]);
     }
 
+    /// The newest latest value of `topic` on the host channel whose status satisfies `accept`.
+    async fn host_latest(
+        state: &AppState,
+        topic: &str,
+        accept: impl Fn(&serde_json::Value) -> bool,
+    ) -> serde_json::Value {
+        use crate::realtime::{ChannelName, Topics};
+        use std::time::Duration;
+        let hub = state.realtime().hub(ChannelName::Host);
+        let topics = Topics::new([topic.to_owned()]).unwrap();
+        let seen = std::sync::Mutex::new(None);
+        let found = async {
+            loop {
+                let delta = hub.delta(None, &topics, &Default::default());
+                if let Some(latest) = delta.latest.first() {
+                    if accept(&latest.data) {
+                        return latest.data.clone();
+                    }
+                    *seen.lock().unwrap() = Some(latest.data.clone());
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        match tokio::time::timeout(Duration::from_secs(10), found).await {
+            Ok(data) => data,
+            Err(_) => panic!(
+                "no matching latest value for {topic}; last seen {:?}",
+                seen.lock().unwrap()
+            ),
+        }
+    }
+
+    #[tokio::test]
+    async fn hs2_5k3xfw_a_hardware_follower_on_a_host_that_cannot_sample_gets_unsupported() {
+        use crate::host_health::live_hardware::{HOST_HARDWARE_TOPIC, follow_channel_demand};
+        use crate::realtime::ChannelName;
+        let (_dir, state) = state();
+        follow_channel_demand(state.clone());
+        let hub = state.realtime().hub(ChannelName::Host);
+        hub.demand().hold([&HOST_HARDWARE_TOPIC.to_owned()]);
+        let latest = host_latest(&state, HOST_HARDWARE_TOPIC, |_| true).await;
+        assert_eq!(latest["status"], "unsupported");
+        assert!(!state.host_health.live_hardware.running());
+        hub.demand().release([&HOST_HARDWARE_TOPIC.to_owned()]);
+    }
+
+    #[tokio::test]
+    async fn hs2_5k3xfw_a_host_channel_subscriber_alone_runs_the_hardware_sampler() {
+        use crate::host_health::live_hardware::{HOST_HARDWARE_TOPIC, follow_channel_demand};
+        use crate::realtime::ChannelName;
+        use std::time::Duration;
+        let (_dir, state) = state();
+        let live = &state.host_health.live_hardware;
+        live.set_test_sampling(Duration::from_millis(300));
+        follow_channel_demand(state.clone());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!live.running(), "nobody follows the topic yet");
+
+        // A socket follows the topic: the sampler starts and each frame becomes the latest value.
+        let hub = state.realtime().hub(ChannelName::Host);
+        hub.demand().hold([&HOST_HARDWARE_TOPIC.to_owned()]);
+        let sampled = host_latest(&state, HOST_HARDWARE_TOPIC, |data| {
+            data["status"] == "live" || data["status"] == "unavailable"
+        })
+        .await;
+        assert!(sampled["seq"].as_u64().unwrap() >= 2, "{sampled}");
+        assert!(live.running());
+
+        // It keeps sampling past the long poll's idle window while the socket follows it.
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert!(
+            live.running(),
+            "a following socket keeps the sampler running"
+        );
+
+        // The socket leaves: the sampler stops at its next tick.
+        hub.demand().release([&HOST_HARDWARE_TOPIC.to_owned()]);
+        let stopped = async {
+            while live.running() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), stopped)
+            .await
+            .expect("the sampler stops once nobody follows the topic");
+
+        // Following again starts it again, with a newer frame.
+        let before = sampled["seq"].as_u64().unwrap();
+        hub.demand().hold([&HOST_HARDWARE_TOPIC.to_owned()]);
+        let again = host_latest(&state, HOST_HARDWARE_TOPIC, |data| {
+            data["seq"].as_u64().is_some_and(|seq| seq > before + 1)
+        })
+        .await;
+        assert!(live.running(), "{again}");
+        hub.demand().release([&HOST_HARDWARE_TOPIC.to_owned()]);
+    }
+
     #[tokio::test]
     async fn cpfbwp_live_cpu_long_poll_serves_newer_frames_only_while_watched() {
         use std::time::Duration;
