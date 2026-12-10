@@ -154,10 +154,19 @@ export function instrumentedCommand(command, report, env = {}) {
   return command;
 }
 
+/**
+ * HS2-QQYP1J: explicit browser fixture binaries (clients/web/tests/real-ticket-server.ts) bypass
+ * the gate's own `npm run test:fixtures` build. Their capability probes cannot tell another
+ * worktree's build from this checkout's, so an exact-tree receipt never runs against them.
+ * Standalone Playwright runs outside the gate keep honoring both overrides.
+ */
+export const GATE_SCRUBBED_FIXTURE_OVERRIDES = ['HOTSHEET_TEST_CLI_BIN', 'HOTSHEET_TEST_SERVER_BIN'];
+
 function instrumentedRunner(stage, repo, report) {
   const env = withoutGitRepositoryEnv(process.env);
   // HS2-DKES52: the caller's store can resolve the ticket profile. Stages use their fixtures.
   delete env.HOTSHEET_STORE;
+  for (const name of GATE_SCRUBBED_FIXTURE_OVERRIDES) delete env[name];
   if (report?.kind === 'playwright') env.PLAYWRIGHT_JSON_OUTPUT_NAME = report.path;
   let command = instrumentedCommand(stage.command, report, env);
   if (report?.kind === 'nextest') {
@@ -170,8 +179,8 @@ function instrumentedRunner(stage, repo, report) {
     // Pin Cargo's resolved paths after any interactive shell startup changes.
     command = `export CARGO_TARGET_DIR=${quote(target)} CARGO_BUILD_BUILD_DIR=${quote(build)}\n${command}`;
   }
-  // Interactive startup can export its own locator. Clear it again before the stage.
-  return spawnSync('zsh', ['-ic', `unset HOTSHEET_STORE\n${command}`], {
+  // Interactive startup can export its own locator or fixture overrides. Clear them again.
+  return spawnSync('zsh', ['-ic', `unset HOTSHEET_STORE ${GATE_SCRUBBED_FIXTURE_OVERRIDES.join(' ')}\n${command}`], {
     cwd: join(repo, stage.cwd),
     stdio: 'inherit',
     env,
@@ -1115,6 +1124,9 @@ export function runGate(options = {}) {
   } = options;
   if (job && (verify || inspect || jobPlanKey)) throw new Error('--job cannot inspect, verify or nest a Job.');
   if (smoke && testPlan) throw new Error('--smoke cannot be combined with --test-plan.');
+  const ignoredOverrides = GATE_SCRUBBED_FIXTURE_OVERRIDES.filter((name) => env[name]);
+  if (ignoredOverrides.length && !inspect)
+    log(`HS2-QQYP1J: ignoring ${ignoredOverrides.join(', ')}; gate browser stages use this checkout's fixture build.`);
   // HS2-JRCAGB: another worktree can record estimates during this run. Revalidate the
   // actual test inputs against the original selection, then read fresh estimates next time.
   let selection = {

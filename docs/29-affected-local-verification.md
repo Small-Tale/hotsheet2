@@ -571,6 +571,14 @@ The gate can use the caller’s `HOTSHEET_STORE` while resolving a ticket profil
 locator before launching each stage and again after interactive shell startup. Stage fixtures
 select their own stores, including when a failed case is rerun (HS2-DKES52).
 
+Gate stages never inherit the explicit browser fixture binaries `HOTSHEET_TEST_CLI_BIN` and
+`HOTSHEET_TEST_SERVER_BIN` that `clients/web/tests/real-ticket-server.ts` prefers over the
+Cargo target. Their capability probes cannot tell another worktree's build from this
+checkout's, so an exact-tree receipt could otherwise record browser evidence from foreign
+artifacts. The gate clears both before each stage and again after interactive shell startup,
+and logs that it ignored them; browser stages use the checkout's own `npm run test:fixtures`
+build. Standalone Playwright runs outside the gate keep honoring both overrides (HS2-QQYP1J).
+
 For Cargo-consuming stages, including smoke and real fixture builds, the local
 gate binds the resolved target and intermediate build directories to the
 canonical Git worktree (HS2-XTEMXF). Cargo configuration and environment

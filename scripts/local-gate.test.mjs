@@ -151,6 +151,61 @@ test('HS2-DKES52 store selection stays in the gate process and out of its stage 
   assert.equal(f.git('status', '--porcelain'), '');
 });
 
+test('HS2-QQYP1J gate stages never inherit explicit browser fixture binaries', (t) => {
+  const f = fixture(t);
+  const zshStartupDir = mkdtempSync(join(tmpdir(), 'hs2-qqyp1j-zsh-'));
+  t.after(() => rmSync(zshStartupDir, { recursive: true, force: true }));
+  // Another worktree's synthetic build, exported both by the caller and by shell startup.
+  const foreign = '/Users/synthetic/other-worktree/target/debug';
+  writeFileSync(
+    join(zshStartupDir, '.zshrc'),
+    'export HOTSHEET_STAGE_SAW_CLI="$HOTSHEET_TEST_CLI_BIN" HOTSHEET_STAGE_SAW_SERVER="$HOTSHEET_TEST_SERVER_BIN"\n' +
+      `export HOTSHEET_TEST_CLI_BIN=${foreign}/hotsheet-cli HOTSHEET_TEST_SERVER_BIN=${foreign}/hotsheet-server\n`,
+  );
+  f.put(
+    'scripts/assert-fixture-binaries.mjs',
+    `
+    import assert from 'node:assert/strict';
+    assert.equal(process.env.HOTSHEET_STAGE_SAW_CLI, '', 'shell startup inherited the caller CLI override');
+    assert.equal(process.env.HOTSHEET_STAGE_SAW_SERVER, '', 'shell startup inherited the caller server override');
+    assert.equal(process.env.HOTSHEET_TEST_CLI_BIN, undefined, 'the stage kept a CLI fixture override');
+    assert.equal(process.env.HOTSHEET_TEST_SERVER_BIN, undefined, 'the stage kept a server fixture override');
+  `,
+  );
+  f.put(
+    'scripts/gate-smoke.json',
+    JSON.stringify({
+      stages: [{ cwd: '.', command: 'node scripts/assert-fixture-binaries.mjs', reason: 'exercise fixture isolation' }],
+    }),
+  );
+  f.git('add', '--', 'scripts/assert-fixture-binaries.mjs', 'scripts/gate-smoke.json');
+  f.git('commit', '--quiet', '-m', 'synthetic fixture override isolation');
+  const source = `
+    import assert from 'node:assert/strict';
+    import { runGate } from ${JSON.stringify(new URL('./local-gate.mjs', import.meta.url).href)};
+    const lines = [];
+    const status = runGate({ repo: process.argv[1], smoke: true, cargoOutputs: null, versions: [['fixture', '1']],
+      log: (line) => lines.push(line) });
+    assert.equal(status, 0);
+    assert.ok(lines.some((line) => line.includes('HS2-QQYP1J: ignoring HOTSHEET_TEST_CLI_BIN, HOTSHEET_TEST_SERVER_BIN')),
+      lines.join('\\n'));
+    // The caller's own environment keeps the override for standalone browser runs.
+    assert.equal(process.env.HOTSHEET_TEST_SERVER_BIN, ${JSON.stringify(`${foreign}/hotsheet-server`)});
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', source, f.repo], {
+    cwd: f.repo,
+    env: {
+      ...withoutGitRepositoryEnv(process.env),
+      ZDOTDIR: zshStartupDir,
+      HOTSHEET_TEST_CLI_BIN: `${foreign}/hotsheet-cli`,
+      HOTSHEET_TEST_SERVER_BIN: `${foreign}/hotsheet-server`,
+    },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.equal(f.git('status', '--porcelain'), '');
+});
+
 function cargoOutputFixture(t) {
   const first = fixture(t);
   first.put('scripts/gate-smoke.json', JSON.stringify({
