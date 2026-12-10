@@ -437,7 +437,21 @@ and spike `lint`/`typecheck`) run before every suite in every gate mode, keeping
 relative `check-full.sh` order, and the CI First clock never defers them. Before this, web
 ESLint ran after `cargo nextest`: a stacked full gate stopped on two nextest load flakes
 before `lint:web` started, and an unused import in a web spec reached main.
-`staticCheckStage` in `scripts/gate-budget.mjs` is the one predicate for both rules. A rerun on the same inputs reuses passed stage receipts and spends a fresh budget on the
+`staticCheckStage` in `scripts/gate-budget.mjs` is the one predicate for both rules.
+
+**Changed root tests check their reads before any suite (HS2-H03GBF).** A changed
+`scripts/*.test.mjs` from the tooling list, and every tooling test that
+`scripts/root-test-fixtures.json` declares for a changed file, also run in their own
+stage: `node --test --import ./scripts/root-test-reads-preload.mjs <those files>`. The
+stage belongs to the `always` floor, so it runs with the static checks and the CI First
+clock never defers it. A root script change selects the full gate, and the whole tooling
+stage runs after every suite, so on 2026-12-10 CI First deferred it twice
+(HS2-947AVT, HS2-QXX81G). Both times a changed `platform-matrix.test.mjs` read an
+undeclared repository file, and main CI went red. The floor runs only the tests the change
+reaches. When fixture reads alone select the tooling group, it replaces the narrowed
+tooling stage rather than repeating it.
+
+A rerun on the same inputs reuses passed stage receipts and spends a fresh budget on the
 deferred stages. Under CI First `scripts/push.sh` does not require the receipt at all;
 the covering main CI run is the gate.
 

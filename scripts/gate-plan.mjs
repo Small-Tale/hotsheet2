@@ -181,6 +181,39 @@ export function stageGroup(stage) {
   return STAGE_GROUPS[`${stage.cwd}::${stage.command}`];
 }
 
+/**
+ * HS2-H03GBF: the root tooling tests a change reaches directly, run under the read-tracking preload as a
+ * mandatory static floor stage. Those are a changed `scripts/<name>.test.mjs` and every test that
+ * scripts/root-test-fixtures.json declares for a changed file.
+ *
+ * A changed root script selects the full gate, and the tooling stage runs after every suite, so under
+ * CI First the budget's clock deferred it to CI. Twice a changed test with an undeclared repository
+ * read then turned main red. This stage runs with the static checks, before any suite, and the clock
+ * never defers it (`staticCheckStage`). Only the tests the change reaches run, so it stays cheap.
+ * `null` when the change reaches none.
+ */
+export function rootTestReadStage(changes, fixtures = ROOT_TEST_FIXTURES) {
+  const names = new Set();
+  for (const path of changes) {
+    const changed = /^scripts\/([\w.-]+)\.test\.mjs$/.exec(path)?.[1];
+    if (changed && ROOT_TOOLING_TESTS.includes(changed)) names.add(changed);
+    for (const reader of fixtureReaders(fixtures, path)) names.add(reader);
+  }
+  const command = narrowedToolingCommand(names);
+  if (!command) return null;
+  const tests = ROOT_TOOLING_TESTS.filter((name) => names.has(name)).map((name) => `scripts/${name}.test.mjs`);
+  return {
+    cwd: '.',
+    group: 'always',
+    selected: true,
+    force: true,
+    command,
+    reasons: [
+      `HS2-H03GBF: ${tests.join(', ')} changed or read${tests.length === 1 ? 's' : ''} a changed fixture; run under the read-tracking preload before any suite, never deferred`,
+    ],
+  };
+}
+
 /** Build the plan from the gate's stages and the changed paths. Pure: no Git or process access. */
 export function plan({ stages, changes, fallback = [], fixtures = ROOT_TEST_FIXTURES }) {
   const reasons = new Map();

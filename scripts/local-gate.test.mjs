@@ -3247,3 +3247,75 @@ test('HS2-N6QQYX browser witnesses never select a quarantined title Playwright g
   const only = browserStages(['clients/web/src/state.ts'], false, [quarantined], {}, onlyQuarantined, true);
   assert.ok(!only.map((stage) => stage.command).join('\n').includes('@quarantine'));
 });
+
+// HS2-H03GBF: the 2026-12-10 escape, reproduced end to end. A changed root tooling test reads a tracked
+// repository file that scripts/root-test-fixtures.json does not declare. Under CI First the budget is
+// spent before any suite starts, so the whole tooling stage is deferred to CI, yet the gate still fails
+// locally: the changed test runs under the real read-tracking preload with the static checks.
+test('HS2-H03GBF a changed root test with an undeclared read fails locally under the CI First budget', (t) => {
+  const f = fixture(t);
+  for (const path of ['scripts/root-test-reads.mjs', 'scripts/root-test-reads-preload.mjs', 'clients/web/scripts/repository-env.mjs'])
+    f.put(path, readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
+  f.put('scripts/root-test-fixtures.json', '{\n  "version": 1,\n  "directories": {},\n  "fixtures": {}\n}\n');
+  f.put('docs/synthetic-fixture.md', 'Synthetic fixture the test reads.\n');
+  f.git('add', '.');
+  f.git('commit', '--quiet', '-m', 'synthetic read tracking');
+  f.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const changed = 'scripts/platform-matrix.test.mjs';
+  f.put(
+    changed,
+    "import { readFileSync } from 'node:fs';\nimport test from 'node:test';\n" +
+      "test('reads an undeclared fixture', () => { readFileSync(new URL('../docs/synthetic-fixture.md', import.meta.url)); });\n",
+  );
+  f.git('add', changed);
+  f.git('commit', '--quiet', '-m', 'synthetic root test change');
+
+  const profile = ciFirstProfile(1, ['tier:T1']);
+  const plan = prepare(f.repo, undefined, false, f.options.versions, { profile });
+  const floor = 'node --test --import ./scripts/root-test-reads-preload.mjs scripts/platform-matrix.test.mjs';
+  const tooling = plan.checks.find((stage) => stage.group === 'tooling');
+  assert.equal(plan.mode, 'full', 'a root script change keeps the full fallback');
+  assert.ok(tooling, 'the whole tooling stage is still planned');
+  const index = plan.checks.findIndex((stage) => stage.command === floor);
+  assert.ok(index >= 0, plan.checks.map((stage) => stage.command).join('\n'));
+  assert.ok(staticCheckStage(plan.checks[index]), 'the clock never defers it');
+  assert.ok(index < plan.checks.indexOf(tooling), 'it runs before the deferrable tooling stage');
+
+  // The run itself: every stage "takes" ten minutes, so the one-minute budget is spent by the first
+  // stage and every suite, the whole tooling stage included, is deferred. Only the floor really runs.
+  const env = { ...withoutGitRepositoryEnv(process.env) };
+  // This file's own test runner and read recorder must not leak into the stage's processes.
+  for (const name of ['NODE_TEST_CONTEXT', 'HOTSHEET_ROOT_TEST_FILE', 'HOTSHEET_ROOT_TEST_READS_LOG', 'HOTSHEET_ROOT_TEST_READS_RECORD', 'NODE_OPTIONS'])
+    delete env[name];
+  let now = 0;
+  const ran = [];
+  let stderr = '';
+  const runner = (stage) => {
+    ran.push(stage.command);
+    now += 600_000;
+    if (stage.command !== floor) return { status: 0 };
+    const result = spawnSync('sh', ['-c', stage.command], { cwd: join(f.repo, stage.cwd), env, encoding: 'utf8' });
+    stderr += `${result.stdout}${result.stderr}`;
+    return { status: result.status };
+  };
+  assert.equal(runGate({ ...f.options, profile, runner, clock: () => now }), 1, 'the undeclared read fails the gate');
+  assert.ok(ran.includes(floor));
+  assert.ok(!ran.includes(tooling.command), 'the whole tooling stage was deferred, as in the escape');
+  assert.match(stderr, /HS2-WC74CR: scripts\/platform-matrix\.test\.mjs read repository files? that/);
+  assert.match(stderr, /docs\/synthetic-fixture\.md/);
+
+  // Declaring the read passes the same floor.
+  f.put(
+    'scripts/root-test-fixtures.json',
+    '{\n  "version": 1,\n  "directories": {},\n  "fixtures": {\n' +
+      '    "clients/web/scripts/repository-env.mjs": ["platform-matrix"],\n' +
+      '    "docs/synthetic-fixture.md": ["platform-matrix"]\n  }\n}\n',
+  );
+  f.git('add', 'scripts/root-test-fixtures.json');
+  f.git('commit', '--quiet', '-m', 'declare the fixture');
+  now = 0;
+  ran.length = 0;
+  stderr = '';
+  assert.equal(runGate({ ...f.options, profile, runner, clock: () => now }), 0, stderr);
+  assert.ok(ran.includes(floor));
+});

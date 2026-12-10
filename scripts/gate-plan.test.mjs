@@ -18,8 +18,10 @@ import {
   ROOT_POLICY_TESTS,
   ROOT_TEST_FIXTURES,
   ROOT_TOOLING_TESTS,
+  rootTestReadStage,
   stageGroup,
 } from './gate-plan.mjs';
+import { selectBudget, staticCheckStage } from './gate-budget.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 
 const realCheck = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'check-full.sh'), 'utf8');
@@ -427,4 +429,56 @@ test('HS2-E6NFF6 CI runs every root policy and tooling test the local gate runs'
       !ROOT_POLICY_TESTS.includes(name) && !ROOT_TOOLING_TESTS.includes(name) && name !== 'verify-playwright-shards',
   );
   assert.deepEqual(unknown, [], `root tests CI runs that no local gate list classifies: ${unknown.join(', ')}`);
+});
+
+// HS2-H03GBF: a changed root tooling test, or one a changed fixture reaches, runs under the read-tracking
+// preload as a static floor stage, so the CI First budget never defers its undeclared-read check.
+test('HS2-H03GBF a changed root test or fixture runs its tests under the preload as an undeferrable floor', () => {
+  const fixtures = {
+    directories: { 'clients/web/src/': ['local-gate'] },
+    fixtures: { 'docs/13-drive-transport-interface.md': ['platform-matrix'] },
+  };
+  const preload = 'node --test --import ./scripts/root-test-reads-preload.mjs';
+  // The 2026-12-10 escape: only the test changed.
+  const changedTest = rootTestReadStage(['scripts/platform-matrix.test.mjs'], fixtures);
+  assert.equal(changedTest.command, `${preload} scripts/platform-matrix.test.mjs`);
+  assert.equal(changedTest.group, 'always');
+  assert.equal(changedTest.force, true);
+  assert.ok(staticCheckStage(changedTest), 'it runs with the static checks, before any suite');
+  // A declared file and a declared directory reach their readers, in gate order.
+  assert.equal(
+    rootTestReadStage(['clients/web/src/app.ts', 'docs/13-drive-transport-interface.md'], fixtures).command,
+    `${preload} scripts/local-gate.test.mjs scripts/platform-matrix.test.mjs`,
+  );
+  // Policy tests run in the always stage already; other scripts and unrelated paths reach no test.
+  for (const changes of [
+    ['scripts/instruction-policy.test.mjs'],
+    ['scripts/gate-plan.mjs'],
+    ['crates/hotsheet-cli/src/lib.rs'],
+    ['scripts/not-a-root-tooling.test.mjs'],
+    [],
+  ])
+    assert.equal(rootTestReadStage(changes, fixtures), null, changes.join(', '));
+
+  // Under CI First the full fallback a scripts/ change selects keeps the stage as a mandatory floor,
+  // ordered ahead of the whole tooling stage and every suite.
+  const result = plan({ stages, changes: ['scripts/platform-matrix.test.mjs'], fixtures });
+  assert.equal(result.mode, 'full');
+  const budgeted = selectBudget({
+    stages: [changedTest, ...result.stages],
+    changes: ['scripts/platform-matrix.test.mjs'],
+    history: { stages: {} },
+    budgetMs: 60_000,
+    tier: 'T1',
+    full: true,
+    bestEffort: true,
+  });
+  const order = budgeted.stages.map((stage) => stage.command);
+  const floor = budgeted.stages.find((stage) => stage.command === changedTest.command);
+  assert.equal(floor.selected, true);
+  assert.ok(staticCheckStage(floor));
+  const tooling = order.findIndex((command) => command.startsWith(`${preload} scripts/test-quiet.test.mjs`));
+  const nextest = order.indexOf('cargo nextest run --all-features --status-level leak');
+  assert.ok(order.indexOf(changedTest.command) < tooling, 'before the whole tooling stage');
+  assert.ok(order.indexOf(changedTest.command) < nextest, 'before the Rust suite');
 });

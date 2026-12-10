@@ -6,7 +6,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, uti
 import { dirname, join, resolve } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { classifyPath, collect, execute, parseCheckScript, plan } from './gate-plan.mjs';
+import { classifyPath, collect, execute, parseCheckScript, plan, rootTestReadStage } from './gate-plan.mjs';
+import { readManifest } from './root-test-reads.mjs';
 import { exerciseIndexForRepo, withSpecimenInventory } from './gate-browser-exercise.mjs';
 import { ciBrowserMatrix, gateBrowserCoverage, WORKFLOWS } from './browser-engines.mjs';
 import { edgePreviewForRepo } from './gate-edge-plan.mjs';
@@ -878,10 +879,17 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
         }
       : stage,
   );
+  // HS2-H03GBF: changed root tooling tests, and the tests a changed fixture reaches, run under the
+  // read-tracking preload with the static checks, so the CI First clock never defers the undeclared-read
+  // check. A narrowed tooling stage running the same tests is then redundant.
+  const rootTestReads = rootTestReadStage(state.changes, readManifest(repo));
   let affected = [
     ...watcherStages(state.changes),
+    ...(rootTestReads ? [rootTestReads] : []),
     ...browser.filter((stage) => stage.earlyBrowser),
-    ...selected.stages.filter((stage) => stage.selected),
+    ...selected.stages.filter(
+      (stage) => stage.selected && !(rootTestReads && stage.group === 'tooling' && stage.command === rootTestReads.command),
+    ),
     ...browser.filter((stage) => !stage.earlyBrowser),
   ];
   if (profile?.browser && affected.some((stage) => stage.command.startsWith('npx playwright test '))) {
