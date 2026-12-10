@@ -1,7 +1,9 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
 
+import { DEFAULT_TICKET_CATEGORIES } from '../components/category-presentation';
 import { draftFromDevelopmentReport } from '../components/development-strategy-settings-interactions';
 import { SettingsWorkspace } from '../components/settings-workspace';
+import { ticketGuidanceRows } from '../ticket-guidance';
 import { automationSettingsWorkspaceFixture } from './automation-settings-demo';
 import type { DemoModule } from './demo-module';
 import { DEMO_DEVELOPMENT_REPORT } from './development-strategy-settings-demo';
@@ -21,6 +23,7 @@ import {
   settingsWorkspaceSettings,
 } from './settings-workspace-demo';
 import { ticketGroupSettingsWorkspaceFixture } from './ticket-group-settings-demo';
+import { TICKET_GUIDANCE_DEMO_MACHINE, ticketGuidanceDemoProvenance } from './ticket-guidance-settings-demo';
 
 export function SettingsWorkspaceDemo() {
   return (
@@ -104,6 +107,11 @@ export function SettingsWorkspaceDemo() {
         devices={remoteDevicesSettingsWorkspaceFixture()}
         projects={registeredProjectsSettingsWorkspaceFixture()}
         features={featureSettingsWorkspaceFixture()}
+        // HS2-850DRZ: Project Settings › Ticket guidance (HS2-6HNKGA) with its catalog entry's configured layers.
+        ticketGuidance={{
+          rows: ticketGuidanceRows(ticketGuidanceDemoProvenance(), DEFAULT_TICKET_CATEGORIES),
+          machine: TICKET_GUIDANCE_DEMO_MACHINE,
+        }}
       />
     </CatalogExample>
   );
