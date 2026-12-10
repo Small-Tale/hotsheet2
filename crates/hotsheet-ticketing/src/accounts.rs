@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::checkouts::{Checkout, CheckoutError, CheckoutRegistry};
-use crate::connection_removal::{MANAGED_CREDENTIAL_PREFIX, credential_of};
+use crate::connection_removal::{MANAGED_CREDENTIAL_PREFIX, credential_of, uses_credential};
 use crate::provider::{ProviderConfigRegistry, ProviderConnection, ProviderError};
 use crate::secrets::{KeyMetadata, KeyRegistry, SecretError, SecretStore};
 
@@ -373,7 +373,8 @@ pub fn sign_out<S: SecretStore>(
 ) -> Result<(), AccountError> {
     let users = connections
         .iter()
-        .filter(|connection| credential_of(connection) == Some(account))
+        // HS2-7KK57Q: an installed plugin source's credential reference counts too.
+        .filter(|connection| uses_credential(connection, account))
         .collect::<Vec<_>>();
     if !users.is_empty() {
         let mut projects = users
@@ -973,5 +974,36 @@ mod tests {
             sign_out(&connections, &checkouts, &keys, "github-app-01ccc"),
             Err(AccountError::NotFound(_))
         ));
+    }
+
+    /// HS2-7KK57Q: a credential an attached plugin source references through its
+    /// `credential_refs` is in use: signing out of it is refused and names that source, and
+    /// the key stays. A plugin key no source references still signs out.
+    #[test]
+    fn hs2_7kk57q_sign_out_refuses_a_key_a_plugin_source_references() {
+        let legacy = legacy_install();
+        let keys = KeyRegistry::new(legacy.dir.path(), Memory::default());
+        keys.set("plugin.acme.token", "synthetic").unwrap();
+        keys.set("plugin.acme.unused", "synthetic").unwrap();
+        let mut connections = legacy.providers.load().unwrap();
+        connections.push(ProviderConnection {
+            id: "plugin-acme-board".into(),
+            provider: "plugin:acme".into(),
+            locator: "board".into(),
+            name: Some("Acme".into()),
+            default: false,
+            settings: serde_json::json!({
+                "digest": "sha256:synthetic",
+                "values": {"settings": {}, "credential_refs": {"token": "plugin.acme.token"}}
+            }),
+            disabled: false,
+        });
+        let checkouts = legacy.checkouts.list().unwrap();
+        match sign_out(&connections, &checkouts, &keys, "plugin.acme.token").unwrap_err() {
+            AccountError::InUse { sources, .. } => assert_eq!(sources, ["plugin-acme-board"]),
+            other => panic!("expected InUse, got {other:?}"),
+        }
+        assert!(keys.get("plugin.acme.token").is_ok(), "the key stays");
+        sign_out(&connections, &checkouts, &keys, "plugin.acme.unused").unwrap();
     }
 }

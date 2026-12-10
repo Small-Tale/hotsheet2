@@ -72,6 +72,19 @@ pub(crate) fn credential_of(connection: &ProviderConnection) -> Option<&str> {
         .as_str()
 }
 
+/// HS2-7KK57Q: whether `connection` needs the stored credential `name`: its own account
+/// (`settings.credential.secret`), or one of an installed plugin source's credential
+/// references (`settings.values.credential_refs`, HS2-WTHN4K), which the host resolves from
+/// the same credential store when the source is read.
+pub(crate) fn uses_credential(connection: &ProviderConnection, name: &str) -> bool {
+    credential_of(connection) == Some(name)
+        || connection
+            .settings
+            .pointer("/values/credential_refs")
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|refs| refs.values().any(|value| value.as_str() == Some(name)))
+}
+
 /// Remove `connection_id` from the checkout `reference` (HS2-SM9PM8). An external
 /// connection that no other checkout links afterwards is deleted from `providers.json`; its
 /// account credential stays. A Hot Sheet git source is only unlinked: its store is never

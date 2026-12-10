@@ -1483,6 +1483,8 @@ never stored, so there is nothing to migrate:
   parsing (HS2-VKNA12).
 - `DELETE /accounts/{id}` / `hotsheet account sign-out <id>` delete the credential. Both
   refuse (409 / non-zero exit) while any source still uses the account, naming the projects.
+  An installed plugin source uses each credential its `credential_refs` names, so signing out
+  of a key such a source references is refused too, naming that source (HS2-7KK57Q).
 - `DELETE /accounts/{id}/sources/{connection_id}` removes an orphaned connection shown under
   that account in App Settings → Accounts (HS2-G0E8ZS). The server checks the credential
   reference and refuses (409) if any checkout links the source; a mismatched account or
