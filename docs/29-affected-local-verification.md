@@ -56,6 +56,25 @@ other branch, or `main`, keeps the normal path. Because `core.hooksPath` names t
 main checkout's `.githooks`, the exemption applies from worktrees once that checkout
 carries this hook.
 
+HS2-WRNJXN adds `.githooks/reference-transaction`, which refuses to delete a local
+branch whose commits exist nowhere else. On 2026-12-10, worker handoffs held only on local
+worktree branches were deleted and their objects pruned before integration. Deleting a
+branch also deletes its reflog, so nothing else kept the commits.
+
+The hook allows the delete when another local branch still contains the tip, or when any
+remote-tracking branch does. It also allows it when every commit is on a remote `main` as
+an equal patch, which covers a cherry-picked handoff. It allows `git branch -m` renames,
+and it allows `verified-worktree-cleanup`'s deletes, since that script only removes merged
+branches.
+
+Otherwise it aborts the transaction and names the fix: push the branch as
+`merge-pending/<SLUG>` first, which the workflow already requires of any handoff. For a
+deliberate discard, set `HOTSHEET_ALLOW_UNSHIPPED_BRANCH_DELETE=1` for that one command.
+
+The hook does not stop `git checkout -B`, `branch -f` or a reset from moving a branch off
+its commits, but the branch's reflog still holds them afterwards. Like the other hooks, it
+takes effect in every worktree once the main checkout carries it.
+
 ## Read-only dependency edge preview (HS2-55MWQ9)
 
 `scripts/check.sh --plan` also reports an `edgePreview`. This is a candidate

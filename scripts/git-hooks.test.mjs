@@ -58,6 +58,7 @@ function fixture() {
     'clients/web/scripts/repository-env.mjs',
     '.githooks/pre-commit',
     '.githooks/pre-push',
+    '.githooks/reference-transaction',
   ]) {
     const target = resolve(repo, path);
     mkdirSync(dirname(target), { recursive: true });
@@ -79,6 +80,7 @@ function fixture() {
       'clients/web/scripts/repository-env.mjs',
       '.githooks/pre-commit',
       '.githooks/pre-push',
+      '.githooks/reference-transaction',
     ],
     repo,
   );
@@ -540,6 +542,76 @@ test('HS2-12K3FN pre-push lets a delete-only push of non-main branches skip the 
     // Deleting main never takes the fast path.
     assert.throws(() => run('git', ['push', '-q', 'origin', '--delete', 'main'], f.repo, env));
     assert.deepEqual(heads(), ['main', 'merge-pending/HS-FOUR']);
+  } finally {
+    f.dispose();
+  }
+});
+
+test('HS2-WRNJXN refuses to delete a local branch whose commits are on no remote branch', () => {
+  const f = fixture();
+  try {
+    const remote = resolve(f.root, 'remote.git');
+    run('git', ['init', '-q', '--bare', remote], f.root);
+    run('git', ['remote', 'add', 'origin', remote], f.repo);
+    run('git', ['push', '-q', 'origin', 'main'], f.repo);
+    run('git', ['config', 'core.hooksPath', '.githooks'], f.repo);
+    const branches = () =>
+      run('git', ['for-each-ref', '--format=%(refname:short)', 'refs/heads'], f.repo).trim().split('\n').sort();
+    const commitOn = (branch, file) => {
+      run('git', ['switch', '-q', '-c', branch, 'main'], f.repo);
+      put(resolve(f.repo, file), `${file}\n`);
+      run('git', ['add', file], f.repo);
+      run('git', ['-c', `core.hooksPath=${resolve(f.root, 'none')}`, 'commit', '-q', '-m', file], f.repo);
+      run('git', ['switch', '-q', 'main'], f.repo);
+    };
+    const refused = (args, env) =>
+      assert.throws(
+        () => run('git', args, f.repo, env),
+        (error) => /HS2-WRNJXN: refusing to delete branch 'handoff'/.test(String(error.stderr)),
+      );
+
+    // An unpushed handoff cannot be deleted, alone or with -D, and keeps its branch.
+    commitOn('handoff', 'work.txt');
+    refused(['branch', '-D', 'handoff']);
+    refused(['update-ref', '-d', 'refs/heads/handoff']);
+    assert.deepEqual(branches(), ['handoff', 'main']);
+
+    // A rename keeps the commits reachable, so it is allowed; the renamed branch is still guarded.
+    run('git', ['branch', '-m', 'handoff', 'renamed'], f.repo);
+    run('git', ['branch', '-m', 'renamed', 'handoff'], f.repo);
+    refused(['branch', '-D', 'handoff']);
+
+    // Another local branch holding the same commits keeps them reachable, so that delete is allowed.
+    run('git', ['branch', 'copy', 'handoff'], f.repo);
+    run('git', ['branch', '-D', 'copy'], f.repo);
+    refused(['branch', '-D', 'handoff']);
+
+    // Once pushed (as merge-pending/<SLUG>), the delete goes through.
+    run('git', ['push', '-q', 'origin', 'handoff:refs/heads/merge-pending/HS-ONE'], f.repo);
+    run('git', ['branch', '-D', 'handoff'], f.repo);
+    assert.deepEqual(branches(), ['main']);
+
+    // A branch whose patch reached the remote main by cherry-pick is shipped too.
+    commitOn('picked', 'picked.txt');
+    const tip = run('git', ['rev-parse', 'picked'], f.repo).trim();
+    put(resolve(f.repo, 'main.txt'), 'main\n');
+    run('git', ['add', 'main.txt'], f.repo);
+    run('git', ['-c', `core.hooksPath=${resolve(f.root, 'none')}`, 'commit', '-q', '-m', 'main moves on'], f.repo);
+    run('git', ['-c', `core.hooksPath=${resolve(f.root, 'none')}`, 'cherry-pick', tip], f.repo);
+    run('git', ['-c', `core.hooksPath=${resolve(f.root, 'none')}`, 'push', '-q', 'origin', 'main'], f.repo);
+    assert.notEqual(run('git', ['rev-parse', 'main'], f.repo).trim(), tip);
+    run('git', ['branch', '-D', 'picked'], f.repo);
+    assert.deepEqual(branches(), ['main']);
+
+    // A deliberate discard names the override for that one command.
+    commitOn('handoff', 'discard.txt');
+    refused(['branch', '-D', 'handoff']);
+    run('git', ['branch', '-D', 'handoff'], f.repo, { ...testGitEnv(), HOTSHEET_ALLOW_UNSHIPPED_BRANCH_DELETE: '1' });
+    assert.deepEqual(branches(), ['main']);
+
+    // Ordinary commits and branch creation are untouched by the hook.
+    commitOn('later', 'later.txt');
+    assert.deepEqual(branches(), ['later', 'main']);
   } finally {
     f.dispose();
   }

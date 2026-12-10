@@ -1,0 +1,66 @@
+#!/bin/bash
+# HS2-WRNJXN: refuse to delete a local branch whose commits exist nowhere else.
+#
+# On 2026-12-10 verified worker handoffs were lost: their worktree branches were deleted and the
+# objects pruned before anyone integrated them. Deleting a branch also deletes its reflog, so the
+# commits become unreachable at once. This hook stops the delete unless every commit on the
+# branch is still on another local branch or already on a remote-tracking branch (by
+# ancestry, or as an equal patch on a remote main after a cherry-pick). Push the branch first, normally as `merge-pending/<SLUG>`.
+# A deliberate discard sets HOTSHEET_ALLOW_UNSHIPPED_BRANCH_DELETE=1 for that one command.
+set -uo pipefail
+
+if [[ "${1:-}" != prepared ]]; then
+  cat >/dev/null
+  exit 0
+fi
+
+deletes=()
+created=" "
+while read -r old new ref; do
+  if [[ "$new" =~ ^0+$ ]]; then
+    [[ "$ref" == refs/heads/* ]] || continue
+    # `git branch -D` passes no expected old value (all zeros); read the tip, still present here.
+    [[ "$old" =~ ^0+$ ]] && old=$(git rev-parse --verify -q "$ref^{commit}" 2>/dev/null)
+    [[ -n "$old" ]] && deletes+=("$old $ref")
+  else
+    created+="$new "
+  fi
+done
+
+[[ ${#deletes[@]} -eq 0 ]] && exit 0
+[[ "${HOTSHEET_ALLOW_UNSHIPPED_BRANCH_DELETE:-}" == 1 ]] && exit 0
+# `git branch -m` deletes the old name before it creates the new one, in separate transactions,
+# so the delete alone looks like a discard. The parent command tells them apart.
+parent=$(ps -o args= -p "$PPID" 2>/dev/null || true)
+[[ " $parent " =~ \ branch\ .*(-m|-M|--move)\  ]] && exit 0
+
+# A branch whose tip carries no new patch relative to a remote main is shipped.
+shipped_as_patches() {
+  local tip=$1 upstream
+  while read -r upstream; do
+    [[ -z "$upstream" ]] && continue
+    if ! git cherry "$upstream" "$tip" 2>/dev/null | grep -q '^+'; then
+      return 0
+    fi
+  done < <(git for-each-ref --format='%(refname)' 'refs/remotes/*/main')
+  return 1
+}
+
+status=0
+for entry in "${deletes[@]}"; do
+  tip=${entry%% *}
+  ref=${entry#* }
+  # A rename, or another local branch holding the same commits, keeps them reachable.
+  [[ "$created" == *" $tip "* ]] && continue
+  git for-each-ref --format='%(refname)' --contains "$tip" refs/heads 2>/dev/null | grep -qvxF "$ref" && continue
+  [[ -n "$(git for-each-ref --count=1 --contains "$tip" refs/remotes 2>/dev/null)" ]] && continue
+  shipped_as_patches "$tip" && continue
+  short=${ref#refs/heads/}
+  {
+    echo "HS2-WRNJXN: refusing to delete branch '$short': commit ${tip:0:12} is on no remote branch."
+    echo "  Push it first, e.g. git push origin $short:refs/heads/merge-pending/<SLUG>,"
+    echo "  or discard it deliberately with HOTSHEET_ALLOW_UNSHIPPED_BRANCH_DELETE=1."
+  } >&2
+  status=1
+done
+exit $status

@@ -9,6 +9,7 @@
     ".config/nextest.toml": ["platform-matrix"],
     ".githooks/pre-commit": ["git-hooks", "main-integration-window"],
     ".githooks/pre-push": ["git-hooks", "main-integration-window"],
+    ".githooks/reference-transaction": ["git-hooks"],
     ".github/msvc/has-include-next-fallback.h": ["platform-matrix"],
     ".github/scripts/apt-install-retry.sh": ["platform-matrix"],
     ".github/scripts/free-runner-disk.sh": ["platform-matrix"],
