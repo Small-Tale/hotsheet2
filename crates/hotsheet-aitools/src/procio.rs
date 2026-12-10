@@ -1066,13 +1066,18 @@ mod tests {
 
         // The detached tool is this test binary running the sleeper fixture below: macOS hides
         // the environment of Apple platform binaries such as /bin/sleep from other processes.
+        // HS2-PX5SSJ: the forking parent exits only once the detached child has printed its
+        // pid line and exec'd (the pipe's write end closes on exec), so the shell's `ready`
+        // always comes second. Exiting at once let `ready` win the race on the macOS runner.
         let exe = std::env::current_exe().expect("test binary path");
         let child = StreamChild::spawn(
             "sh",
             &[
                 "-c",
                 "trap '' TERM; \
-                 perl -MPOSIX -e 'exit 0 if fork; my $sid = POSIX::setsid() or die; \
+                 perl -MPOSIX -e 'pipe(my $done, my $told) or die; \
+                   if (fork) { close $told; <$done>; exit 0 } close $done; \
+                   my $sid = POSIX::setsid() or die; \
                    print qq($$ $sid\\n); open STDOUT, q(>), q(/dev/null); exec @ARGV' \
                    \"$FIXTURE_EXE\" --exact procio::tests::stop_scope_sleeper_fixture; \
                  echo ready; while :; do sleep 1; done",
@@ -1090,8 +1095,12 @@ mod tests {
         let line = reader.recv().unwrap().expect("detached pid line");
         let fields: Vec<i32> = line
             .split_whitespace()
-            .map(|f| f.parse().unwrap())
+            .map(|f| {
+                f.parse()
+                    .unwrap_or_else(|_| panic!("expected `<pid> <sid>`, got {line:?}"))
+            })
             .collect();
+        assert_eq!(fields.len(), 2, "expected `<pid> <sid>`, got {line:?}");
         let (detached, session) = (fields[0], fields[1]);
         let mut cleanup = KillOnDrop(vec![detached]);
         assert_eq!(detached, session, "the tool leads its own session");
@@ -1118,12 +1127,78 @@ mod tests {
         cleanup.0.clear();
     }
 
-    /// HS2-X6BBSA: pins the known macOS limit of the stop-scope sweep. `KERN_PROCARGS2` hides
-    /// the environment of Apple platform binaries, so the scanner sees a third-party process
-    /// (this test binary) carrying the scope but not `/bin/sleep` carrying the same scope. No
-    /// unprivileged, public API recovers a reparented process's turn (docs/13, Stopping a turn).
-    /// If this fails because the sleeper is found, macOS exposes the environment and the
-    /// documented limit can be lifted.
+    /// What `csrutil status` reports for System Integrity Protection (HS2-PX5SSJ).
+    #[cfg(target_os = "macos")]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Sip {
+        Enabled,
+        /// Disabled, or reported `unknown` (a custom configuration), as on GitHub's hosted
+        /// macOS runner images.
+        Relaxed,
+        /// `csrutil` could not be run or said something else.
+        Unreadable,
+    }
+
+    /// HS2-PX5SSJ: the SIP state from `csrutil status` output: `Some(true)` when enabled.
+    fn sip_from_status(output: &str) -> Option<bool> {
+        let state = output
+            .lines()
+            .find_map(|line| line.strip_prefix("System Integrity Protection status:"))?
+            .trim()
+            .trim_end_matches('.');
+        match state {
+            "enabled" => Some(true),
+            "disabled" => Some(false),
+            // A custom configuration reports `unknown` and lists what is off.
+            other if other.starts_with("unknown") => Some(false),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn hs2_px5ssj_sip_status_parses_enabled_disabled_and_custom() {
+        assert_eq!(
+            sip_from_status("System Integrity Protection status: enabled.\n"),
+            Some(true)
+        );
+        assert_eq!(
+            sip_from_status("System Integrity Protection status: disabled.\n"),
+            Some(false)
+        );
+        assert_eq!(
+            sip_from_status(
+                "System Integrity Protection status: unknown (Custom Configuration).\n\n\
+                 Configuration:\n\tDebugging Restrictions: disabled\n"
+            ),
+            Some(false)
+        );
+        assert_eq!(sip_from_status("csrutil: failed to read\n"), None);
+        assert_eq!(sip_from_status(""), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn sip() -> Sip {
+        std::process::Command::new("/usr/bin/csrutil")
+            .arg("status")
+            .output()
+            .ok()
+            .and_then(|out| sip_from_status(&String::from_utf8_lossy(&out.stdout)))
+            .map_or(Sip::Unreadable, |on| {
+                if on { Sip::Enabled } else { Sip::Relaxed }
+            })
+    }
+
+    /// HS2-X6BBSA: pins the known macOS limit of the stop-scope sweep. With System Integrity
+    /// Protection on, `KERN_PROCARGS2` hides the environment of Apple platform binaries, so
+    /// the scanner sees a third-party process (this test binary) carrying the scope but not
+    /// `/bin/sleep` carrying the same scope. No unprivileged, public API recovers a reparented
+    /// process's turn (docs/13, Stopping a turn). If this fails because the sleeper is found
+    /// with SIP on, macOS exposes the environment and the documented limit can be lifted.
+    ///
+    /// HS2-PX5SSJ: GitHub's hosted macOS runner (macos-26-arm64, macOS 26.7.2) shows
+    /// `/bin/sleep`'s environment: its image does not run with SIP enabled. There the sweep
+    /// must find the platform binary, so both sides of the limit stay pinned. A host whose
+    /// SIP state cannot be read asserts only the third-party half.
     #[cfg(target_os = "macos")]
     #[test]
     fn hs2_x6bbsa_platform_binary_environment_is_hidden_from_the_sweep() {
@@ -1174,10 +1249,27 @@ mod tests {
             alive(platform as i32),
             "the platform-binary fixture is running"
         );
-        assert!(
-            !found.contains(&platform),
-            "/bin/sleep's environment is now visible; lift the HS2-X6BBSA limit in docs/13"
-        );
+        let sip = sip();
+        match sip {
+            Sip::Enabled => assert!(
+                !found.contains(&platform),
+                "/bin/sleep's environment is now visible with SIP enabled; lift the \
+                 HS2-X6BBSA limit in docs/13"
+            ),
+            Sip::Relaxed => {
+                // The environment is readable, so the scanner must find the sleeper; give its
+                // exec a moment to publish it, as for the third-party fixture above.
+                while !found.contains(&platform) && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(20));
+                    found = scoped_processes(&scope).expect("scope scan");
+                }
+                assert!(
+                    found.contains(&platform),
+                    "with SIP not enabled the sweep must see /bin/sleep's scope: {found:?}"
+                );
+            }
+            Sip::Unreadable => {}
+        }
         drop(fixtures); // kills and reaps both fixtures
     }
 

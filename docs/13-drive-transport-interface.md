@@ -305,7 +305,12 @@ stream-json [--resume <id>]`; input `{"type":"user",…}`; output `system`/`init
 > unsupported; an inherited marker fd is dropped by node's `child_process`; the responsible
 > pid and coalitions are private or app-wide; Endpoint Security and DTrace need root or
 > entitlements; orphaned-session or start-time heuristics would match the user's own detached
-> jobs. A macOS test pins the hidden environment so the limit is revisited if it changes.
+> jobs. The limit holds with System Integrity Protection enabled, as on users' Macs. A host
+> without it exposes `/bin/sleep`'s environment: GitHub's hosted macOS runner image
+> (macos-26-arm64, whose build scripts expect SIP disabled or unknown) showed it on
+> 2026-12-09. There the sweep does catch a detached
+> platform binary; no code path differs (HS2-PX5SSJ). A macOS test pins both: hidden with SIP
+> enabled, so the limit is revisited if that changes, and found without it.
 > On Windows every spawn starts suspended inside its own job object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`)
 > before it runs, and Stop or timeout terminates the whole job: the turn, every tool it started
 > (detached or not) and any job nested inside it, such as a Hot Sheet the turn launched (Windows 8
