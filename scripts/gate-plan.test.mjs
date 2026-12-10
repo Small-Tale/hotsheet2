@@ -20,6 +20,9 @@ import {
   ROOT_TOOLING_TESTS,
   rootTestReadStage,
   stageGroup,
+  WEB_SPEC_POLICY_TESTS,
+  webPolicyTestStage,
+  webTestReads,
 } from './gate-plan.mjs';
 import { selectBudget, staticCheckStage } from './gate-budget.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
@@ -481,4 +484,55 @@ test('HS2-H03GBF a changed root test or fixture runs its tests under the preload
   const nextest = order.indexOf('cargo nextest run --all-features --status-level leak');
   assert.ok(order.indexOf(changedTest.command) < tooling, 'before the whole tooling stage');
   assert.ok(order.indexOf(changedTest.command) < nextest, 'before the Rust suite');
+});
+
+// HS2-FR24AC: the web counterpart of HS2-H03GBF. A changed spec, or a web file a policy test reads,
+// selects those cheap Vitest files as an always-run floor stage the CI First clock never defers.
+test('HS2-FR24AC a changed spec or a file a web test reads selects its policy tests as an undeferrable floor', () => {
+  const tests = [
+    { path: 'src/playwright-config.test.ts', source: "readdirSync(new URL('../tests/', import.meta.url))" },
+    { path: 'src/eslint-policy.test.ts', source: "readFileSync(new URL('../tests/ticket-groups.spec.ts', import.meta.url))" },
+    { path: 'src/components/app-shell-components.test.ts', source: "readFileSync(new URL('./app-shell.css', import.meta.url))" },
+    { path: 'src/components/ticket-row.test.ts', source: "readFileSync(resolve(import.meta.dirname, 'ticket-row.css'))" },
+    { path: 'src/components/menu.dom.test.ts', source: "readFileSync(new URL('./app-shell.css', import.meta.url))" },
+    { path: 'src/components/app-shell.test.ts', source: "import { AppShell } from './app-shell';" },
+    { path: 'src/server-integration.test.ts', source: "readFileSync(new URL('./components/app-shell.css', import.meta.url))" },
+  ];
+  const binary = ['src/server-integration.test.ts'];
+
+  const spec = webPolicyTestStage(['clients/web/tests/milestones.spec.ts'], tests, binary);
+  assert.deepEqual(WEB_SPEC_POLICY_TESTS, ['src/playwright-config.test.ts', 'src/eslint-policy.test.ts']);
+  assert.equal(spec.cwd, 'clients/web');
+  assert.equal(spec.group, 'always');
+  assert.ok(staticCheckStage(spec), 'the CI First clock never defers it');
+  assert.equal(
+    spec.command,
+    'npx vitest run --project eslint-policy --project unit src/eslint-policy.test.ts src/playwright-config.test.ts',
+  );
+  assert.match(spec.reasons[0], /HS2-FR24AC: .*a Playwright spec changed/);
+
+  // A source a policy test reads, by a relative URL or by name; a dom test joins its own project. An
+  // import names the module without its extension and selects nothing; a binary suite never runs here.
+  const css = webPolicyTestStage(['clients/web/src/components/app-shell.css'], tests, binary);
+  assert.equal(
+    css.command,
+    'npx vitest run --project dom-pilot --project unit src/components/app-shell-components.test.ts src/components/menu.dom.test.ts',
+  );
+  assert.equal(webPolicyTestStage(['clients/web/src/components/app-shell.tsx'], tests, binary), null);
+  assert.equal(
+    webPolicyTestStage(['clients/web/src/components/ticket-row.css'], tests, binary).command,
+    'npx vitest run --project unit src/components/ticket-row.test.ts',
+  );
+  // A changed test that reads files runs itself; changes outside the web client reach nothing.
+  assert.equal(
+    webPolicyTestStage(['clients/web/src/playwright-config.test.ts'], tests, binary).command,
+    'npx vitest run --project unit src/playwright-config.test.ts',
+  );
+  assert.equal(webPolicyTestStage(['docs/README.md', 'crates/hotsheet-cli/src/lib.rs'], tests, binary), null);
+  assert.equal(webPolicyTestStage([], tests, binary), null);
+
+  assert.ok(webTestReads("new URL('../tests/', import.meta.url)", 'tests/a.spec.ts'));
+  assert.ok(!webTestReads("new URL('../tests/', import.meta.url)", 'src/a.ts'));
+  assert.ok(webTestReads("'src/a.ts'", 'src/a.ts'));
+  assert.ok(!webTestReads("'./a-b.css'", 'src/b.css'), 'a longer name that ends the same is another file');
 });

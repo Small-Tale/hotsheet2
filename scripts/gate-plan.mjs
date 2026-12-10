@@ -214,6 +214,73 @@ export function rootTestReadStage(changes, fixtures = ROOT_TEST_FIXTURES) {
   };
 }
 
+/** HS2-FR24AC: the web policy tests every Playwright spec change must pass before CI First defers. */
+export const WEB_SPEC_POLICY_TESTS = ['src/playwright-config.test.ts', 'src/eslint-policy.test.ts'];
+
+/** The Vitest project a web test file belongs to (clients/web/vitest.config.ts). */
+function webTestProject(path) {
+  if (path === 'src/eslint-policy.test.ts') return 'eslint-policy';
+  if (path.endsWith('.dom.test.ts')) return 'dom-pilot';
+  return 'unit';
+}
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+
+/**
+ * HS2-FR24AC: whether a web test's source reads `changed` (a path under clients/web): it names the
+ * file in a string literal, by its path from clients/web or by its file name with extension, or names
+ * the `tests/` directory when `changed` is a spec. Imports name modules without the extension, so they
+ * do not count; reading a file is what a policy test does.
+ */
+export function webTestReads(source, changed) {
+  const name = changed.slice(changed.lastIndexOf('/') + 1);
+  const quoted = (text) => new RegExp(`['"\`/]${escapeRegExp(text)}['"\`]`, 'u').test(source);
+  if (quoted(changed) || quoted(name)) return true;
+  return changed.startsWith('tests/') && /['"`](?:\.\.\/)+tests\/?['"`]/u.test(source);
+}
+
+/**
+ * HS2-FR24AC: the cheap web policy tests a change reaches, as a mandatory static floor stage, the web
+ * counterpart of HS2-H03GBF's `rootTestReadStage`. A changed Playwright spec runs
+ * `src/playwright-config.test.ts` and the `eslint-policy` project, which grep every spec. Any web test
+ * that reads a changed web file (`webTestReads`) runs too, and so does a changed test that reads files.
+ *
+ * Under CI First the budget deferred `npm run test:unit`, so on 2026-12-10 three spec and source
+ * changes that broke those greps (HS2-4DCFMG caps, HS2-5YZBPA modifiers, a moved pinned literal)
+ * passed the local gate and turned main red. This stage runs with the static checks, before any suite,
+ * and the clock never defers it (`staticCheckStage`). Binary suites are never selected, so it builds
+ * nothing. `tests` lists the web test files as `{ path, source }`, paths from clients/web; `binary`
+ * the files that launch the real binaries. `null` when the change reaches no test.
+ */
+export function webPolicyTestStage(changes, tests, binary = []) {
+  const selected = new Set();
+  const reasons = [];
+  const web = changes.filter((path) => path.startsWith('clients/web/')).map((path) => path.slice('clients/web/'.length));
+  if (web.some((path) => path.startsWith('tests/'))) {
+    for (const path of WEB_SPEC_POLICY_TESTS) selected.add(path);
+    reasons.push('a Playwright spec changed');
+  }
+  const readsFiles = (source) => /\breaddirSync\(|\breadFileSync\(/u.test(source);
+  for (const { path, source } of tests) {
+    if (binary.includes(path) || !/^src\/.+\.test\.ts$/u.test(path)) continue;
+    if (web.includes(path) && readsFiles(source)) selected.add(path);
+    else if (web.some((changed) => changed !== path && webTestReads(source, changed))) selected.add(path);
+  }
+  if (selected.size === 0) return null;
+  const files = [...selected].sort();
+  const projects = [...new Set(files.map(webTestProject))].sort();
+  return {
+    cwd: 'clients/web',
+    group: 'always',
+    selected: true,
+    force: true,
+    command: `npx vitest run ${projects.map((project) => `--project ${project}`).join(' ')} ${files.join(' ')}`,
+    reasons: [
+      `HS2-FR24AC: ${files.join(', ')} check${files.length === 1 ? 's' : ''} the changed web files${reasons.length ? ` (${reasons.join('; ')})` : ''}; run before any suite, never deferred`,
+    ],
+  };
+}
+
 /** Build the plan from the gate's stages and the changed paths. Pure: no Git or process access. */
 export function plan({ stages, changes, fallback = [], fixtures = ROOT_TEST_FIXTURES }) {
   const reasons = new Map();

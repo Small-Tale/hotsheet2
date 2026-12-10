@@ -451,6 +451,17 @@ undeclared repository file, and main CI went red. The floor runs only the tests 
 reaches. When fixture reads alone select the tooling group, it replaces the narrowed
 tooling stage rather than repeating it.
 
+**Web policy tests run before any suite (HS2-FR24AC).** The web counterpart: a changed
+Playwright spec under `clients/web/tests/` runs `src/playwright-config.test.ts` and the
+`eslint-policy` project, which grep every spec. A changed web file also runs each web
+`src/**/*.test.ts` that reads it, meaning the test names the file in a string literal by
+its path or file name with extension (`webTestReads`). A changed test that reads files
+runs itself. They run as one `npx vitest run --project … <files>` stage in the `always`
+floor, so the CI First clock never defers them with `npm run test:unit`. Binary suites
+are never selected, so the stage builds nothing. On 2026-12-10 the budget deferred
+`test:unit` three times, and an uncommented sub-budget action cap (HS2-4DCFMG), a host
+modifier in a WebKit spec (HS2-5YZBPA), and a moved pinned literal reached main.
+
 A rerun on the same inputs reuses passed stage receipts and spends a fresh budget on the
 deferred stages. Under CI First `scripts/push.sh` does not require the receipt at all;
 the covering main CI run is the gate.

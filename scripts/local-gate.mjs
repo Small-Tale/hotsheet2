@@ -6,7 +6,15 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, uti
 import { dirname, join, resolve } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { classifyPath, collect, execute, parseCheckScript, plan, rootTestReadStage } from './gate-plan.mjs';
+import {
+  classifyPath,
+  collect,
+  execute,
+  parseCheckScript,
+  plan,
+  rootTestReadStage,
+  webPolicyTestStage,
+} from './gate-plan.mjs';
 import { readManifest } from './root-test-reads.mjs';
 import { exerciseIndexForRepo, withSpecimenInventory } from './gate-browser-exercise.mjs';
 import { ciBrowserMatrix, gateBrowserCoverage, WORKFLOWS } from './browser-engines.mjs';
@@ -817,6 +825,38 @@ function prepareSmoke(repo, baseRef, versions, options) {
   };
 }
 
+/**
+ * HS2-FR24AC: the web unit test files with their sources (paths from clients/web), and the binary
+ * suites that a policy floor must never select. Empty when the checkout has no web client.
+ */
+export function webTestSources(repo) {
+  const web = join(repo, 'clients/web');
+  const tests = [];
+  const walk = (directory, prefix) => {
+    let entries;
+    try {
+      entries = readdirSync(join(web, directory), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const path = `${prefix}${entry.name}`;
+      if (entry.isDirectory()) walk(path, `${path}/`);
+      else if (/\.test\.ts$/u.test(entry.name)) tests.push({ path, source: readFileSync(join(web, path), 'utf8') });
+    }
+  };
+  walk('src', 'src/');
+  let binary = [];
+  try {
+    const listed = readFileSync(join(web, 'scripts/vitest-binary-suites.mjs'), 'utf8');
+    const block = /BINARY_SUITES\s*=\s*\[([^\]]*)\]/u.exec(listed)?.[1] ?? '';
+    binary = [...block.matchAll(/'([^']+)'/gu)].map((match) => match[1]);
+  } catch {
+    // No binary list: no web suite launches binaries here.
+  }
+  return [tests, binary];
+}
+
 export function prepare(repo, baseRef, full = false, versions, options = {}) {
   if (options.smoke) {
     if (full)
@@ -883,9 +923,13 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
   // read-tracking preload with the static checks, so the CI First clock never defers the undeclared-read
   // check. A narrowed tooling stage running the same tests is then redundant.
   const rootTestReads = rootTestReadStage(state.changes, readManifest(repo));
+  // HS2-FR24AC: the web policy tests a changed spec or a changed file they read reaches, with the static
+  // checks, so the CI First clock never defers them with `npm run test:unit`.
+  const webPolicy = webPolicyTestStage(state.changes, ...webTestSources(repo));
   let affected = [
     ...watcherStages(state.changes),
     ...(rootTestReads ? [rootTestReads] : []),
+    ...(webPolicy ? [webPolicy] : []),
     ...browser.filter((stage) => stage.earlyBrowser),
     ...selected.stages.filter(
       (stage) => stage.selected && !(rootTestReads && stage.group === 'tooling' && stage.command === rootTestReads.command),

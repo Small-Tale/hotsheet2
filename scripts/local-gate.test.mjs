@@ -3319,3 +3319,58 @@ test('HS2-H03GBF a changed root test with an undeclared read fails locally under
   assert.equal(runGate({ ...f.options, profile, runner, clock: () => now }), 0, stderr);
   assert.ok(ran.includes(floor));
 });
+
+// HS2-FR24AC: the 2026-12-10 web escape, reproduced in a synthetic repository. A spec gains an
+// uncommented sub-budget action cap (HS2-4DCFMG). Under CI First the budget is spent before any suite
+// starts, so `npm run test:unit` is deferred to CI, yet the gate still fails locally: the policy tests
+// the spec change reaches run with the static checks. The runner stands in for Vitest with the
+// policy's own rule, a cap under the 60 s budget without its reason comment.
+test('HS2-FR24AC a spec with an uncommented sub-budget cap fails locally under the CI First budget', (t) => {
+  const f = fixture(t);
+  f.put(
+    'clients/web/src/playwright-config.test.ts',
+    "import { readdirSync } from 'node:fs';\nreaddirSync(new URL('../tests/', import.meta.url));\n",
+  );
+  f.put('clients/web/src/eslint-policy.test.ts', "readFileSync(new URL('../tests/synthetic.spec.ts', import.meta.url));\n");
+  f.put('clients/web/tests/synthetic.spec.ts', "await page.click('#a');\n");
+  f.git('add', '.');
+  f.git('commit', '--quiet', '-m', 'synthetic web policy tests');
+  f.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const spec = 'clients/web/tests/synthetic.spec.ts';
+  f.put(spec, "await page.getByRole('button').click({ timeout: 2_000 });\n");
+  f.git('add', spec);
+  f.git('commit', '--quiet', '-m', 'synthetic spec change');
+
+  const profile = ciFirstProfile(1, ['tier:T1']);
+  const plan = prepare(f.repo, undefined, false, f.options.versions, { profile });
+  const floor =
+    'npx vitest run --project eslint-policy --project unit src/eslint-policy.test.ts src/playwright-config.test.ts';
+  const index = plan.checks.findIndex((stage) => stage.command === floor);
+  assert.ok(index >= 0, plan.checks.map((stage) => stage.command).join('\n'));
+  assert.ok(staticCheckStage(plan.checks[index]), 'the clock never defers it');
+  const unit = plan.checks.findIndex((stage) => stage.command.includes('npm run test:unit'));
+  assert.ok(unit < 0 || index < unit, 'it runs before the deferrable web unit suite');
+
+  // Every stage "takes" ten minutes, so the one-minute budget is spent by the first stage and every
+  // suite is deferred. Only the floor's verdict matters.
+  const capped = () => /\btimeout\s*:\s*2_000\b/u.test(readFileSync(join(f.repo, spec), 'utf8'));
+  let now = 0;
+  const ran = [];
+  const runner = (stage) => {
+    ran.push(stage.command);
+    now += 600_000;
+    return { status: stage.command === floor && capped() ? 1 : 0 };
+  };
+  assert.equal(runGate({ ...f.options, profile, runner, clock: () => now }), 1, 'the uncommented cap fails the gate');
+  assert.ok(ran.includes(floor));
+  assert.ok(!ran.some((command) => command.includes('npm run test:unit')), 'the web unit suite was deferred, as in the escape');
+
+  // Naming the cap's reason passes the same floor.
+  f.put(spec, "// Sub-budget action cap (HS2-4DCFMG): bounds one retry.\nawait page.getByRole('button').click({ timeout: 2_001 });\n");
+  f.git('add', spec);
+  f.git('commit', '--quiet', '-m', 'name the cap');
+  now = 0;
+  ran.length = 0;
+  assert.equal(runGate({ ...f.options, profile, runner, clock: () => now }), 0);
+  assert.ok(ran.includes(floor));
+});
