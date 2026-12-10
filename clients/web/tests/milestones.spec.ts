@@ -660,6 +660,7 @@ test('switching milestones paints no interim signal item before the cards (HS2-F
         // The phone stack shows the inspected milestone over the cards; go back to choose another.
         const back = page.locator('#app-compact-navigation [data-nav-back]').first();
         await expect(async () => {
+          // Sub-budget action cap (HS2-4DCFMG): each attempt is a short probe that toPass retries.
           if (await back.isVisible()) await back.click({ timeout: 2_000 });
           await settingsCard.click({ timeout: 2_000 });
           await expect(heading(target.milestone.title)).toBeVisible({ timeout: 2_000 });
