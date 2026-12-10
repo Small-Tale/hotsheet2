@@ -133,6 +133,7 @@ export interface InspectorAndEditorInteractionsDependencies {
   readonly beginNoteRepair: (noteId: string, frame?: TicketReaderFrame) => Promise<void>;
   readonly applyNoteRepair: () => Promise<void>;
   readonly dismissNoteRepair: () => void;
+  readonly discussNoteRepair: () => void;
   readonly beginNoteMetadataEdit: (noteId: string, mode: NoteMetadataMode, frame?: TicketReaderFrame) => void;
   readonly saveNoteMetadata: (form: HTMLFormElement) => Promise<void>;
   readonly dismissNoteMetadata: () => void;
@@ -236,6 +237,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
     beginNoteRepair,
     applyNoteRepair,
     dismissNoteRepair,
+    discussNoteRepair,
     beginNoteMetadataEdit,
     saveNoteMetadata,
     dismissNoteMetadata,
@@ -1392,6 +1394,11 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   lifetime.add(
     delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.dismissNoteRepair.selector, () => {
       dismissNoteRepair();
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.discussNoteRepair.selector, () => {
+      discussNoteRepair();
     }),
   );
   lifetime.add(

@@ -104,6 +104,11 @@ export interface AIConversationProps {
   foreground?: SafeHtml;
   /** A separate, viewport-positioned surface that stays inside this modal's interaction scope. */
   sidecar?: SafeHtml;
+  /**
+   * A question the conversation asks the person, such as what to do with a proposed note repair
+   * (HS2-YP9WXV). It follows the last message in the transcript, so the sheet never shifts for it.
+   */
+  prompt?: SafeHtml;
   providerId?: string;
   providers?: readonly { id: string; label: string }[];
   canChangeProvider?: boolean;
@@ -488,6 +493,7 @@ export function AIConversation(props: AIConversationProps) {
     availableHeight,
     foreground,
     sidecar,
+    prompt,
     model,
     effort,
     readOnly = false,
@@ -669,6 +675,11 @@ export function AIConversation(props: AIConversationProps) {
               <PermissionRequestCard item={item} presentation="list" />
             </div>
           ))}
+          {prompt && (
+            <div data-key="ai-conversation-prompt" data-conversation-prompt="true">
+              {prompt}
+            </div>
+          )}
           {busy && progress && !turnProgress && (
             <Row gap="xs" vAlign="middle" rootAttributes={{ role: 'status', 'data-conversation-progress': 'true' }}>
               <LucideIcon size="s" icon={Bot} name="bot" />

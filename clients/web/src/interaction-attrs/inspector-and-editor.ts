@@ -29,6 +29,7 @@ export const INSPECTOR_AND_EDITOR_ACTIONS = {
   cancelNoteMetadata: action('cancel-note-metadata'),
   applyNoteRepair: action('apply-note-repair'),
   dismissNoteRepair: action('dismiss-note-repair'),
+  discussNoteRepair: action('discuss-note-repair'),
   editFeedbackPrompt: action('edit-feedback-prompt'),
   loadNextTicketPage: action('load-next-ticket-page'),
   editBlockedReason: action('edit-blocked-reason'),

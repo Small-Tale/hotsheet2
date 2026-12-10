@@ -3,33 +3,57 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 import { NoteRepairReview } from '../components/note-repair-review';
 import type { DemoModule } from './demo-module';
 
+const base = {
+  noteId: 'synthetic-note',
+  tool: 'Codex',
+  projectName: 'Synthetic project',
+  before: 'FEEDBACK NEEDED: choose a synthetic option',
+  beforeKind: 'regular',
+};
+const kindChange = {
+  proposal: { note_id: 'synthetic-note', kind: 'feedback_needed' as const, explanation: 'Correct the note type.' },
+  unavailable: [],
+  patch: { note_id: 'synthetic-note', note_kind: 'feedback_needed' },
+  changed: true,
+};
+
+/** The conversation's question about a proposed repair, in each state it can ask in (HS2-YP9WXV). */
 export function NoteRepairReviewDemo() {
   return (
-    <CatalogExample label="Reviewed AI Proposal" viewport={{ layout: 'flex-column' }}>
-      <NoteRepairReview
-        noteId="synthetic-note"
-        report={{
-          ticket_id: 'synthetic-ticket',
-          findings: [
-            {
-              id: 'explicit_regular_feedback_marker',
+    <>
+      <CatalogExample label="Proposed Changes" viewport={{ width: 'wide' }}>
+        <NoteRepairReview {...base} preview={kindChange} />
+      </CatalogExample>
+      <CatalogExample label="Rewritten Text" viewport={{ width: 'wide' }}>
+        <NoteRepairReview
+          {...base}
+          preview={{
+            ...kindChange,
+            proposal: {
               note_id: 'synthetic-note',
-              description: 'A regular note contains a feedback request marker.',
-              proposed_operation: 'note_kind feedback_needed',
+              text: 'FEEDBACK NEEDED: choose a synthetic option.\n\nCHOICE: Which option?\n- Option A\n- Option B',
             },
-          ],
-        }}
-        before="FEEDBACK NEEDED: choose a synthetic option"
-        beforeKind="regular"
-        response="{}"
-        preview={{
-          proposal: { note_id: 'synthetic-note', kind: 'feedback_needed', explanation: 'Correct the note type.' },
-          unavailable: [],
-          patch: { note_id: 'synthetic-note', note_kind: 'feedback_needed' },
-          changed: true,
-        }}
-      />
-    </CatalogExample>
+          }}
+        />
+      </CatalogExample>
+      <CatalogExample label="Cannot Apply" viewport={{ width: 'wide' }}>
+        <NoteRepairReview
+          {...base}
+          preview={{
+            proposal: { note_id: 'synthetic-note', summary: 'Synthetic summary' },
+            unavailable: ['Editing an existing note summary is not supported yet.'],
+            patch: {},
+            changed: false,
+          }}
+        />
+      </CatalogExample>
+      <CatalogExample label="No Proposal" viewport={{ width: 'wide' }}>
+        <NoteRepairReview {...base} issue="The AI did not return a JSON note repair proposal." />
+      </CatalogExample>
+      <CatalogExample label="Ticket Changed" viewport={{ width: 'wide' }}>
+        <NoteRepairReview {...base} preview={kindChange} stale />
+      </CatalogExample>
+    </>
   );
 }
 

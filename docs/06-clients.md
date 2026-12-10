@@ -4577,10 +4577,10 @@ autosave, an inline editor such as ticket details (HS2-HZK70N).
 Escape then belongs to the popup as the topmost surface: it acts as Ignore
 (client-only, no decision) and never reaches the modal beneath, so the composer stays open
 (HS2-S8K9BG). When a standalone AI conversation is open, the active permission request
-uses a separate sidecar in that modal's interaction scope. On wide screens the sidecar sits
-beside the conversation; on narrower screens it stacks above a conversation panel that uses
-the lower 35% of the viewport, leaving room for the permission's command, remembered-answer
-name, and decisions. A longer request scrolls within the sidecar.
+uses a separate sidecar in that modal's interaction scope. At every width the conversation
+stays centered: the sidecar stacks above it, as wide as the conversation, and the conversation
+uses the lower 35% of the viewport, leaving room for the permission's command,
+remembered-answer name, and decisions (HS2-YP9WXV). A longer request scrolls within the sidecar.
 Neither surface covers the other's controls, and resolving the request uses the same
 authoritative permission path. Ignoring its popup leaves an unresolved, answerable card in
 the sidecar until the request is decided (HS2-VBG6W5). Standalone conversation dialogs use native light-dismiss and Escape behavior and
@@ -6205,10 +6205,17 @@ read-only when opened via the reader icon). In HS2 there is **one reader mode**,
 Stored note cards in the sidebar and ticket reader offer the same **AI fix this note**
 action from a visible overflow button, right-click, the Context Menu key, and
 Shift+F10 (HS2-5E8Y9R). The client requests deterministic note-doctor findings,
-opens the project's configured AI conversation with focused ticket context, and
-shows the returned note-level proposal beside the transcript. A human reviews the
-before and after text, kind, confidence, and any unavailable operation before
-accepting. The update uses the ticket's optimistic token; a changed ticket needs
+opens the project's configured AI conversation with focused ticket context. When the
+AI's proposal is ready, the conversation itself shows the proposed changes after the
+last message and asks what to do, in the same card as the app's other AI questions;
+there is no separate review popup, and the conversation stays centered (HS2-YP9WXV).
+A human reviews the before and after text, kind, confidence, and any unavailable
+operation, then chooses **Close Without Applying** (ends the repair and closes the
+conversation; the note is unchanged), **Discuss** (the question steps aside and the
+composer takes focus; after the AI's next reply the question returns with the newest
+proposal, keeping the last one when the reply is prose), or **Apply Changes** (saves,
+then closes the conversation). Apply Changes is absent when the proposal cannot be
+applied or the ticket changed. The update uses the ticket's optimistic token; a changed ticket needs
 a fresh proposal. The proposal cannot create a response or alter ticket-wide
 fields. It may propose `response_to` to link this existing note to an earlier request
 on the ticket, or `null` to remove a wrong link. The preview applies that link to the

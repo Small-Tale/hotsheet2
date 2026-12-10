@@ -168,6 +168,7 @@ import {
   trackLimitBlockedChats,
 } from '../continue-offer';
 import { withControlledOpen } from '../controlled-open';
+import { conversationComposers } from '../conversation-composers';
 import { createConversationUnreadTracker, trackDocumentVisibility } from '../conversation-unread';
 import { copyText } from '../copy-text';
 import {
@@ -322,7 +323,8 @@ import { loadMobileTerminalColumns } from '../mobile-terminal-columns';
 import { INACTIVE_MOBILE_TERMINAL_FOCUS } from '../mobile-terminal-focus';
 import { sendSystemNotification, shouldUseSystemNotification } from '../native-notifications';
 import { type ProjectTicketSources, resolveNewTicketSource } from '../new-ticket-source';
-import { parseNoteRepairProposal, previewNoteRepair } from '../note-repair-proposal';
+import { noteRepairTurn } from '../note-repair-conversation';
+import { previewNoteRepair } from '../note-repair-proposal';
 import { responseLinkLabel, responseLinkTargets, responseLinkUnavailable } from '../note-response-link';
 import { mergeRetainedCreatedRows, PendingCreatedTickets, prependCreatedTicketRow } from '../pending-created-tickets';
 import { PHONE_WORKSPACE_READER, phoneNavigationBackTarget, phoneNavigationEntries } from '../phone-navigation';
@@ -7340,6 +7342,8 @@ export async function startHotSheetWebClient() {
     connectionId: string;
     firstResponseIndex: number;
     report: NoteDoctorReport;
+    /** The transcript length when the person chose Discuss; the question waits for the next reply. */
+    discussFrom?: number;
     applying?: boolean;
     message?: string;
   };
@@ -7504,7 +7508,7 @@ export async function startHotSheetWebClient() {
         doctor_findings: report.findings,
       };
       setConversationDraft(
-        `Use the note-repair skill to inspect one Hot Sheet note. Do not call tools or change any data. Return one JSON proposal only, with note_id and changed note-level fields, for human review. Do not answer a feedback prompt or change the person's decision.\n\n${JSON.stringify(context)}`,
+        `Use the note-repair skill to inspect one Hot Sheet note. Do not call tools or change any data. Return one JSON proposal only, with note_id and changed note-level fields, for human review. Do not answer a feedback prompt or change the person's decision. If the person then discusses the proposal, answer briefly in prose; when they ask for a different change, reply with a new JSON proposal only.\n\n${JSON.stringify(context)}`,
       );
       await sendConversationTurn();
     } catch (reason) {
@@ -7517,41 +7521,47 @@ export async function startHotSheetWebClient() {
       ? linkedReaderStack.peek().find((frame) => frame.id === session.frameId)?.ticket
       : selectedTicket.peek();
   }
+  /** The repair conversation's question state and its applicable preview (HS2-YP9WXV). */
   function noteRepairResult(session: NoteRepairSession) {
     const state = Object.hasOwn(conversationStates.value, session.connectionId)
-      ? conversationStates.value[session.connectionId]
-      : undefined;
-    const response = state?.messages
-      .slice(session.firstResponseIndex)
-      .filter((item) => item.role === 'assistant' && item.status === 'completed')
-      .at(-1)?.content;
-    if (!response) return { response: undefined, preview: undefined, issue: state?.error };
-    try {
-      const proposal = parseNoteRepairProposal(response, session.note.id);
-      const capabilities = session.frameId
-        ? linkedReaderStack.peek().find((frame) => frame.id === session.frameId)?.capabilities
-        : capabilitiesFor(session.ticket.connection_id);
-      return {
-        response,
-        preview: previewNoteRepair(
-          proposal,
-          session.note,
-          capabilities ?? ({} as Capabilities),
-          session.ticket.concurrency_token,
-          session.ticket.notes,
-        ),
-        issue: session.message,
-      };
-    } catch (reason) {
-      return { response, preview: undefined, issue: reason instanceof Error ? reason.message : String(reason) };
-    }
+        ? conversationStates.value[session.connectionId]
+        : undefined,
+      connection = (driveConnectionsByProject.value[session.projectId] ?? []).find(
+        (item) => item.id === session.connectionId,
+      ),
+      turn = noteRepairTurn({
+        messages: state?.messages ?? [],
+        noteId: session.note.id,
+        firstResponseIndex: session.firstResponseIndex,
+        discussFrom: session.discussFrom,
+        busy: Boolean(connection?.busy),
+        error: state?.error,
+      });
+    if (!turn.show) return { turn, preview: undefined, issue: undefined, tool: connection?.tool };
+    if (!turn.proposal) return { turn, preview: undefined, issue: turn.issue, tool: connection?.tool };
+    const capabilities = session.frameId
+      ? linkedReaderStack.peek().find((frame) => frame.id === session.frameId)?.capabilities
+      : capabilitiesFor(session.ticket.connection_id);
+    return {
+      turn,
+      preview: previewNoteRepair(
+        turn.proposal,
+        session.note,
+        capabilities ?? ({} as Capabilities),
+        session.ticket.concurrency_token,
+        session.ticket.notes,
+      ),
+      issue: session.message,
+      tool: connection?.tool,
+    };
   }
-  function noteRepairSidecar() {
+  function noteRepairPrompt() {
     const session = noteRepairSession.value;
     if (!session || !conversationOpen.value || conversationConnectionId.value !== session.connectionId)
       return undefined;
-    const { response, preview, issue } = noteRepairResult(session),
-      current = currentNoteRepairTicket(session),
+    const { turn, preview, issue, tool } = noteRepairResult(session);
+    if (!turn.show) return undefined;
+    const current = currentNoteRepairTicket(session),
       stale =
         !current ||
         current.qualified_id !== session.ticket.qualified_id ||
@@ -7559,16 +7569,33 @@ export async function startHotSheetWebClient() {
     return (
       <NoteRepairReview
         noteId={session.note.id}
-        report={session.report}
+        tool={tool ? aiToolLabel(tool) : 'AI'}
+        projectName={projects.value.find((item) => item.id === session.projectId)?.name ?? ''}
         before={session.note.text}
         beforeKind={session.note.kind}
-        response={response}
         preview={preview}
         issue={issue}
         stale={stale}
         applying={session.applying}
       />
     );
+  }
+  /** Discuss: the question steps aside until the AI answers the person's next message. */
+  function discussNoteRepair() {
+    const session = noteRepairSession.peek();
+    if (!session) return;
+    const state = Object.hasOwn(conversationStates.peek(), session.connectionId)
+      ? conversationStates.peek()[session.connectionId]
+      : undefined;
+    noteRepairSession.value = { ...session, discussFrom: state?.messages.length ?? 0, message: undefined };
+    queueMicrotask(() => {
+      conversationComposers(document, session.connectionId)[0]?.focus();
+    });
+  }
+  /** End the repair: the note keeps its text, and the discussion closes with it. */
+  function closeNoteRepair() {
+    noteRepairSession.value = undefined;
+    if (conversationOpen.peek()) closeSidebarConversation();
   }
   async function applyNoteRepair() {
     const session = noteRepairSession.peek();
@@ -7589,7 +7616,7 @@ export async function startHotSheetWebClient() {
     noteRepairSession.value = { ...session, applying: true };
     const saved = await updateSelected(preview.patch);
     if (saved) {
-      noteRepairSession.value = undefined;
+      closeNoteRepair();
       showToast('Note repair applied.');
     } else
       noteRepairSession.value = {
@@ -7657,7 +7684,7 @@ export async function startHotSheetWebClient() {
       },
       ai: aiConfigurationController,
       permissions: permissionsController,
-      noteRepairSidecar,
+      noteRepairPrompt,
     });
   const { ticketViewTitle, ticketViewActionSpec, ticketContextMenuSurface } = createTicketViewSurface({
     canStageNewTicketAttachments,
@@ -9348,9 +9375,8 @@ export async function startHotSheetWebClient() {
     updateSelected,
     beginNoteRepair,
     applyNoteRepair,
-    dismissNoteRepair: () => {
-      noteRepairSession.value = undefined;
-    },
+    dismissNoteRepair: closeNoteRepair,
+    discussNoteRepair,
     beginNoteMetadataEdit,
     saveNoteMetadata,
     dismissNoteMetadata: () => {

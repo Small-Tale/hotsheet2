@@ -9522,7 +9522,8 @@ type AIConversationScenarioValue =
   | 'usage-unpriced'
   | 'failed'
   | 'interrupted'
-  | 'saved';
+  | 'saved'
+  | 'repair-question';
 
 /**
  * Open the AIConversation demo at a wide size and return its locators and state controls. The public
@@ -9592,6 +9593,7 @@ for (const value of [
   'failed',
   'interrupted',
   'saved',
+  'repair-question',
 ] as const) {
   test(`previews the AIConversation ${value} public state`, async ({ page }) => {
     const { conversationHost, dialog, transcript, show, openSettings } = await openAIConversationStates(page);
@@ -9647,6 +9649,19 @@ for (const value of [
       await dialog.screenshot({ path: 'target/visual-captures/hs2-1kqjbk-ai-conversation-failed-wide.png' });
     }
     if (value === 'interrupted') await expect(conversationHost).toContainText('Stopped before the suite completed.');
+    if (value === 'repair-question') {
+      // HS2-YP9WXV: the question follows the proposal inside the transcript; nothing sits beside the sheet.
+      const review = transcript.locator('[data-component="note-repair-review"]');
+      await expect(review).toContainText('Apply these changes to the note?');
+      await expect(review.getByRole('button')).toHaveText(['Close Without Applying', 'Discuss', 'Apply Changes']);
+      await expect(conversationHost.locator('.ai-conversation__sidecar')).toHaveCount(0);
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await review.scrollIntoViewIfNeeded();
+        await expect(review.getByRole('button', { name: 'Apply Changes' })).toBeInViewport({ ratio: 1 });
+        await dialog.screenshot({ path: `target/visual-captures/hs2-yp9wxv-demo-repair-question-${width}.png` });
+      }
+    }
     if (value === 'saved') {
       // A reopened non-contiguous saved selection marks where messages were left out (HS2-BZB93V).
       const skipped = conversationHost.locator('[data-skipped-count]');

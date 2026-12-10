@@ -13,6 +13,7 @@ import {
   selectedActivityGroups,
 } from './ai-conversation';
 import { AIConversationToolbar } from './ai-conversation-toolbar';
+import { NoteRepairReview } from './note-repair-review';
 import { PermissionRequestPopup } from './permission-request-popup';
 
 const permission: PermissionItem = {
@@ -708,6 +709,38 @@ describe('AIConversation', () => {
     expect(sidecar).toContain('data-component="permission-request-card"');
     expect(markup.match(/data-component="permission-request-card"/g)).toHaveLength(1);
     expect(markup.slice(0, markup.indexOf('ai-conversation__sidecar'))).not.toContain('data-permission-key');
+  });
+  it('HS2-YP9WXV asks its question after the last message, inside the transcript, never as a sidecar', () => {
+    const markup = withToolbar({
+      open: true,
+      tool: 'Codex',
+      messages: [{ id: 'answer', role: 'assistant', status: 'completed', content: 'Synthetic proposal reply' }],
+      draft: '',
+      busy: false,
+      interruptible: false,
+      prompt: NoteRepairReview({
+        noteId: 'synthetic-note',
+        tool: 'Codex',
+        projectName: 'Project',
+        before: 'Synthetic note',
+        beforeKind: 'regular',
+        issue: 'Synthetic repair question',
+      }),
+    });
+    const transcript = markup.slice(markup.indexOf('data-key="ai-conversation-transcript"'));
+    expect(transcript).toContain('data-conversation-prompt="true"');
+    expect(transcript).toContain('data-component="note-repair-review"');
+    expect(transcript.indexOf('Synthetic proposal reply')).toBeLessThan(
+      transcript.indexOf('Synthetic repair question'),
+    );
+    expect(markup).not.toContain('ai-conversation__sidecar');
+  });
+  it('HS2-YP9WXV keeps the sheet centered: no app rule shifts it aside for a sidecar', () => {
+    const sheetRule =
+      /\[data-dialog-component='ai-conversation'\]:has\(\.ai-conversation__sidecar\)\s*\{([^}]*)\}/u.exec(css)?.[1];
+    expect(sheetRule).toBeDefined();
+    expect(sheetRule).not.toMatch(/margin|left|right|inset-inline/u);
+    expect(css).not.toMatch(/min-width:\s*remify\(1280px\)/u);
   });
   it('shows the model without an effort badge while retaining the effort menu', () => {
     const markup = withToolbar({

@@ -126,7 +126,8 @@ export interface TerminalPresentationDependencies {
     'aiToolLabel' | 'conversationAiSelection' | 'aiToolOptions' | 'aiTools' | 'effectiveDriveSelection'
   >;
   permissions: Pick<ReturnType<typeof createPermissionsController>, 'pendingPermissions' | 'permissionPopupSurface'>;
-  noteRepairSidecar?: () => SafeHtml | undefined;
+  /** The note repair question the dialog chat asks after the AI proposes changes (HS2-YP9WXV). */
+  noteRepairPrompt?: () => SafeHtml | undefined;
   /** Server-clock estimate for remote clients' turn timing (HS2-GA5ASE); defaults to the shared one. */
   serverClocks?: Pick<ServerClocks, 'now'>;
 }
@@ -498,8 +499,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
       turnText = chatTurnText(current.id, connectionId, state, turnProgress),
       selection = conversationAiSelection(connectionId),
       descriptor = selection.descriptor,
-      permissionSidecar = permissionPopupSurface(),
-      repairSidecar = dependencies.noteRepairSidecar?.();
+      permissionSidecar = permissionPopupSurface();
     return (
       <AIConversationSurface
         conversation={{
@@ -523,13 +523,8 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
           totalUsage: conversationUsage(state),
           ...chatFailure(current.id, connectionId, connection.tool, conversationError(state, connection)),
           feedbackAvailable: canGiveFeedback(),
-          sidecar:
-            permissionSidecar || repairSidecar ? (
-              <>
-                {permissionSidecar}
-                {repairSidecar}
-              </>
-            ) : undefined,
+          sidecar: permissionSidecar,
+          prompt: dependencies.noteRepairPrompt?.(),
           providerId: connection.tool,
           providers: aiToolOptions(),
           canChangeProvider: aiTools.value.length > 1,

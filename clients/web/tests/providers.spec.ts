@@ -27634,12 +27634,15 @@ test('opens a Codex chat without implicitly starting Drive through the productio
   await expect(conversationHost.getByRole('button', { name: 'Save Conversation' })).toBeDisabled();
   await expect(conversationHost.getByRole('button', { name: 'Stop Codex' })).toHaveJSProperty('tagName', 'BUTTON');
   await expect(conversationHost.getByRole('button', { name: 'Stop Codex' })).toBeVisible();
+  // HS2-YP9WXV: the sheet stays centered and the card docks above it at every width.
   const widePopup = await permissionPopup.boundingBox(),
-    wideChat = await conversationHost.boundingBox();
-  expect(widePopup && wideChat && widePopup.x + widePopup.width <= wideChat.x).toBe(true);
-  await page.screenshot({ path: 'target/visual-captures/hs2-vbg6w5-permission-beside-chat-wide.png', fullPage: true });
+    wideChat = await conversationHost.boundingBox(),
+    wideWidth = page.viewportSize()!.width;
+  expect(widePopup && wideChat && widePopup.y + widePopup.height <= wideChat.y).toBe(true);
+  expect(wideChat && Math.abs(wideChat.x + wideChat.width / 2 - wideWidth / 2)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: 'target/visual-captures/hs2-yp9wxv-permission-above-chat-wide.png', fullPage: true });
   await page.setViewportSize({ width: 2048, height: 1128 });
-  await page.screenshot({ path: 'target/visual-captures/hs2-vbg6w5-permission-beside-chat-2048.png', fullPage: true });
+  await page.screenshot({ path: 'target/visual-captures/hs2-yp9wxv-permission-above-chat-2048.png', fullPage: true });
   await page.setViewportSize({ width: 1280, height: 800 });
   await conversationHost.getByRole('button', { name: 'Helpful — Keep Suggestions Like This' }).last().click();
   const feedbackDialog = page.locator('[data-dialog-component="ai-feedback-dialog"]');
@@ -27667,7 +27670,7 @@ test('opens a Codex chat without implicitly starting Drive through the productio
     .toBe(true);
   await expect(page.locator('.app-toast')).toContainText('AI feedback saved as a ticket note.');
   await page.screenshot({
-    path: 'target/visual-captures/hs2-vbg6w5-permission-beside-chat-feedback-wide.png',
+    path: 'target/visual-captures/hs2-yp9wxv-permission-above-chat-feedback-wide.png',
     fullPage: true,
   });
   await page.setViewportSize({ width: 760, height: 640 });
@@ -27787,8 +27790,9 @@ test('keeps activity before the result that resumes after a permission pause', a
 for (const viewport of [
   { width: 390, height: 844 },
   { width: 1280, height: 800 },
+  { width: 1680, height: 1000 },
 ]) {
-  test(`keeps a permission sidecar separate from the conversation at ${viewport.width}px (HS2-VBG6W5)`, async ({
+  test(`keeps a permission sidecar above the centered conversation at ${viewport.width}px (HS2-VBG6W5, HS2-YP9WXV)`, async ({
     page,
   }) => {
     await mockProject(page);
@@ -27825,9 +27829,11 @@ for (const viewport of [
       .poll(async () => {
         const [conversationBox, popupBox] = await Promise.all([conversation.boundingBox(), popup.boundingBox()]);
         if (!conversationBox || !popupBox) return false;
-        return viewport.width >= 1280
-          ? popupBox.x + popupBox.width <= conversationBox.x
-          : popupBox.y + popupBox.height <= conversationBox.y;
+        // HS2-YP9WXV: above a centered sheet at every width, never beside a shifted one.
+        return (
+          popupBox.y + popupBox.height <= conversationBox.y &&
+          Math.abs(conversationBox.x + conversationBox.width / 2 - viewport.width / 2) <= 1
+        );
       })
       .toBe(true);
     await expect(popup.getByRole('button', { name: 'Allow Once' })).toBeInViewport({ ratio: 1 });
@@ -27898,9 +27904,10 @@ for (const viewport of [
       .poll(async () => {
         const [conversationBox, sidecarBox] = await Promise.all([conversation.boundingBox(), sidecar.boundingBox()]);
         if (!conversationBox || !sidecarBox) return false;
-        return viewport.width >= 1280
-          ? sidecarBox.x + sidecarBox.width <= conversationBox.x
-          : sidecarBox.y + sidecarBox.height <= conversationBox.y;
+        return (
+          sidecarBox.y + sidecarBox.height <= conversationBox.y &&
+          Math.abs(conversationBox.x + conversationBox.width / 2 - viewport.width / 2) <= 1
+        );
       })
       .toBe(true);
     await page.screenshot({
@@ -45773,7 +45780,9 @@ test('HS2-4C32A0 groups tickets automatically through a private AI turn and the 
   }
 });
 
-test('HS2-5E8Y9R previews an AI note kind repair and applies it through the real server', async ({ page }) => {
+test('HS2-5E8Y9R HS2-YP9WXV asks about an AI note kind repair in the conversation and applies it through the real server', async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
   try {
@@ -45821,21 +45830,58 @@ test('HS2-5E8Y9R previews an AI note kind repair and applies it through the real
     await page.keyboard.press('Escape');
     await card.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'AI Fix This Note' }).click();
-    const review = page.locator('[data-component="note-repair-review"]');
+    // HS2-YP9WXV: the conversation itself shows the proposed changes and asks what to do; there is no
+    // separate review popup beside it, and the sheet stays centered.
+    const conversation = page.locator('[data-dialog-component="ai-conversation"]'),
+      transcript = conversation.locator('[data-key="ai-conversation-transcript"]'),
+      review = transcript.locator('[data-component="note-repair-review"]');
     await expect(review).toContainText('Correct the synthetic prompt type.');
-    for (const [label, width] of [
-      ['wide', 1440],
-      ['medium', 1100],
-      ['narrow', 390],
-      ['returned-wide', 1440],
-    ] as const) {
-      await page.setViewportSize({ width, height: 900 });
-      await expect(review).toBeVisible();
-      await page.screenshot({ path: test.info().outputPath(`hs2-5e8y9r-${label}.png`) });
+    await expect(review).toContainText('AI waiting for your answer');
+    await expect(review).toContainText('Apply these changes to the note?');
+    await expect(conversation.locator('.ai-conversation__sidecar')).toHaveCount(0);
+    await expect(review.getByRole('button')).toHaveText(['Close Without Applying', 'Discuss', 'Apply Changes']);
+    const centered = async (width: number) => {
+      const box = await conversation.boundingBox();
+      return box ? Math.abs(box.x + box.width / 2 - width / 2) : Infinity;
+    };
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width] of [
+        ['wide', 1440],
+        ['medium', 1100],
+        ['narrow', 390],
+        ['returned-wide', 1440],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(review).toBeVisible();
+        await expect.poll(() => centered(width)).toBeLessThanOrEqual(1);
+        await review.scrollIntoViewIfNeeded();
+        await expect(review.getByRole('button', { name: 'Apply Changes' })).toBeInViewport({ ratio: 1 });
+        await page.screenshot({ path: `target/visual-captures/hs2-yp9wxv-repair-${scheme}-${label}.png` });
+      }
     }
+    await page.emulateMedia({ colorScheme: 'light' });
+    // Close Without Applying ends the discussion and leaves the note as it was.
+    await review.getByRole('button', { name: 'Close Without Applying' }).click();
+    await expect(conversation).toBeHidden();
     expect((await server.request<FullTicket>(`/tickets/${created.id}`)).notes[0].kind).toBe('regular');
-    await review.getByRole('button', { name: 'Apply Repair' }).click();
+    // A second repair asks again; Discuss steps the question aside until the AI answers the next message.
+    await card.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'AI Fix This Note' }).click();
+    await expect(review).toContainText('Correct the synthetic prompt type.');
+    await expect(review).toHaveCount(1);
+    await review.getByRole('button', { name: 'Discuss' }).click();
     await expect(review).toHaveCount(0);
+    const composer = conversation.getByRole('textbox', { name: /^Message / });
+    await expect(composer).toBeFocused();
+    await composer.fill('Dialog turn discuss.');
+    await composer.press('Enter');
+    await expect(transcript).toContainText('Answered: Dialog turn discuss.');
+    await expect(review).toContainText('Correct the synthetic prompt type.');
+    expect((await server.request<FullTicket>(`/tickets/${created.id}`)).notes[0].kind).toBe('regular');
+    await review.getByRole('button', { name: 'Apply Changes' }).click();
+    await expect(conversation).toBeHidden();
+    await expect(page.locator('.app-toast')).toContainText('Note repair applied.');
     const repaired = (await server.request<FullTicket>(`/tickets/${created.id}`)).notes.find(
       (item) => item.id === note.id,
     )!;
@@ -45844,7 +45890,6 @@ test('HS2-5E8Y9R previews an AI note kind repair and applies it through the real
     expect(repaired.actor).toEqual({ role: 'ai', id: 'synthetic-session' });
     expect(repaired.human_edited).toBe(true);
     await expect(inspector.locator(`article[data-note-id="${note.id}"]`)).toContainText('Feedback needed');
-    await page.keyboard.press('Escape');
     await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
     const reader = page.getByRole('dialog').locator('[data-component="ticket-inspector"]');
     const repairedCard = reader.locator(`article[data-note-id="${note.id}"]`);

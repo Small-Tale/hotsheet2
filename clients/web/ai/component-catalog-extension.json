@@ -138,7 +138,7 @@
       "id": "ai-conversation",
       "name": "AIConversation",
       "kind": "component",
-      "purpose": "Resizable bottom-sheet and embedded AI conversation with inline permissions, interruption, and a single-Tab-stop selectable transcript; Kerf ListHeader, Row, Text, and Badge own its activity, quiet-tone per-message usage metadata, and progress chrome, while AIConversationToolbar places a combined brain/model/effort PopupMenu trigger and native Save/Stop controls in the host toolbar.",
+      "purpose": "Resizable bottom-sheet and embedded AI conversation with inline permissions, a question prompt after the last message, interruption, and a single-Tab-stop selectable transcript; Kerf ListHeader, Row, Text, and Badge own its activity, quiet-tone per-message usage metadata, and progress chrome, while AIConversationToolbar places a combined brain/model/effort PopupMenu trigger and native Save/Stop controls in the host toolbar.",
       "useWhen": [
         "Hot Sheet needs dialog and embedded AI conversation with inline permissions and interruption, plus its model selector and native Save/Stop controls placed in a host toolbar."
       ],
@@ -1849,9 +1849,9 @@
       "id": "note-repair-review",
       "name": "NoteRepairReview",
       "kind": "component",
-      "purpose": "Human review of a note-level AI repair proposal with deterministic findings, before and after text, unsupported changes, and explicit acceptance.",
+      "purpose": "The AI conversation's question about a note-level repair proposal: the proposed changes (before and after text, type and metadata changes, unsupported changes) in the shared notification card, with Close Without Applying, Discuss, and Apply Changes.",
       "useWhen": [
-        "Hot Sheet previews a focused AI note repair for explicit human acceptance."
+        "The AI conversation asks the person what to do with a proposed note repair."
       ],
       "avoidWhen": [
         "The action is not a note-level repair."

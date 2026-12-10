@@ -18,6 +18,7 @@ import type { DriveContextUsage } from '../api';
 import { AIConversation, type AIConversationProps } from '../components/ai-conversation';
 import { wireAiConversation } from '../components/ai-conversation-interactions';
 import { AIConversationToolbar } from '../components/ai-conversation-toolbar';
+import { NoteRepairReview } from '../components/note-repair-review';
 import { syncControlledOpen } from '../controlled-open';
 import { conversationContextMessageIds } from '../conversation-context-menu';
 import {
@@ -53,7 +54,8 @@ export type AIConversationScenario =
   | 'failed'
   | 'limited'
   | 'interrupted'
-  | 'saved';
+  | 'saved'
+  | 'repair-question';
 export const aiConversationScenario = signal<AIConversationScenario>('streaming');
 /** Remote clients disable the host-only export and saved-conversation actions (HS2-NWWF1Z). */
 export const aiConversationDevice = signal<DemoDevice>('host');
@@ -155,6 +157,21 @@ function scenarioState() {
   if (scenario === 'empty') return { messages: [] as ConversationMessage[], busy: false, interruptible: false };
   if (scenario === 'saved') return { messages: completed, busy: false, interruptible: false };
   if (scenario === 'completed') return { messages: completed, busy: false, interruptible: false, activity };
+  // HS2-YP9WXV: a note repair proposal, then the conversation's question about it.
+  if (scenario === 'repair-question')
+    return {
+      messages: [
+        { id: 'repair-question', role: 'user' as const, content: 'Use the note-repair skill to inspect one note.' },
+        {
+          id: 'repair-answer',
+          role: 'assistant' as const,
+          status: 'completed' as const,
+          content: JSON.stringify({ note_id: 'synthetic-note', kind: 'feedback_needed' }),
+        },
+      ],
+      busy: false,
+      interruptible: false,
+    };
   if (scenario === 'usage-unpriced')
     return {
       messages: completed.map((message) =>
@@ -285,6 +302,22 @@ export function AIConversationDemo() {
     readOnly: aiConversationScenario.value === 'saved',
     savedSource: aiConversationScenario.value === 'saved' ? 'client-review.hotsheet-chat' : undefined,
     hostActionsAvailable: aiConversationDevice.value === 'host',
+    prompt:
+      aiConversationScenario.value === 'repair-question' ? (
+        <NoteRepairReview
+          noteId="synthetic-note"
+          tool={aiConversationProviderLabel()}
+          projectName="Hot Sheet 2"
+          before="FEEDBACK NEEDED: choose a synthetic option"
+          beforeKind="regular"
+          preview={{
+            proposal: { note_id: 'synthetic-note', kind: 'feedback_needed', explanation: 'Correct the note type.' },
+            unavailable: [],
+            patch: { note_id: 'synthetic-note', note_kind: 'feedback_needed' },
+            changed: true,
+          }}
+        />
+      ) : undefined,
   };
   // Embedded, the Kerf app-height viewport is the definite height the conversation fills. The
   // List stack owns the selected-message status row and flexing conversation (HS2-H1DRJB, HS2-0T1TM5).
@@ -421,6 +454,7 @@ export function AIConversationSettings() {
           { value: 'limited', label: 'At Its Limit' },
           { value: 'interrupted', label: 'Interrupted' },
           { value: 'saved', label: 'Saved Read-Only Transcript' },
+          { value: 'repair-question', label: 'Note Repair Question' },
         ]}
       />
       <DeviceSetting value={aiConversationDevice.value} />

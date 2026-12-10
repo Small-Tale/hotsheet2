@@ -1975,9 +1975,13 @@ icons; structural separators do not require icons.
   variants) and the full-width `RespondToFeedbackButton` beside `FeedbackPrompt`, so
   `TicketInfoPanel`'s marked-description feedback composes them instead of rendering
   NoteCard's private classes (HS2-3X404M).
-- `NoteRepairReview` — **demo built** with deterministic findings, before/after text,
-  note metadata, unavailable-operation reasons, and explicit Apply or Reject actions
-  in the AI conversation sidecar (HS2-5E8Y9R).
+- `NoteRepairReview` — **demo built**: the AI conversation's question about a proposed note
+  repair, rendered after the last message through `AIConversation`'s `prompt` slot in the
+  shared `NotificationCard` frame. It shows before/after text, note metadata, and
+  unavailable-operation reasons, then offers Close Without Applying, Discuss, and Apply
+  Changes; Apply is absent when the proposal cannot be applied (HS2-5E8Y9R, HS2-YP9WXV).
+  The demo covers proposed, rewritten-text, cannot-apply, no-proposal, and ticket-changed
+  states, and the `AIConversation` demo's Note Repair Question state shows it in place.
 - `NoteMetadataDialog` — **demo built** for explicit stored-note type, timeline
   summary, and confidence correction (HS2-Q0GWXT).
   In reader mode, regular/status notes remain directly editable, while feedback-needed
@@ -2091,9 +2095,9 @@ capability-aware sections when their underlying features and data contracts land
   the corner or phone placement. The phone placement (pinned 8px from both viewport edges at
   672px and below) applies only to `inline` and `top`. So the host's padding alone sets a `flow`
   popup's insets. The standalone conversation uses a fixed, independently scrolling sidecar
-  inside the chat modal's interaction scope. At 1280px and wider it places the card beside
-  the chat; below that it gives the card the upper 65% of the viewport and the chat the lower
-  35%. Longer cards scroll in the sidecar. The active request is never
+  inside the chat modal's interaction scope. At every width the chat stays centered; the card
+  takes the upper 65% of the viewport at the chat's width and the chat the lower 35%
+  (HS2-YP9WXV; Kerf companion-surface gap KF-CZDFYS). Longer cards scroll in the sidecar. The active request is never
   duplicated in the transcript, and chat controls remain hit-testable (HS2-VBG6W5). An
   ignored prompt keeps an answerable card in that same sidecar until it is resolved. The
   older foreground layer remains available to other `AIConversation` compositions, but the
