@@ -24,7 +24,7 @@ use crate::model::{
 };
 use crate::probe::{OwnerProbe, OwnerState};
 use crate::state::check_transition;
-use crate::steps::{FlatStep, Step, tree_from_flat, validate_steps};
+use crate::steps::{FlatStep, Step, StepStatus, tree_from_flat, validate_steps};
 
 // HS2-BDH12X: a child module so result capture shares the store's private helpers.
 #[path = "results.rs"]
@@ -1155,6 +1155,11 @@ impl JobStore {
     }
 
     fn save(&self, job: &mut Job, now: u64) -> Result<(), JobError> {
+        // HS2-SHB5Q0: a finished Job never keeps an open step, whoever ended it: a producer's
+        // outcome, a monitor's confirmed cancel or stop watching, a queued cancel, or lease loss.
+        if let Some(active_to) = closed_step_status(job.status) {
+            crate::steps::close_open_steps(&mut job.steps, active_to);
+        }
         job.updated_ms = now;
         job.revision += 1;
         let bytes = serde_json::to_vec(job).map_err(io::Error::from)?;
@@ -1273,6 +1278,18 @@ impl JobStore {
 
 /// The outcome of a watch Job that stopped observing; `refs.cancel` tells it apart from a
 /// cancelled external operation.
+/// HS2-SHB5Q0: what a still-active step becomes when its Job ends with `status`; `None` while
+/// the Job is active. A lost Job's producer stopped without an outcome, so its open step was
+/// interrupted rather than failed: it reads as cancelled.
+fn closed_step_status(status: Status) -> Option<StepStatus> {
+    match status {
+        Status::Queued | Status::Running | Status::Waiting => None,
+        Status::Succeeded => Some(StepStatus::Succeeded),
+        Status::Failed => Some(StepStatus::Failed),
+        Status::Cancelled | Status::Lost => Some(StepStatus::Cancelled),
+    }
+}
+
 pub fn stopped_watching_outcome() -> Outcome {
     Outcome {
         summary: Some("Stopped watching; the external operation was not cancelled".into()),

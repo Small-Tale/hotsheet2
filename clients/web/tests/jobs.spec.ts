@@ -553,6 +553,11 @@ test('HS2-R31A38 stops watching a real CI watch Job without cancelling the run',
     );
     expect(ended.status).toBe('cancelled');
     expect(ended.outcome?.refs?.cancel).toBe('stopped_watching');
+    // HS2-SHB5Q0: the finished Job shows no active step; the open step closed as cancelled.
+    expect(ended.steps.length).toBeGreaterThan(0);
+    expect(ended.steps.map((step) => step.status)).not.toContain('active');
+    await expect(inspector).not.toContainText('· active');
+    await expect(inspector).toContainText('· cancelled');
     // The provider was only read: nothing asked GitHub to cancel the run.
     expect(provider.requests.filter((request) => !request.startsWith('GET '))).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath('stopped-watching-1440.png') });

@@ -239,9 +239,65 @@ pub fn step_progress(step: &Step) -> Progress {
     }
 }
 
+/// HS2-SHB5Q0 (docs/33 §33.1): close every step still open when its Job ends, at every depth.
+/// A step that never started (`pending`) is `skipped`. One still `active` becomes `active_to`, the
+/// step form of the Job's final status. `done` and `total` are kept, so a failed or cancelled step
+/// shows its last measured fraction. Steps that already finished are unchanged.
+pub(crate) fn close_open_steps(steps: &mut [Step], active_to: StepStatus) {
+    for step in steps {
+        match step.status {
+            StepStatus::Pending => step.status = StepStatus::Skipped,
+            StepStatus::Active => step.status = active_to,
+            _ => {}
+        }
+        close_open_steps(&mut step.children, active_to);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hs2_shb5q0_closing_settles_open_steps_at_every_depth_and_keeps_measurements() {
+        let mut steps = vec![
+            Step {
+                status: StepStatus::Active,
+                children: vec![
+                    leaf("done", StepStatus::Succeeded, Some(3), Some(3)),
+                    leaf("running", StepStatus::Active, Some(4), Some(10)),
+                    leaf("later", StepStatus::Pending, None, None),
+                    leaf("refused", StepStatus::Failed, Some(1), Some(2)),
+                ],
+                ..Step::new("build", "Build")
+            },
+            leaf("deploy", StepStatus::Pending, None, None),
+        ];
+        close_open_steps(&mut steps, StepStatus::Cancelled);
+        let statuses = |steps: &[Step]| steps.iter().map(|step| step.status).collect::<Vec<_>>();
+        assert_eq!(
+            statuses(&steps),
+            [StepStatus::Cancelled, StepStatus::Skipped]
+        );
+        assert_eq!(
+            statuses(&steps[0].children),
+            [
+                StepStatus::Succeeded,
+                StepStatus::Cancelled,
+                StepStatus::Skipped,
+                StepStatus::Failed
+            ]
+        );
+        // The cancelled step keeps its last measured fraction (docs/33 §33.1).
+        assert_eq!(
+            (steps[0].children[1].done, steps[0].children[1].total),
+            (Some(4), Some(10))
+        );
+        // Closing again changes nothing.
+        let once = steps.clone();
+        close_open_steps(&mut steps, StepStatus::Failed);
+        assert_eq!(steps, once);
+    }
 
     fn leaf(id: &str, status: StepStatus, done: Option<u64>, total: Option<u64>) -> Step {
         Step {

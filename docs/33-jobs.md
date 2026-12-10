@@ -42,7 +42,13 @@ label, status, optional `done` and `total` with a unit, positive weight, and
 children. Producers may add steps as the plan becomes known. A parent rolls up
 its children's weighted fractions; an active child without a total makes the
 rollup partly indeterminate. A failed or cancelled step retains its last measured
-fraction rather than displaying 100%. Invalid totals, duplicate ids, or cycles
+fraction rather than displaying 100%. A finished Job keeps no open step (HS2-SHB5Q0):
+every terminal transition closes, at every depth, a `pending` step as `skipped` and
+an `active` one in the Job's final form. That form is `succeeded`, `failed`, or
+`cancelled`; a cancelled or lost Job gives `cancelled`. Its `done` and `total` are
+kept. The store closes the tree, so a producer's outcome, a monitor's confirmed
+cancel or stop watching, a queued cancel and lease loss all agree, and every reader
+sees the same final tree: inspector, `job show`, MCP and result notes. Invalid totals, duplicate ids, or cycles
 are rejected. ETA is producer-supplied when available; otherwise it is estimated
 from completed Jobs with the same job key. An insufficient history gives no ETA.
 
@@ -1257,7 +1263,9 @@ is the durable record of the Job; the Job, its feed and steps stay local and exp
 
 **What is recorded.** Only identifiers, a fixed outcome, counts and timings: the Job id,
 its producer kind and family, the final status (`succeeded`, `failed`, `cancelled`,
-`lost`), the duration from start to finish, step counts by status, a numeric CI run id
+`lost`), the duration from start to finish, step counts by status (open steps are
+already closed, so a record written since HS2-SHB5Q0 counts none as `unfinished`), a
+numeric CI run id
 for a watch Job, and the Job it retried. Never the title, feed lines, step labels,
 outcome text, refs other than a numeric watch run id, arguments, URLs or paths.
 

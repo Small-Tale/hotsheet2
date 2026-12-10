@@ -235,3 +235,92 @@ fn updates_inside_one_state_are_not_transitions() {
         assert_eq!(updated.lease.unwrap().generation, 1);
     }
 }
+
+/// HS2-SHB5Q0: whichever way a Job ends, it keeps no open step. A producer's outcome, a confirmed
+/// cancel, a queued cancel or stop watching, and lease loss all close `active` steps into the
+/// step form of the final status and `pending` ones into `skipped`.
+#[test]
+fn hs2_shb5q0_every_terminal_transition_closes_open_steps() {
+    use hotsheet_jobs::{Capabilities, Step, StepStatus};
+    let tree = || {
+        let mut active = Step::new("active", "Active");
+        active.status = StepStatus::Active;
+        active.done = Some(2);
+        active.total = Some(5);
+        let pending = Step::new("pending", "Pending");
+        let mut done = Step::new("done", "Done");
+        done.status = StepStatus::Succeeded;
+        vec![active, pending, done]
+    };
+    let fx = fixture();
+    let started = |family| {
+        let job = fx.create(family);
+        let token = fx.start(&job.id, "producer-a");
+        fx.store
+            .update(
+                CHECKOUT,
+                &job.id,
+                &token,
+                JobUpdate {
+                    steps: Some(tree()),
+                    ..JobUpdate::default()
+                },
+            )
+            .unwrap();
+        (job, token)
+    };
+    let statuses = |job: &Job| job.steps.iter().map(|step| step.status).collect::<Vec<_>>();
+    let expect = |job: &Job, active: StepStatus| {
+        assert!(job.status.is_finished(), "{:?}", job.status);
+        assert_eq!(
+            statuses(job),
+            [active, StepStatus::Skipped, StepStatus::Succeeded],
+            "{:?}",
+            job.status
+        );
+        assert_eq!((job.steps[0].done, job.steps[0].total), (Some(2), Some(5)));
+    };
+    for (status, active) in [
+        (FinalStatus::Succeeded, StepStatus::Succeeded),
+        (FinalStatus::Failed, StepStatus::Failed),
+    ] {
+        let (job, token) = started(ProducerFamily::Reported);
+        let ended = fx
+            .store
+            .finish(CHECKOUT, &job.id, &token, status, Outcome::default())
+            .unwrap();
+        expect(&ended, active);
+        assert_eq!(ended, fx.get(&job.id), "the closed tree is what was saved");
+    }
+    let (job, token) = started(ProducerFamily::Watch);
+    let ended = fx
+        .store
+        .confirm_cancel(CHECKOUT, &job.id, &token, Outcome::default())
+        .unwrap();
+    expect(&ended, StepStatus::Cancelled);
+    let (lost, _) = started(ProducerFamily::Reported);
+    fx.lose();
+    expect(&fx.get(&lost.id), StepStatus::Cancelled);
+    // Queued Jobs carry no producer report, so an empty tree stays empty.
+    let mut cancellable = common::new_job(ProducerFamily::Reported);
+    cancellable.capabilities = Capabilities {
+        cancel: true,
+        ..Capabilities::default()
+    };
+    let queued = fx.store.create(cancellable).unwrap();
+    assert!(
+        fx.store
+            .request_cancel(CHECKOUT, &queued.id)
+            .unwrap()
+            .steps
+            .is_empty()
+    );
+    let watch = fx.create(ProducerFamily::Watch);
+    assert!(
+        fx.store
+            .stop_watching(CHECKOUT, &watch.id)
+            .unwrap()
+            .steps
+            .is_empty()
+    );
+}

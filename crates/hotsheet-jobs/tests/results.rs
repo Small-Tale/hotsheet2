@@ -114,13 +114,14 @@ fn hs2_bdh12x_finishing_a_linked_job_queues_one_content_free_summary() {
         ),
         (3, 1, 1)
     );
-    assert_eq!(summary.steps.unfinished, 1);
+    // HS2-SHB5Q0: the store closes the never-started step as the Job ends, so it counts as skipped.
+    assert_eq!((summary.steps.skipped, summary.steps.unfinished), (1, 0));
     // A reported Job's refs are producer text, so only a watch contributes a run id.
     assert_eq!(summary.ci_run_id, None);
     let note = summary.note();
     assert!(note.contains(&format!("`{}`", job.id)));
     assert!(note.contains("1m 5s"));
-    assert!(note.contains("3 total, 1 succeeded, 1 failed, 1 unfinished"));
+    assert!(note.contains("3 total, 1 succeeded, 1 failed, 1 skipped"));
     assert!(!note.contains("private"));
     assert_eq!(summary.headline(), "Job failed after 1m 5s");
     assert!(fx.store.pending_results(CHECKOUT).unwrap().is_empty());

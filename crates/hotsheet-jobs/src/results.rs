@@ -48,7 +48,8 @@ pub struct StepCounts {
     pub failed: u64,
     pub cancelled: u64,
     pub skipped: u64,
-    /// Steps still pending or active when the Job ended.
+    /// Steps still pending or active when the Job ended. Since HS2-SHB5Q0 the store closes open
+    /// steps as a Job ends, so only records captured before that count here.
     pub unfinished: u64,
 }
 

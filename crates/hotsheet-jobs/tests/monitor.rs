@@ -710,15 +710,27 @@ fn stop_watching_ends_the_job_without_cancelling_the_operation() {
     let source = Scripted::default();
     source.reply_to_cancel(CancelReply::Requested);
     let job = fx.create(ProducerFamily::Watch);
-    source.observe(Observed::Running);
+    // HS2-SHB5Q0: the run was mid-step when the user stopped watching.
+    let mut test = Step::new("test", "test");
+    test.status = StepStatus::Active;
+    test.total = Some(1);
+    test.done = Some(0);
+    source.push(Ok(Poll::Observed(Box::new(Observation {
+        steps: Some(vec![test]),
+        ..Observation::new(Observed::Running)
+    }))));
     let mut monitor = monitor(&fx, "monitor-a", &source);
     monitor.tick().unwrap();
+    assert_eq!(fx.get(&job.id).steps[0].status, StepStatus::Active);
 
     fx.store.stop_watching(CHECKOUT, &job.id).unwrap();
     let tick = monitor.tick().unwrap();
     assert_eq!(tick.watching, 0);
     let job = fx.get(&job.id);
     assert_eq!(job.status, Status::Cancelled);
+    // The finished Job shows no active step; the step keeps its last measurement.
+    assert_eq!(job.steps[0].status, StepStatus::Cancelled);
+    assert_eq!((job.steps[0].done, job.steps[0].total), (Some(0), Some(1)));
     assert_eq!(job.outcome.unwrap().refs["cancel"], "stopped_watching");
     assert_eq!(source.cancels(), 0, "the external operation was left alone");
     assert_eq!(source.polls().len(), 1);
