@@ -206,3 +206,82 @@ withdrawn baseline alone. Do not optimize an unmeasured “idle” gap.
 6. **Measurement.** Use the full collection command above at each block end with explicit start/end. Archive the sanitized snapshot, its checksum, output, script commit and cohort ticket list. Replay through `--input`. Arm B needs equivalent exact source/handoff/completion evidence; missing evidence stays unknown. Record matched risk, scope, overlap, platform and provider metadata separately before allocation, rather than deriving cohorts from ticket titles.
 7. **Decision rule.** Prefer the arm whose primary outcome is at least 25% higher over at least
    three blocks each, with no worse correction or revert rate. Otherwise keep the simpler arm.
+
+## Retrospective pool comparison (HS2-H86J3G, 2026-12-10): inconclusive
+
+No blocks were alternated as the protocol above requires, so this is an observational
+comparison of two historical periods, not the experiment. **The result is inconclusive.** The
+arms differ in more than staffing, so no speedup or slowdown can be attributed to the pool.
+
+The arms:
+
+- **Pool (Arm A).** The dispatcher/integrator pool readable through `coordination status` for this
+  checkout: state version 8, 55 assignments, 46 worker ids, and 2 integrator ids. Its window is
+  2026-12-04T04:15Z to 2026-12-06T21:00Z (64.75 h). The workers were Codex sessions, and
+  integration used a staged branch with later promotion to `main`.
+- **Single terminal (Arm B).** One Claude terminal with background agents: commits whose ticket
+  had no pool assignment, carrying the Claude co-author trailer. Its window is
+  2026-12-07T00:00Z to 2026-12-10T01:00Z (73 h). The primary integrated each worker commit and
+  pushed per ticket under CI First.
+
+Not measured: the 226-assignment, schema 9 pool cited by HS2-K1QNGC was not reachable with a
+read-only status call (HS2-TVGHGE).
+
+The collector (`scripts/throughput-baseline.mjs`, run with `--runs` from `gh run list --limit 700`
+and the window above) needs typed handoffs, so it can measure only Arm A. Snapshot: 2,559,053
+bytes, SHA256 `c5f07718020e75cb8c880230fe83187b7e8c2d8d3399d95f874d19fc1030bbc3`. Arm B has no
+typed handoffs, so it was joined by commit-subject slug. That is a weaker join, which this
+document otherwise forbids for integration evidence.
+
+### Throughput and timings
+
+Timings are wall-clock medians and p90s in minutes.
+
+| Measure                                                  | Pool (A)                                                                        | Single terminal (B)               |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------- |
+| Distinct code tickets integrated on `main` in the window | 26 exact (30 by subject)                                                        | 432 by subject                    |
+| Verified: covering green, then Completed                 | 26 (collector says 0, HS2-G8P7CP; all 30 by subject were Completed after green) | 398                               |
+| Verified tickets/hour, own window                        | 0.40 (26 / 64.75 h)                                                             | 5.45                              |
+| Other sessions' tickets in the same window               | 145 (Codex 75, Claude 70)                                                       | 1                                 |
+| Claim → handoff (A) or worker commit (B)                 | 23.2 / 52.2 (n=40)                                                              | 13.9 / 39.5 (n=430)               |
+| Handoff → first observed `main` push                     | 476.9 / 696.0 (n=26)                                                            | 0.3 / 15.8 (n=432, commit → push) |
+| First push → covering green                              | 65.1 / 98.5 (n=26)                                                              | 222.3 / 899.7 (n=423)             |
+| Green → Completed                                        | 12.0 / 35.3 (n=30)                                                              | 19.8 / 66.1 (n=399)               |
+| Claim → verified completion                              | 757 / 1089 (n=29)                                                               | 316 / 1061 (n=396)                |
+| Review returns, or tickets with more than one commit     | 5 of 40 handoffs; 1 of 30                                                       | 37 of 432                         |
+| `main` CI runs failed / total in the window              | 46 / 142                                                                        | 194 / 271 (+10 cancelled)         |
+| Tier mix: T1 / T2 / other                                | 17 / 13 / 0                                                                     | 292 / 81 / 59                     |
+| Changed files / lines, median                            | 4 / 103                                                                         | 6 / 181                           |
+| Human interventions, active labor, cost                  | unknown                                                                         | unknown                           |
+
+### Same-type comparison
+
+Bug tickets only, verified, grouped by tier and changed lines. Each cell is n and the median
+claim → verified completion in minutes:
+
+| Tier | Size            | Pool    | Single terminal |
+| ---- | --------------- | ------- | --------------- |
+| T1   | under 100 lines | 13, 710 | 77, 274         |
+| T1   | 100–500 lines   | 3, 646  | 54, 368         |
+| T2   | 100–500 lines   | 5, 676  | 24, 281         |
+| T2   | over 500 lines  | 4, 830  | 14, 335         |
+
+### Why the result is inconclusive
+
+- The arms differ in time period, tool (Codex vs Claude), and integration strategy (staged
+  promotion vs per-ticket push). They also differ in how much other work shared `main`.
+- Arm A's window carried 145 concurrent tickets from other sessions; Arm B's carried 1.
+- Overlap and platform were not recorded per ticket, and the Arm B join is by subject.
+- The pool's long handoff → push span is mostly the staged-promotion hold (ci → done median
+  505 min).
+- Arm B's long push → green span reflects red `main` CI under CI First: 72% of its runs failed.
+  So the faster ticket cycle came with far more red `main` runs, whose cause is not attributed
+  here.
+
+### Recommendation
+
+- Do not scale up the pool on this evidence, and do not change live staffing.
+- If the question still matters, run the prospective protocol above with the same tool and
+  integration strategy in both arms. Record tier, scope, overlap and platform before allocation,
+  and record typed handoffs for Arm B.
+- Fix the collector's archived-ticket handling first (HS2-G8P7CP).
