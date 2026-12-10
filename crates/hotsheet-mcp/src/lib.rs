@@ -742,6 +742,7 @@ const MUTATING_TOOLS: &[&str] = &[
     "hotsheet_job_feed",
     "hotsheet_job_finish",
     "hotsheet_job_cancel",
+    "hotsheet_job_stop_watching",
     "hotsheet_remotes",
     "hotsheet_targets",
     "hotsheet_resource_claim",

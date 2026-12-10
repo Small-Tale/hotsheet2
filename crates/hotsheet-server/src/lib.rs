@@ -1961,6 +1961,10 @@ pub fn app(state: AppState) -> Router {
             post(routes::jobs::cancel_job),
         )
         .route(
+            "/checkouts/{reference}/jobs/{id}/stop-watching",
+            post(routes::jobs::stop_watching_job),
+        )
+        .route(
             "/checkouts/{reference}/jobs/{id}/dismiss",
             post(routes::jobs::dismiss_job),
         )

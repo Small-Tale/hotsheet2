@@ -1,6 +1,6 @@
 import { signal } from 'kerfjs';
 
-import type { Api, ChangeEvent, JobFeedPage, JobsPage } from './api';
+import type { Api, ChangeEvent, JobFeedPage, JobsPage, JobView } from './api';
 import { responseDateMs, type ServerClocks, serverClocks } from './server-clock';
 
 export interface JobDetailsState {
@@ -24,7 +24,7 @@ export interface JobsResourceState {
    */
   selected?: string;
 }
-type Transport = Pick<Api, 'jobs' | 'jobFeed' | 'cancelJob' | 'dismissJob'>;
+type Transport = Pick<Api, 'jobs' | 'jobFeed' | 'cancelJob' | 'stopWatchingJob' | 'dismissJob'>;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /**
  * HS2-JYXWZ1, HS2-XNTFMT: a feed is read only while a Job's details show (selected, or expanded in a
@@ -169,15 +169,17 @@ export function createJobsResource(
       detail(id, { outputOpen: open });
       if (open) void feed(id);
     },
-    async act(id: string, action: 'cancel' | 'dismiss') {
+    async act(id: string, action: 'cancel' | 'stopWatching' | 'dismiss') {
       const current = state.peek();
       const job = current.page?.jobs.find((item) => item.id === id);
       if (!active() || !job || current.details[id]?.busy) return;
       if (action === 'cancel' && (!job.capabilities.cancel || job.liveness === 'finished')) return;
+      if (action === 'stopWatching' && !canStopWatching(job)) return;
       if (action === 'dismiss' && job.liveness !== 'finished') return;
       detail(id, { busy: true });
       try {
         if (action === 'cancel') await transport.cancelJob(route, id);
+        else if (action === 'stopWatching') await transport.stopWatchingJob(route, id);
         else await transport.dismissJob(route, id);
         await refresh();
       } catch (error) {
@@ -205,4 +207,12 @@ export type JobsResource = ReturnType<typeof createJobsResource>;
  */
 export function collectionShowsJobs(state: JobsResourceState): boolean {
   return state.page !== undefined || Boolean(state.error);
+}
+
+/**
+ * HS2-R31A38 (docs/33 §33.7): every unfinished watch Job offers Stop Watching, whatever its `cancel`
+ * capability. It is a local action: the CI run or other external operation keeps going.
+ */
+export function canStopWatching(job: JobView): boolean {
+  return job.kind.family === 'watch' && job.liveness !== 'finished';
 }

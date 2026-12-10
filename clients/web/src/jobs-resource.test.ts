@@ -28,6 +28,7 @@ function setup() {
     jobs: vi.fn().mockResolvedValue(snapshot()),
     jobFeed: vi.fn().mockResolvedValue(output),
     cancelJob: vi.fn().mockResolvedValue(job),
+    stopWatchingJob: vi.fn(),
     dismissJob: vi.fn().mockResolvedValue(undefined),
   };
   const resource = createJobsResource('browser-project', job.checkout_id, transport);

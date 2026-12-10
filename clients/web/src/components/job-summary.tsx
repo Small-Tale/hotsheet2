@@ -6,13 +6,13 @@ import { ProgressRing } from '@kerfjs/ui/progress-ring';
 import { Row } from '@kerfjs/ui/row';
 import { SummaryRow } from '@kerfjs/ui/summary-row';
 import { Text } from '@kerfjs/ui/text';
-import { ChevronDown, ChevronRight, ExternalLink, Square, X } from 'lucide';
+import { ChevronDown, ChevronRight, ExternalLink, EyeOff, Square, X } from 'lucide';
 
 import type { JobView } from '../api';
 import { JOB_ACTIONS } from '../interaction-attrs/jobs';
 import { jobGroupTitle } from '../job-groups';
 import { jobPresentation, jobUrl } from '../job-presentation';
-import type { JobDetailsState } from '../jobs-resource';
+import { canStopWatching, type JobDetailsState } from '../jobs-resource';
 import { JobDetailsBody } from './job-details-body';
 
 export interface JobSummaryProps {
@@ -126,6 +126,17 @@ export function JobSummary({
                 action={JOB_ACTIONS.cancel.value}
                 ariaLabel={`Cancel ${title}`}
                 icon={<LucideIcon name="square" icon={Square} />}
+              />
+            )}
+            {/* HS2-R31A38: every unfinished watch Job can stop watching; its CI run keeps going. */}
+            {canStopWatching(job) && (
+              <Button
+                size="compact"
+                emphasis="plain"
+                disabled={details?.busy || job.stop_watching_requested_ms != null}
+                action={JOB_ACTIONS.stopWatching.value}
+                ariaLabel={`Stop Watching ${title}`}
+                icon={<LucideIcon name="eye-off" icon={EyeOff} />}
               />
             )}
             {Boolean(jobUrl(job)) && (

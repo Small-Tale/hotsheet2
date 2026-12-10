@@ -150,7 +150,9 @@ single-select "Jobs" listbox. A click, Enter or Space selects one, and the
 selection is marked as a ticket's is. The details open in the right rail's **Job
 Inspector**, never inline, and the row has no expand chevron. On a phone the
 inspector is pushed as a page with Back, as a selected ticket's is. The inspector
-toolbar holds Cancel, Open (the run link) and Dismiss. Its content is the title,
+toolbar holds Cancel, Stop Watching (eye-off, on every unfinished watch Job, whether
+or not it can be cancelled; HS2-R31A38), Open (the run link) and Dismiss. On a merged
+row, Stop Watching stops each Job the row stands for. Its content is the title,
 the state line with any merged count, the step bars, the fields, the "Also covers"
 line for merged CI commits, and Output. Tickets and Jobs share one selection:
 selecting a Job clears the ticket (and unreadable-ticket) selection and any other
@@ -323,8 +325,11 @@ or reports the failure, which clears the request and keeps the prior state. A
 kind without the `cancel`, `retry`, or `open_url` capability refuses that action.
 Recording a cancellation that was observed needs no capability. Stop watching is
 a separate request that every watch Job accepts: the Job ends as `cancelled` with
-`refs.cancel = stopped_watching`, and its external operation is left alone. A
-producer that stops deliberately releases its lease, so the Job reads as stalled
+`refs.cancel = stopped_watching`, and its external operation is left alone. Users
+reach it as `hotsheet-cli job stop-watching <id>`, `POST /{id}/stop-watching`, the
+`hotsheet_job_stop_watching` MCP tool and the Stop Watching action on every
+unfinished watch Job (HS2-R31A38). A repeated request answers with the Job, and
+any other Job kind refuses it as `job_unsupported`. A producer that stops deliberately releases its lease, so the Job reads as stalled
 at once.
 
 **Steps and ETA.** A producer replaces the whole step tree in one report, as a
@@ -1086,7 +1091,7 @@ reported readiness. The measurements and the trace are in
 
 Jobs are read from the machine hosting their checkout. The authenticated routes
 under `/checkouts/{reference}/jobs` provide list, `/{id}` get, `/{id}/feed`
-read, and POST `/{id}/cancel` and `/{id}/dismiss`. Read-only remote devices can
+read, and POST `/{id}/cancel`, `/{id}/stop-watching` (HS2-R31A38) and `/{id}/dismiss`. Read-only remote devices can
 read; writes require a read-write session and the existing browser CSRF checks.
 Revocation applies to feed reads as well as other requests. Jobs are not copied
 between machines or ticket providers.
@@ -1150,7 +1155,8 @@ codes and messages without exposing local control paths or hook arguments.
 
 The shim exposes `hotsheet_job_start`, `hotsheet_job_step`,
 `hotsheet_job_progress`, `hotsheet_job_feed`, `hotsheet_job_finish`,
-`hotsheet_job_list`, `hotsheet_job_get`, and `hotsheet_job_cancel`. Each targets
+`hotsheet_job_list`, `hotsheet_job_get`, `hotsheet_job_cancel`, and
+`hotsheet_job_stop_watching` (HS2-R31A38). Each targets
 an explicit checkout id, alias or path, or the launched checkout default.
 Serverless calls use that checkout's machine-local JobStore; an HTTP-backed shim
 calls the hosting server and never falls back to the caller's machine.

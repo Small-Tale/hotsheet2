@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type JobSelectionBindings, wireJobs } from '../interactions/jobs';
 import { findSelectedJob } from '../job-selection';
-import { createJobsResource, type JobsResource } from '../jobs-resource';
+import { canStopWatching, createJobsResource, type JobsResource } from '../jobs-resource';
 import * as external from '../open-external';
 import { demoJob } from '../ux-demo/jobs-fixtures';
 import { jobInspectorPanel } from './job-inspector';
@@ -74,6 +74,7 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
           entries: [{ seq: 1, at_ms: 123, stream: 'out', text: '<script>synthetic output</script>' }],
         }),
         cancelJob: vi.fn().mockResolvedValue(job),
+        stopWatchingJob: vi.fn(),
         dismissJob: vi.fn().mockResolvedValue(undefined),
       };
       const resource = createJobsResource('project', job.checkout_id, transport);
@@ -166,6 +167,7 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
         .mockResolvedValue({ checkout_id: job.checkout_id, epoch: 'epoch', cursor: 1, jobs: [job], unreadable: [] }),
       jobFeed: vi.fn().mockResolvedValue({ cursor: 1, entries: [{ seq: 1, at_ms: 1, stream: 'out', text: 'line' }] }),
       cancelJob: vi.fn(),
+      stopWatchingJob: vi.fn(),
       dismissJob: vi.fn().mockResolvedValue(undefined),
     };
     const resource = createJobsResource('project', job.checkout_id, transport);
@@ -231,6 +233,7 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       ),
       jobFeed: vi.fn(),
       cancelJob: vi.fn(),
+      stopWatchingJob: vi.fn(),
       dismissJob: vi.fn((_checkout: string, id: string) => {
         jobs = jobs.filter((job) => job.id !== id);
         return Promise.resolve(undefined);
@@ -379,6 +382,7 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       jobs,
       jobFeed: () => Promise.resolve({ cursor: 0, entries: [] }),
       cancelJob: () => Promise.resolve(job),
+      stopWatchingJob: vi.fn(),
       dismissJob: () => Promise.resolve(undefined),
     });
     await resource.refresh();
@@ -421,6 +425,7 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
         Promise.resolve({ checkout_id: job.checkout_id, epoch: 'epoch', cursor: 1, jobs: [job], unreadable: [] }),
       jobFeed: () => Promise.resolve({ cursor: 0, entries: [] }),
       cancelJob: () => Promise.reject(new Error('Synthetic permission refusal')),
+      stopWatchingJob: vi.fn(),
       dismissJob: () => Promise.resolve(undefined),
     });
     await resource.refresh();
@@ -504,6 +509,7 @@ describe('HS2-3Y8HQF System Jobs through the Workers parent', () => {
         jobs: async () => ({ checkout_id: job.checkout_id, epoch: 'epoch', cursor: 1, jobs: [job], unreadable: [] }),
         jobFeed: async () => ({ cursor: 0, entries: [] }),
         cancelJob,
+        stopWatchingJob: vi.fn(),
         dismissJob: async () => undefined,
       });
       return { resource, cancelJob };
@@ -558,5 +564,130 @@ describe('HS2-3Y8HQF System Jobs through the Workers parent', () => {
     stop();
     local.resource.dispose();
     remote.resource.dispose();
+  });
+});
+
+describe('HS2-R31A38 Stop Watching on watch Jobs', () => {
+  it('offers Stop Watching only on unfinished watch Jobs, whatever their cancel capability, and stops each merged member', async () => {
+    const watch = (id: string, title: string) =>
+      demoJob({
+        id,
+        title,
+        kind: { family: 'watch', name: 'github-actions' },
+        // The failure scenario: a watch started with --no-cancel has no cancel capability.
+        capabilities: { cancel: false, retry: false, open_url: true },
+        job_key: 'github:synthetic/repo:main:ci.yml',
+        latest: { run_id: '4242', run_attempt: '1' },
+      });
+    let jobs = [
+      watch('01M6FXNGCHPJB35XDTCDS5VSW1', 'CI for 1111111'),
+      watch('01M6FXNGCHPJB35XDTCDS5VSW2', 'CI for 2222222'),
+    ];
+    const reported = demoJob();
+    const stopWatchingJob = vi.fn((_checkout: string, id: string) => {
+      jobs = jobs.map((job) =>
+        job.id === id
+          ? { ...job, status: 'cancelled' as const, liveness: 'finished' as const, stop_watching_requested_ms: 1 }
+          : job,
+      );
+      return Promise.resolve(jobs.find((job) => job.id === id)!);
+    });
+    const transport = {
+      jobs: vi.fn(() =>
+        Promise.resolve({
+          checkout_id: reported.checkout_id,
+          epoch: 'epoch',
+          cursor: 1,
+          jobs: [...jobs, reported],
+          unreadable: [],
+        }),
+      ),
+      jobFeed: vi.fn().mockResolvedValue({ cursor: 1, entries: [] }),
+      cancelJob: vi.fn(),
+      stopWatchingJob,
+      dismissJob: vi.fn(),
+    };
+    const resource = createJobsResource('project', reported.checkout_id, transport);
+    const resources = { project: resource };
+    await resource.refresh();
+    const host = document.createElement('main');
+    document.body.append(host);
+    const stop = wireJobs(host, () => resource, undefined, selectionFor(resources));
+    const button = (inspector: HTMLElement, action: string) =>
+      inspector.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+
+    // The reported Job has no watch to stop; its Cancel stays.
+    resource.select(reported.id);
+    let inspector = renderInspector(host, resources);
+    expect(button(inspector, 'stop-watching-job')).toBeNull();
+    expect(button(inspector, 'cancel-job')).not.toBeNull();
+
+    // The merged watch row: Stop Watching without Cancel, named for the row.
+    resource.select(jobs[0].id);
+    inspector = renderInspector(host, resources);
+    const stopWatching = button(inspector, 'stop-watching-job')!;
+    expect(stopWatching.getAttribute('aria-label')).toMatch(/^Stop Watching /);
+    expect(stopWatching.disabled).toBe(false);
+    expect(button(inspector, 'cancel-job')).toBeNull();
+    stopWatching.click();
+    await vi.waitFor(() => {
+      expect(stopWatchingJob).toHaveBeenCalledTimes(2);
+    });
+    expect(stopWatchingJob.mock.calls.map(([, id]) => id).sort()).toEqual(jobs.map((job) => job.id).sort());
+    expect(transport.cancelJob).not.toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(resource.state.peek().page?.jobs.find((job) => job.id === jobs[0].id)?.liveness).toBe('finished');
+    });
+    // Finished: no Stop Watching, and Dismiss takes its place.
+    inspector = renderInspector(host, resources);
+    expect(button(inspector, 'stop-watching-job')).toBeNull();
+    expect(button(inspector, 'dismiss-job')).not.toBeNull();
+
+    // A request the monitor has not confirmed yet keeps the control mounted and disabled.
+    const pending = { ...watch('01M6FXNGCHPJB35XDTCDS5VSW3', 'CI for 3333333'), stop_watching_requested_ms: 5 };
+    const pendingPanel = jobInspectorPanel({ lead: pending, members: [pending] }, { projectId: 'project', now: 0 });
+    const holder = document.createElement('div');
+    holder.innerHTML = String(pendingPanel.toolbar.leading);
+    expect(button(holder, 'stop-watching-job')?.disabled).toBe(true);
+    stop();
+    resource.dispose();
+  });
+
+  it('gates the resource request to unfinished watch Jobs', async () => {
+    const watch = demoJob({
+      kind: { family: 'watch', name: 'github-actions' },
+      capabilities: { cancel: false, retry: false, open_url: false },
+    });
+    const done = demoJob({
+      id: '01M6FXNGCHPJB35XDTCDS5VSD1',
+      status: 'succeeded',
+      liveness: 'finished',
+      kind: { family: 'watch', name: 'github-actions' },
+    });
+    const owned = demoJob({ id: '01M6FXNGCHPJB35XDTCDS5VSO1' });
+    const stopWatchingJob = vi.fn().mockResolvedValue(watch);
+    const resource = createJobsResource('project', watch.checkout_id, {
+      jobs: vi.fn().mockResolvedValue({
+        checkout_id: watch.checkout_id,
+        epoch: 'e',
+        cursor: 1,
+        jobs: [watch, done, owned],
+        unreadable: [],
+      }),
+      jobFeed: vi.fn(),
+      cancelJob: vi.fn(),
+      stopWatchingJob,
+      dismissJob: vi.fn(),
+    });
+    await resource.refresh();
+    expect(canStopWatching(watch)).toBe(true);
+    expect(canStopWatching(done)).toBe(false);
+    expect(canStopWatching(owned)).toBe(false);
+    await resource.act(done.id, 'stopWatching');
+    await resource.act(owned.id, 'stopWatching');
+    expect(stopWatchingJob).not.toHaveBeenCalled();
+    await resource.act(watch.id, 'stopWatching');
+    expect(stopWatchingJob).toHaveBeenCalledWith(watch.checkout_id, watch.id);
+    resource.dispose();
   });
 });

@@ -1348,6 +1348,7 @@ dependencies = [
  "hotsheet-coordination",
  "hotsheet-extsync",
  "hotsheet-http",
+ "hotsheet-jobs",
  "hotsheet-launch",
  "hotsheet-model",
  "hotsheet-notify",

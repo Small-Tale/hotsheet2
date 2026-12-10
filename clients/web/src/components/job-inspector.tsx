@@ -3,12 +3,12 @@ import { List } from '@kerfjs/ui/list';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Text } from '@kerfjs/ui/text';
 import { ToolbarButton, ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
-import { ExternalLink, Square, X } from 'lucide';
+import { ExternalLink, EyeOff, Square, X } from 'lucide';
 
 import { JOB_ACTIONS } from '../interaction-attrs/jobs';
 import { type JobGroup, jobGroupTitle } from '../job-groups';
 import { jobPresentation, jobUrl } from '../job-presentation';
-import type { JobDetailsState } from '../jobs-resource';
+import { canStopWatching, type JobDetailsState } from '../jobs-resource';
 import { JobDetailsBody } from './job-details-body';
 import { inspectorToggle, type SidebarPanelParts } from './sidebar-panel';
 
@@ -57,6 +57,15 @@ export function jobInspectorPanel(group: JobGroup | undefined, options: JobInspe
               ariaLabel={`Cancel ${title}`}
               disabled={details?.busy || job.cancel_requested_ms != null}
               icon={<LucideIcon icon={Square} name="square" />}
+            />
+          )}
+          {/* HS2-R31A38: every unfinished watch Job can stop watching; its CI run keeps going. */}
+          {canStopWatching(job) && (
+            <ToolbarButton
+              action={JOB_ACTIONS.stopWatching.value}
+              ariaLabel={`Stop Watching ${title}`}
+              disabled={details?.busy || job.stop_watching_requested_ms != null}
+              icon={<LucideIcon icon={EyeOff} name="eye-off" />}
             />
           )}
           {Boolean(jobUrl(job)) && (

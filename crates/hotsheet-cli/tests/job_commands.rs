@@ -1076,3 +1076,36 @@ fn hs2_bdh12x_headless_finish_writes_one_result_note_on_the_exact_source() {
     assert!(notes(&stores[0]).is_empty());
     assert!(fx.store.pending_results(&registered.id).unwrap().is_empty());
 }
+
+/// HS2-R31A38: `job stop-watching` ends a queued watch Job that has no `cancel` capability, as
+/// `cancelled` with `stopped_watching`; a repeat answers the same; other Job kinds are refused.
+#[test]
+fn hs2_r31a38_stop_watching_ends_a_watch_job_that_cannot_be_cancelled() {
+    let fx = Fixture::new();
+    let watch = fx
+        .store
+        .create(hotsheet_jobs::NewJob {
+            checkout_id: fx.checkout_id.clone(),
+            title: "Synthetic watch".into(),
+            job_key: "synthetic-watch".into(),
+            kind: hotsheet_jobs::JobKind {
+                family: hotsheet_jobs::ProducerFamily::Watch,
+                name: "synthetic".into(),
+            },
+            capabilities: hotsheet_jobs::Capabilities::default(),
+            ticket: None,
+            external: None,
+            retry_of: None,
+            url: None,
+        })
+        .unwrap();
+    assert!(!fx.cli(&["job", "cancel", &watch.id]).status.success());
+    for _ in 0..2 {
+        let stopped = fx.json(&["job", "stop-watching", &watch.id]);
+        assert_eq!(stopped["status"], "cancelled");
+        assert_eq!(stopped["outcome"]["refs"]["cancel"], "stopped_watching");
+    }
+    let reported = fx.start(&[]);
+    let refused = fx.cli(&["job", "stop-watching", reported["id"].as_str().unwrap()]);
+    assert!(!refused.status.success());
+}

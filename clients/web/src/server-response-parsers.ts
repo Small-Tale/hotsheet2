@@ -2370,6 +2370,7 @@ export const parseJobView = shape<JobView>(
     finished_ms: jobInteger,
     cancel_requested_ms: jobInteger,
     cancel_failure: isString,
+    stop_watching_requested_ms: jobInteger,
     progress: shape<NonNullable<JobView['progress']>>('Job progress', {
       fraction: (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1,
       indeterminate: isBoolean,

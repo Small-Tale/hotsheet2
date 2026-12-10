@@ -1,16 +1,22 @@
+import { execFile } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { setTimeout as observeInterval } from 'node:timers/promises';
+import { promisify } from 'node:util';
 
 import { expect, test, type WebSocketRoute } from '@playwright/test';
 
-import type { JobView } from '../src/api';
+import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
+import type { JobsPage, JobView } from '../src/api';
 import { isMobileViewport } from '../src/mobile-layout';
 import { appCommandModifier } from './engine-input';
+import { fakeGithubActions } from './fake-github-actions';
 import { openMockedProject } from './open-mocked-project';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { seedLocalGitTickets } from './real-ticket-fixture';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
+
+const execute = promisify(execFile);
 
 for (const mode of ['List', 'Started'] as const) {
   test(`HS2-KBGVB7 keeps the ${mode} ticket collection when Jobs settles`, async ({ page }, testInfo) => {
@@ -432,5 +438,131 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
   } finally {
     await testInfo.attach('page-errors.json', { body: JSON.stringify(errors), contentType: 'application/json' });
     await server.stop(page);
+  }
+});
+
+// HS2-R31A38 (docs/33 §33.7): a real CI watch started with `--no-cancel` cannot be cancelled, but its
+// Job Inspector offers Stop Watching. The real server ends the Job as cancelled with stopped_watching,
+// the shared monitor confirms it, and the fake provider is only ever read: the CI run is left alone.
+test('HS2-R31A38 stops watching a real CI watch Job without cancelling the run', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  page.setDefaultTimeout(15_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const provider = await fakeGithubActions();
+  const repo = 'acme/synthetic-widgets';
+  let commit = '';
+  const server = await realTicketServer({
+    env: provider.env(),
+    seed: async ({ root, env: inherited }) => {
+      const env = withoutGitRepositoryEnv(inherited);
+      await execute('git', ['init', '-q', '-b', 'main'], { cwd: root, env });
+      await execute('git', ['commit', '-q', '--allow-empty', '-m', 'Synthetic base'], { cwd: root, env });
+      commit = (await execute('git', ['rev-parse', 'HEAD'], { cwd: root, env })).stdout.trim();
+    },
+  });
+  const cli = (...args: string[]) =>
+    execute(server.cli, ['-C', server.store, ...args], { cwd: server.root, env: server.env });
+  try {
+    provider.run(repo, { id: 7, sha: commit, status: 'in_progress' });
+    await cli(
+      'job',
+      'watch',
+      'ci',
+      '--commit',
+      commit,
+      '--repo',
+      repo,
+      '--checkout',
+      server.root,
+      '--no-cancel',
+      '--poll-ms',
+      '100',
+    );
+    const path = `/checkouts/${server.checkoutId}/jobs`;
+    // The watch Job is listed once the command returns; its monitor attaches and keeps it active.
+    const listed = async () => (await server.request<JobsPage>(path, 'GET')).jobs;
+    await expect
+      .poll(async () => JSON.stringify((await listed()).map((item) => [item.kind.family, item.status])), {
+        timeout: 30_000,
+      })
+      .toMatch(/\["watch","(running|waiting)"\]/u);
+    const job = (await listed()).find((item) => item.kind.family === 'watch')!;
+    expect(job.kind.family).toBe('watch');
+    expect(job.capabilities.cancel).toBe(false);
+
+    const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+      route.fulfill({
+        status: 201,
+        json: { id: server.checkoutId, root: server.root, name: 'Synthetic CI watch', stores: [server.store], apiPath },
+      }),
+    );
+    await page.route(`**${apiPath}/**`, async (route) => {
+      const incoming = new URL(route.request().url());
+      const response = await proxyFetch(route, {
+        url: `${server.url}${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
+        headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        timeout: 60_000,
+      });
+      await route.fulfill({ response });
+    });
+    await routeProjectChangeSocket(page, server, server.checkoutId);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    const summary = page.locator(`[data-component="job-summary"][data-job-id="${job.id}"]`);
+    await expect(summary).toBeVisible({ timeout: 60_000 });
+    await summary.getByRole('option').click();
+    const inspector = page.locator(`[data-job-inspector="${job.id}"]`);
+    await expect(inspector).toBeVisible();
+    const stopWatching = page.getByRole('button', { name: `Stop Watching ${job.title}`, exact: true });
+    await expect(stopWatching).toBeEnabled();
+    await expect(page.getByRole('button', { name: `Cancel ${job.title}`, exact: true })).toHaveCount(0);
+    for (const width of [1440, 900, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await waitForSettledMotion(page);
+      if (width === 390) {
+        // The phone layout closes the rail; selecting the Job pushes its inspector as a page.
+        await summary.getByRole('option').click();
+        await expect(page.locator('#app-compact-navigation [data-nav-back]').first()).toBeVisible();
+        await waitForSettledMotion(page);
+      }
+      // At 900 px the shell closes the inspector rail; the Job row itself stays whole.
+      if (width === 900) await expect(summary).toBeVisible();
+      else await expect(stopWatching).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`stop-watching-${width}.png`) });
+      await testInfo.attach(`stop-watching-${width}.png`, {
+        path: testInfo.outputPath(`stop-watching-${width}.png`),
+        contentType: 'image/png',
+      });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      if (width === 390) {
+        await page.locator('#app-compact-navigation [data-nav-back]').first().click();
+        await expect(summary).toBeVisible();
+      }
+    }
+    await expect(inspector).toBeVisible();
+    await stopWatching.click();
+    await expect(summary).toContainText('Cancelled', { timeout: 30_000 });
+    await expect(stopWatching).toHaveCount(0);
+    await expect(page.getByRole('button', { name: `Dismiss ${job.title}`, exact: true })).toBeVisible();
+    const ended = await server.request<JobView & { outcome?: { refs?: Record<string, string> } }>(
+      `${path}/${job.id}`,
+      'GET',
+    );
+    expect(ended.status).toBe('cancelled');
+    expect(ended.outcome?.refs?.cancel).toBe('stopped_watching');
+    // The provider was only read: nothing asked GitHub to cancel the run.
+    expect(provider.requests.filter((request) => !request.startsWith('GET '))).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath('stopped-watching-1440.png') });
+    await testInfo.attach('stopped-watching-1440.png', {
+      path: testInfo.outputPath('stopped-watching-1440.png'),
+      contentType: 'image/png',
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    await server.stop(page);
+    await provider.close();
   }
 });

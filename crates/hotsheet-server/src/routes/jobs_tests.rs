@@ -396,7 +396,8 @@ async fn hs2_wpfws8_read_only_csrf_and_revocation_guard_job_actions_and_feed() {
             .0,
         StatusCode::OK
     );
-    for action in ["cancel", "dismiss"] {
+    // HS2-R31A38: stop watching is a write too.
+    for action in ["cancel", "stop-watching", "dismiss"] {
         assert_eq!(
             request(
                 &fx.router,
@@ -1166,5 +1167,86 @@ async fn hs2_h36qps_a_followed_ci_report_publishes_its_watch_job_without_a_file_
         published(&fx),
         1,
         "the followed report publishes its watch Job at once"
+    );
+}
+
+/// HS2-R31A38 (docs/33 §33.7): a watch Job without the `cancel` capability cannot be cancelled,
+/// but every watch Job can be stopped watching. A queued Job ends at once as `cancelled` with
+/// `refs.cancel = stopped_watching`; an active Job records the request for its monitor; a
+/// repeated request answers again; other Job kinds are refused.
+#[tokio::test]
+async fn hs2_r31a38_rest_stops_watching_a_watch_job_without_cancelling_it() {
+    let fx = Fixture::new();
+    let watch = |title: &str| {
+        fx.store()
+            .create(NewJob {
+                checkout_id: fx.checkout.clone(),
+                title: title.into(),
+                job_key: "synthetic-watch".into(),
+                kind: JobKind {
+                    family: ProducerFamily::Watch,
+                    name: "synthetic".into(),
+                },
+                capabilities: Capabilities::default(),
+                ticket: None,
+                external: None,
+                retry_of: None,
+                url: None,
+            })
+            .unwrap()
+    };
+    let queued = watch("Synthetic queued watch");
+    let path = |job: &Job, action: &str| fx.route(&format!("/{}/{action}", job.id));
+    // The failure scenario: cancel is refused for a watch Job without the capability.
+    let (status, refused) = fx.request("POST", &path(&queued, "cancel")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(refused["code"], "job_unsupported");
+    for _ in 0..2 {
+        let (status, stopped) = fx.request("POST", &path(&queued, "stop-watching")).await;
+        assert_eq!(status, StatusCode::OK, "{stopped}");
+        assert_eq!(stopped["status"], "cancelled");
+        assert_eq!(stopped["outcome"]["refs"]["cancel"], "stopped_watching");
+        assert!(stopped["stop_watching_requested_ms"].is_u64());
+        assert!(
+            stopped["cancel_requested_ms"].is_null(),
+            "not a cancel request"
+        );
+    }
+    // An active watch Job keeps running until its monitor confirms the request.
+    let active = watch("Synthetic running watch");
+    fx.store()
+        .acquire(
+            &fx.checkout,
+            &active.id,
+            Acquire {
+                owner: "synthetic-monitor".into(),
+                status: ActiveStatus::Waiting,
+                launch_id: None,
+                external: None,
+            },
+        )
+        .unwrap();
+    let (status, requested) = fx.request("POST", &path(&active, "stop-watching")).await;
+    assert_eq!(status, StatusCode::OK, "{requested}");
+    assert_eq!(requested["status"], "waiting");
+    assert!(requested["stop_watching_requested_ms"].is_u64());
+    assert_eq!(
+        fx.request("POST", &path(&active, "stop-watching")).await.1["stop_watching_requested_ms"],
+        requested["stop_watching_requested_ms"],
+        "a repeated request keeps the first time"
+    );
+    // Other Job kinds have no watch to stop.
+    let reported = fx.create(true);
+    let (status, other) = fx.request("POST", &path(&reported, "stop-watching")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{other}");
+    assert_eq!(other["code"], "job_unsupported");
+    assert_eq!(
+        fx.request(
+            "POST",
+            &fx.route(&format!("/{}/stop-watching", hotsheet_model::Ulid::new()))
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
     );
 }

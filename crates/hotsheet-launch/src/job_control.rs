@@ -83,6 +83,23 @@ fn save_control(path: &Path, control: &ReportedControl) -> Result<()> {
 /// The fixed failure summary of a producer cancel hook that failed or timed out.
 pub const CANCEL_FAILED_SUMMARY: &str = "Producer cancellation failed or could not be confirmed";
 
+/// HS2-R31A38 (docs/33 §33.7): the user-facing Stop Watching request that the CLI, REST and
+/// serverless MCP surfaces share. A watch Job's external operation is left alone. A Job that
+/// already ended by stopping watching answers as it is, so a repeated request succeeds, as a
+/// repeated cancel does. An active Job keeps the request until its monitor confirms it, so a
+/// caller ensures the monitor afterwards.
+pub fn request_stop_watching(
+    store: &JobStore,
+    checkout: &str,
+    id: &str,
+) -> std::result::Result<Job, hotsheet_jobs::JobError> {
+    let job = store.get(checkout, id)?;
+    if job.status == hotsheet_jobs::Status::Cancelled && job.stop_watching_requested_ms.is_some() {
+        return Ok(job);
+    }
+    store.stop_watching(checkout, id)
+}
+
 pub fn cancel_reported(store: &JobStore, checkout: &str, id: &str) -> Result<Job> {
     if store.get(checkout, id)?.kind.family != hotsheet_jobs::ProducerFamily::Reported {
         bail!("cancellation control is only available for reported Jobs");

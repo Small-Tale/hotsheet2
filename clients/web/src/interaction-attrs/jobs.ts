@@ -6,6 +6,8 @@ export const JOB_ACTIONS = {
   /** HS2-4VK4BN: expand a ticket's linked Job row in place. */
   toggle: action('toggle-job'),
   cancel: action('cancel-job'),
+  /** HS2-R31A38: stop watching a watch Job, leaving its CI run or other operation alone. */
+  stopWatching: action('stop-watching-job'),
   dismiss: action('dismiss-job'),
   open: action('open-job-url'),
 } as const;

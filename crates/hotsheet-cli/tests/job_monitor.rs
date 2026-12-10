@@ -660,8 +660,19 @@ fn a_stopped_monitor_releases_its_jobs_and_the_next_start_resumes_them_at_once()
         second["monitor"]["owner"]
     );
 
-    // A stop-watching request ends the Job without touching the operation.
-    fx.store.stop_watching(&fx.checkout_id, &job.id).unwrap();
+    // A stop-watching request ends the Job without touching the operation. HS2-R31A38: it is
+    // the user's `job stop-watching` command, which the running monitor confirms.
+    let requested = fx.json(&[
+        "job",
+        "stop-watching",
+        &job.id,
+        "--checkout",
+        &checkout_arg(&fx),
+    ]);
+    assert!(
+        requested["stop_watching_requested_ms"].is_u64(),
+        "{requested}"
+    );
     let stopped = fx.until_job(&job.id, "stop watching", |job| job.status.is_finished());
     assert_eq!(stopped.status, Status::Cancelled);
     assert_eq!(stopped.outcome.unwrap().refs["cancel"], "stopped_watching");

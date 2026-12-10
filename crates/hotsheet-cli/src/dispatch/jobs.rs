@@ -114,6 +114,9 @@ pub(crate) enum JobCmd {
     Tail(super::job_report::TailArgs),
     /// Request supported cancellation; an owned producer confirms after exit.
     Cancel(super::job_report::JobRef),
+    /// Stop watching a watch Job without cancelling what it watches (HS2-R31A38). The Job ends
+    /// as cancelled with `stopped_watching`; the CI run or other external operation keeps going.
+    StopWatching(super::job_report::JobRef),
     /// Remove a finished Job from local history.
     Dismiss(super::job_report::JobRef),
     /// Retry a supported finished Job in a new producer invocation.
@@ -278,6 +281,7 @@ pub(super) fn run(cmd: Cmd, _ctx: &Ctx) -> Result<()> {
         cmd,
         JobCmd::Finish(_)
             | JobCmd::Cancel(_)
+            | JobCmd::StopWatching(_)
             | JobCmd::Dismiss(_)
             | JobCmd::Run(_)
             | JobCmd::List { .. }
@@ -309,6 +313,7 @@ fn dispatch(home: &Path, cmd: JobCmd) -> Result<()> {
         JobCmd::Finish(args) => super::job_report::finish(&home, args),
         JobCmd::Tail(args) => super::job_report::tail(&home, args),
         JobCmd::Cancel(args) => super::job_report::cancel(&home, args),
+        JobCmd::StopWatching(args) => super::job_report::stop_watching(&home, args),
         JobCmd::Dismiss(args) => super::job_report::dismiss(&home, args),
         JobCmd::Retry(args) => super::job_retry::retry(&home, args),
         JobCmd::Run(args) => super::job_run::run(&home, args),

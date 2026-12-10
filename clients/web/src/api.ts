@@ -2523,6 +2523,8 @@ export interface JobView {
   revision: number;
   cancel_requested_ms?: number | null;
   cancel_failure?: string | null;
+  /** HS2-R31A38: a watch Job was asked to stop observing; its external operation is left alone. */
+  stop_watching_requested_ms?: number | null;
   steps: JobStep[];
   latest: Record<string, string>;
   feed: { first_seq: number; next_seq: number };
@@ -2602,6 +2604,13 @@ export class Api {
     this.parsed(parseJobView, `/checkouts/${encodeURIComponent(checkout)}/jobs/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',
     });
+  /** HS2-R31A38 (docs/33 §33.7): end a watch Job's observation without cancelling what it watches. */
+  stopWatchingJob = (checkout: string, id: string) =>
+    this.parsed(
+      parseJobView,
+      `/checkouts/${encodeURIComponent(checkout)}/jobs/${encodeURIComponent(id)}/stop-watching`,
+      { method: 'POST' },
+    );
   dismissJob = (checkout: string, id: string) =>
     this.parsed(ignoreBody, `/checkouts/${encodeURIComponent(checkout)}/jobs/${encodeURIComponent(id)}/dismiss`, {
       method: 'POST',

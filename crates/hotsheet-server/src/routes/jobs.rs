@@ -216,6 +216,30 @@ pub(crate) async fn cancel_job(
     .await
 }
 
+/// HS2-R31A38 (docs/33 §33.7): stop watching a watch Job. The external operation is left alone;
+/// an active Job's request is confirmed by the shared monitor, which is started if needed.
+pub(crate) async fn stop_watching_job(
+    State(state): State<AppState>,
+    Path((reference, id)): Path<(String, String)>,
+) -> Result<Json<JobView>, ApiError> {
+    blocking(move || {
+        let (checkout, store) = context(&state, &reference)?;
+        let job = hotsheet_launch::job_control::request_stop_watching(&store, &checkout, &id)
+            .map_err(job_error)?;
+        announce(&state);
+        if job.status.is_active()
+            && let Some(monitor) = DetachedJobMonitor::automatic()
+        {
+            monitor.ensure(state.machine_home()).map_err(|_| {
+                ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "Job monitor unavailable")
+                    .with_code("job_monitor_unavailable")
+            })?;
+        }
+        Ok(job.view(store.now_ms()))
+    })
+    .await
+}
+
 #[derive(Serialize)]
 pub(crate) struct Dismissed {
     id: String,

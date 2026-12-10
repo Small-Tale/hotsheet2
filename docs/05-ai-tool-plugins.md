@@ -2672,7 +2672,8 @@ underpins the git-storage concurrency story ([02-ticket-storage.md](02-ticket-st
 
 **Job tools (HS2-B2PAVJ).** `hotsheet_job_start`, `hotsheet_job_step`,
 `hotsheet_job_progress`, `hotsheet_job_feed`, `hotsheet_job_finish`,
-`hotsheet_job_list`, `hotsheet_job_get` and `hotsheet_job_cancel` expose reported
+`hotsheet_job_list`, `hotsheet_job_get`, `hotsheet_job_cancel` and
+`hotsheet_job_stop_watching` (watch Jobs only, HS2-R31A38) expose reported
 Jobs on the selected hosting checkout. They work in serverless and HTTP modes,
 with the launched checkout as the default and qualified optional spawning-ticket
 links. Start returns the producer token needed by later reports. Get optionally

@@ -4,7 +4,15 @@ use serde_json::{Value, json};
 use crate::{Backend, BackendError, be_msg, encode_checkout_reference};
 
 const ACTIONS: &[&str] = &[
-    "start", "step", "progress", "feed", "finish", "list", "get", "cancel",
+    "start",
+    "step",
+    "progress",
+    "feed",
+    "finish",
+    "list",
+    "get",
+    "cancel",
+    "stop_watching",
 ];
 
 pub(crate) fn definitions() -> Vec<Value> {
@@ -62,6 +70,8 @@ pub(crate) fn definitions() -> Vec<Value> {
                 "Read a Job snapshot, optionally with a bounded feed page and compaction gap."
             }
             "list" => "List Jobs on the hosting checkout, with derived liveness, progress, ETA and unreadable records.",
+            // HS2-R31A38 (docs/33 §33.7).
+            "stop_watching" => "Stop watching a watch Job without cancelling what it watches: the Job ends as cancelled with stopped_watching and the CI run or other external operation keeps going. Refused for other Job kinds.",
             _ => "Request capability-aware Job cancellation; a request is not proof the producer has stopped.",
         };
         if !matches!(*action, "start" | "list") {
@@ -93,7 +103,7 @@ pub(crate) fn dispatch(name: &str, args: &Value, backend: &dyn Backend) -> Resul
     if action == "list" {
         return backend.get(&base, &[]).map_err(be_msg);
     }
-    if matches!(action, "get" | "cancel") {
+    if matches!(action, "get" | "cancel" | "stop_watching") {
         let id = args
             .get("id")
             .and_then(Value::as_str)
@@ -102,6 +112,11 @@ pub(crate) fn dispatch(name: &str, args: &Value, backend: &dyn Backend) -> Resul
         if action == "cancel" {
             return backend
                 .send("POST", &format!("{path}/cancel"), &json!({}))
+                .map_err(be_msg);
+        }
+        if action == "stop_watching" {
+            return backend
+                .send("POST", &format!("{path}/stop-watching"), &json!({}))
                 .map_err(be_msg);
         }
         let job = backend.get(&path, &[]).map_err(be_msg)?;

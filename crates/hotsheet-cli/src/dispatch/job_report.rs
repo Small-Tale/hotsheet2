@@ -403,6 +403,18 @@ pub(super) fn dismiss(home: &Path, args: JobRef) -> Result<()> {
     print_json(&serde_json::json!({"id": args.id, "dismissed": true}))
 }
 
+/// HS2-R31A38: end a watch Job's observation, leaving its external operation alone. The machine's
+/// monitor confirms an active Job's request, so it is started if it is not running.
+pub(super) fn stop_watching(home: &Path, args: JobRef) -> Result<()> {
+    let checkout = resolve_checkout_id(home, &args.checkout)?;
+    let store = JobStore::at(home);
+    let job = hotsheet_launch::job_control::request_stop_watching(&store, &checkout, &args.id)?;
+    if job.status.is_active() {
+        super::jobs::ensure_default_monitor(home)?;
+    }
+    print_json(&job_view(&job, store.now_ms())?)
+}
+
 pub(super) fn cancel(home: &Path, args: JobRef) -> Result<()> {
     let checkout = resolve_checkout_id(home, &args.checkout)?;
     let store = JobStore::at(home);

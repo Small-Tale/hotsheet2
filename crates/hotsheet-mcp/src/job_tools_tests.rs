@@ -166,3 +166,50 @@ fn hs2_b2pavj_serverless_cancel_uses_private_hook_in_hosting_checkout_once() {
         "synthetic"
     );
 }
+
+/// HS2-R31A38: `hotsheet_job_stop_watching` ends a watch Job without its `cancel` capability,
+/// answers a repeat with the same Job, and refuses a reported Job.
+#[test]
+fn hs2_r31a38_serverless_stop_watching_ends_a_watch_job_and_refuses_others() {
+    let fx = Fixture::new();
+    let store = hotsheet_jobs::JobStore::at(fx._root.path().join("home"));
+    let watch = store
+        .create(hotsheet_jobs::NewJob {
+            checkout_id: fx.checkout.clone(),
+            title: "Synthetic watch".into(),
+            job_key: "synthetic-watch".into(),
+            kind: hotsheet_jobs::JobKind {
+                family: hotsheet_jobs::ProducerFamily::Watch,
+                name: "synthetic".into(),
+            },
+            capabilities: hotsheet_jobs::Capabilities::default(),
+            ticket: None,
+            external: None,
+            retry_of: None,
+            url: None,
+        })
+        .unwrap();
+    assert!(
+        dispatch(
+            "hotsheet_job_cancel",
+            &json!({"checkout":fx.checkout,"id":watch.id}),
+            &fx.backend
+        )
+        .is_err(),
+        "a watch Job without the cancel capability cannot be cancelled"
+    );
+    for _ in 0..2 {
+        let stopped = fx.call("stop_watching", json!({"id":watch.id}));
+        assert_eq!(stopped["status"], "cancelled");
+        assert_eq!(stopped["outcome"]["refs"]["cancel"], "stopped_watching");
+    }
+    let reported = fx.call("start", json!({"title":"Synthetic","job_key":"synthetic"}));
+    assert!(
+        dispatch(
+            "hotsheet_job_stop_watching",
+            &json!({"checkout":fx.checkout,"id":reported["id"]}),
+            &fx.backend
+        )
+        .is_err()
+    );
+}

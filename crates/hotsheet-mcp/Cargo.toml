@@ -38,5 +38,7 @@ time.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+# HS2-R31A38: tests create watch Jobs directly in the hosting store.
+hotsheet-jobs.workspace = true
 tempfile.workspace = true
 toml.workspace = true

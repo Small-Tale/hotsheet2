@@ -315,5 +315,19 @@ pub fn request(
         }
         return view(&store, &job);
     }
+    // HS2-R31A38: stop watching, as the hosting server's route does.
+    if method == "POST"
+        && let Some(id) = suffix
+            .strip_prefix('/')
+            .and_then(|id| id.strip_suffix("/stop-watching"))
+    {
+        let job = crate::job_control::request_stop_watching(&store, checkout, id)?;
+        if job.status.is_active()
+            && let Some(monitor) = DetachedJobMonitor::automatic()
+        {
+            monitor.ensure(home)?;
+        }
+        return view(&store, &job);
+    }
     bail!("unsupported Job operation")
 }

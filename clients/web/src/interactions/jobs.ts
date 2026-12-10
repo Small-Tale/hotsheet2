@@ -96,7 +96,7 @@ export function wireJobs(
     if (row && id && projectId) return { projectId, id, members: row.dataset.jobMembers?.split(' ') ?? [id] };
     return selection?.selected();
   };
-  for (const name of ['cancel', 'dismiss', 'open'] as const) {
+  for (const name of ['cancel', 'stopWatching', 'dismiss', 'open'] as const) {
     scope.add(
       delegate<HTMLElement>(root, 'click', JOB_ACTIONS[name].selector, (_event, target) => {
         const selected = actionTarget(target);
@@ -109,8 +109,9 @@ export function wireJobs(
           void resource.act(id, name).then((error) => {
             if (error) showFailure?.(error);
           });
-        else if (name === 'dismiss') {
-          // HS2-0NYXW7: a merged row dismisses every Job it stands for.
+        else if (name === 'dismiss' || name === 'stopWatching') {
+          // HS2-0NYXW7: a merged row dismisses every Job it stands for. HS2-R31A38: each member
+          // watches the run for its own commit, so each one stops watching.
           const members = selected.members;
           void (async () => {
             for (const member of members) {

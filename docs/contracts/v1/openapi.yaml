@@ -22153,6 +22153,74 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/jobs/{id}/stop-watching:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: stop_watching_job
+      description:
+        Stop watching a watch Job without cancelling its external operation (HS2-R31A38). A queued Job ends as cancelled
+        with refs.cancel = stopped_watching; an active Job records the request for the shared monitor to confirm. A
+        repeat answers with the Job; other Job kinds are refused as job_unsupported. Requires write authorization and
+        browser CSRF protection.
+      responses:
+        '200':
+          description: Job operation result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobView'
+        '400':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:

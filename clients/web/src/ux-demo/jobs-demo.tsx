@@ -129,6 +129,16 @@ export function resetJobsDemo() {
       );
       return Promise.resolve(jobs.find((job) => job.id === id)!);
     },
+    // HS2-R31A38: stopping watching ends the watch Job; the synthetic run itself is not cancelled.
+    stopWatchingJob: (_checkout, id) => {
+      const now = Date.now();
+      jobs = jobs.map((job) =>
+        job.id === id
+          ? { ...job, status: 'cancelled', liveness: 'finished', eta: null, stop_watching_requested_ms: now }
+          : job,
+      );
+      return Promise.resolve(jobs.find((job) => job.id === id)!);
+    },
     dismissJob: (_checkout, id) => {
       jobs = jobs.filter((job) => job.id !== id);
       return Promise.resolve(undefined);
