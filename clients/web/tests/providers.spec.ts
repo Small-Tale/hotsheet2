@@ -11958,9 +11958,14 @@ test('HS2-RH6AJ3 shows the driven chat context reading from its change event in 
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: 'target/visual-captures/hs2-rh6aj3-full-dark-1440.png' });
   await page.setViewportSize({ width: 390, height: 844 });
+  // A mobile drawer chat shows its controls only full screen, entered from its composer (HS2-RDF0YF).
+  await expect(control).toHaveCount(0);
+  await drawer.getByRole('textbox', { name: /^Message / }).focus();
+  await expect(drawer).toHaveAttribute('data-focus-mode', 'true');
   await expect(control.locator('[data-conversation-context]')).toHaveCount(0);
   await expect(control.locator('[data-conversation-context-ring]')).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-rh6aj3-full-dark-390.png' });
+  await drawer.getByRole('button', { name: 'Exit chat focus' }).click();
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(control.locator('[data-conversation-context]')).toHaveText('· 264K / 272K');
   // A reading without a count invents nothing.
@@ -18172,10 +18177,14 @@ test('does not resurrect a dismissed ticket composer after another modal closes'
   await page.getByRole('button', { name: 'New ticket…' }).click();
   await page.getByRole('textbox', { name: 'Ticket Title' }).fill('Second temporary draft');
   await page.getByRole('button', { name: 'Cancel' }).click();
-  await drawer.locator('.terminal-drawer__rail').getByRole('button', { name: 'Save Conversation' }).click();
+  // A mobile drawer chat offers Save only full screen, entered from its composer (HS2-RDF0YF).
+  await conversation.getByRole('textbox', { name: 'Message Codex' }).click();
+  await expect(drawer).toHaveAttribute('data-focus-mode', 'true');
+  await drawer.getByRole('button', { name: 'Save Conversation' }).click();
   await exportDialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(composerHost).toBeHidden();
   await expect(createViewDialog).toBeHidden();
+  await drawer.getByRole('button', { name: 'Exit chat focus' }).click();
   await page.waitForTimeout(350);
   await page.screenshot({
     path: 'target/visual-captures/hs2-dbcf7e-no-composer-after-export-narrow.png',
@@ -28660,12 +28669,14 @@ test('omits the removed terminal message action across viewport transitions (HS2
   expect(messages).toEqual([]);
 });
 
-for (const width of [390, 1280] as const)
+// Desktop only: a mobile drawer chat takes text only full screen (HS2-RDF0YF), so a draft is never typed
+// into a phone's default-height drawer.
+for (const width of [1280] as const)
   test(`keeps the last message visible in a default-height drawer chat with a stuck banner and six-row draft at ${width}px (HS2-SZZGC6)`, async ({
     page,
   }) => {
     await page.clock.install({ time: XV1VCR_T0 });
-    await page.setViewportSize({ width, height: width < 640 ? 844 : 800 });
+    await page.setViewportSize({ width, height: 800 });
     await mockProject(page);
     await page.goto('/');
     await openMockedProject(page);
@@ -29418,7 +29429,9 @@ test('moves the chat model selector and export into the drawer and dialog toolba
   await dialog.screenshot({ path: 'target/visual-captures/hs2-xwsxwd-dialog-390.png' });
 });
 
-test('keeps the drawer chat toolbar controls inside a phone-width tab toolbar (HS2-59F7WK)', async ({ page }) => {
+test('keeps the drawer chat toolbar controls inside a phone-width full-screen chat bar (HS2-59F7WK)', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockProject(page);
   await page.goto('/');
@@ -29428,16 +29441,19 @@ test('keeps the drawer chat toolbar controls inside a phone-width tab toolbar (H
   const drawer = page.locator('[data-component="terminal-drawer"]');
   await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
   await drawer.locator('[data-terminal-drawer-create]').getByText('AI Chat', { exact: true }).click();
-  const rail = drawer.locator('.terminal-drawer__rail'),
+  // A phone drawer chat takes text only full screen (HS2-RDF0YF): typing in its composer opens it with a
+  // bar holding the chat's controls and Exit, in place of the drawer rail.
+  const rail = drawer,
     embedded = drawer.locator('[data-component="ai-conversation"]');
   await expect(embedded).toBeVisible();
   await embedded.getByRole('textbox', { name: 'Message Codex' }).fill('What time is it in California?');
+  await expect(drawer).toHaveAttribute('data-focus-mode', 'true');
   await embedded.getByRole('textbox', { name: 'Message Codex' }).press('Enter');
   await expect(embedded).toContainText('The event stream remains authoritative.');
   const controls = [
     rail.locator('[data-conversation-model-menu] > .kui-popup-menu__trigger'),
     rail.getByRole('button', { name: 'Save Conversation' }),
-    rail.getByRole('button', { name: 'Hide Terminal Drawer' }),
+    rail.getByRole('button', { name: 'Exit chat focus' }),
   ];
   for (const control of controls) {
     await expect(control).toBeVisible();
@@ -44753,11 +44769,18 @@ for (const width of [1280, 390]) {
     await composer.press('Enter');
     await expect(host.getByRole('alert')).toBeVisible();
     await expect(host.getByRole('alert')).toContainText('Selected model is at capacity');
+    // A phone chat is typed into full screen, which hides the tab strip until Exit (HS2-RDF0YF).
+    const leaveFocus = async () => {
+      if (width < 1024) await drawer.getByRole('button', { name: 'Exit chat focus' }).click();
+    };
+    await leaveFocus();
     await expect(drawer.getByRole('img', { name: 'Stopped: Selected model is at capacity' })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath(`hs2-azve3p-failed-${width}.png`) });
     await composer.fill('Retry successfully.');
     await composer.press('Enter');
     await expect(host).toContainText('Retry completed successfully.');
+    await leaveFocus();
+    await expect(drawer.locator('[data-tab-kind="ai-chat"]')).toBeVisible();
     await expect(drawer.getByRole('img', { name: 'Stopped: Selected model is at capacity' })).toHaveCount(0);
     await expect(host).not.toContainText('Selected model is at capacity');
     await page.screenshot({ path: test.info().outputPath(`hs2-azve3p-recovered-${width}.png`) });

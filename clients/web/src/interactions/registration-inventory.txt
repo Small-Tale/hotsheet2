@@ -97,6 +97,9 @@ navigation-and-tabs	delegate	document.body	'click'	'[data-action="renew-remote-a
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="dismiss-remote-approval-reminder"]'
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="review-remote-server"]'
 terminals	delegate	document.body	'focusin'	'.terminal-session:not([hidden]) .xterm-helper-textarea'
+terminals	delegate	document.body	'focusin'	DRAWER_CHAT_COMPOSER_OUTSIDE_FOCUS
+terminals	delegate	document.body	'click'	DRAWER_CHAT_COMPOSER_OUTSIDE_FOCUS
+terminals	delegate	document.body	'input'	DRAWER_CHAT_COMPOSER_OUTSIDE_FOCUS
 terminals	delegate	document.body	'click'	'[data-action="exit-terminal-focus-mode"]'
 terminals	delegate	document.body	'click'	'[data-action="toggle-terminal-grid-fullscreen"]'
 terminals	delegate	document.body	'click'	'[data-action="zoom-terminal-grid"]'

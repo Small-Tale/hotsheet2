@@ -86,10 +86,10 @@ test('labels an orchestrator-started session in the real drawer (HS2-KTHJN2)', a
               }),
             `${scheme} ${width}px orchestrator drawer tab`,
           )
-          // Interim (KF-NC70QT): the phone drawer's strip is narrower than this one tab, and Kerf fits a
-          // tab wider than its whole strip to the strip with an end ellipsis (KF-0M3ZPT); the full label
-          // stays the tab's title and accessible name. Flip to untruncated when Kerf ships the gap.
-          .toMatchObject({ name: label, truncated: mobile });
+          // The phone drawer's strip is narrower than this one tab. The drawer's content allocation keeps
+          // the tab at its full width and the strip pans through it, so the name is never cut to the
+          // strip's width (HS2-RDF0YF, Kerf KF-NC70QT).
+          .toMatchObject({ name: label, truncated: false });
         // HS2-3RBYJK: the Project Grid tile's `project › terminal` caption keeps the same suffix whole.
         await expect(caption).toBeVisible();
         await expect

@@ -662,6 +662,12 @@ the default-on path is checked by hand.
     fits and confirm the transcript beneath the foreground stays clickable. Automated coverage runs
     with overlay scrollbars (no gutter), so it asserts pointer interactivity and hit-testing, not
     the drag itself.
+16. HS2-RDF0YF — on a **physical phone** (iOS Safari and Android Chrome), open an AI chat in the
+    terminal drawer. Confirm the rail shows the chat's tab with its name and no model or Save
+    controls. Tap the composer: the chat opens full screen with the keyboard up and the composer
+    above it, the model control, Save and **Exit** at the top. Type, then Exit: the drawer returns
+    with the draft kept. Automated coverage drives Chromium phone emulation, which cannot prove
+    the virtual keyboard's placement against the visual viewport.
 
 ### Local production host over Tailscale Serve
 

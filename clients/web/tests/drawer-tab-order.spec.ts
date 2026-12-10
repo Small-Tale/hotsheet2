@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { MOBILE_BREAKPOINT } from '../src/mobile-layout';
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openMockedProject } from './open-mocked-project';
@@ -339,3 +340,128 @@ test('right-click closes mixed terminal and AI-chat ranges from either tab kind'
   await page.setViewportSize({ width: 900, height: 650 });
   await page.screenshot({ path: 'target/visual-captures/hs2-3kwk6m-mixed-drawer-close-narrow.png', fullPage: true });
 });
+
+/**
+ * The selected tab's geometry against its scrolling strip: whether the tab or its name gave up width,
+ * whether its start (leading icon, then name) is inside the strip, and how many name pixels the strip shows.
+ */
+function selectedTabReading(tab: import('@playwright/test').Locator) {
+  return tab.evaluate((element) => {
+    const strip = element.closest<HTMLElement>('.kui-tab-bar__tabs')!,
+      name = element.querySelector<HTMLElement>('.kui-tab-bar-item__name')!,
+      stripBox = strip.getBoundingClientRect(),
+      left = stripBox.left + strip.clientLeft,
+      right = left + strip.clientWidth,
+      tabBox = element.getBoundingClientRect(),
+      nameBox = name.getBoundingClientRect();
+    return {
+      shrunk: element.scrollWidth > element.clientWidth + 1,
+      truncated: name.scrollWidth > name.clientWidth + 1,
+      startVisible: tabBox.left >= left - 1 && tabBox.left < right,
+      whole: tabBox.left >= left - 1 && tabBox.right <= right + 1,
+      visibleName: Math.round(Math.max(0, Math.min(nameBox.right, right) - Math.max(nameBox.left, left))),
+      strip: Math.round(strip.clientWidth),
+      tab: Math.round(tabBox.width),
+    };
+  });
+}
+
+for (const theme of ['light', 'dark'] as const)
+  test(`HS2-RDF0YF keeps a selected drawer chat tab readable at phone width and through ${theme} resizes`, async ({
+    page,
+    browserName,
+  }) => {
+    // At 390 px the chat's end zone (model control, Save, Hide) leaves the strip about 60 px. The drawer's
+    // content allocation keeps the chat tab at its natural width and reveals its start (icon and the start
+    // of its name), instead of fitting it to the strip until only the icon painted (Kerf KF-NC70QT).
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installFixture(page);
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+    const drawer = page.locator('[data-component="terminal-drawer"]');
+    await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+    await drawer.getByRole('menuitem', { name: 'AI Chat' }).click();
+    const chat = drawer.locator('[data-tab-kind="ai-chat"]');
+    await expect(chat).toHaveAttribute('data-selected', 'true');
+    for (const [label, width, height] of [
+      ['phone', 390, 844],
+      ['wide', 1280, 900],
+      ['medium', 900, 900],
+      ['narrow', 390, 844],
+      ['wide-again', 1280, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.mouse.move(0, 0);
+      await waitForSettledMotion(page);
+      const fits = width >= 1280;
+      await expect
+        .poll(() => selectedTabReading(chat), `${label} selected chat tab`)
+        .toMatchObject({ shrunk: false, truncated: false, startVisible: true, ...(fits ? { whole: true } : {}) });
+      // Readable, not a sliver: at least the first characters of the name paint beside the icon.
+      expect((await selectedTabReading(chat)).visibleName, `${label} visible name pixels`).toBeGreaterThanOrEqual(
+        fits ? 60 : 24,
+      );
+      await expect(chat.getByRole('tab', { name: 'Codex chat' })).toBeVisible();
+      // On mobile the drawer chat is read-only: its own controls leave the rail (HS2-RDF0YF).
+      await expect(drawer.getByRole('button', { name: 'Save Conversation' })).toHaveCount(
+        width < MOBILE_BREAKPOINT ? 0 : 1,
+      );
+      await page.screenshot({ path: `target/visual-captures/hs2-rdf0yf-${browserName}-${theme}-${label}.png` });
+    }
+  });
+
+for (const theme of ['light', 'dark'] as const)
+  test(`HS2-RDF0YF takes a mobile drawer chat's text only full screen, ${theme}`, async ({ page, browserName }) => {
+    // As with a terminal on mobile: the drawer chat is read-only, its composer's focus opens it full screen
+    // with its controls and Exit, and Exit returns to the drawer with focus on the chat tab.
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installFixture(page);
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+    const drawer = page.locator('[data-component="terminal-drawer"]');
+    await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+    await drawer.getByRole('menuitem', { name: 'AI Chat' }).click();
+    const chat = drawer.locator('[data-tab-kind="ai-chat"]');
+    await expect(chat).toHaveAttribute('data-selected', 'true');
+    await expect(drawer).toHaveAttribute('data-focus-mode', 'false');
+    await expect(drawer.getByRole('button', { name: 'Save Conversation' })).toHaveCount(0);
+
+    const composer = drawer.getByRole('textbox', { name: 'Message Codex' });
+    await composer.focus();
+    await expect(drawer).toHaveAttribute('data-focus-mode', 'true');
+    const bar = drawer;
+    await expect(bar.getByRole('button', { name: 'Exit chat focus' })).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'Save Conversation' })).toBeVisible();
+    await expect(drawer.getByRole('tab', { name: 'Codex chat' })).toHaveCount(0);
+    // The focused composer keeps its focus and takes text full screen; the surface fills the viewport.
+    await expect(composer).toBeFocused();
+    await composer.pressSequentially('Synthetic draft');
+    await expect(composer).toHaveValue('Synthetic draft');
+    const box = (await drawer.boundingBox())!;
+    expect(box.width).toBeGreaterThan(380);
+    expect(box.height).toBeGreaterThan(700);
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: `target/visual-captures/hs2-rdf0yf-${browserName}-${theme}-chat-focus.png` });
+
+    await bar.getByRole('button', { name: 'Exit chat focus' }).click();
+    await expect(drawer).toHaveAttribute('data-focus-mode', 'false');
+    await expect(drawer.getByRole('tab', { name: 'Codex chat' })).toBeFocused();
+    await expect(drawer.getByRole('button', { name: 'Save Conversation' })).toHaveCount(0);
+    // The draft survives the round trip, and the composer re-enters full screen.
+    await expect(composer).toHaveValue('Synthetic draft');
+    await composer.focus();
+    await expect(drawer).toHaveAttribute('data-focus-mode', 'true');
+    await bar.getByRole('button', { name: 'Exit chat focus' }).click();
+
+    // A desktop layout keeps the chat's controls in the rail and never enters focus mode.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(drawer.getByRole('button', { name: 'Save Conversation' })).toHaveCount(1);
+    await composer.focus();
+    await expect(drawer).toHaveAttribute('data-focus-mode', 'false');
+  });

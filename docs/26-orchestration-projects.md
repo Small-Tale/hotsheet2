@@ -3569,9 +3569,8 @@ test reads it in the real drawer at wide and narrow widths, in both color scheme
 (HS2-KTHJN2). A drawer tab of an orchestrator-started session, like every drawer tab, is never
 capped or ellipsized: it shows its whole label, run tail or role included, and the tab strip
 scrolls instead (HS2-MDJCV9, superseding the drawer tab's middle truncation from HS2-8KZF59).
-Interim: when the drawer's strip is narrower than the one tab (a phone-width drawer), Kerf fits
-the tab to the strip with an end ellipsis and keeps the full label as its accessible name and
-title (Kerf KF-0M3ZPT) until Kerf ships content-sized tabs (KF-NC70QT). The
+When the drawer's strip is narrower than the one tab (a phone-width drawer), the tab keeps its
+full width and the strip pans through it (Kerf `allocation="content"`, KF-NC70QT, HS2-RDF0YF). The
 Project grid tile's `project › label` caption ellipsizes the middle of its label and keeps
 everything after the last `: ` (the role, or for a run suffix only its run tail, which still fits
 a phone-width caption; HS2-M4YJM4), through Kerf `Text`

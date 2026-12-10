@@ -14,6 +14,7 @@ import { type SearchFieldModel } from '@kerfjs/ui/search-field-model';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { TabBar } from '@kerfjs/ui/tab-bar';
 import { TabBarItem } from '@kerfjs/ui/tab-bar-item';
+import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import type { ReadonlySignal } from 'kerfjs';
 import type { SafeHtml } from 'kerfjs/jsx-runtime';
@@ -274,6 +275,10 @@ export function TerminalDrawer({
     // Let the expanded search field, Clear, and Hide keep their room in a compact rail (HS2-HT9ESB).
     showRailPrepareText = selectedSession?.alive && !mobile && !(search?.open && search.countCompact),
     searchBar = focusMode && focusSearch && Boolean(search) && Boolean(selectedSession),
+    // HS2-RDF0YF: as with a terminal, a mobile AI chat takes text only full screen. Its composer's focus
+    // enters the same focus mode; outside it the rail drops the chat's own controls (read-only drawer).
+    chatFocus = focusMode && Boolean(selectedChat),
+    terminalFocus = focusMode && !selectedChat,
     gridSize = terminalGridContentSize(width, height),
     sessionsById = new Map(sessions.map((session) => [session.id, session])),
     chatsById = new Map(chatTabs.map((chat) => [chat.id, chat])),
@@ -532,6 +537,11 @@ export function TerminalDrawer({
               activation="manual"
               // Kerf beta.99 keeps snap end room inside the strip (KF-3Q98FJ, HS2-3P7TZV).
               snapTabs
+              // Every tab keeps its natural width (icon, full name, status, close) even when it is wider
+              // than the whole strip; the strip reveals the selected tab's start and pans through it.
+              // Intrinsic allocation fit such a tab to the strip, so a phone chat tab lost its name
+              // (HS2-RDF0YF, Kerf KF-NC70QT; supersedes HS2-MDJCV9's interim strip-width cut).
+              allocation="content"
               // Kerf beta.123 removed pinned tabs (KF-K6GKN3): the fixed Project grid control lives in the
               // leading zone outside the scrolling tablist, pressed while the grid view shows (HS2-T8SPNP).
               leading={
@@ -596,7 +606,7 @@ export function TerminalDrawer({
               }
               end={
                 <>
-                  {selectedChat?.toolbar}
+                  {!mobile && selectedChat?.toolbar}
                   {selectedSession && search && phoneSearch && (
                     // Phone Search (HS2-7HPXCY): full screen with the search bar. Pressed while a search
                     // with a query keeps its highlights in the terminal after Exit.
@@ -724,6 +734,29 @@ export function TerminalDrawer({
           )}
         </header>
       )}
+      {chatFocus && selectedChat && (
+        // The full-screen chat's bar (HS2-RDF0YF): its controls, then Exit, like the terminal search bar.
+        <Toolbar
+          label="AI Chat Focus Controls"
+          density="compact"
+          trailing={
+            <>
+              {selectedChat.toolbar}
+              <ToolbarControlGroup size="compact" appearance="borderless" single content="mixed">
+                <button
+                  type="button"
+                  {...TERMINALS_ACTIONS.exitTerminalFocusMode.attrs}
+                  aria-label="Exit chat focus"
+                  title="Exit chat focus"
+                >
+                  <LucideIcon size="s" icon={Minimize2} name="minimize-2" />
+                  <span>Exit</span>
+                </button>
+              </ToolbarControlGroup>
+            </>
+          }
+        />
+      )}
       {searchBar && search && (
         <TerminalFocusSearch
           model={search.model}
@@ -797,10 +830,10 @@ export function TerminalDrawer({
           />
         )}
       </div>
-      {focusMode && !searchBar && focusTextSize?.keyboardVisible && focusTextSize.keyBar && (
+      {terminalFocus && !searchBar && focusTextSize?.keyboardVisible && focusTextSize.keyBar && (
         <TerminalKeyBar {...focusTextSize.keyBar} />
       )}
-      {focusMode && !searchBar && focusTextSize && !focusTextSize.keyboardVisible && (
+      {terminalFocus && !searchBar && focusTextSize && !focusTextSize.keyboardVisible && (
         // Glass gives the forced-dark toolbar controls a readable backing over either terminal theme
         // (HS2-TDWK2Q). The key bar's Fn row carries text size and clipboard when the keyboard is up.
         <FloatingToolbar
@@ -856,7 +889,7 @@ export function TerminalDrawer({
           </ToolbarControlGroup>
         </FloatingToolbar>
       )}
-      {focusMode && !searchBar && (
+      {terminalFocus && !searchBar && (
         <FloatingToolbar label="Terminal Focus Exit" position="top-end" safeAreaInsets>
           <ToolbarControlGroup single content="mixed" shape="pill" material="glass">
             <button

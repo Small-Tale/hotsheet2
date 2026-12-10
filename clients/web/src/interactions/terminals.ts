@@ -97,6 +97,10 @@ import { wireTopLayerOverlays } from '../top-layer-overlay';
 import { data } from './dom';
 import { type Control, type Project } from './types';
 
+/** The drawer AI chat's composer while the chat is not full screen (HS2-RDF0YF). */
+const DRAWER_CHAT_COMPOSER_OUTSIDE_FOCUS =
+  '[data-component="terminal-drawer"][data-mode="ai-chat"][data-focus-mode="false"] .ai-conversation__composer textarea';
+
 /** Live application bindings used by this handler group. */
 export interface TerminalInteractionsDependencies {
   readonly terminalDrawerBounds: Signal<{ width: number; height: number }>;
@@ -302,6 +306,16 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
       enterMobileTerminalFocus(viewport.dataset.terminalId!);
     }),
   );
+  // HS2-RDF0YF: as with a terminal, a mobile drawer AI chat takes text only full screen, so focusing its
+  // composer enters focus mode with the chat (the transition ignores a non-mobile layout). A tap or
+  // keystroke in a composer that already held focus (for example across the breakpoint) enters too.
+  const enterChatFocus = () => {
+    const chatId = terminalDrawerSelected.peek();
+    if (chatId) enterMobileTerminalFocus(chatId);
+  };
+  lifetime.add(delegate(document.body, 'focusin', DRAWER_CHAT_COMPOSER_OUTSIDE_FOCUS, enterChatFocus));
+  lifetime.add(delegate(document.body, 'click', DRAWER_CHAT_COMPOSER_OUTSIDE_FOCUS, enterChatFocus));
+  lifetime.add(delegate(document.body, 'input', DRAWER_CHAT_COMPOSER_OUTSIDE_FOCUS, enterChatFocus));
   lifetime.add(
     delegate(document.body, 'click', TERMINALS_ACTIONS.exitTerminalFocusMode.selector, () => {
       terminalModifiers.value = NO_TERMINAL_MODIFIERS;
@@ -326,6 +340,9 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
         return;
       }
       if (current && drawer?.dataset.mode === 'dedicated' && terminalId) focusDrawerTab(current.id, terminalId);
+      // A full-screen chat returns focus to its drawer tab too (HS2-RDF0YF).
+      const chatId = terminalDrawerSelected.peek();
+      if (current && drawer?.dataset.mode === 'ai-chat' && chatId) focusDrawerTab(current.id, chatId);
     }),
   );
   lifetime.add(

@@ -775,7 +775,8 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   shrink-then-scroll; HS2-08P0V5 for remote `<host> · <project>` names). Interim: a tab wider than
   the whole strip (for example one tab at 1024px with the drawer grid open) still takes the strip's
   width, ellipsizes there, and shows its full name as the tab's title on hover (Kerf KF-0M3ZPT)
-  until Kerf ships content-sized tabs (KF-NC70QT).
+  until the project strip adopts Kerf's content allocation (KF-NC70QT shipped; HS2-JS47HP; the
+  drawer strip already uses it, HS2-RDF0YF).
   Add project stays immediately after the last project tab;
   only when the tabs overflow and the strip shrinks and scrolls does it end up beside the
   ticket-view action (HS2-NE8JBS). While the project tabs overflow the strip, the strip first folds
@@ -3429,7 +3430,13 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   The conversation's model/effort selector and native Save/Stop buttons render through
   `AIConversationToolbar`: in the dialog's header toolbar, and, for a bottom-drawer chat, in
   the drawer's tab toolbar beside its own actions. The embedded drawer chat has no title bar
-  or settings row of its own, since its tab already names it (HS2-DMH8MX, HS2-59F7WK). The
+  or settings row of its own, since its tab already names it (HS2-DMH8MX, HS2-59F7WK). On the
+  mobile layout the drawer chat is read-only, as a drawer terminal is: its tab toolbar omits the
+  chat's controls, and focusing its composer opens the chat full screen through the drawer's
+  focus mode (HS2-JQPRXV). The full-screen chat shows a compact bar with the chat's controls and
+  **Exit**. Text is entered only there; Exit returns to the drawer with focus on the chat's tab
+  and keeps the draft. Desktop and tablet-landscape layouts keep the controls in the rail and
+  never enter focus mode (HS2-RDF0YF). The
   selector combines the brain icon, current model, and disclosure in an evenly padded dropdown
   trigger; the current effort stays in its menu rather than the header label (HS2-XWSXWD,
   HS2-PP5ZN7, HS2-Q800AX, HS2-KSBXXG). Its popup opens upward from the drawer and downward
@@ -5132,7 +5139,7 @@ The tap-to-focus full screen also offers Search in its floating controls, which 
 Tapping the terminal while the bar is open keeps it; another terminal starts without it. Widening to
 the desktop layout ends full screen, and a search typed in the bar continues in the rail's field with
 the focus. Tablets and desktops keep the rail field. A long query still wraps the field
-and widens Kerf's end zone beyond the field's width (Kerf gap `KF-X9A8X9`). Whenever the drawer tab strip's fit changes (a resize, or the extra rail controls), the selected drawer tab is scrolled back into view through Kerf's `onFitChange` report. The strip snaps to tab starts, so a clipped selected tab is aligned at its own start (its snap position) rather than its nearest edge, which the snap would otherwise settle on an earlier tab and leave the selected one cut off (HS2-R7ATJS, Kerf gap `KF-10VP2S`). Its grid tab
+and widens Kerf's end zone beyond the field's width (Kerf gap `KF-X9A8X9`). Whenever the drawer tab strip's fit changes (a resize, or the extra rail controls), the selected drawer tab is scrolled back into view through Kerf's `onFitChange` report. The strip snaps to tab starts, so a clipped selected tab is aligned at its own start (its snap position) rather than its nearest edge, which the snap would otherwise settle on an earlier tab and leave the selected one cut off (HS2-R7ATJS, Kerf gap `KF-10VP2S`). A drawer tab wider than the whole strip (an AI chat at phone width, beside its model control, Save and Hide) keeps its natural width through Kerf's `TabBar allocation="content"`: the strip reveals the tab's start (icon and the start of its name) and the user pans through the rest, so the tab is never cut to a nameless sliver (HS2-RDF0YF, Kerf `KF-NC70QT`). Whether the rail yields room when the selected tab is short is open (HS2-H7XHE4). Its grid tab
 never shrinks when terminal tabs consume the available width. The shared Kerf tab strip sizes to
 its tabs until the rail is exhausted, then scrolls horizontally; its growing trailing slot keeps
 the explicit quiet pill-shaped plus action immediately after the last tab and the drawer action

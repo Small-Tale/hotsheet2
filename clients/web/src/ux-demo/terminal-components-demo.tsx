@@ -157,6 +157,30 @@ export function TerminalDrawerSettings() {
   );
 }
 
+/** A drawer chat tab with its toolbar, for the mobile read-only and full-screen variants (HS2-RDF0YF). */
+function demoChatTab() {
+  return {
+    id: 'mobile-chat',
+    name: 'Claude chat',
+    tool: 'Claude',
+    content: <p>Claude finished the synthetic task.</p>,
+    toolbar: (
+      <AIConversationToolbar
+        open
+        presentation="embedded"
+        tool="Claude"
+        messages={[{ id: 'answer', role: 'assistant', content: 'Done.', status: 'completed' }]}
+        draft=""
+        busy={false}
+        interruptible={false}
+        model="opus"
+        models={[{ id: 'opus', label: 'Opus' }]}
+        canChangeModel
+      />
+    ),
+  };
+}
+
 export function TerminalDrawerDemo() {
   const shell = {
     id: 'shell',
@@ -551,6 +575,44 @@ export function TerminalDrawerDemo() {
       </CatalogExample>
       {focusVariant('Phone focus mode', false, 560)}
       {focusVariant('Phone focus mode, keyboard presented', true, 360)}
+      {/* A mobile drawer chat is read-only: the rail drops its controls, and its composer's focus opens
+          it full screen with them and Exit (HS2-RDF0YF). */}
+      <CatalogExample label="Mobile AI Chat, Read-Only" viewport={{ width: 'compact', frame: 'solid' }}>
+        <TerminalDrawer
+          projectId="demo-chat-mobile"
+          projectName="Demo project"
+          sessions={[]}
+          chatTabs={[demoChatTab()]}
+          width={390}
+          height={96}
+          fitAcross={2}
+          fitHigh={2}
+          selectedId="mobile-chat"
+          mobile
+        />
+      </CatalogExample>
+      <CatalogExample
+        label="Mobile AI Chat, Full Screen"
+        viewport={{ width: 'compact', frame: 'solid', overflow: 'hidden' }}
+        rootAttributes={{ 'data-demo-scope': 'terminal-drawer-focus-demo' }}
+      >
+        <div class="terminal-drawer-focus-demo__stage" style="height:360px">
+          <TerminalDrawer
+            projectId="demo-chat-focus"
+            projectName="Demo project"
+            sessions={[]}
+            chatTabs={[demoChatTab()]}
+            width={390}
+            height={360}
+            fitAcross={2}
+            fitHigh={2}
+            selectedId="mobile-chat"
+            mobile
+            focusMode
+            focusViewport={{ left: 0, top: 0, width: 390, height: 360 }}
+          />
+        </div>
+      </CatalogExample>
       <TerminalBulkInputDialog state={bulkInputDemo.value} />
     </>
   );

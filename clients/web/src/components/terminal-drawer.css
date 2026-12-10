@@ -24,6 +24,11 @@
   height: calc(var(--terminal-focus-height) - env(safe-area-inset-top));
   background: var(--hs-terminal-background);
 }
+/* A full-screen AI chat (HS2-RDF0YF) keeps the chat's surface, not the terminal's background. */
+.terminal-drawer[data-focus-mode='true'][data-mode='ai-chat'],
+.terminal-drawer[data-focus-mode='true'][data-mode='ai-chat']::before {
+  background: var(--wa-color-surface-default);
+}
 /* Black out the whole viewport behind the focused terminal so the app never shows around it —
    e.g. below the terminal above the iOS keyboard (HS2-JQPRXV). The backdrop lives in the drawer's
    own z-index:200 stacking context, so it covers all app content yet stays behind the terminal. */
