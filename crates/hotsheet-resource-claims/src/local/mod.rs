@@ -206,7 +206,7 @@ impl LocalBackend {
         // Creating the namespace directory here keeps the lock file and the waiter
         // registration under one owner-only directory.
         drop(store.lock(true)?);
-        Waiter::register(&store.waiters_dir(), deadline_ms)?.ok_or_else(|| {
+        Waiter::register(&store.waiters_dir(), deadline_ms, self.clock.now_ms())?.ok_or_else(|| {
             ClaimError::Capacity(format!(
                 "namespace '{namespace}' already has {} waiters",
                 waiters::MAX_WAITERS
@@ -348,7 +348,18 @@ impl ClaimBackend for LocalBackend {
         validate_metadata(&request.metadata)?;
         // Register before the first attempt: a release that lands between the attempt
         // and the sleep must find this waiter.
-        let waiter = self.register_waiter(target.namespace(), deadline.backend_ms)?;
+        let waiter = match self.register_waiter(target.namespace(), deadline.backend_ms) {
+            Ok(waiter) => waiter,
+            // HS2-TG1ZPK: a full waiter registry refuses only a caller that would have to
+            // wait. A free resource is taken at once, as an acquire without a wait would.
+            Err(ClaimError::Capacity(reason)) => {
+                return match self.acquire(target, request) {
+                    Err(ClaimError::HeldBy { .. }) => Err(ClaimError::Capacity(reason)),
+                    other => other,
+                };
+            }
+            Err(error) => return Err(error),
+        };
         loop {
             let holder = match self.acquire(target, request) {
                 Err(ClaimError::HeldBy { holder }) => holder,

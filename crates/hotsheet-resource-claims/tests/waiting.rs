@@ -423,3 +423,75 @@ fn hs2_2w2ptx_a_cancel_ends_a_parked_wait_and_only_that_wait() {
         WaitOutcome::Free
     );
 }
+
+/// HS2-TG1ZPK: 256 waiters SIGKILLed while they waited leave their registrations, and the
+/// holder's lease lapses instead of being released, so no release ever cleans them up. A
+/// minute past their deadlines they no longer count: a waiting acquire of the free resource
+/// succeeds, and so does a wait on a held one. Live registrations still fill the namespace,
+/// yet a full namespace refuses only a caller that would have to wait.
+#[test]
+fn hs2_tg1zpk_crashed_waiters_past_their_grace_never_fill_the_namespace() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(ManualClock::new(1_000_000_000));
+    let backend = LocalBackend::new(
+        dir.path().join("resource-claims"),
+        clock.clone(),
+        Arc::new(StaticKeyProvider::new(ClaimKey::from_bytes([3; 32]))),
+    );
+    let vm = target("vms/mac-1");
+    // Create the namespace (and its waiters directory) with a lease that will lapse.
+    backend
+        .acquire(&vm, &AcquireRequest::new(Duration::from_secs(60)))
+        .unwrap();
+    let waiters = dir.path().join("resource-claims/namespaces/vms/waiters");
+    std::fs::create_dir_all(&waiters).unwrap();
+    let crash = |deadline_ms: u64, count: usize| {
+        for index in 0..count {
+            std::fs::write(
+                waiters.join(format!("crashed-{deadline_ms}-{index}")),
+                format!("9 {deadline_ms}"),
+            )
+            .unwrap();
+        }
+    };
+    let now = 1_000_000_000;
+    crash(now + 600_000, 256);
+    // Hours later: the lease lapsed long ago and every crashed waiter is past its grace.
+    clock.set_ms(now + 3 * 3600 * 1000);
+    let grant = backend
+        .acquire_wait(
+            &vm,
+            &AcquireRequest::new(Duration::from_secs(300)),
+            Duration::from_secs(60),
+        )
+        .expect("crashed waiters past their grace do not count");
+    assert_eq!(
+        registrations(dir.path()),
+        0,
+        "the crashed registrations were removed"
+    );
+
+    // Live waiters still fill the namespace: a held resource refuses one more waiter.
+    let later = now + 3 * 3600 * 1000;
+    crash(later + 600_000, 256);
+    let refused = backend
+        .acquire_wait(
+            &target("vms/mac-2"),
+            &AcquireRequest::new(LONG),
+            Duration::from_secs(60),
+        )
+        .map(|_| ())
+        .err();
+    assert!(
+        refused.is_none(),
+        "a free resource is taken at once even with a full registry"
+    );
+    let held = backend.acquire_wait(&vm, &AcquireRequest::new(LONG), Duration::from_secs(60));
+    assert_eq!(
+        held.unwrap_err().code(),
+        "capacity",
+        "the limit applies to live waiters"
+    );
+    assert_eq!(registrations(dir.path()), 256);
+    drop(grant);
+}

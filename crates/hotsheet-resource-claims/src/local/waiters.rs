@@ -25,13 +25,15 @@ pub(crate) struct Waiter {
 
 impl Waiter {
     /// Publish a waiter that stops waiting at `deadline_ms` (backend clock).
-    /// `Ok(None)` means the namespace already has [`MAX_WAITERS`] waiters.
-    pub(crate) fn register(dir: &Path, deadline_ms: u64) -> io::Result<Option<Self>> {
+    /// `Ok(None)` means the namespace already has [`MAX_WAITERS`] live waiters.
+    ///
+    /// HS2-TG1ZPK: a registration left by a crashed waiter is removed here once it is a
+    /// minute past its own deadline, before counting, so it never holds a place against the
+    /// limit for longer than that. Before, only a release's [`wake_all`] removed it, and a
+    /// namespace whose holders let their leases lapse kept refusing every waiter.
+    pub(crate) fn register(dir: &Path, deadline_ms: u64, now_ms: u64) -> io::Result<Option<Self>> {
         fs::create_dir_all(dir)?;
-        let registered = fs::read_dir(dir)?
-            .filter_map(Result::ok)
-            .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
-            .count();
+        let registered = live_registrations(dir, now_ms)?.len();
         if registered >= MAX_WAITERS {
             return Ok(None);
         }
@@ -132,14 +134,17 @@ impl Drop for Waiter {
     }
 }
 
-/// Wake every registered waiter once, and drop registrations long past their deadline.
-pub(crate) fn wake_all(dir: &Path, now_ms: u64) -> io::Result<()> {
+/// HS2-TG1ZPK: the ports of the live registrations in `dir`. A registration that cannot be
+/// read, or that is more than [`STALE_GRACE_MS`] past its own deadline, belongs to a waiter
+/// that crashed; it is removed. Records are published whole (staged under a `.` name), so an
+/// unreadable record is never one still being written.
+fn live_registrations(dir: &Path, now_ms: u64) -> io::Result<Vec<u16>> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(error),
     };
-    let mut sender = None;
+    let mut ports = Vec::new();
     for entry in entries.filter_map(Result::ok) {
         if entry.file_name().to_string_lossy().starts_with('.') {
             continue;
@@ -158,13 +163,21 @@ pub(crate) fn wake_all(dir: &Path, now_ms: u64) -> io::Result<()> {
             let _ = fs::remove_file(&path); // best-effort cleanup
             continue;
         }
-        if sender.is_none() {
-            sender = Some(UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?);
-        }
-        if let Some(sender) = &sender {
-            // A waiter that already left has closed its port; that is not a failure.
-            let _ = sender.send_to(b"w", (Ipv4Addr::LOCALHOST, port));
-        }
+        ports.push(port);
+    }
+    Ok(ports)
+}
+
+/// Wake every registered waiter once, and drop registrations long past their deadline.
+pub(crate) fn wake_all(dir: &Path, now_ms: u64) -> io::Result<()> {
+    let ports = live_registrations(dir, now_ms)?;
+    if ports.is_empty() {
+        return Ok(());
+    }
+    let sender = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    for port in ports {
+        // A waiter that already left has closed its port; that is not a failure.
+        let _ = sender.send_to(b"w", (Ipv4Addr::LOCALHOST, port));
     }
     Ok(())
 }
@@ -227,7 +240,9 @@ mod tests {
     #[test]
     fn hs2_h9dng6_a_real_waiter_parks_for_its_timeout_or_until_woken() {
         let dir = tempfile::tempdir().unwrap();
-        let waiter = Waiter::register(dir.path(), u64::MAX / 2).unwrap().unwrap();
+        let waiter = Waiter::register(dir.path(), u64::MAX / 2, 0)
+            .unwrap()
+            .unwrap();
         let timeout = Duration::from_millis(150);
         let started = Instant::now();
         waiter.park(timeout).unwrap();
@@ -237,5 +252,52 @@ mod tests {
         let started = Instant::now();
         waiter.park(Duration::from_secs(60)).unwrap();
         assert!(started.elapsed() < Duration::from_secs(30));
+    }
+
+    /// A crashed waiter's record: a closed port and a deadline.
+    fn crashed(dir: &Path, deadline_ms: u64) {
+        fs::write(
+            dir.join(ulid::Ulid::new().to_string()),
+            format!("9 {deadline_ms}"),
+        )
+        .unwrap();
+    }
+
+    /// HS2-TG1ZPK: crashed registrations a minute past their deadline stop counting at
+    /// registration, without any release; live and still-graced ones keep counting.
+    #[test]
+    fn hs2_tg1zpk_register_purges_crashed_waiters_before_counting() {
+        let dir = tempfile::tempdir().unwrap();
+        let waiters = dir.path().join("waiters");
+        fs::create_dir_all(&waiters).unwrap();
+        let now = 10_000_000;
+        for _ in 0..MAX_WAITERS {
+            crashed(&waiters, now - STALE_GRACE_MS - 1);
+        }
+        fs::write(waiters.join("garbled"), "not a record").unwrap();
+        let waiter = Waiter::register(&waiters, now + 60_000, now).unwrap();
+        assert!(waiter.is_some(), "expired registrations do not count");
+        assert_eq!(
+            fs::read_dir(&waiters).unwrap().count(),
+            1,
+            "they were removed"
+        );
+        drop(waiter);
+
+        // Within the grace a crashed registration still counts, as does a live one.
+        for _ in 0..MAX_WAITERS {
+            crashed(&waiters, now - STALE_GRACE_MS);
+        }
+        assert!(
+            Waiter::register(&waiters, now + 60_000, now)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            Waiter::register(&waiters, now + 60_000, now + 1)
+                .unwrap()
+                .is_some(),
+            "one millisecond later they are past the grace"
+        );
     }
 }

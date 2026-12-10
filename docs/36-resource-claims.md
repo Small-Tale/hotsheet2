@@ -180,7 +180,10 @@ clock is the machine's clock (injectable in tests).
   remainder instead of re-reading state, so only a datagram or the planned instant
   costs a read (HS2-H9DNG6). A datagram carries no information: a woken waiter re-reads the state, so a stray datagram costs
   one read. A namespace accepts at most 256 waiters at a time, and a registration left
-  by a crashed waiter is removed a minute after that waiter's own deadline.
+  by a crashed waiter is removed a minute after that waiter's own deadline: each new
+  registration removes such entries before it counts, so crashed waiters never fill the
+  namespace even when no release follows. A full namespace refuses only a waiting acquire
+  that would have to wait; one whose resource is free takes it at once (HS2-TG1ZPK).
 - **Crash with a held lease.** The lease stays until its expiry and then lapses. If the
   crashed task returns with its old token after someone else acquired, it is
   `not_holder`.
