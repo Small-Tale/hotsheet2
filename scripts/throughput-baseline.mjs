@@ -12,6 +12,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { GATE_EVENTS } from './ci-gate.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 
 const NOTE = /<!-- hotsheet:note:begin (\S+) ([^>]*?)-->\n?([\s\S]*?)<!-- hotsheet:note:end -->/g;
@@ -137,7 +138,7 @@ export function requiredRun(run) {
   return (
     run.workflowName === 'CI' &&
     run.headBranch === 'main' &&
-    run.event === 'push' &&
+    GATE_EVENTS.has(run.event) &&
     /^[a-f0-9]{40}$/.test(run.headSha) &&
     Number.isInteger(run.databaseId) &&
     finite(Date.parse(run.createdAt))

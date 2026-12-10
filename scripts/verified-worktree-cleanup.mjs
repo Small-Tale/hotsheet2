@@ -597,8 +597,6 @@ function greenCi(project, shipping, run) {
         'main',
         '--workflow',
         'CI',
-        '--event',
-        'push',
         '--limit',
         '100',
         '--json',

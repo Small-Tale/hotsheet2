@@ -14,6 +14,10 @@ const MAX_SCAN_LINE = 256;
 const COVERAGE_RUN_FIELDS = 'conclusion,status,headBranch,event,workflowName,headSha,databaseId,createdAt,url';
 
 // HS2-GT57BQ: a ci-staged project's integration branch runs the same CI workflow.
+// HS2-WKEN4X: every `CI` run is a full run. Main gets it from `workflow_dispatch` (the
+// `CI quick` cadence job dispatches it at most every two hours) or, before that change, a push;
+// `CI quick` runs only the cheap jobs and is never a gate.
+export const GATE_EVENTS = new Set(['push', 'workflow_dispatch']);
 const BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 
 export function latestGreenRun(value, branch = 'main') {
@@ -24,7 +28,7 @@ export function latestGreenRun(value, branch = 'main') {
       run.conclusion === 'success' &&
       run.status === 'completed' &&
       run.headBranch === branch &&
-      run.event === 'push' &&
+      GATE_EVENTS.has(run.event) &&
       run.workflowName === 'CI' &&
       typeof run.headSha === 'string' &&
       SHA.test(run.headSha) &&
@@ -357,8 +361,6 @@ export async function gateStatus({
       branch,
       '--workflow',
       'CI',
-      '--event',
-      'push',
       ...selection,
       '--limit',
       '20',
@@ -449,8 +451,6 @@ export function reportLatestRun({ branch = 'main', run = command } = {}) {
       branch,
       '--workflow',
       'CI',
-      '--event',
-      'push',
       '--limit',
       '1',
       '--json',
@@ -496,11 +496,11 @@ async function main(args) {
   const result = await gateStatus(options);
   if (!result.green) {
     if (options.runId !== undefined) {
-      console.error(`CI run ${options.runId} is ineligible as a successful ${options.branch} push gate.`);
+      console.error(`CI run ${options.runId} is ineligible as a successful ${options.branch} full CI gate.`);
       process.exitCode = 1;
       return;
     }
-    console.log(`No completed successful ${options.branch} push CI run found in the recent or success-filtered list.`);
+    console.log(`No completed successful ${options.branch} full CI run found in the recent or success-filtered list.`);
     return;
   }
   const label = options.runId === undefined ? 'Last green' : 'Verified';

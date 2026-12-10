@@ -1,7 +1,9 @@
 //! The GitHub Actions watch source (HS2-3R9V0R): one watch Job follows the CI gate of one
 //! commit, with the semantics of `scripts/ci-gate.mjs status --covers <sha>`. The gate is
-//! green when a successful push run of the workflow on the shipping branch has the commit
-//! as its head or as an ancestor of its head.
+//! green when a successful push or `workflow_dispatch` run of the workflow on the shipping
+//! branch has the commit as its head or as an ancestor of its head. HS2-WKEN4X: a project whose
+//! cheap per-push workflow dispatches its full gate workflow (Hot Sheet 2's own `CI quick`)
+//! gates on that dispatched run; a scheduled or pull-request run never counts.
 //!
 //! All provider access goes through [`GithubApi`], so tests run offline with fixtures.
 
@@ -917,7 +919,7 @@ impl<A: GithubApi> WatchSource for GithubActionsSource<A> {
 
         let etag = self.jobs.get(&job.id).and_then(|c| c.runs_etag.clone());
         let path = format!(
-            "repos/{}/actions/runs?branch={}&event=push&per_page={RUNS_PER_PAGE}",
+            "repos/{}/actions/runs?branch={}&per_page={RUNS_PER_PAGE}",
             target.repo,
             query_value(&target.branch)
         );
@@ -932,7 +934,7 @@ impl<A: GithubApi> WatchSource for GithubActionsSource<A> {
                     .workflow_runs
                     .into_iter()
                     .filter(|run| {
-                        run.event.as_deref() == Some("push")
+                        matches!(run.event.as_deref(), Some("push" | "workflow_dispatch"))
                             && run.head_branch.as_deref() == Some(target.branch.as_str())
                             && run.name.as_deref() == Some(target.workflow.as_str())
                     })

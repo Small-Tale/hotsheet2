@@ -1284,7 +1284,7 @@ fast for an idle client. Two rules follow:
 - **Full-platform workflow (HS2-31RGRK) — built:** `.github/workflows/platforms.yml`
   (workflow name `Platforms`) runs the full suite daily, on manual dispatch and through
   `workflow_call` for the release flow (HS2-5PEWKJ). It never runs per commit, and
-  `scripts/ci-gate.mjs` counts only push runs of the `CI` workflow, so a platform run never
+  `scripts/ci-gate.mjs` counts only full runs of the `CI` workflow, so a platform run never
   covers a ticket's per-commit gate. Targets come from `scripts/platform-matrix.mjs`:
   `linux-x86_64` (`ubuntu-latest`), `linux-arm64` (`ubuntu-24.04-arm`), `windows-x86_64`
   (`windows-latest`), `windows-arm64` (`windows-11-arm`) and `macos-arm64` (`macos-latest`).
@@ -1378,7 +1378,8 @@ fast for an idle client. Two rules follow:
   `main`. A ticket waiting for remote verification stays Started in `final_testing`;
   its note names the run and includes `CI gate commit: <full 40-character SHA>`.
   `node scripts/ci-gate.mjs status --covers <full-sha>` reads the latest successful
-  `main` push run of the `CI` workflow. It reports whether that run contains the given
+  `main` run of the `CI` workflow, a full run from `workflow_dispatch` or (before
+  HS2-WKEN4X) a push; a `CI quick` run never counts. It reports whether that run contains the given
   commit and lists waiting tickets with explicit markers. It also reports the newest run of
   that branch to a running local Hot Sheet server, best effort (HS2-W4BC5Q,
   [32](32-notifier-plugins.md) §32.8.5). The helper is otherwise read-only:

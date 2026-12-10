@@ -496,6 +496,8 @@ test('HS2-TZ98BM selects the newest green main push runs and names them in ascen
   assert.deepEqual(selectRuns(runs, 2), [35, 30]);
   assert.deepEqual(selectRuns(runs, 9), [35, 30, 20]);
   assert.equal(timingSource([35, 30, 20]), 'median first-attempt duration from main CI runs 20 30 35');
+  // HS2-WKEN4X: main's Playwright shards now run only in dispatched full CI runs.
+  assert.deepEqual(selectRuns([...runs, { databaseId: 60, conclusion: 'success', event: 'workflow_dispatch', headBranch: 'main' }, { databaseId: 70, conclusion: 'success', event: 'schedule', headBranch: 'main' }], 2), [60, 35]);
 });
 
 function fakeGh(progressByRun, listed) {

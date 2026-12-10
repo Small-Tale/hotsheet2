@@ -23,7 +23,7 @@ const SHA: &str = "1111111111111111111111111111111111111111";
 const FIX: &str = "2222222222222222222222222222222222222222";
 const OLD: &str = "0000000000000000000000000000000000000000";
 const POLL_MS: u64 = 100;
-const RUNS: &str = "repos/acme/widgets/actions/runs?branch=main&event=push&per_page=30";
+const RUNS: &str = "repos/acme/widgets/actions/runs?branch=main&per_page=30";
 
 #[derive(Clone)]
 struct Route {
@@ -553,9 +553,12 @@ fn a_commit_the_provider_does_not_know_yet_waits_for_its_run() {
     let mut other_branch = run(11, SHA, "completed", Some("success"));
     other_branch["head_branch"] = json!("integration");
     let mut other_event = run(12, SHA, "completed", Some("success"));
-    other_event["event"] = json!("workflow_dispatch");
+    other_event["event"] = json!("schedule");
+    let mut pull_request = run(14, SHA, "completed", Some("success"));
+    pull_request["event"] = json!("pull_request");
     api.runs(vec![
         other_event,
+        pull_request,
         other_branch,
         other_workflow,
         run(5, OLD, "completed", Some("success")),
@@ -563,7 +566,10 @@ fn a_commit_the_provider_does_not_know_yet_waits_for_its_run() {
     step(&fx, &mut monitor);
     assert_eq!(fx.get(&job.id).status, Status::Waiting);
 
-    api.runs(vec![run(13, SHA, "completed", Some("success"))]);
+    // HS2-WKEN4X: a dispatched run of the gate workflow is a full gate run.
+    let mut dispatched = run(13, SHA, "completed", Some("success"));
+    dispatched["event"] = json!("workflow_dispatch");
+    api.runs(vec![dispatched]);
     api.jobs(13, vec![]);
     step(&fx, &mut monitor);
     assert_eq!(fx.get(&job.id).status, Status::Succeeded);

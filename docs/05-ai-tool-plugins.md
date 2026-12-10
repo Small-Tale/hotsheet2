@@ -3757,7 +3757,7 @@ elapsed since the first red batch in the current interval. The next result or
   serially with the same session. Single `mark` calls keep the exclusive fence, and
   `status` reports `batches.effective_strategy: serial` with the trip reason.
 - A green batch clears the breaker. So does `batch-recover --run <id> --main-commit
-<sha>` (`integration-batch.mjs recover` reads the newest green main push run). The
+<sha>` (`integration-batch.mjs recover` reads the newest green full main CI run). The
   CLI requires that run's commit to contain the last red batch push.
 
 **State, without a schema bump.** Batch state lives in a ledger beside the pool,
@@ -3918,7 +3918,9 @@ batches in CI, awaiting promotion or red, the slugs of their waiting tickets, an
 held suspects. A restarted integrator registers a new ci-staged generation and
 continues from the ledger.
 
-**CI trigger.** `.github/workflows/ci.yml` runs on `push` to `[main, integration]`.
+**CI trigger.** `.github/workflows/ci.yml` runs on `push` to `integration`, on pull
+requests and on `workflow_dispatch`. Main gets its full run by dispatch from the `CI quick`
+cadence job (HS2-WKEN4X, [34](34-development-strategies.md)).
 `scripts/ci-gate.mjs status --branch <name> [--covers <sha>]` finds the covering run on
 either branch. A project that names another staging branch adds it to its CI push
 trigger.

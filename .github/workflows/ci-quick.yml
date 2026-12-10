@@ -1,0 +1,54 @@
+# HS2-WKEN4X: per-push checks for main without the full suite on every push.
+# GitHub flagged the org after main pushes ran the full ~251 runner-minute CI about 90 times
+# a day. A push to main now runs only the cheap jobs (fmt, clippy and tests; Windows cfg;
+# live-server suites) by calling ci.yml with `quick: true`. The cadence job dispatches a full
+# `CI` run on main when none started in the last 120 minutes, and then skips the cheap jobs
+# because the full run covers them. The 2-hourly schedule dispatches one only when main's head
+# has none. A `CI quick` run is never a gate (scripts/ci-gate.mjs).
+name: CI quick
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 */2 * * *'
+
+# HS2-FFHHCX: keep only the newest pending run; a run in progress finishes.
+concurrency:
+  group: ci-quick-${{ github.ref }}
+  cancel-in-progress: false
+
+# No workflow-level permissions: the called ci.yml jobs keep the repository's default token,
+# as they had when a push ran ci.yml directly.
+jobs:
+  cadence:
+    name: CI cadence
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    outputs:
+      quick: ${{ steps.decide.outputs.quick }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Decide and dispatch the full CI run
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/ci-cadence.mjs
+
+  cheap:
+    name: cheap
+    needs: cadence
+    if: ${{ needs.cadence.outputs.quick == 'true' }}
+    uses: ./.github/workflows/ci.yml
+    with:
+      quick: true

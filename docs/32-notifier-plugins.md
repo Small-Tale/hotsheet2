@@ -686,7 +686,7 @@ public URL is needed, and the source is independent of the ticket provider.
   active row with a legacy report-only deadline also stays hidden. The next write saves `version` 2.
   An unreadable file or one of another version is ignored, and the stores start as `unavailable`.
 - **Reporters (HS2-W4BC5Q).** `node scripts/ci-gate.mjs status`, which integrators run while
-  a ticket waits in `final_testing`, reports the branch's newest `CI` push run (any status:
+  a ticket waits in `final_testing`, reports the branch's newest full `CI` run (any status:
   queued, running, passed, failed, or cancelled; GitHub conclusions such as `timed_out` count
   as failed) through `hotsheet-cli ci report` before it reads coverage. It is best effort: with
   no local server or no `gh`, nothing is reported and the gate's output and exit status are

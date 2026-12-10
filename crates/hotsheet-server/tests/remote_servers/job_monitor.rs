@@ -15,7 +15,7 @@ use std::path::Path;
 const TARGET: &str = "01ARZ3NDEKTSV4RRFFQ69G5FE9";
 const NOW: &str = "2026-10-15T00:00:00Z";
 const TOKEN: &str = "synthetic-token-for-tests";
-pub(super) const RUNS: &str = "/repos/acme/widgets/actions/runs?branch=main&event=push&per_page=30";
+pub(super) const RUNS: &str = "/repos/acme/widgets/actions/runs?branch=main&per_page=30";
 
 /// The etag version, the routes by path (etag, body), the number of requests, and a
 /// status every request is answered with instead (HS2-YADH9C: a provider outage).

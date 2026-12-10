@@ -251,6 +251,10 @@ test('HS2-34PWSK failed, pending, nonrequired and out-of-window CI cannot verify
     assert.equal(t.verifiedAt, undefined);
   }
   assert.equal(requiredRun(run(1, 30, 40)), true);
+  // HS2-WKEN4X: main's full CI run is dispatched by the CI quick cadence job.
+  assert.equal(requiredRun({ ...run(1, 30, 40), event: 'workflow_dispatch' }), true);
+  assert.equal(requiredRun({ ...run(1, 30, 40), event: 'schedule' }), false);
+  assert.equal(requiredRun({ ...run(1, 30, 40), workflowName: 'CI quick' }), false);
   assert.equal(assignmentTimeline(args({ completedAt: at(39) })).verifiedAt, undefined);
   assert.equal(assignmentTimeline(args({ assignment: { ...assignment, phase: 'ci' } })).verifiedAt, undefined);
 });

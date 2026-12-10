@@ -11,17 +11,18 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { GATE_EVENTS } from './ci-gate.mjs';
 import { checkManifest, formatManifest, progressFilesUnder, timingManifest } from './playwright-shard-plan.mjs';
 
 export const REPOSITORY = 'Small-Tale/hotsheet2';
 export const DEFAULT_RUNS = 5;
 export const MINIMUM_RUNS = 3;
 
-/** The newest `count` green push runs of `CI` on main, from `gh run list --json` output. */
+/** The newest `count` green full runs of `CI` on main (HS2-WKEN4X), from `gh run list --json` output. */
 export function selectRuns(runs, count) {
   const ids = new Set();
   for (const run of runs)
-    if (run.conclusion === 'success' && run.event === 'push' && run.headBranch === 'main')
+    if (run.conclusion === 'success' && GATE_EVENTS.has(run.event) && run.headBranch === 'main')
       ids.add(Number(run.databaseId));
   return [...ids]
     .filter((id) => Number.isSafeInteger(id) && id > 0)
@@ -73,8 +74,6 @@ export function refreshTimings({ gh, runIds = [], count = DEFAULT_RUNS, minimum 
             'ci.yml',
             '--branch',
             'main',
-            '--event',
-            'push',
             '--status',
             'success',
             '--limit',

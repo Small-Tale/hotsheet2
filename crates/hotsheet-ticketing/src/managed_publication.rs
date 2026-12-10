@@ -930,7 +930,8 @@ pub(super) fn verify(
         || !run.repository.full_name.eq_ignore_ascii_case(&code.slug)
         || run.name != "CI"
         || !matches!(run.path.as_str(), WORKFLOW | WORKFLOW_MAIN)
-        || run.event != "push"
+        // HS2-WKEN4X: main's full CI run is dispatched by the `CI quick` cadence job.
+        || !matches!(run.event.as_str(), "push" | "workflow_dispatch")
         || run.status != "completed"
         || run.conclusion != "success"
         || run.head_branch != "main"

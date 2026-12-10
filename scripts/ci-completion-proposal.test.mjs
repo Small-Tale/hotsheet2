@@ -67,6 +67,10 @@ test('HS2-1C1565 only a successful covering main push CI run is green', () => {
   assert.equal(classifyRuns([runs[1], run(11, later, 'completed', 'success', '2026-10-28T05:00:00Z')], integrated, () => 'unknown').state, 'unavailable');
   assert.equal(classifyRuns([run(12, later, 'completed', 'success', '2026-10-28T06:00:00Z')], integrated, () => { throw new Error('git unavailable'); }).state, 'unavailable');
   assert.equal(classifyRuns(null, integrated, covers).state, 'unavailable');
+  // HS2-WKEN4X: a dispatched full CI run on main is a gate; CI quick and scheduled runs are not.
+  assert.equal(classifyRuns([run(13, later, 'completed', 'success', '2026-10-28T07:00:00Z', { event: 'workflow_dispatch' })], integrated, covers).state, 'success');
+  for (const overrides of [{ workflowName: 'CI quick' }, { event: 'schedule' }])
+    assert.equal(classifyRuns([run(14, later, 'completed', 'success', '2026-10-28T08:00:00Z', overrides)], integrated, covers).runs.length, 0);
 });
 
 function fixture({ kind = 'code', phase = 'ci', review = '', dirty = false, head = source, sourceWorktree = true, projectId } = {}) {

@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isCovered } from './ci-gate.mjs';
+import { GATE_EVENTS, isCovered } from './ci-gate.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 
 const SHA = /^[0-9a-f]{40}$/i;
@@ -88,7 +88,7 @@ export function parseTicket(markdown) {
 
 export function classifyRuns(runs, integrated, covers) {
   if (!Array.isArray(runs)) return { state: 'unavailable', runs: [], limitation: 'gh run list unavailable; run refresh again when GitHub is reachable' };
-  const mainRuns = runs.filter((run) => run.workflowName === 'CI' && run.headBranch === 'main' && run.event === 'push' && SHA.test(run.headSha) && Number.isInteger(run.databaseId));
+  const mainRuns = runs.filter((run) => run.workflowName === 'CI' && run.headBranch === 'main' && GATE_EVENTS.has(run.event) && SHA.test(run.headSha) && Number.isInteger(run.databaseId));
   const qualifying = runs
     .filter((run) => mainRuns.includes(run))
     .map((run) => {
@@ -241,7 +241,7 @@ export function collect(record, { run = command, runs } = {}) {
     evidence.sourceWorktree = worktree(project, record.sourceWorktree, record.sourceCommit, run);
     let listed = runs;
     if (listed === undefined) {
-      const result = run('gh', ['run', 'list', '--branch', 'main', '--workflow', 'CI', '--event', 'push', '--limit', '100', '--json', 'databaseId,headSha,headBranch,event,workflowName,status,conclusion,createdAt,url'], project);
+      const result = run('gh', ['run', 'list', '--branch', 'main', '--workflow', 'CI', '--limit', '100', '--json', 'databaseId,headSha,headBranch,event,workflowName,status,conclusion,createdAt,url'], project);
       try { listed = result.status === 0 ? JSON.parse(result.stdout) : null; } catch { listed = null; }
     }
     evidence.ci = classifyRuns(listed, record.integrated, (commit, head) => isCovered(commit, head, (binary, args) => run(binary, args, project)));

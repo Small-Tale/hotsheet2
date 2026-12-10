@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 const SHA: &str = "1111111111111111111111111111111111111111";
 const TOKEN: &str = "synthetic-token-for-tests";
-const RUNS: &str = "/repos/acme/widgets/actions/runs?branch=main&event=push&per_page=30";
+const RUNS: &str = "/repos/acme/widgets/actions/runs?branch=main&per_page=30";
 const JOBS: &str = "/repos/acme/widgets/actions/runs/9/jobs?per_page=100";
 const DEADLINE: Duration = Duration::from_secs(30);
 

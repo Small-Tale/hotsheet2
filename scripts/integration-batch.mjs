@@ -23,7 +23,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readBatchJournal, requireJournalMain, verifyJournalMembers, verifyJournalProof } from './batch-publication-journal.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
-import { latestGreenRun } from './ci-gate.mjs';
+import { GATE_EVENTS, latestGreenRun } from './ci-gate.mjs';
 import { normalizedMapping, recordIntegration, verifyStagedCommitRange } from './integration-record.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -177,7 +177,7 @@ export function record(options, { run = command, recordIntegrationFn = recordInt
   return { batch: batch.id, main_commit: batch.main_commit, gate_commit: gateCommit(batch), tickets: results };
 }
 
-/** The newest CI push run on main for exactly this commit, or null. */
+/** The newest full CI run (HS2-WKEN4X: push or dispatch) for exactly this commit, or null. */
 export function batchRun(runs, mainCommit) {
   if (!Array.isArray(runs)) throw new Error('gh returned a non-array CI run list');
   const matching = runs.filter(
@@ -185,7 +185,7 @@ export function batchRun(runs, mainCommit) {
       item &&
       item.headSha === mainCommit &&
       item.workflowName === 'CI' &&
-      item.event === 'push' &&
+      GATE_EVENTS.has(item.event) &&
       Number.isInteger(item.databaseId),
   );
   matching.sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
@@ -232,8 +232,8 @@ export function ci(options, { run = command, scratch } = {}) {
     staged ? batch.staging.branch : 'main',
     '--workflow',
     'CI',
-    '--event',
-    'push',
+    // HS2-WKEN4X: main's full CI run is dispatched; a staged branch's is its own push run.
+    ...(staged ? ['--event', 'push'] : []),
     '--commit',
     commit,
     '--limit',
@@ -555,8 +555,6 @@ export function recover(options, { run = command } = {}) {
     'main',
     '--workflow',
     'CI',
-    '--event',
-    'push',
     '--status',
     'success',
     '--limit',
@@ -565,7 +563,7 @@ export function recover(options, { run = command } = {}) {
     'conclusion,status,headBranch,event,workflowName,headSha,databaseId,createdAt,url',
   ]);
   const green = latestGreenRun(JSON.parse(ok(listed, 'gh run list')));
-  if (!green) return { status: 'red', reason: 'no successful main push run yet' };
+  if (!green) return { status: 'red', reason: 'no successful main CI run yet' };
   const breaker = coordination(
     options,
     ['batch-recover', ...identity(options), '--run', String(green.databaseId), '--main-commit', green.headSha],

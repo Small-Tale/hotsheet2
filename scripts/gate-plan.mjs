@@ -61,6 +61,7 @@ export const ROOT_TOOLING_TESTS = [
   'gate-review',
   'playwright-retries',
   'ci-gate',
+  'ci-cadence',
   'ci-completion-proposal',
   'verified-worktree-cleanup',
   'ci-failure-parse',

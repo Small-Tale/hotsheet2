@@ -199,7 +199,7 @@ const recordedRuns = [
     conclusion: 'success',
     status: 'completed',
     headBranch: 'main',
-    event: 'workflow_dispatch',
+    event: 'schedule',
     workflowName: 'CI',
     headSha: futureSha,
     databaseId: 4,
@@ -241,6 +241,15 @@ test('HS2-WSE3FJ never counts a daily, manual or called platform run as a per-co
   assert.equal(latestGreenRun([...platformRuns, ...recordedRuns])?.headSha, greenSha);
   const scheduledCi = { ...recordedRuns[1], event: 'schedule', headSha: futureSha, createdAt: '2026-11-03T09:00:00Z' };
   assert.equal(latestGreenRun([scheduledCi, ...recordedRuns])?.headSha, greenSha);
+});
+
+test('HS2-WKEN4X counts a dispatched full CI run on main but never a CI quick or scheduled run', () => {
+  const dispatched = { ...recordedRuns[1], event: 'workflow_dispatch', headSha: futureSha, databaseId: 30, createdAt: '2026-11-04T09:00:00Z' };
+  assert.equal(latestGreenRun([dispatched, ...recordedRuns])?.databaseId, 30);
+  const quick = { ...dispatched, workflowName: 'CI quick', event: 'push', databaseId: 31, createdAt: '2026-11-04T10:00:00Z' };
+  const scheduled = { ...dispatched, event: 'schedule', databaseId: 32, createdAt: '2026-11-04T11:00:00Z' };
+  assert.equal(latestGreenRun([quick, scheduled, ...recordedRuns])?.headSha, greenSha);
+  assert.equal(latestGreenRun([quick, scheduled, dispatched])?.databaseId, 30);
 });
 
 test('reads only listed ticket slugs and final-testing note markers', () => {
@@ -360,7 +369,8 @@ test('HS2-C7WNH7 retains older eligible successes when recent results cannot aut
     { status: 'in_progress' },
     { conclusion: 'failure' },
     { headBranch: 'other' },
-    { event: 'workflow_dispatch' },
+    { event: 'schedule' },
+    { workflowName: 'CI quick' },
     { workflowName: 'Platforms' },
     { headSha: 'short' },
     { headSha: [greenSha] },
@@ -474,7 +484,8 @@ test('HS2-GX570J rejects exact run evidence outside the selected push gate', asy
     { databaseId: runId + 1 },
     { databaseId: String(runId) },
     { headBranch: 'integration' },
-    { event: 'workflow_dispatch' },
+    { event: 'schedule' },
+    { workflowName: 'CI quick' },
     { workflowName: 'Platforms' },
     { status: 'in_progress' },
     { conclusion: 'failure' },
@@ -613,7 +624,7 @@ test('HS2-W4BC5Q reports best effort and never throws', () => {
     ]),
   };
   assert.equal(reportLatestRun({ run: fake({ gh: listed, 'hotsheet-cli': { status: 0 } }) }), true);
-  assert.deepEqual(calls[0].slice(0, 9), [
+  assert.deepEqual(calls[0].slice(0, 7), [
     'gh',
     'run',
     'list',
@@ -621,8 +632,6 @@ test('HS2-W4BC5Q reports best effort and never throws', () => {
     'main',
     '--workflow',
     'CI',
-    '--event',
-    'push',
   ]);
   assert.deepEqual(calls[1].slice(0, 5), ['hotsheet-cli', 'ci', 'report', '--status', 'in_progress']);
   // No server (the CLI fails), a gh failure, garbage output, or a throwing runner: false, no throw.

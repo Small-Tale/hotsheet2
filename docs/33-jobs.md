@@ -491,11 +491,12 @@ so it keeps its Jobs when no other monitor took them.
 A CI watch is a watch Job of kind `github-actions` that follows the **CI gate**
 of one commit. Its target is a repository, a full commit SHA, a workflow name
 (default `CI`), and a shipping branch (default `main`). The gate has the meaning
-of `scripts/ci-gate.mjs status --covers <sha>`: only push runs of that workflow on
-that branch count, and a run **covers** the commit when its head is the commit or
+of `scripts/ci-gate.mjs status --covers <sha>`: only push and `workflow_dispatch`
+runs of that workflow on that branch count (HS2-WKEN4X: Hot Sheet 2 dispatches its full
+`CI` run on main), never scheduled or pull-request runs, and a run **covers** the commit when its head is the commit or
 a descendant of it.
 
-The status command checks the 20 most recent push runs for a completed success
+The status command checks the 20 most recent runs for a completed success
 before falling back to 20 results from GitHub's success-filtered listing. Both
 pages use the same local workflow, branch, event, result and commit validation
 (HS2-C7WNH7).
@@ -528,7 +529,7 @@ summary (HS2-BDH12X), the notification (HS2-FCBYC8), and orchestration. The serv
 also starts this watch for a reported main CI run still in flight and records its
 verdict as the finished run ([32](32-notifier-plugins.md) §32.8.5, HS2-CC7TCB).
 
-**Provider access.** The monitor lists the branch's push runs and the jobs of the
+**Provider access.** The monitor lists the branch's runs and the jobs of the
 run it follows, both with conditional requests, so an unchanged answer costs no
 rate limit and writes nothing. It reads one page of up to 30 runs, then filters
 for the requested workflow; it does not follow pagination. Run jobs and artifacts

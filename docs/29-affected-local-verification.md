@@ -934,7 +934,8 @@ Each shard runs on its own runner, and runner speed alone varies by about
 node scripts/playwright-shard-timings-refresh.mjs
 ```
 
-The script lists the newest successful `CI` push runs on `main` with `gh`. It
+The script lists the newest successful full `CI` runs on `main` (push or, since
+HS2-WKEN4X, `workflow_dispatch`) with `gh`. It
 downloads each run's `playwright-progress-*` artifacts and skips runs whose
 artifacts have passed their 7-day retention. It regenerates the file from the
 five newest runs that still have progress, and fails if fewer than three do.

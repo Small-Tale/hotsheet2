@@ -284,7 +284,7 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
     };
     let provider_run = serde_json::json!({
         "id": 747, "run_attempt": 2, "name": "CI",
-        "path": ".github/workflows/ci.yml@refs/heads/main", "event": "push",
+        "path": ".github/workflows/ci.yml@refs/heads/main", "event": "workflow_dispatch",
         "status": "completed", "conclusion": "success", "head_branch": "main",
         "head_sha": code_head, "repository": { "id": 4912, "full_name": "example/widget" },
     });
@@ -306,6 +306,7 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
         ),
         ("run_attempt", serde_json::json!(1)),
         ("event", serde_json::json!("pull_request")),
+        ("event", serde_json::json!("schedule")),
         ("head_branch", serde_json::json!("other")),
         ("conclusion", serde_json::json!("failure")),
         ("path", serde_json::json!(".github/workflows/platforms.yml")),

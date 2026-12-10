@@ -36,8 +36,31 @@ checkout's repository context even when `GH_REPO` is set.
 
 Main CI keeps only the newest pending run (HS2-FFHHCX). The `CI` workflow's
 concurrency group lets a run in progress finish and replaces any run still
-queued when a newer push arrives, because the newest green run covers every
-older commit. A cancelled run is not red; the covering check reads the newest
+queued when a newer run arrives, because the newest green run covers every
+older commit.
+
+**CI cadence (HS2-WKEN4X).** GitHub flagged the organization on 2026-12-09 and
+stopped starting runs. Main had been running the full `CI` suite, about 251
+runner-minutes, about 90 times a day. A push to main now starts `CI quick`
+(`.github/workflows/ci-quick.yml`):
+
+- Its `cadence` job (`scripts/ci-cadence.mjs`) dispatches a full `CI` run on
+  main when none started in the last 120 minutes. It then skips the cheap
+  jobs, because the full run covers them.
+- Otherwise it calls `ci.yml` with `quick: true`. That runs only fmt, clippy
+  and tests, the Windows cfg clippy and the live-server suites; the WebKit
+  popup, coverage and Playwright jobs are skipped.
+- A 2-hourly schedule dispatches a full run only when main's head has none.
+- Queued, running and failed full runs count as started. A cancelled one does
+  not.
+
+Every `CI` run is full, so the gate readers accept a `CI` run on main from
+`workflow_dispatch` (or a push run from before the change) and never a
+`CI quick` run. These readers are `scripts/ci-gate.mjs`, the completion,
+cleanup, batch, throughput and shard-timing scripts, the managed-publication
+verifier and the Jobs GitHub watch.
+
+A ticket can wait up to about two hours longer for its covering green run. A cancelled run is not red; the covering check reads the newest
 green run. The `integration` branch and pull requests get one group per commit,
 so every staged SHA still has its own run.
 

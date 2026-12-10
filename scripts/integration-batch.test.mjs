@@ -300,6 +300,9 @@ test('HS2-9G0M3V recover clears the breaker only from the newest green main push
 
 test('HS2-9G0M3V helpers pick the exact batch run and build the attribution manifest', () => {
   assert.equal(batchRun([{ headSha: MAIN, workflowName: 'Platforms', event: 'push', databaseId: 1 }], MAIN), null);
+  // HS2-WKEN4X: a dispatched full CI run counts; a CI quick run never does.
+  assert.equal(batchRun([{ headSha: MAIN, workflowName: 'CI', event: 'workflow_dispatch', databaseId: 2, createdAt: '2026-11-05T00:00:00Z' }], MAIN)?.databaseId, 2);
+  assert.equal(batchRun([{ headSha: MAIN, workflowName: 'CI quick', event: 'push', databaseId: 3 }], MAIN), null);
   assert.throws(() => batchRun({}, MAIN), /non-array/);
   assert.equal(attributionManifest(batch(), 'p').tickets.length, 2);
   assert.throws(() => parseArgs(['ci', '--project', '.']), /--store/);
@@ -1195,7 +1198,8 @@ test('HS2-MRBG0T refuses unreviewed sources, stale history and unsuitable CI bef
 
 test('HS2-GT57BQ CI runs on the default staging branch the strategy and push wrapper use', () => {
   const workflow = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../.github/workflows/ci.yml'), 'utf8');
-  assert.match(workflow, /^on:\n {2}push:\n {4}branches: \[main, integration\]\n/m);
+  // HS2-WKEN4X: a main push starts `CI quick`; the full `CI` workflow still runs per staged push.
+  assert.match(workflow, /^on:\n {2}push:\n {4}branches: \[integration\]\n/m);
   const strategy = readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), '../crates/hotsheet-coordination/src/coordination/strategy.rs'),
     'utf8',
