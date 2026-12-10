@@ -396,6 +396,8 @@ impl ClaimBackend for GitRefBackend {
             .read(&Self::refname(target))
             .map_err(Self::cas_error)?;
         match marker {
+            // HS2-NPBDJV (docs/36 §36.2): 0 is never issued; it is not an older holder's token.
+            _ if fencing_token == 0 => Err(ClaimError::invalid("fencing token was never issued")),
             Some((_, m)) if m.fencing == fencing_token && m.is_live(self.clock.now_ms()) => Ok(()),
             Some((_, m)) if m.fencing > fencing_token => Err(ClaimError::NotHolder),
             Some((_, m)) if m.fencing == fencing_token => Err(ClaimError::Expired),

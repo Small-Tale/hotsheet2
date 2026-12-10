@@ -306,7 +306,10 @@ fn handle(state_dir: &Path, envelope: &Value, mode: &str) -> Value {
             let slot = &state[&target];
             let token = request["fencing_token"].as_u64().unwrap();
             let current = slot["fence"].as_u64().unwrap_or(0);
-            if current > token {
+            // HS2-NPBDJV: 0 is never issued (the first token is 1).
+            if token == 0 {
+                err("invalid", "unknown token")
+            } else if current > token {
                 err("not_holder", "a later grant exists")
             } else if current == token && live(slot, now) {
                 json!({ "ok": true, "result": {} })

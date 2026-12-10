@@ -722,6 +722,10 @@ impl ClaimBackend for ExternalBackend {
     }
 
     fn verify_fencing(&self, target: &ResourceRef, fencing_token: u64) -> Result<(), ClaimError> {
+        // HS2-NPBDJV (docs/36 §36.2): 0 is never issued, whatever a plugin would answer.
+        if fencing_token == 0 {
+            return Err(ClaimError::invalid("fencing token was never issued"));
+        }
         self.call_for(
             target,
             "verify_fencing",

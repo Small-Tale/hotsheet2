@@ -63,6 +63,7 @@ pub fn run(f: &Fixture<'_>) {
     fencing_tokens_only_grow(f);
     a_lapsed_claim_expires_for_every_reader(f);
     verify_fencing_follows_the_live_claim(f);
+    verify_fencing_refuses_a_token_never_issued(f);
     malformed_requests_are_refused(f);
     concurrent_acquirers_have_one_winner(f);
     waiting_follows_the_advertised_mechanism(f);
@@ -362,6 +363,38 @@ pub fn verify_fencing_follows_the_live_claim(f: &Fixture<'_>) {
         .verify_fencing(&target, second.claim.fencing_token)
         .unwrap_or_else(|e| fail("verify_fencing", e));
     f.backend.release(second.renewal_token.expose()).unwrap();
+}
+
+/// HS2-NPBDJV (docs/36 §36.2): a token never issued is `invalid`, whether the resource was
+/// never claimed or is held now: 0 (the first token is 1) and one past the latest issued.
+pub fn verify_fencing_refuses_a_token_never_issued(f: &Fixture<'_>) {
+    if !f.exclusive() {
+        return;
+    }
+    let never = f.target("verify-never");
+    for token in [0, 1] {
+        expect_code(
+            "verify_fencing of a never-claimed resource",
+            f.backend.verify_fencing(&never, token),
+            &["invalid"],
+        );
+    }
+    let held = f.target("verify-unissued");
+    let grant = f
+        .backend
+        .acquire(&held, &AcquireRequest::new(LEASE))
+        .unwrap();
+    for token in [0, grant.claim.fencing_token + 1] {
+        expect_code(
+            "verify_fencing of a token never issued",
+            f.backend.verify_fencing(&held, token),
+            &["invalid"],
+        );
+    }
+    f.backend
+        .verify_fencing(&held, grant.claim.fencing_token)
+        .unwrap_or_else(|e| fail("verify_fencing", e));
+    f.backend.release(grant.renewal_token.expose()).unwrap();
 }
 
 pub fn malformed_requests_are_refused(f: &Fixture<'_>) {

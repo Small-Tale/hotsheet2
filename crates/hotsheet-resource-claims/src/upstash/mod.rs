@@ -479,6 +479,12 @@ impl ClaimBackend for UpstashBackend {
     }
 
     fn verify_fencing(&self, target: &ResourceRef, fencing_token: u64) -> Result<(), ClaimError> {
+        // HS2-NPBDJV (docs/36 §36.2): the first token is 1, so 0 was never issued. The script
+        // compares it with a never-claimed resource's absent counter (0) and would answer
+        // `expired`.
+        if fencing_token == 0 {
+            return Err(ClaimError::invalid("fencing token was never issued"));
+        }
         let reply = self.eval(
             scripts::VERIFY,
             &[self.claim_key(target), self.fence_key(target)],

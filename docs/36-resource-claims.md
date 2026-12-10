@@ -72,7 +72,9 @@ taken or released the resource since; readers already see it as free.
 
 A protected resource checks the fencing token it was handed (`verify_fencing`): the live
 claim's token passes, an older token is `not_holder`, the latest token after its claim
-lapsed or was released is `expired`, and a token never issued is `invalid`.
+lapsed or was released is `expired`, and a token never issued is `invalid`. Every
+backend answers `invalid` for 0, which no backend issues, and for a resource never claimed;
+the conformance suite pins it (HS2-NPBDJV).
 
 The first fencing token is 1 for the local and Upstash backends, the acquire time in
 milliseconds for `git_ref` (§36.14), and any value above 0 for an external plugin. A
