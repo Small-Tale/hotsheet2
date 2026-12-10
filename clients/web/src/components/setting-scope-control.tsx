@@ -56,7 +56,11 @@ function scopeIcon(kind: SettingScopeKind) {
   return <LucideIcon icon={icon} name={name} />;
 }
 
-function scopeBadge(kind: SettingScopeKind, text: string, title: string) {
+/**
+ * A scope's chip face (icon, tone and text), shared with views that show where an entry comes from without
+ * the chip's menu, such as Settings › Ticket guidance (HS2-6HNKGA).
+ */
+export function settingScopeBadge(kind: SettingScopeKind, text: string, title: string) {
   return (
     <Badge tone={TONES[kind]} appearance="outline" size="compact" icon={scopeIcon(kind)} title={title}>
       {text}
@@ -76,7 +80,7 @@ export function SettingScopeControl(props: SettingScopeControlProps) {
   if (props.browser)
     return (
       <Row gap="xs" vAlign="middle" wrap rootAttributes={{ 'data-setting-scope': 'browser' }}>
-        {scopeBadge('browser', settingScopeLabel('browser'), settingScopeWhere('browser'))}
+        {settingScopeBadge('browser', settingScopeLabel('browser'), settingScopeWhere('browser'))}
       </Row>
     );
   const provenance = props.provenance,
@@ -112,7 +116,7 @@ export function SettingScopeControl(props: SettingScopeControlProps) {
     <Row gap="xs" vAlign="middle" wrap rootAttributes={{ 'data-setting-scope': state.kind, 'data-setting-key': key }}>
       <PopupMenu
         label={`${label} Storage: ${chipText}`}
-        triggerContent={scopeBadge(state.kind, chipText, settingScopeWhere(state.kind, machine))}
+        triggerContent={settingScopeBadge(state.kind, chipText, settingScopeWhere(state.kind, machine))}
         placement="bottom-start"
         disabled={disabled}
         items={items}

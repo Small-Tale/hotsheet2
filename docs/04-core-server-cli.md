@@ -2655,7 +2655,15 @@ key's feature-route side effects from the new effective value: the Trash "apply 
 and the time-zone baseline and change announcement.
 
 Admitting a key therefore means auditing its feature route first. The first entries are
-`auto_group_new_tickets`, `trash_cleanup_days`, `time_zone` and `milestone_rollup_thresholds`. `project_type` goes through
+`auto_group_new_tickets`, `trash_cleanup_days`, `time_zone` and `milestone_rollup_thresholds`.
+`auto_context` (HS2-6HNKGA) allows all three scopes and writes Shared by default. It has no
+feature route, because it is read when each ticket is served. Its provenance also carries
+`built_in`, which holds the built-in category guidance a settings view shows beside the
+layers. Other keys omit that field. `Settings::set` validates every `auto_context` write:
+the value must be a list of `{type, key, text}` entries, every key must be non-blank, and
+each `type:key` may appear once per scope. Tag keys compare case-insensitively, because
+tags match that way. The CLI and the registry route refuse a malformed or duplicate array.
+`project_type` goes through
 orchestration logic and is not listed. HS2-KGAA88 admits the other keys as each settings
 view adopts the chip. The CLI's `settings get|set --scope` remains the headless path for
 any key.

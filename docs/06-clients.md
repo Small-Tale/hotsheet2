@@ -1864,6 +1864,8 @@ commands`, and the server's command saves). Switching between Archive and Delete
   - **Project › General:** Time Zone (Shared only) shows its chip.
   - **Project › Automation:** the built-in Group new tickets rule shows its chip (HS2-Q60S9A). Hide Verified column shows This browser (HS2-KGAA88).
   - **Project › Lifecycle:** Trash retention shows its chip (HS2-KGAA88).
+  - **Project › Ticket guidance (HS2-6HNKGA):** see below. Each entry shows its own source
+    chip without a menu, because the scope is chosen in the edit dialog.
   - **App › General:** Theme and Show loading activity each show a fixed This browser badge
     below the hint (HS2-1RS1S4). These browser preferences retain their existing controls and
     storage. Theme still synchronizes the desktop window's appearance.
@@ -1876,6 +1878,47 @@ commands`, and the server's command saves). Switching between Archive and Delete
   - A move or Reset re-reads the affected view.
   - Any write to Shared with project shows the toast "Saved to Shared with project. Teammates
     get it after you commit and push." (approved: toast after a shared write).
+
+  **Project Settings › Ticket guidance (HS2-6HNKGA).** The core `auto_context` setting
+  (docs/05) has its own Project Settings entry, Design v1 choice B. The page shows:
+
+  - **Category Guidance:** the project's six ticket categories, in their usual order (choice
+    A). The built-in design categories, such as concept, revision, and asset, are hidden
+    unless a scope configures one.
+  - **Tag Guidance:** every configured tag, in alphabetical order.
+
+  Each Kerf `ListActionRow` shows:
+
+  - the guidance an AI tool receives;
+  - a chip naming its source: Built-in, Shared with project, Only on `<machine>`, or All
+    projects on `<machine>`;
+  - Off when empty text turns it off;
+  - `Overrides <scope>` when a wider scope also sets it.
+
+  Opening the row opens Edit Guidance…. Its "…" menu adds three actions:
+
+  - **Turn Off for This Project.** Interim decision: it writes empty text to the row's own
+    Shared or Only-on-machine scope, and otherwise to Shared. It never writes the machine-wide
+    scope.
+  - **Reset to `<wider scope>`** or **Reset to Built-in.**
+  - **Delete….** Only a tag with nothing wider shows it, and it asks for confirmation.
+
+  **Add Tag Guidance…** sits in the settings heading's action slot.
+
+  The Edit Guidance and Add Tag Guidance dialog has these fields:
+
+  - **Tag**, when adding. A tag that already has guidance is refused case-insensitively, and
+    the refusal names where that entry lives.
+  - **Guidance:** multi-line text.
+  - **Save To:** the three scopes. It starts at the row's own scope, or at Shared with
+    project.
+  - The read-only built-in guidance that the text replaces.
+
+  The dialog writes only on Save Guidance or Add Guidance (choice A; HS2-RE1PS6). Typing
+  updates the draft through Kerf `commitDelay`, never the server. Each action re-reads the
+  setting first and plans its per-scope array writes from that read
+  (`ticket-guidance.ts`). Moving an entry to a wider scope removes it from the narrower one,
+  as the scope chip's move does. A Shared write shows the shared-write toast.
   - A server without the registry routes leaves the server-backed controls on their feature
     routes. Browser-only preferences can show their fixed badge without the registry.
 

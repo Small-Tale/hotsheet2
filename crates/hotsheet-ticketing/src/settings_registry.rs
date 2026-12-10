@@ -51,6 +51,13 @@ pub const REGISTRY: &[SettingSpec] = &[
         scopes: SHARED_ONLY,
         default_scope: Scope::Shared,
     },
+    // Project › Ticket guidance (HS2-6HNKGA): per-category and per-tag AI guidance. Entries layer
+    // one by one, so each scope holds its own array; project workflow, Shared by default.
+    SettingSpec {
+        key: crate::auto_context::SETTING_KEY,
+        scopes: ALL,
+        default_scope: Scope::Shared,
+    },
     SettingSpec {
         key: crate::milestone_rollup::THRESHOLDS_SETTING,
         scopes: SHARED_ONLY,
@@ -149,6 +156,17 @@ pub struct SettingProvenance {
     /// The most specific layer that sets the key; absent means the built-in default.
     pub source: Option<Scope>,
     pub layers: SettingLayers,
+    /// The value that applies when no layer sets the key, for keys whose default is data the
+    /// settings view shows (HS2-6HNKGA: the built-in `auto_context` guidance); absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub built_in: Option<Value>,
+}
+
+/// The built-in value a settings view shows beside the layers, if the key has one (HS2-6HNKGA).
+fn built_in(key: &str) -> Option<Value> {
+    (key == crate::auto_context::SETTING_KEY)
+        .then(|| serde_json::to_value(crate::auto_context::defaults()).ok())
+        .flatten()
 }
 
 /// The provenance of `spec`'s key from the three layer maps (Global < Shared < Local).
@@ -179,6 +197,7 @@ pub fn provenance_from_maps(
         effective,
         source,
         layers,
+        built_in: built_in(spec.key),
     }
 }
 
@@ -283,6 +302,26 @@ mod tests {
                 l.get("trash_cleanup_days").cloned()
             );
         }
+    }
+
+    #[test]
+    fn hs2_6hnkga_auto_context_reports_its_built_in_guidance_and_others_report_none() {
+        let none = Map::new();
+        let guidance = provenance_from_maps(spec("auto_context").unwrap(), &none, &none, &none);
+        assert_eq!(
+            guidance.built_in,
+            Some(serde_json::to_value(crate::auto_context::defaults()).unwrap())
+        );
+        assert_eq!(guidance.default_scope, Scope::Shared);
+        assert_eq!(guidance.scopes, ALL);
+        let trash = provenance_from_maps(spec("trash_cleanup_days").unwrap(), &none, &none, &none);
+        assert_eq!(trash.built_in, None);
+        assert!(
+            serde_json::to_value(&trash)
+                .unwrap()
+                .get("built_in")
+                .is_none()
+        );
     }
 
     #[test]

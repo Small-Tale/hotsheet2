@@ -45,6 +45,8 @@ import { StandbySettings, type StandbySettingsProps } from './standby-settings';
 import { TerminalMemorySettings, type TerminalMemorySettingsProps } from './terminal-memory-settings';
 import { ThemePicker } from './theme-picker';
 import { TicketGroupSettings, type TicketGroupSettingsProps } from './ticket-group-settings';
+import { TicketGuidanceDialog, type TicketGuidanceDialogProps } from './ticket-guidance-dialog';
+import { TicketGuidanceSettings, type TicketGuidanceSettingsProps } from './ticket-guidance-settings';
 import { TicketSourcesSettings, type TicketSourcesSettingsProps } from './ticket-sources-settings';
 import { type TrashRetentionDraft, type TrashRetentionFeedback, TrashSettings } from './trash-settings';
 
@@ -100,6 +102,8 @@ export interface SettingsWorkspaceProps {
     addBackupDialog?: AiBackupDialogState;
   };
   guidance?: GuidanceSettingsProps;
+  /** Project Settings › Ticket guidance (HS2-6HNKGA): the rows and the Edit/Add Guidance dialog. */
+  ticketGuidance?: TicketGuidanceSettingsProps & { dialog?: TicketGuidanceDialogProps };
   commands: CommandSettingsEditorProps;
   lifecycle: { days: number; feedback?: TrashRetentionFeedback; draft?: TrashRetentionDraft };
   terminals: ProjectSwitchFeedback;
@@ -175,6 +179,7 @@ export function SettingsWorkspace({
   accounts,
   ai,
   guidance,
+  ticketGuidance = {},
   commands,
   lifecycle,
   terminals,
@@ -218,6 +223,12 @@ export function SettingsWorkspace({
             </>
           )}
           {category === 'groups' && <TicketGroupSettings {...groups} />}
+          {category === 'ticket-guidance' && (
+            <>
+              <TicketGuidanceSettings {...ticketGuidance} />
+              <TicketGuidanceDialog {...ticketGuidance.dialog} />
+            </>
+          )}
           {category === 'accounts' && <AccountsSettings {...accounts} />}
           {category === 'terminal-memory' && <TerminalMemorySettings {...terminalMemory} />}
           {category === 'notifications' && <NotificationSettings {...notifications} />}

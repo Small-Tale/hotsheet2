@@ -38333,6 +38333,10 @@ components:
             - type: 'null'
         layers:
           $ref: '#/components/schemas/SettingLayers'
+        built_in:
+          description:
+            The value that applies when no layer sets the key, present only for keys whose default is data a settings
+            view shows, such as the built-in auto_context guidance (HS2-6HNKGA).
       additionalProperties: false
     SettingsProvenanceList:
       type: object

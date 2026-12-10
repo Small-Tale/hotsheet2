@@ -2024,6 +2024,15 @@ spec does not: the real desktop app and type-ahead in a long list.
    (`time_zone_shared_only`) and nothing changes.
 4. Change the computer's time zone and reopen the app: Time Zone still reads Europe/Berlin.
 
+## Settings › Ticket guidance reaches a live AI tool (HS2-6HNKGA)
+
+Automated coverage proves the REST ticket payload. This check proves that an AI tool actually reads the guidance.
+
+1. In Project Settings › Ticket guidance, edit **Bug**, enter a recognizable synthetic sentence, and **Save To** Only on this machine.
+2. Create a Bug ticket, move it to Up Next, and start an AI session on it.
+3. Ask the tool what standing guidance the ticket carries. It should quote the sentence, which also appears under the ticket in `.hotsheet2/worklist.md`.
+4. Use **Turn Off for This Project** on Bug, then regenerate the worklist. Confirm that the guidance is gone and that the shared `.hotsheet2/settings.json` is unchanged.
+
 ## Settings › Automation with a live AI tool (HS2-Q60S9A)
 
 Automated tests cover the rule list, dialog and writes; this checks a rule against a real AI session.

@@ -37359,6 +37359,135 @@ async fn hs2_y3d3sw_generic_settings_routes_report_provenance_and_write_one_scop
     assert_eq!(cleared["source"], serde_json::Value::Null);
 }
 
+/// HS2-6HNKGA: Settings › Ticket guidance reads and writes `auto_context` through the generic
+/// registry routes, one scope's array at a time. A shared entry reaches new tickets, a local
+/// empty entry turns it off here, Reset brings the shared text back, and a duplicate tag is refused.
+#[tokio::test]
+async fn hs2_6hnkga_ticket_guidance_writes_through_the_registry_and_reaches_tickets() {
+    let (store, st) = state();
+    let workspace = tempfile::tempdir().unwrap();
+    let checkout = workspace.path().join("app");
+    std::fs::create_dir(&checkout).unwrap();
+    let registry = tempfile::tempdir().unwrap();
+    let application = app(st.with_checkout_registry(registry.path().join("checkouts.json")));
+    let opened = application
+        .clone()
+        .oneshot(authed(
+            "POST",
+            "/projects/open",
+            Some(&serde_json::json!({"root":checkout,"stores":[store.path()]}).to_string()),
+        ))
+        .await
+        .unwrap();
+    let checkout_id = body_json(opened).await["checkout"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let call = |method: &'static str, path: String, body: Option<String>| {
+        let application = application.clone();
+        async move {
+            application
+                .oneshot(authed(method, &path, body.as_deref()))
+                .await
+                .unwrap()
+        }
+    };
+    let setting = format!("/checkouts/{checkout_id}/settings/auto_context");
+    let created_count = std::sync::atomic::AtomicUsize::new(0);
+    let bug_guidance = || async {
+        let n = created_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let created = call(
+            "POST",
+            format!("/checkouts/{checkout_id}/tickets"),
+            Some(
+                serde_json::json!({"title":format!("Guided {n}"),"category":"bug","tags":["Security"]})
+                    .to_string(),
+            ),
+        )
+        .await;
+        let status = created.status();
+        let body = body_json(created).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["auto_context"].clone()
+    };
+
+    let listed = body_json(
+        call(
+            "GET",
+            format!("/checkouts/{checkout_id}/settings?keys=auto_context"),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(listed["settings"][0]["default_scope"], "shared");
+    assert_eq!(listed["settings"][0]["source"], serde_json::Value::Null);
+
+    let shared = call(
+        "PUT",
+        setting.clone(),
+        Some(
+            serde_json::json!({"scope":"shared","value":[
+                {"type":"category","key":"bug","text":"Shared bug guidance"},
+                {"type":"tag","key":"security","text":"Threat model first"}
+            ]})
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(shared.status(), StatusCode::OK);
+    assert_eq!(body_json(shared).await["source"], "shared");
+    let guidance = bug_guidance().await;
+    assert_eq!(guidance[0]["text"], "Shared bug guidance");
+    assert_eq!(guidance[1]["key"], "security");
+
+    // Turned off on this machine only: the local layer's empty text suppresses the category.
+    let local = call(
+        "PUT",
+        setting.clone(),
+        Some(
+            serde_json::json!({"scope":"local","value":[{"type":"category","key":"bug","text":""}]})
+                .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(body_json(local).await["source"], "local");
+    let guidance = bug_guidance().await;
+    assert_eq!(guidance.as_array().unwrap().len(), 1);
+    assert_eq!(guidance[0]["source"], "tag");
+
+    let reset = call("DELETE", format!("{setting}?scope=local"), None).await;
+    assert_eq!(reset.status(), StatusCode::OK);
+    assert_eq!(bug_guidance().await[0]["text"], "Shared bug guidance");
+
+    let duplicate = call(
+        "PUT",
+        setting.clone(),
+        Some(
+            serde_json::json!({"scope":"shared","value":[
+                {"type":"tag","key":"security","text":"a"},
+                {"type":"tag","key":"Security","text":"b"}
+            ]})
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(duplicate.status(), StatusCode::BAD_REQUEST);
+    let kept = body_json(
+        call(
+            "GET",
+            format!("/checkouts/{checkout_id}/settings?keys=auto_context"),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        kept["settings"][0]["layers"]["shared"][1]["text"],
+        "Threat model first"
+    );
+}
+
 /// HS2-AP1ZCS: checkout counts report each source's completion share under a key that is the
 /// same on every host, so All projects can count a source shared by two projects once.
 #[tokio::test]

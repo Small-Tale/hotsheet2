@@ -801,19 +801,25 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
                   kind: 'new-automation-rule',
                   size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
                 }
-              : settingsCategory() === 'milestones'
-                ? // Settings › Milestones' New Milestone… action and dialog (HS2-81Z203).
+              : settingsCategory() === 'ticket-guidance'
+                ? // Settings › Ticket guidance's Add Tag Guidance… (HS2-6HNKGA), compact like New Rule….
                   {
-                    kind: 'new-milestone',
+                    kind: 'add-tag-guidance',
                     size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
                   }
-                : settingsCategory() === 'commands'
-                  ? {
-                      kind: 'command-settings',
-                      size: viewportMobile.value ? 'compact' : 'default',
-                      ready: commandSettingsReady(current.id),
+                : settingsCategory() === 'milestones'
+                  ? // Settings › Milestones' New Milestone… action and dialog (HS2-81Z203).
+                    {
+                      kind: 'new-milestone',
+                      size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
                     }
-                  : undefined;
+                  : settingsCategory() === 'commands'
+                    ? {
+                        kind: 'command-settings',
+                        size: viewportMobile.value ? 'compact' : 'default',
+                        ready: commandSettingsReady(current.id),
+                      }
+                    : undefined;
     const headingAction: TicketViewActionSpec | undefined = ![
       'settings',
       'notifications',

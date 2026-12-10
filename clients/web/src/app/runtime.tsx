@@ -83,6 +83,7 @@ import { type AiFeedbackDialogState } from '../components/ai-feedback-dialog';
 import { APP_WORKBENCH_ID } from '../components/app-shell';
 import { wireAutomationSettings } from '../components/automation-settings-interactions';
 import { type BulkTicketDialogState } from '../components/bulk-ticket-dialog';
+import { DEFAULT_TICKET_CATEGORIES } from '../components/category-presentation';
 import type { ConfidenceCalibrationState } from '../components/confidence-calibration';
 import {
   allowanceReason,
@@ -145,6 +146,7 @@ import { type TerminalVisibilityMenuState } from '../components/terminal-visibil
 import { type TerminalVisibilityNamePrompt } from '../components/terminal-visibility-name-dialog';
 import { type TicketCloseDialogState } from '../components/ticket-close-dialog';
 import { wireTicketGroupSettings } from '../components/ticket-group-settings-interactions';
+import { wireTicketGuidanceSettings } from '../components/ticket-guidance-settings-interactions';
 import { type InspectorTab } from '../components/ticket-inspector';
 import { type TicketLinkChoice } from '../components/ticket-link-choice-dialog';
 import { type TicketReaderDialogElement } from '../components/ticket-reader';
@@ -270,6 +272,7 @@ import { createTerminalViewportsController } from '../features/terminal-viewport
 import { createTicketBlockersController } from '../features/ticket-blockers';
 import { createTicketGroupSettingsController } from '../features/ticket-group-settings';
 import { createTicketGroupsController } from '../features/ticket-groups';
+import { createTicketGuidanceSettings } from '../features/ticket-guidance-settings';
 import { createTicketScheduleEditor } from '../features/ticket-schedule-editor';
 import { createTicketStoreSync } from '../features/ticket-store-sync';
 import { createTicketViewSurface } from '../features/ticket-view-surface';
@@ -4222,7 +4225,9 @@ export async function startHotSheetWebClient() {
                       ])
                     : category === 'groups'
                       ? ticketGroupSettings.refresh(current)
-                      : Promise.resolve(),
+                      : category === 'ticket-guidance'
+                        ? ticketGuidance.refresh(current.id, settingsQuiet)
+                        : Promise.resolve(),
       // A warm project restores its cached AI tool inventory at activation; only a cold project (or the
       // open AI settings page, which wants an authoritative answer) loads it here (HS2-AZZ9TF).
       aiRefresh =
@@ -7113,6 +7118,20 @@ export async function startHotSheetWebClient() {
         compact: viewportMobile.value,
       },
     }),
+    ticketGuidance: (current) => {
+      const open = ticketGuidance.dialog.value,
+        machine = hostHealth.state.value.snapshot?.host.name;
+      return {
+        ...ticketGuidance.view(current.id),
+        rows: ticketGuidance.rows(current.id),
+        ...(machine ? { machine } : {}),
+        dialog: {
+          state: open?.projectId === current.id ? open : undefined,
+          compact: viewportMobile.value,
+          ...(machine ? { machine } : {}),
+        },
+      };
+    },
     projectGeneral: (projectId) => orchestrationSurface.projectGeneral(projectId),
     orchestration: (current) => orchestrationSurface.orchestration(current),
     pendingPermissionRequest: () => (permissionPopupInSettings() ? permissionPopupSurface('flow') : undefined),
@@ -7959,6 +7978,19 @@ export async function startHotSheetWebClient() {
     write: async (current, rules) => (await new Api(current.apiPath, '').saveAutomationRules(current.id, rules)).rules,
     confirm: (options) => confirmation.request(options),
   });
+  // Project Settings › Ticket guidance (HS2-6HNKGA): `auto_context` per category and tag, in every scope.
+  const ticketGuidance = createTicketGuidanceSettings({
+    client: (projectId, quiet) => {
+      const current = project();
+      return current?.id === projectId ? new Api(current.apiPath, '', { trackBusy: !quiet }) : undefined;
+    },
+    categories: () => DEFAULT_TICKET_CATEGORIES,
+    machine: () => hostHealth.state.value.snapshot?.host.name,
+    confirm: (options) => confirmation.request(options),
+    sharedWrite: () => {
+      showToast(SHARED_SETTING_WRITE_TOAST);
+    },
+  });
   // Project Settings › Ticket groups (HS2-GXKX1Q): every group, with rename, merge, and delete.
   const ticketGroupSettings = createTicketGroupSettingsController({
     project,
@@ -8674,6 +8706,42 @@ export async function startHotSheetWebClient() {
     },
     retry: () => {
       void automationRules.retry();
+    },
+  });
+  // Project Settings › Ticket guidance (HS2-6HNKGA): Add Tag Guidance…, each row's menu, and its dialog.
+  const guidanceProject = () => project()?.id;
+  const disposeTicketGuidanceSettings = wireTicketGuidanceSettings(document.body, {
+    addTag: () => {
+      const id = guidanceProject();
+      if (id) ticketGuidance.addTag(id);
+    },
+    edit: (kind, key) => {
+      const id = guidanceProject();
+      if (id) ticketGuidance.edit(id, kind, key);
+    },
+    turnOff: (kind, key) => {
+      const id = guidanceProject();
+      if (id) void ticketGuidance.turnOff(id, kind, key);
+    },
+    reset: (kind, key) => {
+      const id = guidanceProject();
+      if (id) void ticketGuidance.reset(id, kind, key);
+    },
+    remove: (key) => {
+      const id = guidanceProject();
+      if (id) void ticketGuidance.remove(id, key);
+    },
+    changeDraft: ticketGuidance.changeDraft,
+    submit: (form) => {
+      void ticketGuidance.submit(form);
+    },
+    cancel: ticketGuidance.cancel,
+    resetFromDialog: () => {
+      void ticketGuidance.resetFromDialog();
+    },
+    retry: () => {
+      const id = guidanceProject();
+      if (id) void ticketGuidance.refresh(id);
     },
   });
   // Project Settings › Ticket groups (HS2-GXKX1Q); its menus and Merge dialog render in the top layer.
@@ -9451,6 +9519,7 @@ export async function startHotSheetWebClient() {
     refreshTicketCreationSettings,
     refreshTicketGroupSettings: (current?: Project) => ticketGroupSettings.refresh(current),
     refreshAutomationRules: (current?: Project) => automationRules.refresh(current),
+    refreshTicketGuidance: (projectId: string) => ticketGuidance.refresh(projectId),
     capturingShortcutId,
     saveAiDefaults,
     selectDefaultModel,
@@ -10029,6 +10098,8 @@ export async function startHotSheetWebClient() {
       disposeTicketGroupSettings();
       disposeAutomationSettings();
       automationRules.reset();
+      disposeTicketGuidanceSettings();
+      ticketGuidance.clear();
       disposeMilestones();
       disposeMilestoneSettings();
       disposeMilestoneFocus();

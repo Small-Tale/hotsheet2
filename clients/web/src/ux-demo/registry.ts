@@ -182,6 +182,8 @@ import { demoModule as ticketGroupDialog } from './ticket-group-dialog-demo';
 import { demoModule as ticketGroupMergeDialog } from './ticket-group-merge-dialog-demo';
 import { demoModule as ticketGroupOperationBanner } from './ticket-group-operation-banner-demo';
 import { demoModule as ticketGroupSettings } from './ticket-group-settings-demo';
+import { demoModule as ticketGuidanceDialog } from './ticket-guidance-dialog-demo';
+import { demoModule as ticketGuidanceSettings } from './ticket-guidance-settings-demo';
 import { demoModule as ticketInfoPanel } from './ticket-info-panel-demo';
 import { demoModule as ticketInspectorSkeleton } from './ticket-inspector-skeleton-demo';
 import { demoModule as ticketJobIndicator } from './ticket-job-indicator-demo';
@@ -353,6 +355,8 @@ export const demoModules: readonly DemoModule[] = [
   ticketGroupOperationBanner,
   automationSettings,
   automationRuleDialog,
+  ticketGuidanceSettings,
+  ticketGuidanceDialog,
   confidenceBadge,
   toolbarControlGroup,
   contentComponents,

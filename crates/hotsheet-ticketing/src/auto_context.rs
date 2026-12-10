@@ -8,7 +8,7 @@ use crate::settings::{Settings, SettingsError};
 /// The core-owned settings key. Its JSON shape is compatible with HS1.
 pub const SETTING_KEY: &str = "auto_context";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AutoContextSource {
     Category,
@@ -102,6 +102,32 @@ pub fn defaults() -> Vec<AutoContextEntry> {
             "Align with the existing design language and brand before proposing changes. Include mockups and rationale, and ask clarifying questions on ambiguous requirements.",
         ),
     ]
+}
+
+/// Validate one scope's configured array before it is written (HS2-6HNKGA): the HS1 entry shape,
+/// a non-blank key, and at most one entry per `type:key`. Tag keys compare case-insensitively, as
+/// [`resolve_fields`] matches tags, so `Security` and `security` cannot both be configured.
+pub fn validate(value: &serde_json::Value) -> Result<Vec<AutoContextEntry>, String> {
+    let entries = serde_json::from_value::<Vec<AutoContextEntry>>(value.clone())
+        .map_err(|error| format!("expected a list of {{type, key, text}} entries: {error}"))?;
+    let mut seen = std::collections::HashSet::new();
+    for entry in &entries {
+        if entry.key.trim().is_empty() {
+            return Err("every entry needs a non-empty key".into());
+        }
+        let key = match entry.source {
+            AutoContextSource::Category => entry.key.clone(),
+            AutoContextSource::Tag => entry.key.to_lowercase(),
+        };
+        if !seen.insert((entry.source, key)) {
+            let kind = match entry.source {
+                AutoContextSource::Category => "category",
+                AutoContextSource::Tag => "tag",
+            };
+            return Err(format!("{kind} {:?} has more than one entry", entry.key));
+        }
+    }
+    Ok(entries)
 }
 
 /// Load the effective configured array and layer it over built-ins by `type:key`.
@@ -254,13 +280,21 @@ mod tests {
         assert!(resolve(&ticket("Bug", &[]), &defaults()).is_empty());
         let dir = tempfile::tempdir().unwrap();
         let settings = Settings::new(dir.path());
-        settings
-            .set(
-                SETTING_KEY,
-                json!({"bad":"shape"}),
-                crate::settings::Scope::Local,
-            )
-            .unwrap();
+        // The writer refuses the bad shape (HS2-6HNKGA), so a hand-edited file stands in for it.
+        assert!(
+            settings
+                .set(
+                    SETTING_KEY,
+                    json!({"bad":"shape"}),
+                    crate::settings::Scope::Local,
+                )
+                .is_err()
+        );
+        std::fs::write(
+            dir.path().join("hotsheet-settings.local.json"),
+            r#"{"auto_context":{"bad":"shape"}}"#,
+        )
+        .unwrap();
         assert!(effective(&settings).is_err());
     }
 
@@ -299,6 +333,50 @@ mod tests {
         assert_eq!(
             got.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(),
             ["local task", "g", "s"]
+        );
+    }
+
+    #[test]
+    fn hs2_6hnkga_writes_refuse_bad_shapes_blank_keys_and_duplicates() {
+        assert!(validate(&json!({"bad":"shape"})).is_err());
+        assert!(validate(&json!([{"type":"tag","key":"  ","text":"x"}])).is_err());
+        let duplicate_tag = validate(&json!([
+            {"type":"tag","key":"Security","text":"a"},
+            {"type":"tag","key":"security","text":"b"}
+        ]))
+        .unwrap_err();
+        assert!(duplicate_tag.contains("security"), "{duplicate_tag}");
+        assert!(
+            validate(&json!([
+                {"type":"category","key":"bug","text":"a"},
+                {"type":"category","key":"bug","text":""}
+            ]))
+            .is_err()
+        );
+        // A category and a tag may share a key; categories stay case-sensitive like resolution.
+        let ok = validate(&json!([
+            {"type":"category","key":"bug","text":"a"},
+            {"type":"tag","key":"bug","text":"b"},
+            {"type":"category","key":"Bug","text":""}
+        ]))
+        .unwrap();
+        assert_eq!(ok.len(), 3);
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Settings::new(dir.path());
+        assert!(
+            settings
+                .set(
+                    SETTING_KEY,
+                    json!([{"type":"tag","key":"a","text":"1"},{"type":"tag","key":"A","text":"2"}]),
+                    crate::settings::Scope::Shared,
+                )
+                .is_err()
+        );
+        assert!(
+            settings
+                .get(SETTING_KEY, crate::settings::Scope::Shared)
+                .unwrap()
+                .is_none()
         );
     }
 }

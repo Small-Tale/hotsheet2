@@ -7,6 +7,7 @@ import { AUTOMATION_ACTIONS } from '../interaction-attrs/automation';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
 import { TICKET_GROUP_SETTINGS_ACTIONS } from '../interaction-attrs/ticket-groups';
+import { TICKET_GUIDANCE_ACTIONS } from '../interaction-attrs/ticket-guidance';
 import { EmptyTrashAction } from './empty-trash-action';
 import { QuickTicketLauncher } from './quick-ticket-launcher';
 
@@ -32,6 +33,7 @@ export type TicketViewActionSpec =
   | { kind: 'new-milestone'; size?: 'default' | 'compact' }
   /** Settings › Automation: add a rule (HS2-Q60S9A); `compact` shortens the label to "Rule…". */
   | { kind: 'new-automation-rule'; size?: 'default' | 'compact' }
+  | { kind: 'add-tag-guidance'; size?: 'default' | 'compact' }
   /** Settings → Commands: add a command group, then add a command (HS2-YKB7HS). `compact` (the
    * narrow page header) uses small pills with shorter "Group…" and "Command…" labels. `ready: false`
    * disables both until the project's command settings have loaded (HS2-A6K8D5). */
@@ -87,6 +89,18 @@ export function TicketViewAction({ action }: { action: TicketViewActionSpec }) {
           icon={<LucideIcon size="s" icon={Plus} name="plus" />}
         >
           {action.size === 'compact' ? 'Rule…' : 'New Rule…'}
+        </Button>
+      );
+    case 'add-tag-guidance':
+      return (
+        <Button
+          tone="brand"
+          shape="pill"
+          size={action.size}
+          action={TICKET_GUIDANCE_ACTIONS.addTagGuidance.value}
+          icon={<LucideIcon size="s" icon={Plus} name="plus" />}
+        >
+          {action.size === 'compact' ? 'Tag Guidance…' : 'Add Tag Guidance…'}
         </Button>
       );
     case 'new-group':

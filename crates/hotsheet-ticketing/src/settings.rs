@@ -536,6 +536,10 @@ impl Settings {
         if key == AUTO_GROUP_NEW_TICKETS_SETTING {
             parse_auto_group_new_tickets(value.clone())?;
         }
+        if key == crate::auto_context::SETTING_KEY {
+            // HS2-6HNKGA: the Ticket guidance editor writes whole arrays; refuse a bad one here.
+            crate::auto_context::validate(value).map_err(|reason| invalid_value(key, &reason))?;
+        }
         if key == crate::automation::SETTING {
             // HS2-RTPZFT: automation rules are project workflow every clone runs the same way.
             if scope != Scope::Shared {

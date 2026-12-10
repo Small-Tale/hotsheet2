@@ -2913,7 +2913,11 @@ Per the ticket's "evaluate other AI-tool interface concepts to carry over":
   category matching is exact, and tag matching is case-insensitive with matched tags
   sorted by key. The computed structured `{source,key,text}` blocks are returned by
   REST and both MCP modes for get/query/claim and rendered beneath each generated
-  worklist row. They are never persisted in a ticket or the index.
+  worklist row. They are never persisted in a ticket or the index. **Settings UI
+  (HS2-6HNKGA):** Project Settings › Ticket guidance shows the effective guidance for the
+  project's categories and every configured tag, with the scope that supplies each entry.
+  You can edit, turn off, reset, add, and delete entries there. It writes one scope's array
+  through the settings registry ([06](06-clients.md), [04](04-core-server-cli.md) §4.7.1).
 - **Skills/instructions generation** for editor tools (Cursor/Copilot/Windsurf) —
   keep; it's the whole Tier-B story and already tool-agnostic in HS1.
 - **Assigned worker loop + worktrees** (the `/hotsheet-worker` skill) — keep the

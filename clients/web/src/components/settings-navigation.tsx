@@ -13,6 +13,7 @@ import {
   BookOpen,
   Bot,
   CircleUserRound,
+  Compass,
   Database,
   Flag,
   FlaskConical,
@@ -43,6 +44,7 @@ export type SettingsCategory =
   | 'groups'
   | 'ai'
   | 'guidance'
+  | 'ticket-guidance'
   | 'commands'
   | 'lifecycle'
   | 'terminals'
@@ -73,6 +75,8 @@ const projectCategories = [
   { id: 'groups', label: 'Ticket groups', icon: FolderKanban, iconName: 'folder-kanban' },
   { id: 'ai', label: 'AI tools', icon: Bot, iconName: 'bot' },
   { id: 'guidance', label: 'Project guidance', icon: BookOpen, iconName: 'book-open' },
+  // Per-category and per-tag guidance AI tools receive with each ticket (HS2-6HNKGA, Design v1 choice B).
+  { id: 'ticket-guidance', label: 'Ticket guidance', icon: Compass, iconName: 'compass' },
   { id: 'commands', label: 'Commands', icon: TerminalSquare, iconName: 'terminal-square' },
   { id: 'lifecycle', label: 'Lifecycle', icon: ArchiveRestore, iconName: 'archive-restore' },
   { id: 'terminals', label: 'Terminals', icon: TerminalSquare, iconName: 'terminal-square' },
@@ -151,6 +155,8 @@ export const SETTINGS_STORAGE: Record<SettingsCategory, readonly SettingsStorage
   ],
   ai: [{ control: 'Ordered AI tools, model, and effort', server: '/ai-settings' }],
   guidance: [{ control: 'Pinned rule sources and selected guidance', server: '/checkouts/{project}/guidance' }],
+  // HS2-6HNKGA: `auto_context` through the HS2-Y3D3SW registry routes, in every scope.
+  'ticket-guidance': [{ control: 'Category and tag guidance', server: '/checkouts/{project}/settings/auto_context' }],
   commands: [
     { control: 'Command definitions', server: '/commands' },
     { control: 'Command groups', server: '/command-groups' },

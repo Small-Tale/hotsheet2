@@ -10319,6 +10319,136 @@
       }
     },
     {
+      "id": "ticket-guidance-settings",
+      "name": "TicketGuidanceSettings",
+      "kind": "component",
+      "purpose": "Project Settings \u203a Ticket guidance: the AI guidance each of the project's categories and each configured tag adds to tickets, where each entry comes from, Off when turned off, and Edit Guidance, Turn Off, Reset, and Delete actions.",
+      "source": "src/components/ticket-guidance-settings.tsx",
+      "publicExports": [
+        {
+          "name": "TicketGuidanceSettings"
+        }
+      ],
+      "sourceLinks": ["src/components/ticket-guidance-settings.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": ["ticket-guidance-settings"],
+        "publicTokens": [],
+        "placeableClasses": ["ticket-guidance-settings"]
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/ticket-guidance-settings.tsx",
+        "composition": "src/components/ticket-guidance-settings.tsx"
+      },
+      "selection": {
+        "useWhen": [
+          "Hot Sheet needs project Settings \u203a Ticket guidance: the AI guidance each of the project's categories and each configured tag adds to tickets, where each entry comes from, Off when turned off, and Edit Guidance, Turn Off, Reset, and Delete actions."
+        ],
+        "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific TicketGuidanceSettings behavior."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
+      "id": "ticket-guidance-dialog",
+      "name": "TicketGuidanceDialog",
+      "kind": "component",
+      "purpose": "Edit Guidance and Add Tag Guidance dialog for Project Settings \u203a Ticket guidance: the tag when adding, the guidance text, Save To scope, the built-in guidance it replaces, and Reset, Cancel, and Save Guidance.",
+      "source": "src/components/ticket-guidance-dialog.tsx",
+      "publicExports": [
+        {
+          "name": "TicketGuidanceDialog"
+        }
+      ],
+      "sourceLinks": ["src/components/ticket-guidance-dialog.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/ticket-guidance-dialog.tsx",
+        "composition": "src/components/ticket-guidance-dialog.tsx"
+      },
+      "selection": {
+        "useWhen": [
+          "Hot Sheet needs edit Guidance and Add Tag Guidance dialog for Project Settings \u203a Ticket guidance: the tag when adding, the guidance text, Save To scope, the built-in guidance it replaces, and Reset, Cancel, and Save Guidance."
+        ],
+        "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific TicketGuidanceDialog behavior."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "milestone-settings",
       "name": "MilestoneSettings",
       "kind": "component",

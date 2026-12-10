@@ -12258,6 +12258,138 @@
       }
     },
     {
+      "key": "hotsheet-web:ticket-guidance-dialog",
+      "package": "hotsheet-web",
+      "id": "ticket-guidance-dialog",
+      "name": "TicketGuidanceDialog",
+      "kind": "component",
+      "purpose": "Edit Guidance and Add Tag Guidance dialog for Project Settings › Ticket guidance: the tag when adding, the guidance text, Save To scope, the built-in guidance it replaces, and Reset, Cancel, and Save Guidance.",
+      "publicExports": [
+        {
+          "name": "TicketGuidanceDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/ticket-guidance-dialog.tsx"
+      ],
+      "source": "src/components/ticket-guidance-dialog.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/ticket-guidance-dialog.tsx",
+        "composition": "src/components/ticket-guidance-dialog.tsx"
+      }
+    },
+    {
+      "key": "hotsheet-web:ticket-guidance-settings",
+      "package": "hotsheet-web",
+      "id": "ticket-guidance-settings",
+      "name": "TicketGuidanceSettings",
+      "kind": "component",
+      "purpose": "Project Settings › Ticket guidance: the AI guidance each of the project's categories and each configured tag adds to tickets, where each entry comes from, Off when turned off, and Edit Guidance, Turn Off, Reset, and Delete actions.",
+      "publicExports": [
+        {
+          "name": "TicketGuidanceSettings"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/ticket-guidance-settings.tsx"
+      ],
+      "source": "src/components/ticket-guidance-settings.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [
+          "ticket-guidance-settings"
+        ],
+        "publicTokens": [],
+        "placeableClasses": [
+          "ticket-guidance-settings"
+        ]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/ticket-guidance-settings.tsx",
+        "composition": "src/components/ticket-guidance-settings.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:ticket-info-panel",
       "package": "hotsheet-web",
       "id": "ticket-info-panel",
