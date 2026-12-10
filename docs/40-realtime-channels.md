@@ -48,7 +48,9 @@ Every frame is a JSON object with a `type`.
 The client opens with
 `{"type":"hello","protocol":1,"resume":{"epoch":…,"after":…}|null,"topics":[…],"seen":{topic: version}}`.
 It sends `hello` exactly once, first, within 10 seconds. After that it sends
-`{"type":"subscribe","topics":[…]}` and `{"type":"unsubscribe","topics":[…]}`.
+`{"type":"subscribe","topics":[…]}` and `{"type":"unsubscribe","topics":[…]}`. A subscription that changes
+after `hello` and before `welcome` is sent as one `subscribe` and one `unsubscribe` once the
+`welcome` arrives, so no topic is left out (HS2-4CTS4B).
 
 A topic is a name, or a `prefix*` pattern that covers every topic starting with the prefix. A
 topic is 1 to 256 characters with no control characters. A client follows at most 256 topics.

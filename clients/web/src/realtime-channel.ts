@@ -227,6 +227,9 @@ export class RealtimeChannel {
       this.socket = socket;
       let opened = false,
         welcomed = false;
+      // HS2-4CTS4B: the topics `hello` listed. A topic subscribed or dropped after `hello` and
+      // before `welcome` is not sent then (the session is not open yet); it is sent on `welcome`.
+      let helloTopics: readonly string[] = [];
       const finish = (outcome: 'opened' | 'unopened' | 'failed' | 'incompatible') => {
         signal.removeEventListener('abort', aborted);
         if (this.socket === socket) this.dropSocket();
@@ -241,7 +244,8 @@ export class RealtimeChannel {
       };
       socket.onopen = () => {
         opened = true;
-        socket.send(this.cursor.hello(this.topics));
+        helloTopics = this.topics;
+        socket.send(this.cursor.hello(helloTopics));
       };
       socket.onerror = () => undefined;
       socket.onclose = () => {
@@ -258,6 +262,7 @@ export class RealtimeChannel {
             this.armLiveness(socket);
             this.cursor.welcome(message.epoch, message.seq);
             this.setStatus('open');
+            this.sendTopicsChangedSinceHello(socket, helloTopics);
             break;
           case 'reset':
             this.reset(message.epoch, message.seq);
@@ -279,6 +284,15 @@ export class RealtimeChannel {
         }
       };
     });
+  }
+
+  /** HS2-4CTS4B: send the subscription changes made between `hello` and `welcome`. */
+  private sendTopicsChangedSinceHello(socket: RealtimeSocket, helloTopics: readonly string[]): void {
+    const listed = new Set(helloTopics),
+      added = this.topics.filter((topic) => !listed.has(topic)),
+      removed = helloTopics.filter((topic) => !this.subscribers.has(topic));
+    if (added.length) socket.send(JSON.stringify({ type: 'subscribe', topics: added }));
+    if (removed.length) socket.send(JSON.stringify({ type: 'unsubscribe', topics: removed }));
   }
 
   private armLiveness(socket: RealtimeSocket): void {

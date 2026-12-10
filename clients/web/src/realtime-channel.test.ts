@@ -204,6 +204,33 @@ describe('RealtimeChannel (HS2-78H260)', () => {
     expect(socket.sent.slice(1)).toEqual([{ type: 'subscribe', topics: ['memory'] }]);
   });
 
+  it('HS2-4CTS4B sends the subscription changes made between hello and welcome once welcomed', async () => {
+    const { channel, sockets } = harness();
+    const events: unknown[] = [];
+    const stopA = channel.subscribe('store:A', {});
+    const socket = sockets[0];
+    socket.open();
+    expect(socket.sent).toEqual([{ type: 'hello', protocol: 1, resume: null, topics: ['store:A'], seen: {} }]);
+    // During the handshake: a new topic and a dropped one. Nothing is sent before the welcome.
+    channel.subscribe('store:B', { onEvent: (event) => events.push(event.data) });
+    stopA();
+    expect(socket.sent).toHaveLength(1);
+    socket.receive(welcome());
+    expect(socket.sent.slice(1)).toEqual([
+      { type: 'subscribe', topics: ['store:B'] },
+      { type: 'unsubscribe', topics: ['store:A'] },
+    ]);
+    // The topic is followed: its must-deliver events reach the subscriber.
+    socket.receive({ type: 'event', seq: 1, topic: 'store:B', data: 'b1' });
+    expect(events).toEqual(['b1']);
+    // A handshake with no change in between sends nothing extra.
+    const quiet = harness();
+    quiet.channel.subscribe('store:C', {});
+    quiet.sockets[0].open();
+    quiet.sockets[0].receive(welcome());
+    expect(quiet.sockets[0].sent).toHaveLength(1);
+  });
+
   it('reconnects with bounded backoff and resumes from its cursor', async () => {
     const { channel, sockets, delays, releaseDelay } = harness();
     const events: unknown[] = [];
