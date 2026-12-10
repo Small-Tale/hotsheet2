@@ -220,6 +220,88 @@ async fn explicit_acl_is_live_and_enforces_read_only_read_write_and_unknown() {
     assert!(denied_unknown.contains("403 Forbidden"), "{denied_unknown}");
 }
 
+type Tls = tokio_rustls::client::TlsStream<tokio::net::TcpStream>;
+
+/// Read one HTTP/1.1 response from a kept-alive connection: its status, with the body
+/// (`Content-Length` or chunked) consumed so the connection can carry the next request.
+async fn read_response(tls: &mut Tls) -> u16 {
+    let mut buf = Vec::new();
+    let mut byte = [0u8; 1];
+    while !buf.ends_with(b"\r\n\r\n") {
+        assert_eq!(tls.read(&mut byte).await.unwrap(), 1, "connection closed");
+        buf.push(byte[0]);
+    }
+    let head = String::from_utf8_lossy(&buf).to_ascii_lowercase();
+    let status: u16 = head.split(' ').nth(1).unwrap().parse().unwrap();
+    let header = |name: &str| {
+        head.lines()
+            .find_map(|line| line.strip_prefix(&format!("{name}: ")))
+            .map(str::trim)
+            .map(str::to_owned)
+    };
+    if let Some(length) = header("content-length") {
+        let mut body = vec![0u8; length.parse().unwrap()];
+        tls.read_exact(&mut body).await.unwrap();
+    } else if header("transfer-encoding").as_deref() == Some("chunked") {
+        loop {
+            let mut line = Vec::new();
+            while !line.ends_with(b"\r\n") {
+                tls.read_exact(&mut byte).await.unwrap();
+                line.push(byte[0]);
+            }
+            let size = usize::from_str_radix(String::from_utf8_lossy(&line).trim(), 16).unwrap();
+            let mut chunk = vec![0u8; size + 2];
+            tls.read_exact(&mut chunk).await.unwrap();
+            if size == 0 {
+                break;
+            }
+        }
+    }
+    status
+}
+
+/// `POST /tickets` with `title` on the kept-alive connection; the HTTP status.
+async fn post_ticket(tls: &mut Tls, title: &str) -> u16 {
+    let body = format!(r#"{{"title":"{title}","category":"bug"}}"#);
+    let request = format!(
+        "POST /tickets HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    tls.write_all(request.as_bytes()).await.unwrap();
+    read_response(tls).await
+}
+
+/// HS2-5EWGT1: a role change applies to the next request on an already-open keep-alive
+/// connection, not only to the next connection; so does a revocation.
+#[tokio::test]
+async fn hs2_5ewgt1_a_role_change_applies_to_the_next_request_on_an_open_connection() {
+    let (_d, addr, paths) = boot().await;
+    let device = issue_device(&paths, "desktop").unwrap();
+    set_device_role(&paths, "desktop", DeviceRole::ReadWrite).unwrap();
+    let connector = TlsConnector::from(Arc::new(client_config(&paths, &device)));
+    let tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let mut tls = connector
+        .connect(ServerName::try_from("localhost").unwrap(), tcp)
+        .await
+        .unwrap();
+
+    assert_eq!(post_ticket(&mut tls, "before").await, 201);
+    set_device_role(&paths, "desktop", DeviceRole::ReadOnly).unwrap();
+    assert_eq!(
+        post_ticket(&mut tls, "after read-only").await,
+        403,
+        "the same connection is read-only at once"
+    );
+    set_device_role(&paths, "desktop", DeviceRole::ReadWrite).unwrap();
+    assert_eq!(post_ticket(&mut tls, "write again").await, 201);
+    revoke_device(&paths, "desktop").unwrap();
+    assert_eq!(
+        post_ticket(&mut tls, "after revoke").await,
+        403,
+        "a revoked certificate is refused on its open connection"
+    );
+}
+
 #[tokio::test]
 async fn shutdown_stops_accepting_then_drains_open_tls_connections() {
     // HS2-W1KJR4: the mTLS tier drains like plaintext — stop accepting, let in-flight

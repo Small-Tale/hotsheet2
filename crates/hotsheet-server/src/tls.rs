@@ -168,6 +168,7 @@ pub async fn serve_tls_with_acl(
     use tokio_rustls::TlsAcceptor;
 
     let acceptor = TlsAcceptor::from(Arc::new(config));
+    let grants = Arc::new(DeviceGrants::new(acl_file.as_deref()));
     // Track every served connection so a shutdown drains them like axum's plaintext
     // `with_graceful_shutdown` (HS2-W1KJR4); the caller bounds how long that drain may take.
     // Each connection task holds a sender clone; the drain ends when every clone is gone.
@@ -181,6 +182,7 @@ pub async fn serve_tls_with_acl(
                 let acceptor = acceptor.clone();
                 let app = app.clone();
                 let acl_file = acl_file.clone();
+                let grants = Arc::clone(&grants);
                 let mut stop_rx = stop_rx.clone();
                 let live = live_tx.clone();
                 tokio::spawn(async move {
@@ -202,7 +204,13 @@ pub async fn serve_tls_with_acl(
                     {
                         tracing::warn!("could not retire a renewed device certificate: {error}");
                     }
-                    let access = client_access(acl_file.as_deref(), fingerprint.as_deref(), peer.ip().is_loopback());
+                    // HS2-5EWGT1: the connection carries who it is; its role is read per
+                    // request from the shared, change-reloaded ACL and revocation list.
+                    let access = CertificateAccess {
+                        grants: Arc::clone(&grants),
+                        fingerprint: fingerprint.clone(),
+                        loopback: peer.ip().is_loopback(),
+                    };
                     let app = app
                         .layer(axum::middleware::from_fn(enforce_client_access))
                         .layer(axum::Extension(access))
@@ -240,32 +248,129 @@ pub async fn serve_tls_with_acl(
     Ok(())
 }
 
-#[derive(Clone, Copy)]
-struct ClientAccess {
-    role: hotsheet_tls::DeviceRole,
+/// One file's identity, so a cached parse is reused until the file is replaced or edited.
+type FileStamp = Option<(Option<std::time::SystemTime>, u64, u64)>;
+
+fn file_stamp(path: &std::path::Path) -> FileStamp {
+    let metadata = std::fs::metadata(path).ok()?;
+    #[cfg(unix)]
+    let inode = std::os::unix::fs::MetadataExt::ino(&metadata);
+    #[cfg(not(unix))]
+    let inode = 0;
+    Some((metadata.modified().ok(), metadata.len(), inode))
+}
+
+/// A listener's device authorization (HS2-5EWGT1): the ACL and the revocation list beside it,
+/// read on each request and re-parsed only when a file changed. A role change or a revocation
+/// therefore applies to the next request on an open keep-alive connection, not only to the
+/// next connection.
+#[derive(Debug)]
+pub(crate) struct DeviceGrants {
+    acl_file: Option<std::path::PathBuf>,
+    revoked_file: Option<std::path::PathBuf>,
+    cache: std::sync::Mutex<GrantCache>,
+}
+
+type AclRead = Result<Option<hotsheet_tls::DeviceAcl>, ()>;
+
+#[derive(Debug, Default)]
+struct GrantCache {
+    acl: Option<(FileStamp, AclRead)>,
+    revoked: Option<(FileStamp, std::collections::HashSet<String>)>,
+}
+
+impl DeviceGrants {
+    fn new(acl_file: Option<&std::path::Path>) -> Self {
+        Self {
+            acl_file: acl_file.map(std::path::Path::to_path_buf),
+            // The material lives beside the ACL file, as for renewal retirement.
+            revoked_file: acl_file
+                .and_then(std::path::Path::parent)
+                .map(|dir| Paths::at(dir).revoked()),
+            cache: std::sync::Mutex::default(),
+        }
+    }
+
+    /// The current role of the certificate with `fingerprint`. A revoked certificate is
+    /// denied; without an ACL file every unrevoked CA member reads and writes.
+    fn role(&self, fingerprint: Option<&str>) -> hotsheet_tls::DeviceRole {
+        let mut cache = self
+            .cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let (Some(path), Some(fingerprint)) = (self.revoked_file.as_deref(), fingerprint) {
+            let stamp = file_stamp(path);
+            if cache
+                .revoked
+                .as_ref()
+                .is_none_or(|(seen, _)| *seen != stamp)
+            {
+                cache.revoked = Some((stamp, hotsheet_tls::load_revoked_file(path)));
+            }
+            if cache
+                .revoked
+                .as_ref()
+                .is_some_and(|(_, revoked)| revoked.contains(fingerprint))
+            {
+                return hotsheet_tls::DeviceRole::Deny;
+            }
+        }
+        let Some(path) = self.acl_file.as_deref() else {
+            return hotsheet_tls::DeviceRole::ReadWrite;
+        };
+        let stamp = file_stamp(path);
+        if cache.acl.as_ref().is_none_or(|(seen, _)| *seen != stamp) {
+            cache.acl = Some((stamp, hotsheet_tls::load_acl_file(path).map_err(|_| ())));
+        }
+        match cache.acl.as_ref().map(|(_, acl)| acl) {
+            Some(Ok(Some(acl))) => fingerprint
+                .and_then(|fpr| acl.devices.get(fpr).copied())
+                .unwrap_or(hotsheet_tls::DeviceRole::Deny),
+            Some(Err(())) => hotsheet_tls::DeviceRole::Deny,
+            Some(Ok(None)) | None => hotsheet_tls::DeviceRole::ReadWrite,
+        }
+    }
+}
+
+/// The device certificate a connection presented, and the listener's live authorization
+/// (HS2-5EWGT1). Attached to every request on an mTLS connection.
+#[derive(Clone, Debug)]
+pub(crate) struct CertificateAccess {
+    grants: Arc<DeviceGrants>,
+    fingerprint: Option<String>,
     loopback: bool,
 }
 
-fn client_access(
-    acl_file: Option<&std::path::Path>,
-    fingerprint: Option<&str>,
-    loopback: bool,
-) -> ClientAccess {
-    let role = match acl_file {
-        None => hotsheet_tls::DeviceRole::ReadWrite,
-        Some(path) => match hotsheet_tls::load_acl_file(path) {
-            Ok(None) => hotsheet_tls::DeviceRole::ReadWrite,
-            Ok(Some(acl)) => fingerprint
-                .and_then(|fpr| acl.devices.get(fpr).copied())
-                .unwrap_or(hotsheet_tls::DeviceRole::Deny),
-            Err(_) => hotsheet_tls::DeviceRole::Deny,
-        },
-    };
-    ClientAccess { role, loopback }
+impl CertificateAccess {
+    /// The certificate's role now.
+    pub(crate) fn role(&self) -> hotsheet_tls::DeviceRole {
+        self.grants.role(self.fingerprint.as_deref())
+    }
+
+    /// An access whose files never change role: `role` stands in for the ACL (tests).
+    #[cfg(test)]
+    fn fixed(role: hotsheet_tls::DeviceRole, loopback: bool) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("hs2-fixed-acl-{}", hotsheet_model::Ulid::new()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let acl = dir.join("acl.json");
+        let mut devices = std::collections::BTreeMap::new();
+        devices.insert("fixed".to_owned(), role);
+        std::fs::write(
+            &acl,
+            serde_json::to_string(&hotsheet_tls::DeviceAcl { devices }).unwrap(),
+        )
+        .unwrap();
+        Self {
+            grants: Arc::new(DeviceGrants::new(Some(&acl))),
+            fingerprint: Some("fixed".to_owned()),
+            loopback,
+        }
+    }
 }
 
 async fn enforce_client_access(
-    axum::Extension(access): axum::Extension<ClientAccess>,
+    axum::Extension(access): axum::Extension<CertificateAccess>,
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
@@ -288,7 +393,7 @@ async fn enforce_client_access(
             .into_response();
     }
     let safe = read_only_request_allowed(request.method(), request.uri().path());
-    match access.role {
+    match access.role() {
         hotsheet_tls::DeviceRole::ReadWrite => next.run(request).await,
         hotsheet_tls::DeviceRole::ReadOnly if safe => next.run(request).await,
         hotsheet_tls::DeviceRole::ReadOnly => {
@@ -444,7 +549,7 @@ mod tests {
                         .post(|| async { StatusCode::OK }),
                 )
                 .layer(axum::middleware::from_fn(enforce_client_access))
-                .layer(axum::Extension(ClientAccess { role, loopback }));
+                .layer(axum::Extension(CertificateAccess::fixed(role, loopback)));
             let response = router
                 .oneshot(
                     Request::builder()
@@ -596,10 +701,7 @@ mod tests {
                             .delete(|| async { StatusCode::OK }),
                     )
                     .layer(axum::middleware::from_fn(enforce_client_access))
-                    .layer(axum::Extension(ClientAccess {
-                        role,
-                        loopback: false,
-                    }));
+                    .layer(axum::Extension(CertificateAccess::fixed(role, false)));
                 for method in ["GET", "POST", "PUT", "DELETE"] {
                     assert_eq!(
                         router
@@ -626,10 +728,10 @@ mod tests {
                 axum::routing::get(|| async { StatusCode::OK }).post(|| async { StatusCode::OK }),
             )
             .layer(axum::middleware::from_fn(enforce_client_access))
-            .layer(axum::Extension(ClientAccess {
-                role: hotsheet_tls::DeviceRole::ReadOnly,
-                loopback: false,
-            }));
+            .layer(axum::Extension(CertificateAccess::fixed(
+                hotsheet_tls::DeviceRole::ReadOnly,
+                false,
+            )));
         assert_eq!(
             router
                 .clone()
@@ -691,10 +793,7 @@ mod tests {
                     axum::routing::delete(|| async { StatusCode::OK }),
                 )
                 .layer(axum::middleware::from_fn(enforce_client_access))
-                .layer(axum::Extension(ClientAccess {
-                    role,
-                    loopback: false,
-                }));
+                .layer(axum::Extension(CertificateAccess::fixed(role, false)));
             for (method, path, expected) in [
                 ("GET", hosted.to_owned(), get),
                 ("POST", hosted.to_owned(), post),

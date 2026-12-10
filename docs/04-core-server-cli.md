@@ -2379,7 +2379,9 @@ Rust crate boundary): **domain logic may not live outside `hotsheet-core`.** A
   > already expired, and `cert renew-host` re-signs the server leaf, which a running mTLS
   > listener serves from its next handshake. ACLs are opt-in: without `acl.json`, CA membership retains read-write
   > access; once a role is assigned, unknown fingerprints are denied and each device may be
-  > `read-only`, `read-write`, or `deny`, reloaded per request. Full live mTLS E2E proves
+  > `read-only`, `read-write`, or `deny`, reloaded per request. The role and the revocation list are
+  > read for every request and re-parsed only when a file changed, so Make Read-Only, `deny` or a
+  > revoke applies to the next request on an open keep-alive connection too (HS2-5EWGT1). Full live mTLS E2E proves
   > valid-in / no-cert-out / revoked-out-live plus read-only/write/unknown authorization.
   > **Deferred:** `.p12` bundling + QR enrollment (client work) and intermediate-CA UX.
 
