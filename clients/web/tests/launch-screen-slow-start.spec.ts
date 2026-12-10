@@ -171,10 +171,10 @@ test('HS2-7Z84AX a slow lock holder shows joining with its waited time, then the
   // HS2-EVNG66: the screen names the real phase while the session check still waits. Before that fix
   // the start route itself waited on the session check, and the screen stayed on `document`.
   await expect(launchScreen(page)).toHaveAttribute('data-launch-phase', 'joining', { timeout: 20_000 });
-  await expect(launchStatus(page)).toHaveText('Waiting for another window to start the server…');
+  await expect(launchStatus(page)).toHaveText('Waiting for Hot Sheet to finish starting…');
   await expect(page.getByRole('progressbar', { name: 'Starting Hot Sheet' })).toHaveAttribute('aria-valuenow', '3');
   await page.clock.fastForward(LAUNCH_SLOW_PHASE_MS);
-  await expect(launchStatus(page)).toHaveText(/^Waiting for another window to start the server… (\d+) s$/u);
+  await expect(launchStatus(page)).toHaveText(/^Waiting for Hot Sheet to finish starting… (\d+) s$/u);
   const waited = Number(/(\d+) s$/u.exec((await launchStatus(page).textContent()) ?? '')?.[1]);
   expect(waited).toBeGreaterThanOrEqual(LAUNCH_SLOW_PHASE_MS / 1000);
   // Reload belongs to the failure phase only.

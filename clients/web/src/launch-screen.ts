@@ -23,7 +23,7 @@ export const LAUNCH_PHASES: Readonly<Record<LaunchPhase, LaunchPhaseCopy>> = {
   finding: { step: 2, status: 'Finding the Hot Sheet server…' },
   starting: { step: 3, status: 'Starting the Hot Sheet server…' },
   // The store lock is held by a server another window or the CLI is still starting.
-  joining: { step: 3, status: 'Waiting for another window to start the server…' },
+  joining: { step: 3, status: 'Waiting for Hot Sheet to finish starting…' },
   connecting: { step: 4, status: 'Connecting to the Hot Sheet server…' },
 };
 

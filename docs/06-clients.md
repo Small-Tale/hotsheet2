@@ -266,7 +266,7 @@ answers at once for a stale cursor and otherwise when the phase changes or the w
 nothing polls on a fixed interval, and the page aborts its poll once the application mounts
 or fails. A phase shows only after it has lasted 300 ms, so a warm restart stays on
 "Loading Hot Sheet…" without flicker. A phase that lasts 10 s also shows how long it has
-lasted ("Waiting for another window to start the server… 1 min 5 s"), redrawn each second
+lasted ("Waiting for Hot Sheet to finish starting… 1 min 5 s"), redrawn each second
 while it shows; that timer makes no request, and it ends when the phase changes or the
 screen is replaced (HS2-EVNG66). In remote browser mode the route answers without the
 session check, because that check asks the machine server and would itself wait for the
