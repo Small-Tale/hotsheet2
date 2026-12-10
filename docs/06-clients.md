@@ -872,7 +872,8 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   Each restore row shows its project tab's own presentation (HS2-R64JXA): the tab name, the
   cloud for a remote project (a folder for a local one), and the tab's trailing status (Up
   Next badge with its active-ticket ring, attention, disconnected, notification, and
-  migration indicators), drawn by the same shared helpers as the tab. The menu keeps Kerf's
+  migration indicators), drawn by the same shared helpers as the tab; the ring fills and
+  centers on its badge in the menu as on the tab (HS2-AB46NG). The menu keeps Kerf's
   default popup inset (HS2-7DWS3S).
   Hiding the selected tab activates the next visible tab, then the previous one; hiding a
   background tab leaves the workspace alone. When all tabs are hidden, Workspace Grid or

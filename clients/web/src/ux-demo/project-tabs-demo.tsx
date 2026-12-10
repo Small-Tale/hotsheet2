@@ -19,7 +19,7 @@ export function ProjectTabBarDemo() {
           inside the default popup inset (HS2-7DWS3S). */}
       <CatalogExample
         label="Restore Project Menu"
-        note="Open Minimized Projects: active work, a remote project, a disconnected remote, attention, notifications, and a duplicate name."
+        note="Open Minimized Projects: active work, busy work with a two-digit count, a remote project, a disconnected remote, attention, notifications, and a duplicate name."
         viewport={{ width: 'full', frame: 'solid', overflow: 'hidden' }}
       >
         <ProjectTabBar
@@ -28,6 +28,15 @@ export function ProjectTabBarDemo() {
           minimizedProjects={[
             { id: 'restore-demo-active', name: 'Overview', location: 'local', upNextCount: 2, activeTicketCount: 3 },
             { id: 'restore-demo-queue', name: 'Orchestration', location: 'local', upNextCount: 5 },
+            // HS2-AB46NG: busy with a two-digit count; the ring fills the badge, centered like the tab's.
+            {
+              id: 'restore-demo-busy',
+              name: 'Glassbox',
+              location: 'local',
+              busy: true,
+              upNextCount: 17,
+              activeTicketCount: 2,
+            },
             { id: 'restore-demo-remote', name: 'Build host · Domotion', location: 'remote', activeTicketCount: 1 },
             { id: 'restore-demo-offline', name: 'Build host · Vitween', location: 'remote', disconnected: true },
             {

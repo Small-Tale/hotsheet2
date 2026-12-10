@@ -1593,6 +1593,8 @@ attention, disconnected, notification, partial counts, operation); and
 local project whose workers claim tickets over its live stream, and a minimized remote
 project, then asserts the menu's work badge, ring, and cloud at wide, medium, narrow,
 and wide again in light and dark (Chromium and WebKit), and the restored remote tab's cloud.
+HS2-AB46NG: the same spec checks that the ring's box is the badge's box (same size, no offset) in
+the menu at every width and on the restored tab, and that the menu badge and tab badge match in size.
 HS2-2609BW covers the workspace grid rail's project switcher: `terminal-ticket-rail.test.ts`
 checks `terminalRailProjectMenuItems` with no minimized projects (direct checked rows, no group),
 with minimized projects (open rows, divider, final Minimized Projects submenu reusing the Restore

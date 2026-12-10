@@ -134,6 +134,28 @@ async function installProjects(page: Page) {
   };
 }
 
+/** HS2-AB46NG: the ring's unrotated box is the badge's box, so the ring is centered on it and sized like it. */
+async function expectRingFillsBadge(owner: import('@playwright/test').Locator) {
+  const { badge, ring } = await owner.locator('.project-tab__work').evaluate((work) => {
+    const svg = work.querySelector('.project-tab__activity-ring')!;
+    const box = work.getBoundingClientRect();
+    // offset* ignore the rotation transform: the layout box the ring is drawn in.
+    const style = getComputedStyle(svg);
+    return {
+      badge: { width: box.width, height: box.height },
+      ring: {
+        width: Number.parseFloat(style.width),
+        height: Number.parseFloat(style.height),
+        left: Number.parseFloat(style.left),
+        top: Number.parseFloat(style.top),
+      },
+    };
+  });
+  expect(Math.abs(ring.width - badge.width)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(ring.height - badge.height)).toBeLessThanOrEqual(0.5);
+  expect([Math.abs(ring.left), Math.abs(ring.top)]).toEqual([0, 0]);
+}
+
 // Retina-density captures, so the small badge and ring read in the review attachments.
 test.use({ deviceScaleFactor: 2 });
 
@@ -168,12 +190,17 @@ test('HS2-R64JXA Restore Project rows show the tab work badge and the remote clo
     row = (await beta.boundingBox())!;
   expect(badge.x + badge.width).toBeLessThanOrEqual(row.x + row.width);
   expect(Math.abs(badge.y + badge.height / 2 - (row.y + row.height / 2))).toBeLessThanOrEqual(2);
+  // HS2-AB46NG: the active-ticket ring fills its badge, centered and sized like the tab's, not shrunk to
+  // the menu's 16px row icon size at the badge's corner.
+  await expectRingFillsBadge(beta);
 
   const capture = async (name: string) => {
     // The current-row highlight, as in the review capture, must stay inside the menu inset (HS2-7DWS3S).
     await beta.hover();
     await menu.screenshot({ path: testInfo.outputPath(`HS2-R64JXA-restore-menu-${name}.png`), animations: 'disabled' });
     await page.screenshot({ path: testInfo.outputPath(`HS2-R64JXA-page-${name}.png`), animations: 'disabled' });
+    // HS2-AB46NG: the row alone at 2x, to check the ring's centering on its badge.
+    await beta.screenshot({ path: testInfo.outputPath(`HS2-AB46NG-row-${name}.png`), animations: 'disabled' });
   };
   await capture('wide-light');
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -189,10 +216,28 @@ test('HS2-R64JXA Restore Project rows show the tab work badge and the remote clo
     await page.getByRole('button', { name: 'Minimized Projects' }).click();
     await expect(launch.locator('[data-lucide="cloud"]')).toBeVisible();
     await expect(beta.locator('.project-tab__work')).toBeVisible();
+    await expectRingFillsBadge(beta);
     await capture(label);
+    // HS2-AB46NG: each width in both schemes, for the review captures.
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await capture(`${label}-dark`);
+    await page.emulateMedia({ colorScheme: 'light' });
   }
   await page.emulateMedia({ colorScheme: 'dark' });
   await capture('wide-return-dark');
+
+  // The restored tab draws the same badge and ring at the same size as its menu row did.
+  const menuBadge = (await beta.locator('.project-tab__work').boundingBox())!;
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Minimized Projects' }).click();
+  await beta.click();
+  const betaTab = strip.locator('[data-tab-kind="project"][data-project-id="beta-project"]');
+  await expect(betaTab.locator('.project-tab__activity-ring')).toBeVisible();
+  await expectRingFillsBadge(betaTab);
+  const tabBadge = (await betaTab.locator('.project-tab__work').boundingBox())!;
+  expect(Math.abs(tabBadge.width - menuBadge.width)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(tabBadge.height - menuBadge.height)).toBeLessThanOrEqual(0.5);
+  await page.getByRole('button', { name: 'Minimized Projects' }).click();
 
   // Restoring keeps the tab's own presentation: the remote tab leads with the cloud.
   await launch.click();
