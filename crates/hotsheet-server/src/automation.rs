@@ -45,6 +45,7 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::AppState;
 use crate::auto_group::{COALESCE, NEW_TICKET_WINDOW};
+use crate::automation_offered::OfferedRecord;
 use crate::routes::command_schedules::CommandSource;
 
 /// The system actor recorded on automation rule notes.
@@ -279,6 +280,9 @@ type ChainKey = (String, Ulid);
 /// wake time. Blocks on the channel while nothing is pending, so an idle server does no work.
 fn work(state: &AppState, pending: &mpsc::Receiver<Message>, engine: &Engine) {
     let mut considered: HashSet<(String, Ulid)> = HashSet::new();
+    // HS2-QX5JWW: each store's offers, read once per run from its machine-local record, so a
+    // ticket offered before a restart is not offered again when a later write reports it.
+    let mut offered: HashMap<String, OfferedRecord> = HashMap::new();
     let mut batches: BTreeMap<String, (Instant, Vec<Ulid>)> = BTreeMap::new();
     let mut chains: HashMap<ChainKey, Chain> = HashMap::new();
     loop {
@@ -298,7 +302,10 @@ fn work(state: &AppState, pending: &mpsc::Receiver<Message>, engine: &Engine) {
                 if chains.contains_key(&key) {
                     step(state, engine, &mut chains, key.clone(), None);
                 }
-                if (kind == "created" || kind == "changed") && considered.insert(key.clone()) {
+                if (kind == "created" || kind == "changed")
+                    && considered.insert(key.clone())
+                    && first_offer(state, &mut offered, &key)
+                {
                     let batch = batches
                         .entry(key.0)
                         .or_insert_with(|| (Instant::now(), Vec::new()));
@@ -332,6 +339,30 @@ fn work(state: &AppState, pending: &mpsc::Receiver<Message>, engine: &Engine) {
             }
         }
     }
+}
+
+/// HS2-QX5JWW: record `key`'s ticket as offered to its store's rules, unless an earlier server
+/// run already offered it. A store this server does not host is left to `run_rules`, which
+/// skips it anyway.
+fn first_offer(
+    state: &AppState,
+    offered: &mut HashMap<String, OfferedRecord>,
+    key: &(String, Ulid),
+) -> bool {
+    let Some(entry) = state.host.get(&key.0) else {
+        return true;
+    };
+    let now_ms = (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64;
+    let record = offered
+        .entry(key.0.clone())
+        .or_insert_with(|| OfferedRecord::load(&entry.store, now_ms));
+    let ticket = key.1.to_string();
+    record.expire(now_ms);
+    if record.contains(&ticket) {
+        return false;
+    }
+    record.offer(&entry.store, &ticket, now_ms);
+    true
 }
 
 /// Whether a ticket is a new, live ticket (any group).
@@ -1061,6 +1092,56 @@ mod tests {
         harness.state.changed_in(&harness.entry, "changed", &second);
         tokio::time::sleep(COALESCE + Duration::from_millis(500)).await;
         assert_eq!(harness.launches.lock().unwrap().len(), 4);
+    }
+
+    /// HS2-QX5JWW: a ticket offered to the rules before a restart is not offered again when a
+    /// later write reports it (docs/39 §39.2 "Restart"), while a ticket created after the restart
+    /// still is. The second engine stands for the next server run on the same store.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_qx5jww_a_restart_does_not_offer_a_ticket_to_the_rules_again() {
+        let harness = harness();
+        set_rules(
+            &harness,
+            serde_json::json!([
+                {"id": "intake", "name": "Intake",
+                 "action": {"kind": "instructions", "instructions": "Do the intake."}}
+            ]),
+        );
+        let offered = create(&harness, "Offered before the restart", &[]);
+        harness
+            .state
+            .changed_in(&harness.entry, "created", &offered);
+        assert!(wait_for(|| harness.launches.lock().unwrap().len() == 1).await);
+        harness.finish(&offered.slug, false);
+        assert!(
+            crate::automation_offered::OfferedRecord::path(&harness.entry.store).exists(),
+            "the offer is recorded on disk"
+        );
+
+        // The next server run: a new engine with an empty in-memory set.
+        let relaunched = Arc::new(Mutex::new(Vec::<String>::new()));
+        let recording = relaunched.clone();
+        drop(spawn_engine(
+            harness.state.clone(),
+            Arc::new(move |request: SessionRequest, finished: Finished| {
+                recording.lock().unwrap().push(request.ticket_slug.clone());
+                finished.report(false);
+            }),
+            OUTSIDE_CLAIM_WAIT,
+        ));
+        // An external write to the still-new ticket (a CLI note, a pull, the session's own write).
+        harness
+            .state
+            .changed_in(&harness.entry, "changed", &offered);
+        // A ticket created after the restart is still offered.
+        let fresh = create(&harness, "Created after the restart", &[]);
+        harness.state.changed_in(&harness.entry, "created", &fresh);
+        assert!(wait_for(|| relaunched.lock().unwrap().contains(&fresh.slug)).await);
+        tokio::time::sleep(COALESCE + Duration::from_millis(500)).await;
+        assert!(
+            !relaunched.lock().unwrap().contains(&offered.slug),
+            "the ticket offered before the restart started no second session"
+        );
     }
 
     /// HS2-V34WMB: an instructions rule saved with `mode: terminal` asks for a new terminal.

@@ -11,6 +11,7 @@ pub mod announcer_milestones;
 mod api_error;
 pub mod auto_group;
 pub mod automation;
+pub mod automation_offered;
 mod blocking_offload;
 pub mod bundled_ticket_sources;
 mod catch_panic;

@@ -79,7 +79,10 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
     session's end (a background turn's end or a terminal's exit) and a claim lease's expiry, never
     on a polling timer.
   - **Restart.** The waiting rules are kept in memory only. A server restart drops them, and the
-    ticket is not offered to the rules again.
+    ticket is not offered to the rules again: each store records the tickets it offered in its
+    machine-local, gitignored `metrics/local/automation-offered.json`, and a later run skips them.
+    An offer is kept for the 10-minute new-ticket window plus two minutes, after which the ticket
+    is no longer new (HS2-QX5JWW).
 - **Cost.** Each matching ticket gets its own session, so a broad search on a busy project starts
   many sessions. Narrow the search to the tickets the work is for.
 
