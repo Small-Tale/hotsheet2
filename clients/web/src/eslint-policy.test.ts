@@ -474,7 +474,8 @@ describe('web ESLint policy', () => {
     expect(
       spec.match(/'HS2-S6DZTY moves focus to the nearest remaining group row after a delete or merge @ci-webkit'/g),
     ).toHaveLength(1);
-    expect(spec.match(/@ci-webkit/g)).toHaveLength(4);
+    expect(spec.match(/'HS2-XAVQH2 shows a focused settings list row’s whole focus ring @ci-webkit'/g)).toHaveLength(1);
+    expect(spec.match(/@ci-webkit/g)).toHaveLength(5);
   });
 
   it('HS2-21YB1W runs the in-page attachment-group and command-list drags in the required WebKit route', () => {

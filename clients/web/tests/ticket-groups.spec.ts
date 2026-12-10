@@ -6,7 +6,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { FullTicket } from '../src/api';
-import { appCommandModifier } from './engine-input';
+import { appCommandModifier, focusTabKey } from './engine-input';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, type RealTicketFixtureContext, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -2147,6 +2147,95 @@ test('HS2-S6DZTY moves focus to the nearest remaining group row after a delete o
       expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
       await page.screenshot({ path: join(shots, 'after-last-light-1440.png'), animations: 'disabled' });
     });
+  }, page);
+});
+
+/**
+ * HS2-XAVQH2: the focused element's outline box (its border box grown by outline offset plus
+ * width) and every ancestor that clips it whose padding box does not hold that box whole.
+ */
+async function focusRingClips(page: Page) {
+  return page.evaluate(() => {
+    const focused = document.activeElement as HTMLElement | null;
+    if (!focused || focused === document.body) return { ring: null, clips: ['nothing is focused'] };
+    const style = getComputedStyle(focused);
+    if (style.outlineStyle === 'none') return { ring: null, clips: ['the focused row draws no outline'] };
+    const reach = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth),
+      rect = focused.getBoundingClientRect(),
+      ring = {
+        left: rect.left - reach,
+        top: rect.top - reach,
+        right: rect.right + reach,
+        bottom: rect.bottom + reach,
+      },
+      clips: string[] = [];
+    for (let node = focused.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+      const nodeStyle = getComputedStyle(node);
+      const clipsX = nodeStyle.overflowX !== 'visible',
+        clipsY = nodeStyle.overflowY !== 'visible';
+      if (!clipsX && !clipsY) continue;
+      const box = node.getBoundingClientRect(),
+        padding = {
+          left: box.left + parseFloat(nodeStyle.borderLeftWidth),
+          top: box.top + parseFloat(nodeStyle.borderTopWidth),
+          right: box.right - parseFloat(nodeStyle.borderRightWidth),
+          bottom: box.bottom - parseFloat(nodeStyle.borderBottomWidth),
+        };
+      // Half a pixel of slack for subpixel layout.
+      const outside =
+        (clipsX && (ring.left < padding.left - 0.5 || ring.right > padding.right + 0.5)) ||
+        (clipsY && (ring.top < padding.top - 0.5 || ring.bottom > padding.bottom + 0.5));
+      if (outside)
+        clips.push(
+          `${node.tagName.toLowerCase()}.${[...node.classList].join('.')} clips ring ${JSON.stringify(ring)} at ${JSON.stringify(padding)}`,
+        );
+    }
+    return { ring, clips };
+  });
+}
+
+test('HS2-XAVQH2 shows a focused settings list row’s whole focus ring @ci-webkit', async ({ page, browserName }) => {
+  test.setTimeout(240_000);
+  await withServer(async (server) => {
+    await open(page, server);
+    await page.getByLabel('Settings View').click();
+    await page
+      .getByRole('navigation', { name: 'Project Settings' })
+      .getByRole('button', { name: 'Ticket groups' })
+      .click();
+    const settings = page.locator('[data-component="ticket-group-settings"]'),
+      row = (name: string) => settings.locator('[data-group-row]').filter({ hasText: name }),
+      shots = join('target', 'visual-captures', 'hs2-xavqh2');
+    mkdirSync(shots, { recursive: true });
+    // Rows sort by name: Board drag & drop, then Search syntax.
+    await expect(row(SEARCH)).toBeVisible();
+    await expect(settings.locator('.settings-item-list [data-presentation="grouped"] [data-group-row]')).toHaveCount(2);
+    const expectWholeRing = async (name: string) => {
+      await expect(row(name)).toBeFocused();
+      expect(await row(name).evaluate((element) => element.matches(':focus-visible'))).toBe(true);
+      const { ring, clips } = await focusRingClips(page);
+      expect(ring).not.toBeNull();
+      expect(clips).toEqual([]);
+    };
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const width of [1440, 900, 420, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await settle(page);
+        // Keyboard only: Tab forward onto the second row, Shift+Tab back onto the first (Option+Tab in
+        // macOS WebKit, whose plain Tab skips non-text controls).
+        await row(BOARD).focus();
+        await page.keyboard.press(focusTabKey(browserName));
+        await expectWholeRing(SEARCH);
+        await page.keyboard.press(focusTabKey(browserName, { back: true }));
+        await expectWholeRing(BOARD);
+        await settle(page);
+        await page.screenshot({
+          path: join(shots, `hs2-xavqh2-focus-${scheme}-${width}-${browserName}.png`),
+          animations: 'disabled',
+        });
+      }
+    }
   }, page);
 });
 

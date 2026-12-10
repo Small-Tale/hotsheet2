@@ -88,14 +88,13 @@ export function TicketGroupSettings({
           />
         ) : (
           <SettingsItemList rootAttributes={{ 'data-ticket-group-list': '' }}>
-            {groups.map((group, index) => (
+            {groups.map((group) => (
               <ListItem
                 action={SETTINGS_SELECTION_ACTIONS.selectSettingsItem.value}
                 itemId={group.id}
                 accessibleLabel={`${group.name}, ${tickets(group.count)}`}
                 pressed={selected.has(group.id)}
                 busy={busyGroups.includes(group.id)}
-                divider={index > 0 ? 'before' : 'none'}
                 icon={<LucideIcon icon={FolderKanban} name="folder-kanban" />}
                 label={
                   <Row gap="xs" vAlign="middle" wrap={false}>

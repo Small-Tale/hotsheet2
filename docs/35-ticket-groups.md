@@ -300,7 +300,9 @@ sources. It lists every group of the project, including empty groups, which tick
 leave out, sorted by name. A quiet line above the list says so; a quiet line below says
 that deleting keeps the tickets and merging moves members. The rows sit in the shared
 white settings list with separators that Ticket sources uses (`SettingsItemList`,
-HS2-MM4VN2). Each row is a Kerf `ListItem`: the folder icon, the name, the live ticket count
+HS2-MM4VN2), which is Kerf's grouped `List` as in Settings › Automation: Kerf draws the
+card, the separators and the corner clip, and insets a focused row's ring so the card
+never cuts its left or right edge (HS2-XAVQH2). Each row is a Kerf `ListItem`: the folder icon, the name, the live ticket count
 as a chip after the name (0 for an empty group), and, for a name several groups share, each
 group's 7-character short id. The workspace toolbar's **New group** pill, on the project tab
 row like "+ Data Source…", opens the New Group dialog for no tickets and creates an empty

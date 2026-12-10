@@ -9191,7 +9191,7 @@
       "id": "settings-item-list",
       "name": "SettingsItemList",
       "kind": "component",
-      "purpose": "The white, framed list with separators that settings collections share: a Kerf List of ListItem or ListActionRow rows inside one bordered card, with an optional tall density for rows with detail lines.",
+      "purpose": "The white, framed list with separators that settings collections share: a Kerf grouped List (presentation grouped, base surface) of ListItem or ListActionRow rows, which owns the card, separators, corner clip, and inset focus ring, with an optional tall density for rows with detail lines.",
       "publicExports": [
         {
           "name": "SettingsItemList"
@@ -9231,7 +9231,7 @@
         ],
         "geometry": {
           "margin": "none",
-          "border": "self",
+          "border": "child",
           "padding": "child"
         }
       },

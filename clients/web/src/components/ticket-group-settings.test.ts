@@ -44,9 +44,14 @@ describe('TicketGroupSettings (HS2-GXKX1Q)', () => {
     expect(markup).not.toContain('Group Actions');
     expect(markup).not.toContain('data-action="view-group-tickets"');
     expect(markup).not.toContain('data-context-menu');
-    // HS2-MM4VN2: the shared white settings list, with a separator before every row but the first.
+    // HS2-MM4VN2: the shared white settings list. HS2-XAVQH2: it is Kerf's grouped List on the page
+    // surface, which draws the separators and insets a focused row's ring inside its clip, so rows
+    // carry no divider of their own.
     expect(markup).toContain('class="settings-item-list"');
-    expect(markup.match(/data-divider="before"/g) ?? []).toHaveLength(2);
+    expect(markup).toMatch(
+      /data-presentation="grouped"[^>]*data-surface="base"|data-surface="base"[^>]*data-presentation="grouped"/u,
+    );
+    expect(markup).not.toMatch(/data-divider="before"/);
     // No duplicate: no short id.
     expect(markup).not.toContain('01M7P6A<');
   });

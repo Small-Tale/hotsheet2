@@ -10127,7 +10127,7 @@
       "id": "settings-item-list",
       "name": "SettingsItemList",
       "kind": "component",
-      "purpose": "The white, framed list with separators that settings collections share: a Kerf List of ListItem or ListActionRow rows inside one bordered card, with an optional tall density for rows with detail lines.",
+      "purpose": "The white, framed list with separators that settings collections share: a Kerf grouped List (presentation grouped, base surface) of ListItem or ListActionRow rows, which owns the card, separators, corner clip, and inset focus ring, with an optional tall density for rows with detail lines.",
       "source": "src/components/settings-item-list.tsx",
       "publicExports": [
         {
@@ -10161,7 +10161,7 @@
           "roles": ["structure"],
           "geometry": {
             "margin": "none",
-            "border": "self",
+            "border": "child",
             "padding": "child"
           }
         }
@@ -10184,7 +10184,7 @@
         "useWhen": [
           "A settings page lists a collection of items (groups, sources, commands) as selectable or actionable rows in one white framed card with separators."
         ],
-        "avoidWhen": ["The rows are settings controls rather than collection items; use Kerf FramedList."],
+        "avoidWhen": ["The rows are settings controls rather than collection items; use a Kerf grouped List directly."],
         "documentation": "../../docs/ux-components.md"
       }
     },
