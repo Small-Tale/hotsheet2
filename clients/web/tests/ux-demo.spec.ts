@@ -1200,7 +1200,8 @@ test('uses Kerf layout primitives across migrated settings and dialog surfaces (
   const keyboard = page.locator('[data-component="keyboard-settings"]');
   // The Kerf List is the screen root's direct child; no app layout wrapper remains (HS2-8YS9SD).
   await expect(keyboard.locator(':scope > [data-component="list"]')).toHaveCount(1);
-  await expect(keyboard.locator('li[data-shortcut-id] [data-component="row"]').first()).toBeVisible();
+  // Each shortcut is a static Kerf ListItem row of a grouped List (HS2-5F2DF7).
+  await expect(keyboard.locator('[data-component="list-item"][data-shortcut-id]').first()).toBeVisible();
 
   await page.goto('/ux-demo?component=provider-setup-form');
   const provider = page.locator('[data-component="provider-setup-form"]');
@@ -1348,8 +1349,8 @@ test('demos the unapplied Trash retention leave warning through the production w
 test('renders keyboard shortcut rows edge-to-edge without a transparent left gutter (HS2-186WJT)', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.goto('/ux-demo?component=keyboard-settings');
-  // Kerf FramedList owns the framed list and its rows (HS2-4GX2YS).
-  const list = page.locator('.keyboard-settings [data-component="framed-list"]').first();
+  // A Kerf grouped List owns the card and its rows (HS2-4GX2YS, HS2-5F2DF7).
+  const list = page.locator('.keyboard-settings [data-presentation="grouped"]').first();
   const chord = page.locator('.keyboard-settings__chord').first();
   await expect(chord).toBeVisible();
   // Browser/Web Awesome list defaults add inline-start margin to list items. The app-owned row reset
@@ -11894,7 +11895,7 @@ test('drives the KeyboardSettings demo through the production shortcut editor in
   await page.goto('/ux-demo?component=keyboard-settings');
   const demo = page.locator('[data-keyboard-settings-demo]'),
     event = page.locator('[data-demo-event]'),
-    row = (id: string) => demo.locator(`li[data-shortcut-id="${id}"]`),
+    row = (id: string) => demo.locator(`[data-component="list-item"][data-shortcut-id="${id}"]`),
     chord = (id: string) => row(id).locator('kbd'),
     capture = demo.locator('[data-shortcut-capture]');
   await expect(chord('open-search')).toHaveText('⌘K');
@@ -11991,7 +11992,7 @@ test('records a shortcut in the SettingsWorkspace demo Keyboard category in isol
   await page.goto('/ux-demo?component=settings-workspace');
   const workspace = page.locator('[data-settings-workspace-demo] [data-component="settings-workspace"]'),
     category = page.locator('[data-settings="settings-workspace"] [name="workspace-category"]'),
-    row = (id: string) => workspace.locator(`li[data-shortcut-id="${id}"]`),
+    row = (id: string) => workspace.locator(`[data-component="list-item"][data-shortcut-id="${id}"]`),
     chord = (id: string) => row(id).locator('kbd'),
     capture = workspace.locator('[data-shortcut-capture]');
   await category.evaluate((control: HTMLElement & { value: string }) => {

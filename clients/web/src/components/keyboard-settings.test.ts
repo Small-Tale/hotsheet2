@@ -15,14 +15,14 @@ afterEach(() => {
 });
 
 describe('KeyboardSettings', () => {
-  it('renders each shortcut group as a base-surface Kerf FramedList with a highlighted recording row (HS2-4GX2YS)', () => {
+  it('renders each shortcut group as a base-surface Kerf grouped List with a highlighted recording row (HS2-4GX2YS, HS2-5F2DF7)', () => {
     const css = readFileSync(new URL('./keyboard-settings.css', import.meta.url), 'utf8');
     expect(css).not.toMatch(/\.keyboard-settings__(list|row)\b/u);
     const markup = String(KeyboardSettings({ overrides: {}, capturingId: 'new-ticket', apple: true }));
     expect(markup).toMatch(
-      /data-component="framed-list"[^>]*data-surface="base"|data-surface="base"[^>]*data-component="framed-list"/u,
+      /data-presentation="grouped"[^>]*data-surface="base"|data-surface="base"[^>]*data-presentation="grouped"/u,
     );
-    const capturing = markup.match(/<li[^>]*data-shortcut-id="new-ticket"[^>]*>/u)?.[0] ?? '';
+    const capturing = markup.match(/<div[^>]*data-shortcut-id="new-ticket"[^>]*>/u)?.[0] ?? '';
     expect(capturing).toContain('data-highlighted="true"');
     expect(capturing).toContain('data-capturing="true"');
   });

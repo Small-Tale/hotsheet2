@@ -299,18 +299,18 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
           expect(row.padding).toBeGreaterThanOrEqual(8);
           if (row.index > 0) expect(row.divider).toBe('1px');
         }
-        // HS2-MPWBX4: every rule's switch trails its label; a rule's "…" follows its track, and the
-        // rule tracks share one column (the built-in rule has no menu; KF-X0ZDR2).
-        const ruleTracks: number[] = [];
+        // HS2-MPWBX4: every switch, the built-in rule's included, trails its row at the row's end, so all
+        // tracks share one column; a rule's "…" sits before its track (HS2-5F2DF7).
+        const tracks: { left: number; right: number }[] = [];
         for (const toggle of await region.getByRole('switch').all()) {
           const box = await expectTrailingSwitch(toggle);
-          if (await toggle.evaluate((node) => node.closest('[data-automation-rule]') !== null))
-            ruleTracks.push(box.trackRight);
+          tracks.push({ left: box.trackLeft, right: box.trackRight });
         }
-        expect(Math.max(...ruleTracks) - Math.min(...ruleTracks)).toBeLessThanOrEqual(1);
+        const rights = tracks.map((track) => track.right);
+        expect(Math.max(...rights) - Math.min(...rights)).toBeLessThanOrEqual(1);
         for (const name of ['Split UX review captures into follow-up tickets with screenshots attached']) {
           const menu = await region.getByRole('button', { name: `${name} Rule Actions` }).boundingBox();
-          expect(menu!.x).toBeGreaterThanOrEqual(Math.max(...ruleTracks));
+          expect(menu!.x + menu!.width).toBeLessThanOrEqual(Math.min(...tracks.map((track) => track.left)));
         }
         // No horizontal overflow; each rule's "…" stays inside the framed list.
         expect(await region.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);

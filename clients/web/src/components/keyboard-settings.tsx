@@ -3,9 +3,9 @@ import './keyboard-settings.css';
 import { Badge } from '@kerfjs/ui/badge';
 import { Button } from '@kerfjs/ui/button';
 import { flex, px, uiColor } from '@kerfjs/ui/css-values';
-import { FramedList, FramedListRow } from '@kerfjs/ui/framed-list';
 import { List } from '@kerfjs/ui/list';
 import { ListHeader } from '@kerfjs/ui/list-header';
+import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
@@ -70,10 +70,10 @@ export function KeyboardSettings({ overrides, capturingId, apple }: KeyboardSett
           return (
             <List gap="2xs">
               <ListHeader label={group} headingLevel={3} inline />
-              {/* Kerf FramedList owns the framed, divided shortcut list; the recording row is its
-                  highlighted row (HS2-4GX2YS). */}
+              {/* A Kerf grouped List owns the card of divided shortcut rows; the recording row is its
+                  highlighted row (HS2-4GX2YS, KF-CQYM8J, HS2-5F2DF7). */}
               <div class="keyboard-settings__shortcuts">
-                <FramedList surface="base">
+                <List presentation="grouped" surface="base">
                   {shortcuts.map((shortcut) => {
                     const chord = resolveChord(shortcut.id, overrides);
                     const capturing = capturingId === shortcut.id;
@@ -83,8 +83,10 @@ export function KeyboardSettings({ overrides, capturingId, apple }: KeyboardSett
                         ? findChordConflict(shortcut.id, chord, overrides, apple)
                         : undefined;
                     return (
-                      <FramedListRow
+                      <ListItem
                         className="keyboard-settings__row"
+                        label={shortcut.label}
+                        multiline
                         highlighted={capturing}
                         rootAttributes={{
                           'data-shortcut-id': shortcut.id,
@@ -92,15 +94,9 @@ export function KeyboardSettings({ overrides, capturingId, apple }: KeyboardSett
                           'data-capturing': String(capturing),
                           'data-overridden': String(overridden),
                         }}
-                      >
-                        <Row hAlign="space-between" vAlign="middle" gap="m" wrap>
-                          <List gap="2xs" flex={flex(1, 1, px(240))}>
-                            <Text variant="span">
-                              <strong>{shortcut.label}</strong>
-                            </Text>
-                            <Text variant="span" tone="quiet" size="compact">
-                              {shortcut.description}
-                            </Text>
+                        description={
+                          <List gap="2xs">
+                            <span>{shortcut.description}</span>
                             {conflict ? (
                               <Text
                                 variant="span"
@@ -116,7 +112,9 @@ export function KeyboardSettings({ overrides, capturingId, apple }: KeyboardSett
                               <></>
                             )}
                           </List>
-                          <Row vAlign="middle" gap="2xs">
+                        }
+                        trailing={
+                          <>
                             {capturing ? (
                               <button
                                 type="button"
@@ -190,12 +188,12 @@ export function KeyboardSettings({ overrides, capturingId, apple }: KeyboardSett
                                 </Badge>
                               </span>
                             )}
-                          </Row>
-                        </Row>
-                      </FramedListRow>
+                          </>
+                        }
+                      />
                     );
                   })}
-                </FramedList>
+                </List>
               </div>
             </List>
           );

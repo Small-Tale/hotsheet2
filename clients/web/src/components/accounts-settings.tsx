@@ -1,9 +1,9 @@
 import './ticket-sources-settings.css';
 
 import { Button } from '@kerfjs/ui/button';
-import { flex, px, uiColor } from '@kerfjs/ui/css-values';
-import { FramedList, FramedListRow } from '@kerfjs/ui/framed-list';
+import { uiColor } from '@kerfjs/ui/css-values';
 import { List } from '@kerfjs/ui/list';
+import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
@@ -13,7 +13,6 @@ import type { ProviderAccount } from '../api';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { DisabledBadge } from './disabled-badge';
 import { ProviderIcon, type ProviderIconKind } from './provider-icon';
-import { Detail } from './settings-detail';
 
 export interface AccountsSettingsProps {
   accounts: readonly ProviderAccount[];
@@ -66,34 +65,36 @@ export function AccountsSettings({
                     ) as ProviderIconKind,
                     busy = signingOut === account.id;
                   return (
-                    // Kerf FramedList owns the account card, its rows, and their dividers (HS2-EN1E76).
-                    <FramedList
+                    // A Kerf grouped List is the account card: a header row, then one static row per source
+                    // (HS2-EN1E76, KF-CQYM8J, HS2-5F2DF7).
+                    <List
+                      presentation="grouped"
                       surface="base"
-                      label={`${name} account ${account.identity ?? (account.host || account.id)}`}
+                      landmark="group"
+                      ariaLabel={`${name} Account ${account.identity ?? (account.host || account.id)}`}
                       rootAttributes={{ 'data-account-id': account.id }}
                     >
-                      <FramedListRow rootAttributes={{ 'data-account-header': '' }}>
-                        <Row vAlign="middle" gap="xs" wrap>
-                          <ProviderIcon kind={kind} size="l" />
-                          <Row flex={flex(1, 1, px(140))}>
-                            <List gap="2xs">
-                              <Row vAlign="baseline" gap="xs" wrap>
-                                <strong>{name}</strong>
-                                {host ? (
-                                  <Text variant="span" tone="quiet" wrap="anywhere">
-                                    {host}
-                                  </Text>
-                                ) : (
-                                  <></>
-                                )}
-                              </Row>
-                              <Detail>
-                                {account.identity ? `${account.identity} · ` : ''}
-                                {account.managed ? 'Signed in with Hot Sheet' : `Keychain credential ${account.id}`}
-                              </Detail>
-                            </List>
-                          </Row>
-                          {account.sources.length === 0 ? (
+                      <ListItem
+                        icon={<ProviderIcon kind={kind} size="l" />}
+                        label={
+                          host ? (
+                            <span>
+                              <strong>{name}</strong>{' '}
+                              <Text variant="span" tone="quiet" wrap="anywhere">
+                                {host}
+                              </Text>
+                            </span>
+                          ) : (
+                            <strong>{name}</strong>
+                          )
+                        }
+                        description={`${account.identity ? `${account.identity} · ` : ''}${
+                          account.managed ? 'Signed in with Hot Sheet' : `Keychain credential ${account.id}`
+                        }`}
+                        multiline
+                        rootAttributes={{ 'data-account-header': '' }}
+                        trailing={
+                          account.sources.length === 0 ? (
                             <Button
                               size="compact"
                               emphasis="secondary"
@@ -105,89 +106,97 @@ export function AccountsSettings({
                             >
                               {busy ? 'Signing out…' : 'Sign out'}
                             </Button>
-                          ) : null}
-                        </Row>
-                      </FramedListRow>
+                          ) : undefined
+                        }
+                      />
                       {account.sources.length ? (
                         account.sources.map((source) => {
                           const unused = source.projects.length === 0,
                             confirming = sourceRemovalChoice === source.connection_id,
                             removing = removingSource === source.connection_id;
                           return (
-                            <FramedListRow rootAttributes={{ 'data-source-id': source.connection_id }}>
-                              <List gap="xs">
-                                <Row vAlign="middle" gap="xs" wrap>
-                                  <LucideIcon icon={Cable} name="cable" size="s" color={uiColor('neutral-on-quiet')} />
-                                  <Row flex={flex(1, 1, px(208))}>
+                            <ListItem
+                              icon={
+                                <LucideIcon icon={Cable} name="cable" size="s" color={uiColor('neutral-on-quiet')} />
+                              }
+                              label={
+                                source.disabled ? (
+                                  <span>
+                                    {source.name} <DisabledBadge />
+                                  </span>
+                                ) : (
+                                  source.name
+                                )
+                              }
+                              multiline
+                              rootAttributes={{ 'data-source-id': source.connection_id }}
+                              description={
+                                <List gap="2xs">
+                                  <span>
+                                    {source.locator} · {projectList(source.projects)}
+                                  </span>
+                                  {unused ? <span>Connection ID: {source.connection_id}</span> : <></>}
+                                  {unused && confirming ? (
                                     <List gap="2xs">
-                                      <Row vAlign="middle" gap="xs" wrap>
-                                        <strong>{source.name}</strong>
-                                        {source.disabled ? <DisabledBadge /> : <></>}
+                                      <span>Remove this unused connection? The sign-in stays available.</span>
+                                      {/* The confirmation's buttons wrap under its question, so a phone keeps the
+                                          row's text column whole (HS2-5F2DF7). */}
+                                      <Row gap="xs" wrap>
+                                        <Button
+                                          size="compact"
+                                          emphasis="plain"
+                                          type="button"
+                                          action={COMMANDS_AND_AI_ACTIONS.cancelUnusedAccountSourceRemoval.value}
+                                          disabled={removing}
+                                        >
+                                          Keep
+                                        </Button>
+                                        <Button
+                                          size="compact"
+                                          tone={'danger'}
+                                          type="button"
+                                          action={COMMANDS_AND_AI_ACTIONS.removeUnusedAccountSource.value}
+                                          disabled={removing}
+                                          rootAttributes={{
+                                            'data-account-id': account.id,
+                                            'data-source-id': source.connection_id,
+                                          }}
+                                        >
+                                          {removing ? 'Removing…' : 'Remove connection'}
+                                        </Button>
                                       </Row>
-                                      <Detail>
-                                        {source.locator} · {projectList(source.projects)}
-                                      </Detail>
-                                      {unused ? <Detail>Connection ID: {source.connection_id}</Detail> : <></>}
                                     </List>
-                                  </Row>
-                                  {unused && !confirming && (
-                                    <Button
-                                      size="compact"
-                                      emphasis="secondary"
-                                      type="button"
-                                      action={COMMANDS_AND_AI_ACTIONS.requestUnusedAccountSourceRemoval.value}
-                                      rootAttributes={{
-                                        'data-account-id': account.id,
-                                        'data-source-id': source.connection_id,
-                                      }}
-                                    >
-                                      Remove
-                                    </Button>
+                                  ) : (
+                                    <></>
                                   )}
-                                </Row>
-                                {unused && confirming && (
-                                  <Row hAlign="space-between" vAlign="middle" gap="xs" wrap>
-                                    <Text variant="span" tone="quiet" size="compact">
-                                      Remove this unused connection? The sign-in stays available.
-                                    </Text>
-                                    <Row gap="xs">
-                                      <Button
-                                        size="compact"
-                                        emphasis="plain"
-                                        type="button"
-                                        action={COMMANDS_AND_AI_ACTIONS.cancelUnusedAccountSourceRemoval.value}
-                                        disabled={removing}
-                                      >
-                                        Keep
-                                      </Button>
-                                      <Button
-                                        size="compact"
-                                        tone={'danger'}
-                                        type="button"
-                                        action={COMMANDS_AND_AI_ACTIONS.removeUnusedAccountSource.value}
-                                        disabled={removing}
-                                        rootAttributes={{
-                                          'data-account-id': account.id,
-                                          'data-source-id': source.connection_id,
-                                        }}
-                                      >
-                                        {removing ? 'Removing…' : 'Remove connection'}
-                                      </Button>
-                                    </Row>
-                                  </Row>
-                                )}
-                              </List>
-                            </FramedListRow>
+                                </List>
+                              }
+                              trailing={
+                                unused && !confirming ? (
+                                  <Button
+                                    size="compact"
+                                    emphasis="secondary"
+                                    type="button"
+                                    action={COMMANDS_AND_AI_ACTIONS.requestUnusedAccountSourceRemoval.value}
+                                    rootAttributes={{
+                                      'data-account-id': account.id,
+                                      'data-source-id': source.connection_id,
+                                    }}
+                                  >
+                                    Remove
+                                  </Button>
+                                ) : undefined
+                              }
+                            />
                           );
                         })
                       ) : (
-                        <FramedListRow>
-                          <Text tone="quiet" size="compact" flush>
-                            No ticket source uses this sign-in. Reuse it when adding a source to a project, or sign out.
-                          </Text>
-                        </FramedListRow>
+                        <ListItem
+                          label="No ticket source uses this sign-in. Reuse it when adding a source to a project, or sign out."
+                          multiline
+                        />
                       )}
-                    </FramedList>
+                    </List>
                   );
                 })}
               </List>

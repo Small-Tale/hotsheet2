@@ -1,4 +1,4 @@
-/* Kerf FramedList owns the framed, divided shortcut list (HS2-4GX2YS). Zeroing its public
+/* A Kerf grouped List owns the card of divided shortcut rows (HS2-4GX2YS, HS2-5F2DF7). Zeroing its public
    inline-margin token puts the frame outside the settings text edge, so 1px border plus the row inset
    lands each shortcut name on that edge (HS2-1711Z5). */
 .keyboard-settings__shortcuts {

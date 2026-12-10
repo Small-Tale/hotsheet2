@@ -158,8 +158,9 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
 
 The web client's project settings category **Automation** comes right after Milestones.
 
-- **Rule list.** A Kerf `FramedList`: each rule is its own padded row with a divider between rules
-  (HS2-ZTCBEY). Its first row is the built-in **Group new tickets** rule: a
+- **Rule list.** A Kerf grouped `List` (`presentation="grouped"`): each rule is its own static
+  `ListItem` row with a separator between rules (HS2-ZTCBEY, HS2-5F2DF7). The row's label and hint
+  lead; its "…" menu and then its switch trail, so every track shares one column. Its first row is the built-in **Group new tickets** rule: a
   switch bound to `auto_group_new_tickets` through `/ticket-creation-settings`, with its storage
   scope chip. It can only be switched on or off, and it is hidden while the Automatic ticket
   grouping feature is off. The project's own rules follow in the order they run. Each is a switch

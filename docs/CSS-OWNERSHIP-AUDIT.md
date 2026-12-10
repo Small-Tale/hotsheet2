@@ -219,8 +219,9 @@ the remaining wrapper markup that only existed because Badge lacked props:
 
 ## Provider and ticket-source settings update (HS2-EN1E76)
 
-- App Settings → Accounts renders each sign-in as a base-surface Kerf `FramedList`, with a header
-  row and one row per source. Its header, source, empty-note, divider, actions, and host rules are
+- App Settings → Accounts renders each sign-in as a base-surface Kerf grouped `List` (it was a
+  `FramedList` until Kerf deprecated it, HS2-5F2DF7), with a header `ListItem` and one static
+  `ListItem` per source. Its header, source, empty-note, divider, actions, and host rules are
   gone. One wrapper rule zeroes the public `--kui-layout-inline-margin` token so the icons stay on
   the settings text edge (HS2-1JSPX7).
 - The GitHub repository and attachment-assets fields are Kerf `Combobox`es instead of styled native
@@ -233,8 +234,8 @@ frame` insets its rows. Also retained are the phrasing-only copy grids inside ro
 
 ## Command, keyboard, icon-picker, calibration, and search-help update (HS2-4GX2YS)
 
-- KeyboardSettings renders each shortcut group as a base-surface Kerf `FramedList`. The recording
-  row is its `highlighted` row, and the list, row, divider, and capturing rules are gone (the old
+- KeyboardSettings renders each shortcut group as a base-surface Kerf grouped `List` of static
+  `ListItem` rows (a `FramedList` until HS2-5F2DF7). The recording row is its `highlighted` row, and the list, row, divider, and capturing rules are gone (the old
   `KF-2HB7RT` gap). A wrapper zeroes the public inline-margin token, so shortcut names stay on the
   settings text edge.
 - The ticket search form field is a Kerf `List`, so its grid rule is gone. The command editor's

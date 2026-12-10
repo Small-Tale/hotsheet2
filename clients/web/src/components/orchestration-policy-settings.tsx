@@ -1,10 +1,10 @@
 import { Button } from '@kerfjs/ui/button';
 import { rem } from '@kerfjs/ui/css-values';
-import { FramedList, FramedListRow } from '@kerfjs/ui/framed-list';
 import { Grid } from '@kerfjs/ui/grid';
 import { List } from '@kerfjs/ui/list';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Row } from '@kerfjs/ui/row';
+import { SunkenPanel } from '@kerfjs/ui/sunken-panel';
 import { Switch } from '@kerfjs/ui/switch';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
@@ -109,9 +109,11 @@ export function OrchestrationPolicySettings({
             </Text>
           </List>
           {draft && draft.tools.length > 0 ? (
-            <FramedList label="Tools">
+            // Each tool's form is its own lowered panel: its fields are a form, not the label and trailing
+            // control of a grouped List row (KF-CQYM8J deprecated FramedList, HS2-5F2DF7).
+            <List gap="xs" landmark="group" ariaLabel="Tools">
               {draft.tools.map((tool) => (
-                <FramedListRow>
+                <SunkenPanel ariaLabel={toolLabel(tool.tool)} rootAttributes={{ 'data-policy-tool': tool.tool }}>
                   <List gap="xs">
                     <Text weight="strong">{toolLabel(tool.tool)}</Text>
                     <Grid columns={2} gap="m">
@@ -202,9 +204,9 @@ export function OrchestrationPolicySettings({
                       </Button>
                     </Row>
                   </List>
-                </FramedListRow>
+                </SunkenPanel>
               ))}
-            </FramedList>
+            </List>
           ) : (
             <Text tone="quiet" size="compact" flush>
               {draft ? 'No AI tools are set up on this computer.' : 'Loading tools…'}

@@ -659,7 +659,7 @@ test('HS2-7WF6JD HS2-YSY7AR edits a project limits, models, resources and a tool
       await account.scrollIntoViewIfNeeded();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       // The tool rows hold their content, whatever wraps inside them: nothing spills into the next row.
-      const rows = policy.locator('.kui-framed-list__row');
+      const rows = policy.locator('[data-policy-tool]');
       await expect
         .poll(() => rows.evaluateAll((elements) => elements.every((row) => row.scrollHeight <= row.clientHeight + 1)))
         .toBe(true);

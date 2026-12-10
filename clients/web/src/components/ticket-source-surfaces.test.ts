@@ -708,13 +708,13 @@ describe('ticket source surfaces', () => {
     // The workspace toolbar titles the page; no in-page heading repeats it (HS2-MF9D1K).
     expect(markup).not.toMatch(/<h2[^>]*>/);
     expect(markup).toContain('data-account-id="github-app-01work"');
-    // Each account is a base-surface Kerf FramedList: a header row, then one row per source (HS2-EN1E76).
+    // Each account is a base-surface Kerf grouped List: a header row, then one row per source (HS2-EN1E76, HS2-5F2DF7).
     expect(markup).toMatch(
-      /data-component="framed-list"[^>]*data-surface="base"[^>]*data-account-id="github-app-01work"|data-account-id="github-app-01work"[^>]*data-component="framed-list"/u,
+      /data-presentation="grouped"[^>]*data-surface="base"[^>]*data-account-id="github-app-01work"|data-account-id="github-app-01work"[^>]*data-presentation="grouped"/u,
     );
     expect(markup).toContain('data-account-header=""');
     expect(markup).toMatch(
-      /data-component="framed-list-row"[^>]*data-source-id="jira-ops"|data-source-id="jira-ops"[^>]*data-component="framed-list-row"/u,
+      /data-component="list-item"[^>]*data-source-id="jira-ops"|data-source-id="jira-ops"[^>]*data-component="list-item"/u,
     );
     expect(markup).not.toContain('ticket-provider-settings__account-');
     expect(markup).toContain('acme/repo · Used by procurement, domotion');

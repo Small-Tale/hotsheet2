@@ -46,7 +46,7 @@
 .ticket-provider-settings__recovery-badge {
   justify-self: start;
 }
-/* App Settings → Accounts (HS2-SM9PM8): Kerf FramedList cards (HS2-EN1E76). Zeroing the public
+/* App Settings → Accounts (HS2-SM9PM8): Kerf grouped List cards (HS2-EN1E76, HS2-5F2DF7). Zeroing the public
    inline-margin token puts each card frame outside the settings text edge, so 1px border plus the row
    inset lands the account and source icons on that edge (HS2-1JSPX7). */
 .ticket-provider-settings__accounts {

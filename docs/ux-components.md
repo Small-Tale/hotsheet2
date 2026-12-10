@@ -2615,9 +2615,10 @@ so every setup dialog has one back affordance (HS2-WJ4JDW).
   `Switch` turns idle entry on or off and a `Select` picks the idle threshold (presets plus any
   value set from the CLI); both save at once to the machine-wide `PUT /standby-settings`.
 - `HostDiskSettings` — **demo built** (`components/host-disk-settings.tsx`, HS2-KBVZV1): App Settings →
-  General → Host health disks. A Kerf `FramedList` row per disk with a Monitor `Switch` (the
-  store's disk on and disabled), its mount, size, and state as the hint, and a Forget `Button`
-  for a disconnected or added disk. **Add Disk…** opens `AddHostDiskDialog`.
+  General → Host health disks. A static `ListItem` per disk in a Kerf grouped `List`
+  (HS2-5F2DF7): the disk's name leads with its mount, size, and state as the description, and a
+  Forget `Button` (for a disconnected or added disk) and then a Monitor `Switch` with a hidden label
+  (the store's disk on and disabled) trail. **Add Disk…** opens `AddHostDiskDialog`.
 - `AddHostDiskDialog` — **demo built** (`components/add-host-disk-dialog.tsx`, HS2-KBVZV1): a Kerf
   `DialogSurface` with one path `TextField`; a refused path keeps the dialog and shows the reason in a
   danger `StateBanner`. Cancel, Escape, and the close button clear its state.

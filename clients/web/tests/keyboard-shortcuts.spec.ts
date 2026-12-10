@@ -203,22 +203,26 @@ test('drives views, panels, tab cycling, and the composer from the keyboard (HS2
   await expect(page.getByRole('navigation', { name: 'Settings categories' })).toBeVisible();
   await page.getByRole('button', { name: 'Keyboard' }).click();
   const keyboardSettings = page.locator('[data-component="keyboard-settings"]');
-  await expect(keyboardSettings.locator('li[data-shortcut-id="toggle-right-sidebar"]')).toContainText(
-    /(Ctrl\+Alt\+Shift\+B|⌘⌥⇧B)/,
-  );
-  await expect(keyboardSettings.locator('li[data-shortcut-id="view-settings"]')).toContainText(/(Ctrl\+Alt\+S|⌘⌥S)/);
-  await expect(keyboardSettings.locator('li[data-shortcut-id="project-tab-previous"]')).toContainText(
-    /(Ctrl\+Alt\+Shift\+Left|⌘⌥⇧←)/,
-  );
+  await expect(
+    keyboardSettings.locator('[data-component="list-item"][data-shortcut-id="toggle-right-sidebar"]'),
+  ).toContainText(/(Ctrl\+Alt\+Shift\+B|⌘⌥⇧B)/);
+  await expect(
+    keyboardSettings.locator('[data-component="list-item"][data-shortcut-id="view-settings"]'),
+  ).toContainText(/(Ctrl\+Alt\+S|⌘⌥S)/);
+  await expect(
+    keyboardSettings.locator('[data-component="list-item"][data-shortcut-id="project-tab-previous"]'),
+  ).toContainText(/(Ctrl\+Alt\+Shift\+Left|⌘⌥⇧←)/);
   await page.screenshot({ path: 'target/visual-captures/hs2-q1bh0v-browser-safe-shortcuts-wide.png', fullPage: true });
   await keyboardSettings
-    .locator('li[data-shortcut-id="toggle-right-sidebar"]')
+    .locator('[data-component="list-item"][data-shortcut-id="toggle-right-sidebar"]')
     .screenshot({ path: 'target/visual-captures/hs2-q1bh0v-right-sidebar-shortcut-after.png' });
   await keyboardSettings
-    .locator('li[data-shortcut-id="view-settings"]')
+    .locator('[data-component="list-item"][data-shortcut-id="view-settings"]')
     .screenshot({ path: 'target/visual-captures/hs2-q1bh0v-settings-shortcut-after.png' });
-  const firstTabDefault = keyboardSettings.locator('li[data-shortcut-id="project-tab-previous"]');
-  const lastTabDefault = keyboardSettings.locator('li[data-shortcut-id="drawer-tab-next"]');
+  const firstTabDefault = keyboardSettings.locator(
+    '[data-component="list-item"][data-shortcut-id="project-tab-previous"]',
+  );
+  const lastTabDefault = keyboardSettings.locator('[data-component="list-item"][data-shortcut-id="drawer-tab-next"]');
   const captureTabDefaults = async (path: string) => {
     await firstTabDefault.scrollIntoViewIfNeeded();
     const firstBox = await firstTabDefault.boundingBox(),
@@ -325,7 +329,8 @@ test('every editable default command shortcut reaches its handler from a macOS k
   await expect(page.getByRole('navigation', { name: 'Settings categories' })).toBeVisible();
   // After capture of the rows the ticket reported (reached through the Mac ⌘⌥S chord itself).
   await page.locator('#app-left-rail [data-item-id="keyboard"]').click();
-  const keyboardRow = (id: string) => page.locator(`[data-component="keyboard-settings"] li[data-shortcut-id="${id}"]`);
+  const keyboardRow = (id: string) =>
+    page.locator(`[data-component="keyboard-settings"] [data-component="list-item"][data-shortcut-id="${id}"]`);
   await expect(keyboardRow('view-settings')).toContainText('⌘⌥S');
   await expect(keyboardRow('toggle-right-sidebar')).toContainText('⌘⌥⇧B');
   await keyboardRow('view-settings').screenshot({ path: 'target/visual-captures/hs2-f0bt8e-settings-view-row.png' });
@@ -441,7 +446,7 @@ for (const apple of [true, false]) {
     await page.getByLabel('Settings View').click();
     await page.locator('#app-left-rail [data-item-id="keyboard"]').click();
     const screen = page.locator('[data-component="keyboard-settings"]');
-    const row = (id: string) => screen.locator(`li[data-shortcut-id="${id}"]`);
+    const row = (id: string) => screen.locator(`[data-component="list-item"][data-shortcut-id="${id}"]`);
     const record = async (id: string) => {
       await row(id).locator('[data-action="edit-shortcut"]').click();
       await expect(screen.locator(`[data-shortcut-capture="${id}"]`)).toBeFocused();

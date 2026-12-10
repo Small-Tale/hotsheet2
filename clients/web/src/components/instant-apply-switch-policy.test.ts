@@ -123,16 +123,17 @@ describe('HS2-1MSTXP instant-apply settings toggles use Kerf Switch', () => {
 /**
  * HS2-MPWBX4 policy (reviewer: "switches should really be on the right sides of rows"; Kerf
  * `switch.md` Geometry: a settings row uses `labelPlacement="start"`). Every shipped Switch is a
- * settings row, so each one trails its label. `ux-demo/` is outside `sources()`: its harness toggles
+ * settings row, so each one trails its label: `start`, or `hidden` as the trailing control of a static
+ * `ListItem` in a grouped List whose label names it (KF-CQYM8J, HS2-5F2DF7). `ux-demo/` is outside `sources()`: its harness toggles
  * are not settings rows.
  */
 describe('HS2-MPWBX4 settings switches trail their labels', () => {
-  it('gives every shipped Switch labelPlacement="start"', () => {
+  it('gives every shipped Switch labelPlacement="start", or "hidden" inside a row that names it', () => {
     const leading = sources().flatMap((file) => {
       const source = readFileSync(file, 'utf8');
       return [...source.matchAll(/<Switch\b/gu)].flatMap((match) => {
         const attributes = source.slice(match.index, source.indexOf('/>', match.index));
-        return attributes.includes('labelPlacement="start"')
+        return attributes.includes('labelPlacement="start"') || attributes.includes('labelPlacement="hidden"')
           ? []
           : [`${relative(SRC, file)}:${String(source.slice(0, match.index).split('\n').length)}`];
       });

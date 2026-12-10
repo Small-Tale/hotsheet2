@@ -6201,11 +6201,11 @@ test('removes an orphaned account source while keeping its sign-in (HS2-G0E8ZS)'
   await openMockedProject(page);
   await page.getByLabel('Settings View').click();
   await page.locator('#app-left-rail nav[aria-label="Settings categories"] [data-item-id="accounts"]').click();
-  // Each account is a Kerf FramedList card with one row per source (HS2-EN1E76).
+  // Each account is a Kerf grouped List card with one row per source (HS2-EN1E76, HS2-5F2DF7).
   const account = page.locator(
-      '[data-component="accounts-settings"] [data-component="framed-list"][data-account-id="github-app-orphan"]',
+      '[data-component="accounts-settings"] [data-presentation="grouped"][data-account-id="github-app-orphan"]',
     ),
-    source = account.locator('[data-component="framed-list-row"][data-source-id="github-orphan"]');
+    source = account.locator('[data-component="list-item"][data-source-id="github-orphan"]');
   await expect(source).toContainText('Connection ID: github-orphan');
   await expect(account.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('orphan-account-source-wide.png') });
@@ -21563,14 +21563,15 @@ test('aligns settings page copy with field labels, group headers, row content, a
   await open('Accounts');
   const accountsCopy = await textLeft('[data-component="accounts-settings"] p.kui-text');
   expect(accountsCopy).toBe(sourcesCopy);
-  // The FramedList card frame sits outside the text edge; the account icon lands on it (HS2-1JSPX7).
-  expect(await boxLeft('[data-account-header] [data-component="row"] > :first-child')).toBe(accountsCopy);
+  // The grouped List card frame sits outside the text edge; the account icon lands on it (HS2-1JSPX7,
+  // HS2-5F2DF7).
+  expect(await boxLeft('[data-account-header] .kui-list-item__icon')).toBe(accountsCopy);
 
   await open('Keyboard');
   const keyboardCopy = await textLeft('.keyboard-settings p.kui-text');
   expect(keyboardCopy).toBe(sourcesCopy);
   expect(await textLeft('.keyboard-settings [data-component="list-header"]')).toBe(keyboardCopy);
-  expect(await textLeft('.keyboard-settings__row strong')).toBe(keyboardCopy);
+  expect(await textLeft('.keyboard-settings__row .kui-list-item__label')).toBe(keyboardCopy);
 });
 
 test('switches settings categories from the project sidebar', async ({ page }) => {

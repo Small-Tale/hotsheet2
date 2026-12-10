@@ -1,7 +1,6 @@
 import { Button } from '@kerfjs/ui/button';
-import { flex, px } from '@kerfjs/ui/css-values';
-import { FramedList, FramedListRow } from '@kerfjs/ui/framed-list';
 import { List } from '@kerfjs/ui/list';
+import { ListItem } from '@kerfjs/ui/list-item';
 import { Row } from '@kerfjs/ui/row';
 import { Switch } from '@kerfjs/ui/switch';
 import { Text } from '@kerfjs/ui/text';
@@ -57,40 +56,44 @@ export function HostDiskSettings({ disks, hostName, dialog, message = '' }: Host
             Loading disks…
           </Text>
         ) : (
-          <FramedList label="Host Health Disks">
-            {disks.map((disk) => (
-              <FramedListRow rootAttributes={{ 'data-host-disk': disk.id }}>
-                <Row gap="xs" vAlign="middle">
-                  {/* The switch trails its label (HS2-MPWBX4); its column takes the row's free space, so
-                      the track sits just before Forget. Interim: a disk with Forget has its track left of
-                      the others until Forget can be the Switch's labelAccessory without growing the label
-                      line (KF-X0ZDR2). */}
-                  <List flex={flex(1, 1, px(0))}>
-                    <Switch
-                      labelPlacement="start"
-                      action={SHELL_AND_GLOBAL_ACTIONS.toggleHostDisk.value}
-                      name={`host-disk:${disk.id}`}
-                      checked={disk.store || disk.decision === 'included'}
-                      disabled={disk.store}
-                      label={disk.store ? `${disk.label} (store)` : disk.label}
-                      hint={hostDiskDetail(disk)}
-                      rootAttributes={{ 'data-disk-id': disk.id }}
-                    />
-                  </List>
-                  {!disk.store && (!disk.present || disk.manual) ? (
-                    <Button
-                      type="button"
-                      size="compact"
-                      action={SHELL_AND_GLOBAL_ACTIONS.forgetHostDisk.value}
-                      rootAttributes={{ 'data-disk-id': disk.id }}
-                    >
-                      Forget
-                    </Button>
-                  ) : null}
-                </Row>
-              </FramedListRow>
-            ))}
-          </FramedList>
+          // A Kerf grouped List of static rows: each disk names itself, its trailing Switch has a hidden
+          // label, and Forget sits beside it, so every track lines up at the row's end (KF-CQYM8J, HS2-5F2DF7).
+          <List presentation="grouped" landmark="group" ariaLabel="Host Health Disks">
+            {disks.map((disk) => {
+              const label = disk.store ? `${disk.label} (store)` : disk.label;
+              return (
+                <ListItem
+                  label={label}
+                  description={hostDiskDetail(disk)}
+                  multiline
+                  rootAttributes={{ 'data-host-disk': disk.id }}
+                  trailing={
+                    <>
+                      {!disk.store && (!disk.present || disk.manual) ? (
+                        <Button
+                          type="button"
+                          size="compact"
+                          action={SHELL_AND_GLOBAL_ACTIONS.forgetHostDisk.value}
+                          rootAttributes={{ 'data-disk-id': disk.id }}
+                        >
+                          Forget
+                        </Button>
+                      ) : null}
+                      <Switch
+                        labelPlacement="hidden"
+                        action={SHELL_AND_GLOBAL_ACTIONS.toggleHostDisk.value}
+                        name={`host-disk:${disk.id}`}
+                        checked={disk.store || disk.decision === 'included'}
+                        disabled={disk.store}
+                        label={label}
+                        rootAttributes={{ 'data-disk-id': disk.id }}
+                      />
+                    </>
+                  }
+                />
+              );
+            })}
+          </List>
         )}
         <Row gap="xs" vAlign="middle">
           <Button type="button" action={SHELL_AND_GLOBAL_ACTIONS.openAddHostDisk.value}>

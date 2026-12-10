@@ -331,7 +331,7 @@ export function AIConversationDemo() {
           rootAttributes={{
             role: 'region',
             'aria-label': 'AIConversation demo',
-            'data-presentation': aiConversationPresentation.value,
+            'data-demo-presentation': aiConversationPresentation.value,
           }}
         >
           {aiConversationPresentation.value === 'dialog' && (

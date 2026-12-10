@@ -190,11 +190,12 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
 - Settings switches trail their rows (HS2-MPWBX4): every shipped Kerf `Switch` sets
   `labelPlacement="start"`, so the label and hint lead and the track sits at the row's inline end
   (Kerf `switch.md` Geometry). The label text, not the track, lines up with the page's text column
-  (HS2-9DY7Q8). A row's own command, such as an automation rule's "…" menu or a disk's Forget,
-  follows the track at the row's end. Interim: that row's track sits left of its neighbors' until
-  Kerf's `labelAccessory` stops growing the label line (KF-X0ZDR2); the command then moves between
-  the label and the track so every track shares one column. The source policy test `HS2-MPWBX4` rejects a shipped `Switch` without it; catalog
-  harness toggles in `ux-demo/` are not settings rows.
+  (HS2-9DY7Q8). Rows in a Kerf grouped `List` (automation rules, host health disks) are static
+  `ListItem`s whose label and description lead; their `Switch` takes `labelPlacement="hidden"` in
+  `trailing`, after the row's own command (an automation rule's "…" menu, a disk's Forget), so every
+  track shares one column at the row's end (KF-CQYM8J, HS2-5F2DF7). The source policy test
+  `HS2-MPWBX4` rejects a shipped `Switch` with neither placement; catalog harness toggles in
+  `ux-demo/` are not settings rows.
 - The shell's regions never disappear with the selected project's state (HS2-H0QGK7). A tab
   that is unavailable, still opening, or whose remote server is unreachable keeps the sidebar,
   inspector, toolbar, and terminal drawer at the user's sizes: rails show a Kerf `EmptyState`,
