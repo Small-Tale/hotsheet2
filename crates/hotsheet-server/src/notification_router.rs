@@ -1095,13 +1095,19 @@ fn apply_windows(state: &AppState, config: &NotificationConfig) {
 /// it across restarts and toolchains (HS2-MHW3SX).
 pub fn progress_fingerprint(ticket: &Ticket) -> u64 {
     let phase = ticket.started_phase.map(wire).unwrap_or_default();
-    let fields = [
+    // HS2-93AD2X: the notes' and details' content, not their count and length, so an
+    // in-place note edit or a same-length details rewrite is progress too.
+    let mut fields = vec![
         ticket.notes.len().to_string(),
         wire(ticket.status),
         phase,
         ticket.title.clone(),
-        ticket.details.len().to_string(),
+        ticket.details.clone(),
     ];
+    for note in &ticket.notes {
+        fields.push(note.id.to_string());
+        fields.push(note.text.clone());
+    }
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for field in &fields {
         for byte in field.bytes().chain(std::iter::once(0x1f)) {
@@ -1276,7 +1282,9 @@ mod tests {
     fn hs2_mhw3sx_fingerprint_is_stable_and_ignores_claims() {
         let mut t = ticket("2027-01-15T06:00:00Z");
         // A fixed value: the live-state record keeps it across restarts and toolchains.
-        assert_eq!(progress_fingerprint(&t), 0xf702_c0f8_e458_c977);
+        // HS2-93AD2X changed it once by hashing note and details content: the first write
+        // after that upgrade reads as progress, as for a ticket the record never saw.
+        assert_eq!(progress_fingerprint(&t), 0x02c3_7df8_5545_4aab);
         let base = progress_fingerprint(&t);
         t.claimed_by = Some("w1".into());
         assert_eq!(progress_fingerprint(&t), base, "a claim is not progress");
@@ -1285,6 +1293,29 @@ mod tests {
         let mut titled = ticket("2027-01-15T06:00:00Z");
         titled.title = "Other".into();
         assert_ne!(progress_fingerprint(&titled), base);
+    }
+
+    /// HS2-93AD2X: content changes that keep the counts and lengths are progress too.
+    #[test]
+    fn hs2_93ad2x_same_length_note_and_details_edits_are_progress() {
+        let mut t = ticket("2027-01-15T06:00:00Z");
+        t.details = "Fix teh parser".into();
+        t.notes.push(note("2027-01-15T06:10:00Z"));
+        t.notes[0].text = "Step one is done".into();
+        let base = progress_fingerprint(&t);
+        // An in-place edit of an existing note's body, same length.
+        t.notes[0].text = "Step two is done".into();
+        let edited = progress_fingerprint(&t);
+        assert_ne!(edited, base, "an in-place note edit is progress");
+        // A details rewrite to new text of the same length.
+        t.details = "Fix the parser".into();
+        assert_ne!(
+            progress_fingerprint(&t),
+            edited,
+            "a same-length details edit is progress"
+        );
+        // Unchanged content keeps the same fingerprint.
+        assert_eq!(progress_fingerprint(&t), progress_fingerprint(&t.clone()));
     }
 
     #[test]

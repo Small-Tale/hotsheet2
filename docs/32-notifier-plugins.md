@@ -413,7 +413,8 @@ Two stuck signals cover sessions that still hold claims (HS2-P57XHV):
 - **May be stuck (idle).** Claims are held but nothing progressed for the idle window
   (default 30 minutes). Progress is an `activity` or `turn_event` for the store, a ticket
   write that changes its notes, status, phase, title, or details (creating a ticket is
-  such a write, HS2-JTTQMY), or a newly recorded model response in the store: a Claude
+  such a write, HS2-JTTQMY; notes and details compare by content, so an in-place note
+  edit or a same-length rewrite counts, HS2-93AD2X), or a newly recorded model response in the store: a Claude
   terminal session's own or one of its background subagents', a Codex terminal's, or a
   driven turn's (HS2-PPZQX9). A Claude subagent hook from any session also counts: its
   start, its stop, or one of its tool calls, reported for the checkout containing the
