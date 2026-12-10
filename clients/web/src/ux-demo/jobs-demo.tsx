@@ -89,6 +89,8 @@ export function resetJobsDemo() {
                 watch: 'retrying',
                 unreachable_since: String(1_800_000_000_000 - 3_600_000),
                 unreachable_reason: 'offline',
+                // HS2-405WN6: the give-up bound's failed-poll count, never shown.
+                unreachable_polls: '9',
               }
             : { run_id: '4776', run_attempt: '1' },
         feed: { first_seq: 1, next_seq: 1 },

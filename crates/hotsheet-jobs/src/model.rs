@@ -17,7 +17,10 @@ pub(crate) const MAX_TITLE: usize = 200;
 pub(crate) const MAX_KEY: usize = 200;
 pub(crate) const MAX_SUMMARY: usize = 1024;
 pub(crate) const MAX_URL: usize = 2048;
-pub(crate) const MAX_LATEST: usize = 8;
+/// HS2-405WN6: twelve, so a CI source's own values (up to five) and the monitor's four
+/// outage values (`watch`, `unreachable_since`, `unreachable_reason`, `unreachable_polls`)
+/// fit together with room to spare. Enforced only when a value is written.
+pub(crate) const MAX_LATEST: usize = 12;
 pub(crate) const MAX_REFS: usize = 16;
 pub(crate) const MAX_VALUE: usize = 512;
 

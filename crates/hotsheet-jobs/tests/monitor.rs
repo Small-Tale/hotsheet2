@@ -12,8 +12,8 @@ use hotsheet_jobs::{
     CURRENT_STEP_KEY, CancelReply, Capabilities, ExternalRef, FIXTURE_KIND, FeedLine,
     FixtureWatchSource, Job, Liveness, Monitor, MonitorConfig, MonitorControl, MonitorExit,
     NoProbe, Observation, Observed, Outcome, Poll, ProducerFamily, Status, Step, StepStatus,
-    UNREACHABLE_REASON_KEY, UNREACHABLE_SINCE_KEY, Unreachable, WATCH_STATE_KEY, Wake, WatchError,
-    WatchSource,
+    UNREACHABLE_POLLS_KEY, UNREACHABLE_REASON_KEY, UNREACHABLE_SINCE_KEY, Unreachable,
+    WATCH_STATE_KEY, WATCH_UNREACHABLE, Wake, WatchError, WatchSource,
 };
 
 const POLL_MS: u64 = 100;
@@ -85,6 +85,7 @@ fn monitor_config() -> MonitorConfig {
         max_poll_ms: 400,
         max_error_ms: 1_600,
         idle_exit_ms: 2_000,
+        ..MonitorConfig::default()
     }
 }
 
@@ -393,6 +394,178 @@ fn hs2_sg75v9_an_outage_keeps_its_start_across_failures_and_restarts_until_a_pol
         outage(&fx),
         (Some(fx.store.now_ms().to_string()), Some("offline".into()))
     );
+}
+
+const GIVE_UP_MS: u64 = 10_000;
+const GIVE_UP_POLLS: u32 = 5;
+
+/// HS2-405WN6: the test monitor with small give-up bounds.
+fn giving_up(fx: &Fixture, owner: &str, source: &Scripted) -> Monitor {
+    let mut monitor = Monitor::new(
+        fx.store.clone(),
+        owner,
+        MonitorConfig {
+            give_up_after_ms: GIVE_UP_MS,
+            give_up_after_polls: GIVE_UP_POLLS,
+            ..monitor_config()
+        },
+    );
+    monitor.register(Box::new(source.clone()));
+    monitor
+}
+
+fn failed_polls(fx: &Fixture, id: &str) -> Option<u32> {
+    fx.get(id)
+        .latest
+        .get(UNREACHABLE_POLLS_KEY)
+        .map(|polls| polls.parse().unwrap())
+}
+
+/// HS2-405WN6: the shipped bounds are the maintainer's choice: 7 days and 72 failed polls.
+#[test]
+fn hs2_405wn6_the_shipped_give_up_bounds_are_a_week_and_72_failed_polls() {
+    let config = MonitorConfig::default();
+    assert_eq!(config.give_up_after_ms, 7 * 24 * 60 * 60 * 1_000);
+    assert_eq!(config.give_up_after_polls, 72);
+    // 72 polls at the 5-minute failure ceiling is six hours of awake polling.
+    assert_eq!(
+        u64::from(config.give_up_after_polls) * config.max_error_ms,
+        6 * 60 * 60 * 1_000
+    );
+}
+
+/// HS2-405WN6: a machine that slept past the wall-time bound attempted no polls, so waking
+/// up offline does not give the watch up. Only the count of polls actually attempted can
+/// complete the second bound.
+#[test]
+fn hs2_405wn6_a_sleep_past_the_wall_time_bound_does_not_give_up() {
+    let fx = fixture();
+    let source = Scripted::default();
+    let job = fx.create(ProducerFamily::Watch);
+    for _ in 0..GIVE_UP_POLLS {
+        source.push(unreachable(Unreachable::Offline));
+    }
+    let mut monitor = giving_up(&fx, "monitor-a", &source);
+    poll_once(&fx, &mut monitor, &source);
+    let began = fx.store.now_ms();
+    assert_eq!(failed_polls(&fx, &job.id), Some(1));
+
+    // Asleep far past the wall-time bound; the first poll after waking still fails.
+    fx.clock.advance(GIVE_UP_MS * 10);
+    poll_once(&fx, &mut monitor, &source);
+    let woke = fx.get(&job.id);
+    assert!(woke.status.is_active());
+    assert_eq!(woke.liveness(fx.store.now_ms()), Liveness::Live);
+    assert_eq!(woke.latest[UNREACHABLE_SINCE_KEY], began.to_string());
+    assert_eq!(failed_polls(&fx, &job.id), Some(2));
+
+    // Polls attempted while awake complete the count, and only then is it given up.
+    for attempted in 3..GIVE_UP_POLLS {
+        poll_once(&fx, &mut monitor, &source);
+        assert!(fx.get(&job.id).status.is_active());
+        assert_eq!(failed_polls(&fx, &job.id), Some(attempted));
+    }
+    poll_once(&fx, &mut monitor, &source);
+    let done = fx.get(&job.id);
+    assert_eq!(done.status, Status::Failed);
+    let refs = done.outcome.unwrap().refs;
+    assert_eq!(refs[WATCH_STATE_KEY], WATCH_UNREACHABLE);
+    assert_eq!(refs[UNREACHABLE_SINCE_KEY], began.to_string());
+    assert_eq!(refs[UNREACHABLE_REASON_KEY], "offline");
+    assert_eq!(refs[UNREACHABLE_POLLS_KEY], GIVE_UP_POLLS.to_string());
+    assert!(!refs.contains_key("gate"), "a CI gate reads it as unknown");
+}
+
+/// HS2-405WN6: an awake machine that keeps failing reaches the poll count early, then is
+/// given up by the first failed poll at or past the wall-time bound, not before.
+#[test]
+fn hs2_405wn6_awake_failures_give_up_at_the_wall_time_bound() {
+    let fx = fixture();
+    let source = Scripted::default();
+    let job = fx.create(ProducerFamily::Watch);
+    for _ in 0..100 {
+        source.push(unreachable(Unreachable::Server));
+    }
+    let mut monitor = giving_up(&fx, "monitor-a", &source);
+    poll_once(&fx, &mut monitor, &source);
+    let began = fx.store.now_ms();
+    let mut last_alive = began;
+    loop {
+        poll_once(&fx, &mut monitor, &source);
+        if !fx.get(&job.id).status.is_active() {
+            break;
+        }
+        last_alive = fx.store.now_ms();
+    }
+    let gave_up = fx.store.now_ms();
+    assert!(last_alive - began < GIVE_UP_MS, "it lived until the bound");
+    assert!(
+        gave_up - began >= GIVE_UP_MS,
+        "it gave up only at the bound"
+    );
+    let attempted = u32::try_from(source.polls().len()).unwrap();
+    assert!(attempted > GIVE_UP_POLLS);
+    let done = fx.get(&job.id);
+    assert_eq!(done.status, Status::Failed);
+    let outcome = done.outcome.unwrap();
+    assert_eq!(outcome.refs[WATCH_STATE_KEY], WATCH_UNREACHABLE);
+    assert_eq!(outcome.refs[UNREACHABLE_REASON_KEY], "server");
+    // Every poll attempted failed and was counted.
+    assert_eq!(outcome.refs[UNREACHABLE_POLLS_KEY], attempted.to_string());
+    assert!(outcome.summary.unwrap().contains("unreachable (server)"));
+
+    // The Job no longer holds the monitor, which leaves when idle.
+    let tick = monitor.tick().unwrap();
+    assert_eq!(tick.watching, 0);
+    let polled = source.polls().len();
+    let mut control = Stepper {
+        fx: &fx,
+        stop_after: None,
+        waits: 0,
+    };
+    assert_eq!(monitor.run(&mut control).unwrap(), MonitorExit::Idle);
+    assert_eq!(source.polls().len(), polled, "no poll after giving up");
+}
+
+/// HS2-405WN6: the failed-poll count is kept on the Job, so a new monitor continues it;
+/// a poll that succeeds before the bound clears it, and a later outage counts afresh.
+#[test]
+fn hs2_405wn6_the_count_survives_a_restart_and_a_recovery_resets_it() {
+    let fx = fixture();
+    let source = Scripted::default();
+    let job = fx.create(ProducerFamily::Watch);
+    for _ in 0..3 {
+        source.push(unreachable(Unreachable::Credentials));
+    }
+    let mut first = giving_up(&fx, "monitor-a", &source);
+    for _ in 0..3 {
+        poll_once(&fx, &mut first, &source);
+    }
+    assert_eq!(failed_polls(&fx, &job.id), Some(3));
+    first.release_all();
+
+    // A new monitor continues the count, well past the wall-time bound.
+    fx.clock.advance(GIVE_UP_MS);
+    source.push(unreachable(Unreachable::Credentials));
+    let mut second = giving_up(&fx, "monitor-b", &source);
+    poll_once(&fx, &mut second, &source);
+    assert!(fx.get(&job.id).status.is_active());
+    assert_eq!(failed_polls(&fx, &job.id), Some(4));
+
+    // The provider answers before the count is reached: the outage is cleared.
+    poll_once(&fx, &mut second, &source);
+    assert_eq!(failed_polls(&fx, &job.id), None);
+    assert!(!fx.get(&job.id).latest.contains_key(UNREACHABLE_SINCE_KEY));
+
+    // A later outage starts its own count and its own wall time.
+    source.push(unreachable(Unreachable::Offline));
+    poll_once(&fx, &mut second, &source);
+    assert_eq!(failed_polls(&fx, &job.id), Some(1));
+    assert_eq!(
+        fx.get(&job.id).latest[UNREACHABLE_SINCE_KEY],
+        fx.store.now_ms().to_string()
+    );
+    assert!(fx.get(&job.id).status.is_active());
 }
 
 #[test]

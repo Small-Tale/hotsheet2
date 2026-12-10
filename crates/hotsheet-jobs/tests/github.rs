@@ -13,8 +13,9 @@ use hotsheet_jobs::{
     ApiMethod, ApiRequest, ApiResponse, ApiUnavailable, CiArtifact, CiRun, CiTarget,
     CiWatchOptions, GITHUB_ACTIONS_KIND, GateState, GithubActionsSource, GithubApi, JobError,
     Liveness, Monitor, MonitorConfig, NoProbe, Status, StepStatus, TicketLink,
-    UNKNOWN_COMMIT_LIMIT_MS, UNREACHABLE_REASON_KEY, UNREACHABLE_SINCE_KEY, WATCH_STATE_KEY,
-    ci_outcome, ensure_ci_watch, find_ci_watch, gate_state, rewatch_ci, wait_for_gate_change,
+    UNKNOWN_COMMIT_LIMIT_MS, UNREACHABLE_POLLS_KEY, UNREACHABLE_REASON_KEY, UNREACHABLE_SINCE_KEY,
+    WATCH_STATE_KEY, WATCH_UNREACHABLE, ci_outcome, ensure_ci_watch, find_ci_watch, gate_state,
+    rewatch_ci, wait_for_gate_change,
 };
 use serde_json::{Value, json};
 
@@ -176,6 +177,7 @@ fn monitor(fx: &Fixture, api: &FakeApi) -> Monitor {
             max_poll_ms: 400,
             max_error_ms: 1_600,
             idle_exit_ms: 2_000,
+            ..MonitorConfig::default()
         },
     );
     monitor.register(Box::new(GithubActionsSource::new(api.clone())));
@@ -888,6 +890,63 @@ fn hs2_sg75v9_a_refused_poll_records_why_by_status() {
             "a refusal never fails the watch"
         );
     }
+}
+
+/// HS2-405WN6: a host that keeps refusing the token is given up once both bounds hold. The
+/// gate reads it as `unknown`, and a rewatch starts a fresh Job with no outage recorded,
+/// which follows the run once the provider answers again.
+#[test]
+fn hs2_405wn6_a_watch_given_up_on_an_unreachable_host_reads_unknown_and_rewatches() {
+    let fx = fixture();
+    let api = FakeApi::default();
+    let job = ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+    api.serve_raw(
+        RUNS,
+        Route {
+            status: 401,
+            etag: None,
+            retry_after_ms: None,
+            body: json!({"message": "Synthetic refusal"}).to_string(),
+        },
+    );
+    let mut monitor = Monitor::new(
+        fx.store.clone(),
+        "monitor-a",
+        MonitorConfig {
+            poll_ms: POLL_MS,
+            max_poll_ms: 400,
+            max_error_ms: 1_600,
+            idle_exit_ms: 2_000,
+            give_up_after_ms: 20_000,
+            give_up_after_polls: 4,
+        },
+    );
+    monitor.register(Box::new(GithubActionsSource::new(api.clone())));
+    let mut steps = 0;
+    while fx.get(&job.id).status != Status::Failed {
+        let tick = monitor.tick().unwrap();
+        fx.clock.set(tick.next_wake_ms.max(fx.store.now_ms() + 1));
+        steps += 1;
+        assert!(steps < 10_000, "the watch was never given up");
+    }
+    let done = fx.get(&job.id);
+    assert_eq!(done.status, Status::Failed);
+    let refs = &done.outcome.as_ref().unwrap().refs;
+    assert_eq!(refs[WATCH_STATE_KEY], WATCH_UNREACHABLE);
+    assert_eq!(refs[UNREACHABLE_REASON_KEY], "credentials");
+    assert_eq!(gate(&fx), GateState::Unknown);
+    assert_eq!(ci_outcome(&done).unwrap().gate, GateState::Unknown);
+
+    let again = rewatch_ci(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+    assert_ne!(again.id, job.id);
+    assert_eq!(again.retry_of.as_deref(), Some(job.id.as_str()));
+    assert!(!again.latest.contains_key(UNREACHABLE_SINCE_KEY));
+    assert!(!again.latest.contains_key(UNREACHABLE_POLLS_KEY));
+    api.runs(vec![run(13, SHA, "completed", Some("success"))]);
+    api.jobs(13, vec![]);
+    step(&fx, &mut monitor);
+    assert_eq!(fx.get(&again.id).status, Status::Succeeded);
+    assert!(matches!(gate(&fx), GateState::Green { .. }));
 }
 
 #[test]

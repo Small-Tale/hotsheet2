@@ -1104,7 +1104,7 @@ fn steps_latest_values_and_progress_round_trip_through_the_snapshot() {
             .is_empty()
     );
     let too_many = JobUpdate {
-        latest: (0..9)
+        latest: (0..13)
             .map(|index| (format!("k{index}"), Some("v".to_owned())))
             .collect(),
         ..JobUpdate::default()

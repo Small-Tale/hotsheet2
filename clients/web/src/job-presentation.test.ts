@@ -153,7 +153,7 @@ describe('HS2-JR20NM Job boundary and presentation', () => {
         { key: 'watch', label: 'Watch', value: 'retrying' },
       ]);
     });
-    it('HS2-SG75V9 shows a recorded outage as one provider line with its start and reason', () => {
+    it('HS2-SG75V9 shows a recorded outage as one provider line with its start and reason, never the HS2-405WN6 poll count', () => {
       const clock = (ms: number) => `at ${ms}`;
       const watch = demoJob({ kind: { family: 'watch', name: 'github-actions' }, latest: ciLatest });
       const outage = (reason?: string) => ({
@@ -162,6 +162,7 @@ describe('HS2-JR20NM Job boundary and presentation', () => {
           ...ciLatest,
           watch: 'retrying',
           unreachable_since: '1800000000000',
+          unreachable_polls: '12',
           ...(reason === undefined ? {} : { unreachable_reason: reason }),
         },
       });

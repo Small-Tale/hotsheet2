@@ -101,9 +101,10 @@ pub use model::{
     TicketLink,
 };
 pub use monitor::{
-    CURRENT_STEP_KEY, CancelReply, Monitor, MonitorConfig, MonitorControl, MonitorExit,
-    Observation, Observed, Poll, Tick, UNREACHABLE_REASON_KEY, UNREACHABLE_SINCE_KEY, Unreachable,
-    WATCH_STATE_KEY, Wake, WatchError, WatchSource,
+    CURRENT_STEP_KEY, CancelReply, GIVE_UP_AFTER_MS, GIVE_UP_AFTER_POLLS, Monitor, MonitorConfig,
+    MonitorControl, MonitorExit, Observation, Observed, Poll, Tick, UNREACHABLE_POLLS_KEY,
+    UNREACHABLE_REASON_KEY, UNREACHABLE_SINCE_KEY, Unreachable, WATCH_STATE_KEY, WATCH_UNREACHABLE,
+    Wake, WatchError, WatchSource,
 };
 pub use pipelines::{
     MAX_PIPELINE_ENTRIES, PIPELINE_REPOSITORIES_FILE, PIPELINE_REPOSITORY_REFRESH_MS,

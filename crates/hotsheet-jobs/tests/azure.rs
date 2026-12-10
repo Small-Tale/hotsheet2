@@ -136,6 +136,7 @@ fn watcher(fx: &Fixture, api: &FakeAzure) -> Monitor {
             max_poll_ms: 400,
             max_error_ms: 1_600,
             idle_exit_ms: 2_000,
+            ..MonitorConfig::default()
         },
     );
     monitor.register(Box::new(AzurePipelinesSource::new(api.clone())));

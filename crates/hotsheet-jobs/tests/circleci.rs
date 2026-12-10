@@ -152,6 +152,7 @@ fn watcher(fx: &Fixture, api: &FakeCircleci) -> Monitor {
             max_poll_ms: 400,
             max_error_ms: 1_600,
             idle_exit_ms: 2_000,
+            ..MonitorConfig::default()
         },
     );
     monitor.register(Box::new(CircleciSource::new(api.clone())));
@@ -477,6 +478,7 @@ fn hosted_watcher(fx: &Fixture, api: &FakeCircleci, github: &FakeCircleci) -> Mo
             max_poll_ms: 400,
             max_error_ms: 1_600,
             idle_exit_ms: 2_000,
+            ..MonitorConfig::default()
         },
     );
     monitor.register(Box::new(
@@ -650,6 +652,7 @@ fn hs2_ya5s82_the_monitor_reads_a_wanted_projects_repository() {
             max_poll_ms: 400,
             max_error_ms: 1_600,
             idle_exit_ms: 2_000,
+            ..MonitorConfig::default()
         },
     )
     .with_pipeline_repositories(cache.clone());

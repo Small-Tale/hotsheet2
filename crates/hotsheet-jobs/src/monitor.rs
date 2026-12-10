@@ -30,6 +30,15 @@ pub const UNREACHABLE_SINCE_KEY: &str = "unreachable_since";
 /// failed poll. Cleared with [`UNREACHABLE_SINCE_KEY`].
 pub const UNREACHABLE_REASON_KEY: &str = "unreachable_reason";
 
+/// HS2-405WN6: the latest-value key counting the polls actually attempted that failed in
+/// the current outage. A sleeping machine attempts none, so only this count, not the wall
+/// time alone, shows the provider was tried. Cleared with [`UNREACHABLE_SINCE_KEY`].
+pub const UNREACHABLE_POLLS_KEY: &str = "unreachable_polls";
+
+/// HS2-405WN6: the `refs.watch` value of a watch given up because its provider stayed
+/// unreachable past both [`MonitorConfig`] bounds.
+pub const WATCH_UNREACHABLE: &str = "unreachable";
+
 /// The latest-value key naming the stage or step a running operation is in. A finished
 /// operation is in no step, so a final reading clears it unless it names one (HS2-HR83E5).
 pub const CURRENT_STEP_KEY: &str = "current_step";
@@ -165,7 +174,17 @@ pub struct MonitorConfig {
     pub max_error_ms: u64,
     /// The monitor exits after this long with no Job to serve.
     pub idle_exit_ms: u64,
+    /// HS2-405WN6: a watch is given up once its outage has lasted at least this long...
+    pub give_up_after_ms: u64,
+    /// ...and at least this many polls were actually attempted and failed in it. Both
+    /// bounds must hold, so a machine that slept through the wall time cannot trip it.
+    pub give_up_after_polls: u32,
 }
+
+/// HS2-405WN6: the shipped give-up bounds: 7 days of outage and 72 failed polls (about
+/// six hours of awake polling at the 5-minute failure ceiling).
+pub const GIVE_UP_AFTER_MS: u64 = 7 * 24 * 60 * 60 * 1_000;
+pub const GIVE_UP_AFTER_POLLS: u32 = 72;
 
 impl Default for MonitorConfig {
     fn default() -> Self {
@@ -174,6 +193,8 @@ impl Default for MonitorConfig {
             max_poll_ms: 120_000,
             max_error_ms: 300_000,
             idle_exit_ms: 30_000,
+            give_up_after_ms: GIVE_UP_AFTER_MS,
+            give_up_after_polls: GIVE_UP_AFTER_POLLS,
         }
     }
 }
@@ -637,31 +658,43 @@ impl Monitor {
                     .min(config.max_error_ms.max(config.poll_ms));
                 watched.next_poll_ms = now.saturating_add(doubled.max(retry_after_ms.unwrap_or(0)));
                 // HS2-SG75V9: the outage start is read from the stored Job, so a repeated
-                // failure or a new monitor keeps when it began.
+                // failure or a new monitor keeps when it began. HS2-405WN6: so is the count
+                // of failed polls, which belongs to that start.
                 let since = job
                     .latest
                     .get(UNREACHABLE_SINCE_KEY)
-                    .filter(|since| since.parse::<u64>().is_ok());
-                let same_reason = job
-                    .latest
-                    .get(UNREACHABLE_REASON_KEY)
-                    .is_some_and(|code| code == reason.code());
-                if retrying && since.is_some() && same_reason && now < watched.next_renew_ms {
-                    return true;
+                    .and_then(|since| since.parse::<u64>().ok());
+                let began = since.unwrap_or(now);
+                let polls = since
+                    .and_then(|_| job.latest.get(UNREACHABLE_POLLS_KEY))
+                    .and_then(|polls| polls.parse::<u32>().ok())
+                    .unwrap_or(0)
+                    .saturating_add(1);
+                if now.saturating_sub(began) >= config.give_up_after_ms
+                    && polls >= config.give_up_after_polls
+                {
+                    let finished = self.store.finish(
+                        checkout,
+                        id,
+                        token,
+                        FinalStatus::Failed,
+                        unreachable_outcome(began, polls, reason),
+                    );
+                    log_failure(finished, "finish", checkout, id);
+                    return false;
                 }
-                // The first failure, or a new reason, is recorded once; it also renews the
-                // lease, because the monitor itself is alive.
+                // Every failure is recorded, so the count survives a monitor restart; the
+                // write also renews the lease, because the monitor itself is alive. It is
+                // at most one write per backed-off poll.
                 let update = JobUpdate {
                     latest: BTreeMap::from([
                         (WATCH_STATE_KEY.to_owned(), Some("retrying".to_owned())),
-                        (
-                            UNREACHABLE_SINCE_KEY.to_owned(),
-                            Some(since.cloned().unwrap_or_else(|| now.to_string())),
-                        ),
+                        (UNREACHABLE_SINCE_KEY.to_owned(), Some(began.to_string())),
                         (
                             UNREACHABLE_REASON_KEY.to_owned(),
                             Some(reason.code().to_owned()),
                         ),
+                        (UNREACHABLE_POLLS_KEY.to_owned(), Some(polls.to_string())),
                     ]),
                     ..JobUpdate::default()
                 };
@@ -736,10 +769,29 @@ fn recovered() -> BTreeMap<String, Option<String>> {
         WATCH_STATE_KEY,
         UNREACHABLE_SINCE_KEY,
         UNREACHABLE_REASON_KEY,
+        UNREACHABLE_POLLS_KEY,
     ]
     .into_iter()
     .map(|key| (key.to_owned(), None))
     .collect()
+}
+
+/// HS2-405WN6: the outcome of a watch given up on an unreachable provider. The refs keep
+/// when the outage began, why, and how many polls failed; no `gate`, so a CI gate reads
+/// the Job as `unknown`.
+fn unreachable_outcome(since_ms: u64, polls: u32, reason: Unreachable) -> Outcome {
+    Outcome {
+        summary: Some(format!(
+            "Gave up: the provider stayed unreachable ({}) through {polls} failed polls; watch again once it is back",
+            reason.code()
+        )),
+        refs: BTreeMap::from([
+            (WATCH_STATE_KEY.to_owned(), WATCH_UNREACHABLE.to_owned()),
+            (UNREACHABLE_SINCE_KEY.to_owned(), since_ms.to_string()),
+            (UNREACHABLE_REASON_KEY.to_owned(), reason.code().to_owned()),
+            (UNREACHABLE_POLLS_KEY.to_owned(), polls.to_string()),
+        ]),
+    }
 }
 
 /// A provider's refusal text, cut to one bounded line for the record.

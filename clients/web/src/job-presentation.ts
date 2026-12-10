@@ -78,12 +78,14 @@ export const CI_RUN_IDENTITY_KEYS: ReadonlySet<string> = new Set([
 
 /**
  * HS2-SG75V9: the latest values a Job monitor writes while its polls fail: the retry state, when
- * the outage began (epoch ms) and the reason code of the latest failure.
+ * the outage began (epoch ms) and the reason code of the latest failure. HS2-405WN6 adds the count
+ * of failed polls the give-up bound reads; it is bookkeeping, so the details never show it.
  */
 export const WATCH_OUTAGE_KEYS = {
   state: 'watch',
   since: 'unreachable_since',
   reason: 'unreachable_reason',
+  polls: 'unreachable_polls',
 } as const;
 
 const OUTAGE_REASONS: Readonly<Record<string, string>> = {
@@ -116,7 +118,13 @@ export function jobDetailFields(
   const reasonCode = job.latest[WATCH_OUTAGE_KEYS.reason];
   return Object.entries(job.latest)
     .filter(([key]) => !(job.kind.family === 'watch' && CI_RUN_IDENTITY_KEYS.has(key)))
-    .filter(([key]) => !(outage && (key === WATCH_OUTAGE_KEYS.since || key === WATCH_OUTAGE_KEYS.reason)))
+    .filter(
+      ([key]) =>
+        !(
+          outage &&
+          (key === WATCH_OUTAGE_KEYS.since || key === WATCH_OUTAGE_KEYS.reason || key === WATCH_OUTAGE_KEYS.polls)
+        ),
+    )
     .map(([key, value]) => {
       if (outage && key === WATCH_OUTAGE_KEYS.state) {
         const reason = reasonCode ? (OUTAGE_REASONS[reasonCode] ?? humanize(reasonCode).toLowerCase()) : undefined;

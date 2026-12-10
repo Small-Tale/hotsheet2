@@ -121,6 +121,7 @@ fn watcher(fx: &Fixture, api: &FakeBuildkite) -> Monitor {
             max_poll_ms: 400,
             max_error_ms: 1_600,
             idle_exit_ms: 2_000,
+            ..MonitorConfig::default()
         },
     );
     monitor.register(Box::new(BuildkiteSource::new(api.clone())));
@@ -402,6 +403,7 @@ fn hosted_watcher(fx: &Fixture, api: &FakeBuildkite, github: &FakeBuildkite) -> 
             max_poll_ms: 400,
             max_error_ms: 1_600,
             idle_exit_ms: 2_000,
+            ..MonitorConfig::default()
         },
     );
     monitor.register(Box::new(

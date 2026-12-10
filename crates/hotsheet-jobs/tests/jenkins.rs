@@ -173,6 +173,7 @@ fn watcher_with_source(fx: &Fixture, source: JenkinsSource<FakeJenkins>) -> Moni
             max_poll_ms: 400,
             max_error_ms: 1_600,
             idle_exit_ms: 2_000,
+            ..MonitorConfig::default()
         },
     );
     monitor.register(Box::new(source));

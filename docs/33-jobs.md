@@ -425,9 +425,34 @@ classification:
 | `rate_limited` | 429, or a 403 that names when a spent rate limit resets                       |
 | `server`       | Any other refused status, or an answer the source cannot read                 |
 
-Recording the outage changes no lifecycle: the Job stays live and is never given
-up. When a watch should stop retrying is HS2-405WN6's open policy decision. An operation that no longer exists fails the Job. Polling stops
-when the Job finishes, is cancelled, or is no longer held by this monitor.
+Recording the outage keeps the Job live until the give-up bound below. An
+operation that no longer exists fails the Job. Polling stops when the Job
+finishes, is cancelled, or is no longer held by this monitor.
+
+**Giving up on an unreachable provider (HS2-405WN6).** Each failed poll also
+counts itself in `latest.unreachable_polls`, which belongs to the outage start:
+it is read back from the Job, so a new monitor continues it, and the first poll
+that succeeds clears it with the other outage values. A watch is given up only
+when **both** bounds hold: the outage has lasted at least 7 days since
+`unreachable_since`, **and** at least 72 polls were actually attempted and failed
+in it (about 6 hours of awake polling at the 5-minute ceiling). A machine that
+sleeps or stays powered off attempts no polls, so waking up past the wall-time
+bound counts one failed poll, not a week of them. The failing poll that meets both
+bounds finishes the Job as `failed` with:
+
+- `refs.watch = unreachable`, plus `refs.unreachable_since`,
+  `refs.unreachable_reason` and `refs.unreachable_polls` from the outage;
+- the summary "Gave up: the provider stayed unreachable (<reason>) through <n>
+  failed polls; watch again once it is back".
+
+The outcome has no `gate`, so a CI gate reads the Job as `unknown` (§33.9). The
+usual failed-Job notification reports it, and retry or `job ci watch --rewatch`
+starts a new linked Job with no outage recorded and the same run floor. Every
+failed poll writes the Job once, at most one write per backed-off poll. The Job
+details keep the "Provider: unreachable since …" line and never show the poll
+count. `job cancel` and stop watching remain the way to end a watch sooner. A
+Job holds at most 12 latest values, raised from 8 so a CI source's own values
+and the four outage values fit together.
 
 **Cancel and stop watching.** For a cancel request the monitor asks the source
 once. If the provider accepts, the Job becomes `cancelled` when a later poll
@@ -457,14 +482,14 @@ before falling back to 20 results from GitHub's success-filtered listing. Both
 pages use the same local workflow, branch, event, result and commit validation
 (HS2-C7WNH7).
 
-| Gate         | Meaning                                                                                                                                                                             | Job status  |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `pending`    | No covering run exists yet, or the newest covering run is queued or in progress.                                                                                                    | active      |
-| `green`      | A successful covering run exists.                                                                                                                                                   | `succeeded` |
-| `red`        | The newest covering run failed, timed out, failed to start, or needs action.                                                                                                        | `failed`    |
-| `cancelled`  | The newest covering run was cancelled and nothing newer covers the commit, or watching was stopped.                                                                                 | `cancelled` |
-| `superseded` | The newest run on the branch is on a line that does not contain the commit, so no run can cover it. A walk the per-poll lookup budget cut short is not superseded yet (HS2-2RHDGQ). | `failed`    |
-| `unknown`    | No watch Job exists for the target, its observer was lost, the provider never learned the commit, or the watch failed for an unrelated reason.                                      | any other   |
+| Gate         | Meaning                                                                                                                                                                                                             | Job status  |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `pending`    | No covering run exists yet, or the newest covering run is queued or in progress.                                                                                                                                    | active      |
+| `green`      | A successful covering run exists.                                                                                                                                                                                   | `succeeded` |
+| `red`        | The newest covering run failed, timed out, failed to start, or needs action.                                                                                                                                        | `failed`    |
+| `cancelled`  | The newest covering run was cancelled and nothing newer covers the commit, or watching was stopped.                                                                                                                 | `cancelled` |
+| `superseded` | The newest run on the branch is on a line that does not contain the commit, so no run can cover it. A walk the per-poll lookup budget cut short is not superseded yet (HS2-2RHDGQ).                                 | `failed`    |
+| `unknown`    | No watch Job exists for the target, its observer was lost, the provider never learned the commit, the provider stayed unreachable past the give-up bound (HS2-405WN6), or the watch failed for an unrelated reason. | any other   |
 
 A run that the provider cancelled because a newer push replaced it keeps the gate
 `pending` while the newer covering run is running. A covering run that was
