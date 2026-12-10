@@ -2581,9 +2581,10 @@ mod core_backend {
                 ));
             }
             if let Some(date) = q.due_before.clone() {
+                // Trimmed as the server resolves it (HS2-B7JY3E), so both hash one query.
                 q.due_milestone_ids = hotsheet_ticketing::milestone_project::due_milestone_ids(
                     registry.as_ref(),
-                    &date,
+                    date.trim(),
                 );
             }
         }
@@ -2903,7 +2904,13 @@ mod core_backend {
                         ))
                     })?,
             };
-            let order = build_query(query, self.store.root())?;
+            // HS2-B7JY3E: the cursor's filter fingerprint covers the resolved query, as on
+            // the server: group and milestone names, and a due bound, become the ids the
+            // checkout's registries give them before hashing, so a cursor continues on
+            // either backend.
+            let mut order = build_query(query, self.store.root())?;
+            Self::resolve_group_filter(&mut order, Some(checkout));
+            Self::resolve_milestone_filter(&mut order, Some(checkout));
             let filters = checkout_page::filter_fingerprint(&order, None);
             let connections = stores
                 .iter()

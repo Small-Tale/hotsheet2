@@ -38545,3 +38545,132 @@ async fn hs2_en7jhz_a_source_that_fails_once_mid_walk_resumes_with_nothing_skipp
     );
     assert!(transport.lists.load(std::sync::atomic::Ordering::SeqCst) > 2);
 }
+
+/// HS2-B7JY3E: a checkout cursor read with a group, milestone or due filter continues on
+/// the other backend. Both fingerprint the resolved query (the ids the checkout's
+/// registries give a group or milestone name, and a due bound), so neither refuses the
+/// other's cursor as stale.
+#[tokio::test]
+async fn hs2_b7jy3e_filtered_checkout_cursors_interchange_with_serverless_mcp() {
+    use hotsheet_mcp::Backend as _;
+    let (_primary, st) = state();
+    let workspace = tempfile::tempdir().unwrap();
+    let checkout = workspace.path().join("app");
+    let ticket_store = workspace.path().join("app.hs2");
+    std::fs::create_dir(&checkout).unwrap();
+    FsStore::init_git(&ticket_store, &StoreMetadata::new("APP")).unwrap();
+    let registry = tempfile::tempdir().unwrap();
+    let registry_path = registry.path().join("checkouts.json");
+    let router = app(st.with_checkout_registry(&registry_path));
+    let call = |method: &'static str, uri: String, body: Option<serde_json::Value>| {
+        let router = router.clone();
+        async move {
+            let body = body.map(|body| body.to_string());
+            let response = router
+                .oneshot(authed(method, &uri, body.as_deref()))
+                .await
+                .unwrap();
+            let status = response.status();
+            (status, body_json(response).await)
+        }
+    };
+    let (_, opened) = call(
+        "POST",
+        "/projects/open".into(),
+        Some(serde_json::json!({ "root": checkout })),
+    )
+    .await;
+    let checkout_id = opened["checkout"]["id"].as_str().unwrap().to_owned();
+    let (status, milestone) = call(
+        "POST",
+        format!("/checkouts/{checkout_id}/milestones"),
+        Some(serde_json::json!({ "title": "Launch", "due_on": "2026-12-31" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{milestone}");
+    let milestone_id = milestone["milestone"]["id"].as_str().unwrap().to_owned();
+    for title in ["echo", "Alpha", "delta", "Charlie", "bravo"] {
+        let (status, created) = call(
+            "POST",
+            format!("/checkouts/{checkout_id}/tickets"),
+            Some(serde_json::json!({
+                "title": title, "group": "Frontend", "milestone": milestone_id,
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+    }
+    // Tickets no filter matches, so every filter narrows the listing.
+    for title in ["unrelated one", "unrelated two"] {
+        let (status, _) = call(
+            "POST",
+            format!("/checkouts/{checkout_id}/tickets"),
+            Some(serde_json::json!({ "title": title })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let serverless = hotsheet_mcp::CoreBackend::new(FsStore::open(&ticket_store).unwrap())
+        .with_checkout_registry(hotsheet_ticketing::checkouts::CheckoutRegistry::new(
+            &registry_path,
+        ));
+    let titles = |page: &serde_json::Value| {
+        page["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("a page: {page}"))
+            .iter()
+            .map(|item| item["title"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let expected = ["Alpha", "bravo", "Charlie", "delta", "echo"];
+    for (key, value) in [
+        ("group", "Frontend"),
+        ("milestone", "Launch"),
+        ("due_before", "2027-01-01"),
+    ] {
+        let mcp_page = |cursor: Option<&str>| {
+            let mut pairs = vec![
+                ("sort".to_owned(), "title".to_owned()),
+                ("page_size".to_owned(), "2".to_owned()),
+                (key.to_owned(), value.to_owned()),
+            ];
+            if let Some(cursor) = cursor {
+                pairs.push(("cursor".to_owned(), cursor.to_owned()));
+            }
+            serverless
+                .get(&format!("/checkouts/{checkout_id}/tickets"), &pairs)
+                .unwrap_or_else(|error| panic!("{key}: serverless page: {error:?}"))
+        };
+        let server_page = |cursor: Option<String>| {
+            let uri = format!(
+                "/checkouts/{checkout_id}/tickets?sort=title&page_size=2&{key}={value}{}",
+                cursor.map(|c| format!("&cursor={c}")).unwrap_or_default()
+            );
+            async move {
+                let (status, page) = call("GET", uri, None).await;
+                assert_eq!(status, StatusCode::OK, "{key}: {page}");
+                page
+            }
+        };
+        // Server → serverless → server.
+        let first = server_page(None).await;
+        let second = mcp_page(first["next_cursor"].as_str());
+        let third = server_page(second["next_cursor"].as_str().map(str::to_owned)).await;
+        assert!(third.get("next_cursor").is_none(), "{key}: {third}");
+        assert_eq!(
+            [titles(&first), titles(&second), titles(&third)].concat(),
+            expected,
+            "{key}"
+        );
+        // Serverless → server → serverless.
+        let first = mcp_page(None);
+        let second = server_page(first["next_cursor"].as_str().map(str::to_owned)).await;
+        let third = mcp_page(second["next_cursor"].as_str());
+        assert!(third.get("next_cursor").is_none(), "{key}: {third}");
+        assert_eq!(
+            [titles(&first), titles(&second), titles(&third)].concat(),
+            expected,
+            "{key}"
+        );
+    }
+}

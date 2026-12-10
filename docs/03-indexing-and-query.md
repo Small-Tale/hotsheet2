@@ -896,7 +896,10 @@ id}` for a Git store (`store:{id}` for legacy metadata) or `connection:{connecti
   whenever the checkout's source set matches. Both sides choose that set with the shared
   `checkout_page::merged_external_sources` rule (enabled non-git links, none for
   `source=git`). Continuation positions are matched by source identity even when the
-  backends enumerate those sources in different orders. The serverless backend cannot
+  backends enumerate those sources in different orders. Both sides fingerprint a cursor's
+  filters after resolving them: a `group` or `milestone` name, and a `due_before` bound,
+  become the ids the checkout's registries give them first, so a filtered cursor continues
+  on either backend (HS2-B7JY3E). The serverless backend cannot
   read hosted providers (they need the
   trusted credential broker of `docs/16-external-sync-interface.md` §16.8.1, HS2-RW4HNH),
   so it keeps each hosted source's `provider:{connection id}` key, reads it as exhausted,
