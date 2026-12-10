@@ -132,9 +132,25 @@ struct Project {
     transport: Arc<OneIssue>,
 }
 
+/// HS2-6WW0JV: this test's own uniquely named directory, kept in [`Project`] so it lives
+/// exactly as long as the test. It stays under the system temp directory: a folder inside the
+/// build tree would sit inside the source checkout's Git repository, and the folders this test
+/// opens must start outside any repository.
+fn test_dir() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix(&format!("hs2-milestone-links-{}-", std::process::id()))
+        .tempdir()
+        .unwrap()
+}
+
+/// HS2-6WW0JV: `git init` with no template directory, so it copies nothing from the shared
+/// Git installation. Under a loaded full run, copying the template's `info/exclude` failed and
+/// left a half-made repository.
+const INIT_WITHOUT_TEMPLATE: &str = "--template=";
+
 /// A checkout linking two Git stores and one GitHub connection.
 fn project() -> Project {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let root = dir.path().join("project");
     std::fs::create_dir(&root).unwrap();
     let store_roots: Vec<_> = ["AA", "BB"]
@@ -640,7 +656,7 @@ async fn hs2_zaf8av_reopening_a_folder_after_git_init_upgrades_its_watcher() {
             String::from_utf8_lossy(&output.stderr)
         );
     };
-    git(&["init", "--initial-branch=main"]);
+    git(&["init", INIT_WITHOUT_TEMPLATE, "--initial-branch=main"]);
     git(&[
         "-c",
         "user.name=Fixture",
@@ -1143,7 +1159,7 @@ async fn hs2_95heeq_checkout_expressions_combine_due_dates_and_commit_evidence_b
             .unwrap();
         assert!(output.status.success(), "{args:?}: {output:?}");
     };
-    git(&["init", "--quiet"]);
+    git(&["init", "--quiet", INIT_WITHOUT_TEMPLATE]);
     git(&[
         "commit",
         "--quiet",
