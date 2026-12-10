@@ -2984,7 +2984,12 @@ one is a `reconciled` event whose reason is the disposition. A finished run keep
 outcome, and neither does a run whose state changed since (a sync that moved it
 from `queued` to `dispatched`, for example): the outcome was assessed on the earlier
 state, so `run status` shows none until the next reconciliation stores the one for
-the new state (HS2-68DWAM). A target that cannot be confirmed is part of the answer,
+the new state (HS2-68DWAM). The same holds when the run moves on while it is being
+reconciled: the sources are asked without the run's lock, so the outcome is stored
+only if, under the lock, the run still has the state and newest history entry it was
+assessed on. One assessed before a concurrent handoff, sync or other control action
+is dropped, with no `reconciled` event, and the next reconciliation assesses the run
+as it is (HS2-9EJ4VX). A target that cannot be confirmed is part of the answer,
 not an error.
 
 ### When it runs

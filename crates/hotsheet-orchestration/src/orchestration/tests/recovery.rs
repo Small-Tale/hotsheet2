@@ -1401,3 +1401,90 @@ fn hs2_rzqfg1_a_sync_of_a_run_finished_meanwhile_answers_after_its_events() {
     });
     assert_eq!(answer.recv().unwrap(), (RunState::Completed, true));
 }
+
+/// HS2-9EJ4VX: reconciliation assesses a run without its lock, so a run operation can move
+/// the run on between the assessment and the store. The outcome assessed on the earlier
+/// state is dropped under the lock instead of being stored on the moved-on run.
+#[test]
+fn hs2_9ej4vx_an_outcome_assessed_before_a_handoff_is_not_stored_after_it() {
+    let m = machine(10, false, unsupported);
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    granted(&m, &mut tx);
+    let orchestration = m.orchestration_ticket("Coordinate");
+    // A person holds the target, so the run as read needs a person's decision.
+    let taken = target_ticket(&m, "Held by a person");
+    let run = interrupted(
+        &m,
+        &orchestration,
+        &taken,
+        "op-1",
+        Some("worker-c"),
+        &mut tx,
+    );
+    claim(&m, &taken, "human-1");
+    // Between the assessment and the store, someone hands the run to the holder, which
+    // adopts their claim: the run is dispatched and healthy.
+    super::super::recovery::tests_hook::set_before_store(|runtime, owner, run_id| {
+        let mut rng = Rng(7);
+        let mut tx = Transaction {
+            clock: &Clock,
+            rng: &mut rng,
+        };
+        let handed = runtime
+            .run_handoff(
+                owner,
+                run_id,
+                HandoffRun {
+                    to_worker: Some("human-1".into()),
+                    ..HandoffRun::default()
+                },
+                Some(&worker()),
+                &mut tx,
+            )
+            .unwrap();
+        assert_eq!(handed.run.state, RunState::Dispatched);
+    });
+    let view = m
+        .runtime
+        .run_reconcile(&m.owner.id, &run.run_id, Some(&worker()), &mut tx)
+        .unwrap();
+    // The stale `needs_attention` assessed on `requested` is not stored on the handed-off
+    // run, so neither `run status` nor a scheduler pass acts on it.
+    assert_eq!(view.run.state, RunState::Dispatched);
+    assert_eq!(view.run.worker_id.as_deref(), Some("human-1"));
+    assert_eq!(view.run.reconciliation, None);
+    let status = m.runtime.run_status(&m.owner.id, &run.run_id).unwrap();
+    assert_eq!(status.run.reconciliation, None);
+    assert!(
+        kinds(&m, &run)
+            .iter()
+            .all(|event| event.0 != RunEventKind::Reconciled),
+        "no reconciled event for the stale outcome"
+    );
+    // The next reconciliation stores the outcome for the state it finds.
+    let again = m
+        .runtime
+        .run_reconcile(&m.owner.id, &run.run_id, Some(&worker()), &mut tx)
+        .unwrap();
+    assert_eq!(disposition(&again), Disposition::Continue);
+    // Without an interleaved operation, the assessed outcome is stored as before.
+    let other = target_ticket(&m, "Also held by a person");
+    let plain = interrupted(
+        &m,
+        &orchestration,
+        &other,
+        "op-2",
+        Some("worker-d"),
+        &mut tx,
+    );
+    claim(&m, &other, "human-2");
+    let view = m
+        .runtime
+        .run_reconcile(&m.owner.id, &plain.run_id, Some(&worker()), &mut tx)
+        .unwrap();
+    assert_eq!(disposition(&view), Disposition::NeedsAttention);
+}

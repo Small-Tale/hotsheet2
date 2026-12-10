@@ -192,8 +192,8 @@ pub use run_events::{
 };
 pub use runs::{
     DispatchMode, MAX_RUN_HISTORY, MAX_RUNS, NewRun, RUN_OPERATION_STRIPES, Run, RunControl,
-    RunError, RunObservation, RunOperationGuard, RunPause, RunRegistry, RunState, RunTarget,
-    RunTicket, RunTransition, RunUnreachable, RunUpdate,
+    RunError, RunObservation, RunOperationGuard, RunPause, RunReconciliationBasis, RunRegistry,
+    RunState, RunTarget, RunTicket, RunTransition, RunUnreachable, RunUpdate,
 };
 pub use scheduler::{
     Blocker, DecisionEntry, DecisionJournal, DecisionKind, DecisionMode, DecisionPage,

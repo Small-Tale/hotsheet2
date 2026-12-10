@@ -7,8 +7,8 @@
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::{
     AuditOutcome, AuditRecord, DispatchMode, Disposition, Observed, ReadinessError, Run,
-    RunControl, RunError, RunPause, RunReconciliation, RunState, RunUpdate, TargetAction,
-    TargetFacts, TargetOpError, assess,
+    RunControl, RunError, RunPause, RunReconciliation, RunReconciliationBasis, RunState, RunUpdate,
+    TargetAction, TargetFacts, TargetOpError, assess,
 };
 use serde::{Deserialize, Serialize};
 
@@ -193,11 +193,17 @@ impl OrchestrationRuntime {
             assessment.disposition = Disposition::HoldUnverified;
         }
         let found = RunReconciliation::new(now_ms, assessment);
+        #[cfg(test)]
+        tests_hook::before_store(self, owner_id, run_id);
+        // HS2-9EJ4VX: the observations above ran without the run lock, so a handoff or a
+        // sync may have moved the run on since `run` was read. The registry stores the
+        // outcome only if the run is still as it was assessed, checked under its lock.
         self.run_apply(
             owner_id,
             run_id,
             RunUpdate {
                 reconciliation: Some(found),
+                reconciliation_basis: Some(RunReconciliationBasis::of(&run)),
                 actor_id: lead.and_then(|actor| actor.id),
                 ..RunUpdate::default()
             },
@@ -524,5 +530,31 @@ impl OrchestrationRuntime {
             }
         }
         Ok(view(corrected))
+    }
+}
+
+/// HS2-9EJ4VX: a test hook run between a reconciliation's assessment and its store, so a
+/// test can interleave another run operation there. One per thread, taken when it runs.
+#[cfg(test)]
+pub(super) mod tests_hook {
+    use std::cell::RefCell;
+
+    use super::OrchestrationRuntime;
+
+    type Hook = Box<dyn FnOnce(&OrchestrationRuntime, &str, &str)>;
+
+    thread_local! {
+        static BEFORE_STORE: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    /// Run `hook` once, at the next reconciliation on this thread, before it stores.
+    pub(crate) fn set_before_store(hook: impl FnOnce(&OrchestrationRuntime, &str, &str) + 'static) {
+        BEFORE_STORE.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+    }
+
+    pub(super) fn before_store(runtime: &OrchestrationRuntime, owner_id: &str, run_id: &str) {
+        if let Some(hook) = BEFORE_STORE.with(|slot| slot.borrow_mut().take()) {
+            hook(runtime, owner_id, run_id);
+        }
     }
 }

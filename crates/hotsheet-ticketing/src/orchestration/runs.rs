@@ -288,6 +288,27 @@ pub struct NewRun {
     pub worker_id: Option<String>,
 }
 
+/// HS2-9EJ4VX: what a reconciliation outcome was assessed on: the run's state and its
+/// newest history entry. A run with either changed has moved on since.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunReconciliationBasis {
+    pub state: RunState,
+    pub last: Option<RunTransition>,
+}
+
+impl RunReconciliationBasis {
+    pub fn of(run: &Run) -> Self {
+        Self {
+            state: run.state,
+            last: run.history.last().cloned(),
+        }
+    }
+
+    fn holds_for(&self, run: &Run) -> bool {
+        self.state == run.state && self.last.as_ref() == run.history.last()
+    }
+}
+
 /// A change to an existing run.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunUpdate {
@@ -311,6 +332,11 @@ pub struct RunUpdate {
     /// A reconciliation outcome. One with the same facts as the stored outcome is
     /// ignored, so re-checking an unchanged world writes nothing.
     pub reconciliation: Option<RunReconciliation>,
+    /// HS2-9EJ4VX: the run as the outcome above was assessed on. Checked under the run
+    /// lock: if the run moved on since (another state, or a newer history entry such as
+    /// a handoff), the outcome is stale and is dropped, as a transition would drop it
+    /// (HS2-68DWAM). `None` stores the outcome unchecked.
+    pub reconciliation_basis: Option<RunReconciliationBasis>,
     /// The change was learned from the target rather than done by the orchestrator.
     /// The registry ignores it; the event stream records it as the source.
     pub from_target: bool,
@@ -734,6 +760,10 @@ impl RunRegistry {
             };
         }
         if let Some(found) = update.reconciliation
+            && update
+                .reconciliation_basis
+                .as_ref()
+                .is_none_or(|basis| basis.holds_for(&before))
             && run
                 .reconciliation
                 .as_ref()

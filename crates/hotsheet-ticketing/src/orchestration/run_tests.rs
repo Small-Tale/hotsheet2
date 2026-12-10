@@ -1171,3 +1171,96 @@ fn hs2_ezv83c_run_operation_lock_excludes_and_is_reentrant() {
     assert!(registry.operation_lock("../escape", &run).is_err());
     assert!(registry.operation_lock(OWNER, "../escape").is_err());
 }
+
+/// HS2-9EJ4VX: an outcome carries the run as it was assessed on, and is stored only if the
+/// run is still that way under the lock. A state change, or a control action that only
+/// adds a history entry, in between drops it; an unchanged run stores it.
+#[test]
+fn hs2_9ej4vx_an_outcome_assessed_on_an_earlier_run_is_dropped() {
+    let home = tempfile::tempdir().unwrap();
+    let registry = RunRegistry::new(home.path());
+    let clock = Clock(100.into());
+    let mut rng = Rng(1);
+    let mut tx = Transaction {
+        clock: &clock,
+        rng: &mut rng,
+    };
+    let (run, _) = registry
+        .begin(
+            OWNER,
+            new("op-1", "t1", DispatchMode::Dispatcher, None),
+            None,
+            &mut tx,
+        )
+        .unwrap();
+    let outcome = |disposition| RunReconciliation {
+        at_ms: 150,
+        disposition,
+        findings: Vec::new(),
+    };
+    let assessed = |run: &Run, disposition| RunUpdate {
+        reconciliation: Some(outcome(disposition)),
+        reconciliation_basis: Some(RunReconciliationBasis::of(run)),
+        ..RunUpdate::default()
+    };
+    // Assessed on `requested`, but the run moved to `queued` before the store.
+    let snapshot = registry.get(OWNER, &run.run_id).unwrap();
+    registry
+        .update(OWNER, &run.run_id, to(RunState::Queued, "step"), &mut tx)
+        .unwrap();
+    let dropped = registry
+        .update(
+            OWNER,
+            &run.run_id,
+            assessed(&snapshot, Disposition::NeedsAttention),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(dropped.state, RunState::Queued);
+    assert_eq!(dropped.reconciliation, None);
+    // Assessed on the run as it is now: stored.
+    let current = registry.get(OWNER, &run.run_id).unwrap();
+    let stored = registry
+        .update(
+            OWNER,
+            &run.run_id,
+            assessed(&current, Disposition::WaitForDispatcher),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(
+        stored.reconciliation.map(|found| found.disposition),
+        Some(Disposition::WaitForDispatcher)
+    );
+    // A control action that keeps the state but adds a history entry also moves it on.
+    let before_pause = registry.get(OWNER, &run.run_id).unwrap();
+    registry
+        .update(
+            OWNER,
+            &run.run_id,
+            RunUpdate {
+                control: Some(RunControl::Pause),
+                paused: Some(Some(RunPause {
+                    since_ms: 120,
+                    reason: None,
+                    actor_id: None,
+                })),
+                ..RunUpdate::default()
+            },
+            &mut tx,
+        )
+        .unwrap();
+    let kept = registry
+        .update(
+            OWNER,
+            &run.run_id,
+            assessed(&before_pause, Disposition::NeedsAttention),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(
+        kept.reconciliation.map(|found| found.disposition),
+        Some(Disposition::WaitForDispatcher),
+        "the stale outcome neither replaces nor clears the stored one"
+    );
+}
