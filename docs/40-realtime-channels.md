@@ -77,7 +77,8 @@ The server answers `hello` with
 - **Latest-value** messages keep only each topic's current value and version. A slow client
   gets the newest value when it catches up, never the stale ones in between. Every subscribe
   and resubscribe sends the current value, unless the `hello`'s `seen` already holds that
-  version. Nothing is resent.
+  version. For a `prefix*` pattern that means every topic it covers; an unsubscribe forgets the
+  versions of topics no remaining subscription covers (HS2-JS45WK). Nothing is resent.
 - The client drops a repeated or older sequence number and an older latest version, so a
   repeat after a reconnect is harmless.
 

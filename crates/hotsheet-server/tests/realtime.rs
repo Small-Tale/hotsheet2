@@ -162,6 +162,60 @@ async fn hs2_78h260_socket_subscribes_resumes_from_its_cursor_and_resets_a_stale
     assert_eq!(next(&mut socket).await.unwrap()["type"], "latest");
 }
 
+/// HS2-JS45WK: a resubscribed `prefix*` pattern resends the current latest value of every
+/// topic it covers, as a resubscribed exact topic does.
+#[tokio::test]
+async fn hs2_js45wk_resubscribing_a_pattern_resends_its_latest_values() {
+    let (_dir, state, addr) = serve(Duration::from_secs(60)).await;
+    let realtime = state.realtime();
+    realtime.publish_latest(ChannelName::Host, "live_state:a", json!({"revision": 1}));
+    let mut socket = connect(addr, "host").await;
+    hello(&mut socket, None, &["live_state:*", "marks"]).await;
+    let first = next(&mut socket).await.unwrap();
+    assert_eq!(first["topic"], "live_state:a");
+    assert_eq!(first["version"], 1);
+    // Hidden, then shown again: the current value comes back without a new publish.
+    send(
+        &mut socket,
+        json!({"type": "unsubscribe", "topics": ["live_state:*"]}),
+    )
+    .await;
+    send(
+        &mut socket,
+        json!({"type": "subscribe", "topics": ["live_state:*"]}),
+    )
+    .await;
+    let again = next(&mut socket).await.unwrap();
+    assert_eq!(
+        again,
+        json!({"type": "latest", "topic": "live_state:a", "version": 1, "data": {"revision": 1}})
+    );
+    // A resubscribe without unsubscribing first resends it too.
+    send(
+        &mut socket,
+        json!({"type": "subscribe", "topics": ["live_state:*"]}),
+    )
+    .await;
+    assert_eq!(next(&mut socket).await.unwrap()["topic"], "live_state:a");
+    // A topic still covered by a remaining subscription keeps its seen version on unsubscribe.
+    send(
+        &mut socket,
+        json!({"type": "subscribe", "topics": ["live_state:a"]}),
+    )
+    .await;
+    assert_eq!(next(&mut socket).await.unwrap()["topic"], "live_state:a");
+    send(
+        &mut socket,
+        json!({"type": "unsubscribe", "topics": ["live_state:*"]}),
+    )
+    .await;
+    realtime.publish_must(ChannelName::Host, "marks", json!("ordered"));
+    assert_eq!(
+        next(&mut socket).await.unwrap(),
+        json!({"type": "event", "seq": 1, "topic": "marks", "data": "ordered"})
+    );
+}
+
 /// A client that falls behind gets the newest value, never every stale one in between.
 #[tokio::test(flavor = "current_thread")]
 async fn hs2_78h260_a_slow_client_skips_stale_latest_values() {

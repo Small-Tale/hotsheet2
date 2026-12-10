@@ -250,10 +250,13 @@ impl<'a> Connection<'a> {
         match serde_json::from_str(text).map_err(|error| refuse(error.to_string()))? {
             ClientMessage::Hello { .. } => Err(refuse("hello was already sent".into())),
             ClientMessage::Subscribe { topics } => {
-                // A (re)subscribed topic gets its current latest value again.
-                for topic in &topics {
-                    self.seen.remove(topic);
-                }
+                // A (re)subscribed topic gets its current latest value again. HS2-JS45WK: `seen`
+                // holds concrete topics, so a `prefix*` pattern clears every topic it covers.
+                self.seen.retain(|seen, _| {
+                    !topics
+                        .iter()
+                        .any(|pattern| super::demand::pattern_matches(pattern, seen))
+                });
                 let mut wanted = self.topics.clone();
                 wanted.add(topics).map_err(refuse)?;
                 self.set_topics(wanted);
@@ -261,11 +264,11 @@ impl<'a> Connection<'a> {
                 self.deliver(delta).await
             }
             ClientMessage::Unsubscribe { topics } => {
-                for topic in &topics {
-                    self.seen.remove(topic);
-                }
                 let mut wanted = self.topics.clone();
                 wanted.remove(topics);
+                // A topic no remaining subscription covers is forgotten, as the client forgets it,
+                // so a later subscribe sends its current value again (HS2-JS45WK).
+                self.seen.retain(|seen, _| wanted.matches(seen));
                 self.set_topics(wanted);
                 Ok(())
             }
