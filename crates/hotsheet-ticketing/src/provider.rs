@@ -62,8 +62,13 @@ pub fn canonical_native_id_matches(provider: &str, requested: &str, returned: &s
 
 /// Stable connection id for a git store, shared by CLI/MCP/server surfaces.
 pub fn git_connection_id(store: &FsStore) -> String {
-    let root = hotsheet_sync::paths::canonicalize(store.root())
-        .unwrap_or_else(|_| store.root().to_path_buf());
+    git_connection_id_for_root(store.root())
+}
+
+/// The connection id a Git store at `root` has, also for a store that cannot be opened
+/// right now, so a read can name it as unavailable (HS2-KAG7HJ).
+pub fn git_connection_id_for_root(root: &std::path::Path) -> String {
+    let root = hotsheet_sync::paths::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut hash = Sha256::new();
     hash.update(root.to_string_lossy().as_bytes());
     format!("{:x}", hash.finalize())[..16].to_string()

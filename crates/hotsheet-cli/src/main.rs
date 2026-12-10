@@ -1430,9 +1430,24 @@ fn refresh_checkout_worklists(store_path: &Path, cwd: &Path) -> Result<()> {
                 .ok()
                 .as_ref()
                 == hotsheet_sync::paths::canonicalize(cwd).ok().as_ref();
+            // HS2-KAG7HJ: a linked store that cannot be opened right now leaves this
+            // checkout's worklist as it was. Regenerating without its tickets would drop
+            // them, and failing would turn the command that just succeeded into an error.
+            let Ok(stores) = checkout
+                .stores
+                .iter()
+                .map(FsStore::open)
+                .collect::<Result<Vec<_>, _>>()
+            else {
+                eprintln!(
+                    "warning: worklist for checkout {} not refreshed: a linked ticket store cannot be opened",
+                    checkout.id
+                );
+                continue;
+            };
             let mut by_id: BTreeMap<Ulid, Ticket> = BTreeMap::new();
-            for root in &checkout.stores {
-                for ticket in indexed_up_next_tickets(&FsStore::open(root)?)? {
+            for store in &stores {
+                for ticket in indexed_up_next_tickets(store)? {
                     match by_id.get(&ticket.id) {
                         Some(existing) if existing.status != Status::Moved => {}
                         _ => {

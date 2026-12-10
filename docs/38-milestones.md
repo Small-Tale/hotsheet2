@@ -277,7 +277,10 @@ agree.
 checkout links. Trash, `moved` tombstones (their destination counts instead) and tickets
 closed as `not_planned`, `duplicate` or `obsolete` are **excluded** and counted separately
 as `dropped`. A member in a source that cannot be read right now is counted as
-`unavailable` and named, never silently dropped.
+`unavailable` and named, never silently dropped. This includes a linked store the CLI cannot
+open, which it names by connection id (HS2-KAG7HJ). While any member source is unavailable,
+Delete Milestone… and Move Open Tickets to… refuse before writing anything
+(`milestone_sources_unavailable`), so a rewrite is never half-applied.
 
 **Progress** counts members by bucket: `not_started` (not started and backlog), `started`
 (with `final_testing` shown apart as `awaiting_ci`), `finished` (completed, verified,

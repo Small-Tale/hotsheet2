@@ -389,3 +389,43 @@ fn hs2_a820c1_show_finds_registry_milestones_and_unknown_ids() {
         Err(MilestoneError::NotFound(_))
     ));
 }
+
+/// HS2-KAG7HJ: with a member source unreadable, Delete Milestone… and Move Open Tickets
+/// to… refuse before any write, so nothing is half-applied across stores.
+#[test]
+fn hs2_kag7hj_member_rewrites_refuse_while_a_source_is_unavailable() {
+    let p = Project::new();
+    let m = p.registry.create("Toolchain 2.0", None, None).unwrap();
+    let next = p.registry.create("Toolchain 2.1", None, None).unwrap();
+    let a = p.ticket(0, "a", Some(&m.id));
+    let b = p.ticket(1, "b", Some(&m.id));
+    let mut members = p.members();
+    members.unavailable.push("feedfacecafebeef".into());
+
+    let refused = delete_milestone(Some(&p.registry), &p.stores(), &members, &m.id);
+    assert!(
+        matches!(&refused, Err(MilestoneOpError::SourcesUnavailable(ids)) if ids == &["feedfacecafebeef"]),
+        "{refused:?}"
+    );
+    assert!(
+        refused
+            .unwrap_err()
+            .to_string()
+            .contains("feedfacecafebeef")
+    );
+    let refused = move_open_members(Some(&p.registry), &p.stores(), &members, &m.id, &next.id);
+    assert!(matches!(
+        refused,
+        Err(MilestoneOpError::SourcesUnavailable(_))
+    ));
+    assert!(p.registry.get(&m.id).unwrap().is_some(), "the file stays");
+    assert_eq!(p.read(0, &a).milestone.as_deref(), Some(m.id.as_str()));
+    assert_eq!(p.read(1, &b).milestone.as_deref(), Some(m.id.as_str()));
+
+    // Moving to itself writes nothing, so it needs no source.
+    let same = move_open_members(Some(&p.registry), &p.stores(), &members, &m.id, &m.id).unwrap();
+    assert!(!same.changed);
+    // Every source readable again: the same delete goes through.
+    let outcome = delete_milestone(Some(&p.registry), &p.stores(), &p.members(), &m.id).unwrap();
+    assert_eq!(outcome.updated, 2);
+}

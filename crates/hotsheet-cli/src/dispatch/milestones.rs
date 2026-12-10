@@ -160,7 +160,9 @@ fn registry_for(store: &FsStore) -> Option<MilestoneRegistry> {
 }
 
 /// The Git stores of the project: a registered checkout's linked stores, else this store.
-fn project_stores(store: &FsStore) -> Vec<FsStore> {
+/// A linked store that cannot be opened is returned by connection id, so reads name it as
+/// unavailable and member rewrites refuse, as the server and MCP do (HS2-KAG7HJ).
+fn project_stores(store: &FsStore) -> ProjectStores {
     let canonical = |path: &Path| {
         hotsheet_sync::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
     };
@@ -172,17 +174,51 @@ fn project_stores(store: &FsStore) -> Vec<FsStore> {
         .ok()?
         .into_iter()
         .find(|checkout| canonical(Path::new(&checkout.root)) == canonical(&root))
-        .map(|checkout| {
-            checkout
-                .stores
-                .iter()
-                .filter_map(|path| FsStore::open(path).ok())
-                .collect::<Vec<_>>()
-        })
     });
-    match linked {
-        Some(stores) if !stores.is_empty() => stores,
-        _ => vec![store.clone()],
+    let Some(checkout) = linked else {
+        return ProjectStores {
+            stores: vec![store.clone()],
+            unavailable: Vec::new(),
+        };
+    };
+    let mut stores = Vec::new();
+    let mut unavailable = Vec::new();
+    for path in &checkout.stores {
+        match FsStore::open(path) {
+            Ok(opened) => stores.push(opened),
+            Err(_) => unavailable.push(hotsheet_ticketing::git_connection_id_for_root(Path::new(
+                path,
+            ))),
+        }
+    }
+    if stores.is_empty() {
+        let current = hotsheet_ticketing::git_connection_id(store);
+        unavailable.retain(|id| *id != current);
+        stores.push(store.clone());
+    }
+    ProjectStores {
+        stores,
+        unavailable,
+    }
+}
+
+/// A project's openable stores and the connection ids of linked stores that cannot be
+/// opened right now (HS2-KAG7HJ).
+struct ProjectStores {
+    stores: Vec<FsStore>,
+    unavailable: Vec<String>,
+}
+
+impl ProjectStores {
+    /// Every member the openable stores hold, naming each source that cannot be read.
+    fn members(&self) -> ProjectMembers {
+        let mut members = ProjectMembers::scan(&self.stores.iter().collect::<Vec<_>>());
+        for id in &self.unavailable {
+            if !members.unavailable.contains(id) {
+                members.unavailable.push(id.clone());
+            }
+        }
+        members
     }
 }
 
@@ -347,8 +383,7 @@ fn rollup_line(summary: &MilestoneSummary) -> String {
 pub(crate) fn cmd_milestones(path: &Path, json: bool, all: bool) -> Result<()> {
     let store = FsStore::open(path)?;
     let registry = registry_for(&store);
-    let stores = project_stores(&store);
-    let members = ProjectMembers::scan(&stores.iter().collect::<Vec<_>>());
+    let members = project_stores(&store).members();
     let listing = project::listing(registry.as_ref(), all, &members, &clock_for(&store))?;
     if json {
         println!("{}", serde_json::to_string_pretty(&listing)?);
@@ -425,9 +460,9 @@ pub(crate) fn cmd_milestone(path: &Path, cmd: MilestoneCmd) -> Result<()> {
         return cmd_milestone_settings(project, operation.as_ref());
     }
     let store = FsStore::open(path)?;
-    let stores = project_stores(&store);
-    let store_refs: Vec<&FsStore> = stores.iter().collect();
-    let members = || ProjectMembers::scan(&store_refs);
+    let project_stores = project_stores(&store);
+    let store_refs: Vec<&FsStore> = project_stores.stores.iter().collect();
+    let members = || project_stores.members();
     // `show` reads unknown ids without a registry; every other command needs one.
     if let MilestoneCmd::Show { milestone, json } = &cmd {
         let summary = project::show(
@@ -641,5 +676,9 @@ fn op_error(error: project::MilestoneOpError) -> anyhow::Error {
     match error {
         project::MilestoneOpError::Milestone(error) => error.into(),
         project::MilestoneOpError::Store(error) => error.into(),
+        error @ project::MilestoneOpError::SourcesUnavailable(_) => anyhow::anyhow!(
+            "{error} ({})",
+            project::MilestoneOpError::SOURCES_UNAVAILABLE_CODE
+        ),
     }
 }

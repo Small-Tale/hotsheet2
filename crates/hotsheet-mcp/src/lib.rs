@@ -2368,6 +2368,10 @@ mod core_backend {
                 let op_err = |error: MilestoneOpError| match error {
                     MilestoneOpError::Milestone(error) => milestone_err(error),
                     MilestoneOpError::Store(error) => store_err(error),
+                    error @ MilestoneOpError::SourcesUnavailable(_) => BackendError {
+                        status: Some(503),
+                        message: error.to_string(),
+                    },
                 };
                 let resolve = |milestone: &str| -> Result<String, BackendError> {
                     let milestone = decode_checkout_reference(milestone)?;

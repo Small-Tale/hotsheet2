@@ -352,6 +352,30 @@ pub enum MilestoneOpError {
     Milestone(#[from] MilestoneError),
     #[error(transparent)]
     Store(#[from] StoreError),
+    /// HS2-KAG7HJ: a member source cannot be read, so rewriting its members would be
+    /// half-applied. Nothing was changed.
+    #[error(
+        "ticket sources {} cannot be read right now, so their milestone members cannot be \
+         changed; nothing was changed",
+        .0.join(", ")
+    )]
+    SourcesUnavailable(Vec<String>),
+}
+
+impl MilestoneOpError {
+    /// The stable code of a refusal that has none of its own in [`MilestoneError`].
+    pub const SOURCES_UNAVAILABLE_CODE: &str = "milestone_sources_unavailable";
+}
+
+/// HS2-KAG7HJ: refuse a member rewrite before any write when a source cannot be read.
+fn require_every_source(members: &ProjectMembers) -> Result<(), MilestoneOpError> {
+    if members.unavailable.is_empty() {
+        Ok(())
+    } else {
+        Err(MilestoneOpError::SourcesUnavailable(
+            members.unavailable.clone(),
+        ))
+    }
 }
 
 /// One store's rewritten tickets, in the order the stores were given.
@@ -420,8 +444,8 @@ pub struct MemberOutcome {
 }
 
 /// Delete Milestone… (docs/38 §38.2, §38.6): clear the link from every member in every
-/// store first, then delete the registry file. A conflicted file is refused before any
-/// ticket changes. An unknown id (no file) only clears its members. A failed member write
+/// store first, then delete the registry file. A conflicted file, or a member source that
+/// cannot be read (HS2-KAG7HJ), is refused before any ticket changes. An unknown id (no file) only clears its members. A failed member write
 /// deletes nothing, so the delete can be repeated.
 pub fn delete_milestone(
     registry: Option<&MilestoneRegistry>,
@@ -438,6 +462,9 @@ pub fn delete_milestone(
         }
         .into());
     }
+    // Every member must be cleared before the file goes (§38.2), so a source that cannot
+    // be read refuses the whole delete (HS2-KAG7HJ).
+    require_every_source(members)?;
     let message = format!("Clear milestone {} from its tickets", milestone.id);
     let mut writes = Vec::with_capacity(stores.len());
     for store in stores {
@@ -478,6 +505,7 @@ pub fn move_open_members(
     let target = registry.resolve(to)?;
     let mut writes = Vec::with_capacity(stores.len());
     if source.id != target.id {
+        require_every_source(members)?;
         let message = format!(
             "Move open tickets from milestone {} to {}",
             source.id, target.id

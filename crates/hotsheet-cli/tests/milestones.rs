@@ -576,3 +576,69 @@ fn hs2_6e0h3x_cli_round_trips_branch_and_reports_linked_commits() {
             .is_none()
     );
 }
+
+/// HS2-KAG7HJ (docs/38 §38.2, §38.4): a linked store that cannot be opened is named as an
+/// unavailable source in every read, and Delete Milestone… and Move Open Tickets to… refuse
+/// before writing anything, as the server and MCP do. Synthetic stores only.
+#[test]
+fn hs2_kag7hj_cli_names_an_unopenable_linked_store_and_refuses_member_rewrites() {
+    let p = project();
+    let alpha = created_id(&p.stdout(&["milestone", "create", "Alpha"]));
+    let beta = created_id(&p.stdout(&["milestone", "create", "Beta"]));
+    let slug =
+        created_slug(&p.stdout(&["new", "Linked", "--details", "x", "--milestone", "Alpha"]));
+    // A second linked store that cannot be opened here (no store metadata), as for a store
+    // that is not cloned on this machine yet.
+    let missing = p.dir.path().join("store-b");
+    std::fs::create_dir_all(&missing).unwrap();
+    hotsheet_ticketing::checkouts::CheckoutRegistry::new(
+        p.dir.path().join("home").join("checkouts.json"),
+    )
+    .register(
+        &p.root,
+        Some("project"),
+        None,
+        vec![p.store.clone(), missing.clone()],
+    )
+    .unwrap();
+    let missing_id = hotsheet_ticketing::git_connection_id_for_root(&missing);
+
+    // Reads count the readable member and name the unreadable source.
+    let listing = p.json(&["milestones", "--json"]);
+    let row = listing["milestones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == alpha.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(row["rollup"]["progress"]["members"], 1);
+    assert_eq!(
+        row["rollup"]["progress"]["unavailable"],
+        serde_json::json!([missing_id])
+    );
+    let shown = p.json(&["milestone", "show", "Alpha", "--json"]);
+    assert_eq!(
+        shown["rollup"]["progress"]["unavailable"],
+        serde_json::json!([missing_id])
+    );
+    assert!(p.stdout(&["milestones"]).contains(&missing_id));
+
+    // Rewrites refuse before any change: no ticket write, no file removed, no commit.
+    let subjects = p.subjects();
+    p.refused(
+        &["milestone", "move-open", "Alpha", "Beta"],
+        "milestone_sources_unavailable",
+    );
+    p.refused(
+        &["milestone", "delete", "Alpha"],
+        "milestone_sources_unavailable",
+    );
+    assert!(p.file(&alpha).exists());
+    assert!(p.file(&beta).exists());
+    assert_eq!(
+        frontmatter(&p.stdout(&["show", &slug]), "milestone"),
+        Some(alpha.clone())
+    );
+    assert_eq!(p.subjects(), subjects);
+}

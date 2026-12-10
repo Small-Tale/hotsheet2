@@ -131,10 +131,11 @@ pub use provider::{
     ProviderTicketSummary, TicketProvider, TicketRef, TransferError, TransferOutcome,
     TransferProvenance, compare_provider_tickets, copy_between, copy_between_with,
     filter_provider_ticket_page, generate_connection_id, git_connection_id,
-    keyset_page_from_native_pages, keyset_page_from_rows, legacy_store_provider_config_path,
-    machine_provider_config_path, migrate_machine_provider_config, move_between,
-    provider_group_matches, provider_migration_ledger_path, provider_text_matches,
-    store_config_key, timestamp_in_range, unbounded_query,
+    git_connection_id_for_root, keyset_page_from_native_pages, keyset_page_from_rows,
+    legacy_store_provider_config_path, machine_provider_config_path,
+    migrate_machine_provider_config, move_between, provider_group_matches,
+    provider_migration_ledger_path, provider_text_matches, store_config_key, timestamp_in_range,
+    unbounded_query,
 };
 pub use provider_trash::{
     ProviderPurgeOutcome, ProviderTrashPurge, RetainedTrashTicket, purge_provider_trash,

@@ -58,6 +58,10 @@ fn op_error(error: MilestoneOpError) -> ApiError {
     match error {
         MilestoneOpError::Milestone(error) => milestone_error(error),
         MilestoneOpError::Store(error) => error.into(),
+        error @ MilestoneOpError::SourcesUnavailable(_) => {
+            ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error.to_string())
+                .with_code(MilestoneOpError::SOURCES_UNAVAILABLE_CODE)
+        }
     }
 }
 
