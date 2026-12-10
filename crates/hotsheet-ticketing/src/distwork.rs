@@ -148,6 +148,17 @@ fn candidates(store: &FsStore, now: &Timestamp) -> Result<Vec<Ulid>, DistError> 
 }
 
 /// Write the claim frontmatter for a ticket we just won on the remote.
+/// HS2-A3CS42: the system actor named by the start activity of a distributed claim.
+pub const DIST_WORK_ACTOR_ID: &str = "hotsheet-dist-work";
+
+fn dist_work_actor() -> hotsheet_model::NoteActor {
+    hotsheet_model::NoteActor {
+        role: hotsheet_model::AttachmentActorRole::System,
+        id: Some(DIST_WORK_ACTOR_ID.into()),
+        on_behalf_of: None,
+    }
+}
+
 fn record_local_claim(
     store: &FsStore,
     id: &Ulid,
@@ -176,8 +187,9 @@ fn record_local_claim(
                 event.id = attempt;
             }
             t.updated_at = now.clone();
-            // HS2-0YMSNB: a distributed claim names only its worker, no actor.
-            ops::start_claimed_ticket(&mut t, now, None);
+            // HS2-A3CS42: the server's work loop started this ticket, so its start
+            // activity names that component; the worker stays in claim_history.
+            ops::start_claimed_ticket(&mut t, now, Some(&dist_work_actor()));
             store.write_ticket_committing(&t)?;
             Ok(())
         })
@@ -411,6 +423,30 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn hs2_a3cs42_a_distributed_claim_attributes_its_start_to_the_work_loop() {
+        let (_d, a, _b, _x, _y) = two_workers_sharing_a_queue();
+        let got = select_and_claim(&a, "worker-a", 30, &ts("10"))
+            .unwrap()
+            .unwrap()
+            .id
+            .unwrap();
+        let ticket = a.read_ticket(&got).unwrap();
+        let actor = Some(dist_work_actor());
+        let started: Vec<_> = ticket
+            .notes
+            .iter()
+            .filter(|note| {
+                note.text == "Status changed from Not Started to Started"
+                    || note.text == "Started phase changed from Unspecified to Analyzing"
+            })
+            .map(|note| note.actor.clone())
+            .collect();
+        assert_eq!(started, vec![actor.clone(), actor]);
+        // The worker that holds the claim stays in claim_history.
+        assert_eq!(ticket.claim_history[0].worker, "worker-a");
     }
 
     #[test]

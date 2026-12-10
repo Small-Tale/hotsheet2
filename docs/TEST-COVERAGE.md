@@ -1829,6 +1829,15 @@ backlog` release warning.
 socket (400 refusal, release `warnings`) and through the MCP shim's HTTP backend;
 `crates/hotsheet-mcp/src/lib.rs` covers the serverless backend.
 
+HS2-A3CS42 covers the system actor on claims Hot Sheet takes itself:
+`hs2_17y2ec_ai_run_new_session_claims_ticket_and_records_launch` and
+`hs2_mb3bqe_new_session_claims_exact_ticket_before_handoff` in
+`crates/hotsheet-server/src/routes/command_schedules.rs` check `hotsheet-command-runner`
+and `hotsheet-command-scheduler`, and
+`hs2_a3cs42_a_distributed_claim_attributes_its_start_to_the_work_loop` in
+`crates/hotsheet-ticketing/src/distwork.rs` checks `hotsheet-dist-work` with the worker
+kept in `claim_history`.
+
 HS2-0YMSNB covers claim-start activity attribution. `src/ops/claim_status_tests.rs` checks
 that exact, claim-next and across-store claims stamp the Started and Analyzing notes with the
 claiming actor, from Not Started and from Backlog, that a claim without an actor leaves them

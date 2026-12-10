@@ -1303,6 +1303,16 @@ async fn deliver_one(state: &AppState, target: DeliveryTarget<'_>) -> DeliveryAt
     try_command_providers(state, &target, candidates.into_iter(), false).await
 }
 
+/// HS2-A3CS42: the system actor a command delivery's claim start activity names: the
+/// same ids its failure notes already use.
+fn command_claim_actor_id(scheduled: bool) -> &'static str {
+    if scheduled {
+        "hotsheet-command-scheduler"
+    } else {
+        "hotsheet-command-runner"
+    }
+}
+
 async fn try_command_providers(
     state: &AppState,
     target: &DeliveryTarget<'_>,
@@ -1364,8 +1374,14 @@ async fn try_command_providers(
             ),
             None,
             rule_claim_start(target.keep_status),
-            // HS2-0YMSNB: Hot Sheet claims for the session it launches; no caller actor.
-            None,
+            // HS2-A3CS42: Hot Sheet claims for the session it launches, so the start
+            // activity names the component that started it; the session's worker stays
+            // in claim_history.
+            Some(&hotsheet_model::NoteActor {
+                role: hotsheet_model::AttachmentActorRole::System,
+                id: Some(command_claim_actor_id(target.occurrence_date.is_some()).into()),
+                on_behalf_of: None,
+            }),
         ) {
             Ok(ticket) => {
                 state.changed_in(&entry, "claimed", &ticket);
@@ -2682,6 +2698,8 @@ mod tests {
             assert_eq!(preparations[0].0, "codex");
             assert_eq!(preparations[0].3.as_deref(), Some(expected_worker.as_str()));
         }
+        // HS2-A3CS42: the scheduler started the ticket, so its start activity names it.
+        assert_start_activity_by(&ticket, "hotsheet-command-scheduler");
         // HS2-N7G94F: the exact launch claim is recorded above; completion releases it.
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
             while records(&settings).unwrap()[0].history[0].turn_completed != Some(true) {
@@ -4538,6 +4556,9 @@ mod tests {
             ),
         );
         assert_eq!(ticket.claimed_by.as_deref(), Some(worker.as_str()));
+        // HS2-A3CS42: a person or headless caller ran the command; Hot Sheet's runner
+        // started the ticket for the session it launched.
+        assert_start_activity_by(&ticket, "hotsheet-command-runner");
         assert_eq!(
             backend.preparations.lock().unwrap()[0].3.as_deref(),
             Some(worker.as_str())
@@ -4555,6 +4576,26 @@ mod tests {
         )
         .await;
         assert_eq!(runs[0]["command_id"], "daily-summary");
+    }
+
+    /// HS2-A3CS42: the Started and Analyzing activity a delivery's claim wrote names the
+    /// Hot Sheet component that started the ticket.
+    fn assert_start_activity_by(ticket: &hotsheet_model::Ticket, component: &str) {
+        let actor = Some(hotsheet_model::NoteActor {
+            role: hotsheet_model::AttachmentActorRole::System,
+            id: Some(component.into()),
+            on_behalf_of: None,
+        });
+        let started: Vec<_> = ticket
+            .notes
+            .iter()
+            .filter(|note| {
+                note.text == "Status changed from Not Started to Started"
+                    || note.text == "Started phase changed from Unspecified to Analyzing"
+            })
+            .map(|note| note.actor.clone())
+            .collect();
+        assert_eq!(started, vec![actor.clone(), actor]);
     }
 
     /// HS2-0AK8SE: start an automation rule's background session ("Determine milestone") on a
