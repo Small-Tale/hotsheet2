@@ -240,6 +240,11 @@ export function ProjectTabBar({
         // The strip has no visible track (see project-tab-bar.css), so it is Kerf's trackless rail: the rail
         // draws the overflow divider on each edge with tabs scrolled out of view (HS2-19VRFW).
         presentation="rail"
+        // A project tab wider than its whole strip keeps its natural width with its start revealed and
+        // pans, instead of Kerf's intrinsic fit cutting its name to the strip (HS2-JS47HP, KF-NC70QT;
+        // maintainer, HS2-MDJCV9: project tabs are never ellipsized). The close button stays leading
+        // under content allocation (KF-PEYQ8T).
+        allocation="content"
         // Add project sits beside the last tab in every shell mode, dashboards included (HS2-HV52WR,
         // HS2-YFKQT1); a project view's workspace action uses the far-edge `end` zone.
         trailingPlacement="adjacent"

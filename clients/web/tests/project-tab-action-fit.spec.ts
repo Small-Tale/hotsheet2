@@ -243,10 +243,20 @@ test('HS2-19VRFW marks each strip edge that hides project tabs and clears the ma
   for (const pass of ['first', 'second']) {
     // Narrow: tabs hide past one edge, and only that edge is marked, following the scroll position.
     await page.setViewportSize({ width: 1024, height: 800 });
-    await scrollTo('start');
-    await expect(tabStrip, pass).toHaveAttribute('data-scroll-overflow', 'r');
-    await expect.poll(() => divider('::after'), pass).not.toBe(transparent);
-    expect(await divider('::before'), pass).toBe(transparent);
+    // Under content allocation Kerf keeps the selected (last) tab revealed while the strip's stages settle
+    // after the resize (HS2-JS47HP), so scroll to the start until that reveal is over.
+    await expect
+      .poll(async () => {
+        await scrollTo('start');
+        // Two frames let the scroll dividers follow the new position before reading them.
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        return {
+          overflow: await tabStrip.getAttribute('data-scroll-overflow'),
+          start: (await divider('::before')) === transparent,
+          end: (await divider('::after')) === transparent,
+        };
+      }, pass)
+      .toEqual({ overflow: 'r', start: true, end: false });
     if (pass === 'first') await strip.screenshot({ path: 'target/visual-captures/hs2-19vrfw-strip-overflow-end.png' });
     await scrollTo('end');
     await expect(tabStrip, pass).toHaveAttribute('data-scroll-overflow', 'l');

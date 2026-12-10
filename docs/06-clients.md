@@ -772,11 +772,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   from the software projects' ticket view, Orchestration by default (HS2-BRRSYM, §26.26). No project
   tab ellipsizes to make room, local or remote: each keeps the width its name and icons need and
   the strip scrolls instead (HS2-MDJCV9, Kerf `nameOverflow="visible"`, superseding HS2-A7QPW4's
-  shrink-then-scroll; HS2-08P0V5 for remote `<host> · <project>` names). Interim: a tab wider than
-  the whole strip (for example one tab at 1024px with the drawer grid open) still takes the strip's
-  width, ellipsizes there, and shows its full name as the tab's title on hover (Kerf KF-0M3ZPT)
-  until the project strip adopts Kerf's content allocation (KF-NC70QT shipped; HS2-JS47HP; the
-  drawer strip already uses it, HS2-RDF0YF).
+  shrink-then-scroll; HS2-08P0V5 for remote `<host> · <project>` names). The strip uses Kerf's
+  content allocation (KF-NC70QT, HS2-JS47HP, as the drawer strip does, HS2-RDF0YF), so even a tab
+  wider than the whole strip (for example one tab at 1024px with the drawer grid open) keeps its
+  whole name with its start revealed, and the strip pans through the rest.
   Add project stays immediately after the last project tab;
   only when the tabs overflow and the strip shrinks and scrolls does it end up beside the
   ticket-view action (HS2-NE8JBS). While the project tabs overflow the strip, the strip first folds
@@ -797,10 +796,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   One project at 1024px with the inspector open keeps the full `New ticket…` label. Settings → Commands' `Add group…` and `Add command…` pills shorten to their
   compact `Group…` and `Command…` form under the same rule, so at medium widths such as 1100px with
   both rails open the project tab keeps its label (HS2-MQPY61). Because project tabs keep their
-  full width (HS2-MDJCV9), a lone tab wider than the strip's room is squeezed to the strip instead of
-  overflowing it (KF-0M3ZPT), so the bar having no spare room (`endFree` 0) counts as overflow for
-  these stages too; a stage returns only once `endFree` exceeds its width by 2px, so it never flips
-  at the boundary. The overflow, the launcher's width, and the bar's spare room (`endFree`) come only from
+  full width under content allocation (HS2-MDJCV9, HS2-JS47HP), a lone tab wider than the strip's
+  room reports as overflowing and the stages yield to it, selected or not; an exact fit (`endFree` 0)
+  is not overflow and yields nothing. A stage returns only once `endFree` exceeds its width by 2px,
+  so it never flips at the boundary. The overflow, the launcher's width, and the bar's spare room (`endFree`) come only from
   Kerf's public `wireTabBars` `onFitChange` report, never from TabBar's private parts or the app's own
   measurement (HS2-A2CSNB, HS2-YATB6S). The Workspace Grid and Cross-project Stats strips keep it
   beside the last project tab too, never on the far edge (HS2-YFKQT1). Workspace Grid and Cross-project

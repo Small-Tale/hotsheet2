@@ -257,7 +257,7 @@ describe('Kerf application UI profile', () => {
   it('HS2-MDJCV9 never ellipsizes a project tab or terminal drawer tab', () => {
     // Maintainer decision: each project and drawer tab takes the width its name and icons need and the
     // strip scrolls. Every TabBarItem in those two strips sets nameOverflow="visible" and no label cap or
-    // truncation policy (the drawer strip's content allocation is pinned by HS2-RDF0YF below).
+    // truncation policy (both strips' content allocation is pinned by HS2-RDF0YF and HS2-JS47HP below).
     const offenders = ['components/project-tab.tsx', 'components/terminal-drawer.tsx'].flatMap((file) => {
       const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
       const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -282,11 +282,14 @@ describe('Kerf application UI profile', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('HS2-RDF0YF gives the terminal drawer TabBar content allocation', () => {
-    // A drawer tab wider than its whole strip (a phone chat beside its model control, Save and Hide)
-    // keeps its natural width and pans, instead of being fit to the strip until only its icon paints.
-    // Kerf grammar "Responsive, platform, and roles": protect readable text and recognizable icons.
-    const file = 'components/terminal-drawer.tsx';
+  it.each([
+    ['HS2-RDF0YF', 'components/terminal-drawer.tsx'],
+    ['HS2-JS47HP', 'components/project-tab-bar.tsx'],
+  ])('%s gives the %s TabBar content allocation', (_slug, file) => {
+    // A tab wider than its whole strip (a phone chat beside its model control, Save and Hide; a long
+    // project name at 1024px) keeps its natural width and pans, instead of being fit to the strip until
+    // its name is cut. Kerf grammar "Responsive, platform, and roles": protect readable text and
+    // recognizable icons.
     const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     const allocations: (string | undefined)[] = [];

@@ -7,11 +7,9 @@ import { installTerminalFixture, project } from './terminal-feedback-fixture';
 
 // HS2-MDJCV9: project tabs and terminal drawer tabs never ellipsize to make room. Each tab takes the width
 // its name and icons need, and the strip scrolls (with its edge marks and whole-tab snap) instead.
-// The drawer strip uses Kerf's content allocation (KF-NC70QT, HS2-RDF0YF): a drawer tab wider than its
-// whole strip keeps its full width, the strip reveals its start and pans through it. Interim for the
-// project strip, which keeps intrinsic allocation (HS2-JS47HP): a tab wider than its whole strip still
-// takes the strip's width with Kerf's end ellipsis and keeps its full name as the accessible name
-// (KF-0M3ZPT). Synthetic names only.
+// Both strips use Kerf's content allocation (KF-NC70QT; drawer HS2-RDF0YF, project HS2-JS47HP): a tab
+// wider than its whole strip keeps its full width, the strip reveals its start and pans through it.
+// Synthetic names only.
 const projectName = 'Synthetic planning workspace';
 const terminals = [
   { id: 'build', name: 'Build watcher' },
@@ -84,8 +82,6 @@ const projectTabs = '[data-component="project-tab-bar"] [data-tab-kind="project"
 const drawerStrip = '[data-component="terminal-drawer"] .kui-tab-bar__tabs';
 const drawerTabs = `${drawerStrip} > [data-component="tab-bar-item"]`;
 const whole = (list: readonly string[]) => list.map((name) => ({ name, truncated: false, shrunk: false }));
-/** Kerf's interim cut name for the intrinsic project strip: a tab wider than its whole strip (KF-0M3ZPT). */
-const interimCut = (list: readonly string[]) => list.map((name) => ({ name, truncated: true, shrunk: false }));
 
 for (const scheme of ['light', 'dark'] as const)
   test(`keeps project and drawer tabs at their full width wide to narrow and back in ${scheme} (HS2-MDJCV9)`, async ({
@@ -114,10 +110,15 @@ for (const scheme of ['light', 'dark'] as const)
       // of any tab giving up width.
       expect(await stripOverflows(page, drawerStrip), `${label} drawer strip scrolls`).toBe(width < 1440);
       // The phone shell replaces project tabs with a project Select (HS2-4C5RM7). At 1024 px the project
-      // strip is narrower than this one tab, so Kerf's interim fallback applies (KF-0M3ZPT, HS2-JS47HP).
+      // strip is narrower than this one tab, which keeps its whole name with its start revealed and pans
+      // (HS2-JS47HP); at 1440 px it fits wholly inside the strip.
       await expect
         .poll(() => tabNames(page, projectTabs), `${label} project tabs`)
-        .toEqual(width < 640 ? [] : width < 1440 ? interimCut([projectName]) : whole([projectName]));
+        .toEqual(width < 640 ? [] : whole([projectName]));
+      if (width >= 640)
+        await expect
+          .poll(() => insideStrip(page.locator(projectTabs).first()), `${label} project tab inside its strip`)
+          .toMatchObject(width < 1440 ? { startInside: true } : { inside: true });
       await page.screenshot({ path: `target/visual-captures/hs2-mdjcv9-${browserName}-${scheme}-${label}-grid.png` });
       // Selecting the last drawer tab scrolls it into view; no tab shrinks to make room. The short-snap
       // reveal in wider overflowing strips is pinned in drawer-tab-reveal.spec.ts (HS2-R7ATJS).

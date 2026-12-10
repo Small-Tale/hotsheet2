@@ -31,15 +31,15 @@ const FOLDED_ONLY: ProjectStripFit = { dashboardsFolded: true, actionCompact: fa
   BOTH: ProjectStripFit = { dashboardsFolded: true, actionCompact: true };
 
 /**
- * Kerf's report for a bar of `barWidth` whose tabs want `tabs` px, in the given yield stage. A `lone` tab
- * wider than its room takes the strip's width instead of overflowing it (HS2-MDJCV9, KF-0M3ZPT).
+ * Kerf's report for a bar of `barWidth` whose tabs want `tabs` px, in the given yield stage. Under content
+ * allocation a tab keeps its natural width, so tabs wider than their room overflow (HS2-JS47HP, KF-NC70QT).
  */
-const report = (barWidth: number, fit: ProjectStripFit, tabs = TABS, lone = false): ProjectTabFitMeasure => {
+const report = (barWidth: number, fit: ProjectStripFit, tabs = TABS): ProjectTabFitMeasure => {
   const leading = fit.dashboardsFolded ? FOLDED : DASHBOARDS,
     endWidth = fit.actionCompact ? COMPACT : FULL,
     room = barWidth - leading - TRAILING - endWidth;
   return {
-    overflowing: !lone && tabs > room,
+    overflowing: tabs > room,
     stripWidth: Math.min(tabs, room),
     endFree: Math.max(0, room - tabs),
     endWidth,
@@ -91,40 +91,41 @@ it('restores the launcher before the dashboards, each only once endFree covers i
   expect(projectStripFit(FOLDED_ONLY, report(600, FOLDED_ONLY, 200), memory)).toEqual(PROJECT_STRIP_FULL);
 });
 
-// HS2-MDJCV9: a full-width lone tab is squeezed by the strip instead of overflowing it, so Kerf reports
-// `overflowing: false`; the bar's 0 free room is the signal, and the stages still yield before the name is cut.
-it('HS2-MDJCV9 yields to a squeezed lone tab that Kerf does not report as overflowing', () => {
+// HS2-JS47HP: under content allocation a lone tab wider than its room keeps its width and Kerf reports it
+// as overflowing, whether or not it is selected, so the stages yield before the strip pans through it.
+it('HS2-JS47HP yields to a lone oversized tab that Kerf reports as overflowing', () => {
   const memory: ProjectTabFitMemory = {};
-  const squeezed = report(690, PROJECT_STRIP_FULL, TABS, true);
-  expect(squeezed).toMatchObject({ overflowing: false, endFree: 0 });
-  expect(projectStripOutOfRoom(squeezed)).toBe(true);
-  const folded = projectStripFit(PROJECT_STRIP_FULL, squeezed, memory);
+  const lone = report(690, PROJECT_STRIP_FULL, TABS);
+  expect(lone).toMatchObject({ overflowing: true, endFree: 0 });
+  expect(projectStripOutOfRoom(lone)).toBe(true);
+  const folded = projectStripFit(PROJECT_STRIP_FULL, lone, memory);
   expect(folded).toEqual(FOLDED_ONLY);
-  expect(memory).toEqual({ fullLeadingWidth: DASHBOARDS });
-  // Folding freed 80px, more than the 15px squeeze, so the launcher keeps its label.
-  expect(projectStripFit(folded, report(690, folded, TABS, true), memory)).toEqual(FOLDED_ONLY);
-  // Narrower, the folded strip is squeezed again, so the launcher compacts.
-  const compact = projectStripFit(folded, report(600, folded, TABS, true), memory);
+  // Folding freed 80px, more than the 15px shortfall, so the launcher keeps its label.
+  expect(projectStripFit(folded, report(690, folded), memory)).toEqual(FOLDED_ONLY);
+  const compact = projectStripFit(folded, report(600, folded), memory);
   expect(compact).toEqual(BOTH);
   expect(memory).toEqual({ fullLeadingWidth: DASHBOARDS, fullEndWidth: FULL });
-  expect(projectStripFit(compact, report(560, compact, TABS, true), memory)).toBe(compact);
 });
 
-it('HS2-MDJCV9 treats an exact fit as out of room and settles without flipping back', () => {
+it('HS2-JS47HP yields nothing to an exact fit and restores without flipping back', () => {
   const memory: ProjectTabFitMemory = {};
   let fit: ProjectStripFit = PROJECT_STRIP_FULL;
-  // 705px: the full strip's room is exactly the tabs' 400px, so endFree is 0.
-  for (let frame = 0; frame < 6; frame += 1) fit = projectStripFit(fit, report(705, fit, TABS, true), memory);
-  expect(fit).toEqual(FOLDED_ONLY);
-  // One pixel wider restores nothing: the unfolded group's 80px needs 82px spare.
-  for (let frame = 0; frame < 6; frame += 1) fit = projectStripFit(fit, report(706, fit, TABS, true), memory);
-  expect(fit).toEqual(FOLDED_ONLY);
-  for (let frame = 0; frame < 6; frame += 1) fit = projectStripFit(fit, report(707, fit, TABS, true), memory);
+  // 705px: the full strip's room is exactly the tabs' 400px, so endFree is 0 but nothing overflows.
+  expect(report(705, fit)).toMatchObject({ overflowing: false, endFree: 0 });
+  for (let frame = 0; frame < 6; frame += 1) fit = projectStripFit(fit, report(705, fit), memory);
   expect(fit).toEqual(PROJECT_STRIP_FULL);
-  expect(report(707, fit, TABS, true).endFree).toBe(2);
+  expect(memory).toEqual({});
+  // Overflowing by a pixel folds the dashboards; the folded strip then fits with room to spare, and the
+  // group only returns once endFree covers its 80px plus the slack, so it never flips back and forth.
+  for (let frame = 0; frame < 6; frame += 1) fit = projectStripFit(fit, report(704, fit), memory);
+  expect(fit).toEqual(FOLDED_ONLY);
+  for (let frame = 0; frame < 6; frame += 1) fit = projectStripFit(fit, report(706, fit), memory);
+  expect(fit).toEqual(FOLDED_ONLY);
+  for (let frame = 0; frame < 6; frame += 1) fit = projectStripFit(fit, report(707, fit), memory);
+  expect(fit).toEqual(PROJECT_STRIP_FULL);
 });
 
-it('HS2-MDJCV9 ignores a bar that is not laid out', () => {
+it('ignores a bar that is not laid out', () => {
   const hidden: ProjectTabFitMeasure = {
     overflowing: false,
     stripWidth: 0,

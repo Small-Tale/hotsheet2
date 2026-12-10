@@ -8,8 +8,8 @@ test.use({ deviceScaleFactor: 2 });
 // HS2-MDJCV9 supersedes HS2-A7QPW4's shrink-then-scroll: a local project tab keeps its full width. At
 // 1024px with the drawer grid open the bar has no room left for this tab, so the strip yields its stages:
 // the Global Dashboards buttons fold into one menu and the launcher compacts to "Ticket…", which gives the
-// tab its whole name back. Kerf's interim strip-width cut (KF-NC70QT, KF-0M3ZPT) shows only until the
-// stages yield, so the settled state asserted below is the unellipsized name.
+// tab its whole name back. Under Kerf's content allocation (HS2-JS47HP, KF-NC70QT) the tab is never cut to
+// the strip, even before the stages yield.
 test('keeps a project tab name whole at medium width with the drawer grid open by yielding the strip (HS2-A7QPW4)', async ({
   page,
 }) => {
@@ -47,7 +47,7 @@ test('keeps a project tab name whole at medium width with the drawer grid open b
   // Both stages yield, and the name comes back whole inside the strip.
   await expect(dashboardMenu).toBeVisible();
   await expect(launcher).toHaveText('Ticket…');
-  await expect.poll(geometry).toEqual({ ellipsized: false, textOverflow: 'ellipsis', insideStrip: true });
+  await expect.poll(geometry).toEqual({ ellipsized: false, textOverflow: 'clip', insideStrip: true });
   await expect(strip).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-a7qpw4-after-1024.png', animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 900 });
@@ -98,18 +98,24 @@ test('never ellipsizes a remote project tab name (HS2-08P0V5)', async ({ page })
   await expect.poll(geometry).toMatchObject({ ellipsized: false, fullName: remoteName, nameInsideStrip: true });
   await page.screenshot({ path: 'target/visual-captures/hs2-08p0v5-wide.png', animations: 'disabled' });
   // Every project tab keeps its full width (HS2-MDJCV9). The one remote tab is wider than Kerf's whole strip
-  // here, so Kerf (KF-0M3ZPT, beta.131) fits it to the strip, ellipsizes it there, and titles it with the full
-  // name: the tab is never clipped by the strip, and the whole name stays one hover away.
+  // here, so under content allocation (HS2-JS47HP, KF-NC70QT) it keeps its whole name with its start
+  // revealed, and the strip pans through the rest; the strip's stages have yielded their room to it.
   await page.setViewportSize({ width: 1024, height: 900 });
-  await expect
-    .poll(geometry)
-    .toMatchObject({ ellipsized: true, fullName: remoteName, nameInsideStrip: true, tabInsideStrip: true });
-  // wireTabBars titles a truncated tab with its full name when the pointer reaches it.
-  await tab.getByRole('tab').hover();
-  await expect(tab.getByRole('tab')).toHaveAttribute('title', remoteName);
+  const startInside = () =>
+    tab.evaluate((element) => {
+      const tabRect = element.getBoundingClientRect(),
+        stripRect = element.closest<HTMLElement>('.kui-tab-bar__tabs')!.getBoundingClientRect();
+      return tabRect.left >= stripRect.left - 1 && tabRect.left < stripRect.right;
+    });
+  await expect.poll(geometry).toMatchObject({ ellipsized: false, fullName: remoteName });
+  await expect.poll(startInside).toBe(true);
+  const bar = page.locator('.project-tab-bar:not(.project-tab-bar--mobile)');
+  await expect(bar.locator('[data-dashboard-menu]')).toBeVisible();
+  await expect(bar.locator('[data-component="quick-ticket-composer-launcher"]')).toHaveText('Ticket…');
   await page.screenshot({ path: 'target/visual-captures/hs2-08p0v5-after-1024.png', animations: 'disabled' });
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect.poll(geometry).toMatchObject({ ellipsized: false, fullName: remoteName, nameInsideStrip: true });
+  await expect(bar.locator('[data-component="quick-ticket-composer-launcher"]')).toHaveText('New ticket…');
 });
 
 type TerminalFrame = {
