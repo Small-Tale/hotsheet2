@@ -865,10 +865,15 @@ pub fn observe_ticket(
         ticket: event.id.clone(),
         slug: ticket.slug.clone(),
         claim,
-        completed: matches!(
+        // HS2-4ZDTFB: when it was completed, not only that it is, so a write to a ticket
+        // finished before the active period does not list it as completed in that period.
+        completed_at: matches!(
             ticket.status,
             hotsheet_model::Status::Completed | hotsheet_model::Status::Verified
-        ),
+        )
+        .then(|| ticket.completed_at.as_ref().or(ticket.verified_at.as_ref()))
+        .flatten()
+        .and_then(hotsheet_model::Timestamp::instant),
         // A write that changes the fingerprint is progress, a claim renewal alone is not.
         // Without a baseline (a ticket the persisted record never saw), the change kind
         // and the ticket's own record decide (HS2-MHW3SX).
@@ -889,7 +894,7 @@ pub fn observe_ticket(
                     ticket: event.id.clone(),
                     slug: ticket.slug.clone(),
                     claim: Some(missed),
-                    completed: false,
+                    completed_at: None,
                     progressed: false,
                 },
                 now,

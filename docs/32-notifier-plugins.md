@@ -391,7 +391,9 @@ lease during long work, and releases it when it stops, whatever its tool or tran
 - **Stopped (finished).** The last claim was released, and no new claim appeared within
   a 120-second grace. The grace exists so that a worker moving to its next ticket is not
   reported. The message reads "Hot Sheet project _name_ has stopped working on tickets",
-  has severity `warning`, and lists the tickets completed during the active period.
+  has severity `warning`, and lists the tickets completed during the active period: a
+  ticket counts by its completion time, so a later write to a ticket finished before the
+  period does not list it (HS2-4ZDTFB).
 - **Stalled (stuck).** A claim's lease expired without renewal, so its session stopped
   renewing: it crashed, hung, or halted. The report waits until no live claim remains in
   the store. It then reads "Hot Sheet project _name_ has stalled", has severity `error`,

@@ -42,8 +42,11 @@ pub struct ClaimObservation {
     pub slug: String,
     /// `(worker, lease expiry)` while claimed.
     pub claim: Option<(String, OffsetDateTime)>,
-    /// The ticket's status is completed or verified.
-    pub completed: bool,
+    /// When the ticket was completed (or verified, without a completion time), while its
+    /// status is completed or verified. HS2-4ZDTFB: it is listed as completed during the
+    /// active period only when this falls inside the period, so a write to a ticket
+    /// finished before the period started does not list it.
+    pub completed_at: Option<OffsetDateTime>,
     /// The write changed the ticket's progress (notes, status, phase, title), not only
     /// its claim.
     pub progressed: bool,
@@ -616,8 +619,12 @@ impl ProjectActivity {
             }
         }
         activity.updated.retain(|_, at| *at + UPDATED_WINDOW > now);
-        if observation.completed
-            && activity.active_since.is_some()
+        // The completion must fall inside the period. The grace is the slack for a period
+        // whose claim was routed after the work it covered (HS2-04NWYT): its start is the
+        // routing time, a little after the completion it reports.
+        if let Some(at) = observation.completed_at
+            && let Some(since) = activity.active_since
+            && at + grace >= since
             && !activity.completed.contains(&observation.slug)
         {
             activity.completed.push(observation.slug.clone());
@@ -1045,7 +1052,7 @@ mod tests {
             ticket: ticket.into(),
             slug: format!("HS2-{ticket}"),
             claim: Some((worker.into(), t(expires))),
-            completed: false,
+            completed_at: None,
             progressed: false,
         }
     }
@@ -1055,7 +1062,8 @@ mod tests {
             ticket: ticket.into(),
             slug: format!("HS2-{ticket}"),
             claim: None,
-            completed,
+            // A completion during the period: after every period these tests open.
+            completed_at: completed.then(|| t(1_000_000)),
             progressed: false,
         }
     }
@@ -1065,7 +1073,7 @@ mod tests {
         let mut p = ProjectActivity::default();
         assert_eq!(p.observe("s", claim("A", "w1", 1800), t(0)), Some(t(1800)));
         let mut done = claim("A", "w1", 1800);
-        done.completed = true;
+        done.completed_at = Some(t(100));
         p.observe("s", done, t(100));
         assert_eq!(p.observe("s", release("A", true), t(110)), Some(t(230)));
         assert_eq!(p.check("s", t(229)).0, None, "still inside the grace");
@@ -1080,6 +1088,31 @@ mod tests {
             None,
             "reported once per active period"
         );
+    }
+
+    /// HS2-4ZDTFB: a write during the period to a ticket completed before it does not list
+    /// it; a ticket completed during the period, or within the grace before a period whose
+    /// claim was routed late, is listed.
+    #[test]
+    fn hs2_4zdtfb_only_tickets_completed_during_the_period_are_listed() {
+        let mut p = ProjectActivity::default();
+        p.observe("s", claim("A", "w1", 20_000), t(10_000));
+        // A note added to last week's completed ticket.
+        let mut old = release("OLD", false);
+        old.completed_at = Some(t(10_000 - 7 * 24 * 3600));
+        old.progressed = true;
+        p.observe("s", old, t(10_050));
+        // Completed in the period, and completed just before a late-routed claim.
+        let mut done = release("B", false);
+        done.completed_at = Some(t(10_100));
+        p.observe("s", done, t(10_100));
+        let mut late = release("C", false);
+        late.completed_at = Some(t(10_000 - 30));
+        p.observe("s", late, t(10_110));
+        p.observe("s", release("A", false), t(10_200));
+        let report = p.check("s", t(10_320)).0.unwrap();
+        assert_eq!(report.reason, StopReason::Finished);
+        assert_eq!(report.completed, ["HS2-B", "HS2-C"]);
     }
 
     #[test]
