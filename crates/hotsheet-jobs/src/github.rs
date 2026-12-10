@@ -135,6 +135,24 @@ pub struct RunFloor {
     pub attempt: u32,
 }
 
+impl RunFloor {
+    /// HS2-YZF34M: whether a re-watch with `floor` may judge `run`. A newer run, and a
+    /// later attempt of the judged run, may. A run older than the judged one was never
+    /// the verdict, so it is not ignored as already judged: it counts while it runs
+    /// again or once it succeeds, which is how a re-run of an older covering run turns
+    /// the gate green. An older run that settled without success is the failure the
+    /// verdict already stood for and is not judged again. Providers whose retries keep
+    /// the run's number (GitHub, GitLab, Azure Pipelines, Bitbucket) pass
+    /// `settled_without_success` for the run's current attempt.
+    pub fn admits(floor: Option<Self>, run: Self, settled_without_success: bool) -> bool {
+        match floor {
+            None => true,
+            Some(floor) if run.run_id < floor.run_id => !settled_without_success,
+            Some(floor) => run > floor,
+        }
+    }
+}
+
 /// `owner/name` from a Git remote URL in any of its usual spellings.
 pub fn repo_from_remote(url: &str) -> Option<String> {
     let trimmed = url.trim().trim_end_matches('/');
@@ -751,12 +769,11 @@ fn decide(
     }
     let judged = |index: &usize| {
         let run = &runs[*index];
-        floor.is_none_or(|floor| {
-            RunFloor {
-                run_id: run.id,
-                attempt: run.attempt(),
-            } > floor
-        })
+        let id = RunFloor {
+            run_id: run.id,
+            attempt: run.attempt(),
+        };
+        RunFloor::admits(floor, id, run.completed() && run.conclusion() != "success")
     };
     let covering: Vec<usize> = covering.into_iter().filter(judged).collect();
     if let Some(&green) = covering
@@ -1703,6 +1720,52 @@ mod tests {
         ];
         let decision = decide(&target(), floor, &fixed, |_| Ok(Some(Relation::Covers))).unwrap();
         assert_eq!(decision, Decision::Green { run: 0 });
+    }
+
+    /// HS2-YZF34M: run 100 is the commit's own and failed; newer run 101 covers it, failed
+    /// too and is the verdict. A re-run of 100 is judged again; 100's original failure is
+    /// not replayed.
+    #[test]
+    fn hs2_yzf34m_a_rewatch_judges_a_rerun_of_an_older_covering_run() {
+        let floor = Some(RunFloor {
+            run_id: 101,
+            attempt: 1,
+        });
+        let again =
+            |runs: &[Run]| decide(&target(), floor, runs, |_| Ok(Some(Relation::Covers))).unwrap();
+        let judged = run(101, "fix", "completed", Some("failure"));
+        // Nothing new: 101 is already judged and 100's failure is the one it stood for.
+        let old = run(100, SHA, "completed", Some("failure"));
+        assert_eq!(
+            again(&[judged.clone(), old.clone()]),
+            Decision::Pending { run: None }
+        );
+        // 100 re-runs: the gate waits on it, then turns green.
+        let mut rerun = old;
+        rerun.run_attempt = Some(2);
+        rerun.status = Some("in_progress".into());
+        rerun.conclusion = None;
+        assert_eq!(
+            again(&[judged.clone(), rerun.clone()]),
+            Decision::Pending { run: Some(1) }
+        );
+        rerun.status = Some("completed".into());
+        rerun.conclusion = Some("success".into());
+        assert_eq!(
+            again(&[judged.clone(), rerun.clone()]),
+            Decision::Green { run: 1 }
+        );
+        // A re-run that fails again is not a new verdict either.
+        rerun.conclusion = Some("failure".into());
+        assert_eq!(again(&[judged, rerun]), Decision::Pending { run: None });
+        // The helper's rules on their own.
+        let at = |run_id, attempt| RunFloor { run_id, attempt };
+        assert!(RunFloor::admits(None, at(1, 1), true));
+        assert!(!RunFloor::admits(floor, at(101, 1), false));
+        assert!(RunFloor::admits(floor, at(101, 2), true));
+        assert!(RunFloor::admits(floor, at(102, 1), true));
+        assert!(RunFloor::admits(floor, at(100, 1), false));
+        assert!(!RunFloor::admits(floor, at(100, 3), true));
     }
 
     #[test]

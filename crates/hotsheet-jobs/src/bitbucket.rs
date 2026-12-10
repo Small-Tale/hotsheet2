@@ -212,12 +212,17 @@ enum Decision {
 fn decide(floor: Option<RunFloor>, pipelines: &[Pipeline]) -> Decision {
     let judged: Vec<usize> = (0..pipelines.len())
         .filter(|index| {
-            floor.is_none_or(|floor| {
-                RunFloor {
-                    run_id: pipelines[*index].build_number,
-                    attempt: pipelines[*index].attempt(),
-                } > floor
-            })
+            let pipeline = &pipelines[*index];
+            let run = RunFloor {
+                run_id: pipeline.build_number,
+                attempt: pipeline.attempt(),
+            };
+            // HS2-YZF34M: an older pipeline re-run since the verdict is judged again.
+            RunFloor::admits(
+                floor,
+                run,
+                pipeline.completed() && pipeline.state.result() != "SUCCESSFUL",
+            )
         })
         .collect();
     if let Some(&green) = judged
@@ -665,6 +670,37 @@ mod tests {
         assert!(pipeline(1, None, "IN_PROGRESS", None).running());
         assert!(!pipeline(1, None, "PENDING", None).running());
         assert_eq!(decide(None, &[]), Decision::Pending { pipeline: None });
+    }
+
+    /// HS2-YZF34M: pipeline 8 failed and newer pipeline 9 was the failed verdict. Re-running
+    /// 8's failed steps is judged again; 8's earlier failure is not replayed.
+    #[test]
+    fn hs2_yzf34m_a_rewatch_judges_a_rerun_of_an_older_pipeline() {
+        let floor = Some(RunFloor {
+            run_id: 9,
+            attempt: 1,
+        });
+        let judged = pipeline(9, None, "COMPLETED", Some("FAILED"));
+        assert_eq!(
+            decide(
+                floor,
+                &[
+                    judged.clone(),
+                    pipeline(8, None, "COMPLETED", Some("FAILED"))
+                ]
+            ),
+            Decision::Pending { pipeline: None }
+        );
+        assert_eq!(
+            decide(
+                floor,
+                &[
+                    judged,
+                    pipeline(8, Some(2), "COMPLETED", Some("SUCCESSFUL"))
+                ]
+            ),
+            Decision::Green { pipeline: 1 }
+        );
     }
 
     #[test]

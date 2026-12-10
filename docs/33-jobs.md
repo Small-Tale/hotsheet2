@@ -572,7 +572,10 @@ identity or index errors are reported rather than silently selecting a partial
 match. An explicit `--ticket` bypasses discovery; repeated calls preserve an
 existing watch's original link. `--rewatch` watches again after a `red` or `cancelled`
 verdict in a new Job that is linked to the old one and ignores the run already
-judged, so a pushed fix or a re-run can turn the gate green; without it, a
+judged, so a pushed fix or a re-run can turn the gate green. A run older than the
+judged one counts again while it re-runs or once it succeeds, so re-running the
+commit's own run after a newer covering run failed is judged; its earlier failure is
+not replayed (HS2-YZF34M, also for GitLab, Azure Pipelines and Bitbucket); without it, a
 retained verdict is returned unchanged. `job watch gate --commit <sha>` prints the
 gate from the local store without contacting the provider, and
 `--wait-seconds <n>` blocks until a verdict or the timeout by waiting on the

@@ -156,13 +156,17 @@ enum Decision {
 fn decide(floor: Option<RunFloor>, builds: &[Build], attempts: &BTreeMap<u64, u32>) -> Decision {
     let judged: Vec<usize> = (0..builds.len())
         .filter(|index| {
-            let id = builds[*index].id;
-            floor.is_none_or(|floor| {
-                RunFloor {
-                    run_id: id,
-                    attempt: attempts.get(&id).copied().unwrap_or(1),
-                } > floor
-            })
+            let build = &builds[*index];
+            let run = RunFloor {
+                run_id: build.id,
+                attempt: attempts.get(&build.id).copied().unwrap_or(1),
+            };
+            // HS2-YZF34M: an older build re-run since the verdict is judged again.
+            RunFloor::admits(
+                floor,
+                run,
+                build.completed() && build.result() != "succeeded",
+            )
         })
         .collect();
     if let Some(&green) = judged
@@ -576,6 +580,34 @@ mod tests {
         assert!(build(1, "cancelling", None).running());
         assert!(!build(1, "notStarted", None).running());
         assert_eq!(decide(None, &[], &none), Decision::Pending { build: None });
+    }
+
+    /// HS2-YZF34M: build 8 failed and newer build 9 was the failed verdict. Retrying 8 is
+    /// judged again; 8's earlier failure is not replayed.
+    #[test]
+    fn hs2_yzf34m_a_rewatch_judges_a_retry_of_an_older_build() {
+        let floor = Some(RunFloor {
+            run_id: 9,
+            attempt: 1,
+        });
+        let none = BTreeMap::new();
+        let judged = build(9, "completed", Some("failed"));
+        assert_eq!(
+            decide(
+                floor,
+                &[judged.clone(), build(8, "completed", Some("failed"))],
+                &none
+            ),
+            Decision::Pending { build: None }
+        );
+        assert_eq!(
+            decide(
+                floor,
+                &[judged, build(8, "completed", Some("succeeded"))],
+                &none
+            ),
+            Decision::Green { build: 1 }
+        );
     }
 
     #[test]

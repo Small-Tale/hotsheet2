@@ -130,14 +130,19 @@ fn decide(
             break;
         }
     }
-    // A GitLab retry keeps the pipeline id, so the floor is the pipeline id alone.
+    // A GitLab retry keeps the pipeline id, so the floor is the pipeline id alone; an
+    // older pipeline retried since the verdict is judged again (HS2-YZF34M).
     let judged = |index: &usize| {
-        floor.is_none_or(|floor| {
-            RunFloor {
-                run_id: pipelines[*index].id,
-                attempt: 1,
-            } > floor
-        })
+        let pipeline = &pipelines[*index];
+        let id = RunFloor {
+            run_id: pipeline.id,
+            attempt: 1,
+        };
+        RunFloor::admits(
+            floor,
+            id,
+            pipeline.finished() && pipeline.status() != "success",
+        )
     };
     let covering: Vec<usize> = covering.into_iter().filter(judged).collect();
     if let Some(&green) = covering
@@ -564,6 +569,43 @@ mod tests {
             name: None,
             web_url: None,
         }
+    }
+
+    /// HS2-YZF34M: pipeline 100 is the commit's own and failed; newer pipeline 101 covers
+    /// it, failed too and is the verdict. Retrying 100 keeps its id; the rewatch judges it
+    /// again while 100's earlier failure is not replayed.
+    #[test]
+    fn hs2_yzf34m_a_rewatch_judges_a_retry_of_an_older_covering_pipeline() {
+        let target = CiTarget::new("acme/widgets", SHA, "CI", "main").unwrap();
+        let floor = Some(RunFloor {
+            run_id: 101,
+            attempt: 1,
+        });
+        let with = |id: u64, sha: &str, status: &str| Pipeline {
+            status: Some(status.into()),
+            ..pipeline(id, sha)
+        };
+        let judge = |pipelines: &[Pipeline]| {
+            decide(&target, floor, pipelines, |_| Ok(Some(Relation::Covers))).unwrap()
+        };
+        let judged = with(101, "fix", "failed");
+        assert_eq!(
+            judge(&[judged.clone(), with(100, SHA, "failed")]),
+            Decision::Pending { pipeline: None }
+        );
+        assert_eq!(
+            judge(&[judged.clone(), with(100, SHA, "running")]),
+            Decision::Pending { pipeline: Some(1) }
+        );
+        assert_eq!(
+            judge(&[judged.clone(), with(100, SHA, "success")]),
+            Decision::Green { pipeline: 1 }
+        );
+        // The judged pipeline itself stays ignored, as before.
+        assert_eq!(
+            judge(&[with(101, "fix", "success")]),
+            Decision::Pending { pipeline: None }
+        );
     }
 
     /// HS2-2RHDGQ: six pipelines on another line, then one that covers the commit. A
