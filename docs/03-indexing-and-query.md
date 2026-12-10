@@ -529,7 +529,12 @@ On change:
    or Git-delta reconciliation drops only its cached row; neither blocks project
    open. The warning names the ULID and operation without copying ticket content or
    local paths. Other read errors remain failures, and restoration is indexed from
-   the file's real bytes on the next reconcile.
+   the file's real bytes on the next reconcile. A ticket file disappearing from one
+   shard path is not the ticket disappearing: a format activation, or a pull of one,
+   writes the ticket at its suffix shard and removes the prefix-shard file, and the
+   watcher may see those events in either order or in separate batches. While a file
+   for the ticket's id exists at any path, the watcher indexes it from there instead
+   of deleting its row (HS2-MA28WR).
 5. **Record and emit a change event.** The server appends it to the bounded replay
    ring before broadcasting it, so both WebSocket subscribers and cursor-based
    long-poll clients observe external CLI/git writes without a race. A client that

@@ -3036,6 +3036,15 @@ pub(crate) fn handle_path_change(target: &WatchTarget, path: &FsPath) -> bool {
     let emit = |kind: &str, id: String, slug: String| emit_with(kind, id, slug, None);
 
     if !path.exists() {
+        // HS2-MA28WR: one path of a ticket going away is not the ticket going away. A
+        // format activation (or a pull of one) writes the ticket at its suffix shard and
+        // removes the prefix-shard file, and the two events can arrive in either order or
+        // in separate batches. While a file for this id exists at any path, index it from
+        // there instead of deleting the row.
+        let current = target.entry.store.ticket_path(&id);
+        if current != path && current.exists() {
+            return handle_path_change(target, &current);
+        }
         let local_echo = target.local_write_hashes.with_lock(|writes| {
             writes.retain(|_, at| at.elapsed() <= Duration::from_secs(5));
             writes
@@ -4924,6 +4933,64 @@ mod freshness_tests {
         noise.join().unwrap();
         drop(tx);
         looping.join().unwrap();
+    }
+
+    /// HS2-MA28WR: a format activation writes a ticket at its suffix shard and removes its
+    /// prefix-shard file. The removal, applied before or after the create and in its own
+    /// batch, never deletes the ticket's row while the ticket exists at the other path; a
+    /// ticket whose every path is gone is deleted.
+    #[test]
+    fn hs2_ma28wr_removing_one_shard_path_keeps_a_ticket_that_exists_at_another() {
+        let (_dir, store) = store();
+        let state = crate::AppState::new(store.clone(), "secret".into()).unwrap();
+        let target = super::default_watch_target(&state);
+        let indexed = |id: &hotsheet_model::Ulid| {
+            target.entry.index.lock().unwrap().content_hash(id).unwrap()
+        };
+        let prefix_path = |id: &hotsheet_model::Ulid| {
+            let id = id.to_string();
+            store
+                .root()
+                .join("tickets")
+                .join(&id[..2])
+                .join(format!("{id}.md"))
+        };
+        for removal_first in [true, false] {
+            let ticket = create(&store, &format!("migrated, removal first {removal_first}"));
+            let suffix = store.ticket_path(&ticket.id);
+            let legacy = prefix_path(&ticket.id);
+            assert_ne!(suffix, legacy, "the two layouts differ for this id");
+            // Before the activation: the ticket lived at its prefix shard and was indexed there.
+            std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+            std::fs::rename(&suffix, &legacy).unwrap();
+            assert!(super::handle_path_change(&target, &legacy));
+            assert!(indexed(&ticket.id).is_some());
+            // The activation: suffix written, prefix removed; events in either order.
+            std::fs::copy(&legacy, &suffix).unwrap();
+            std::fs::remove_file(&legacy).unwrap();
+            let events = if removal_first {
+                [legacy.clone(), suffix.clone()]
+            } else {
+                [suffix.clone(), legacy.clone()]
+            };
+            for path in &events {
+                super::handle_path_change(&target, path);
+                assert!(
+                    indexed(&ticket.id).is_some(),
+                    "removal first {removal_first}: the row survives {}",
+                    path.display()
+                );
+            }
+            assert_eq!(
+                target.entry.resolve(&ticket.slug).unwrap().unwrap().id,
+                ticket.id
+            );
+            // Gone from every path: the row goes.
+            std::fs::remove_file(&suffix).unwrap();
+            assert!(super::handle_path_change(&target, &legacy));
+            assert!(super::handle_path_change(&target, &suffix));
+            assert_eq!(indexed(&ticket.id), None);
+        }
     }
 
     /// HS2-G3HJZH: the CLI updates the shared index right after its own write, so the write
