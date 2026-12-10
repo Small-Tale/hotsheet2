@@ -2794,6 +2794,10 @@ impl WatchBatch {
                 target,
                 &target.entry.store.root().join("tickets"),
             ));
+            // HS2-2J5V5W: a dropped event may have been a deletion. The walk above only
+            // visits files that exist, so also queue each indexed ticket whose file is
+            // gone; applying a missing path removes its row and announces the deletion.
+            self.paths.extend(missing_ticket_files(target));
             self.goes_live = true;
             return;
         }
@@ -2890,6 +2894,24 @@ fn stale_ticket_files_with_reader(
         }
     }
     stale_among(target, files, read)
+}
+
+/// HS2-2J5V5W: the file path of every ticket the store's index holds whose file no longer
+/// exists (deleted, or moved away by a checkout), for a lost-event rescan to apply.
+fn missing_ticket_files(target: &WatchTarget) -> Vec<std::path::PathBuf> {
+    let indexed = target
+        .entry
+        .index
+        .lock_or_recover()
+        .content_hashes()
+        .unwrap_or_default();
+    let mut missing: Vec<_> = indexed
+        .into_keys()
+        .map(|id| target.entry.store.ticket_path(&id))
+        .filter(|path| !path.exists())
+        .collect();
+    missing.sort();
+    missing
 }
 
 /// The ticket files directly inside one shard directory whose content hash differs from
@@ -4552,6 +4574,67 @@ mod freshness_tests {
             entry.resolve(&after_stop.slug).unwrap().unwrap().id,
             after_stop.id
         );
+    }
+
+    /// HS2-2J5V5W: a ticket file deleted while its event was dropped (FSEvents `MustScan`,
+    /// an inotify overflow) is gone from the index once the rescan is applied, before the
+    /// watcher reports itself live and verified again; for a rescan request and for a
+    /// watcher error alike.
+    #[test]
+    fn hs2_2j5v5w_a_lost_event_rescan_removes_rows_whose_files_are_gone() {
+        let (dir, store) = store();
+        let state = crate::AppState::new(store.clone(), "secret".into()).unwrap();
+        let target = super::default_watch_target(&state);
+        let entry = target.entry.clone();
+        let freshness = entry.freshness.clone();
+        let (raw, rx) = std::sync::mpsc::channel();
+        let tx = QueuedSender {
+            tx: raw,
+            freshness: freshness.clone(),
+        };
+        let looping = std::thread::spawn(move || watch_loop(rx, target));
+        let tickets = dir.path().join("tickets");
+        tx.send(Ok(resync_event(&tickets, LIVE_RESYNC)));
+        wait_for("the live resync", || freshness.in_sync());
+
+        let indexed = |id: &Ulid| {
+            hotsheet_sync::LockExt::lock_or_recover(&*entry.index)
+                .content_hash(id)
+                .unwrap()
+        };
+        let lost: [notify::Result<notify::Event>; 2] = [
+            Ok(notify::Event::new(notify::EventKind::Other).set_flag(notify::event::Flag::Rescan)),
+            Err(notify::Error::generic("simulated overflow")),
+        ];
+        for (round, event) in lost.into_iter().enumerate() {
+            let doomed = create(&store, &format!("deleted while events were lost {round}"));
+            let kept = create(&store, &format!("still present {round}"));
+            for ticket in [&doomed, &kept] {
+                tx.send(Ok(notify::Event::new(notify::EventKind::Any)
+                    .add_path(store.ticket_path(&ticket.id))));
+            }
+            wait_for("both tickets indexed", || {
+                freshness.in_sync() && indexed(&doomed.id).is_some() && indexed(&kept.id).is_some()
+            });
+
+            // The deletion's own event is dropped; only the lost-event signal arrives.
+            std::fs::remove_file(store.ticket_path(&doomed.id)).unwrap();
+            tx.send(event);
+            assert!(!freshness.in_sync());
+            wait_for("the rescan", || freshness.in_sync());
+            assert_eq!(
+                indexed(&doomed.id),
+                None,
+                "round {round}: the gone file's row is removed"
+            );
+            assert!(
+                indexed(&kept.id).is_some(),
+                "round {round}: a present ticket stays"
+            );
+            assert!(entry.resolve(&doomed.slug).unwrap().is_none());
+        }
+        drop(tx);
+        looping.join().unwrap();
     }
 
     #[test]

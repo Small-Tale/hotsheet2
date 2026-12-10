@@ -601,7 +601,9 @@ in sync, an index miss is the answer and the walk is skipped
 is live (its stream is running and the resync covering writes made while it started has
 been applied), no watcher event is queued or mid-debounce, and no failed index write is
 waiting for repair. Any of those — and a store nobody watches, a watcher error or rescan
-request (until the full re-check it triggers is applied), or a stopped watcher — sends a
+request (until the full re-check it triggers is applied; that re-check reads every ticket file
+whose bytes differ from the index and also removes each indexed ticket whose file is gone,
+since a dropped event may have been a deletion, HS2-2J5V5W), or a stopped watcher — sends a
 miss back to the walk. Freshness is sampled before and after the candidate query, so an
 event queued meanwhile also walks. A stale candidate still walks. Where the watcher can
 prove its stream current, the miss is also final only after a recent verification
