@@ -6,6 +6,7 @@
   },
   "fixtures": {
     ".cargo/config.toml": ["platform-matrix", "windows-cfg-check"],
+    ".config/nextest.toml": ["platform-matrix"],
     ".githooks/pre-commit": ["git-hooks", "main-integration-window"],
     ".githooks/pre-push": ["git-hooks", "main-integration-window"],
     ".github/msvc/has-include-next-fallback.h": ["platform-matrix"],
@@ -20,6 +21,8 @@
     "clients/web/package.json": ["browser-engines", "installed-dependencies"],
     "clients/web/playwright.config.ts": ["browser-engines"],
     "clients/web/scripts/repository-env.mjs": ["browser-engines", "ci-completion-proposal", "ci-failure-attribution", "ci-failure-parse", "ci-gate", "failing-test-coverage", "gate-budget", "gate-case-rerun", "gate-edge-plan", "gate-plan", "gate-review", "gate-test-plan", "gate-ticket-profile", "gate-timings", "git-hooks", "installed-dependencies", "integration-batch", "integration-record", "job-progress", "local-gate", "macos-dev-signing", "main-integration-authority", "main-integration-options", "main-integration-window", "platform-matrix", "playwright-retries", "root-test-reads", "script-test-temp-cleanup", "test-profile", "test-quiet", "throughput-baseline", "verified-worktree-cleanup", "windows-cfg-check", "windows-crt-directives", "windows-crt-link-correlation"],
+    "clients/web/src-tauri/.config/nextest.toml": ["platform-matrix"],
+    "clients/web/src-tauri/Cargo.toml": ["platform-matrix"],
     "crates/hotsheet-cli/src/broken_pipe.rs": ["gate-edge-plan"],
     "crates/hotsheet-coordination/src/coordination/strategy.rs": ["integration-batch"],
     "docs/12-code-organization-and-testing.md": ["browser-engines"]
