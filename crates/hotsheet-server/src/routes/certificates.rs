@@ -154,7 +154,7 @@ pub(crate) struct RenewedCertificate {
     name: String,
     fingerprint: String,
     cert_pem: String,
-    key_pem: String,
+    key_pem: hotsheet_sync::secret::SecretString,
     ca_pem: String,
 }
 
@@ -182,7 +182,7 @@ pub(crate) async fn device_fetch(
         name: renewed.name,
         fingerprint: renewed.fingerprint,
         cert_pem: renewed.cert_pem,
-        key_pem: renewed.key_pem.expose().to_owned(),
+        key_pem: renewed.key_pem,
         ca_pem: renewed.ca_pem,
     })
     .into_response();

@@ -435,7 +435,7 @@ pub(crate) fn write_atomic(path: &Path, contents: &str, private: bool) -> std::i
     } else {
         std::fs::write(&temporary, contents)?;
     }
-    std::fs::rename(&temporary, path)
+    hotsheet_sync::files::replace(&temporary, path)
 }
 
 /// Write a private-key file with owner-only permissions where the platform supports it.
