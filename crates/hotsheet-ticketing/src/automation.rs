@@ -453,5 +453,24 @@ mod tests {
         let stored = settings.automation_rules().unwrap();
         assert_eq!(stored.len(), 1);
         assert_eq!(stored[0].name, "Triage");
+        // HS2-1G8WY3: the legacy `triage` kind is stored and returned as `instructions` with a
+        // background session, as `PUT /automation-rules` stores it, also in the settings file.
+        let written = settings.get(SETTING, Scope::Shared).unwrap().unwrap();
+        assert_eq!(
+            written[0]["action"],
+            json!({"kind": "instructions", "instructions": "Sort it.", "mode": "background"})
+        );
+        let file: Value = serde_json::from_slice(
+            &std::fs::read(dir.path().join(".hotsheet2/settings.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(file[SETTING][0]["action"]["kind"], "instructions");
+        assert_eq!(written, serde_json::to_value(&stored).unwrap());
+        // An unset list stays unset.
+        settings.set(SETTING, Value::Null, Scope::Shared).unwrap();
+        assert_eq!(
+            settings.get(SETTING, Scope::Shared).unwrap(),
+            Some(Value::Null)
+        );
     }
 }

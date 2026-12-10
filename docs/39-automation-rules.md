@@ -22,7 +22,8 @@ of at most 20 rules. Each rule has:
 | `ai_tool` | Optional. Without it, the project's ordered AI tools and their backups are used.                                                                     |
 
 Instructions are at most 4,000 characters. `triage`, the kind's name before HS2-V34WMB, is still
-accepted and is stored and returned as `instructions` with a background session. A rule list that
+accepted and is stored and returned as `instructions` with a background session, through every
+writer, `settings set` and the settings route included (HS2-1G8WY3). A rule list that
 breaks any of these limits is refused whole, and nothing is written.
 Rules are shared-scope only; a machine-local or global value is refused.
 
