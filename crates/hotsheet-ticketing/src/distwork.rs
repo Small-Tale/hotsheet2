@@ -44,12 +44,23 @@ pub fn select_and_claim(
 ) -> Result<Option<ClaimMarker>, DistError> {
     let expires = now.plus_minutes(lease_minutes);
     for id in candidates(store, now)? {
-        match distclaim::claim(store.root(), &id, worker, expires.clone(), now)? {
+        // HS2-JPW9DZ: the marker names the local claim attempt it records, so on a store
+        // bound to a `git_ref` claim backend the exact-claim gate renews and releases it as
+        // this attempt's own instead of refusing it as another holder's.
+        let attempt = Ulid::new();
+        match distclaim::claim_attempt(
+            store.root(),
+            &id,
+            worker,
+            &attempt.to_string(),
+            expires.clone(),
+            now,
+        )? {
             ClaimResult::Won(marker) => {
                 // The distributed CAS is ours — reflect the claim in the ticket file too, so
                 // the local view (and the index) shows the holder + lease.
-                record_local_claim(store, &id, worker, &expires, now)?;
-                return Ok(Some(marker));
+                record_local_claim(store, &id, worker, attempt, &expires, now)?;
+                return Ok(Some(*marker));
             }
             ClaimResult::Lost => continue, // another worker holds it — try the next
         }
@@ -81,7 +92,15 @@ where
         WorkOutcome::Continued => {
             let expires = now.plus_minutes(lease_minutes);
             if matches!(
-                distclaim::renew(store.root(), &id, worker, &marker.oid, expires.clone(), now,)?,
+                distclaim::renew_attempt(
+                    store.root(),
+                    &id,
+                    worker,
+                    &marker.claim_id,
+                    &marker.oid,
+                    expires.clone(),
+                    now,
+                )?,
                 ClaimResult::Won(_)
             ) {
                 ops::renew(store, &id, now.clone(), expires, worker).map_err(|error| {
@@ -133,6 +152,7 @@ fn record_local_claim(
     store: &FsStore,
     id: &Ulid,
     worker: &str,
+    attempt: Ulid,
     expires: &Timestamp,
     now: &Timestamp,
 ) -> Result<(), DistError> {
@@ -151,6 +171,10 @@ fn record_local_claim(
                 Some(expires.clone()),
                 None,
             );
+            // HS2-JPW9DZ: the Claim event is the attempt the marker names.
+            if let Some(event) = t.claim_history.last_mut() {
+                event.id = attempt;
+            }
             t.updated_at = now.clone();
             // HS2-0YMSNB: a distributed claim names only its worker, no actor.
             ops::start_claimed_ticket(&mut t, now, None);

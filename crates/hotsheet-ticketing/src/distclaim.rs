@@ -55,6 +55,11 @@ pub struct ClaimMarker {
     pub claimed_at: Timestamp,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     metadata: BTreeMap<String, String>,
+    /// HS2-JPW9DZ: the local claim attempt the marker belongs to (the ticket's Claim event
+    /// id), the identity an exact claim's gate matches (`docs/36` §36.14). Empty for a
+    /// marker taken without one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub claim_id: String,
     /// The remote oid the marker currently points at (for `--force-with-lease`). Filled by
     /// [`list_claims`]; empty on a freshly built payload.
     #[serde(skip)]
@@ -71,8 +76,8 @@ impl ClaimMarker {
 /// The outcome of a claim/renew attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaimResult {
-    /// We hold the marker now.
-    Won(ClaimMarker),
+    /// We hold the marker now (boxed: the marker is far larger than a lost race).
+    Won(Box<ClaimMarker>),
     /// Another worker holds it (the push CAS was rejected).
     Lost,
 }
@@ -92,6 +97,19 @@ pub fn claim(
     expires_at: Timestamp,
     now: &Timestamp,
 ) -> Result<ClaimResult, DistError> {
+    claim_attempt(store_path, id, worker, "", expires_at, now)
+}
+
+/// [`claim`] for the local claim attempt `claim_id` (HS2-JPW9DZ), so the exact-claim gate of
+/// a store bound to a `git_ref` configuration recognizes the marker as that attempt's.
+pub fn claim_attempt(
+    store_path: &Path,
+    id: &Ulid,
+    worker: &str,
+    claim_id: &str,
+    expires_at: Timestamp,
+    now: &Timestamp,
+) -> Result<ClaimResult, DistError> {
     ensure_remote(store_path)?;
     let payload = ClaimMarker {
         id: Some(*id),
@@ -99,16 +117,17 @@ pub fn claim(
         expires_at,
         claimed_at: now.clone(),
         metadata: BTreeMap::new(),
+        claim_id: claim_id.to_owned(),
         oid: String::new(),
     };
     let commit = write_marker_commit(store_path, &payload)?;
     let r = claim_ref(id);
     // Plain (non-force) push: creates the ref if absent, rejected if it already exists.
     match git(store_path, &["push", "origin", &format!("{commit}:{r}")]) {
-        Ok(_) => Ok(ClaimResult::Won(ClaimMarker {
+        Ok(_) => Ok(ClaimResult::Won(Box::new(ClaimMarker {
             oid: commit,
             ..payload
-        })),
+        }))),
         Err(error) => lost_or_failed(&error, "push (claim)"),
     }
 }
@@ -124,6 +143,19 @@ pub fn renew(
     expires_at: Timestamp,
     now: &Timestamp,
 ) -> Result<ClaimResult, DistError> {
+    renew_attempt(store_path, id, worker, "", seen_oid, expires_at, now)
+}
+
+/// [`renew`] that keeps the marker's claim attempt `claim_id` (HS2-JPW9DZ).
+pub fn renew_attempt(
+    store_path: &Path,
+    id: &Ulid,
+    worker: &str,
+    claim_id: &str,
+    seen_oid: &str,
+    expires_at: Timestamp,
+    now: &Timestamp,
+) -> Result<ClaimResult, DistError> {
     ensure_remote(store_path)?;
     let payload = ClaimMarker {
         id: Some(*id),
@@ -131,6 +163,7 @@ pub fn renew(
         expires_at,
         claimed_at: now.clone(),
         metadata: BTreeMap::new(),
+        claim_id: claim_id.to_owned(),
         oid: String::new(),
     };
     let commit = write_marker_commit(store_path, &payload)?;
@@ -140,10 +173,10 @@ pub fn renew(
         store_path,
         &["push", &lease, "origin", &format!("{commit}:{r}")],
     ) {
-        Ok(_) => Ok(ClaimResult::Won(ClaimMarker {
+        Ok(_) => Ok(ClaimResult::Won(Box::new(ClaimMarker {
             oid: commit,
             ..payload
-        })),
+        }))),
         Err(error) => lost_or_failed(&error, "push (renew)"),
     }
 }

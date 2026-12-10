@@ -509,6 +509,9 @@ as JSON: `worker`, `expires_at`, `claimed_at` (the fields of the `distclaim` mar
 [08](08-distributed-and-remote.md) §8.5, so the distributed work loop and exact claims
 exclude each other), plus `claim_id`, `fencing`, `acquired_at_ms`, `expires_at_ms`,
 `host`, and for a resource claim the SHA-256 of its renewal token and its metadata.
+The distributed work loop's marker also carries `claim_id`, the Claim event id of the
+local claim it records, so on a bound store the loop's renewals pass the exact-claim
+gate as that attempt's own (HS2-JPW9DZ).
 
 | Claim                | Ref                                                    |
 | -------------------- | ------------------------------------------------------ |

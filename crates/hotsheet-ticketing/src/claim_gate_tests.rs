@@ -2570,3 +2570,58 @@ fn hs2_kkpwyq_a_keyed_claim_lost_to_another_machine_is_still_a_conflict() {
     ));
     drop_key(&id);
 }
+
+/// HS2-JPW9DZ: on a store bound to a `git_ref` configuration, the distributed work loop's
+/// marker names the local claim attempt it records, so repeated Continued passes renew
+/// through the exact-claim gate as the attempt's own: no error, and no spurious
+/// Release/Claim in the claim history. The worker's later renewals and release keep
+/// matching the marker, and a Completed pass ends its ticket's claim and marker.
+#[test]
+fn hs2_jpw9dz_continued_work_loop_passes_renew_their_own_claim_on_a_bound_store() {
+    use crate::distwork::{WorkOutcome, work_once};
+    let f = fleet(3, OfflinePolicy::FailClosed);
+    let mut worked = Vec::new();
+    for _ in 0..2 {
+        let (id, outcome) = work_once(&f.a, "worker-d", 30, &now(), |_| WorkOutcome::Continued)
+            .unwrap()
+            .expect("a ticket to work");
+        assert_eq!(outcome, WorkOutcome::Continued);
+        let ticket = f.a.read_ticket(&id).unwrap();
+        let kinds: Vec<_> = ticket
+            .claim_history
+            .iter()
+            .map(|event| (event.kind, event.worker.as_str()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (ClaimEventKind::Claim, "worker-d"),
+                (ClaimEventKind::Renew, "worker-d")
+            ]
+        );
+        assert_eq!(ticket.claimed_by.as_deref(), Some("worker-d"));
+        let attempt = attempt_id(&ticket, "worker-d").unwrap();
+        assert_eq!(marker(&f, &id).unwrap().claim_id, attempt.to_string());
+        worked.push(id);
+    }
+    assert_ne!(worked[0], worked[1], "each pass takes the next ticket");
+    // The exact-claim path keeps matching the loop's marker.
+    let renewed = ops::renew(&f.a, &worked[0], now(), lease(90), "worker-d").unwrap();
+    assert_eq!(
+        renewed
+            .claim_history
+            .iter()
+            .filter(|event| event.kind == ClaimEventKind::Claim)
+            .count(),
+        1
+    );
+    ops::release(&f.a, &worked[0], now(), "worker-d", false).unwrap();
+    assert!(marker(&f, &worked[0]).is_none());
+    // A Completed pass ends its claim and its marker.
+    let (done, outcome) = work_once(&f.a, "worker-d", 30, &now(), |_| WorkOutcome::Completed)
+        .unwrap()
+        .expect("the remaining ticket");
+    assert_eq!(outcome, WorkOutcome::Completed);
+    assert!(marker(&f, &done).is_none());
+    assert_eq!(f.a.read_ticket(&done).unwrap().claimed_by, None);
+}
