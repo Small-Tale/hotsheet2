@@ -75,9 +75,8 @@ pub(crate) async fn list_checkout_tickets(
         merge_checkout_page(&state, &reference, &params, 1, false)?;
         return Ok(Json(serde_json::Value::Array(Vec::new())).into_response());
     }
-    let (items, next_cursor, _, source_errors) =
+    let (items, _, _, source_errors, truncated) =
         merge_checkout_page(&state, &reference, &params, cap, false)?;
-    let truncated = next_cursor.is_some();
     if truncated && params.limit.is_none() {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -161,7 +160,7 @@ fn list_checkout_ticket_page(
         ));
     }
     let with_counts = params.counts.unwrap_or(true);
-    let (items, next_cursor, counts, source_errors) =
+    let (items, next_cursor, counts, source_errors, _) =
         merge_checkout_page(state, reference, &params, page_size, with_counts)?;
     let mut page = serde_json::to_value(checkout_page::CheckoutTicketPage {
         items,
@@ -191,6 +190,8 @@ type CheckoutMergeResult = (
     Option<String>,
     checkout_page::CheckoutTicketCounts,
     Vec<String>,
+    // HS2-EN7JHZ: rows remain after the page (a cursor can also only retry a source).
+    bool,
 );
 
 fn merge_checkout_page(
@@ -448,13 +449,16 @@ fn merge_checkout_page(
                 return Ok(checkout_page::SourceBatch {
                     rows: batch,
                     exhausted,
+                    ..Default::default()
                 });
             }
             let source_index = request.source - entries.len();
             let source = external_sources[source_index];
+            // HS2-EN7JHZ: a source that failed this request is unavailable, not exhausted,
+            // so the cursor resumes it from its own position on the next page.
             if failed_sources[source_index].is_some() {
                 return Ok(checkout_page::SourceBatch {
-                    exhausted: true,
+                    unavailable: true,
                     ..Default::default()
                 });
             }
@@ -494,7 +498,7 @@ fn merge_checkout_page(
                         &error.message,
                     ));
                     return Ok(checkout_page::SourceBatch {
-                        exhausted: true,
+                        unavailable: true,
                         ..Default::default()
                     });
                 }
@@ -537,6 +541,7 @@ fn merge_checkout_page(
             Ok(checkout_page::SourceBatch {
                 rows: batch,
                 exhausted: page.exhausted,
+                ..Default::default()
             })
         };
     let page = checkout_page::merge_page(
@@ -565,6 +570,7 @@ fn merge_checkout_page(
         page.next_cursor,
         counts,
         failed_sources.into_iter().flatten().collect(),
+        page.truncated,
     ))
 }
 

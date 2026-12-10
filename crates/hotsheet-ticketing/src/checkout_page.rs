@@ -68,6 +68,14 @@ pub struct SourceCursor {
     pub resume: Option<String>,
     #[serde(default)]
     pub exhausted: bool,
+    /// HS2-EN7JHZ: set while this source lags the cursor's `last` key because a read of it
+    /// failed. It then resumes strictly after `after`, its own position (from the top when
+    /// `after` is absent), so no row of it that sorts before `last` is skipped. False for
+    /// every source that is caught up.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lags: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<MergeKey>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -253,6 +261,11 @@ pub struct SourceRow {
 pub struct SourceBatch {
     pub rows: Vec<SourceRow>,
     pub exhausted: bool,
+    /// HS2-EN7JHZ: the source could not be read this time (a 5xx, a 429, a timeout). Its
+    /// rows, if any, are ignored and it is not exhausted: the page carries on without it,
+    /// the caller reports it as a source error, and the cursor resumes it from its own
+    /// position on the next page.
+    pub unavailable: bool,
 }
 
 /// One fetch request passed to a source's closure.
@@ -274,6 +287,9 @@ pub struct SourceFetch<'a> {
 pub struct MergedPage {
     pub items: Vec<Value>,
     pub next_cursor: Option<String>,
+    /// A source still has a row after the page (HS2-EN7JHZ): `next_cursor` can also exist
+    /// only to read an unavailable source again, which does not make a capped read short.
+    pub truncated: bool,
 }
 
 struct Buffered {
@@ -287,6 +303,29 @@ struct SourceState {
     fetch_after: Option<MergeKey>,
     fetch_resume: Option<String>,
     buffer: VecDeque<Buffered>,
+    /// HS2-EN7JHZ: a read of this source failed on this page; it is not read again here.
+    unavailable: bool,
+    /// HS2-EN7JHZ: the source began this page behind the cursor's `last` key.
+    lagging: bool,
+    /// Where the source began this page, and the key of its last row emitted on it.
+    start: Option<MergeKey>,
+    emitted: Option<MergeKey>,
+}
+
+impl SourceState {
+    /// The key this source must resume strictly after: past every row it has handed
+    /// out. With rows still buffered, that is its last emitted row (or where it began);
+    /// with none, every row it fetched was emitted or filtered out.
+    fn position(&self) -> (Option<MergeKey>, Option<String>) {
+        if self.buffer.is_empty() {
+            (self.fetch_after.clone(), self.fetch_resume.clone())
+        } else {
+            (
+                self.emitted.clone().or_else(|| self.start.clone()),
+                self.cursor.resume.clone(),
+            )
+        }
+    }
 }
 
 /// Merge one bounded page across every checkout source (HS2-74H84S, HS2-BGZ0NY).
@@ -308,13 +347,19 @@ pub fn merge_page<E: From<CheckoutPageError>>(
 ) -> Result<MergedPage, E> {
     let (mut last, source_cursors) = decode_cursor(cursor, source_keys, sort, descending, filters)?;
     let mut fill = |index: usize, state: &mut SourceState, want: usize| -> Result<(), E> {
-        while state.buffer.is_empty() && !state.cursor.exhausted {
+        while state.buffer.is_empty() && !state.cursor.exhausted && !state.unavailable {
             let batch = fetch(SourceFetch {
                 source: index,
                 after: state.fetch_after.as_ref(),
                 resume: state.fetch_resume.as_deref(),
                 want,
             })?;
+            // HS2-EN7JHZ: a failed read keeps the source's position and its exhaustion
+            // unknown, so a later page reads it again instead of skipping its rows.
+            if batch.unavailable {
+                state.unavailable = true;
+                break;
+            }
             if batch.rows.is_empty() && !batch.exhausted {
                 return Err(CheckoutPageError::NonAdvancing.into());
             }
@@ -335,11 +380,21 @@ pub fn merge_page<E: From<CheckoutPageError>>(
     };
     let mut sources = source_cursors
         .into_iter()
-        .map(|cursor| SourceState {
-            fetch_after: last.clone(),
-            fetch_resume: cursor.resume.clone(),
-            cursor,
-            buffer: VecDeque::new(),
+        .map(|mut cursor| {
+            // A source that fell behind resumes from its own position (HS2-EN7JHZ).
+            let lagging = std::mem::take(&mut cursor.lags);
+            let own = cursor.after.take();
+            let start = if lagging { own } else { last.clone() };
+            SourceState {
+                fetch_after: start.clone(),
+                fetch_resume: cursor.resume.clone(),
+                cursor,
+                buffer: VecDeque::new(),
+                unavailable: false,
+                lagging,
+                start,
+                emitted: None,
+            }
         })
         .collect::<Vec<_>>();
     for (index, source) in sources.iter_mut().enumerate() {
@@ -363,7 +418,17 @@ pub fn merge_page<E: From<CheckoutPageError>>(
             break;
         };
         source.cursor.resume = item.resume;
-        last = Some(item.key);
+        source.emitted = Some(item.key.clone());
+        // A lagging source's rows can sort before `last` (HS2-EN7JHZ); they never move the
+        // keyset back. A caught-up source's row always becomes `last`, as before: its
+        // order is the source's own, which `compare` need not reproduce on ties.
+        let behind = (source.lagging || source.unavailable)
+            && last.as_ref().is_some_and(|previous| {
+                checkout_order::compare(&item.key, previous, sort, descending).is_lt()
+            });
+        if !behind {
+            last = Some(item.key);
+        }
         items.push(item.value);
         if source.buffer.is_empty() && items.len() < page_size {
             fill(index, source, page_size - items.len())?;
@@ -373,12 +438,42 @@ pub fn merge_page<E: From<CheckoutPageError>>(
     for (index, source) in sources.iter_mut().enumerate() {
         fill(index, source, 1)?;
     }
-    let next_cursor = if sources.iter().any(|source| !source.buffer.is_empty()) {
+    // HS2-EN7JHZ: an unavailable source keeps the traversal going so a later page reads it
+    // again, but only while pages still make progress. An empty page that waits only on
+    // unavailable sources ends here; its caller reports them, so the omission is not
+    // silent, and a client paging to the end cannot spin on an outage.
+    let retry = !items.is_empty() && sources.iter().any(|source| source.unavailable);
+    let truncated = sources.iter().any(|source| !source.buffer.is_empty());
+    let next_cursor = if retry || truncated {
+        let behind = |position: &Option<MergeKey>| match (position, &last) {
+            (Some(position), Some(last)) => {
+                checkout_order::compare(position, last, sort, descending).is_lt()
+            }
+            (None, Some(_)) => true,
+            _ => false,
+        };
         let cursors = sources
             .iter()
-            .map(|source| SourceCursor {
-                exhausted: source.buffer.is_empty(),
-                ..source.cursor.clone()
+            .map(|source| {
+                if !(source.unavailable || source.lagging) {
+                    return SourceCursor {
+                        exhausted: source.buffer.is_empty(),
+                        ..source.cursor.clone()
+                    };
+                }
+                let (position, resume) = source.position();
+                let lags = behind(&position);
+                SourceCursor {
+                    key: source.cursor.key.clone(),
+                    resume: if lags {
+                        resume
+                    } else {
+                        source.cursor.resume.clone()
+                    },
+                    exhausted: !source.unavailable && source.buffer.is_empty(),
+                    lags,
+                    after: if lags { position } else { None },
+                }
             })
             .collect::<Vec<_>>();
         Some(encode_cursor(
@@ -391,7 +486,11 @@ pub fn merge_page<E: From<CheckoutPageError>>(
     } else {
         None
     };
-    Ok(MergedPage { items, next_cursor })
+    Ok(MergedPage {
+        items,
+        next_cursor,
+        truncated,
+    })
 }
 
 /// Checkout-wide navigation counts: the sum of every source's summary.
@@ -689,8 +788,192 @@ mod tests {
                     })
                     .collect(),
                 exhausted,
+                ..Default::default()
             }
         }
+    }
+
+    /// HS2-EN7JHZ: walk to the end with the given (source, read number) reads answering
+    /// `unavailable`, reads counted from 1 per source. Returns each page's ids and whether
+    /// the page saw a failure.
+    fn walk_flaky(
+        sources: &[Fake],
+        page_size: usize,
+        failing: &[(usize, usize)],
+        descending: bool,
+    ) -> Vec<(Vec<String>, bool)> {
+        let keys = sources
+            .iter()
+            .map(|source| provider_source_key(source.source))
+            .collect::<Vec<_>>();
+        let mut reads = vec![0usize; sources.len()];
+        let mut cursor = None;
+        let mut pages = Vec::new();
+        for _ in 0..50 {
+            let mut failed = false;
+            let page = merge_page::<CheckoutPageError>(
+                &keys,
+                cursor.as_deref(),
+                SortKey::Id,
+                descending,
+                "f",
+                page_size,
+                |request| {
+                    reads[request.source] += 1;
+                    if failing.contains(&(request.source, reads[request.source])) {
+                        failed = true;
+                        return Ok(SourceBatch {
+                            unavailable: true,
+                            ..Default::default()
+                        });
+                    }
+                    Ok(sources[request.source].read(request, descending))
+                },
+            )
+            .unwrap();
+            pages.push((
+                page.items
+                    .iter()
+                    .map(|item| item["id"].as_str().unwrap().to_owned())
+                    .collect(),
+                failed,
+            ));
+            match page.next_cursor {
+                Some(next) => cursor = Some(next),
+                None => return pages,
+            }
+        }
+        panic!("the walk did not end: {pages:?}");
+    }
+
+    impl Fake {
+        /// [`Fake::fetch`] in either direction.
+        fn read(&self, request: SourceFetch<'_>, descending: bool) -> SourceBatch {
+            let mut rows = self
+                .ids
+                .iter()
+                .map(|(id, keep)| (key(self.source, id), *keep))
+                .filter(|(key, _)| {
+                    request.after.is_none_or(|after| {
+                        checkout_order::compare(key, after, SortKey::Id, descending).is_gt()
+                    })
+                })
+                .collect::<Vec<_>>();
+            rows.sort_by(|left, right| {
+                checkout_order::compare(&left.0, &right.0, SortKey::Id, descending)
+            });
+            let exhausted = rows.len() <= request.want;
+            SourceBatch {
+                rows: rows
+                    .into_iter()
+                    .take(request.want)
+                    .map(|(key, keep)| SourceRow {
+                        value: keep.then(|| json!({ "id": key.qualified_id.clone() })),
+                        resume: Some(format!("hint-{}", key.native_id)),
+                        key,
+                    })
+                    .collect(),
+                exhausted,
+                ..Default::default()
+            }
+        }
+    }
+
+    fn flaky_sources() -> [Fake; 2] {
+        [
+            Fake {
+                source: "local",
+                ids: vec![("1", true), ("3", true), ("5", true), ("7", true)],
+            },
+            Fake {
+                source: "jira",
+                ids: vec![("2", true), ("4", true), ("6", true)],
+            },
+        ]
+    }
+
+    fn all_ids(pages: &[(Vec<String>, bool)]) -> Vec<String> {
+        let mut ids = pages
+            .iter()
+            .flat_map(|(ids, _)| ids.clone())
+            .collect::<Vec<_>>();
+        ids.sort();
+        ids
+    }
+
+    /// HS2-EN7JHZ: a source that fails once mid-traversal is not marked exhausted. The page
+    /// carries on without it, and the next page resumes it from its own position, so every
+    /// row still arrives exactly once and the walk ends complete after it recovers.
+    #[test]
+    fn hs2_en7jhz_a_source_that_fails_once_resumes_with_nothing_skipped() {
+        let expected = all_ids(&walk_flaky(&flaky_sources(), 2, &[], false));
+        assert_eq!(
+            expected,
+            [
+                "jira:2", "jira:4", "jira:6", "local:1", "local:3", "local:5", "local:7"
+            ]
+        );
+        // Each read of Jira a walk makes fails once in turn: the first read (from the
+        // top), a mid-page refill, and the continuation probe; in either direction.
+        for descending in [false, true] {
+            for fail_at in 1..=4 {
+                for page_size in [1, 2, 3] {
+                    let pages =
+                        walk_flaky(&flaky_sources(), page_size, &[(1, fail_at)], descending);
+                    assert_eq!(
+                        all_ids(&pages),
+                        expected,
+                        "read {fail_at}, page size {page_size}, descending {descending}: {pages:?}"
+                    );
+                    if let Some(page) = pages.iter().position(|(_, failed)| *failed) {
+                        assert!(page + 1 < pages.len(), "a later page follows: {pages:?}");
+                        assert!(!pages.last().unwrap().1, "the last page is complete");
+                    }
+                }
+            }
+        }
+    }
+
+    /// HS2-EN7JHZ: the cursor after a failed read keeps the source unexhausted at its own
+    /// position, even from the very top, and a caught-up source carries no position.
+    #[test]
+    fn hs2_en7jhz_the_cursor_records_the_lagging_position() {
+        let keys = vec![provider_source_key("local"), provider_source_key("jira")];
+        let sources = flaky_sources();
+        let page =
+            merge_page::<CheckoutPageError>(&keys, None, SortKey::Id, false, "f", 2, |request| {
+                if request.source == 1 {
+                    return Ok(SourceBatch {
+                        unavailable: true,
+                        ..Default::default()
+                    });
+                }
+                Ok(sources[0].read(request, false))
+            })
+            .unwrap();
+        let next = page.next_cursor.expect("the failed source is read again");
+        let (_, cursors) = decode_cursor(Some(&next), &keys, SortKey::Id, false, "f").unwrap();
+        assert!(!cursors[0].lags && cursors[0].after.is_none());
+        assert!(cursors[1].lags, "{cursors:?}");
+        assert!(!cursors[1].exhausted);
+        assert_eq!(cursors[1].after, None, "from the top");
+    }
+
+    /// HS2-EN7JHZ: a source that stays down does not make the walk spin: a page that could
+    /// emit nothing but waits on it ends the traversal (its caller reports the source).
+    #[test]
+    fn hs2_en7jhz_a_persistent_outage_ends_the_walk_instead_of_spinning() {
+        let failing = (1..=50).map(|read| (1, read)).collect::<Vec<_>>();
+        let pages = walk_flaky(&flaky_sources(), 2, &failing, false);
+        assert_eq!(
+            all_ids(&pages),
+            ["local:1", "local:3", "local:5", "local:7"],
+            "the available source's rows all arrive"
+        );
+        assert!(pages.iter().all(|(_, failed)| *failed));
+        // Alone, a failed source answers one empty page with no continuation.
+        let pages = walk_flaky(&flaky_sources()[1..], 2, &[(0, 1)], false);
+        assert_eq!(pages, [(Vec::<String>::new(), true)]);
     }
 
     fn walk(sources: &[Fake], page_size: usize) -> (Vec<Vec<String>>, usize) {
@@ -812,11 +1095,13 @@ mod tests {
                 key: "git:local".into(),
                 resume: None,
                 exhausted: false,
+                ..Default::default()
             },
             SourceCursor {
                 key: "provider:remote".into(),
                 resume: Some("https://api.example/issues?page=3".into()),
                 exhausted: true,
+                ..Default::default()
             },
         ];
         let last = MergeKey {

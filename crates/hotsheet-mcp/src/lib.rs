@@ -3012,7 +3012,11 @@ mod core_backend {
                         }
                     })
                     .collect();
-                Ok::<_, BackendError>(checkout_page::SourceBatch { rows, exhausted })
+                Ok::<_, BackendError>(checkout_page::SourceBatch {
+                    rows,
+                    exhausted,
+                    ..Default::default()
+                })
             };
             let page = checkout_page::merge_page(
                 &source_keys,

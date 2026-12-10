@@ -38170,3 +38170,191 @@ args = ["--print-template", "started:{id}"]
     let (status, _) = open(serde_json::json!({"connect": "default", "shell_command": "ls"})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+/// HS2-EN7JHZ: a GitHub source that answers every issue list in full, except one
+/// numbered list request that fails with 503.
+struct FlakyGitHub {
+    issues: Vec<serde_json::Value>,
+    lists: std::sync::atomic::AtomicUsize,
+    fail_list: usize,
+}
+
+impl GitHubTransport for FlakyGitHub {
+    fn request(
+        &self,
+        _: &str,
+        _: &str,
+        _: &[(&str, String)],
+        _: Option<&serde_json::Value>,
+    ) -> Result<HttpResponse, String> {
+        let list = self.lists.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        if list == self.fail_list {
+            return Ok(github_response(
+                503,
+                serde_json::json!({"message":"service unavailable"}),
+            ));
+        }
+        Ok(github_response(
+            200,
+            serde_json::Value::Array(self.issues.clone()),
+        ))
+    }
+}
+
+/// HS2-EN7JHZ: a mixed checkout paged by title while its GitHub source answers one 503.
+/// The failing page reports the source in `source_errors`; the next page reads the source
+/// again from where it stopped, so every ticket arrives exactly once, the walk ends only
+/// after the source recovered, and the last page is complete.
+#[tokio::test]
+async fn hs2_en7jhz_a_source_that_fails_once_mid_walk_resumes_with_nothing_skipped() {
+    let (_primary, st) = state();
+    let workspace = tempfile::tempdir().unwrap();
+    let checkout = workspace.path().join("mixed");
+    std::fs::create_dir(&checkout).unwrap();
+    FsStore::init_git(
+        workspace.path().join("mixed.hs2"),
+        &StoreMetadata::new("MIX"),
+    )
+    .unwrap();
+    let registry = tempfile::tempdir().unwrap();
+    // Page 1 reads the issue list once; page 2's read is the second list request.
+    let transport = Arc::new(FlakyGitHub {
+        issues: vec![
+            github_issue(1, "Bravo"),
+            github_issue(2, "Delta"),
+            github_issue(3, "Foxtrot"),
+        ],
+        lists: std::sync::atomic::AtomicUsize::new(0),
+        fail_list: 2,
+    });
+    let router = app(st
+        .with_checkout_registry(registry.path().join("checkouts.json"))
+        .with_ticket_provider(Arc::new(GitHubProvider::new(
+            GitHubConfig::new("github-flaky", "acme/repo", "fixture-token"),
+            transport.clone(),
+        ))));
+    let opened = body_json(
+        router
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/projects/open",
+                Some(&serde_json::json!({"root":checkout}).to_string()),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let checkout_id = opened["checkout"]["id"].as_str().unwrap().to_owned();
+    for title in ["Alpha", "Charlie", "Echo", "Golf"] {
+        let create = router
+            .clone()
+            .oneshot(authed(
+                "POST",
+                &format!("/checkouts/{checkout_id}/tickets"),
+                Some(&serde_json::json!({ "title": title }).to_string()),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(create.status(), StatusCode::CREATED);
+    }
+    let connection = serde_json::json!({
+        "id":"github-flaky","provider":"github","locator":"acme/repo","name":"Issues",
+        "default":false,"settings":{"credential":{"secret":"github-fixture"}}
+    });
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/provider-connections",
+                Some(&connection.to_string()),
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(authed(
+                "PUT",
+                &format!("/checkouts/{checkout_id}/sources/github-flaky"),
+                Some(r#"{"provider":"github","locator":"acme/repo","make_default":false}"#),
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+
+    let mut cursor: Option<String> = None;
+    let mut pages: Vec<(Vec<String>, bool)> = Vec::new();
+    for _ in 0..20 {
+        let mut uri =
+            format!("/checkouts/{checkout_id}/tickets?page_size=2&sort=title&counts=false");
+        if let Some(cursor) = &cursor {
+            uri.push_str(&format!("&cursor={cursor}"));
+        }
+        let page = body_json(
+            router
+                .clone()
+                .oneshot(authed("GET", &uri, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let titles = page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["title"].as_str().unwrap().to_owned())
+            .collect();
+        let partial = page.get("source_errors").is_some();
+        if partial {
+            assert!(
+                page["source_errors"][0]
+                    .as_str()
+                    .unwrap()
+                    .contains("github-flaky"),
+                "{page}"
+            );
+        }
+        pages.push((titles, partial));
+        match page["next_cursor"].as_str() {
+            Some(next) => cursor = Some(next.to_owned()),
+            None => break,
+        }
+    }
+    let mut seen = pages
+        .iter()
+        .flat_map(|(titles, _)| titles.clone())
+        .collect::<Vec<_>>();
+    seen.sort();
+    assert_eq!(
+        seen,
+        [
+            "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"
+        ],
+        "every ticket exactly once: {pages:?}"
+    );
+    let failed = pages
+        .iter()
+        .position(|(_, partial)| *partial)
+        .expect("one page saw the 503");
+    assert_eq!(
+        pages.iter().filter(|(_, partial)| *partial).count(),
+        1,
+        "{pages:?}"
+    );
+    assert!(
+        failed + 1 < pages.len(),
+        "a page follows the failure: {pages:?}"
+    );
+    assert!(
+        !pages.last().unwrap().1,
+        "the walk ends complete: {pages:?}"
+    );
+    assert!(transport.lists.load(std::sync::atomic::Ordering::SeqCst) > 2);
+}

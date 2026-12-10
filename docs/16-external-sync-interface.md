@@ -492,7 +492,15 @@ that fails to answer (auth, rate limit, network) surfaces its error only when no
 owns the id. Id-shape errors name the provider that raised them (HS2-GKERTK). Qualified ids
 (`<connection>:<native>`) go straight to their source, unaffected by this check.
 Checkout lists tolerate an unavailable external source: they return available tickets
-with a partial-data warning instead of failing the entire collection. The web client
+with a partial-data warning instead of failing the entire collection. A paged list
+never turns that failure into the end of the source (HS2-EN7JHZ): the page names the
+source in `source_errors` and leaves it out of `counts`, and its `next_cursor` keeps the
+source unexhausted at its own position, behind the rest of the traversal if the other
+sources moved on. The next page reads it again from there, so its rows arrive on a later
+page (possibly behind the global sort position, never skipped or repeated), and the walk
+reports `next_cursor: null` only after every source answered. A page that could emit
+nothing while it waits only on unavailable sources ends the walk, still naming them, so
+a client that pages to the end cannot spin on an outage. The web client
 begins a mixed-source project's first ticket load with a `source=git` checkout
 page alongside the full page. That local-only read skips provider construction and
 keychain access, so local tickets and partial counts can appear while the OS waits for
