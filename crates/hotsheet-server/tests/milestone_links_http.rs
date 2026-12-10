@@ -5,6 +5,8 @@
 //! to…; the explicit refusal from a provider without the capability before any request; and
 //! ticket change events naming the old and new milestone. Synthetic tickets only.
 
+#[path = "../../test-support/git_failure.rs"]
+mod git_failure;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use hotsheet_extsync::{GitHubConfig, GitHubProvider, GitHubTransport, HttpResponse};
@@ -644,17 +646,13 @@ async fn hs2_zaf8av_reopening_a_folder_after_git_init_upgrades_its_watcher() {
     let mut cursor = page["cursor"].as_u64().unwrap();
 
     let git = |args: &[&str]| {
-        let output = hotsheet_ticketing::git::command()
+        let result = hotsheet_ticketing::git::command()
             .arg("-C")
             .arg(&root)
             .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+            .output();
+        // HS2-1M55MT: a failure reports git's whole stderr, errno and directory state.
+        git_failure::expect_success(args, &root, result);
     };
     git(&["init", INIT_WITHOUT_TEMPLATE, "--initial-branch=main"]);
     git(&[
@@ -1155,9 +1153,9 @@ async fn hs2_95heeq_checkout_expressions_combine_due_dates_and_commit_evidence_b
             .env("GIT_AUTHOR_EMAIL", "synthetic@example.invalid")
             .env("GIT_COMMITTER_NAME", "Synthetic author")
             .env("GIT_COMMITTER_EMAIL", "synthetic@example.invalid")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{args:?}: {output:?}");
+            .output();
+        // HS2-1M55MT: a failure reports git's whole stderr, errno and directory state.
+        git_failure::expect_success(args, &p.root, output);
     };
     git(&["init", "--quiet", INIT_WITHOUT_TEMPLATE]);
     git(&[
