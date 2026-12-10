@@ -646,77 +646,6 @@
       }
     },
     {
-      "id": "host-gauges",
-      "name": "HostGauges",
-      "kind": "component",
-      "purpose": "Show CPU, memory, disk and network throughput, and GPU activity for the selected server host in the left sidebar.",
-      "source": "src/components/host-gauges.tsx",
-      "publicExports": [
-        {
-          "name": "HostGauges"
-        }
-      ],
-      "sourceLinks": ["src/components/host-gauges.tsx", "src/host-gauges.ts", "src/host-hardware-readings.ts"],
-      "composition": {
-        "parents": {
-          "mode": "any",
-          "entries": []
-        },
-        "contexts": ["application-ui"],
-        "zones": [],
-        "children": {
-          "mode": "any",
-          "concepts": [],
-          "requiredConcepts": []
-        },
-        "state": [],
-        "wiring": {
-          "required": false,
-          "helpers": [],
-          "obligations": []
-        },
-        "responsive": {
-          "owner": "component",
-          "behaviors": [
-            "The CPU and memory readings wrap within the available sidebar width.",
-            "Compact Project Live pairs each label and reading inline and keeps a visible caption for remote hosts.",
-            "The expanded CPU graph uses the live per-core meter when available or the aggregate trend (HS2-H6CKF2).",
-            "The compact rail shows meaningful host totals. The expanded rail retains them and includes disk, interface, and GPU details."
-          ]
-        },
-        "layout": {
-          "roles": ["feedback"],
-          "geometry": {
-            "margin": "none",
-            "border": "none",
-            "padding": "none"
-          }
-        }
-      },
-      "boundaries": {
-        "rootClass": null,
-        "publicClasses": [],
-        "publicTokens": [],
-        "placeableClasses": []
-      },
-      "accessibility": {
-        "obligations": [
-          "Name the server host and each meter; use text for unavailable and stale readings.",
-          "Keep the aggregate CPU reading visible when the graph shows the named per-core readings."
-        ]
-      },
-      "diagnostics": [],
-      "provenance": {
-        "selection": "src/components/host-gauges.tsx",
-        "composition": "src/components/host-gauges.tsx"
-      },
-      "selection": {
-        "useWhen": ["A sidebar shows the CPU and memory of one identified server host (HS2-EQFKM2)."],
-        "avoidWhen": ["The surface aggregates activity across projects or shows detailed machine health."],
-        "documentation": "../../docs/ux-components.md"
-      }
-    },
-    {
       "id": "host-callouts",
       "name": "HostCallouts",
       "kind": "component",
@@ -930,11 +859,7 @@
           "name": "StableValue"
         }
       ],
-      "sourceLinks": [
-        "src/components/stable-value.tsx",
-        "src/components/host-stats-page.tsx",
-        "src/components/host-gauges.tsx"
-      ],
+      "sourceLinks": ["src/components/stable-value.tsx", "src/components/host-stats-page.tsx"],
       "composition": {
         "parents": {
           "mode": "any",

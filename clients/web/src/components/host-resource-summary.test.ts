@@ -254,3 +254,36 @@ describe('HS2-A7E4H1 Host Stats CPU while a switched host warms up', () => {
     expect(compact).not.toContain('data-cpu-core-placeholder');
   });
 });
+
+describe('Stable compact readout (HS2-JEFJAC, HS2-X4CCDQ)', () => {
+  it('keeps the same four cells and non-wrapping text slots as live CPU moves from 8% to 100%', () => {
+    const shapes = [8, 88, 100].map((percent) => {
+      const markup = String(
+        HostResourceSummary({
+          readings: { ...hostGaugeDemoReadings, cpu: { status: 'live', percent, valueText: `${percent}%` } },
+        }),
+      );
+      expect(markup).toContain(`aria-label="CPU: ${percent}%"`);
+      // Every text slot in the compact readout holds one line, so a longer value never reflows its neighbors.
+      expect(markup).toContain('data-wrap="nowrap"');
+      expect(markup).not.toMatch(/data-wrap="(?!nowrap)/);
+      return {
+        columns: /data-columns="(\d+)"/.exec(markup)?.[1],
+        cells: [...markup.matchAll(/<section class="([^"]+)" aria-label="(\w+):/g)].map(
+          ([, owner, label]) => `${owner}:${label}`,
+        ),
+      };
+    });
+    expect(shapes[0]).toEqual({
+      columns: '4',
+      cells: [
+        'host-resource-dial:CPU',
+        'host-resource-dial:GPU',
+        'host-resource-summary__metric:RAM',
+        'host-resource-summary__metric:AI',
+      ],
+    });
+    expect(shapes[1]).toEqual(shapes[0]);
+    expect(shapes[2]).toEqual(shapes[0]);
+  });
+});

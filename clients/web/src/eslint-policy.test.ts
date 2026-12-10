@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { ESLint } from 'eslint';
@@ -992,6 +992,75 @@ describe('web ESLint policy', () => {
     expect(exceptions.length).toBeLessThanOrEqual(50);
     expect(source).not.toContain('eslint-disable @typescript-eslint/no-unnecessary-condition');
     expect(source).not.toContain('use-unknown-in-catch-callback-variable');
+  });
+
+  describe('HS2-X4CCDQ renders host readings only through HostResourceSummary and HostStatsPage', () => {
+    /**
+     * A second host readout (the retired HostGauges) missed review feedback applied to the others
+     * (HS2-Y3E10H). Host hardware readings therefore render only through these two components; any
+     * other component that takes host readings composes one of them and draws no host meter itself.
+     * Demos and data modules may pass readings along; no source may bring HostGauges back.
+     */
+    const RENDERERS = new Set(['components/host-resource-summary.tsx', 'components/host-stats-page.tsx']);
+    const HOST_READINGS = /\b(?:HostGaugeReadings|HostHardwareRow|HOST_HARDWARE_STATUS_LABELS)\b/;
+    const COMPOSES_RENDERER = /<(?:HostResourceSummary|HostStatsPage)\b/;
+    const DRAWS_HOST_METER =
+      /<(?:CpuCoreMeter|HostResourceDial|Gauge|GlanceSparkline)\b|\bHOST_HARDWARE_STATUS_LABELS\b/;
+    const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+
+    function hostRendererViolations(name: string, text: string): string[] {
+      const code = withoutComments(text);
+      const violations: string[] = [];
+      if (/\bHostGauges\b/.test(code)) violations.push(`${name}: HostGauges is retired`);
+      const component = name.startsWith('components/') && name.endsWith('.tsx');
+      if (RENDERERS.has(name) || !component || !HOST_READINGS.test(code)) return violations;
+      if (!COMPOSES_RENDERER.test(code))
+        violations.push(`${name}: takes host readings without rendering HostResourceSummary or HostStatsPage`);
+      if (DRAWS_HOST_METER.test(code)) violations.push(`${name}: draws a host meter outside the two renderers`);
+      return violations;
+    }
+
+    const srcRoot = new URL('.', import.meta.url).pathname;
+
+    it('flags a third renderer and passes a composing parent', () => {
+      const third = [
+        "import type { HostGaugeReadings } from '../host-gauges';",
+        'export function HostGauges({ readings }: { readings: HostGaugeReadings }) {',
+        '  return <CpuCoreMeter cores={readings.cpuCores} />;',
+        '}',
+      ].join('\n');
+      expect(hostRendererViolations('components/host-gauges.tsx', third)).toEqual([
+        'components/host-gauges.tsx: HostGauges is retired',
+        'components/host-gauges.tsx: takes host readings without rendering HostResourceSummary or HostStatsPage',
+        'components/host-gauges.tsx: draws a host meter outside the two renderers',
+      ]);
+      const parent = [
+        "import type { HostGaugeReadings } from '../host-gauges';",
+        '// A comment naming HostGauges or <CpuCoreMeter> does not count.',
+        'export function Parent({ host }: { host: HostGaugeReadings }) {',
+        '  return <HostResourceSummary readings={host} />;',
+        '}',
+      ].join('\n');
+      expect(hostRendererViolations('components/parent.tsx', parent)).toEqual([]);
+      const renderer = third.replace('HostGauges(', 'HostStatsPage(');
+      expect(hostRendererViolations('components/host-stats-page.tsx', renderer)).toEqual([]);
+    });
+
+    it('keeps every production source on the two renderers', () => {
+      expect(existsSync(join(srcRoot, 'components/host-gauges.tsx'))).toBe(false);
+      const violations: string[] = [];
+      const visit = (directory: string) => {
+        for (const entry of readdirSync(directory, { withFileTypes: true })) {
+          const path = join(directory, entry.name);
+          const name = relative(srcRoot, path).split(sep).join('/');
+          if (entry.isDirectory()) visit(path);
+          else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
+            violations.push(...hostRendererViolations(name, readFileSync(path, 'utf8')));
+        }
+      };
+      visit(srcRoot);
+      expect(violations).toEqual([]);
+    });
   });
 
   describe('HS2-RFBAQ2 exports one component per file', () => {

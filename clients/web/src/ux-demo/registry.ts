@@ -60,7 +60,6 @@ import { demoModule as guidanceSettings } from './guidance-settings-demo';
 import { demoModule as haltedSession } from './halted-session-demo';
 import { demoModule as hostCallouts } from './host-callouts-demo';
 import { demoModule as hostDiskSettings } from './host-disk-settings-demo';
-import { demoModule as hostGauges } from './host-gauges-demo';
 import { demoModule as hostResourceDial } from './host-resource-dial-demo';
 import { demoModule as hostResourceSummary } from './host-resource-summary-demo';
 import { demoModule as hostStatsPage } from './host-stats-page-demo';
@@ -414,7 +413,6 @@ export const demoModules: readonly DemoModule[] = [
   projectLiveSection,
   gridSidebar,
   gridSidebarGauges,
-  hostGauges,
   standby,
   standbySettings,
   awayDigest,

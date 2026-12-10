@@ -65,8 +65,6 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/halted-session-popup.tsx#HaltedSessionPopup': [1, 'dialog'],
   'components/host-callouts.tsx#HostCallouts': [1, 'bounded'],
   'components/host-disk-settings.tsx#HostDiskSettings': [1, 'settings'],
-  'components/host-gauges.tsx#hardwareRow': [1, 'bounded'],
-  'components/host-gauges.tsx#rateValues': [1, 'bounded'],
   'components/host-stats-page.tsx#GpuDevices': [1, 'view'],
   'components/host-stats-page.tsx#storageCards': [2, 'view'],
   'components/hs1-job-details-dialog.tsx#Hs1JobDetailsDialog': [1, 'dialog'],

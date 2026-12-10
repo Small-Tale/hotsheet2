@@ -142,7 +142,6 @@ describe('UX demo catalog', () => {
       'glance-sparkline',
       'cpu-core-meter',
       'grid-sidebar-gauges',
-      'host-gauges',
       'standby-screen',
       'away-digest-dialog',
       'repository-size',

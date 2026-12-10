@@ -398,23 +398,17 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   Host conditions past a threshold (HS2-DTAVQA) are full-width Kerf `StateBanner` callouts in both
   modes, 16px below the gauges and badges (HS2-0EQMZZ). Numbers derive in `project-live-summary.ts`; ages re-render from a local render-only clock.
 
-- `HostGauges` — **shipped** (HS2-EQFKM2, `components/host-gauges.tsx`). A compact server-host
-  readout; the Workspace Grid Gauges page now uses `HostResourceSummary` instead (HS2-Y3E10H), and
-  HS2-X4CCDQ retires this component. Kerf `Gauge` renders named
-  CPU and memory meters, paired with visible values in `Text`. Compact Live lays out each label
-  and value on one line and visibly names remote hosts. Each disk and network rate is its label
-  followed by a start-aligned `StableValue` (`888.8 MB/s` or `888.8 ops/s`), and a live percent
-  holds a two-digit `88%` width, so labels stay put and values keep a gap as they change
-  (HS2-JEFJAC). Missing and stale readings have words in
-  place of meters. At short heights, the command list stays in the sidebar's existing scroll
-  region and the Drive footer stays anchored. The expanded Live section shows the latest recorded
-  CPU trend when available. The catalog includes current and stale or
-  unavailable readings.
+- `HostGauges` — **retired** (HS2-X4CCDQ). The second host readout beside `HostResourceSummary`
+  and `HostStatsPage` missed review feedback applied to them (HS2-Y3E10H), so it is gone with its
+  demo and catalog entry. Host readings render only through those two components, and
+  `eslint-policy.test.ts` (HS2-X4CCDQ) fails on a third renderer. The Live section's host readout
+  composes `HostResourceSummary`, naming the host above it when expanded or remote.
 
 - `HostResourceSummary` — **shipped** (HS2-JS0ZQW, `components/host-resource-summary.tsx`). One
   non-interactive framed Kerf `ContentItem` showing the host's CPU, GPU, RAM, and AI usage: four
-  columns on the Project sidebar page and the Workspace Grid Gauges page (HS2-Y3E10H), and two on
-  Host Stats. Unavailable readings say so instead of
+  columns on the Project sidebar page, the Workspace Grid Gauges page (HS2-Y3E10H), the Live section's
+  host readout (HS2-X4CCDQ), and two on Host Stats. A compact readout keeps its four
+  cells and one-line slots as values change (HS2-JEFJAC). Unavailable readings say so instead of
   showing zero. The AI rate shows a suffix-scaled value over its unit (HS2-GM2JXQ). Given the readings' `nowMs`, the AI line
   slides on a continuous six-minute axis (HS2-RV6YTR, `ai-usage-trend.ts`). It draws only
   complete 10-second buckets, so drawn history only slides and the right edge never drops
@@ -432,7 +426,7 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   `host-hardware-readings.ts`) in the same Kerf `Text` size, with tabular digits, so its slot never
   narrows as the value changes. The template is hidden from assistive technology. A wider value
   still shows whole. Host Stats uses it for the Storage rate and ops/s columns, the Network I/O
-  Down/Up columns and, start-aligned beside their arrows, the I/O down/up totals (HS2-Y824Y2), and `HostGauges` for its rates and percents (HS2-JEFJAC).
+  Down/Up columns and, start-aligned beside their arrows, the I/O down/up totals (HS2-Y824Y2).
 
 - `HostStatsPage` — **shipped** (HS2-NJE8DW, `components/host-stats-page.tsx`). The project
   sidebar's second `PagedView` page: Resources, a capacity card per present disk (HS2-TB428B), and

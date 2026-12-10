@@ -93,7 +93,7 @@ export const demoCatalog: DemoCategory[] = [
       cataloged('host-callouts', ['state-banner', 'list']),
       cataloged('project-live-section', [
         'glance-gauge',
-        'host-gauges',
+        'host-resource-summary',
         'list-header',
         'badge',
         'chip',
@@ -241,7 +241,6 @@ export const demoCatalog: DemoCategory[] = [
           cataloged('glance-sparkline'),
           cataloged('cpu-core-meter'),
           cataloged('grid-sidebar-gauges', ['glance-gauge']),
-          cataloged('host-gauges', ['gauge', 'cpu-core-meter', 'glance-sparkline', 'list', 'row', 'text']),
           cataloged('standby-screen', ['glance-gauge']),
           cataloged('away-digest-dialog', ['surface-scaffold', 'button', 'list', 'text', 'row']),
           cataloged('repository-size', ['state-banner', 'value-table', 'badge']),
@@ -340,7 +339,6 @@ export const demoCatalog: DemoCategory[] = [
       cataloged('terminal-operations-sidebar', [
         'project-summary',
         'grid-sidebar-gauges',
-        'host-gauges',
         'list',
         'list-header',
         'list-item',

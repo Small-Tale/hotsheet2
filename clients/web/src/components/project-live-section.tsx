@@ -33,7 +33,7 @@ import {
 } from '../project-live-summary';
 import { GlanceGauge } from './glance-gauge';
 import { HostCallouts } from './host-callouts';
-import { HostGauges } from './host-gauges';
+import { HostResourceSummary } from './host-resource-summary';
 import { liveCiClearItems } from './live-ci-context-menu';
 
 export interface ProjectLiveSectionProps {
@@ -145,14 +145,18 @@ export function ProjectLiveSection({
       <List gap="m">
         {summary && (expanded ? expandedContent(summary) : compactContent(summary, showGauges))}
         {callouts.length > 0 && <HostCallouts callouts={callouts} />}
+        {/* HS2-X4CCDQ: host readings render only through HostResourceSummary (or HostStatsPage); the
+            expanded variant and a remote host keep the host's name above the readout. */}
         {host && (
-          <List textInsets="rl">
-            <HostGauges
-              readings={host}
-              compact={!expanded}
-              showHostName={expanded || hostIsRemote}
-              showTrend={expanded}
-            />
+          <List gap="xs" rootAttributes={{ 'data-live-host': '' }}>
+            {(expanded || hostIsRemote) && (
+              <List textInsets="rl">
+                <Text variant="span" size="compact" tone="quiet" wrap="truncate" title={host.hostName}>
+                  {host.hostName}
+                </Text>
+              </List>
+            )}
+            <HostResourceSummary readings={host} summary={summary} />
           </List>
         )}
       </List>

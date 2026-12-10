@@ -8,12 +8,15 @@ import type {
 } from './host-hardware-feed';
 
 type Availability = 'ready' | 'unsupported' | 'unavailable' | 'warming_up';
+/**
+ * Words for a reading that is not ready. A ready row shows its readings, so it has no label; the retired
+ * sidebar host readout's "No host total" fallback read as an error (HS2-X4CCDQ).
+ */
 export const HOST_HARDWARE_STATUS_LABELS = {
-  ready: 'No host total',
   unsupported: 'Unsupported',
   unavailable: 'Unavailable',
   warming_up: 'Warming up',
-} satisfies Record<Availability, string>;
+} satisfies Record<Exclude<Availability, 'ready'>, string>;
 
 export type HostHardwareReading = { label: string; value: string; raw: number };
 
