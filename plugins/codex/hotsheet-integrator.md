@@ -523,7 +523,9 @@ For a code handoff, follow these integration steps:
    preservation, exact-tree gate and green covering CI before removing the
    worktree, its ignored build output and branch. Under CI First, a nonbatch
    handoff's shipped patch on `origin/main` with green covering CI replaces the
-   integrator's exact-tree gate (HS2-77QE0T). On refusal, record the precise
+   integrator's exact-tree gate (HS2-77QE0T); a serial dispatcher handoff with
+   no proposal or batch member is mapped by its handoff commit and integration
+   record (HS2-KVDCP3). On refusal, record the precise
    reason and retry the same command after resolving it (HS2-HR3ZX4). Then delete the
    ticket's integrated `merge-pending/` branch with `hotsheet-cli coordination
    --project <main-checkout> merge-pending-prune --apply` (HS2-ZTG8FD). It deletes only
