@@ -303,6 +303,8 @@ pub(crate) struct DeviceGrants {
     acl_file: Option<std::path::PathBuf>,
     revoked_file: Option<std::path::PathBuf>,
     cache: std::sync::Mutex<GrantCache>,
+    #[cfg(test)]
+    _fixture_dir: Option<tempfile::TempDir>,
 }
 
 type AclRead = Result<Option<hotsheet_tls::DeviceAcl>, ()>;
@@ -322,6 +324,8 @@ impl DeviceGrants {
                 .and_then(std::path::Path::parent)
                 .map(|dir| Paths::at(dir).revoked()),
             cache: std::sync::Mutex::default(),
+            #[cfg(test)]
+            _fixture_dir: None,
         }
     }
 
@@ -412,10 +416,11 @@ impl CertificateAccess {
     /// An access whose files never change role: `role` stands in for the ACL (tests).
     #[cfg(test)]
     fn fixed(role: hotsheet_tls::DeviceRole, loopback: bool) -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("hs2-fixed-acl-{}", hotsheet_model::Ulid::new()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let acl = dir.join("acl.json");
+        let dir = tempfile::Builder::new()
+            .prefix("hs2-fixed-acl-")
+            .tempdir()
+            .unwrap();
+        let acl = dir.path().join("acl.json");
         let mut devices = std::collections::BTreeMap::new();
         devices.insert("fixed".to_owned(), role);
         std::fs::write(
@@ -423,8 +428,10 @@ impl CertificateAccess {
             serde_json::to_string(&hotsheet_tls::DeviceAcl { devices }).unwrap(),
         )
         .unwrap();
+        let mut grants = DeviceGrants::new(Some(&acl));
+        grants._fixture_dir = Some(dir);
         Self {
-            grants: Arc::new(DeviceGrants::new(Some(&acl))),
+            grants: Arc::new(grants),
             fingerprint: Some("fixed".to_owned()),
             loopback,
         }
@@ -566,6 +573,26 @@ fn load_certs(path: &std::path::Path) -> anyhow::Result<Vec<CertificateDer<'stat
 mod tests {
     use super::*;
     use hotsheet_tls::{init_ca, issue_device, revoke_device};
+
+    #[test]
+    fn hs2_e3xamg_fixed_acl_is_removed_after_the_last_access_drops() {
+        let access = CertificateAccess::fixed(hotsheet_tls::DeviceRole::ReadOnly, true);
+        let acl = access.grants.acl_file.as_ref().unwrap().clone();
+        let directory = acl.parent().unwrap();
+        let cloned_access = access.clone();
+
+        assert!(acl.is_file());
+        drop(access);
+        assert!(acl.is_file());
+        assert_eq!(cloned_access.role(), hotsheet_tls::DeviceRole::ReadOnly);
+
+        drop(cloned_access);
+        let exists_after_drop = directory.exists();
+        if exists_after_drop {
+            std::fs::remove_dir_all(directory).unwrap();
+        }
+        assert!(!exists_after_drop);
+    }
 
     #[tokio::test]
     async fn hs2_1y45mz_off_box_registry_administration_is_denied_even_for_a_writer() {
