@@ -25,6 +25,7 @@ export const SETTINGS_WORKSPACE_DEMO_CATEGORIES: readonly SettingsCategory[] = [
   'groups',
   'ai',
   'guidance',
+  'ticket-guidance',
   'commands',
   'lifecycle',
   'terminals',

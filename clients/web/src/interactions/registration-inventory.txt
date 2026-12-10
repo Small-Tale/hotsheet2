@@ -484,6 +484,7 @@ inspector-and-editor	delegate	document.body	'click'	'[data-action="delete-note"]
 inspector-and-editor	delegate	document.body	'click'	'[data-action="repair-note"]'
 inspector-and-editor	delegate	document.body	'click'	'[data-action="apply-note-repair"]'
 inspector-and-editor	delegate	document.body	'click'	'[data-action="dismiss-note-repair"]'
+inspector-and-editor	delegate	document.body	'click'	'[data-action="discuss-note-repair"]'
 inspector-and-editor	delegate	document.body	'click'	'[data-action="edit-note-metadata"]'
 inspector-and-editor	delegate	document.body	'submit'	'[data-action="save-note-metadata"]'
 inspector-and-editor	delegate	document.body	'change'	'[name="note-metadata-response"]'
