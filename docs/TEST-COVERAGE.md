@@ -7764,5 +7764,11 @@ and terminal dependencies anywhere in that chain.
 
 - `crates/hotsheet-index/tests/text_search_parity.rs` exercises a real temporary file store and rebuilt SQLite index through direct text filters and Boolean text terms: inner-word matches, exact token order, quotes, punctuation, repeated spaces, legacy numbers, short needles, Unicode case boundaries, separate tags, missing matches, blank filters, replacement, refill, and rebuild.
 - `crates/hotsheet-index/tests/text_search_benchmark.rs` is an opt-in release benchmark at 8,000 and 10,000 synthetic tickets, reporting rebuild duration and 100-sample p50/p95 query latency for broad, selective, absent, inner-word, and short searches.
-- The full index suite retains update/delete atomicity, reopen/reconcile, schema replacement, bounded paging, and existing non-ASCII search coverage. External provider list semantics remain tracked separately by HS2-ZXRWEP.
+- The full index suite retains update/delete atomicity, reopen/reconcile, schema replacement, bounded paging, and existing non-ASCII search coverage.
 - `clients/web/tests/literal-text-search.spec.ts` drives the real server from the shipped search UI, verifies inner-word and literal reference matching, Boolean composition and clearing, and captures wide/medium/phone/returned-wide layouts in both color schemes.
+
+### Literal provider list search (HS2-ZXRWEP)
+
+- `crates/hotsheet-ticketing/src/provider/text_search_tests.rs` covers direct filters, Boolean terms, keyset results, clear and refill, Unicode case boundaries, and the list field boundaries including excluded detail notes.
+- `crates/hotsheet-extsync/src/github.rs` pins direct query and native page filtering with realistic list responses. `crates/hotsheet-server/tests/http.rs` exercises literal matching through the checkout API when nonmatching issues are on earlier provider pages.
+- `clients/web/tests/provider-literal-search.spec.ts` exercises the shipped search control, real server, and real GitHub adapter against synthetic responses from a loopback endpoint. It checks clearing and searching again and captures wide, medium, phone, and returned-wide results in light and dark.

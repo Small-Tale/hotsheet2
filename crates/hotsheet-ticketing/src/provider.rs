@@ -8,6 +8,8 @@ mod machine_config;
 mod settled_read_tests;
 mod source_observation;
 #[cfg(test)]
+mod text_search_tests;
+#[cfg(test)]
 mod token_lock_tests;
 #[cfg(test)]
 mod transfer_create_tests;
@@ -1130,28 +1132,17 @@ pub fn filter_provider_ticket_page(
     tickets
 }
 
-/// Match the fields available in a provider's list response with the local index's
-/// word-prefix, all-terms search semantics. Detail-only notes are not fetched for lists.
+/// Match literal text within one field of a provider list response (HS2-ZXRWEP).
+/// Detail-only notes are not fetched for lists.
 pub fn provider_text_matches(ticket: &ApiTicket, text: Option<&str>) -> bool {
-    let Some(text) = text else { return true };
-    let terms = text
-        .split(|character: char| !character.is_ascii_alphanumeric())
-        .filter(|term| !term.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect::<Vec<_>>();
-    if terms.is_empty() {
+    let Some(needle) = text.filter(|text| !text.trim().is_empty()) else {
         return true;
-    }
-    let searchable = std::iter::once(ticket.slug.as_str())
+    };
+    let needle = needle.to_lowercase();
+    std::iter::once(ticket.slug.as_str())
         .chain([ticket.title.as_str(), ticket.details.as_str()])
         .chain(ticket.tags.iter().map(String::as_str))
-        .flat_map(|field| field.split(|character: char| !character.is_ascii_alphanumeric()))
-        .filter(|word| !word.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect::<Vec<_>>();
-    terms
-        .iter()
-        .all(|term| searchable.iter().any(|word| word.starts_with(term)))
+        .any(|field| field.to_lowercase().contains(&needle))
 }
 
 /// The query without paging or keyset limits, for adapters that read a complete result.

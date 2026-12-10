@@ -30004,6 +30004,32 @@ fn native_ids(page: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
+/// HS2-ZXRWEP: provider text filtering must scan past nonmatching native pages
+/// and agree with a Boolean text term in the shipped checkout route.
+#[tokio::test]
+async fn hs2_zxrwep_checkout_search_matches_literal_provider_text() {
+    let transport = Arc::new(PagedGitHub::new(1..=3, 1));
+    {
+        let mut issues = transport.issues.lock().unwrap();
+        issues[0]["title"] = "HS-5 then 1234".into();
+        issues[1]["title"] = "unrelated".into();
+        issues[2]["title"] = "hotsheet HS-12 東京".into();
+    }
+    let (router, _primary, _checkout, _registry) = paged_github_checkout(transport).await;
+    for (search, expected) in [
+        ("text=sheet", &["3"][..]),
+        ("text=HS-12", &["3"][..]),
+        ("text=%E6%9D%B1%E4%BA%AC", &["3"][..]),
+        ("expr=sheet%20AND%20HS-12", &["3"][..]),
+        ("text=%21", &[][..]),
+    ] {
+        let uri =
+            format!("/checkouts/paged/tickets?page_size=1&sort=created&counts=false&{search}");
+        let page = checkout_call(&router, "GET", &uri, None).await;
+        assert_eq!(native_ids(&page), expected, "{search}: {page}");
+    }
+}
+
 /// HS2-BGZ0NY: one checkout page reads a provider source in bounded batches. A 25-row page
 /// costs one summary walk plus one keyset walk (three native pages each), not one full
 /// provider read per emitted row, for both the native and full-scan keyset paths.

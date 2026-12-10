@@ -4255,7 +4255,7 @@ mod tests {
     }
 
     #[test]
-    fn text_search_matches_list_fields_with_all_terms_and_word_prefixes() {
+    fn hs2_zxrwep_text_search_matches_literal_substrings_in_list_and_page() {
         let transport = FakeTransport::with(vec![
             response(
                 200,
@@ -4274,16 +4274,25 @@ mod tests {
         ]);
         let provider = provider(transport);
         let query = TicketQuery {
-            text: Some("bro par".into()),
+            text: Some("oken PAR".into()),
             ..TicketQuery::default()
         };
         let matches = provider.query(&query).unwrap();
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].native_id, "1");
-        for text in ["imp", "cus", "widgets #1", "  "] {
+        for text in ["import", "ustom", "widgets#1", "  "] {
             assert!(provider_text_matches(&matches[0], Some(text)), "{text}");
         }
-        assert!(!provider_text_matches(&matches[0], Some("missing")));
+        for text in [
+            "bro par",
+            "parser fails",
+            "widgets #1",
+            "missing",
+            "東京",
+            "!",
+        ] {
+            assert!(!provider_text_matches(&matches[0], Some(text)), "{text}");
+        }
         let page = provider.query_page(&query, None, 100).unwrap();
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].native_id, "1");

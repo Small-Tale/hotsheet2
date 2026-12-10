@@ -29,10 +29,10 @@ The UI never walks a store directory or calls a provider directly to draw a list
 queries the host.
 
 Checkout text search includes connected GitHub Issues, GitLab, and Jira sources.
-External list responses are matched locally against the issue key, title, description,
-and labels using an all-term word-prefix rule. Aligning that external-provider rule
-with local literal substring search is tracked by HS2-ZXRWEP. Provider notes are read
-on detail requests and are not searched in external list results.
+Direct text filters and Boolean text terms match case-insensitive literal substrings
+within the issue key, title, description, or one label (HS2-ZXRWEP). A blank direct
+filter clears the search. Provider notes are read on detail requests and are not
+searched in external list results.
 
 Search scope follows the currently selected sidebar view. Queue, Backlog, and Archive
 apply their collection predicate before the bounded search page, including for exact-slug
