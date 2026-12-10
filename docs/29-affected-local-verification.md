@@ -517,7 +517,9 @@ source preservation, remote `main` ancestry, the exact-tree local gate receipt,
 and covering green `main` CI immediately before removal. A direct ticket shipped
 under CI First has no exact-tree receipt, and a restack gives it a new commit and
 tree; cleanup then uses the CI First shipped-patch proof in
-`docs/34-development-strategies.md` instead of the receipt (HS2-9KY275). It uses ordinary
+`docs/34-development-strategies.md` instead of the receipt (HS2-9KY275). A reviewed
+nonbatch handoff integrated under CI First uses the same proof in place of the
+integrator receipt, keeping its record, proposal and archive proofs (HS2-77QE0T). It uses ordinary
 `git worktree remove`, then compare-and-deletes only the verified branch tip
 (HS2-EBART6). A direct branch must be an ancestor of the live `origin/main` SHA
 from `git ls-remote`, never the primary checkout's possibly lagging local `main`

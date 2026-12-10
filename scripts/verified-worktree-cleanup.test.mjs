@@ -1083,12 +1083,6 @@ test('HS2-9KY275 keeps the receipt requirement for other strategies or an unreso
     assert.equal(existsSync(f.worktree), true);
     assert.equal(hasBranch(f), true);
   }
-  // A reviewed handoff keeps its integrator receipt even under CI First.
-  const f = fixture();
-  f.strategy(ciFirst);
-  unlinkSync(f.integratorGate);
-  assert.throws(() => cleanup({ ...f.options, operation: 'operation' }, { run: f.run }), /gate in the integrator$/);
-  assert.equal(f.strategyCalls.length, 0);
 });
 
 test('HS2-9KY275 resumes an interrupted CI First cleanup by re-proving the shipped patch', () => {
@@ -1112,4 +1106,88 @@ test('HS2-9KY275 keeps an interrupted CI First branch whose patch left origin/ma
   git(f.project, 'push', '--force', 'origin', `${f.unrelated}:refs/heads/main`);
   assert.throws(() => cleanup(f.options, { run: f.run }), /not on origin\/main|not preserved/);
   assert.equal(hasBranch(f), true);
+});
+
+// HS2-77QE0T: a reviewed nonbatch handoff integrated under CI First has no integrator receipt.
+function ciFirstHandoffFixture() {
+  const f = fixture({ restack: true });
+  unlinkSync(f.gate);
+  unlinkSync(f.integratorGate);
+  recordReviewedHandoff(f);
+  f.strategy(ciFirst);
+  f.options.operation = 'operation';
+  return f;
+}
+
+test('HS2-77QE0T removes a restacked CI First reviewed handoff by shipped patch and green CI', () => {
+  const f = ciFirstHandoffFixture();
+  const dry = cleanup({ ...f.options, dryRun: true }, { run: f.run });
+  assert.equal(dry.state, 'verified');
+  assert.equal(dry.proof, 'ci-first-patch');
+  const result = cleanup(f.options, { run: f.run });
+  assert.equal(result.state, 'removed');
+  assert.deepEqual(result.mutations, { worktree: 'removed', branch: 'removed' });
+  assert.equal(existsSync(f.worktree), false);
+  assert.equal(hasBranch(f), false);
+  assert.equal(git(f.project, 'rev-parse', `refs/hotsheet/integration-source/${f.source}`), f.source);
+});
+
+test('HS2-77QE0T refuses a CI First handoff with red or pending CI, unshipped commits, or dirty files', () => {
+  for (const condition of ['failure', 'in_progress', 'unique-commit', 'tracked-edit', 'untracked', 'claim',
+    'missing-record', 'missing-archive', 'other-shipping']) {
+    const f = ciFirstHandoffFixture();
+    if (condition === 'failure') f.ci('failure');
+    if (condition === 'in_progress') f.ciStatus('in_progress');
+    if (condition === 'unique-commit') {
+      writeFileSync(join(f.worktree, 'later.txt'), 'not shipped\n');
+      git(f.worktree, 'add', 'later.txt');
+      git(f.worktree, 'commit', '-m', `${slug} Add unshipped change`);
+    }
+    if (condition === 'tracked-edit') writeFileSync(join(f.worktree, 'ticket.txt'), 'uncommitted\n');
+    if (condition === 'untracked') writeFileSync(join(f.worktree, 'untracked.txt'), 'preserve\n');
+    if (condition === 'claim') f.claim(true);
+    if (condition === 'missing-record')
+      rmSync(join(f.common, 'hotsheet-integrations'), { recursive: true, force: true });
+    if (condition === 'missing-archive') git(f.project, 'update-ref', '-d', `refs/hotsheet/integration-source/${f.source}`);
+    if (condition === 'other-shipping') {
+      f.options.shipping = f.unrelated;
+      f.ciHead(f.unrelated);
+    }
+    const reason = {
+      failure: /covering main CI is failure/,
+      in_progress: /covering main CI is pending/,
+      'unique-commit': /source branch has commits whose patch is not on origin\/main/,
+      'tracked-edit': /tracked or non-ignored untracked edits/,
+      untracked: /tracked or non-ignored untracked edits/,
+      claim: /active claim/,
+      'missing-record': /integration record is missing/,
+      'missing-archive': /archive ref|Needed a single revision/,
+      'other-shipping': /not the shipped commit or its exact patch/,
+    }[condition];
+    const head = git(f.worktree, 'rev-parse', 'HEAD');
+    for (const dryRun of [true, false])
+      assert.throws(() => cleanup({ ...f.options, dryRun }, { run: f.run }), reason, condition);
+    assert.equal(existsSync(f.worktree), true, condition);
+    assert.equal(git(f.project, 'rev-parse', f.branch), head, condition);
+  }
+});
+
+test('HS2-77QE0T keeps the integrator receipt for other strategies and batch handoffs', () => {
+  for (const value of [{ preset: 'risk-guided', source: 'project', push_without_receipt: false }, null]) {
+    const f = ciFirstHandoffFixture();
+    f.strategy(value);
+    assert.throws(() => cleanup(f.options, { run: f.run }),
+      /no successful exact-tree local gate in the integrator; CI First proof unavailable/, value?.preset ?? 'unresolved');
+    assert.equal(existsSync(f.worktree), true);
+    assert.equal(hasBranch(f), true);
+  }
+  // A batch handoff's smoke receipt is its own gate; CI First does not replace it.
+  const f = fixture({ cherryPick: true, batch: true });
+  recordReviewedHandoff(f, { proposal: false });
+  unlinkSync(f.integratorGate);
+  unlinkSync(f.receiptPath);
+  f.strategy(ciFirst);
+  assert.throws(() => cleanup({ ...f.options, operation: 'operation' }, { run: f.run }), /smoke receipt/);
+  assert.equal(f.strategyCalls.length, 0);
+  assert.equal(existsSync(f.worktree), true);
 });

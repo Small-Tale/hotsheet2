@@ -535,9 +535,9 @@ function patchShipped(project, head, remote, run) {
 // HS2-9KY275: CI First ships without an exact-tree receipt, and a restack onto a moving
 // main changes the shipped commit and tree. The green covering CI run for the shipping
 // commit is the gate; the source HEAD must be that shipped change (ancestor or the same
-// stable patch), and no source commit may lack an equivalent on origin/main.
-function ciFirstMapping(project, path, branch, head, slug, shipping, remote, run) {
-  sourceWorktreeIdentity(project, path, branch, slug, run);
+// stable patch), and no source commit may lack an equivalent on origin/main. A reviewed
+// handoff (HS2-77QE0T) also keeps its integration record, proposal and archive proofs.
+function ciFirstPatchProof(project, head, shipping, remote, run) {
   requireProof(patchShipped(project, head, remote, run),
     'source branch has commits whose patch is not on origin/main');
   requireProof(
@@ -719,21 +719,20 @@ export function cleanup(options, { run = command } = {}) {
   let ciFirstPatch = false;
   if (!batchPassed && !superseded && !findings && !retiredCode) {
     // Direct and nonbatch handoffs still require their existing exact-tree root-gate marker,
-    // except a direct ticket shipped under CI First (HS2-9KY275).
+    // except a ticket shipped under CI First: a direct worktree (HS2-9KY275) or a reviewed
+    // nonbatch code handoff (HS2-77QE0T) then proves its shipped patch instead.
     const gateCheckout = options.operation ? project : path;
     const gateDir = resolve(gateCheckout, git(run, gateCheckout, 'rev-parse', '--git-path', 'hotsheet-root-gate'));
     const gate = join(gateDir, tree);
     if (!(existsSync(gate) && readFileSync(gate, 'utf8').trim() === tree)) {
       const missing = `shipping tree has no successful exact-tree local gate in ${options.operation ? 'the integrator' : 'this worktree'}`;
-      requireProof(!options.operation, missing);
       const strategy = ciFirstStrategy(project, identity.markdown, run);
       requireProof(strategy.ciFirst, `${missing}; CI First proof unavailable: ${strategy.reason}`);
       ciFirstPatch = true;
     }
   }
-  if (ciFirstPatch)
-    ciFirstMapping(project, path, branch, head, slug, shipping, remote, run);
-  else if (superseded)
+  if (ciFirstPatch) ciFirstPatchProof(project, head, shipping, remote, run);
+  if (superseded)
     supersededMapping(project, common, identity, options.operation, path, branch, head, shipping, assignment, assignments, remote, ci, run);
   else if (findings)
     findingsMapping(project, identity, options.operation, path, branch, head, shipping, assignment, remote, run);
@@ -741,6 +740,8 @@ export function cleanup(options, { run = command } = {}) {
     retiredCodeMapping(project, common, identity, options.operation, path, branch, head, shipping, assignment, assignments, remote, ci, run);
   else if (options.operation)
     handoffMapping(project, common, identity, options.operation, path, branch, head, shipping, assignment, batchPassed, run);
+  // A CI First direct worktree's shipped patch replaces directMapping's exact ancestry.
+  else if (ciFirstPatch) sourceWorktreeIdentity(project, path, branch, slug, run);
   else directMapping(project, path, branch, head, slug, remote, run);
   requireProof(
     run('git', ['merge-base', '--is-ancestor', head, remote], project).status === 0 || options.operation ||

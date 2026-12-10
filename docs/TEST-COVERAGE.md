@@ -793,6 +793,13 @@ not the ticket's patch. Other strategies, `ci-first` without
 `push_without_receipt`, an unavailable resolver, and reviewed handoffs keep the
 receipt refusal, and a ticket `development-strategy:` tag reaches the resolver.
 
+HS2-77QE0T: the cleanup suite removes a restacked reviewed nonbatch handoff with
+no integrator receipt under CI First and green CI, keeping its archive ref. It
+refuses red or pending CI, an unshipped commit, tracked or untracked edits, a live
+claim, a missing integration record or archive ref, and a non-ticket shipping
+SHA. Other strategies and an unresolved strategy keep the integrator receipt, and
+a batch handoff still needs its smoke receipt without consulting the strategy.
+
 HS2-2R3W4M: `launch_safety.rs` tests keep the shared Codex daemon scenario on
 Unix, assert its explicit unsupported result elsewhere, and compare isolated Git
 worktree metadata through native path components. The focused and full local Rust
