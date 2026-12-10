@@ -239,7 +239,10 @@ fn clock_prefix(text: &str, local_zone: Option<&TimeZone>) -> Option<(Time, Time
     let zone = match zone {
         Some("gmt" | "utc") => TimeZone::UTC,
         Some(name) if !name.is_empty() => {
-            TimeZone::get(name).ok().filter(|zone| !zone.is_unknown())?
+            // HS2-NS1B5Q: a named zone means the same on every host.
+            hotsheet_ticketing::zone_database::named(name)
+                .ok()
+                .filter(|zone| !zone.is_unknown())?
         }
         Some(_) => return None,
         None if meridiem.is_some() || has_minutes => {
@@ -378,7 +381,7 @@ mod tests {
     }
 
     fn reset_in_zone(message: &str, at: OffsetDateTime, zone: Option<&str>) -> Option<i64> {
-        let zone = zone.map(|name| TimeZone::get(name).unwrap());
+        let zone = zone.map(|name| hotsheet_ticketing::zone_database::named(name).unwrap());
         reported_reset_with_local_zone(message, at, zone.as_ref())
             .map(|found| (found - at).whole_minutes())
     }

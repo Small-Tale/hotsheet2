@@ -63,10 +63,10 @@ impl ProjectTimeZone {
     }
 }
 
-/// The bundled zone database every project time zone resolves against (HS2-N90CTK).
+/// The bundled zone database every project time zone resolves against (HS2-N90CTK); the
+/// one [`crate::zone_database`] every stored zone name shares (HS2-NS1B5Q).
 pub fn zone_database() -> &'static TimeZoneDatabase {
-    static DATABASE: std::sync::OnceLock<TimeZoneDatabase> = std::sync::OnceLock::new();
-    DATABASE.get_or_init(TimeZoneDatabase::bundled)
+    crate::zone_database::database()
 }
 
 /// Resolve a zone name through the zone database, returning its canonical name.

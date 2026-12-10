@@ -1672,6 +1672,9 @@ HS2-HAHX20); batch modes (HS2-9G0M3V, HS2-GT57BQ) call it.
 `review_return.rs` preserves rejected code/findings handoffs and enables structured
 correction assignments using existing fields and a schema-three semantic fence
 (HS2-65ETRJ/HS2-AEBJYN),
+`crates/hotsheet-ticketing/src/zone_database.rs` is the one bundled time-zone database every
+stored or parsed zone name resolves against (project zone, command schedules, notifier quiet hours,
+stuck-cause resets), never the host's zoneinfo (HS2-N90CTK, HS2-NS1B5Q),
 `crates/hotsheet-cli/src/merge_pending.rs` backs `coordination merge-pending-prune`,
 pruning integrated `merge-pending/<SLUG>` remote branches of closed tickets (HS2-ZTG8FD)
 and reporting the matching rule: ancestor, verbatim patch-id (HS2-NNFFXA) or own-slug

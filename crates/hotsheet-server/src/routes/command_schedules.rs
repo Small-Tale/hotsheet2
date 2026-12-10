@@ -215,7 +215,7 @@ pub(crate) async fn preview(
         recurrence: input.recurrence,
     };
     schedule.validate().map_err(invalid)?;
-    let zone = TimeZone::get(&schedule.time_zone).map_err(invalid)?;
+    let zone = hotsheet_ticketing::zone_database::named(&schedule.time_zone).map_err(invalid)?;
     if zone.is_unknown() {
         return Err(invalid("unknown time zone"));
     }
@@ -848,7 +848,7 @@ fn process_sub_day(
     now: Timestamp,
 ) -> Result<Option<Timestamp>, ApiError> {
     let schedule = &snapshot.schedule;
-    let zone = TimeZone::get(&schedule.time_zone).map_err(invalid)?;
+    let zone = hotsheet_ticketing::zone_database::named(&schedule.time_zone).map_err(invalid)?;
     let local = local_now(&zone, now)?;
     let cursor = snapshot.sub_day_cursor();
     let due = match cursor {
@@ -967,7 +967,8 @@ pub(crate) fn process_checkout(
             }
             continue;
         }
-        let zone = TimeZone::get(&schedule.time_zone).map_err(invalid)?;
+        let zone =
+            hotsheet_ticketing::zone_database::named(&schedule.time_zone).map_err(invalid)?;
         let today = local_date(&zone, now)?;
         let after = snapshot
             .last_processed_date
@@ -4050,7 +4051,7 @@ mod tests {
     }
 
     fn sub_day_runs(schedule: &CommandSchedule, after: &str, through: &str) -> Vec<String> {
-        let zone = TimeZone::get(&schedule.time_zone).unwrap();
+        let zone = hotsheet_ticketing::zone_database::named(&schedule.time_zone).unwrap();
         let parse = |raw: &str| {
             let (date, time) = raw.split_once('T').unwrap();
             let (hour, minute) = command_schedules::parse_local_time(time).unwrap();

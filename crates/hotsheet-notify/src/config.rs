@@ -51,9 +51,10 @@ pub fn system_time_zone() -> Option<String> {
     jiff::tz::TimeZone::system().iana_name().map(str::to_owned)
 }
 
-/// An IANA time zone from the system or bundled database.
+/// An IANA time zone from the bundled database, the same on every host (HS2-NS1B5Q). The
+/// device's own zone only picks the default name ([`system_time_zone`]).
 fn zone_of(name: &str) -> Option<jiff::tz::TimeZone> {
-    jiff::tz::TimeZone::get(name).ok()
+    hotsheet_ticketing::zone_database::named(name).ok()
 }
 
 fn offset(text: &str) -> Option<time::UtcOffset> {

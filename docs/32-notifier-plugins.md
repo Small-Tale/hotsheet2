@@ -153,7 +153,9 @@ The delivery record notes `truncated` and `omitted_attachments`.
 - A channel may set `quiet_hours` (`start` and `end` as `HH:MM`, a `time_zone`, and
   `allow_errors`, default true) and `max_per_hour`. `time_zone` is an IANA name such as
   `America/New_York`, so daylight saving changes apply automatically (HS2-9T27WQ); an
-  unknown zone is refused. A window without a zone uses the fixed `utc_offset` (such as
+  unknown zone is refused. The name resolves against the bundled time-zone database, so
+  every host applies the same rules; only the default name comes from the device's zone
+  (HS2-NS1B5Q). A window without a zone uses the fixed `utc_offset` (such as
   `+09:00`, default `+00:00`), which stays supported for configs written before zones.
 - `test` and `notifications.held` cannot be rule events; tests go only to the channel
   being tested, and a summary only to the channel that held the deliveries.

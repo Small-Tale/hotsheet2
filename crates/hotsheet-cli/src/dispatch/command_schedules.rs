@@ -186,7 +186,8 @@ impl ScheduleSpec {
             Some(zone) => zone.clone(),
             None => system_time_zone()?,
         };
-        let zone = jiff::tz::TimeZone::get(&time_zone)
+        // HS2-NS1B5Q: the default name comes from this machine; any name resolves from the bundle.
+        let zone = hotsheet_ticketing::zone_database::named(&time_zone)
             .with_context(|| format!("unknown time zone '{time_zone}'"))?;
         let today = command_schedules::zoned::local_date(&zone, now).map_err(|e| anyhow!(e))?;
         let kind = match self.repeats {

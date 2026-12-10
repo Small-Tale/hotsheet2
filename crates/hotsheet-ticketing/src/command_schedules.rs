@@ -793,8 +793,9 @@ pub mod zoned {
         error.to_string()
     }
 
+    /// HS2-NS1B5Q: a schedule's zone name resolves against the bundled database.
     pub fn zone(name: &str) -> Result<TimeZone, String> {
-        TimeZone::get(name).map_err(text)
+        crate::zone_database::named(name).map_err(text)
     }
 
     /// Resolve one local civil minute: a gap advances to the first valid minute
@@ -1039,7 +1040,8 @@ pub mod saving {
     /// that is not already past.
     pub fn check(schedule: &CommandSchedule, now: Timestamp) -> Result<TimeZone, String> {
         schedule.validate()?;
-        let zone = TimeZone::get(&schedule.time_zone).map_err(|error| error.to_string())?;
+        let zone =
+            crate::zone_database::named(&schedule.time_zone).map_err(|error| error.to_string())?;
         if zone.is_unknown() {
             return Err("unknown time zone".into());
         }

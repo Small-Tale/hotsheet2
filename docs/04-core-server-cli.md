@@ -2835,7 +2835,7 @@ hotsheet commands schedule preview web --repeats monthly --days 1,3-5 --at 08:00
 hotsheet commands schedule delete web review
 ```
 
-- **Flags.** There is a flag for every field of the Schedule Command dialog: `--repeats`, `--at`, `--time-zone` (default: this machine's zone), `--date`, `--start` (default: today), `--every`, `--weekdays`, `--on day-of-month|last-day|weekday-occurrence`, `--days`, `--occurrence`, `--weekday`, `--month`, `--dates`, `--end`, `--count`, `--exclude`, `--action` and `--paused`. `--dates` and `--exclude` take the dialog's dates and ranges, and `--days` takes `1,3-5`.
+- **Flags.** There is a flag for every field of the Schedule Command dialog: `--repeats`, `--at`, `--time-zone` (default: this machine's zone; every name resolves against the bundled time-zone database, so each host reads it the same way, HS2-NS1B5Q), `--date`, `--start` (default: today), `--every`, `--weekdays`, `--on day-of-month|last-day|weekday-occurrence`, `--days`, `--occurrence`, `--weekday`, `--month`, `--dates`, `--end`, `--count`, `--exclude`, `--action` and `--paused`. `--dates` and `--exclude` take the dialog's dates and ranges, and `--days` takes `1,3-5`.
 - **Output.** `set` and `preview` print the next three runs.
 - **Idempotency.** Repeating a `set` changes nothing; pass `--start` so a rerun on a later day is identical. A changed rule starts from now and never backfills. Deleting a missing schedule changes nothing.
 - **With a server.** With a server running for `-C`, each command goes through `/checkouts/{reference}/command-schedules`, so the scheduler wakes and open windows update.
