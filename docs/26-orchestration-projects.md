@@ -428,6 +428,11 @@ refuses writes whatever a remembered rule says. Target refusals are content-free
 `target_provider_unauthorized`, `target_rate_limited`, `target_source_disabled`,
 `target_request_invalid`, `target_peer_unsupported` (an older peer without the
 route), `target_operation_failed`. Provider message text is never forwarded.
+A Git-backed target answers `target_ticket_not_found` only after any local Git
+transaction in its store (an autocommit, or a sync cycle's replay, which rewrites
+changed ticket files) has ended: a read that misses or finds a half-written file
+in the middle asks again once it has, so a live run is never failed for a ticket
+that exists (HS2-9WRDGP).
 `target_provider_unauthorized` means only the target's ticket provider refused its
 credentials. When the peer refuses this machine's pairing itself, the refusal
 names why (HS2-AW2AKF): `target_peer_session_expired` (renew the approval on the

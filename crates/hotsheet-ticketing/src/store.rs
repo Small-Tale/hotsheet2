@@ -1283,6 +1283,16 @@ impl FsStore {
         Ok(true)
     }
 
+    /// HS2-9WRDGP: wait until no local Git transaction (an autocommit, or a sync cycle's
+    /// commit or replay) is running in this store's repository. A replay rewrites each
+    /// changed ticket file by removing it and writing it again, so a read in between misses
+    /// a ticket that exists; once the transaction ends, a read sees its result. Woken by the
+    /// lock's release, never by time. Must not be called while holding that lock. False
+    /// when the store is not a Git work tree or the lock could not be taken.
+    pub fn settle_git_transaction(&self) -> bool {
+        lock_git_transaction(&self.root).is_ok()
+    }
+
     /// Read one ticket by id.
     pub fn read_ticket(&self, id: &Ulid) -> Result<Ticket, StoreError> {
         self.read_ticket_at(&self.ticket_path(id))

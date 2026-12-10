@@ -4,6 +4,8 @@
 //! the only adapter that translates them to ULIDs and delegates to [`crate::ops`].
 
 mod machine_config;
+#[cfg(test)]
+mod settled_read_tests;
 mod source_observation;
 #[cfg(test)]
 mod token_lock_tests;
@@ -1764,6 +1766,10 @@ pub struct GitProvider {
     test_capabilities: Option<ProviderCapabilities>,
     #[cfg(test)]
     before_ticket_lock: BeforeTicketLockHook,
+    /// HS2-9WRDGP: runs once a read has missed, before it waits for the store's Git
+    /// transaction.
+    #[cfg(test)]
+    before_settle: BeforeTicketLockHook,
 }
 
 /// Test-only interleaving point between resolving a ticket and taking the store's ticket
@@ -1807,6 +1813,8 @@ impl GitProvider {
             test_capabilities: None,
             #[cfg(test)]
             before_ticket_lock: BeforeTicketLockHook::default(),
+            #[cfg(test)]
+            before_settle: BeforeTicketLockHook::default(),
         }
     }
 
@@ -1846,6 +1854,13 @@ impl GitProvider {
     #[cfg(test)]
     fn before_next_ticket_lock(&self, hook: impl FnOnce() + Send + 'static) {
         *self.before_ticket_lock.0.lock_or_recover() = Some(Box::new(hook));
+    }
+
+    /// Run `hook` once, the next time a read has missed and is about to wait for the
+    /// store's Git transaction (HS2-9WRDGP).
+    #[cfg(test)]
+    fn before_next_settle(&self, hook: impl FnOnce() + Send + 'static) {
+        *self.before_settle.0.lock_or_recover() = Some(Box::new(hook));
     }
 
     fn ticket(&self, native_id: &str) -> Result<hotsheet_model::Ticket, ProviderError> {
@@ -2056,7 +2071,21 @@ impl TicketProvider for GitProvider {
     }
 
     fn get(&self, native_id: &str) -> Result<ApiTicket, ProviderError> {
-        let ticket = self.ticket(native_id)?;
+        let ticket = match self.ticket(native_id) {
+            // HS2-9WRDGP: a miss during a sync replay is not proof the ticket is gone. The
+            // replay removes and rewrites changed ticket files, and an orchestrator that
+            // read "not found" there failed a live run. A file read half-written fails to
+            // parse the same way. Ask again once the store's Git transaction has ended.
+            Err(missed @ (ProviderError::NotFound { .. } | ProviderError::Store(_))) => {
+                #[cfg(test)]
+                self.before_settle.run();
+                if !self.store.settle_git_transaction() {
+                    return Err(missed);
+                }
+                self.ticket(native_id)?
+            }
+            found => found?,
+        };
         Ok(ApiTicket::from_provider(&ticket, &self.connection_id, None))
     }
 
