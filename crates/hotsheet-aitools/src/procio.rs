@@ -1045,42 +1045,67 @@ mod tests {
         }
     }
 
-    /// HS2-0H7QVV: a stand-in `claude` that ignores SIGTERM starts a tool that forks, calls
-    /// `setsid` and is reparented away before the forced stop. The descendant walk cannot see
-    /// it, so only the stop-scope sweep stops it.
+    /// HS2-R50Y9D: SIGKILLs a stand-in's processes when dropped, so a failing or panicking
+    /// test leaves none of them behind: the stand-in root (it ignores TERM) and the detached
+    /// tool, which leads its own session and so is killed as a group too.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    #[test]
-    fn a_forced_stop_also_kills_a_tool_that_detached_with_setsid() {
-        struct KillOnDrop(Vec<i32>);
-        impl Drop for KillOnDrop {
-            fn drop(&mut self) {
-                for &pid in &self.0 {
-                    // SAFETY: the pid is this test's detached fixture, confirmed alive and
-                    // ours when it was recorded; the guard is disarmed once it is gone.
-                    unsafe {
-                        libc::kill(pid, libc::SIGKILL);
-                    }
+    struct KillOnDrop(Vec<i32>);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            for &pid in &self.0 {
+                // SAFETY: each pid is a fixture process this test started and recorded while
+                // it was alive; the guard is disarmed once they are confirmed gone. A detached
+                // tool leads its own session, so its group id is its pid.
+                unsafe {
+                    libc::kill(-pid, libc::SIGKILL);
+                    libc::kill(pid, libc::SIGKILL);
                 }
             }
         }
+    }
 
-        // The detached tool is this test binary running the sleeper fixture below: macOS hides
-        // the environment of Apple platform binaries such as /bin/sleep from other processes.
-        // HS2-PX5SSJ: the forking parent exits only once the detached child has printed its
-        // pid line and exec'd (the pipe's write end closes on exec), so the shell's `ready`
-        // always comes second. Exiting at once let `ready` win the race on the macOS runner.
+    /// The setsid test's running stand-in: its stream and signals, the two fixture pids and
+    /// the guard that kills them on drop (HS2-R50Y9D).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    struct DetachedStandIn {
+        root: i32,
+        detached: i32,
+        signals: Box<dyn ProcessSignals>,
+        _writer: Box<dyn RpcWriter>,
+        guard: KillOnDrop,
+    }
+
+    /// HS2-0H7QVV: start a stand-in `claude` that ignores SIGTERM and starts a tool that forks,
+    /// calls `setsid` and is reparented away. The detached tool is this test binary running
+    /// the sleeper fixture: macOS hides the environment of Apple platform binaries such as
+    /// /bin/sleep from other processes.
+    ///
+    /// HS2-PX5SSJ: the forking parent exits only once the detached child has printed its pid
+    /// line and exec'd (the pipe's write end closes on exec), so the shell's `ready` always
+    /// comes second.
+    ///
+    /// HS2-R50Y9D: every fixture process is bounded. The root's loop ends once the test
+    /// process that started it is gone, or after two minutes, and the detached sleeper ends
+    /// after 30 s. The returned guard kills both as soon as their pids are known, including
+    /// when the test panics.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn start_detached_stand_in() -> DetachedStandIn {
         let exe = std::env::current_exe().expect("test binary path");
         let child = StreamChild::spawn(
             "sh",
             &[
                 "-c",
-                "trap '' TERM; \
+                "trap '' TERM; parent=$PPID; end=$(( $(date +%s) + 120 )); \
                  perl -MPOSIX -e 'pipe(my $done, my $told) or die; \
                    if (fork) { close $told; <$done>; exit 0 } close $done; \
                    my $sid = POSIX::setsid() or die; \
                    print qq($$ $sid\\n); open STDOUT, q(>), q(/dev/null); exec @ARGV' \
                    \"$FIXTURE_EXE\" --exact procio::tests::stop_scope_sleeper_fixture; \
-                 echo ready; while :; do sleep 1; done",
+                 echo ready; \
+                 while kill -0 \"$parent\" 2>/dev/null && [ \"$(date +%s)\" -lt \"$end\" ]; do \
+                   sleep 1; \
+                 done",
             ],
             Path::new("."),
             &[
@@ -1089,9 +1114,10 @@ mod tests {
             ],
         )
         .expect("spawn stand-in turn");
-        let root = child.id();
-        let mut signals = child.signals();
-        let (_writer, mut reader) = child.into_halves();
+        let root = child.id() as i32;
+        let mut guard = KillOnDrop(vec![root]);
+        let signals = child.signals();
+        let (writer, mut reader) = child.into_halves();
         let line = reader.recv().unwrap().expect("detached pid line");
         let fields: Vec<i32> = line
             .split_whitespace()
@@ -1102,18 +1128,35 @@ mod tests {
             .collect();
         assert_eq!(fields.len(), 2, "expected `<pid> <sid>`, got {line:?}");
         let (detached, session) = (fields[0], fields[1]);
-        let mut cleanup = KillOnDrop(vec![detached]);
+        guard.0.push(detached);
         assert_eq!(detached, session, "the tool leads its own session");
         assert_eq!(reader.recv().unwrap().as_deref(), Some("ready"));
+        DetachedStandIn {
+            root,
+            detached,
+            signals,
+            _writer: writer,
+            guard,
+        }
+    }
+
+    /// HS2-0H7QVV: a stand-in `claude` that ignores SIGTERM starts a tool that forks, calls
+    /// `setsid` and is reparented away before the forced stop. The descendant walk cannot see
+    /// it, so only the stop-scope sweep stops it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_forced_stop_also_kills_a_tool_that_detached_with_setsid() {
+        let mut stand_in = start_detached_stand_in();
+        let (root, detached) = (stand_in.root, stand_in.detached);
         assert!(alive(detached), "the detached tool is running");
         // Its forking parent has exited, so the detached tool is no longer in the tree.
-        let walked = discover_descendants(root).expect("descendant lookup");
+        let walked = discover_descendants(root as u32).expect("descendant lookup");
         assert!(
             !walked.contains(&(detached as u32)),
             "fixture must escape the walk: {walked:?}"
         );
         assert_eq!(
-            stop_process(signals.as_mut(), Duration::from_millis(200)),
+            stop_process(stand_in.signals.as_mut(), Duration::from_millis(200)),
             StopOutcome::Killed
         );
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -1124,7 +1167,61 @@ mod tests {
             !alive(detached),
             "the setsid-detached tool {detached} survived the forced stop"
         );
-        cleanup.0.clear();
+        stand_in.guard.0.clear();
+    }
+
+    /// Set only when the panic fixture below runs as its own test process (HS2-R50Y9D): the
+    /// file it records its fixture pids in.
+    const PANIC_FIXTURE: &str = "HOTSHEET_TEST_R50Y9D_PANIC_PIDS";
+
+    /// HS2-R50Y9D fixture: a no-op in the suite. Run alone with [`PANIC_FIXTURE`] set, it
+    /// starts the stand-in, records both fixture pids, and panics with them still running.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn stand_in_panic_fixture() {
+        let Some(path) = std::env::var_os(PANIC_FIXTURE) else {
+            return;
+        };
+        let stand_in = start_detached_stand_in();
+        std::fs::write(&path, format!("{} {}", stand_in.root, stand_in.detached)).unwrap();
+        panic!("synthetic failure while the fixture is running");
+    }
+
+    /// HS2-R50Y9D: a test that panics while its stand-in and detached tool run leaves neither
+    /// behind; the guard kills them as the panic unwinds. Before the guard, the TERM-ignoring
+    /// root lived forever under launchd.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn hs2_r50y9d_a_panicking_test_leaves_no_fixture_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let pids_file = dir.path().join("pids");
+        let exe = std::env::current_exe().expect("test binary path");
+        let status = std::process::Command::new(&exe)
+            .args(["--exact", "procio::tests::stand_in_panic_fixture"])
+            .env(PANIC_FIXTURE, &pids_file)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .expect("run the panic fixture");
+        assert!(!status.success(), "the fixture test panicked");
+        let recorded = std::fs::read_to_string(&pids_file).expect("fixture pids");
+        let pids: Vec<i32> = recorded
+            .split_whitespace()
+            .map(|pid| pid.parse().unwrap())
+            .collect();
+        assert_eq!(pids.len(), 2, "{recorded}");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while pids.iter().any(|pid| alive(*pid)) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let survivors: Vec<i32> = pids.iter().copied().filter(|pid| alive(*pid)).collect();
+        // A survivor must not outlive this test either.
+        drop(KillOnDrop(survivors.clone()));
+        assert!(
+            survivors.is_empty(),
+            "fixture processes survived a panicking test: {survivors:?}"
+        );
     }
 
     /// What `csrutil status` reports for System Integrity Protection (HS2-PX5SSJ).
