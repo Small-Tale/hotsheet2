@@ -510,6 +510,15 @@ pub struct OrchestratedSession {
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
     pub history: Vec<SessionTransition>,
+    /// HS2-H2VRD5: how many hand-backs this session has had, counted as they are
+    /// recorded. The history keeps only its first and most recent entries, so it cannot
+    /// count them once it is full; this counter never repeats a hand-back cycle.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub hand_backs: u64,
+}
+
+fn is_zero(count: &u64) -> bool {
+    *count == 0
 }
 
 /// What a caller supplies to start a session.
@@ -798,6 +807,9 @@ impl SessionRegistry {
             });
         }
         if let Some(entry) = entry {
+            if entry.control == Some(SessionControl::HandBack) {
+                session.hand_backs += 1;
+            }
             session.history.push(entry);
             // Keep the first entry (how it began) and the most recent ones.
             if session.history.len() > MAX_SESSION_HISTORY {
@@ -884,6 +896,7 @@ fn candidate(
             actor_id,
             control: None,
         }],
+        hand_backs: 0,
     }
 }
 

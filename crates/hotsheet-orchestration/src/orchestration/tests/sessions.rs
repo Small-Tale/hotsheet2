@@ -6,8 +6,8 @@ use hotsheet_model::Ticket;
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::{
     AuditOutcome, CpuCapacity, DenialReason, DiskCapacity, ExternalWork, HostObservation,
-    HostedSessionEvent, HostedSessionRegistry, MachineLimits, MemoryCapacity, Observed,
-    PermissionAction, PermissionAnswer, PermissionState, PolicyBody, RunEventKind,
+    HostedSessionEvent, HostedSessionRegistry, MAX_SESSION_HISTORY, MachineLimits, MemoryCapacity,
+    Observed, PermissionAction, PermissionAnswer, PermissionState, PolicyBody, RunEventKind,
     SafePointBlocker, SessionControl, SessionError, SessionOwner, SessionRole, SessionState,
     SetPolicy, TargetAction, TargetPolicy, ToolAvailability, ToolPolicy, ToolScope,
 };
@@ -3817,6 +3817,106 @@ fn hs2_kr28fs_a_person_hands_a_session_back_only_while_idle_and_permitted() {
         again(&mut tx).unwrap().session.owner,
         SessionOwner::Orchestrator
     );
+}
+
+/// HS2-H2VRD5: the default hand-back operation id comes from a counter persisted with the
+/// session, not from its capped history. Past the history's 32 entries every takeover
+/// cycle still asks under a new id, so an earlier cycle's denial is never replayed.
+#[test]
+fn hs2_h2vrd5_default_hand_back_ids_stay_unique_past_a_full_history() {
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let f = Fixture::new(&[1], &mut tx);
+    let owner = f.m.owner.id.clone();
+    // Target 2 remembers no session start, so every default hand-back asks a person.
+    let asked = permission_request(f.start("op-2", 2, "claude", json!({}), &mut tx));
+    answer(
+        &f.m.runtime,
+        &owner,
+        &asked,
+        PermissionAnswer::AllowOnce,
+        &mut tx,
+    );
+    let sid = f.started("op-2", 2, "claude", &mut tx).session.session_id;
+    let takeover = |tx: &mut Transaction<'_>| {
+        f.m.runtime
+            .session_takeover(
+                &owner,
+                &sid,
+                TakeoverSession { pause: false },
+                Some(&human()),
+                tx,
+            )
+            .unwrap()
+    };
+    let hand_back = |operation_id: Option<&str>, tx: &mut Transaction<'_>| {
+        f.m.runtime.session_hand_back(
+            &owner,
+            &sid,
+            HandBackSession {
+                operation_id: operation_id.map(str::to_owned),
+            },
+            Some(&human()),
+            tx,
+        )
+    };
+    let mut asks = std::collections::BTreeSet::new();
+    for cycle in 0..20 {
+        takeover(&mut tx);
+        let ask = permission_request(hand_back(None, &mut tx));
+        assert!(
+            asks.insert(ask.clone()),
+            "cycle {cycle} asked under an earlier id"
+        );
+        answer(
+            &f.m.runtime,
+            &owner,
+            &ask,
+            PermissionAnswer::AllowOnce,
+            &mut tx,
+        );
+        assert_eq!(
+            hand_back(None, &mut tx).unwrap().session.owner,
+            SessionOwner::Orchestrator
+        );
+    }
+    let session = f.m.runtime.session(&owner, &sid).unwrap();
+    assert_eq!(session.history.len(), MAX_SESSION_HISTORY);
+    assert_eq!(session.hand_backs, 20);
+
+    // A denied cycle stays denied under its own id...
+    takeover(&mut tx);
+    let denied = permission_request(hand_back(None, &mut tx));
+    answer(
+        &f.m.runtime,
+        &owner,
+        &denied,
+        PermissionAnswer::Deny,
+        &mut tx,
+    );
+    assert!(hand_back(None, &mut tx).is_err());
+    // ...the person hands it back another way, and the next takeover asks again.
+    let retry = permission_request(hand_back(Some("hand-back-retry"), &mut tx));
+    answer(
+        &f.m.runtime,
+        &owner,
+        &retry,
+        PermissionAnswer::AllowOnce,
+        &mut tx,
+    );
+    assert_eq!(
+        hand_back(Some("hand-back-retry"), &mut tx)
+            .unwrap()
+            .session
+            .owner,
+        SessionOwner::Orchestrator
+    );
+    takeover(&mut tx);
+    let fresh = permission_request(hand_back(None, &mut tx));
+    assert!(!asks.contains(&fresh) && fresh != denied && fresh != retry);
 }
 
 /// HS2-KR28FS: the hosting half. A person at the host is passed to the orchestrating

@@ -3386,12 +3386,18 @@ fn hand_back_actor(session: &OrchestratedSession) -> String {
 
 /// HS2-KR28FS: one operation id per takeover cycle of a session, so the permission
 /// request a hand-back files is continued by repeating it and a later cycle asks again.
+///
+/// HS2-H2VRD5: the cycle is the session's persisted hand-back counter, not a count of
+/// its capped history, which stops growing once full and would repeat an id (and so
+/// replay that id's earlier denial). A session recorded before the counter takes the
+/// larger of the two, so its earlier ids are not reused either.
 fn hand_back_operation(session: &OrchestratedSession) -> String {
-    let cycle = session
+    let recorded = session
         .history
         .iter()
         .filter(|entry| entry.control == Some(SessionControl::HandBack))
-        .count();
+        .count() as u64;
+    let cycle = session.hand_backs.max(recorded);
     format!("hand-back-{}-{cycle}", session.session_id)
 }
 

@@ -937,6 +937,7 @@ fn session(n: u128, state: SessionState) -> OrchestratedSession {
         created_at_ms: 1,
         updated_at_ms: 1,
         history: Vec::new(),
+        hand_backs: 0,
     }
 }
 
