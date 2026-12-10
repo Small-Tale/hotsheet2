@@ -217,6 +217,36 @@ describe('notification settings controller (HS2-DPBJJA)', () => {
     expect(fake.config.rules).toEqual([expect.objectContaining({ id: 'docs', filter: { tags: ['release'], views } })]);
   });
 
+  it('HS2-HKVVQQ editing a disabled rule keeps it disabled; editing an enabled one keeps it on', async () => {
+    const fake = fakeApi();
+    const settings = createNotificationSettings({ api: () => fake.api });
+    await settings.refresh();
+    await addPhone(settings);
+    const rule = (id: string, enabled: boolean) => ({
+      id,
+      events: ['ticket.blocked'],
+      channels: ['phone'],
+      enabled,
+      cooldown_seconds: 0,
+    });
+    fake.config.rules = [rule('quiet-builds', false), rule('loud', true)];
+    await settings.refresh();
+    settings.openRuleEditor('quiet-builds');
+    await settings.saveRule({ [RULE_FIELD.tags]: 'ci' }, ['ticket.blocked'], ['phone']);
+    settings.openRuleEditor('loud');
+    await settings.saveRule({ [RULE_FIELD.tags]: 'ci' }, ['ticket.blocked'], ['phone']);
+    expect(fake.config.rules).toEqual([
+      expect.objectContaining({ id: 'quiet-builds', enabled: false, filter: { tags: ['ci'] } }),
+      expect.objectContaining({ id: 'loud', enabled: true, filter: { tags: ['ci'] } }),
+    ]);
+    // A new rule starts on.
+    settings.openRuleEditor();
+    await settings.saveRule({ [RULE_FIELD.label]: 'Fresh' }, ['ticket.blocked'], ['phone']);
+    expect(fake.config.rules.find((item) => item.id !== 'quiet-builds' && item.id !== 'loud')).toMatchObject({
+      enabled: true,
+    });
+  });
+
   it('offers open projects saved views and saves the checked ones (HS2-DNQFB8)', async () => {
     const fake = fakeApi();
     const settings = createNotificationSettings({

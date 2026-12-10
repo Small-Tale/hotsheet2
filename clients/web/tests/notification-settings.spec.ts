@@ -328,6 +328,47 @@ test('chooses saved views, categories, and priorities in the rule dialog', async
   }
 });
 
+// HS2-HKVVQQ: a rule made disabled headless (`notify rule add … --disabled`) stays disabled when its filter
+// is edited in App Settings → Notifications; saving the edit never turns it back on.
+test('editing a disabled rule keeps it disabled', async ({ page }) => {
+  const server = await realTicketServer();
+  try {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await installTerminalFixture(page);
+    await routeNotifierApi(page, server);
+    await server.request('/notification-channels/desk-voice', 'PUT', {
+      notifier: 'speak',
+      label: 'Desk Voice',
+      settings: { command: ['true'] },
+    });
+    await server.request('/notification-rules/quiet-builds', 'PUT', {
+      events: ['ticket.blocked'],
+      channels: ['desk-voice'],
+      enabled: false,
+    });
+    const rule = async () =>
+      (
+        await server.request<{ rules: { id: string; enabled: boolean; filter?: RuleFilter }[] }>('/notification-config')
+      ).rules.find((item) => item.id === 'quiet-builds');
+    expect((await rule())?.enabled).toBe(false);
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Notifications', exact: true }).click();
+    const settings = page.locator('[data-component="notification-settings"]');
+    await expect(settings.getByText('Desk Voice').first()).toBeVisible();
+    await rowMenu(page, 'Blocked', 'Edit…');
+    const edit = page.getByRole('dialog', { name: 'Edit Rule' });
+    await edit.getByLabel('Categories').fill('bug');
+    await edit.getByRole('button', { name: 'Save Rule' }).click();
+    await expect(edit).toBeHidden();
+    await expect.poll(async () => (await rule())?.filter).toEqual({ categories: ['bug'] });
+    expect((await rule())?.enabled).toBe(false);
+  } finally {
+    await server.stop(page);
+  }
+});
+
 interface QuietConfig {
   channels: { id: string; quiet_hours?: Record<string, unknown> }[];
 }

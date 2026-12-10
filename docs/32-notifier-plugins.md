@@ -838,6 +838,8 @@ Saved Views** lists every open project's saved views ("Project · View"); checki
 matches any of them (HS2-DNQFB8). A view the rule names that no open project offers, such as
 one set from the CLI for a closed project, stays listed by its `checkout/view` id, so editing
 keeps or removes it deliberately. The rule summary lists categories, priorities, and views.
+Saving an edited rule keeps its enabled or disabled state, as an edited channel does; a new
+rule starts enabled (HS2-HKVVQQ).
 
 **Saving and refresh.** Both dialogs submit explicitly, because the server validates the
 whole channel or rule. A refusal stays in the dialog with its reason. A second Save while

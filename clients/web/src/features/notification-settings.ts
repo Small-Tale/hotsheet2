@@ -286,8 +286,9 @@ export function createNotificationSettings(dependencies: {
     const editor = ruleEditor.value,
       api = dependencies.api();
     if (!editor || editor.busy || !api) return;
-    const kept = editor.id ? config.value?.rules.find((item) => item.id === editor.id)?.filter : undefined;
-    const rule = ruleFromForm(values, events, channels, kept, views);
+    const existing = editor.id ? config.value?.rules.find((item) => item.id === editor.id) : undefined;
+    // HS2-HKVVQQ: saving an edit never turns a disabled rule back on.
+    const rule = ruleFromForm(values, events, channels, existing?.filter, views, existing?.enabled ?? true);
     if ('error' in rule) {
       ruleEditor.value = { ...editor, error: rule.error };
       return;

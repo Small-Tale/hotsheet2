@@ -309,6 +309,8 @@ export function ruleFromForm(
   channelValues: readonly string[],
   kept?: NotificationRuleFilter,
   viewValues?: readonly string[],
+  /** HS2-HKVVQQ: an edited rule keeps its own on/off state, as an edited channel does; a new one is on. */
+  enabled = true,
 ): Omit<NotificationRule, 'id'> | { error: string } {
   if (eventValues.length === 0) return { error: 'Choose at least one event.' };
   if (channelValues.length === 0) return { error: 'Choose at least one channel.' };
@@ -337,7 +339,7 @@ export function ruleFromForm(
   return {
     events: [...eventValues],
     channels: [...channelValues],
-    enabled: true,
+    enabled,
     filter: Object.keys(filter).length ? filter : undefined,
     cooldown_seconds: cooldown,
   };

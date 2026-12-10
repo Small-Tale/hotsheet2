@@ -208,6 +208,12 @@ describe('rules (HS2-DPBJJA)', () => {
     });
   });
 
+  it("HS2-HKVVQQ keeps an edited rule's enabled state and turns a new rule on", () => {
+    expect(ruleFromForm({}, ['digest'], ['phone'], undefined, undefined, false)).toMatchObject({ enabled: false });
+    expect(ruleFromForm({}, ['digest'], ['phone'], undefined, undefined, true)).toMatchObject({ enabled: true });
+    expect(ruleFromForm({}, ['digest'], ['phone'])).toMatchObject({ enabled: true });
+  });
+
   it('keeps filters the form does not show when a rule is edited (HS2-G8NXNC)', () => {
     const kept = {
       tags: ['old'],
