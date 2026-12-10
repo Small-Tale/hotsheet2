@@ -273,9 +273,16 @@ describe('application shell components', () => {
     expect(css).toMatch(/\.app-shell \{[^}]*min-height: remify\(600px\)/);
     // The desktop host enforces the floor's height instead of clipping the shell's bottom (HS2-K0DMGD);
     // narrow windows take the phone layout, so its minimum width stays phone-sized.
+    // HS2-Z83JCD: since HS2-Z2ZZ40 the numbers live in window_floor.rs, and lib.rs passes them once and
+    // raises the frame floor by the macOS title bar's height so the content itself keeps 600 px.
     const tauri = readFileSync(new URL('../../src-tauri/src/lib.rs', import.meta.url), 'utf8');
-    expect(tauri.match(/\.min_inner_size\(([\d.]+), ([\d.]+)\)/g)).toHaveLength(1);
-    expect(tauri).toMatch(/\.min_inner_size\(360\.0, 600\.0\)/);
+    const floor = readFileSync(new URL('../../src-tauri/src/window_floor.rs', import.meta.url), 'utf8');
+    expect(floor).toMatch(/pub const MIN_INNER_WIDTH: f64 = 360\.0;/);
+    expect(floor).toMatch(/pub const MIN_INNER_HEIGHT: f64 = 600\.0;/);
+    expect(tauri.match(/\.min_inner_size\(/g)).toHaveLength(1);
+    expect(tauri).toMatch(/\.min_inner_size\(MIN_INNER_WIDTH, MIN_INNER_HEIGHT\)/);
+    expect(tauri).toMatch(/set_min_size\(Some\(tauri::LogicalSize::new\(MIN_INNER_WIDTH, height\)\)\)/);
+    expect(tauri).toMatch(/let height = min_frame_height\(/);
     expect(productionCss).not.toContain('overflow: clip');
     // Phones are exempt from the desktop floor, so a short phone window stays inside the locked viewport.
     expect(css).toMatch(/\.app-shell\[data-mobile='true'\] \{[^}]*min-width: 0;[^}]*min-height: 0;/);
