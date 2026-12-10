@@ -334,9 +334,18 @@ fn acquire_ticket(
                 .is_some_and(|entry| entry.allows_rebind(&attempt, worker));
         claim_release::acquire(&gate.cas, identity, marker, now_ms, fresh || provisional)
     } else if fresh {
-        gate.cas
-            .acquire(&GitRefCas::ticket_ref(&ticket.id), marker, now_ms)
-            .map(TicketAcquisition::Claim)
+        let refname = GitRefCas::ticket_ref(&ticket.id);
+        match gate.cas.acquire_tracked(&refname, marker, now_ms) {
+            // HS2-32EZ8T: a push was attempted and not confirmed, so the remote may hold
+            // this attempt's marker while the frontmatter is never written. Withdraw it, and
+            // take no provisional claim beside a marker the remote may hold.
+            (Err(error), true) => {
+                return Err(withdraw_unconfirmed(
+                    gate, ticket, &refname, &attempt, &error,
+                ));
+            }
+            (result, _) => result.map(TicketAcquisition::Claim),
+        }
     } else {
         let refname = GitRefCas::ticket_ref(&ticket.id);
         gate.cas.read(&refname).and_then(|current| {
@@ -371,6 +380,35 @@ fn acquire_ticket(
         }
         Err(error) => offline(store, gate, ticket, &attempt, worker, error, fresh),
     }
+}
+
+/// HS2-32EZ8T: after a claim push that was attempted but not confirmed, delete this
+/// attempt's own marker (the release checks the claim id under a lease, so it never removes
+/// another claim), read the ref back, and say what was found.
+fn withdraw_unconfirmed(
+    gate: &TicketGate,
+    ticket: &Ticket,
+    refname: &str,
+    attempt: &Ulid,
+    error: &CasError,
+) -> StoreError {
+    let claim_id = attempt.to_string();
+    let released = gate.cas.release(refname, &claim_id);
+    // Read back: a deletion whose answer was lost may still have applied.
+    let found = match (gate.cas.read(refname), released) {
+        (Ok(Some((_, marker))), _) if marker.claim_id == claim_id => {
+            "this attempt's marker is still on the remote and lapses at its lease"
+        }
+        (Ok(_), Ok(false)) => "the remote holds no marker of this attempt",
+        (Ok(_), _) => "this attempt's marker was withdrawn",
+        (Err(_), _) => {
+            "the remote could not be read back; any marker of this attempt lapses at its lease"
+        }
+    };
+    StoreError::ClaimBackendUnreachable(format!(
+        "{}: the claim push to '{}' was not confirmed ({error}); nothing was claimed and {found}",
+        ticket.slug, gate.configuration
+    ))
 }
 
 /// Extend the backend claim of `worker`'s attempt to `lease`.

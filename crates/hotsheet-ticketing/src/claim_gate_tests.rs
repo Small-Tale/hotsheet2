@@ -510,6 +510,117 @@ fn hs2_wjf0d8_renew_and_release_mirror_the_marker_and_terminal_states_release_it
     );
 }
 
+/// HS2-32EZ8T: a receiver that applies the push and then fails, or fails without applying.
+#[cfg(unix)]
+fn lose_push_reply(f: &Fleet, store: &FsStore, publish: bool) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let wrapper = f._dir.path().join("unreliable-receive-pack");
+    let receive = if publish {
+        "git receive-pack \"$@\" || exit $?\n"
+    } else {
+        ""
+    };
+    std::fs::write(&wrapper, format!("#!/bin/sh\n{receive}exit 42\n")).unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    git(
+        store.root(),
+        &[
+            "config",
+            "remote.origin.receivepack",
+            wrapper.to_str().unwrap(),
+        ],
+    );
+}
+
+#[cfg(unix)]
+fn restore_push(store: &FsStore) {
+    git(
+        store.root(),
+        &["config", "--unset", "remote.origin.receivepack"],
+    );
+}
+
+/// HS2-32EZ8T: a store whose metadata predates the instance id takes the single-ref claim
+/// path (no paired attempt record). Bind it by its Git connection id instead.
+#[cfg(unix)]
+fn legacy_single_ref(f: &Fleet, offline: OfflinePolicy) {
+    let path = f.a.root().join(STORE_METADATA_FILE);
+    let mut meta: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    meta.as_object_mut().unwrap().remove("instanceId");
+    std::fs::write(&path, serde_json::to_string_pretty(&meta).unwrap()).unwrap();
+    assert!(f.a.metadata().unwrap().instance_id.is_none());
+    let source = crate::provider::git_connection_id(&f.a);
+    Scope::Project {
+        root: f.a.root().to_path_buf(),
+    }
+    .update(|r| {
+        let mut config = BackendConfiguration::new("legacy", BackendKind::GitRef)?;
+        config.offline = offline;
+        r.upsert_configuration(config)?;
+        r.bind_source(&source, "legacy");
+        Ok(())
+    })
+    .unwrap();
+    assert!(ticket_gate(&f.a).unwrap().is_some());
+}
+
+/// HS2-32EZ8T: a ticket claim push that the receiver applied, or did not, but whose answer
+/// was a failure. The single-ref path (a store without an instance id) withdraws its own
+/// marker and takes no provisional claim; the paired path reads both refs back, so an
+/// applied push is the claim and an unapplied one leaves nothing.
+#[cfg(unix)]
+#[test]
+fn hs2_32ez8t_an_unconfirmed_claim_push_leaves_no_orphaned_marker() {
+    for legacy in [true, false] {
+        for (publish, offline) in [
+            (true, OfflinePolicy::FailClosed),
+            (true, OfflinePolicy::Provisional),
+            (false, OfflinePolicy::FailClosed),
+            (false, OfflinePolicy::Provisional),
+        ] {
+            let case = format!("legacy={legacy} publish={publish} {offline:?}");
+            let f = fleet(1, offline);
+            if legacy {
+                legacy_single_ref(&f, offline);
+            }
+            let id = f.tickets[0];
+            lose_push_reply(&f, &f.a, publish);
+            let result = claim(&f.a, &id, "worker-a");
+            restore_push(&f.a);
+            let local = f.a.read_ticket(&id).unwrap();
+            assert!(
+                provisional_claims(&f.a).is_empty(),
+                "{case}: no provisional claim"
+            );
+            if !legacy && publish {
+                // The paired update applied: read back, it is this claim.
+                let claimed = result.unwrap();
+                let attempt = attempt_id(&claimed, "worker-a").unwrap().to_string();
+                assert_eq!(marker(&f, &id).unwrap().claim_id, attempt, "{case}");
+                continue;
+            }
+            assert!(
+                matches!(
+                    result,
+                    Err(OpError::Store(StoreError::ClaimBackendUnreachable(_)))
+                ),
+                "{case}: {result:?}"
+            );
+            assert!(
+                marker(&f, &id).is_none(),
+                "{case}: the remote keeps no marker of the failed claim"
+            );
+            assert!(local.claimed_by.is_none(), "{case}: nothing was claimed");
+            // The ticket can be claimed at once rather than after the lease.
+            let claimed = claim(&f.a, &id, "worker-a").unwrap();
+            let attempt = attempt_id(&claimed, "worker-a").unwrap().to_string();
+            assert_eq!(marker(&f, &id).unwrap().claim_id, attempt, "{case}");
+        }
+    }
+}
+
 #[test]
 fn hs2_0jg1s0_moving_a_claimed_ticket_between_bound_stores_ends_the_claim_on_both_sides() {
     let source = fleet(1, OfflinePolicy::FailClosed);

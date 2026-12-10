@@ -556,15 +556,16 @@ hosted `/checkouts/{checkout}/target-claims` route and orchestration runs, coord
 assignments, workers, and claim-next (which skips a ticket another machine holds and
 takes the next one).
 
-| Event                                   | Effect                                                                                                                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Claim, marker free or lapsed            | The marker is pushed for the new claim attempt (the claim event's id), then the frontmatter is written                                                 |
-| Claim, another machine holds it         | Refused as `WrongWorker` naming the holder; the local ticket is repaired to name the holder with the marker's claim id                                 |
-| Renew                                   | The attempt's marker is extended; a missing marker can be acquired by a recorded provisional attempt that has never been admitted                      |
-| Renew after losing the ticket           | Refused naming the holder, and the local ticket is repaired. A worker whose own claim a merge overwrote in the frontmatter is restored from the marker |
-| Release, completion, any terminal state | The write that ends the claim deletes the attempt's marker (best effort; a marker left behind lapses at its lease)                                     |
-| Move to another store                   | Ends the claim like a terminal state: the source marker is deleted and the destination copy starts unclaimed (HS2-0JG1S0)                              |
-| Sync that pulled                        | Every live claim this host holds is checked against its marker; one another machine holds is repaired and recorded as a conflict                       |
+| Event                                   | Effect                                                                                                                                                                                                                                            |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claim, marker free or lapsed            | The marker is pushed for the new claim attempt (the claim event's id), then the frontmatter is written                                                                                                                                            |
+| Claim, another machine holds it         | Refused as `WrongWorker` naming the holder; the local ticket is repaired to name the holder with the marker's claim id                                                                                                                            |
+| Renew                                   | The attempt's marker is extended; a missing marker can be acquired by a recorded provisional attempt that has never been admitted                                                                                                                 |
+| Renew after losing the ticket           | Refused naming the holder, and the local ticket is repaired. A worker whose own claim a merge overwrote in the frontmatter is restored from the marker                                                                                            |
+| Release, completion, any terminal state | The write that ends the claim deletes the attempt's marker (best effort; a marker left behind lapses at its lease)                                                                                                                                |
+| Move to another store                   | Ends the claim like a terminal state: the source marker is deleted and the destination copy starts unclaimed (HS2-0JG1S0)                                                                                                                         |
+| Claim, push not confirmed               | A store with an instance id reads its paired attempt refs back: an applied push is the claim, and anything else claims nothing. A store without one deletes its own marker and reads the ref back. Neither takes a provisional claim (HS2-32EZ8T) |
+| Sync that pulled                        | Every live claim this host holds is checked against its marker; one another machine holds is repaired and recorded as a conflict                                                                                                                  |
 
 **Automatic cleanup (HS2-XKAMKG).** The store operation accepts the exact claim
 attempt. It requires an identified Git store, one resolved URL for both reads
