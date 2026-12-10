@@ -920,7 +920,9 @@ the public Job snapshot, feed, or ticket outcome.
 under a per-Job lock; overlapping requests cannot execute it twice. A durable
 attempt marker prevents replaying an uncertain attempt after the cancelling
 CLI dies. Hook failure, timeout or uncertainty clears the request and records
-a fixed `cancel_failure` while preserving the active status. A later explicit
+a fixed `cancel_failure` while preserving the active status. Recording it is not
+a producer report, so it leaves the lease unrenewed: a Stalled Job stays Stalled and
+still becomes `lost` on its original schedule (HS2-FTC4FX). A later explicit
 request can retry. Hook output is discarded. A finished cancelled Job accepts
 repeat cancellation. Jobs without a declared cancel capability refuse it.
 Watch cancellation remains the monitor's provider operation.

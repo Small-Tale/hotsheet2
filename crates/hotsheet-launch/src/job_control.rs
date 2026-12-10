@@ -1,7 +1,7 @@
 //! Private reported-producer cancellation shared by CLI and server (HS2-WPFWS8).
 use crate::job_process::GuardedChild;
 use anyhow::{Context, Result, bail};
-use hotsheet_jobs::{Job, JobStore, JobUpdate, Outcome};
+use hotsheet_jobs::{Job, JobStore, Outcome};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -80,6 +80,9 @@ fn save_control(path: &Path, control: &ReportedControl) -> Result<()> {
     Ok(())
 }
 
+/// The fixed failure summary of a producer cancel hook that failed or timed out.
+pub const CANCEL_FAILED_SUMMARY: &str = "Producer cancellation failed or could not be confirmed";
+
 pub fn cancel_reported(store: &JobStore, checkout: &str, id: &str) -> Result<Job> {
     if store.get(checkout, id)?.kind.family != hotsheet_jobs::ProducerFamily::Reported {
         bail!("cancellation control is only available for reported Jobs");
@@ -142,17 +145,9 @@ pub fn cancel_reported(store: &JobStore, checkout: &str, id: &str) -> Result<Job
         )?)
     } else {
         // Hook errors may contain command arguments or local output. Keep only a fixed summary.
-        Ok(store.update(
-            checkout,
-            id,
-            &token,
-            JobUpdate {
-                cancel_failed: Some(
-                    "Producer cancellation failed or could not be confirmed".into(),
-                ),
-                ..JobUpdate::default()
-            },
-        )?)
+        // The server records it for the producer without renewing the producer's lease, so a
+        // dead producer's Job keeps reading Stalled and still becomes lost (HS2-FTC4FX).
+        Ok(store.record_cancel_failure(checkout, id, &token, CANCEL_FAILED_SUMMARY)?)
     }
 }
 

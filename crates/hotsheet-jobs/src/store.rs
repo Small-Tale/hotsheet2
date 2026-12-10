@@ -688,6 +688,34 @@ impl JobStore {
         })
     }
 
+    /// Record that a requested cancellation failed, on behalf of the producer, without
+    /// counting as a producer report (HS2-FTC4FX, docs/33 §33.1-§33.2). The request clears
+    /// and the failure is stored, but the lease and report sequence stay as they were: a
+    /// Stalled Job stays Stalled and still becomes `lost` on its original schedule, and a
+    /// live producer keeps the expiry it last renewed. A producer reporting its own failed
+    /// cancel uses [`JobStore::update`], which renews like any report.
+    pub fn record_cancel_failure(
+        &self,
+        checkout_id: &str,
+        job_id: &str,
+        token: &LeaseToken,
+        reason: &str,
+    ) -> Result<Job, JobError> {
+        model::optional_text("cancel_failed", Some(reason), MAX_SUMMARY)?;
+        self.mutate(checkout_id, job_id, |job, _| {
+            verify_token(job, token)?;
+            if !job.status.is_active() {
+                return Err(JobError::NotActive(job.status));
+            }
+            if job.cancel_requested_ms.is_none() && job.cancel_failure.as_deref() == Some(reason) {
+                return Ok(Saved::Unchanged);
+            }
+            job.cancel_requested_ms = None;
+            job.cancel_failure = Some(reason.to_owned());
+            Ok(Saved::Changed)
+        })
+    }
+
     /// Report the outcome. The outcome is immutable: an identical repeat from the same
     /// lease is accepted as a no-op, and any different repeat is a rejected transition.
     pub fn finish(

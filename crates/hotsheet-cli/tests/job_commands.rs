@@ -462,6 +462,8 @@ mod processes {
             assert_eq!(cancelled["status"], "running");
             assert!(cancelled["cancel_requested_ms"].is_null());
             assert!(cancelled["cancel_failure"].is_string());
+            // HS2-FTC4FX: recording the failure is not a producer report, so it never renews.
+            assert_eq!(cancelled["lease"]["expires_ms"], job["lease"]["expires_ms"]);
         }
     }
 

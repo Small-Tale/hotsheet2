@@ -1445,3 +1445,120 @@ fn a_released_lease_reads_as_stalled_and_hands_a_watch_job_over_at_once() {
         JobError::NotActive(Status::Succeeded)
     ));
 }
+
+/// HS2-FTC4FX: the server records a failed cancel hook for a reported Job's producer. It is
+/// not a producer report, so it must not renew the lease of a producer that may be dead.
+#[test]
+fn hs2_ftc4fx_a_recorded_cancel_failure_keeps_a_stalled_job_on_its_lost_schedule() {
+    let fx = fixture();
+    let job = fx.create(ProducerFamily::Reported);
+    let token = fx.start(&job.id, "producer-a");
+    let now = || fx.store.now_ms();
+    let expires = fx.get(&job.id).lease.unwrap().expires_ms;
+    fx.store.request_cancel(CHECKOUT, &job.id).unwrap();
+
+    // The producer crashed: its lease runs out and the Job reads Stalled.
+    fx.clock.advance(LEASE_MS + 1);
+    assert_eq!(fx.get(&job.id).liveness(now()), Liveness::Stalled);
+    let deadline = fx.store.maintenance_deadline(&fx.get(&job.id), &NoProbe);
+    assert_eq!(deadline, Some(expires + LOST_AFTER_MS));
+
+    let recorded = fx
+        .store
+        .record_cancel_failure(CHECKOUT, &job.id, &token, "hook failed")
+        .unwrap();
+    assert_eq!(recorded.status, Status::Running);
+    assert_eq!(recorded.cancel_requested_ms, None);
+    assert_eq!(recorded.cancel_failure.as_deref(), Some("hook failed"));
+    assert_eq!(recorded.lease.as_ref().unwrap().expires_ms, expires);
+    assert_eq!(recorded.liveness(now()), Liveness::Stalled);
+    assert_eq!(fx.store.maintenance_deadline(&recorded, &NoProbe), deadline);
+
+    // Repeated failed cancels never push lost detection back.
+    for _ in 0..3 {
+        fx.store.request_cancel(CHECKOUT, &job.id).unwrap();
+        fx.store
+            .record_cancel_failure(CHECKOUT, &job.id, &token, "hook failed")
+            .unwrap();
+        assert_eq!(fx.get(&job.id).lease.unwrap().expires_ms, expires);
+    }
+
+    // Lost exactly at the original deadline: not a millisecond before.
+    fx.clock.set(expires + LOST_AFTER_MS - 1);
+    assert!(
+        fx.store
+            .reconcile(CHECKOUT, &NoProbe)
+            .unwrap()
+            .lost
+            .is_empty()
+    );
+    fx.clock.set(expires + LOST_AFTER_MS);
+    assert_eq!(
+        fx.store.reconcile(CHECKOUT, &NoProbe).unwrap().lost,
+        vec![job.id.clone()]
+    );
+    assert_eq!(fx.get(&job.id).status, Status::Lost);
+}
+
+#[test]
+fn hs2_ftc4fx_a_recorded_cancel_failure_leaves_a_live_producer_lease_as_it_renewed_it() {
+    let fx = fixture();
+    let job = fx.create(ProducerFamily::Reported);
+    let token = fx.start(&job.id, "producer-a");
+    fx.store
+        .update(
+            CHECKOUT,
+            &job.id,
+            &token,
+            JobUpdate {
+                report_seq: Some(7),
+                ..JobUpdate::default()
+            },
+        )
+        .unwrap();
+    let before = fx.get(&job.id).lease.unwrap();
+    fx.store.request_cancel(CHECKOUT, &job.id).unwrap();
+    fx.clock.advance(LEASE_MS / 2);
+    let recorded = fx
+        .store
+        .record_cancel_failure(CHECKOUT, &job.id, &token, "hook failed")
+        .unwrap();
+    assert_eq!(recorded.lease.as_ref(), Some(&before));
+    assert_eq!(recorded.liveness(fx.store.now_ms()), Liveness::Live);
+    // The producer's own report still renews, and its sequence still advances from 7.
+    let renewed = fx
+        .store
+        .update(
+            CHECKOUT,
+            &job.id,
+            &token,
+            JobUpdate {
+                report_seq: Some(8),
+                ..JobUpdate::default()
+            },
+        )
+        .unwrap();
+    assert!(renewed.lease.as_ref().unwrap().expires_ms > before.expires_ms);
+}
+
+#[test]
+fn hs2_ftc4fx_a_recorded_cancel_failure_needs_the_current_lease_and_an_active_job() {
+    let fx = fixture();
+    let job = fx.create(ProducerFamily::Reported);
+    let token = fx.start(&job.id, "producer-a");
+    let mut stale = token.clone();
+    stale.generation += 1;
+    assert!(matches!(
+        fx.store
+            .record_cancel_failure(CHECKOUT, &job.id, &stale, "hook failed")
+            .unwrap_err(),
+        JobError::StaleLease { .. }
+    ));
+    fx.lose();
+    assert!(matches!(
+        fx.store
+            .record_cancel_failure(CHECKOUT, &job.id, &token, "hook failed")
+            .unwrap_err(),
+        JobError::NotActive(Status::Lost)
+    ));
+}
