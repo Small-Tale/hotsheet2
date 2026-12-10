@@ -496,8 +496,11 @@ again.
   access CA membership gave it, so one change locks no other device out. `cert role` keeps its
   explicit switch to ACL mode.
 - **Concurrent writers.** Every change to the material (issue, role, revoke, request, approve,
-  collect, retire, host renewal) holds an exclusive lock on `<tls dir>/.lock`, and each file is
-  replaced atomically, so the CLI and the server never lose each other's update.
+  collect, retire, host renewal, and initialization) holds an exclusive lock on
+  `<tls dir>/.lock`, and each file is replaced atomically, so the CLI and the server never lose
+  each other's update. Readers of a certificate with its key take the same lock: the listener
+  loads and reloads the host leaf and key together, and `cert export` reads a waiting key with
+  its leaf, so neither pairs one renewal's certificate with another's key (HS2-0BK2SB).
 - **The host certificate.** Renew Certificate on the Host Certificate row,
   `hotsheet-cli cert renew-host` or `POST /remote-auth/owner/host-certificate/renew` re-signs the
   leaf with the same CA and names. Devices trust the CA, so they keep working. The mTLS listener

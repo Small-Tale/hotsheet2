@@ -65,8 +65,11 @@ pub fn build_server_config(paths: &Paths) -> anyhow::Result<rustls::ServerConfig
 /// HS2-MSXYJN: the host leaf, re-read when `cert renew-host` or App Settings replaces it, so
 /// a renewal applies on the next handshake without a restart. Each handshake costs two file
 /// stats; a pair that fails to load or does not match keeps the last good one.
+/// HS2-0BK2SB: every load reads the pair under the material lock, so it never meets a renewal
+/// between its key and its leaf.
 #[derive(Debug)]
 struct ReloadingServerCert {
+    dir: std::path::PathBuf,
     cert: std::path::PathBuf,
     key: std::path::PathBuf,
     loaded: std::sync::Mutex<(FileStamps, Arc<rustls::sign::CertifiedKey>)>,
@@ -78,8 +81,9 @@ impl ReloadingServerCert {
     fn open(paths: &Paths) -> anyhow::Result<Self> {
         let (cert, key) = (paths.server_cert(), paths.server_key());
         let stamps = file_stamps(&cert, &key);
-        let loaded = certified_key(&cert, &key)?;
+        let loaded = certified_key(paths)?;
         Ok(Self {
+            dir: paths.dir.clone(),
             cert,
             key,
             loaded: std::sync::Mutex::new((stamps, loaded)),
@@ -95,14 +99,27 @@ fn file_stamps(cert: &std::path::Path, key: &std::path::Path) -> FileStamps {
     })
 }
 
-fn certified_key(
-    cert: &std::path::Path,
-    key: &std::path::Path,
-) -> anyhow::Result<Arc<rustls::sign::CertifiedKey>> {
-    let signing = rustls::crypto::aws_lc_rs::sign::any_supported_type(&load_key(key)?)?;
-    let certified = rustls::sign::CertifiedKey::new(load_certs(cert)?, signing);
+fn certified_key(paths: &Paths) -> anyhow::Result<Arc<rustls::sign::CertifiedKey>> {
+    let (certs, key) = server_pair(paths)?;
+    let signing = rustls::crypto::aws_lc_rs::sign::any_supported_type(&key)?;
+    let certified = rustls::sign::CertifiedKey::new(certs, signing);
     certified.keys_match()?;
     Ok(Arc::new(certified))
+}
+
+/// The host leaf chain and its key, read together under the material lock (HS2-0BK2SB).
+fn server_pair(
+    paths: &Paths,
+) -> anyhow::Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)> {
+    let pair = hotsheet_tls::read_server_pair(paths)?;
+    let certs =
+        rustls_pemfile::certs(&mut pair.cert_pem.as_bytes()).collect::<Result<Vec<_>, _>>()?;
+    if certs.is_empty() {
+        anyhow::bail!("no certificate in {}", paths.server_cert().display());
+    }
+    let key = rustls_pemfile::private_key(&mut pair.key_pem.expose().as_bytes())?
+        .ok_or_else(|| anyhow::anyhow!("no private key in {}", paths.server_key().display()))?;
+    Ok((certs, key))
 }
 
 impl rustls::server::ResolvesServerCert for ReloadingServerCert {
@@ -116,7 +133,7 @@ impl rustls::server::ResolvesServerCert for ReloadingServerCert {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let stamps = file_stamps(&self.cert, &self.key);
         if stamps != loaded.0
-            && let Ok(next) = certified_key(&self.cert, &self.key)
+            && let Ok(next) = certified_key(&Paths::at(&self.dir))
         {
             *loaded = (stamps, next);
         }
@@ -131,12 +148,10 @@ pub fn build_https_server_config(paths: &Paths) -> anyhow::Result<rustls::Server
         anyhow::bail!("TLS not initialized for this store — run `hotsheet-cli cert init` first");
     }
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let (certs, key) = server_pair(paths)?;
     let mut config = rustls::ServerConfig::builder()
         .with_no_client_auth()
-        .with_single_cert(
-            load_certs(&paths.server_cert())?,
-            load_key(&paths.server_key())?,
-        )?;
+        .with_single_cert(certs, key)?;
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(config)
 }
@@ -545,12 +560,6 @@ fn load_certs(path: &std::path::Path) -> anyhow::Result<Vec<CertificateDer<'stat
         anyhow::bail!("no certificate in {}", path.display());
     }
     Ok(certs)
-}
-
-fn load_key(path: &std::path::Path) -> anyhow::Result<PrivateKeyDer<'static>> {
-    let mut reader = BufReader::new(File::open(path)?);
-    rustls_pemfile::private_key(&mut reader)?
-        .ok_or_else(|| anyhow::anyhow!("no private key in {}", path.display()))
 }
 
 #[cfg(test)]

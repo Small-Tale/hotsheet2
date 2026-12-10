@@ -514,6 +514,11 @@ fn fetch_renewal_unlocked(
 /// The host's export of an approved renewal, for a device that can no longer collect it
 /// itself (its leaf expired). The caller hands it over privately.
 pub fn export_renewal(paths: &Paths, name: &str) -> Result<DeviceCert, TlsError> {
+    // HS2-0BK2SB: locked, so the waiting key and the leaf come from the same approval.
+    crate::with_lock(paths, || export_renewal_unlocked(paths, name))
+}
+
+fn export_renewal_unlocked(paths: &Paths, name: &str) -> Result<DeviceCert, TlsError> {
     let approved = load(paths)?
         .devices
         .get(name)

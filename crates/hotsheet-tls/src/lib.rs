@@ -133,7 +133,17 @@ pub fn init_ca(paths: &Paths, hosts: &[String]) -> Result<(), TlsError> {
         return Err(TlsError::AlreadyInitialized(paths.ca_cert()));
     }
     std::fs::create_dir_all(&paths.dir)?;
+    // HS2-0BK2SB: under the material lock and checked again inside it, so a concurrent
+    // initialization finds the first CA rather than overwriting half of it.
+    with_lock(paths, || {
+        if paths.ca_cert().exists() {
+            return Err(TlsError::AlreadyInitialized(paths.ca_cert()));
+        }
+        init_ca_unlocked(paths, hosts)
+    })
+}
 
+fn init_ca_unlocked(paths: &Paths, hosts: &[String]) -> Result<(), TlsError> {
     // The CA: self-signed, marked as a CA, allowed to sign certs.
     let ca_key = KeyPair::generate()?;
     let mut ca_params = CertificateParams::new(Vec::<String>::new())?;
@@ -160,11 +170,32 @@ pub fn init_ca(paths: &Paths, hosts: &[String]) -> Result<(), TlsError> {
     server_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     let server_cert = server_params.signed_by(&server_key, &ca_cert, &ca_key)?;
 
-    std::fs::write(paths.ca_cert(), ca_cert.pem())?;
-    write_private(&paths.ca_key(), &ca_key.serialize_pem())?;
-    std::fs::write(paths.server_cert(), server_cert.pem())?;
-    write_private(&paths.server_key(), &server_key.serialize_pem())?;
+    // Each file is replaced whole, and `ca.crt` (what marks the store initialized) comes last.
+    write_atomic(&paths.ca_key(), &ca_key.serialize_pem(), true)?;
+    write_atomic(&paths.server_key(), &server_key.serialize_pem(), true)?;
+    write_atomic(&paths.server_cert(), &server_cert.pem(), false)?;
+    write_atomic(&paths.ca_cert(), &ca_cert.pem(), false)?;
     Ok(())
+}
+
+/// The host's leaf and its private key, as PEM.
+#[derive(Debug, Clone)]
+pub struct ServerPair {
+    pub cert_pem: String,
+    /// The host's private key: `Debug` prints `<redacted>`.
+    pub key_pem: hotsheet_sync::secret::SecretString,
+}
+
+/// HS2-0BK2SB: read the host leaf and its key together under the material lock, so a reader
+/// never pairs one renewal's certificate with another's key. The server's listener loads and
+/// reloads its certificate through this.
+pub fn read_server_pair(paths: &Paths) -> Result<ServerPair, TlsError> {
+    with_lock(paths, || {
+        Ok(ServerPair {
+            cert_pem: std::fs::read_to_string(paths.server_cert())?,
+            key_pem: std::fs::read_to_string(paths.server_key())?.into(),
+        })
+    })
 }
 
 /// A freshly issued device (client) certificate — the operator copies `cert_pem`, `key_pem`,
@@ -205,7 +236,7 @@ pub fn issue_device(paths: &Paths, name: &str) -> Result<DeviceCert, TlsError> {
         }
         let device = sign_device(paths, name)?;
         std::fs::create_dir_all(paths.dir.join("devices"))?;
-        std::fs::write(paths.device_cert(name), &device.cert_pem)?;
+        write_atomic(&paths.device_cert(name), &device.cert_pem, false)?;
         Ok(device)
     })
 }
@@ -217,9 +248,10 @@ thread_local! {
 
 /// HS2-MSXYJN: run one read-modify-write of the TLS material under an exclusive lock on
 /// `<dir>/.lock`, so the CLI, the server's routes and its per-handshake retirement never lose
-/// each other's update to `acl.json`, `revoked`, `renewals.json` or a device leaf. A nested
-/// call on the same thread runs inside the outer lock. Without a directory there is nothing
-/// to write, and nothing to lock.
+/// each other's update to `acl.json`, `revoked`, `renewals.json` or a device leaf. Readers of
+/// a certificate together with its key (the host pair, a waiting renewal) take it too
+/// (HS2-0BK2SB). A nested call on the same thread runs inside the outer lock. Without a
+/// directory there is nothing to write, and nothing to lock.
 pub(crate) fn with_lock<T>(
     paths: &Paths,
     work: impl FnOnce() -> Result<T, TlsError>,

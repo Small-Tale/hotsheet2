@@ -1694,6 +1694,7 @@ dependencies = [
 name = "hotsheet-tls"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "hotsheet-plugins",
  "hotsheet-sync",
  "rcgen",
