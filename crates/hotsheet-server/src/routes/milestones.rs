@@ -19,7 +19,6 @@ use crate::routes::checkouts::{checkout_entries, checkout_lookup_error};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
-use hotsheet_sync::LockExt;
 use hotsheet_ticketing::milestone_git::{
     MilestoneCommitPage, MilestoneGitError, milestone_commit_page,
 };
@@ -164,14 +163,15 @@ fn members(
     for entry in &entries {
         let connection_id = hotsheet_ticketing::git_connection_id(&entry.store);
         let read = {
-            let index = entry.index.lock_or_recover();
-            index.milestone_members().and_then(|rows| {
-                let unfinished = index.query(&TicketQuery {
-                    collection: Some(TicketCollection::All),
-                    open_only: true,
-                    ..TicketQuery::default()
-                })?;
-                Ok((rows, unfinished))
+            entry.read_index(|index| {
+                index.milestone_members().and_then(|rows| {
+                    let unfinished = index.query(&TicketQuery {
+                        collection: Some(TicketCollection::All),
+                        open_only: true,
+                        ..TicketQuery::default()
+                    })?;
+                    Ok((rows, unfinished))
+                })
             })
         };
         match read {

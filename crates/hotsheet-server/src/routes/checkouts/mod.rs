@@ -268,7 +268,7 @@ pub(crate) fn regenerate_checkout_worklist_indexed(
         let entry = host.get(&source.connection_id).ok_or_else(|| {
             anyhow::anyhow!("checkout links an unhosted store: {}", source.locator)
         })?;
-        let rows = entry.index.lock_or_recover().query(&query)?;
+        let rows = entry.read_index(|index| index.query(&query))?;
         for row in rows {
             let id = Ulid::from_string(&row.id)?;
             if let std::collections::btree_map::Entry::Vacant(ticket) = tickets.entry(id) {

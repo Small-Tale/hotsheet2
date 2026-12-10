@@ -1059,7 +1059,11 @@ filenames and intent strings as inert text.
   That holds wherever the corruption shows: at open, in the reconcile that follows open, in
   the server's watch reconcile (which then tells every client to reread), and in
   `hotsheet-cli reindex`, which rebuilds a corrupt file instead of failing. Each rebuild
-  logs a warning naming the file (HS2-WBSZKQ).
+  logs a warning naming the file (HS2-WBSZKQ). A server read that meets corruption
+  rebuilds the index the same way and retries once, so the request still answers. A
+  long-running handle whose file another process deleted and rebuilt notices the new file
+  (its device and inode changed) on its next read or watch reconcile, and reopens it
+  instead of serving the orphaned one (HS2-TD8V3Y).
   No repair subsystem, no backups of the index (git is the backup of the data).
 - **Schema evolution:** bump `index_meta.schemaVersion`; a mismatch triggers a
   full rebuild. Because it's a cache, index "migrations" are always "drop and

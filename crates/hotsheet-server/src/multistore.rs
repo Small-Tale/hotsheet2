@@ -37,6 +37,46 @@ pub struct StoreEntry {
 }
 
 impl StoreEntry {
+    /// HS2-TD8V3Y: run a read against this store's index, recovering from a damaged file
+    /// instead of failing the request:
+    ///
+    /// - a backing file another process replaced (deleted to rebuild it) is reopened first,
+    ///   so this handle never serves an orphaned inode;
+    /// - a read that hits SQLite corruption rebuilds the index from the ticket files, as
+    ///   opening a corrupt file does (HS2-WBSZKQ, `docs/03` §3.8), and is retried once.
+    ///
+    /// A rebuild that fails returns the read's original error.
+    pub fn read_index<T>(
+        &self,
+        mut read: impl FnMut(&Index) -> Result<T, hotsheet_index::IndexError>,
+    ) -> Result<T, hotsheet_index::IndexError> {
+        let mut index = self.index.lock_or_recover();
+        match index.reopen_if_replaced() {
+            Ok(true) => {
+                if let Err(error) = index.reconcile(&self.store) {
+                    tracing::warn!(store = %self.store.root().display(), %error, "reopened index could not be reconciled");
+                }
+            }
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(store = %self.store.root().display(), %error, "replaced index could not be reopened");
+            }
+        }
+        match read(&index) {
+            Err(error) if Index::is_corruption(&error) => {
+                tracing::warn!(store = %self.store.root().display(), %error, "store index is corrupt; deleting and rebuilding it from the ticket files before retrying the read (HS2-TD8V3Y)");
+                match index.rebuild_after_corruption(&self.store) {
+                    Ok(_) => read(&index),
+                    Err(rebuild) => {
+                        tracing::warn!(store = %self.store.root().display(), error = %rebuild, "corrupt store index could not be rebuilt");
+                        Err(error)
+                    }
+                }
+            }
+            result => result,
+        }
+    }
+
     /// Resolve a ULID or slug in this store through its index, verifying the candidate
     /// file and falling back to the store walk on a miss or stale entry (HS2-ZXFNE6).
     /// The index lock is held only for the candidate query, never across file reads.
@@ -52,7 +92,7 @@ impl StoreEntry {
         let found = hotsheet_index::resolve_ticket_with_freshness(
             &self.store,
             needle,
-            |slug| self.index.lock_or_recover().slug_candidates(slug),
+            |slug| self.read_index(|index| index.slug_candidates(slug)),
             &self.freshness,
         )?;
         if found.is_some() || !in_sync || Ulid::from_string(needle).is_ok() {
@@ -520,6 +560,145 @@ mod tests {
             Some("json")
         );
         assert!(home.path().join("permissions").is_dir());
+    }
+
+    /// HS2-TD8V3Y: a store with two synthetic tickets and a file-backed entry over it.
+    fn file_backed_entry(dir: &std::path::Path) -> (StoreEntry, PathBuf) {
+        use hotsheet_model::Timestamp;
+        let store = FsStore::init(dir.join("store"), &StoreMetadata::new("HS")).unwrap();
+        for title in ["first survivor", "second survivor"] {
+            hotsheet_ticketing::ops::create(
+                &store,
+                Ulid::new(),
+                "HS",
+                Timestamp::new("2026-10-16T00:00:00Z"),
+                hotsheet_ticketing::ops::NewTicket {
+                    title: title.into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+        let db = dir.join("index.sqlite");
+        let index = Index::open_reconciled(&db, &store).unwrap();
+        let entry = StoreEntry {
+            instance_id: None,
+            store,
+            index: Arc::new(Mutex::new(index)),
+            corrupt: Arc::default(),
+            claims: Arc::default(),
+            freshness: Arc::default(),
+        };
+        (entry, db)
+    }
+
+    /// Overwrite the `tickets` table's root page after a checkpoint (the index stays open).
+    fn damage_tickets_page(db: &std::path::Path) {
+        use std::io::{Seek, SeekFrom, Write as _};
+        let (page_size, root): (u64, u64) = {
+            let conn = rusqlite::Connection::open(db).unwrap();
+            conn.pragma_update(None, "wal_checkpoint", "TRUNCATE")
+                .unwrap();
+            (
+                conn.query_row("PRAGMA page_size", [], |row| row.get(0))
+                    .unwrap(),
+                conn.query_row(
+                    "SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'tickets'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap(),
+            )
+        };
+        let mut file = std::fs::OpenOptions::new().write(true).open(db).unwrap();
+        file.seek(SeekFrom::Start((root - 1) * page_size)).unwrap();
+        file.write_all(&vec![0xA5; usize::try_from(page_size).unwrap()])
+            .unwrap();
+        file.sync_all().unwrap();
+    }
+
+    /// HS2-TD8V3Y: a query route's read that hits a damaged index page rebuilds the index
+    /// from the ticket files and retries once, returning the right rows instead of an error.
+    #[test]
+    fn hs2_td8v3y_a_read_that_hits_corruption_rebuilds_and_retries() {
+        let dir = tempfile::tempdir().unwrap();
+        let (entry, db) = file_backed_entry(dir.path());
+        // Drop the open handle's page cache by reopening it over the damaged file.
+        damage_tickets_page(&db);
+        {
+            let mut index = entry.index.lock_or_recover();
+            let store_id = hotsheet_sync::paths::canonicalize(entry.store.root())
+                .unwrap()
+                .display()
+                .to_string();
+            *index = Index::open(&db, store_id).unwrap();
+        }
+        let raw = entry
+            .index
+            .lock_or_recover()
+            .query(&hotsheet_ticketing::TicketQuery::default())
+            .expect_err("the damaged page is read");
+        assert!(Index::is_corruption(&raw), "{raw}");
+        let mut attempts = 0;
+        let titles = entry
+            .read_index(|index| {
+                attempts += 1;
+                index.query(&hotsheet_ticketing::TicketQuery::default())
+            })
+            .unwrap()
+            .into_iter()
+            .map(|row| row.title)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(attempts, 2, "one failed read, one retry after the rebuild");
+        assert_eq!(
+            titles,
+            ["first survivor", "second survivor"]
+                .map(String::from)
+                .into_iter()
+                .collect()
+        );
+        // A read error that is not corruption is returned as it is, without a rebuild.
+        let other = entry.read_index(|_| -> Result<(), hotsheet_index::IndexError> {
+            Err(std::io::Error::other("synthetic").into())
+        });
+        assert!(other.is_err());
+    }
+
+    /// HS2-TD8V3Y: when another process deletes and rebuilds the index file, a long-running
+    /// handle notices on its next read, reopens the new file, and reads what it holds.
+    #[cfg(unix)]
+    #[test]
+    fn hs2_td8v3y_a_replaced_index_file_is_reopened() {
+        let dir = tempfile::tempdir().unwrap();
+        let (entry, db) = file_backed_entry(dir.path());
+        assert!(!entry.index.lock_or_recover().file_replaced());
+        // Another process: a third ticket, then delete and rebuild the file.
+        hotsheet_ticketing::ops::create(
+            &entry.store,
+            Ulid::new(),
+            "HS",
+            hotsheet_model::Timestamp::new("2026-10-16T00:00:01Z"),
+            hotsheet_ticketing::ops::NewTicket {
+                title: "third".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        for suffix in ["", "-wal", "-shm"] {
+            let mut path = db.as_os_str().to_owned();
+            path.push(suffix);
+            let _ = std::fs::remove_file(PathBuf::from(path)); // best-effort: sidecars may be absent
+        }
+        let other = Index::open_reconciled(&db, &entry.store).unwrap();
+        assert_eq!(other.ticket_count().unwrap(), 3);
+        drop(other);
+        assert!(entry.index.lock_or_recover().file_replaced());
+        assert_eq!(
+            entry.read_index(Index::ticket_count).unwrap(),
+            3,
+            "the handle reopened the rebuilt file"
+        );
+        assert!(!entry.index.lock_or_recover().file_replaced());
     }
 
     fn entry_for(store: FsStore) -> StoreEntry {

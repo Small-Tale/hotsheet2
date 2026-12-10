@@ -105,7 +105,9 @@ impl AppState {
             Resolution::Fresh(Err(failure)) => Err(ApiError::new(failure.status, failure.message)),
             Resolution::Cached(listing) => Ok((listing, "cached")),
             Resolution::Pending => {
-                let tickets = self.index.lock_or_recover().ticket_count()?;
+                let tickets = self
+                    .default_entry()
+                    .read_index(hotsheet_index::Index::ticket_count)?;
                 Ok((
                     Arc::new(HealthListing {
                         tickets,
@@ -272,13 +274,12 @@ pub(crate) fn list_entry_tickets(
     let started = Instant::now();
     #[cfg(test)]
     index_wait_probe::attempting(&entry.index);
-    let (mut rows, typical_phases, locked, queried) = {
-        let index = entry.index.lock_or_recover();
+    let (mut rows, typical_phases, locked, queried) = entry.read_index(|index| {
         let locked = started.elapsed();
         let rows = index.query(&query)?;
         let queried = started.elapsed();
-        (rows, index.typical_phase_durations()?, locked, queried)
-    };
+        Ok((rows, index.typical_phase_durations()?, locked, queried))
+    })?;
     let unlocked = started.elapsed();
     let truncated = bound.finish(&mut rows)?;
     for row in &mut rows {
@@ -389,7 +390,7 @@ pub(crate) fn note_doctor_sweep(
 /// The open tickets of one hosted store: the index lists them (its lock is held only for
 /// that query), then only those files are read.
 fn open_tickets(entry: &StoreEntry) -> Result<Vec<Ticket>, ApiError> {
-    let ids = entry.index.lock_or_recover().open_ticket_ids()?;
+    let ids = entry.read_index(hotsheet_index::Index::open_ticket_ids)?;
     Ok(hotsheet_index::read_listed_tickets(&entry.store, &ids)?)
 }
 
@@ -479,7 +480,7 @@ pub(crate) fn apply_detail_phase_estimate(
             .started_phase
             .is_some_and(hotsheet_ticketing::phase_timing::is_estimated_phase)
     {
-        let typical = entry.index.lock_or_recover().typical_phase_durations()?;
+        let typical = entry.read_index(hotsheet_index::Index::typical_phase_durations)?;
         api.started_phase_estimate_ms = ticket
             .started_phase
             .and_then(|phase| typical.get(&phase).copied());

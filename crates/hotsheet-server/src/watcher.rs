@@ -2573,6 +2573,15 @@ pub(crate) fn watch_loop(
         if reconcile {
             // Keep reconciliation and publication in one index ownership interval (HS2-X1PCZ6).
             let mut index = target.entry.index.lock_or_recover();
+            // HS2-TD8V3Y: another process may have deleted and rebuilt the file; reopen the
+            // new one so this reconcile updates the file every reader shares.
+            let reopened = match index.reopen_if_replaced() {
+                Ok(reopened) => reopened,
+                Err(error) => {
+                    tracing::warn!(store = %target.store_id, %error, "replaced store index could not be reopened");
+                    false
+                }
+            };
             let result = match index.reconcile_for_watcher(&target.entry.store) {
                 // HS2-WBSZKQ: a corrupt page found here is as disposable as one found at
                 // open: rebuild the file from the ticket files, then tell every client to
@@ -2589,6 +2598,10 @@ pub(crate) fn watch_loop(
                 }
                 other => other,
             };
+            let result = result.map(|mut report| {
+                report.index_changed |= reopened;
+                report
+            });
             match result {
                 Ok(report) => {
                     index_changed = report.index_changed;

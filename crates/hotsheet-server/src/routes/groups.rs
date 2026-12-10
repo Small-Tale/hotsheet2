@@ -17,7 +17,6 @@ use crate::routes::providers::{provider_for, provider_transfer_error};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use hotsheet_sync::LockExt;
 use hotsheet_ticketing::FsStore;
 use hotsheet_ticketing::groups::{
     self, GroupDirectory, GroupError, GroupOutcome, GroupRegistry, GroupRegistryError, GroupSummary,
@@ -68,7 +67,7 @@ pub(crate) fn group_error(error: GroupError) -> ApiError {
 pub(crate) fn directory(entries: &[StoreEntry]) -> Result<GroupDirectory, ApiError> {
     let mut merged = GroupDirectory::default();
     for entry in entries {
-        let members = entry.index.lock_or_recover().group_members()?;
+        let members = entry.read_index(hotsheet_index::Index::group_members)?;
         merged.merge(GroupDirectory::new(members));
     }
     Ok(merged)

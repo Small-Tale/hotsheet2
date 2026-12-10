@@ -261,6 +261,29 @@ pub struct Index {
     store_id: String,
     /// The backing file, `None` in memory: what a corruption rebuild replaces (HS2-WBSZKQ).
     path: Option<PathBuf>,
+    /// HS2-TD8V3Y: the backing file's identity when it was opened, so a handle notices
+    /// another process deleting and recreating the file (a corruption rebuild) and
+    /// reopens the new one instead of serving the orphaned inode.
+    file_id: Option<FileId>,
+}
+
+/// A file's identity (device, inode) on Unix; elsewhere identity is not tracked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileId(u64, u64);
+
+fn file_id(path: &Path) -> Option<FileId> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path)
+            .ok()
+            .map(|meta| FileId(meta.dev(), meta.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path; // only Unix reads a file identity
+        None
+    }
 }
 
 impl Index {
@@ -381,7 +404,40 @@ impl Index {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         let mut index = Self::init(conn, store_id)?;
         index.path = Some(db_path.to_path_buf());
+        index.file_id = file_id(db_path);
         Ok(index)
+    }
+
+    /// HS2-TD8V3Y: whether another process replaced this handle's backing file (deleted it,
+    /// for example to rebuild it after corruption, and created a new one). Unix only; a
+    /// handle whose identity is unknown never reports a replacement.
+    #[must_use]
+    pub fn file_replaced(&self) -> bool {
+        let (Some(path), Some(opened)) = (&self.path, self.file_id) else {
+            return false;
+        };
+        file_id(path) != Some(opened)
+    }
+
+    /// HS2-TD8V3Y: reopen the backing file when another process replaced it, so this handle
+    /// stops serving and writing an orphaned inode nobody else reads. The caller reconciles
+    /// afterwards; a fresh file another process is still building is opened under the open
+    /// lock, as any opener does. Returns whether it reopened.
+    pub fn reopen_if_replaced(&mut self) -> Result<bool, IndexError> {
+        if !self.file_replaced() {
+            return Ok(false);
+        }
+        let Some(path) = self.path.clone() else {
+            return Ok(false);
+        };
+        eprintln!(
+            "warning: index {} was replaced by another process; reopening it (HS2-TD8V3Y)",
+            path.display()
+        );
+        let _open_lock = OpenLock::acquire(&path)?;
+        self.conn = Connection::open_in_memory()?;
+        *self = Self::open_locked_recovering(&path, self.store_id.clone())?;
+        Ok(true)
     }
 
     /// [`Index::open_locked`], deleting and recreating a file that is genuinely corrupt
@@ -624,6 +680,7 @@ impl Index {
             conn,
             store_id,
             path: None,
+            file_id: None,
         })
     }
 

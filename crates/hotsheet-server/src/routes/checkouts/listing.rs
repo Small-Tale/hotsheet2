@@ -401,10 +401,9 @@ fn merge_checkout_page(
                     key,
                     connection_id: store_id.clone(),
                 });
-                let (rows, typical_phases) = {
-                    let index = entry.index.lock_or_recover();
-                    (index.query(&query)?, index.typical_phase_durations()?)
-                };
+                let (rows, typical_phases) = entry.read_index(|index| {
+                    Ok((index.query(&query)?, index.typical_phase_durations()?))
+                })?;
                 // HS2-ZR8B4N: provisional and lost claims, read once for the batch.
                 let standings = hotsheet_ticketing::claim_gate::ClaimStandings::read(&entry.store);
                 let exhausted = rows.len() < request.want;
