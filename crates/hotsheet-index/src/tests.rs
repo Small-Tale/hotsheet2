@@ -4206,3 +4206,134 @@ fn hs2_gsf7ah_a_partial_write_never_records_the_matching_hash() {
     assert_eq!(changed, 1);
     assert!(finds(&index, by_text("quartz")));
 }
+
+/// HS2-WBSZKQ: a store with two synthetic tickets and a checkpointed index file of it.
+fn corruptible() -> (tempfile::TempDir, FsStore, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path().join("store"), &StoreMetadata::new("HS")).unwrap();
+    for (id, title) in [
+        ("01ARZ3NDEKTSV4RRFFQ69G5FB0", "first survivor"),
+        ("01ARZ3NDEKTSV4RRFFQ69G5FB1", "second survivor"),
+    ] {
+        ops::create(
+            &store,
+            ulid(id),
+            "HS",
+            Timestamp::new("2026-08-19T00:00:00Z"),
+            NewTicket {
+                title: title.into(),
+                category: "task".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    let db = dir.path().join("index.sqlite");
+    let ix = Index::open_reconciled(&db, &store).unwrap();
+    assert_eq!(ix.query(&TicketQuery::default()).unwrap().len(), 2);
+    drop(ix);
+    (dir, store, db)
+}
+
+/// Overwrite the root page of the `tickets` table with garbage, leaving the header and the
+/// schema page intact, so opening the file succeeds and only reading tickets fails.
+fn damage_tickets_page(db: &Path) {
+    let (page_size, root): (u64, u64) = {
+        let conn = rusqlite::Connection::open(db).unwrap();
+        conn.pragma_update(None, "wal_checkpoint", "TRUNCATE")
+            .unwrap();
+        let page_size = conn
+            .query_row("PRAGMA page_size", [], |row| row.get(0))
+            .unwrap();
+        let root = conn
+            .query_row(
+                "SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'tickets'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        (page_size, root)
+    };
+    assert!(root > 1, "the tickets table is not on the schema page");
+    use std::io::{Seek, SeekFrom, Write as _};
+    let mut file = std::fs::OpenOptions::new().write(true).open(db).unwrap();
+    file.seek(SeekFrom::Start((root - 1) * page_size)).unwrap();
+    file.write_all(&vec![0xA5; usize::try_from(page_size).unwrap()])
+        .unwrap();
+    file.sync_all().unwrap();
+}
+
+fn titles(ix: &Index) -> Vec<String> {
+    let mut titles: Vec<String> = ix
+        .query(&TicketQuery::default())
+        .unwrap()
+        .into_iter()
+        .map(|row| row.title)
+        .collect();
+    titles.sort();
+    titles
+}
+
+/// HS2-WBSZKQ: a damaged `tickets` page that opening never reads is found by the reconcile,
+/// and `open_reconciled` deletes and rebuilds the file instead of failing every caller.
+#[test]
+fn hs2_wbszkq_corruption_found_by_reconcile_is_rebuilt() {
+    let (_dir, store, db) = corruptible();
+    damage_tickets_page(&db);
+    // The damage is past the open: a plain open succeeds and the reconcile meets it.
+    let plain = Index::open(&db, "probe").unwrap();
+    let error = plain.reconcile(&store).unwrap_err();
+    assert!(Index::is_corruption(&error), "{error}");
+    drop(plain);
+    let ix = Index::open_reconciled(&db, &store).unwrap();
+    assert_eq!(titles(&ix), ["first survivor", "second survivor"]);
+    assert_eq!(ix.ticket_count().unwrap(), 2);
+}
+
+/// HS2-WBSZKQ: an open index (the server's) whose file is damaged recovers in place:
+/// `rebuild_after_corruption` replaces the file and later reconciles and queries work.
+#[test]
+fn hs2_wbszkq_an_open_index_rebuilds_after_corruption() {
+    let (_dir, store, db) = corruptible();
+    damage_tickets_page(&db);
+    let store_id = hotsheet_sync::paths::canonicalize(store.root())
+        .unwrap()
+        .display()
+        .to_string();
+    let mut ix = Index::open(&db, store_id).unwrap();
+    let error = ix
+        .reconcile_for_watcher(&store)
+        .err()
+        .expect("corrupt page");
+    assert!(Index::is_corruption(&error), "{error}");
+    assert_eq!(ix.rebuild_after_corruption(&store).unwrap(), 2);
+    assert!(!ix.reconcile_for_watcher(&store).unwrap().index_changed);
+    assert_eq!(titles(&ix), ["first survivor", "second survivor"]);
+    // The rebuilt file is the one the next opener reads.
+    drop(ix);
+    let reopened = Index::open_reconciled(&db, &store).unwrap();
+    assert_eq!(reopened.ticket_count().unwrap(), 2);
+}
+
+/// HS2-WBSZKQ: `reindex` (the documented manual recovery) rebuilds a file that is not a
+/// database at all, and one whose `tickets` page is damaged, instead of failing.
+#[test]
+fn hs2_wbszkq_reindex_recovers_a_corrupt_index() {
+    let (_dir, store, db) = corruptible();
+    std::fs::write(&db, vec![0x5a; 8192]).unwrap();
+    let _ = std::fs::remove_file(sidecar(&db, "-wal")); // best-effort: none after a clean close
+    let (ix, count) = Index::reindex(&db, &store).unwrap();
+    assert_eq!(count, 2);
+    assert_eq!(titles(&ix), ["first survivor", "second survivor"]);
+    drop(ix);
+
+    damage_tickets_page(&db);
+    let (ix, count) = Index::reindex(&db, &store).unwrap();
+    assert_eq!(count, 2);
+    assert_eq!(titles(&ix), ["first survivor", "second survivor"]);
+    // A healthy file is rebuilt in place, not deleted.
+    drop(ix);
+    let (ix, count) = Index::reindex(&db, &store).unwrap();
+    assert_eq!(count, 2);
+    assert_eq!(ix.ticket_count().unwrap(), 2);
+}

@@ -2572,8 +2572,24 @@ pub(crate) fn watch_loop(
         let mut reconciled = true;
         if reconcile {
             // Keep reconciliation and publication in one index ownership interval (HS2-X1PCZ6).
-            let index = target.entry.index.lock_or_recover();
-            match index.reconcile_for_watcher(&target.entry.store) {
+            let mut index = target.entry.index.lock_or_recover();
+            let result = match index.reconcile_for_watcher(&target.entry.store) {
+                // HS2-WBSZKQ: a corrupt page found here is as disposable as one found at
+                // open: rebuild the file from the ticket files, then tell every client to
+                // reread it.
+                Err(error) if hotsheet_index::Index::is_corruption(&error) => {
+                    tracing::warn!(store = %target.store_id, %error, "store index is corrupt; deleting and rebuilding it from the ticket files (HS2-WBSZKQ)");
+                    index
+                        .rebuild_after_corruption(&target.entry.store)
+                        .and_then(|_| index.reconcile_for_watcher(&target.entry.store))
+                        .map(|mut report| {
+                            report.index_changed = true;
+                            report
+                        })
+                }
+                other => other,
+            };
+            match result {
                 Ok(report) => {
                     index_changed = report.index_changed;
                     for change in report.milestone_moves {

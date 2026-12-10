@@ -259,6 +259,8 @@ impl ReconcileDetails {
 pub struct Index {
     conn: Connection,
     store_id: String,
+    /// The backing file, `None` in memory: what a corruption rebuild replaces (HS2-WBSZKQ).
+    path: Option<PathBuf>,
 }
 
 impl Index {
@@ -377,7 +379,75 @@ impl Index {
         // wait for a concurrent writer instead of failing with SQLITE_BUSY (HS2-SY8T90).
         conn.busy_timeout(INDEX_BUSY_TIMEOUT)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        Self::init(conn, store_id)
+        let mut index = Self::init(conn, store_id)?;
+        index.path = Some(db_path.to_path_buf());
+        Ok(index)
+    }
+
+    /// [`Index::open_locked`], deleting and recreating a file that is genuinely corrupt
+    /// (`SQLITE_CORRUPT`/`SQLITE_NOTADB`, `docs/03` §3.8). The caller holds the [`OpenLock`].
+    fn open_locked_recovering(db_path: &Path, store_id: String) -> Result<Self, IndexError> {
+        match Self::open_locked(db_path, store_id.clone()) {
+            Ok(index) => Ok(index),
+            // Only genuine corruption is disposable. Any other failure (a busy lock, a
+            // concurrent opener) must not delete a file another process is using.
+            Err(error) if is_corruption(&error) => {
+                warn_corrupt(db_path, &error);
+                discard_index_files(db_path);
+                Self::open_locked(db_path, store_id)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// HS2-WBSZKQ: whether `error` is SQLite corruption of the index file, which
+    /// [`Index::rebuild_after_corruption`] recovers from by rebuilding.
+    #[must_use]
+    pub fn is_corruption(error: &IndexError) -> bool {
+        is_corruption(error)
+    }
+
+    /// HS2-WBSZKQ: recover from corruption found after the index was opened (a damaged
+    /// b-tree page that only a reconcile or a query reaches): close the file, delete it and
+    /// its `-wal`/`-shm` under the open lock, open a fresh one and rebuild it from the
+    /// ticket files, as opening a corrupt file does (`docs/03` §3.8). An in-memory index is
+    /// rebuilt in place.
+    pub fn rebuild_after_corruption(&mut self, store: &FsStore) -> Result<usize, IndexError> {
+        self.reopen_empty()?;
+        self.rebuild_from_store(store)
+    }
+
+    /// Replace a corrupt backing file with a fresh, empty one.
+    fn reopen_empty(&mut self) -> Result<(), IndexError> {
+        let Some(path) = self.path.clone() else {
+            return Ok(());
+        };
+        let _open_lock = OpenLock::acquire(&path)?;
+        // Close the corrupt file before deleting it.
+        self.conn = Connection::open_in_memory()?;
+        discard_index_files(&path);
+        *self = Self::open_locked(&path, self.store_id.clone())?;
+        Ok(())
+    }
+
+    /// HS2-WBSZKQ: `hotsheet-cli reindex`. Open (or create) the store's index file and
+    /// rebuild every row from the ticket files. A file that is corrupt when opened, or that
+    /// the rebuild finds corrupt, is deleted and rebuilt from scratch instead of failing.
+    /// Returns the index and the number of tickets indexed.
+    pub fn reindex(db_path: &Path, store: &FsStore) -> Result<(Self, usize), IndexError> {
+        let store_id = store_id_of(store);
+        let open_lock = OpenLock::acquire(db_path)?;
+        let mut index = Self::open_locked_recovering(db_path, store_id)?;
+        drop(open_lock);
+        match index.rebuild_from_store(store) {
+            Ok(count) => Ok((index, count)),
+            Err(error) if is_corruption(&error) => {
+                warn_corrupt(db_path, &error);
+                let count = index.rebuild_after_corruption(store)?;
+                Ok((index, count))
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// Open a file-backed index for a store and reconcile it against the current
@@ -386,29 +456,24 @@ impl Index {
     /// (corrupt), it's deleted + rebuilt (corruption is a non-event, `docs/03` §3.8).
     /// `store_id` is derived from the store root.
     pub fn open_reconciled(db_path: &Path, store: &FsStore) -> Result<Self, IndexError> {
-        let store_id = hotsheet_sync::paths::canonicalize(store.root())
-            .unwrap_or_else(|_| store.root().to_path_buf())
-            .display()
-            .to_string();
+        let store_id = store_id_of(store);
         // Hold the open lock across the corruption check and any delete-and-recreate, so a
         // half-initialized fresh file another opener is still creating is never mistaken
         // for corruption and deleted under it (HS2-0ATCY8).
         let open_lock = OpenLock::acquire(db_path)?;
-        let index = match Self::open_locked(db_path, store_id.clone()) {
-            Ok(index) => index,
-            // Only genuine corruption is disposable. Any other failure (a busy lock, a
-            // concurrent opener) must not delete a file another process is using.
-            Err(error) if is_corruption(&error) => {
-                let _ = std::fs::remove_file(db_path); // a leftover fails the reopen
-                let _ = std::fs::remove_file(sidecar(db_path, "-wal")); // a leftover fails the reopen
-                let _ = std::fs::remove_file(sidecar(db_path, "-shm")); // a leftover fails the reopen
-                Self::open_locked(db_path, store_id)?
-            }
-            Err(error) => return Err(error),
-        };
+        let mut index = Self::open_locked_recovering(db_path, store_id)?;
         drop(open_lock);
-        index.reconcile(store)?;
-        Ok(index)
+        match index.reconcile(store) {
+            Ok(_) => Ok(index),
+            // HS2-WBSZKQ: a damaged page the open never touched (a `tickets` or
+            // `tickets_fts` b-tree) surfaces here; it is as disposable as a bad header.
+            Err(error) if is_corruption(&error) => {
+                warn_corrupt(db_path, &error);
+                index.rebuild_after_corruption(store)?;
+                Ok(index)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     fn init(conn: Connection, store_id: String) -> Result<Self, IndexError> {
@@ -555,7 +620,11 @@ impl Index {
             )?;
         }
         transaction.commit()?;
-        Ok(Self { conn, store_id })
+        Ok(Self {
+            conn,
+            store_id,
+            path: None,
+        })
     }
 
     /// Read an `index_meta` value by key.
@@ -1945,6 +2014,30 @@ impl OpenLock {
         #[cfg(not(windows))]
         Ok(Self { _file: file })
     }
+}
+
+/// The index's store id: the canonical store root, as every opener derives it.
+fn store_id_of(store: &FsStore) -> String {
+    hotsheet_sync::paths::canonicalize(store.root())
+        .unwrap_or_else(|_| store.root().to_path_buf())
+        .display()
+        .to_string()
+}
+
+/// HS2-WBSZKQ: say that a corrupt index file is being deleted and rebuilt.
+fn warn_corrupt(db_path: &Path, error: &IndexError) {
+    eprintln!(
+        "warning: index {} is corrupt ({error}); deleting it and rebuilding from the ticket \
+         files (HS2-WBSZKQ)",
+        db_path.display()
+    );
+}
+
+/// Delete an index file and its WAL sidecars; the caller holds the [`OpenLock`].
+fn discard_index_files(db_path: &Path) {
+    let _ = std::fs::remove_file(db_path); // a leftover fails the reopen
+    let _ = std::fs::remove_file(sidecar(db_path, "-wal")); // a leftover fails the reopen
+    let _ = std::fs::remove_file(sidecar(db_path, "-shm")); // a leftover fails the reopen
 }
 
 fn sidecar(db_path: &Path, suffix: &str) -> PathBuf {

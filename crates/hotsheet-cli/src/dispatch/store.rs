@@ -1110,13 +1110,9 @@ pub(crate) fn cmd_reindex(path: &Path, index: Option<PathBuf>) -> Result<()> {
         None => default_index_path(&store)?,
     };
     // Same store_id derivation the server uses (the store root), so the rebuilt file is
-    // the one the server reconciles against.
-    let store_id = hotsheet_sync::paths::canonicalize(store.root())
-        .unwrap_or_else(|_| store.root().to_path_buf())
-        .display()
-        .to_string();
-    let idx = hotsheet_index::Index::open(&index_path, store_id)?;
-    let n = idx.rebuild_from_store(&store)?;
+    // the one the server reconciles against. HS2-WBSZKQ: a corrupt file is deleted and
+    // rebuilt rather than failing the documented recovery command.
+    let (_index, n) = hotsheet_index::Index::reindex(&index_path, &store)?;
     println!("reindexed {n} ticket(s) → {}", index_path.display());
     // Index maintenance also drops files older schema generations left behind, unless a
     // running process (an older build's server) still holds them (HS2-Y0PAEM).

@@ -13956,6 +13956,17 @@ fn reindex_rebuilds_the_index_from_disk() {
         .assert()
         .success()
         .stdout(predicate::str::contains("reindexed 2 ticket"));
+
+    // HS2-WBSZKQ: an index that is not a database at all is deleted and rebuilt, so the
+    // documented recovery command recovers instead of failing.
+    std::fs::write(&index, vec![0x5a; 8192]).unwrap();
+    hs(p)
+        .args(["reindex", "--index"])
+        .arg(&index)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("reindexed 2 ticket"))
+        .stderr(predicate::str::contains("is corrupt"));
 }
 
 /// HS2-Y0PAEM: `reindex` writes the current schema generation's index and prunes the files

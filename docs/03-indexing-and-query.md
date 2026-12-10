@@ -1055,7 +1055,11 @@ filenames and intent strings as inert text.
 - **One index writer per machine per project**, guarded by a lightweight lock
   (the server, or the CLI when no server runs). Readers use SQLite WAL mode for
   concurrent reads.
-- **Corruption is a non-event.** A corrupt index is deleted and rebuilt from git.
+- **Corruption is a non-event.** A corrupt index is deleted and rebuilt from the ticket files.
+  That holds wherever the corruption shows: at open, in the reconcile that follows open, in
+  the server's watch reconcile (which then tells every client to reread), and in
+  `hotsheet-cli reindex`, which rebuilds a corrupt file instead of failing. Each rebuild
+  logs a warning naming the file (HS2-WBSZKQ).
   No repair subsystem, no backups of the index (git is the backup of the data).
 - **Schema evolution:** bump `index_meta.schemaVersion`; a mismatch triggers a
   full rebuild. Because it's a cache, index "migrations" are always "drop and
