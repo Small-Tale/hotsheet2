@@ -32,7 +32,8 @@ function git(cwd, ...args) {
 }
 
 function fixture({ cherryPick = false, batch = false, superseded = false, differentReplayPatch = false,
-  retiredFindings = false, findings = false, retiredCode = false, retiredCodeSibling = false, restack = false } = {}) {
+  retiredFindings = false, findings = false, retiredCode = false, retiredCodeSibling = false, restack = false,
+  sourceContent = 'synthetic ticket\n', shippedContent = undefined } = {}) {
   const root = tempRoot('hs2-hr3zx4-');
   const project = join(root, 'project'),
     store = join(root, 'store'),
@@ -64,7 +65,7 @@ function fixture({ cherryPick = false, batch = false, superseded = false, differ
   mkdirSync(join(project, '.claude', 'worktrees'), { recursive: true });
   git(project, 'worktree', 'add', '-b', branch, worktree);
   if (!findings) {
-    writeFileSync(join(worktree, 'ticket.txt'), 'synthetic ticket\n');
+    writeFileSync(join(worktree, 'ticket.txt'), sourceContent);
     git(worktree, 'add', 'ticket.txt');
     git(worktree, 'commit', '-m', `${slug} Add synthetic change`);
   }
@@ -88,7 +89,13 @@ function fixture({ cherryPick = false, batch = false, superseded = false, differ
     git(project, 'add', 'other.txt');
     git(project, 'commit', '-m', 'HS2-OTHER1 Land another synthetic change');
     unrelated = git(project, 'rev-parse', 'HEAD');
-    git(project, 'cherry-pick', branch);
+    if (shippedContent === undefined) git(project, 'cherry-pick', branch);
+    else {
+      // HS2-EA6DWX: the restack shipped a different version of the ticket's change.
+      writeFileSync(join(project, 'ticket.txt'), shippedContent);
+      git(project, 'add', 'ticket.txt');
+      git(project, 'commit', '-m', `${slug} Add synthetic change`);
+    }
   } else if (cherryPick) {
     git(project, 'cherry-pick', '-n', branch);
     git(project, 'commit', '-m', `${slug} Integrate synthetic change`);
@@ -972,8 +979,8 @@ test('HS2-EBART6 keeps the branch when origin/main diverges after a partial clea
 
 // HS2-9KY275: CI First ships without an exact-tree receipt and restacks change the tree.
 const ciFirst = { preset: 'ci-first', source: 'project', push_without_receipt: true };
-function ciFirstFixture() {
-  const f = fixture({ restack: true });
+function ciFirstFixture(options = {}) {
+  const f = fixture({ restack: true, ...options });
   f.phase(null);
   unlinkSync(f.gate);
   f.strategy(ciFirst);
@@ -995,6 +1002,41 @@ test('HS2-9KY275 removes a restacked CI First worktree by shipped patch and gree
   assert.equal(existsSync(f.worktree), false);
   assert.equal(hasBranch(f), false);
   assert.equal(cleanup(f.options, { run: f.run }).state, 'already_removed');
+});
+
+// HS2-EA6DWX: Git's default patch-id strips whitespace, so a restack that shipped a different
+// string literal, indentation or tab counted as the source patch and the branch was deleted.
+test('HS2-EA6DWX refuses CI First cleanup when the shipped patch differs only in whitespace', () => {
+  for (const [name, sourceContent, shippedContent] of [
+    ['string literal', 'sep = ", "\n', 'sep = ","\n'],
+    ['indent', 'steps:\n  - run: build\n', 'steps:\n    - run: build\n'],
+    ['tab', 'all:\n\tmake build\n', 'all:\n    make build\n'],
+  ]) {
+    const f = ciFirstFixture({ sourceContent, shippedContent });
+    assert.throws(() => cleanup(f.options, { run: f.run }), /patch is not on origin\/main/, name);
+    assert.equal(existsSync(f.worktree), true, name);
+    assert.equal(hasBranch(f), true, name);
+  }
+});
+
+test('HS2-EA6DWX refuses CI First cleanup when Git cannot compute a verbatim patch id', () => {
+  const f = ciFirstFixture();
+  const run = (binary, args, cwd, input) =>
+    binary === 'git' && args[0] === 'patch-id'
+      ? { status: 129, stdout: '', stderr: "error: unknown option `verbatim'" }
+      : f.run(binary, args, cwd, input);
+  assert.throws(() => cleanup(f.options, { run }), /patch is not on origin\/main/);
+  assert.equal(existsSync(f.worktree), true);
+  assert.equal(hasBranch(f), true);
+});
+
+test('HS2-EA6DWX still removes a CI First worktree whose restack shipped the identical patch', () => {
+  const content = 'sep = ", "\n\tindented\n';
+  const f = ciFirstFixture({ sourceContent: content, shippedContent: content });
+  assert.equal(cleanup({ ...f.options, dryRun: true }, { run: f.run }).proof, 'ci-first-patch');
+  const result = cleanup(f.options, { run: f.run });
+  assert.equal(result.state, 'removed');
+  assert.equal(hasBranch(f), false);
 });
 
 test('HS2-9KY275 accepts an unrestacked CI First fast-forward without a receipt', () => {

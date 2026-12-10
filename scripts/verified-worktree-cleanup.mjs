@@ -219,11 +219,17 @@ function ticketNotes(markdown) {
     .map((match) => match[1].trimStart());
 }
 
+// HS2-EA6DWX: patch identity is verbatim. Git's default patch-id strips every whitespace
+// character, so a shipped change that differs only inside a string literal, in indentation or
+// in tabs would count as the source patch and its branch would be deleted. A Git without
+// `--verbatim` fails the command, and the proof refuses.
+const PATCH_ID = ['patch-id', '--verbatim'];
+
 function commitPatchId(project, commit, run) {
   requireProof(sha.test(commit), 'replacement source commit is invalid');
   const diff = git(run, project, 'show', '--format=', '--binary', commit);
   requireProof(diff, 'source commit has no patch');
-  const output = checked(run, 'git', ['patch-id', '--stable'], project, `${diff}\n`);
+  const output = checked(run, 'git', PATCH_ID, project, `${diff}\n`);
   const patch = /^([0-9a-f]{40})\s+[0-9a-f]{40}$/i.exec(output)?.[1];
   requireProof(patch, 'source patch identity is unavailable');
   return patch;
@@ -532,11 +538,26 @@ function ciFirstStrategy(project, markdown, run) {
 // HS2-9KY275: every commit on the source branch has a patch-id equivalent on the live
 // origin/main, so deleting the branch loses no unique change. Merges are never judged
 // by patch identity.
+// HS2-EA6DWX: the comparison is `git cherry`'s, but over verbatim patch ids, so a whitespace-only
+// difference is a different patch. Any failure, including a Git without `--verbatim`, refuses.
 function patchShipped(project, head, remote, run) {
   const merges = run('git', ['rev-list', '--merges', `${remote}..${head}`], project);
   if (merges.status !== 0 || merges.stdout.trim()) return false;
-  const cherry = run('git', ['cherry', remote, head], project);
-  return cherry.status === 0 && cherry.stdout.split('\n').every((line) => !line.startsWith('+'));
+  try {
+    const sources = git(run, project, 'rev-list', '--no-merges', `${remote}..${head}`).split('\n').filter(Boolean);
+    if (!sources.length) return true;
+    const base = git(run, project, 'merge-base', remote, head);
+    const upstream = git(run, project, 'log', '--no-merges', '--format=commit %H', '-p', '--binary', `${base}..${remote}`);
+    const shipped = new Set(
+      (upstream ? checked(run, 'git', PATCH_ID, project, `${upstream}\n`) : '')
+        .split('\n')
+        .map((line) => /^([0-9a-f]{40})\s/i.exec(line)?.[1])
+        .filter(Boolean),
+    );
+    return sources.every((commit) => shipped.has(commitPatchId(project, commit, run)));
+  } catch {
+    return false;
+  }
 }
 
 // HS2-9KY275: CI First ships without an exact-tree receipt, and a restack onto a moving
