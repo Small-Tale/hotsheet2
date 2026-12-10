@@ -3,12 +3,20 @@
 // Time Range, KF-497T4B), so the morph must never move it.
 import { Select } from '@kerfjs/ui/select';
 import { morph } from 'kerfjs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { newScheduleDraft, type ScheduleFormDraft, withRepeats } from '../command-schedule-form';
 import { ScheduleRecurrenceFields } from './schedule-recurrence-fields';
 
+// HS2-JQKPTS: the Time Zone Select lists every zone the runtime knows (about 420 options), which made each render
+// about 2,200 nodes and 200 KB. This test morphs that 18 times, and under jsdom it took about 0.4 s alone and over
+// 5 s at load average 64. The zone list is not what this test checks; a short list keeps the same structure.
+beforeEach(() => {
+  vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['America/New_York', 'Europe/Berlin', 'Asia/Tokyo']);
+});
+
 afterEach(() => {
+  vi.restoreAllMocks();
   document.body.replaceChildren();
 });
 
