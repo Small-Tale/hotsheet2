@@ -1408,6 +1408,9 @@ install --server <bundled hotsheet-server>` before it starts the local bridge. T
     installed broker build. A relayed broker is not the server's child, so the existing
     bounded readiness wait reports its state with a signal-0 probe. Once that PID is gone,
     the server asks the relay for its `outcome` once and keeps the answer (HS2-97MJXR).
+    A relay that still reports the broker as running after its settle wait has not recorded
+    the reap yet; the server treats that as still settling and asks again at the next probe,
+    within the same readiness ceiling (HS2-V32W0E).
   - **Fallback.** If the relay is absent, stale, untrusted, unresponsive, refusing, or
     mismatched, the server spawns directly as before. It logs a warning naming the reason
     and `hotsheet-cli terminal-relay install`: once per process for an absent relay in a

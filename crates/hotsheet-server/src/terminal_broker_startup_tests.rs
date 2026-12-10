@@ -3,7 +3,9 @@
 //! one that exited fails without waiting out the window.
 #![cfg(unix)] // HS2-8GVYHQ: this out-of-line test module uses Unix sockets and shell fixtures.
 
-use super::startup::{ContenderState, StartupContender, StartupWindow};
+use super::startup::{
+    BROKER_STARTUP, ContenderState, STARTUP_CEILING, StartupContender, StartupWindow,
+};
 use super::{
     BlockingStartupAttempt, BrokerResponse, SpawnedBroker, StartupProgress, TerminalBroker,
     child_state_with_stderr, observe_blocking_startup, start_blocking_broker, tracked_child_state,
@@ -390,15 +392,40 @@ fn hs2_kcm23w_a_live_broker_that_binds_after_two_seconds_is_adopted() {
     assert!(peer.probes.load(Ordering::SeqCst) >= 1);
 }
 
+/// A contender that counts how often the startup wait read its state: once per probe.
+/// HS2-V32W0E: "fails fast" is one probe, not a wall-clock bound a loaded machine can miss.
+struct Counted<C> {
+    inner: C,
+    probes: Arc<AtomicUsize>,
+}
+
+impl<C: StartupContender> StartupContender for Counted<C> {
+    fn state(&mut self) -> ContenderState {
+        self.probes.fetch_add(1, Ordering::SeqCst);
+        self.inner.state()
+    }
+}
+
 #[test]
 fn hs2_kcm23w_an_exited_broker_fails_without_waiting_out_the_window() {
     let home = tempfile::tempdir_in("/tmp").unwrap();
     let mut child = exited_child(home.path());
-    let started = Instant::now();
-    let error = wait_for_broker_startup(&home.path().join("missing.sock"), &mut child)
-        .unwrap_err()
-        .to_string();
-    assert!(started.elapsed() < Duration::from_secs(1), "{error}");
+    let pid = child.id();
+    let mut probes = 0;
+    let error = wait_for_startup(
+        &home.path().join("missing.sock"),
+        pid,
+        "spawned",
+        BROKER_STARTUP,
+        || {
+            probes += 1;
+            tracked_child_state(&mut child)
+        },
+    )
+    .unwrap_err()
+    .to_string();
+    // One probe of the 40-probe grace window: it never waited the window out.
+    assert_eq!(probes, 1, "{error}");
     assert!(error.contains("child exited: exit status: 17"), "{error}");
 }
 
@@ -423,7 +450,9 @@ fn hs2_kcm23w_a_live_broker_that_never_binds_fails_at_the_ceiling() {
     .to_string();
     let elapsed = started.elapsed();
     assert!(elapsed >= Duration::from_millis(400), "{elapsed:?}");
-    assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
+    // HS2-V32W0E: the injected ceiling ended it, never the production one (a loaded
+    // machine may stretch the 400 ms, so no tighter wall-clock bound is asserted).
+    assert!(elapsed < STARTUP_CEILING, "{elapsed:?}");
     assert!(error.contains("child still running"), "{error}");
     assert!(error.contains("last probe: absent"), "{error}");
 }
@@ -468,14 +497,21 @@ async fn hs2_kcm23w_a_restart_whose_broker_exited_fails_fast() {
     let home = tempfile::tempdir_in("/tmp").unwrap();
     let broker = TerminalBroker::at(home.path().join("gone.sock"), "proj");
     let contender_home = home.path().to_owned();
-    let started = Instant::now();
+    let probes = Arc::new(AtomicUsize::new(0));
+    let counted = probes.clone();
     let error = broker
-        .connect_or_restart(move || Ok(HeldChild(exited_child(&contender_home))))
+        .connect_or_restart(move || {
+            Ok(Counted {
+                inner: HeldChild(exited_child(&contender_home)),
+                probes: counted.clone(),
+            })
+        })
         .await
         .err()
         .expect("an exited broker never comes up")
         .to_string();
-    assert!(started.elapsed() < Duration::from_secs(1), "{error}");
+    // HS2-V32W0E: one probe, not the 40-probe grace window.
+    assert_eq!(probes.load(Ordering::SeqCst), 1, "{error}");
     assert!(error.contains("child exited: exit status: 17"), "{error}");
 }
 
@@ -600,33 +636,46 @@ fn counted_spawn<C>(
     }
 }
 
-/// HS2-KC6XTN: a fixture's owner-lock hold that a slow contender spawn cannot outlast. The
-/// restart path's first probe runs only after its first contender is spawned, so the hold is
-/// released 300 ms after `spawned` is first notified rather than 300 ms after the test began;
-/// under load a fork and its process-journal write alone took longer than that, and the hold
-/// ended before any probe could witness it.
-fn release_after_first_spawn<T: Send + 'static>(
+/// HS2-KC6XTN, HS2-V32W0E: a fixture's owner-lock hold that lasts until a probe has witnessed
+/// it. The restart path reads the lock and then the contender's state in each probe, so the
+/// hold is released once the first contender's state has been read: by then that probe has
+/// seen the lock held, however slowly a loaded machine spawned or scheduled it. A timer (300
+/// ms after the spawn, before that 300 ms after the test began) could end before any probe.
+fn release_after_first_probe<T: Send + 'static>(
     owner: T,
-    spawned: &Arc<tokio::sync::Notify>,
+    probed: &Arc<tokio::sync::Notify>,
 ) -> tokio::task::JoinHandle<()> {
-    let spawned = spawned.clone();
+    let probed = probed.clone();
     tokio::spawn(async move {
-        spawned.notified().await;
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        probed.notified().await;
         drop(owner);
     })
 }
 
-/// `contender`, announcing on `spawned` once it exists (see [`release_after_first_spawn`]).
+/// A contender that announces on `probed` after the startup wait first reads its state.
+struct Probed<C> {
+    inner: C,
+    probed: Arc<tokio::sync::Notify>,
+}
+
+impl<C: StartupContender> StartupContender for Probed<C> {
+    fn state(&mut self) -> ContenderState {
+        let state = self.inner.state();
+        self.probed.notify_one();
+        state
+    }
+}
+
+/// `contender`, announcing on `probed` once it has been probed (see
+/// [`release_after_first_probe`]).
 fn announced<C>(
-    spawned: &Arc<tokio::sync::Notify>,
+    probed: &Arc<tokio::sync::Notify>,
     mut contender: impl FnMut() -> C,
-) -> impl FnMut() -> C {
-    let spawned = spawned.clone();
-    move || {
-        let made = contender();
-        spawned.notify_one();
-        made
+) -> impl FnMut() -> Probed<C> {
+    let probed = probed.clone();
+    move || Probed {
+        inner: contender(),
+        probed: probed.clone(),
     }
 }
 
@@ -682,7 +731,7 @@ async fn hs2_v8m8yb_a_witnessed_held_to_free_transition_starts_one_successor() {
     let home = tempfile::tempdir_in("/tmp").unwrap();
     let socket = home.path().join("handoff.sock");
     let spawned = Arc::new(tokio::sync::Notify::new());
-    let release = release_after_first_spawn(private_owner_lock(&socket), &spawned);
+    let release = release_after_first_probe(private_owner_lock(&socket), &spawned);
     let launches = Arc::new(AtomicUsize::new(0));
     let contender_home = home.path().to_owned();
     let mut client = TerminalBroker::at(&socket, "proj")
@@ -721,17 +770,20 @@ async fn hs2_v8m8yb_a_second_contention_never_starts_a_third_broker() {
     let socket = home.path().join("twice.sock");
     let launches = Arc::new(AtomicUsize::new(0));
     let contender_home = home.path().to_owned();
-    let started = Instant::now();
+    let probes = Arc::new(AtomicUsize::new(0));
+    let counted = probes.clone();
     let error = TerminalBroker::at(&socket, "proj")
-        .connect_or_restart(counted_spawn(&socket, None, &launches, || {
-            contended_child(&contender_home)
+        .connect_or_restart(counted_spawn(&socket, None, &launches, move || Counted {
+            inner: contended_child(&contender_home),
+            probes: counted.clone(),
         }))
         .await
         .err()
         .expect("two lost binds do not come up")
         .to_string();
     assert_eq!(launches.load(Ordering::SeqCst), 2);
-    assert!(started.elapsed() < Duration::from_secs(5), "{error}");
+    // HS2-V32W0E: one probe per contender, so neither waited out a window.
+    assert_eq!(probes.load(Ordering::SeqCst), 2, "{error}");
     assert!(error.contains("exit status: 86"), "{error}");
 }
 
@@ -743,7 +795,7 @@ async fn hs2_v8m8yb_unrelated_or_uncertain_failures_never_start_a_successor() {
         let socket = home.path().join(format!("unrelated-{witnessed}.sock"));
         let spawned = Arc::new(tokio::sync::Notify::new());
         let release =
-            release_after_first_spawn(witnessed.then(|| private_owner_lock(&socket)), &spawned);
+            release_after_first_probe(witnessed.then(|| private_owner_lock(&socket)), &spawned);
         let launches = Arc::new(AtomicUsize::new(0));
         let contender_home = home.path().to_owned();
         let error = TerminalBroker::at(&socket, "proj")
@@ -778,7 +830,7 @@ async fn hs2_v8m8yb_a_relayed_exit_recovers_only_a_witnessed_hold() {
     // Witnessed: the lock was held while the relayed PID ran, then freed with no socket.
     let socket = home.path().join("relayed-held.sock");
     let spawned = Arc::new(tokio::sync::Notify::new());
-    let release = release_after_first_spawn(private_owner_lock(&socket), &spawned);
+    let release = release_after_first_probe(private_owner_lock(&socket), &spawned);
     let launches = Arc::new(AtomicUsize::new(0));
     let contender_home = home.path().to_owned();
     let mut client = TerminalBroker::at(&socket, "proj")
@@ -979,7 +1031,7 @@ async fn hs2_97mjxr_a_typed_unrelated_relayed_exit_is_terminal_even_after_a_witn
     let home = private_relay_dir();
     let socket = home.path().join("typed-unrelated.sock");
     let spawned = Arc::new(tokio::sync::Notify::new());
-    let release = release_after_first_spawn(private_owner_lock(&socket), &spawned);
+    let release = release_after_first_probe(private_owner_lock(&socket), &spawned);
     let launches = Arc::new(AtomicUsize::new(0));
     let (contender_socket, journal) = (socket.clone(), home.path().to_owned());
     let error = TerminalBroker::at(&socket, "proj")
@@ -1001,6 +1053,31 @@ async fn hs2_97mjxr_a_typed_unrelated_relayed_exit_is_terminal_even_after_a_witn
         "{error}"
     );
     release.await.unwrap();
+}
+
+/// HS2-V32W0E: a relay whose reaper has not recorded a vanished broker yet (it answers
+/// `running` after its settle wait, as a loaded machine can make it) is asked again at the
+/// next probe; the contender is never fixed as an untyped exit. Its later answer is typed.
+#[test]
+fn hs2_v32w0e_a_relay_still_recording_the_exit_is_asked_again() {
+    use hotsheet_terminals::launch_relay::LaunchOutcome;
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let pid = exited_child(home.path()).id();
+    let settling = super::relayed_state(pid, |_| Ok(LaunchOutcome::Running));
+    assert!(
+        matches!(settling, ContenderState::Running(ref text) if text.contains("not recorded")),
+        "{settling:?}"
+    );
+    let typed = super::relayed_state(pid, |_| {
+        Ok(LaunchOutcome::Exited {
+            code: Some(super::BROKER_OWNERSHIP_CONTENDED_EXIT),
+            signal: None,
+        })
+    });
+    assert!(
+        matches!(typed, ContenderState::OwnershipContended(_)),
+        "{typed:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

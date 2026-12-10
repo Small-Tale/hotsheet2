@@ -365,7 +365,7 @@ fn wait_for_broker_startup(
 /// reaped it is asked for its typed outcome (HS2-97MJXR): exit 86 is the same lost ownership
 /// lock a direct child reports, any other status is an ordinary exit, and no answer (an older
 /// relay, no relay, no record, or a timeout) leaves an untyped exit that only a witnessed hold
-/// may recover.
+/// may recover. A record still marked running is asked again at the next probe (HS2-V32W0E).
 fn relayed_state(
     pid: u32,
     outcome: impl FnOnce(u32) -> Result<LaunchOutcome, RelayUnavailable>,
@@ -393,6 +393,13 @@ fn relayed_state(
         }) => ContenderState::Exited(format!(
             "relayed broker exited: signal: {signal} (reported by the launch relay)"
         )),
+        // HS2-V32W0E: the PID is gone but the relay's reaper has not recorded it yet, even
+        // after the relay's settle wait: a loaded machine delayed the reaper. The relay
+        // records every exit it reaps, so this is not an answer. Report the process as still
+        // settling, which is not cached, so the next probe asks again within the same ceiling.
+        Ok(LaunchOutcome::Running) => ContenderState::Running(
+            "relayed broker gone; the launch relay has not recorded its exit yet".to_owned(),
+        ),
         Ok(outcome) => ContenderState::ExitedUntyped(format!(
             "relayed broker exited; the launch relay reported {outcome:?}"
         )),
