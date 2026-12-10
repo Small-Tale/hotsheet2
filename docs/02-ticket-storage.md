@@ -876,10 +876,15 @@ any store missing the `.gitattributes` registration so the automatic path can't 
 silently bypassed.
 
 **Both sides added the same ticket (HS2-QR1K8R).** When Git passes an empty base and
-both versions are the same ticket (same id), the driver uses the version with the older
-`updated_at` as the ancestor. The newer version's fields then win and notes union,
-instead of the whole file conflicting. This is the merge a continued replay needs when a
-ticket was rewritten while `git rebase` had its file out of the tree (§2.12.3).
+both versions are the same ticket (same id), neither side can have deleted anything, so
+the driver merges them with no ancestor content (HS2-50ZV9P): notes, attachments,
+review requests, claim history, tags, `blocked_by`, follow-ups and assignees are the
+union of both sides; scalars take the newer `updated_at` (ties to ours), and two
+different non-empty bodies are a body conflict, instead of the whole file conflicting.
+Taking the older version as the ancestor would read everything only it carries as
+deleted by the newer side and drop it silently. This is the merge a continued replay
+needs when a ticket was rewritten while `git rebase` had its file out of the tree
+(§2.12.3).
 
 ### 2.7.1 Ticket groups (HS2-PDSHNN, HS2-8CDFKR, HS2-9KZSD4)
 

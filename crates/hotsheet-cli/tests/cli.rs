@@ -18245,3 +18245,109 @@ fn hs2_r8zh4k_cli_ai_completion_requires_commits_on_the_remote() {
         .assert()
         .success();
 }
+
+/// HS2-50ZV9P: the merge driver called the way Git calls it for two additions of one
+/// ticket (an empty base file). When each side carries notes, tags, blockers, follow-ups
+/// and assignees the other lacks, the merged file keeps all of them in either order and
+/// exits clean; two different bodies exit 1 with the body conflict marked.
+#[test]
+fn hs2_50zv9p_merge_driver_unions_two_diverged_additions_of_one_ticket() {
+    use hotsheet_model::{ProjectTicketRef, parse_file, to_file_string};
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    hs(p).arg("init").assert().success();
+    let slug = new_ticket(p, "added on two histories");
+    let file = std::fs::read_dir(p.join("tickets"))
+        .unwrap()
+        .flat_map(|shard| std::fs::read_dir(shard.unwrap().path()).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "md"))
+        .unwrap();
+    let created = parse_file(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let side = |n: u8, at: &str| {
+        let mut t = created.clone();
+        t.title = format!("title {n}");
+        t.updated_at = hotsheet_model::Timestamp::new(at);
+        t.tags = vec![format!("tag-{n}")];
+        t.blocked_by = vec![hotsheet_model::Ulid::new()];
+        t.follow_ups = vec![ProjectTicketRef {
+            project_id: format!("project-{n}"),
+            connection_id: "local".into(),
+            native_id: hotsheet_model::Ulid::new().to_string(),
+        }];
+        t.assignees = vec![format!("person-{n}")];
+        t
+    };
+    let older = side(1, "2026-08-19T02:00:00Z");
+    let newer = side(2, "2026-08-19T03:00:00Z");
+    // Each side's own note, added through the CLI's own serializer.
+    let with_note = |t: &hotsheet_model::Ticket, text: &str| {
+        let mut t = t.clone();
+        t.notes.push(hotsheet_model::Note {
+            id: hotsheet_model::Ulid::new(),
+            kind: hotsheet_model::NoteKind::Regular,
+            created_at: t.updated_at.clone(),
+            edited_at: t.updated_at.clone(),
+            summary: None,
+            confidence: None,
+            feedback_for: None,
+            kind_explicit: false,
+            feedback_request: false,
+            response_to: None,
+            ai_feedback: None,
+            human_edited: false,
+            actor: None,
+            text: text.into(),
+        });
+        t
+    };
+    let older = with_note(&older, "only on the older side");
+    let newer = with_note(&newer, "only on the newer side");
+    let base = p.join("merge-base");
+    std::fs::write(&base, "").unwrap();
+    for (ours, theirs) in [(&older, &newer), (&newer, &older)] {
+        let (ours_path, theirs_path) = (p.join("merge-ours"), p.join("merge-theirs"));
+        std::fs::write(&ours_path, to_file_string(ours)).unwrap();
+        std::fs::write(&theirs_path, to_file_string(theirs)).unwrap();
+        hs(p)
+            .args(["merge-driver"])
+            .arg(&base)
+            .arg(&ours_path)
+            .arg(&theirs_path)
+            .assert()
+            .success();
+        let merged = parse_file(&std::fs::read_to_string(&ours_path).unwrap()).unwrap();
+        assert_eq!(merged.title, "title 2", "the newer scalar wins");
+        for one in [&older, &newer] {
+            for note in &one.notes {
+                assert!(merged.notes.iter().any(|kept| kept.id == note.id), "{slug}");
+            }
+            assert!(merged.tags.contains(&one.tags[0]));
+            assert!(merged.blocked_by.contains(&one.blocked_by[0]));
+            assert!(merged.follow_ups.contains(&one.follow_ups[0]));
+            assert!(merged.assignees.contains(&one.assignees[0]));
+        }
+    }
+
+    // Two different bodies: exit 1, with only the body marked.
+    let mut rewritten = newer.clone();
+    rewritten.details = "rewritten on the newer side".into();
+    let mut other = older.clone();
+    other.details = "rewritten on the older side".into();
+    let (ours_path, theirs_path) = (p.join("merge-ours"), p.join("merge-theirs"));
+    std::fs::write(&ours_path, to_file_string(&other)).unwrap();
+    std::fs::write(&theirs_path, to_file_string(&rewritten)).unwrap();
+    hs(p)
+        .args(["merge-driver"])
+        .arg(&base)
+        .arg(&ours_path)
+        .arg(&theirs_path)
+        .assert()
+        .code(1);
+    let conflicted = std::fs::read_to_string(&ours_path).unwrap();
+    assert!(conflicted.contains("<<<<<<<"), "{conflicted}");
+    assert!(conflicted.contains("rewritten on the newer side"));
+    assert!(conflicted.contains("rewritten on the older side"));
+    assert!(conflicted.contains("only on the older side"));
+    assert!(conflicted.contains("only on the newer side"));
+}

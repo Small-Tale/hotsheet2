@@ -1136,22 +1136,18 @@ pub(crate) fn cmd_merge_driver(base: &Path, ours: &Path, theirs: &Path) -> Resul
     let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
     let (base_txt, ours_txt, theirs_txt) = (read(base), read(ours), read(theirs));
 
-    let (b, o, t) = match (
+    let outcome = match (
         parse_file(&base_txt),
         parse_file(&ours_txt),
         parse_file(&theirs_txt),
     ) {
-        (Ok(b), Ok(o), Ok(t)) => (b, o, t),
+        (Ok(b), Ok(o), Ok(t)) => hotsheet_ticketing::merge_tickets(&b, &o, &t),
         // HS2-QR1K8R: both sides added the same ticket (Git passes an empty base), for
-        // example a ticket rewritten while a replay had its file out of the tree. The
-        // older version is the ancestor, so the newer one's fields win and notes union.
+        // example a ticket rewritten while a replay had its file out of the tree. Neither
+        // side is the ancestor (HS2-50ZV9P): nothing was deleted, so notes, attachments and
+        // every set union, the newer side's scalars win, and differing bodies conflict.
         (Err(_), Ok(o), Ok(t)) if base_txt.is_empty() && o.id == t.id => {
-            let older = if o.updated_at.as_str() <= t.updated_at.as_str() {
-                o.clone()
-            } else {
-                t.clone()
-            };
-            (older, o, t)
+            hotsheet_ticketing::merge_added_tickets(&o, &t)
         }
         _ => {
             // Unparseable input → git's plain text 3-way merge (never silent data loss).
@@ -1161,7 +1157,6 @@ pub(crate) fn cmd_merge_driver(base: &Path, ours: &Path, theirs: &Path) -> Resul
         }
     };
 
-    let outcome = hotsheet_ticketing::merge_tickets(&b, &o, &t);
     let mut ticket = outcome.ticket;
     let clean = match &outcome.body {
         hotsheet_ticketing::BodyMerge::Resolved(_) => true,

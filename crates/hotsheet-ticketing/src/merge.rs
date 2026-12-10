@@ -272,6 +272,33 @@ pub fn merge_tickets(base: &Ticket, ours: &Ticket, theirs: &Ticket) -> MergeOutc
     MergeOutcome { ticket: m, body }
 }
 
+/// Merge two **additions** of one ticket: Git passed an empty base because the file was
+/// absent from the common ancestor, for example a ticket rewritten while a replay had its
+/// file out of the tree (`docs/02` §2.7, HS2-QR1K8R). Neither side can have deleted
+/// anything, so every collection (notes, attachments, review requests, tags, `blocked_by`,
+/// follow-ups, assignees, links, claim history) is a plain union (HS2-50ZV9P). Scalars
+/// resolve last-writer-wins by `updated_at`, ties to `ours`, as in [`merge_tickets`];
+/// two different non-empty bodies are a body conflict for the caller's text merge.
+///
+/// The ancestor is the side that loses on `updated_at` with every collection and the body
+/// emptied: its scalars make the winner's differing fields win, and its empty collections
+/// mean no item of either side reads as deleted by the other.
+pub fn merge_added_tickets(ours: &Ticket, theirs: &Ticket) -> MergeOutcome {
+    let ours_wins = ours.updated_at.as_str() >= theirs.updated_at.as_str();
+    let mut base = if ours_wins { theirs } else { ours }.clone();
+    base.tags.clear();
+    base.blocked_by.clear();
+    base.follow_ups.clear();
+    base.orchestration_links.clear();
+    base.assignees.clear();
+    base.review_requests.clear();
+    base.attachments.clear();
+    base.notes.clear();
+    base.claim_history.clear();
+    base.details.clear();
+    merge_tickets(&base, ours, theirs)
+}
+
 /// HS2-3154K8: drop from a merged id-keyed collection every id that `base` held and either
 /// side no longer holds. Delete wins over a concurrent edit on the other side; an id added
 /// on either side (absent from base) is never treated as deleted.
@@ -1169,6 +1196,125 @@ mod tests {
         assert_eq!(m.notes.len(), 1);
         assert_eq!(m.attachments.len(), 1);
         assert_eq!(m.review_requests.len(), 1);
+    }
+
+    /// HS2-50ZV9P: two additions of one ticket (an empty Git base) keep everything either
+    /// side holds. Each side carries a note, attachment, review request, tag, blocker,
+    /// follow-up, assignee and claim event the other lacks, and every one survives, in
+    /// either order; the newer side's scalars win; only differing bodies conflict.
+    #[test]
+    fn hs2_50zv9p_two_additions_union_every_collection() {
+        use hotsheet_model::{ReviewKind, ReviewRequest};
+        let side = |n: u8, at: &str, title: &str| {
+            let id = |tail: &str| ulid(&format!("01ARZ3NDEKTSV4RRFFQ69G5F{tail}{n}"));
+            let mut t = base_ticket();
+            t.tags = vec![format!("tag-{n}")];
+            t.title = title.into();
+            t.updated_at = ts(at);
+            t.notes = vec![Note {
+                id: id("N"),
+                kind: hotsheet_model::NoteKind::Regular,
+                created_at: ts(at),
+                edited_at: ts(at),
+                summary: None,
+                confidence: None,
+                feedback_for: None,
+                kind_explicit: false,
+                feedback_request: false,
+                response_to: None,
+                ai_feedback: None,
+                human_edited: false,
+                actor: None,
+                text: format!("note {n}"),
+            }];
+            t.attachments = vec![Attachment {
+                id: id("A"),
+                filename: format!("shot-{n}.png"),
+                created_at: ts(at),
+                batch_id: None,
+                batch_label: None,
+                actor: None,
+                purpose: None,
+                annotations: Vec::new(),
+                crop: None,
+            }];
+            t.review_requests = vec![ReviewRequest {
+                who: format!("reviewer-{n}@example.test"),
+                kind: ReviewKind::Review,
+                by: id("R"),
+                at: ts(at),
+                requested_by: None,
+            }];
+            t.blocked_by = vec![id("B")];
+            t.follow_ups = vec![ProjectTicketRef {
+                project_id: format!("project-{n}"),
+                connection_id: "local".into(),
+                native_id: id("F").to_string(),
+            }];
+            t.assignees = vec![format!("person-{n}")];
+            t.claim_history = vec![ClaimEvent {
+                id: id("C"),
+                kind: ClaimEventKind::Claim,
+                worker: format!("worker-{n}"),
+                at: ts(at),
+                lease_expires_at: None,
+                eta_at: None,
+                worker_label: None,
+                host: None,
+            }];
+            t
+        };
+        let older = side(1, "2026-08-19T02:00:00Z", "older title");
+        let newer = side(2, "2026-08-19T03:00:00Z", "newer title");
+        for (ours, theirs) in [(&older, &newer), (&newer, &older)] {
+            let merged = merge_added_tickets(ours, theirs);
+            assert!(!merged.has_body_conflict(), "equal bodies resolve");
+            let m = merged.ticket;
+            assert_eq!(m.title, "newer title", "the newer scalar wins");
+            assert_eq!(m.updated_at, newer.updated_at);
+            for one in [&older, &newer] {
+                assert!(m.notes.iter().any(|item| item.id == one.notes[0].id));
+                assert!(
+                    m.attachments
+                        .iter()
+                        .any(|item| item.id == one.attachments[0].id)
+                );
+                assert!(
+                    m.review_requests
+                        .iter()
+                        .any(|item| item.by == one.review_requests[0].by)
+                );
+                assert!(m.tags.contains(&one.tags[0]));
+                assert!(m.blocked_by.contains(&one.blocked_by[0]));
+                assert!(m.follow_ups.contains(&one.follow_ups[0]));
+                assert!(m.assignees.contains(&one.assignees[0]));
+                assert!(
+                    m.claim_history
+                        .iter()
+                        .any(|item| item.id == one.claim_history[0].id)
+                );
+            }
+            assert_eq!(m.notes.len(), 2);
+            assert_eq!(m.attachments.len(), 2);
+            assert_eq!(m.review_requests.len(), 2);
+        }
+
+        // Two different bodies are a conflict for the text merge; an empty one is not.
+        let mut rewritten = newer.clone();
+        rewritten.details = "a different body".into();
+        for (ours, theirs) in [(&older, &rewritten), (&rewritten, &older)] {
+            assert!(merge_added_tickets(ours, theirs).has_body_conflict());
+        }
+        let mut empty = older.clone();
+        empty.details.clear();
+        let merged = merge_added_tickets(&empty, &rewritten);
+        assert!(!merged.has_body_conflict());
+        assert_eq!(merged.ticket.details, "a different body");
+
+        // Two identical additions merge to that ticket.
+        let same = merge_added_tickets(&newer, &newer.clone());
+        assert!(!same.has_body_conflict());
+        assert_eq!(same.ticket, newer);
     }
 
     #[test]

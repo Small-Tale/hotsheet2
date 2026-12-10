@@ -116,7 +116,7 @@ pub use distclaim::{ClaimMarker, ClaimResult, DistError};
 pub use file_lock::FileLock;
 pub use identity::{ME, current_user_email, current_user_name, resolve_me};
 pub use lifecycle::{LifecycleFacts, TicketLifecycle, parse_lifecycle_list};
-pub use merge::{BodyMerge, MergeOutcome, merge_tickets};
+pub use merge::{BodyMerge, MergeOutcome, merge_added_tickets, merge_tickets};
 pub use metrics::{Rollup, UsageEvent};
 pub use ops::{NewTicket, OpError, SortKey, TicketCollection, TicketPatch, TicketQuery};
 pub use overlay::LocalOverlay;
