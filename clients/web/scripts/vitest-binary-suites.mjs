@@ -7,6 +7,7 @@ export const BINARY_SUITES = [
   'scripts/browser-slots.e2e.test.mjs',
   'scripts/feedback-journal-restart.e2e.test.mjs',
   'scripts/local-host.e2e.test.mjs',
+  'scripts/migration-live-owner.e2e.test.mjs',
   'scripts/orchestration-policy.e2e.test.mjs',
   'scripts/project-reopen-trace.e2e.test.mjs',
   'scripts/real-ticket-server-owner.e2e.test.mjs',

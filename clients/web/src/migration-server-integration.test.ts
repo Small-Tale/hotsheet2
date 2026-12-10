@@ -10,19 +10,63 @@ import { backupGit, hasHs1Backup } from './hs1-backup';
 import type { MigrationJob, MigrationStart } from './migration-progress';
 import { listServerCheckouts, openLocalProject, projectSessionRegistry, toolBinary } from './project-bridge';
 
+/** Where workspaces go. HS2-PDB7MZ's owner check points it at a private directory. */
+const liveTemp = () => process.env.HOTSHEET_MIGRATION_LIVE_TMP ?? (process.platform === 'darwin' ? '/tmp' : tmpdir());
+
+/** Whether `pid` still runs. A process owned by another user still exists (EPERM). */
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * HS2-PDB7MZ: wait for a stopped process to be gone. Node cannot wait on a process it did not
+ * spawn, so this re-checks the real process with a growing interval (25 ms up to 250 ms). After
+ * `graceMs` it escalates to SIGKILL and waits again, so the workspace is never removed under a live
+ * server.
+ */
+async function waitForExit(pid: number, graceMs = 15_000): Promise<void> {
+  for (const [signal, budget] of [
+    [undefined, graceMs],
+    ['SIGKILL', 5_000],
+  ] as const) {
+    if (signal && running(pid)) process.kill(pid, signal);
+    for (let waited = 0, step = 25; running(pid) && waited < budget; waited += step, step = Math.min(250, step * 2))
+      await new Promise((resolveWait) => setTimeout(resolveWait, step));
+    if (!running(pid)) return;
+  }
+  throw new Error(`process ${String(pid)} did not exit`);
+}
+
+/** HS2-PDB7MZ: processes whose command line names this run's workspace (its servers and brokers). */
+async function processesUsing(workspace: string): Promise<string[]> {
+  if (process.platform === 'win32') return [];
+  const { stdout } = await execFileAsync('ps', ['-eo', 'pid=,args=']);
+  return stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.includes(workspace) && !line.includes('ps -eo'));
+}
+
 /** Real exporter, Rust importer, project server, source registration, job routes, and bare Git remote. */
 describe.skipIf(process.env.HOTSHEET_LIVE_SERVER !== '1')('background migration through the real local servers', () => {
   it('keeps ownership across disconnect/rejoin and registers the source before verified backup', async () => {
-    const workspace = await realpath(
-        await mkdtemp(resolve(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'hs-migration-live-')),
-      ),
+    const workspace = await realpath(await mkdtemp(resolve(liveTemp(), 'hs-migration-live-'))),
       root = resolve(workspace, 'project'),
       store = resolve(workspace, 'custom.hs2'),
       home = resolve(workspace, 'home'),
       legacyHome = resolve(workspace, 'legacy-home'),
       previousHome = process.env.HOTSHEET_HOME,
       previousLegacyHome = process.env.HOTSHEET_LEGACY_HOME,
-      previousJobs = process.env.HOTSHEET_MIGRATION_JOBS;
+      previousJobs = process.env.HOTSHEET_MIGRATION_JOBS,
+      previousOwner = process.env.HOTSHEET_TEST_SERVER_OWNER_PID;
+    // HS2-PDB7MZ: the bridge hands the server and its broker this worker's pid (HS2-BNGHKM), so they
+    // stop when the worker dies, even when this test is interrupted and its cleanup never runs.
+    process.env.HOTSHEET_TEST_SERVER_OWNER_PID = 'host';
     process.env.HOTSHEET_HOME = home;
     process.env.HOTSHEET_LEGACY_HOME = legacyHome;
     process.env.HOTSHEET_MIGRATION_JOBS = resolve(workspace, 'jobs');
@@ -228,6 +272,7 @@ describe.skipIf(process.env.HOTSHEET_LIVE_SERVER !== '1')('background migration 
       expect(projectSessionRegistry().get(session.id)?.ticketStore).toBe(replacement);
       projectSessionRegistry().delete(session.id);
     } finally {
+      const stopping: number[] = [];
       for (const name of await readdir(resolve(home, 'instances')).catch(() => [] as string[])) {
         if (!name.endsWith('.json')) continue;
         // A server that is shutting down removes its own file between the listing and this read (HS2-KKQQZT).
@@ -240,6 +285,7 @@ describe.skipIf(process.env.HOTSHEET_LIVE_SERVER !== '1')('background migration 
         if (instance.pid) {
           try {
             process.kill(instance.pid, 'SIGTERM');
+            stopping.push(instance.pid);
           } catch {
             /* Already stopped. */
           }
@@ -254,12 +300,18 @@ describe.skipIf(process.env.HOTSHEET_LIVE_SERVER !== '1')('background migration 
           if (match?.[2].includes(`--terminal-broker-process ${resolve(home, 'broker')}/`)) {
             try {
               process.kill(Number(match[1]), 'SIGTERM');
+              stopping.push(Number(match[1]));
             } catch {
               /* Already stopped. */
             }
           }
         }
       }
+      // HS2-PDB7MZ: removing the workspace under a server that is still shutting down left it
+      // running, holding the deleted home. Wait for each one to be gone first.
+      await Promise.all(stopping.map((pid) => waitForExit(pid)));
+      if (previousOwner === undefined) delete process.env.HOTSHEET_TEST_SERVER_OWNER_PID;
+      else process.env.HOTSHEET_TEST_SERVER_OWNER_PID = previousOwner;
       if (previousHome === undefined) delete process.env.HOTSHEET_HOME;
       else process.env.HOTSHEET_HOME = previousHome;
       if (previousLegacyHome === undefined) delete process.env.HOTSHEET_LEGACY_HOME;
@@ -269,5 +321,7 @@ describe.skipIf(process.env.HOTSHEET_LIVE_SERVER !== '1')('background migration 
       delete (process as typeof process & { __hotsheetMigrationJobs?: unknown }).__hotsheetMigrationJobs;
       await rm(workspace, { recursive: true, force: true });
     }
+    // HS2-PDB7MZ: nothing this run started outlives it.
+    expect(await processesUsing(workspace)).toEqual([]);
   }, 120_000);
 });
