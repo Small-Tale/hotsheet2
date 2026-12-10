@@ -194,6 +194,7 @@ export function createTerminalRailSurface(dependencies: TerminalRailSurfaceDepen
               }))}
               label="Project board"
               layout="paged"
+              listKey="terminal-rail"
             />
           );
         case 'list':
@@ -201,7 +202,12 @@ export function createTerminalRailSurface(dependencies: TerminalRailSurfaceDepen
           // corners show as the column view's do (HS2-YPYDV7).
           return (
             <List controlInsets="rl">
-              <TicketList tickets={shown.map(row)} label="Project Tickets" {...ticketGroups.collectionProps('list')} />
+              <TicketList
+                tickets={shown.map(row)}
+                label="Project Tickets"
+                {...ticketGroups.collectionProps('list')}
+                listKey="terminal-rail"
+              />
             </List>
           );
         default:

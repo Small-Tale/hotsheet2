@@ -34,6 +34,11 @@ export interface TicketBoardProps {
   inset?: 'default' | 'none';
   /** Extra `data-*` attributes on the board root, such as the inspector's signal-list target (HS2-MSQQVP). */
   rootAttributes?: Readonly<Record<`data-${string}`, string>>;
+  /**
+   * HS2-49RW6Q: a key unique among the collections one mount renders; each column's cards then render
+   * through keyed `each()` lists (see `TicketBoardColumnProps.listKey`).
+   */
+  listKey?: string;
 }
 
 export function TicketBoard({
@@ -46,6 +51,7 @@ export function TicketBoard({
   selectionRoot = true,
   inset,
   rootAttributes,
+  listKey,
 }: TicketBoardProps) {
   // A layout switch remounts the board so a paged scroll offset never strands the grid mid-column.
   const empty = columns.every(
@@ -79,7 +85,7 @@ export function TicketBoard({
         >
           {/* Each column carries its own continuation so every column paginates independently (HS2-8NBGBX). */}
           {columns.map((column) => (
-            <TicketBoardColumn {...column} selectionRoot={false} />
+            <TicketBoardColumn {...column} selectionRoot={false} listKey={listKey} />
           ))}
         </ColumnTrack>
         {empty && emptyState && (

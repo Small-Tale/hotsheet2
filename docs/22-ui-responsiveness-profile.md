@@ -723,6 +723,41 @@ alternating every 50 ms, with no usage, since providers report usage once per tu
 The `activity` stream, which adds a usage event every third step, still renders on each usage
 event (29–30 flushes), as intended: usage changes the message's footer structure.
 
+## Ticket rows skip unrelated app renders (HS2-49RW6Q)
+
+An app render pass caused only by an AI turn's tool activity (HS2-BWXC69) re-ran every
+`TicketRow` template in the workspace list (about 400 rows). All of that markup then went
+through Kerf's static scan and morph. The workspace and terminal-rail lists and boards now pass a
+`listKey`, and their rows render through keyed Kerf `each()` lists. A pure interner
+(`clients/web/src/ticket-row-items.ts`) keeps each ticket's final row props object while nothing
+it renders has changed. Kerf's per-item cache then skips the row template, and the row's markup
+leaves the mount's static HTML. A changed ticket gets a new object, and only its row renders and
+morphs. The confidence feature flag, the one signal a row reads, is the list's `cacheKey`. The
+milestone inspector, the orchestration timeline and demos pass no key and keep plain mapped rows.
+
+The test is the HS2-ZJERE6 streaming typing profile: the synthetic 400-ticket project, a
+tool-activity event every 50 ms, 60 keys at 60 ms, and 4x CPU throttle in Chromium on the Vite dev
+build. Two runs each, 2026-12-09, base `19bc9bd61`. Times are sampled CPU over the run:
+
+| Typing in | Measure                                   | Before (two runs)          | After (two runs)           |
+| --------- | ----------------------------------------- | -------------------------- | -------------------------- |
+| Details   | Kerf `renderStaticPhase` (all app passes) | 1351, 1378 ms              | 825, 770 ms                |
+| Details   | `TicketList` inclusive                    | 360, 360 ms                | under 60, 47 ms            |
+| Details   | Kerf `scanStatic` / `morphStaticChange`   | 217 / 270 ms               | 60 / 86 ms                 |
+| Details   | Long animation frames of 50 ms or more    | 18 (1032 ms), 24 (1438 ms) | 9 (683 ms), 8 (575 ms)     |
+| Details   | Main-thread tasks per key                 | 42.8, 43.8 ms              | 40.7, 38.2 ms              |
+| Search    | Kerf `renderStaticPhase`                  | 2129, 2296 ms              | 906, 840 ms                |
+| Search    | Kerf `morphStaticChange`                  | 1120, 1169 ms              | 262, 256 ms                |
+| Search    | Long animation frames of 50 ms or more    | 34 (3343 ms), 36 (3760 ms) | 36 (2347 ms), 26 (1575 ms) |
+| Search    | Long-frame blocking time                  | 1594, 1889 ms              | 464, 217 ms                |
+| Search    | Main-thread tasks per key                 | 70.0, 79.0 ms              | 54.4, 47.1 ms              |
+
+Interning costs 40-50 ms over the run, about 1.3 ms per app pass at 4x. Keydown-to-next-frame p50
+did not change within noise (13-17 ms). The remaining pass cost is the rest of the app render
+(HS2-BWXC69), Kerf template building (KF-6YWB4V), and post-render layout reads (HS2-4MBA30). The
+DOM test `clients/web/src/components/ticket-list-keyed-rows.dom.test.ts` pins zero row template
+renders and zero row mutations for an unrelated render, in the list and in the columns.
+
 ## Server CPU on the maintainer host (HS2-MWZWGZ)
 
 Measured 2026-12-08 on the maintainer's own `hotsheet-server` (local-host-snapshot launcher),

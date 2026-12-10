@@ -10,10 +10,11 @@ import { boardColumnStatus } from '../board-pagination';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { columnTicketDropKey } from '../ticket-drop-target';
 import { selectedTicketGroupCount, ticketGroupSegments } from '../ticket-groups';
+import { eachKeyPart, internSegmentRows, segmentEachKey, ticketRowItemKey } from '../ticket-row-items';
 import { JobsList, type JobsListProps } from './jobs-list';
 import { TicketGroup } from './ticket-group';
 import { TicketPageMore } from './ticket-page-more';
-import { TicketRow, type TicketRowProps } from './ticket-row';
+import { type TicketRowProps, ticketRows } from './ticket-row';
 
 export interface TicketBoardColumnProps {
   jobs?: JobsListProps;
@@ -46,6 +47,12 @@ export interface TicketBoardColumnProps {
    * so they never read as tickets still loading.
    */
   trailing?: { count: number; content: SafeHtml };
+  /**
+   * HS2-49RW6Q: a key unique among the collections one mount renders (the workspace board, the
+   * terminal rail's board). With it the column's cards render through keyed `each()` lists and an app
+   * render that changed no ticket leaves them untouched; without it they render as plain mapped markup.
+   */
+  listKey?: string;
 }
 
 export function TicketBoardColumn({
@@ -63,7 +70,27 @@ export function TicketBoardColumn({
   droppable = true,
   header = 'select',
   trailing,
+  listKey,
 }: TicketBoardColumnProps) {
+  const segments = ticketGroupSegments(tickets),
+    collectionKey = listKey === undefined ? undefined : `${listKey}:column:${id}`;
+  // The final props of every card, so an interned card (HS2-49RW6Q) keeps its object only while
+  // nothing it renders, including its group's selection presentation, has changed.
+  const segmentRows = internSegmentRows(
+    collectionKey,
+    segments.map((segment) => {
+      const selectionPresentation =
+        segment.kind === 'group' && selectedTicketGroupCount(segment.items) === segment.items.length
+          ? ('group' as const)
+          : undefined;
+      return segment.items.map((ticket): TicketRowProps => ({
+        ...ticket,
+        presentation: 'column',
+        selectionPresentation,
+      }));
+    }),
+  );
+  const eachKey = (part: string) => segmentEachKey(collectionKey, part);
   const dropStatus = id === 'not-started' ? 'not_started' : id,
     heading = (
       <>
@@ -115,12 +142,14 @@ export function TicketBoardColumn({
           <List gap="xs" rootAttributes={{ role: 'none' }}>
             {/* Each column gathers only its own members of a group, where the group's first ticket in
             this column sorts, so one group can appear in several columns (HS2-HV8S4Y). */}
-            {ticketGroupSegments(tickets).map((segment) => {
+            {segments.map((segment, segmentIndex) => {
               if (segment.kind === 'ungrouped') {
-                return segment.items.map((ticket) => <TicketRow {...ticket} presentation="column" />);
+                return ticketRows(
+                  segmentRows[segmentIndex],
+                  eachKey(`segment/${eachKeyPart(ticketRowItemKey(segment.items[0]))}`),
+                );
               }
-              const selectedCount = selectedTicketGroupCount(segment.items),
-                selectionPresentation = selectedCount === segment.items.length ? 'group' : undefined;
+              const selectedCount = selectedTicketGroupCount(segment.items);
               return (
                 <TicketGroup
                   group={segment.group}
@@ -134,9 +163,7 @@ export function TicketBoardColumn({
                   memberKeys={segment.items.map((ticket) => ticket.qualifiedId ?? ticket.slug)}
                   draggable={boardColumnStatus(id) !== undefined}
                 >
-                  {segment.items.map((ticket) => (
-                    <TicketRow {...ticket} presentation="column" selectionPresentation={selectionPresentation} />
-                  ))}
+                  {ticketRows(segmentRows[segmentIndex], eachKey(`group/${eachKeyPart(segment.key)}`))}
                 </TicketGroup>
               );
             })}

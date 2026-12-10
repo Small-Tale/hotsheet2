@@ -5,6 +5,7 @@ import { px } from '@kerfjs/ui/css-values';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Row } from '@kerfjs/ui/row';
 import { SummaryRow, type SummaryRowSelectionPresentation } from '@kerfjs/ui/summary-row';
+import { each } from 'kerfjs';
 import { Bot, CircleAlert, Cloud, Goal, Star } from 'lucide';
 
 import type { ClaimEtaPresentation, PhaseEstimatePresentation } from '../active-ticket-work';
@@ -235,6 +236,20 @@ export function normalizeTicketRowProps(props: TicketRowProps): TicketRowProps {
     updatedLabel: props.updatedLabel?.trim() || 'Recently',
     presentation: props.presentation ?? 'list',
   };
+}
+
+/**
+ * HS2-49RW6Q: a collection's rows. With an `eachKey` they render through a keyed Kerf `each()`, so
+ * they leave the mount's static markup and an app render that changed none of them neither re-runs
+ * their templates nor morphs them. `rows` must already be interned (`ticketRowItemInterners`): an
+ * unchanged ticket keeps its object, and a changed one gets a new object and renders again. The
+ * confidence feature flag is the one signal a row reads, so it is the list's cache key. Without a key
+ * the rows render as plain mapped markup, for surfaces that may show the same collection twice.
+ */
+export function ticketRows(rows: readonly TicketRowProps[], eachKey?: string) {
+  if (eachKey === undefined) return rows.map((row) => <TicketRow {...row} />);
+  const confidence = featureOn('confidence');
+  return each(rows, (row) => <TicketRow {...row} />, { key: eachKey, cacheKey: () => confidence });
 }
 
 export function TicketRow(raw: TicketRowProps) {

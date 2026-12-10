@@ -40,6 +40,12 @@ import type { WorkerCoverageSource, WorkerSourceError, WorkerTicketDetails, Work
 import type { TicketGroupsController } from './ticket-groups';
 
 /** Live application bindings createWorkspaceSurface reads (HS2-K0VC2C). */
+/**
+ * HS2-49RW6Q: the workspace list or board's keyed-row collection key. The terminal rail uses its own
+ * (`terminal-rail`), so both can show the same tickets in one render.
+ */
+const WORKSPACE_LIST_KEY = 'workspace';
+
 export interface WorkspaceSurfaceDependencies {
   boardColumnLoading: Signal<Record<string, boolean>>;
   boardColumnPages: Signal<Record<string, BoardColumnPage>>;
@@ -321,7 +327,10 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
       });
       // Phones page through one snapped column at a time instead of shrinking the grid (HS2-ZYJMDP).
       const layout = viewportMobile.value ? 'paged' : 'grid';
-      return { kind: 'board', board: { columns, label: 'Project board', emptyState, layout, focus: focusStrip } };
+      return {
+        kind: 'board',
+        board: { columns, label: 'Project board', emptyState, layout, focus: focusStrip, listKey: WORKSPACE_LIST_KEY },
+      };
     }
     // HS2-HC6CVE: with a shown milestone (the default set or a pin, HS2-P7VXRC), Queue, Backlog, and
     // Archive in List View show one lane per shown milestone, then Other Milestones. The list's one cursor continues in the lane
@@ -356,6 +365,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
           label: 'Milestone lanes',
           emptyState,
           layout: viewportMobile.value ? 'paged' : 'grid',
+          listKey: WORKSPACE_LIST_KEY,
         },
       };
     }
@@ -368,6 +378,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
         label: 'Project Tickets',
         emptyState,
         ...ticketGroups.collectionProps('list'),
+        listKey: WORKSPACE_LIST_KEY,
       },
       more,
     };
