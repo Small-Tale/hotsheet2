@@ -3486,18 +3486,25 @@ used), then evaluates every `<remote>/merge-pending/*` branch against the shippi
 (`--shipping`, else `<remote>/HEAD`, else `<remote>/main`). Each branch commit is
 integrated by one of three named rules, and the branch reports the weakest one it
 needed as `rule` (HS2-R91GM7): `ancestor` (on the shipping branch), `patch_id`
-(`git cherry` finds a patch-equivalent commit, as after a clean cherry-pick), or
-`own_slug_subject` (the patch changed during integration, for example by conflict
-resolution, but the commit subject's first token is the branch ticket's own slug and
-that exact subject is on a shipping-only commit). The subject rule never matches
-another ticket's commit, so a stacked or batch branch carrying other tickets' changed
-patches stays for review. `patch_equivalent` and `subject_matched` count the commits
+(a non-merge commit with the same `git patch-id --verbatim` id is on the shipping
+branch since the merge base, as after a clean cherry-pick), or `own_slug_subject` (the
+patch changed during integration, for example by conflict resolution, but the commit
+subject's first token is the branch ticket's own slug and that exact subject is on a
+shipping-only commit). Patch identity is verbatim (HS2-NNFFXA): `git cherry`'s default
+ids ignore whitespace, so a shipped version that differs only inside a string literal
+or in indentation counted as shipped. A whitespace change is now a different patch, a
+merge commit off the shipping branch is never judged by patch, and a Git without
+`--verbatim` fails the run before anything is deleted. `own_slug_subject` is reported
+but never deletes: a subject cannot show the branch's content shipped, so such a
+branch is kept as `changed_patches` for review (HS2-NNFFXA). The subject rule never
+matches another ticket's commit, so a stacked or batch branch carrying other tickets'
+changed patches stays too. `patch_equivalent` and `subject_matched` count the commits
 each fallback matched; `unintegrated` counts the rest and `unintegrated_commits` lists
 them as `<short sha> <subject>`. A branch is eligible only when no commit is
 unintegrated and its slug resolves to a completed, verified, archived or deleted
 ticket in the selected store; the closed ticket is what vouches for a subject match.
 Otherwise it is kept with a reason: `malformed_name`, `unknown_slug`,
-`unintegrated_commits`, `ticket_open` or `ticket_moved`. The default is a dry run (`would_delete`); `--apply` runs
+`unintegrated_commits`, `ticket_open`, `ticket_moved` or `changed_patches`. The default is a dry run (`would_delete`); `--apply` runs
 `git push <remote> --delete` and reports `deleted` or `delete_failed` with the Git
 error. The repository's `pre-push` hook lets a delete-only push of non-main branches
 skip the local gate, because it sends no code (HS2-12K3FN). It also lets a push that

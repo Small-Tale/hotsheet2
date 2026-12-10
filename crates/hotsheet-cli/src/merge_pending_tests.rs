@@ -459,9 +459,17 @@ fn hs2_r91gm7_reports_the_rule_for_each_integration_shape() {
         summary("HS-PICKED"),
         (WouldDelete, None, Some(PatchId), 2, 0, 0)
     );
+    // HS2-NNFFXA: a changed patch is reported by its subject but kept for review.
     assert_eq!(
         summary("HS-MODIFIED-batch-1"),
-        (WouldDelete, None, Some(OwnSlugSubject), 0, 1, 0)
+        (
+            Kept,
+            Some(KeepReason::ChangedPatches),
+            Some(OwnSlugSubject),
+            0,
+            1,
+            0
+        )
     );
     assert_eq!(summary("HS-PARTIAL"), (Kept, unintegrated, None, 1, 0, 1));
     assert_eq!(summary("HS-NEVER"), (Kept, unintegrated, None, 0, 0, 1));
@@ -492,7 +500,7 @@ fn hs2_r91gm7_reports_the_rule_for_each_integration_shape() {
         "a dry run deletes nothing"
     );
 
-    // Apply deletes exactly the three integrated branches of closed tickets.
+    // Apply deletes exactly the two branches whose content shipped, of closed tickets.
     let applied = fixture.prune(true, &statuses);
     let deleted: Vec<_> = applied
         .branches
@@ -502,11 +510,161 @@ fn hs2_r91gm7_reports_the_rule_for_each_integration_shape() {
         .collect();
     assert_eq!(
         deleted,
-        [
-            "merge-pending/HS-MERGED",
-            "merge-pending/HS-MODIFIED-batch-1",
-            "merge-pending/HS-PICKED",
-        ]
+        ["merge-pending/HS-MERGED", "merge-pending/HS-PICKED"]
     );
-    assert_eq!(fixture.remote_branches().len(), 5);
+    assert_eq!(fixture.remote_branches().len(), 6);
+}
+
+impl Fixture {
+    /// Create `merge-pending/<name>` from main with one commit writing `text` to `file`.
+    fn pending_text(&self, name: &str, file: &str, text: &str, subject: &str) -> String {
+        run(
+            &self.clone,
+            &["checkout", "--quiet", "-B", name, "origin/main"],
+        );
+        let sha = self.commit_as(file, text, subject);
+        run(
+            &self.clone,
+            &[
+                "push",
+                "--quiet",
+                "origin",
+                &format!("HEAD:refs/heads/{PREFIX}{name}"),
+            ],
+        );
+        sha
+    }
+
+    /// Ship one commit writing `text` to `file` on the shipping branch.
+    fn ship_text(&self, file: &str, text: &str, subject: &str) {
+        run(
+            &self.clone,
+            &["checkout", "--quiet", "-B", "ship", "origin/main"],
+        );
+        self.commit_as(file, text, subject);
+        run(&self.clone, &["push", "--quiet", "origin", "HEAD:main"]);
+    }
+}
+
+#[test]
+fn hs2_nnffxa_a_whitespace_only_difference_keeps_the_branch() {
+    let fixture = Fixture::new();
+    let intended = "const GREETING: &str = \"Hello,  world\";\n";
+    let shipped = "const GREETING: &str = \"Hello, world\";\n";
+    // Shipped under the branch's own subject, as a restack that lost a space would be.
+    fixture.pending_text("HS-SPACE", "literal.rs", intended, "HS-SPACE Greet");
+    // Shipped under another subject: no rule may vouch for it.
+    let indented = "fn main() {\n    run();\n}\n";
+    fixture.pending_text("HS-INDENT", "indent.rs", indented, "HS-INDENT Indent");
+    fixture.ship_text("literal.rs", shipped, "HS-SPACE Greet");
+    fixture.ship_text("indent.rs", "fn main() {\n\trun();\n}\n", "Reformat main");
+    // The scenario is the one `git cherry` misses: it calls both patches shipped.
+    run(&fixture.clone, &["fetch", "--quiet", "origin"]);
+    for branch in ["HS-SPACE", "HS-INDENT"] {
+        let cherry = run(
+            &fixture.clone,
+            &["cherry", "origin/main", &format!("origin/{PREFIX}{branch}")],
+        );
+        assert!(cherry.starts_with('-'), "{branch}: {cherry}");
+    }
+    let statuses = BTreeMap::from([
+        ("HS-SPACE", Status::Completed),
+        ("HS-INDENT", Status::Archive),
+    ]);
+    let applied = fixture.prune(true, &statuses);
+    let space = verdict(&applied, "HS-SPACE");
+    assert_eq!(
+        (
+            space.action,
+            space.reason,
+            space.rule,
+            space.patch_equivalent,
+            space.subject_matched
+        ),
+        (
+            Action::Kept,
+            Some(KeepReason::ChangedPatches),
+            Some(IntegrationRule::OwnSlugSubject),
+            0,
+            1
+        )
+    );
+    let indent = verdict(&applied, "HS-INDENT");
+    assert_eq!(
+        (
+            indent.action,
+            indent.reason,
+            indent.rule,
+            indent.patch_equivalent
+        ),
+        (Action::Kept, Some(KeepReason::UnintegratedCommits), None, 0)
+    );
+    assert!(indent.unintegrated_commits[0].ends_with(" HS-INDENT Indent"));
+    assert_eq!(fixture.remote_branches().len(), 2, "nothing was deleted");
+}
+
+#[test]
+fn hs2_nnffxa_an_identical_shipped_patch_is_pruned() {
+    let fixture = Fixture::new();
+    let text = "const GREETING: &str = \"Hello,  world\";\n";
+    let sha = fixture.pending_text("HS-SAME", "literal.rs", text, "HS-SAME Greet");
+    // A cherry-pick onto a moved main: new SHA, verbatim-identical patch.
+    fixture.ship_text("other.rs", "other\n", "Move main");
+    fixture.ship_by_cherry_pick(&[sha]);
+    let applied = fixture.prune(true, &BTreeMap::from([("HS-SAME", Status::Completed)]));
+    let same = verdict(&applied, "HS-SAME");
+    assert_eq!(
+        (same.action, same.reason, same.rule, same.patch_equivalent),
+        (Action::Deleted, None, Some(IntegrationRule::PatchId), 1)
+    );
+    assert!(fixture.remote_branches().is_empty());
+}
+
+#[test]
+fn hs2_nnffxa_a_merge_commit_off_the_shipping_branch_is_never_judged_by_patch() {
+    let fixture = Fixture::new();
+    let side = fixture.pending_text("HS-SIDE", "side.rs", "side\n", "HS-SIDE Side");
+    let top = fixture.pending_text("HS-MERGEY", "top.rs", "top\n", "HS-MERGEY Top");
+    run(
+        &fixture.clone,
+        &[
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "-m",
+            "HS-MERGEY Merge side",
+            &side,
+        ],
+    );
+    run(
+        &fixture.clone,
+        &[
+            "push",
+            "--quiet",
+            "--force",
+            "origin",
+            &format!("HEAD:refs/heads/{PREFIX}HS-MERGEY"),
+        ],
+    );
+    // Both patches ship verbatim; only the merge commit itself is left to judge.
+    fixture.ship_by_cherry_pick(&[side, top]);
+    let report = fixture.prune(
+        false,
+        &BTreeMap::from([
+            ("HS-MERGEY", Status::Completed),
+            ("HS-SIDE", Status::Completed),
+        ]),
+    );
+    let merged = verdict(&report, "HS-MERGEY");
+    assert_eq!(merged.action, Action::Kept);
+    assert_eq!(merged.reason, Some(KeepReason::UnintegratedCommits));
+    // Every other commit is on main, by ancestry or verbatim patch; only the merge is left.
+    assert_eq!(merged.unintegrated, 1);
+    assert!(
+        merged
+            .unintegrated_commits
+            .iter()
+            .any(|commit| commit.ends_with(" HS-MERGEY Merge side")),
+        "{merged:?}"
+    );
 }

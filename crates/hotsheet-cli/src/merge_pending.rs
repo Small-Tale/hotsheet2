@@ -6,12 +6,18 @@
 //! every commit it carries is integrated by a named [`IntegrationRule`] **and** its named
 //! ticket is closed. It is a dry run unless `apply` is set, and a rerun is a no-op.
 //!
-//! A commit is integrated when it is already on the shipping branch, or patch-equivalent
-//! there (`git cherry`, since cherry-picking is an allowed integration), or (HS2-R91GM7)
-//! its subject starts with the branch ticket's own slug and that exact subject is on a
-//! shipping-only commit. The subject fallback covers cherry-picks whose patch changed
-//! during conflict resolution; it never matches another ticket's commit carried by a
-//! stacked or batch branch, so those branches stay for review.
+//! A commit is integrated when it is already on the shipping branch, or its patch shipped
+//! verbatim there (a cherry-pick with a new SHA). HS2-NNFFXA: patch identity is
+//! `git patch-id --verbatim`, not `git cherry`'s, which ignores whitespace, so a shipped
+//! version that differs only inside a string literal or in indentation is a different
+//! patch and the branch stays. A Git without `--verbatim` fails the run before anything is
+//! deleted.
+//!
+//! HS2-R91GM7's own-slug subject rule still names commits whose exact subject, led by the
+//! branch ticket's own slug, shipped with a changed patch, as in a conflicted cherry-pick.
+//! Since HS2-NNFFXA it only reports them: their branch is kept as `changed_patches` for
+//! review, because the subject cannot show that the branch's content shipped. It never
+//! matches another ticket's commit carried by a stacked or batch branch.
 
 use std::path::{Path, PathBuf};
 
@@ -59,6 +65,9 @@ pub enum KeepReason {
     TicketOpen,
     /// The ticket moved to another store, so its completion cannot be read here.
     TicketMoved,
+    /// HS2-NNFFXA: some commits shipped only under their own-slug subject with a different
+    /// patch, so the branch may hold the only copy of the intended version; review it.
+    ChangedPatches,
 }
 
 /// How a branch's commits reached the shipping branch (HS2-R91GM7). A branch reports the
@@ -68,10 +77,10 @@ pub enum KeepReason {
 pub enum IntegrationRule {
     /// Every commit is reachable from the shipping branch (merge or fast-forward).
     Ancestor,
-    /// Some commits were cherry-picked with new SHAs; `git cherry` matched their patch-ids.
+    /// Some commits were cherry-picked with new SHAs; their verbatim patch ids shipped.
     PatchId,
     /// Some patches changed during integration; their exact subject, led by the branch
-    /// ticket's own slug, is on the shipping branch and the closed ticket attests to it.
+    /// ticket's own slug, is on the shipping branch. Reported, never deleted (HS2-NNFFXA).
     OwnSlugSubject,
 }
 
@@ -83,7 +92,7 @@ pub struct BranchVerdict {
     pub ticket_status: Option<Status>,
     /// The rule that showed every commit integrated; `None` while any commit is not.
     pub rule: Option<IntegrationRule>,
-    /// Commits off the shipping branch that `git cherry` matched by patch-id.
+    /// Commits off the shipping branch whose verbatim patch id shipped.
     pub patch_equivalent: usize,
     /// Commits matched only by the own-slug subject rule.
     pub subject_matched: usize,
@@ -193,26 +202,146 @@ pub fn subject_leads_with_slug(subject: &str, slug: &str) -> bool {
     subject.split_whitespace().next() == Some(slug)
 }
 
+/// `git patch-id --verbatim` over `input` (HS2-NNFFXA): `(patch id, commit id)` pairs.
+/// Verbatim ids keep whitespace, so a whitespace-only change is a different patch. A Git
+/// without `--verbatim` fails here, and the caller refuses rather than falling back.
+fn verbatim_patch_ids(project: &Path, input: Vec<u8>) -> Result<Vec<(String, String)>> {
+    use std::io::Write;
+    use std::process::Stdio;
+    if input.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut child = hotsheet_ticketing::git::command()
+        .arg("-C")
+        .arg(project)
+        .args(["patch-id", "--verbatim"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("running git patch-id")?;
+    let mut stdin = child.stdin.take().context("git patch-id has no stdin")?;
+    // Write from a thread so a large patch stream cannot deadlock against the output pipe.
+    let writer = std::thread::spawn(move || stdin.write_all(&input));
+    let output = child.wait_with_output().context("running git patch-id")?;
+    let written = writer
+        .join()
+        .map_err(|_| anyhow::anyhow!("git patch-id input writer panicked"))?;
+    if !output.status.success() {
+        bail!(
+            "git patch-id --verbatim: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    written.context("writing to git patch-id")?;
+    Ok(String::from_utf8(output.stdout)?
+        .lines()
+        .filter_map(|line| {
+            let (patch, commit) = line.split_once(' ')?;
+            Some((patch.to_owned(), commit.trim().to_owned()))
+        })
+        .collect())
+}
+
+fn git_bytes(project: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let output = hotsheet_ticketing::git::command()
+        .arg("-C")
+        .arg(project)
+        .args(args)
+        .output()
+        .context("running git")?;
+    if !output.status.success() {
+        bail!(
+            "git {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(output.stdout)
+}
+
+/// Verbatim patch ids of every non-merge commit on `base..shipping`, cached per base.
+fn shipped_patch_ids<'a>(
+    project: &Path,
+    shipping: &str,
+    base: &str,
+    cache: &'a mut std::collections::HashMap<String, std::collections::HashSet<String>>,
+) -> Result<&'a std::collections::HashSet<String>> {
+    if !cache.contains_key(base) {
+        let log = git_bytes(
+            project,
+            &[
+                "log",
+                "--no-merges",
+                "--format=commit %H",
+                "-p",
+                "--binary",
+                &format!("{base}..{shipping}"),
+            ],
+        )?;
+        let ids = verbatim_patch_ids(project, log)?
+            .into_iter()
+            .map(|(patch, _)| patch)
+            .collect();
+        cache.insert(base.to_owned(), ids);
+    }
+    Ok(&cache[base])
+}
+
+/// The verbatim patch id of one commit, or `None` when it has no patch to compare.
+fn commit_patch_id(project: &Path, commit: &str) -> Result<Option<String>> {
+    let mut diff = git_bytes(project, &["show", "--format=", "--binary", commit])?;
+    if diff.iter().all(u8::is_ascii_whitespace) {
+        return Ok(None);
+    }
+    diff.push(b'\n');
+    Ok(verbatim_patch_ids(project, diff)?
+        .into_iter()
+        .next()
+        .map(|(patch, _)| patch))
+}
+
 /// Classify every commit of `branch` (a full ref) that is not on `shipping`.
 fn classify(
     project: &Path,
     shipping: &str,
     branch: &str,
     slug: Option<&str>,
+    cache: &mut std::collections::HashMap<String, std::collections::HashSet<String>>,
 ) -> Result<Integration> {
     let mut integration = Integration::default();
     let mut missing = Vec::new();
-    for line in git(project, &["cherry", "-v", shipping, branch])?.lines() {
-        let Some((sign, rest)) = line.split_once(' ') else {
-            continue;
-        };
-        match sign {
-            "-" => integration.patch_equivalent += 1,
-            "+" => {
-                let (sha, subject) = rest.split_once(' ').unwrap_or((rest, ""));
-                missing.push((sha.to_owned(), subject.to_owned()));
+    let commits = git(
+        project,
+        &[
+            "log",
+            "--reverse",
+            "--format=%H %P%x09%s",
+            &format!("{shipping}..{branch}"),
+        ],
+    )?;
+    if !commits.trim().is_empty() {
+        let base = git(project, &["merge-base", shipping, branch])?
+            .trim()
+            .to_owned();
+        for line in commits.lines().filter(|line| !line.is_empty()) {
+            let (ids, subject) = line.split_once('\t').unwrap_or((line, ""));
+            let mut ids = ids.split_whitespace();
+            let sha = ids.next().unwrap_or_default().to_owned();
+            // HS2-NNFFXA: a merge commit's own changes are never judged by patch identity.
+            let merge = ids.count() > 1;
+            let shipped = !merge
+                && match commit_patch_id(project, &sha)? {
+                    Some(patch) => {
+                        shipped_patch_ids(project, shipping, &base, cache)?.contains(&patch)
+                    }
+                    None => false,
+                };
+            if shipped {
+                integration.patch_equivalent += 1;
+            } else {
+                missing.push((sha, subject.to_owned()));
             }
-            _ => {}
         }
     }
     // HS2-R91GM7: only the branch ticket's own slug may vouch for a changed patch.
@@ -284,10 +413,17 @@ pub fn prune(
         ],
     )?;
     let mut branches = Vec::new();
+    let mut shipped_ids = std::collections::HashMap::new();
     for full in refs.lines().filter(|line| !line.is_empty()) {
         let branch = full.strip_prefix(&tracking).unwrap_or(full).to_owned();
         let slug = parse_slug(&branch);
-        let integration = classify(&options.project, &shipping, full, slug.as_deref())?;
+        let integration = classify(
+            &options.project,
+            &shipping,
+            full,
+            slug.as_deref(),
+            &mut shipped_ids,
+        )?;
         let unintegrated = integration.unintegrated.len();
         let ticket_status = match &slug {
             Some(slug) => status_of(slug)?,
@@ -299,6 +435,8 @@ pub fn prune(
             _ if unintegrated > 0 => Some(KeepReason::UnintegratedCommits),
             (Some(_), Some(Status::Moved)) => Some(KeepReason::TicketMoved),
             (Some(_), Some(status)) if !is_closed(status) => Some(KeepReason::TicketOpen),
+            // HS2-NNFFXA: a subject cannot prove the branch's content shipped.
+            _ if integration.subject_matched > 0 => Some(KeepReason::ChangedPatches),
             _ => None,
         };
         let (action, error) = match (reason, options.apply) {

@@ -1674,7 +1674,8 @@ correction assignments using existing fields and a schema-three semantic fence
 (HS2-65ETRJ/HS2-AEBJYN),
 `crates/hotsheet-cli/src/merge_pending.rs` backs `coordination merge-pending-prune`,
 pruning integrated `merge-pending/<SLUG>` remote branches of closed tickets (HS2-ZTG8FD)
-and reporting the matching rule: ancestor, patch-id or own-slug subject (HS2-R91GM7),
+and reporting the matching rule: ancestor, verbatim patch-id (HS2-NNFFXA) or own-slug
+subject, which is reported but kept for review (HS2-R91GM7),
 `retire.rs` backs `coordination retire-finished`, retiring records whose ticket is
 closed with a ticket inspection note and an additive `retirement_note` (HS2-V9BXWF),
 `identity.rs` proves and migrates a pool's pre-move `project_id`/`source_id` from the
