@@ -27,6 +27,15 @@ struct PluginSummary {
     disclosure: String,
     trust: PluginTrust,
     status: SupervisorStatus,
+    /// HS2-PGJQQY: the package revisions checkout connections run on this server's
+    /// supervisor, apart from the management registration `status` describes.
+    attached: Vec<AttachedRevision>,
+}
+
+#[derive(Serialize)]
+struct AttachedRevision {
+    digest: String,
+    status: SupervisorStatus,
 }
 
 #[derive(Serialize)]
@@ -117,6 +126,22 @@ fn summary(host: &ServerPluginHost, package: Package) -> PluginSummary {
         .host()
         .status(&package.manifest.id)
         .map_or(SupervisorStatus::Stopped, SupervisorStatus::from);
+    let attached = host
+        .host()
+        .installed_ticket_source_digests(&package.manifest.id)
+        .into_iter()
+        .map(|digest| {
+            let key =
+                hotsheet_plugin_host::installed_ticket_source_key(&package.manifest.id, &digest);
+            AttachedRevision {
+                status: host
+                    .host()
+                    .status(&key)
+                    .map_or(SupervisorStatus::Stopped, SupervisorStatus::from),
+                digest,
+            }
+        })
+        .collect();
     PluginSummary {
         id: package.manifest.id,
         name: package.manifest.display_name,
@@ -127,6 +152,7 @@ fn summary(host: &ServerPluginHost, package: Package) -> PluginSummary {
         disclosure,
         trust,
         status,
+        attached,
     }
 }
 
@@ -197,7 +223,14 @@ pub(crate) async fn reset_circuit(
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     package(&state, &id)?;
-    state.code_plugins.host().reset(&id);
+    let host = state.code_plugins.host();
+    host.reset(&id);
+    // HS2-PGJQQY: the same package's checkout-attached revisions, and nothing else.
+    for digest in host.installed_ticket_source_digests(&id) {
+        host.reset(&hotsheet_plugin_host::installed_ticket_source_key(
+            &id, &digest,
+        ));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

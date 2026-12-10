@@ -290,7 +290,10 @@ CLI-equivalent disclosure at `GET /plugins`. `POST /plugins/{id}/trust` takes
 the reviewed SHA-256 `digest` and returns a conflict if the bytes changed.
 `POST /plugins/{id}/verify` reports both-transport checks using isolated
 credential-free probes, and `POST /plugins/{id}/reset-circuit` clears an open
-circuit and its backoff. The `code_plugins_changed` event carries no plugin or
+circuit and its backoff. Each listed package also reports `attached`: one
+entry per checkout-attached revision running on the server's supervisor, with
+its pinned digest and process state. Reset-circuit also clears those
+revisions, and no other package's (HS2-PGJQQY). The `code_plugins_changed` event carries no plugin or
 configuration data. Local clients use the existing replay cursor and fetch
 the current list on receipt. The login’s host-access grant is rechecked for
 event delivery (HS2-2RZVFF).

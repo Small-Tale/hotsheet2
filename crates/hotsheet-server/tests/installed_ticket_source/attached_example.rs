@@ -173,7 +173,7 @@ fn hs2_wthn4k_installed_sdk_example_tracks_checkout_enable_and_approval() {
     );
 }
 
-fn stage_sample(package: &Path) {
+pub(super) fn stage_sample(package: &Path) {
     fs::create_dir(package).expect("create sample source directory");
     let executable = workspace_bin::path("hs-example-ticket-source");
     super::stage_bin::stage(&executable, &package.join(executable.file_name().unwrap()))

@@ -277,6 +277,18 @@ impl PluginHost {
         true
     }
 
+    /// HS2-PGJQQY: the pinned digests of `id`'s checkout-attached revisions, sorted. Each
+    /// one's registration key is [`installed_ticket_source_key`].
+    pub fn installed_ticket_source_digests(&self, id: &str) -> Vec<String> {
+        let prefix = installed_ticket_source_key(id, "");
+        let mut digests: Vec<String> = lock(&self.slots)
+            .keys()
+            .filter_map(|key| key.strip_prefix(&prefix).map(str::to_owned))
+            .collect();
+        digests.sort_unstable();
+        digests
+    }
+
     /// HS2-GGZB37: the keys of the checkout-attached installed source registrations.
     pub fn installed_ticket_source_keys(&self) -> Vec<String> {
         lock(&self.slots)

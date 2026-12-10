@@ -12,6 +12,8 @@ use hotsheet_sync::LockExt;
 
 /// HS2-GGZB37: the native id whose title reports the process id and configured token.
 const PROCESS_ID: &str = "process";
+/// HS2-PGJQQY: the native id whose read makes the probe process exit.
+const CRASH_ID: &str = "crash";
 
 #[derive(Default)]
 pub struct TicketSourceProbe {
@@ -148,6 +150,10 @@ impl Handler for TicketSourceProbe {
         if name == method::GET.name() {
             let reference = method::GET.decode_request(&payload)?;
             self.count(&reference.connection_id)?;
+            if reference.native_id == CRASH_ID {
+                // HS2-PGJQQY: exit without answering, as a crashing package would.
+                std::process::exit(9);
+            }
             let mut ticket = self.read_ticket(&reference);
             if reference.native_id == PROCESS_ID {
                 // HS2-GGZB37: name the serving process and its configured synthetic token,

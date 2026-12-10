@@ -1225,3 +1225,78 @@ fn hs2_ggzb37_packaged_and_pinned_installed_registrations_keep_their_own_slots()
     assert_eq!(host.installed_ticket_source_keys(), vec![stale]);
     host.shutdown_all();
 }
+
+/// HS2-PGJQQY: an id's attached revisions are listable by digest, a crashed revision's circuit
+/// opens on its own registration, and resetting that key clears it without touching the
+/// packaged registration of the same id.
+#[test]
+fn hs2_pgjqqy_attached_revision_digests_and_circuit_reset_are_per_registration() {
+    use hotsheet_plugin_protocol::ticket_source::method as source;
+
+    let f = fixture();
+    let mut config = config(&f);
+    config.circuit_crashes = 1;
+    let host = PluginHost::new(config);
+    let packaged = write_plugin(
+        &f.plugins,
+        ID,
+        &["--ticket-source-probe"],
+        &["ticket_source"],
+    );
+    let approved = host.trust_store().approve(ID, &packaged).unwrap();
+    host.register_bound_ticket_source(&packaged, &approved)
+        .unwrap();
+    assert!(host.installed_ticket_source_digests(ID).is_empty());
+    let key = host
+        .register_installed_ticket_source(&packaged, &approved)
+        .unwrap();
+    assert_eq!(
+        host.installed_ticket_source_digests(ID),
+        vec![approved.clone()]
+    );
+    assert!(host.installed_ticket_source_digests("other").is_empty());
+
+    let configure = Arc::new(v1::TicketSourceConfigureRequest {
+        connection_id: "synthetic-a".into(),
+        locator: "synthetic-project".into(),
+        ..Default::default()
+    });
+    let crash = |key: &str| {
+        let session = host
+            .configure_ticket_source(key, configure.clone())
+            .expect("configured");
+        session
+            .call(
+                &source::GET,
+                &v1::TicketSourceRef {
+                    connection_id: "synthetic-a".into(),
+                    native_id: "crash".into(),
+                },
+                None,
+            )
+            .expect_err("the probe exits without answering")
+    };
+    host.start(ID).expect("the packaged registration runs");
+    let packaged_pid = running_pid(&host);
+    crash(&key);
+    assert!(matches!(
+        host.status(&key),
+        Some(PluginStatus::CircuitOpen { .. })
+    ));
+    assert_eq!(
+        running_pid(&host),
+        packaged_pid,
+        "only the revision crashed"
+    );
+    assert!(
+        host.configure_ticket_source(&key, configure.clone())
+            .is_err()
+    );
+
+    assert!(host.reset(&key));
+    assert_eq!(host.status(&key), Some(PluginStatus::Stopped));
+    host.configure_ticket_source(&key, configure.clone())
+        .expect("the reset revision starts again");
+    assert_eq!(running_pid(&host), packaged_pid);
+    host.shutdown_all();
+}

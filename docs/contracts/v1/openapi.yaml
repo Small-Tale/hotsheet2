@@ -7462,8 +7462,8 @@ paths:
     post:
       operationId: resetCodePluginCircuit
       description:
-        Clears crash backoff and the open circuit. Launching again still requires approved package bytes and a new
-        request.
+        Clears crash backoff and the open circuit for the package and its checkout-attached revisions (HS2-PGJQQY).
+        Launching again still requires approved package bytes and a new request.
       responses:
         '204':
           description: The circuit and backoff are clear.
@@ -22682,7 +22682,7 @@ components:
   schemas:
     CodePluginSummary:
       type: object
-      required: [id, name, version, capabilities, packaged, digest, disclosure, trust, status]
+      required: [id, name, version, capabilities, packaged, digest, disclosure, trust, status, attached]
       properties:
         id:
           type: string
@@ -22704,37 +22704,52 @@ components:
           type: string
           enum: [trusted, unapproved, changed, unavailable]
         status:
-          oneOf:
-            - type: object
-              required: [state]
-              properties:
-                state:
-                  const: stopped
-            - type: object
-              required: [state, pid, transport, version]
-              properties:
-                state:
-                  const: running
-                pid:
-                  type: integer
-                transport:
-                  type: string
-                  enum: [json, protobuf]
-                version:
-                  type: string
-            - type: object
-              required: [state, retry_after_ms]
-              properties:
-                state:
-                  const: backing_off
-                retry_after_ms:
-                  type: integer
-                  minimum: 0
-            - type: object
-              required: [state]
-              properties:
-                state:
-                  const: circuit_open
+          $ref: '#/components/schemas/CodePluginSupervisorStatus'
+        attached:
+          description:
+            HS2-PGJQQY. Package revisions that checkout connections run on this server's supervisor, sorted by digest.
+            `status` describes the packaged or management registration.
+          type: array
+          items:
+            type: object
+            required: [digest, status]
+            properties:
+              digest:
+                type: string
+              status:
+                $ref: '#/components/schemas/CodePluginSupervisorStatus'
+    CodePluginSupervisorStatus:
+      oneOf:
+        - type: object
+          required: [state]
+          properties:
+            state:
+              const: stopped
+        - type: object
+          required: [state, pid, transport, version]
+          properties:
+            state:
+              const: running
+            pid:
+              type: integer
+            transport:
+              type: string
+              enum: [json, protobuf]
+            version:
+              type: string
+        - type: object
+          required: [state, retry_after_ms]
+          properties:
+            state:
+              const: backing_off
+            retry_after_ms:
+              type: integer
+              minimum: 0
+        - type: object
+          required: [state]
+          properties:
+            state:
+              const: circuit_open
     RemoteDeviceRole:
       type: string
       enum:

@@ -1,7 +1,8 @@
 //! HS2-GGZB37: a relocated server serves a checkout-attached installed source through its
 //! lifetime supervisor: authenticated reads share one pinned process, a rotated credential
 //! replaces it, a conflicting package revision is refused and ends it, and detach and
-//! re-attach retire and restart it. The CLI keeps its own per-command process.
+//! re-attach retire and restart it. The CLI keeps its own per-command process. Plugin
+//! management reports and resets those revisions (HS2-PGJQQY).
 
 use std::fs;
 use std::io::Write;
@@ -213,4 +214,146 @@ fn set_token(home: &Path, value: &str) {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+const EXAMPLE: &str = "example-ticket-source";
+
+/// HS2-PGJQQY: plugin management reports each attached revision's live supervisor state, and
+/// reset-circuit reaches the attached revisions of its own package only.
+#[test]
+fn hs2_pgjqqy_management_reports_and_resets_attached_revisions() {
+    let fixture = tempfile::tempdir().expect("isolated packages, home and checkout");
+    let root = fixture.path();
+    let home = root.join("home");
+    let store = FsStore::init_git(root.join("store.hs2"), &StoreMetadata::new("SYN"))
+        .expect("temporary ticket store");
+    let (binary, _) = stage_server(root);
+    let probe = root.join(PACKAGE);
+    stage_probe(&probe);
+    let example = root.join(EXAMPLE);
+    super::attached_example::stage_sample(&example);
+    let (_server, url) = start_server(&binary, store.root(), &home, root);
+    let agent = crate::test_agent(Duration::from_secs(30));
+    let checkout = register(&agent, &url, root, "linked");
+    let run = |args: &[&str]| cli(store.root(), &home, args);
+    let settings = root.join("settings.json");
+    fs::write(
+        &settings,
+        json!({"credential_refs": {"token": TOKEN_REF}}).to_string(),
+    )
+    .expect("synthetic attach settings");
+    set_token(&home, "synthetic-first-token");
+    let attach = |package: &Path, locator: &str, settings: Option<&Path>| {
+        let name = package.file_name().unwrap().to_str().unwrap();
+        success(run(&[
+            "plugin",
+            "install",
+            package.to_str().unwrap(),
+            "--yes",
+        ]));
+        let mut args = vec![
+            "provider-attach-plugin",
+            name,
+            locator,
+            "--checkout",
+            &checkout,
+            "--json",
+        ];
+        if let Some(settings) = settings {
+            args.extend(["--settings", settings.to_str().unwrap()]);
+        }
+        let attached: Value = serde_json::from_str(&success(run(&args))).unwrap();
+        let id = attached["connection_id"].as_str().unwrap().to_owned();
+        success(run(&["provider-enable", &id]));
+        id
+    };
+    let probe_id = attach(&probe, LOCATOR, Some(&settings));
+    let example_id = attach(&example, "memory://sample", None);
+
+    let detail = |qualified: &str| detail_request(&agent, &url, &checkout, qualified).call();
+    let plugin = |id: &str| {
+        let reply = agent
+            .get(&format!("{url}/plugins"))
+            .header("x-hotsheet-secret", super::SECRET)
+            .call()
+            .unwrap();
+        let body: Value = serde_json::from_reader(reply.into_body().into_reader()).unwrap();
+        body["plugins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap_or_else(|| panic!("{id} listed: {body}"))
+            .clone()
+    };
+    let reset = |id: &str| {
+        let reply = agent
+            .post(&format!("{url}/plugins/{id}/reset-circuit"))
+            .header("x-hotsheet-secret", super::SECRET)
+            .send_empty()
+            .expect("authenticated reset");
+        assert_eq!(reply.status(), 204);
+    };
+
+    // Before any read, no attached revision is registered.
+    assert_eq!(plugin(PACKAGE)["attached"], json!([]));
+
+    // A running attached revision reports its real process under its pinned digest,
+    // while the management registration of the same package stays stopped.
+    let process = format!("{probe_id}:process");
+    let response = detail(&process).expect("probe read");
+    let ticket: Value = serde_json::from_reader(response.into_body().into_reader()).unwrap();
+    let (probe_pid, _) = parse_probe(ticket["title"].as_str().unwrap());
+    let listed = plugin(PACKAGE);
+    assert_eq!(listed["status"]["state"], "stopped", "{listed}");
+    let attached = listed["attached"].as_array().unwrap();
+    assert_eq!(attached.len(), 1, "{listed}");
+    assert_eq!(attached[0]["digest"], listed["digest"]);
+    assert_eq!(attached[0]["status"]["state"], "running");
+    assert_eq!(attached[0]["status"]["pid"], probe_pid);
+    detail(&format!("{example_id}:SAMPLE-1")).expect("example read");
+    let example_status = plugin(EXAMPLE)["attached"][0]["status"].clone();
+    assert_eq!(example_status["state"], "running", "{example_status}");
+
+    // Repeated crashes open the probe revision's circuit; each backoff is waited out from
+    // the reported retry time before the next launch.
+    let crash = format!("{probe_id}:crash");
+    let mut state = String::new();
+    for _ in 0..20 {
+        let status = plugin(PACKAGE)["attached"][0]["status"].clone();
+        state = status["state"].as_str().unwrap().to_owned();
+        match state.as_str() {
+            "circuit_open" => break,
+            "backing_off" => std::thread::sleep(Duration::from_millis(
+                status["retry_after_ms"].as_u64().unwrap() + 50,
+            )),
+            _ => {
+                detail(&crash).expect_err("the probe exits without answering");
+            }
+        }
+    }
+    assert_eq!(state, "circuit_open");
+    assert!(
+        detail(&process).is_err(),
+        "an open circuit refuses the read"
+    );
+
+    // Resetting another package is scoped to it: the probe circuit stays open, and the
+    // healthy example process keeps running.
+    reset(EXAMPLE);
+    assert_eq!(
+        plugin(PACKAGE)["attached"][0]["status"]["state"],
+        "circuit_open"
+    );
+    assert_eq!(plugin(EXAMPLE)["attached"][0]["status"], example_status);
+
+    // Resetting the probe package clears its attached revision; the next read launches.
+    reset(PACKAGE);
+    assert_eq!(plugin(PACKAGE)["attached"][0]["status"]["state"], "stopped");
+    let response = detail(&process).expect("read after reset");
+    let ticket: Value = serde_json::from_reader(response.into_body().into_reader()).unwrap();
+    let (relaunched, _) = parse_probe(ticket["title"].as_str().unwrap());
+    assert_ne!(relaunched, probe_pid);
+    assert_eq!(plugin(PACKAGE)["attached"][0]["status"]["pid"], relaunched);
+    assert_eq!(plugin(EXAMPLE)["attached"][0]["status"], example_status);
 }
