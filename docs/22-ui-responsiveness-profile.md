@@ -758,6 +758,33 @@ did not change within noise (13-17 ms). The remaining pass cost is the rest of t
 DOM test `clients/web/src/components/ticket-list-keyed-rows.dom.test.ts` pins zero row template
 renders and zero row mutations for an unrelated render, in the list and in the columns.
 
+## Hot-path collections beyond the ticket rows (HS2-7PRNC5)
+
+HS2-7PRNC5 inventoried every JSX `.map()` collection in `clients/web/src` and pinned each one with
+a reason in `clients/web/src/each-collection-policy.test.ts` (see "Collections" in
+[ui-design-philosophy.md](ui-design-philosophy.md)). To find which remaining collection costs the
+most per app pass, it ran the HS2-ZJERE6 `details streaming tool activity` profile at 4x CPU with
+the transcript at two sizes. `HOTSHEET_TYPING_EXCHANGES` (default 10) sets how many exchanges the
+drawer chat holds before typing starts. Measured 2026-12-10, sampled CPU over the run:
+
+| Transcript size | `AIConversation` inclusive |
+| --------------- | -------------------------- |
+| 10 exchanges    | 64 ms                      |
+| 40 exchanges    | 174 ms                     |
+
+The transcript is the on-screen collection whose cost grows with its size. A prototype that keyed
+the transcript through `each()` over interned one-element rows took it below the profile's
+top-30 cutoff (54-57 ms). It did not ship:
+
+- Kerf's `each()` replaces a changed row's node instead of morphing it (KF-QA5GRS). The streaming
+  answer changes on every usage event, so keying it raised a post-render layout read from 43 to
+  289 ms. Leaving the running turn's rows plain fixed that.
+- Replacing rows still lost focus on a selected message and broke the composer's clearance after a
+  turn in the conversation Playwright suites.
+
+HS2-P5FKWX owns that conversion. HS2-0BGD46 (inspector notes, timeline and attachments) and
+HS2-SXAJFJ (Workers columns and Jobs list) own the other unbounded collections.
+
 ## Server CPU on the maintainer host (HS2-MWZWGZ)
 
 Measured 2026-12-08 on the maintainer's own `hotsheet-server` (local-host-snapshot launcher),

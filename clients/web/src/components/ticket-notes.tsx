@@ -178,6 +178,7 @@ function LoadedTicketNotes({
         )}
         {visibleNotes.length > 0 ? (
           <List className="ticket-notes__list" gap={rem(0.55)}>
+            {/* Mapped, not a keyed each(), until HS2-0BGD46 converts the notes (HS2-7PRNC5). */}
             {visibleNotes.map((note) => (
               <>
                 <NoteCard

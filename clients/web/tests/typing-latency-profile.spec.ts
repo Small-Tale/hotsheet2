@@ -1027,7 +1027,8 @@ interface LongFrame {
 // HS2-ZJERE6: type into the ticket details editor and the search field while the drawer chat's turn
 // streams a chunk every HOTSHEET_TYPING_CHUNK_MS (default 50 ms), with Event Timing, Long Animation
 // Frames and an attributed CPU profile. HOTSHEET_TYPING_TRACE_DIR names a directory for Chromium
-// Performance traces of the synthetic project; HOTSHEET_TYPING_ONLY picks runs by label.
+// Performance traces of the synthetic project; HOTSHEET_TYPING_ONLY picks runs by label;
+// HOTSHEET_TYPING_EXCHANGES (default 10) sets how many exchanges the transcript holds first.
 test('profiles typing in ticket editors while an AI turn streams', async ({ page, browser }) => {
   test.setTimeout(600_000);
   const server = await realTicketServer(),
@@ -1045,7 +1046,10 @@ test('profiles typing in ticket editors while an AI turn streams', async ({ page
       composer = embedded.getByRole('textbox', { name: 'Message Codex' });
     await expect(composer).toBeVisible({ timeout: 15_000 });
     const messages = embedded.locator('[data-message-id]');
-    for (let index = 1; index <= 10; index += 1) {
+    // HOTSHEET_TYPING_EXCHANGES sets the transcript length before typing (HS2-7PRNC5), so the
+    // per-pass transcript cost can be compared at different sizes.
+    const exchanges = Number(process.env.HOTSHEET_TYPING_EXCHANGES ?? 10);
+    for (let index = 1; index <= exchanges; index += 1) {
       await composer.fill(`Question ${index}: how does the composer keep up with the transcript?`);
       await composer.press('Enter');
       await expect(messages).toHaveCount(index * 2, { timeout: 15_000 });

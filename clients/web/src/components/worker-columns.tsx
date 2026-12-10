@@ -331,6 +331,7 @@ export function WorkerColumns({
               </List>
             </List>
           ))}
+          {/* Mapped, not a keyed each(), until HS2-SXAJFJ measures the columns' cost (HS2-7PRNC5). */}
           {workers.map((worker) => {
             const assigned = sortWorkerGroups(
                 workerGroups(worker, Date.now() / 1000, details),

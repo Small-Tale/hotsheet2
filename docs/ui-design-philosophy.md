@@ -227,6 +227,28 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
     from a ticket's live-claim or session control; until that follow-up lands, the terminal
     drawer stays docked under the stack at every depth.
 
+## Collections
+
+Kerf rebuilds a mount's whole template on every render pass. A keyed `each()` memoizes each
+row, so an app pass that changes nothing in a list skips its rows (Kerf's render docs, §4.5
+"What a re-render costs", summarized in the installed `kerfjs/CHANGELOG.md` under KF-6YWB4V;
+Kerf closed KF-46KCJQ as works-as-designed instead of adding a memoized subtree boundary). Hot Sheet applies that guidance (HS2-7PRNC5):
+
+- A collection that can grow without bound, or that is on screen during frequent app passes
+  (anything visible while an AI turn streams), renders through a keyed `each()`. The ticket
+  list and board rows were first (HS2-49RW6Q).
+- A JSX `.map()` stays only for a bounded small set, a constant structural array (Kerf's own
+  rule, since `each()` stops tracking the signals a constant row reads), a list rendered only
+  inside an open dialog, menu, settings page or secondary view, the frame around keyed rows,
+  the unkeyed fallback of a keyed list, or a demo.
+- `clients/web/src/each-collection-policy.test.ts` pins every JSX `.map()` collection per
+  `file#function` with its count and one of those reasons, or a `follow-up HS2-…` slug. A new
+  site fails the test until it gets an `each()` or a recorded reason.
+- Open conversions: the AI conversation transcript (HS2-P5FKWX), ticket notes, timeline and
+  attachments (HS2-0BGD46), and the Workers columns and Jobs list (HS2-SXAJFJ). Kerf's `each()`
+  replaces a changed row's node instead of morphing it (KF-QA5GRS), so a keyed row that changes
+  every pass, or that holds focus, needs measuring and focus checks before it converts.
+
 ## Hot Sheet ticket lessons
 
 Kerf's house grammar carries the general rules. These ticket clusters explain

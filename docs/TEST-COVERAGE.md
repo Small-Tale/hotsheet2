@@ -32,6 +32,12 @@ modules) and rejects any reachable Node built-in or Node-only package with its i
 chain; a synthetic fixture covers static, multi-line, re-export, lazy and worker edges
 and type-only imports.
 
+HS2-7PRNC5: `clients/web/src/each-collection-policy.test.ts` pins every JSX `.map()`
+collection in non-test `.tsx` source per `file#function`, with its exact count and a reason
+code or a `follow-up HS2-…` slug, and requires that slug at the follow-up site. A synthetic
+sample covers expression and block callbacks, conditional JSX, non-JSX maps, `each()` and
+module-level owners. Mutation checks (an unlisted probe site, a removed slug comment) fail it.
+
 HS2-FXF07C: `scripts/instruction-policy.test.mjs` rejects tracked machine-local home and
 volume paths outside reasoned synthetic name lists, rejects stale list entries, and
 requires every Rust lint suppression to carry a reason with an HS2 slug, capped per file.

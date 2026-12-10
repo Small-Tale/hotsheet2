@@ -226,6 +226,7 @@ export function TicketAttachments({
           )}
         </Row>
         <List gap="m">
+          {/* Mapped, not a keyed each(), until HS2-0BGD46 converts the attachments (HS2-7PRNC5). */}
           {groups.map((group) => {
             const media = group.items.filter((attachment): attachment is TicketAttachmentItem & { url: string } =>
                 Boolean(attachment.url && isGalleryMediaAttachment(attachment.name)),

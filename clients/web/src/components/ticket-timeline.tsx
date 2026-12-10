@@ -123,6 +123,7 @@ export function TicketTimeline({
       <List gap="xs">
         <ListHeader label="Timeline" />
         <ol class="ticket-timeline__list">
+          {/* Mapped, not a keyed each(), until HS2-0BGD46 converts the timeline (HS2-7PRNC5). */}
           {entries.map((entry, index) => (
             <li
               data-entry-id={entry.id}
