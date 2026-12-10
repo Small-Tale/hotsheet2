@@ -30,10 +30,17 @@
 //!   workspace access token `BITBUCKET_ACCESS_TOKEN` goes as `Authorization: Bearer`;
 //!   otherwise `BITBUCKET_USERNAME` with `BITBUCKET_API_TOKEN` (an Atlassian API token or
 //!   an app password) goes as HTTP Basic.
+//!
+//! HS2-YFF3T3: reads follow redirects as every client does; a write (a cancel or stop)
+//! is sent once and its redirect is the answer. Following it would drop the credentials
+//! and turn a `POST` into a `GET` (`hotsheet_http`), so a Jenkins stop, which answers
+//! with a redirect to the build, read as refused on a controller that needs a login.
 
 use base64::Engine;
 use hotsheet_extsync::github::{GitHubTransport, UreqGitHubTransport};
 use hotsheet_jobs::{ApiMethod, ApiRequest, ApiResponse, ApiUnavailable, GithubApi};
+use std::collections::HashMap;
+use std::time::Duration;
 
 /// A provider's requested delay is honored up to this long.
 const MAX_RETRY_AFTER_MS: u64 = 60 * 60 * 1000;
@@ -226,38 +233,189 @@ impl GithubApi for UreqCiRestApi {
         let unavailable = ApiUnavailable::no_credentials(NO_TOKEN_RETRY_MS);
         let base = self.base.clone().ok_or(unavailable)?;
         let (header, value, _) = self.provider.authorization(env_value).ok_or(unavailable)?;
-        let mut headers = vec![
-            (header, value),
-            ("Accept", "application/json".to_owned()),
-            ("User-Agent", "hotsheet-cli".to_owned()),
-        ];
-        if let Some(etag) = &request.if_none_match {
-            headers.push(("If-None-Match", etag.clone()));
-        }
-        let method = match request.method {
-            ApiMethod::Get => "GET",
-            ApiMethod::Post => "POST",
-            ApiMethod::Put => "PUT",
-            ApiMethod::Patch => "PATCH",
-        };
-        let url = format!("{base}/{}", request.path);
-        let response = self
-            .transport
+        deliver(&self.transport, &base, (header, value), request)
+    }
+}
+
+/// One request to the provider's API root with its credential header. A read goes through
+/// the shared transport; a write is sent once without following a redirect (HS2-YFF3T3).
+fn deliver(
+    transport: &UreqGitHubTransport,
+    base: &str,
+    authorization: (&'static str, String),
+    request: &ApiRequest,
+) -> Result<ApiResponse, ApiUnavailable> {
+    let mut headers = vec![
+        authorization,
+        ("Accept", "application/json".to_owned()),
+        ("User-Agent", "hotsheet-cli".to_owned()),
+    ];
+    if let Some(etag) = &request.if_none_match {
+        headers.push(("If-None-Match", etag.clone()));
+    }
+    let method = match request.method {
+        ApiMethod::Get => "GET",
+        ApiMethod::Post => "POST",
+        ApiMethod::Put => "PUT",
+        ApiMethod::Patch => "PATCH",
+    };
+    let url = format!("{base}/{}", request.path);
+    let (status, response_headers, body) = if request.method == ApiMethod::Get {
+        let response = transport
             .request(method, &url, &headers, request.body.as_ref())
             .map_err(|_| ApiUnavailable::offline())?;
-        Ok(ApiResponse {
-            status: response.status,
-            etag: response.headers.get("etag").cloned(),
-            retry_after_ms: retry_after_ms(response.status, &response.headers),
-            body: response.body,
-        })
+        (response.status, response.headers, response.body)
+    } else {
+        send_once(method, &url, &headers, request.body.as_ref())
+            .map_err(|_| ApiUnavailable::offline())?
+    };
+    Ok(ApiResponse {
+        status,
+        etag: response_headers.get("etag").cloned(),
+        retry_after_ms: retry_after_ms(status, &response_headers),
+        body,
+    })
+}
+
+/// HS2-YFF3T3: send a write once and return its answer, a redirect included, with the
+/// response headers by lowercase name. `max_redirects(0)` hands the 3xx back instead of
+/// following it without the credentials.
+fn send_once(
+    method: &str,
+    url: &str,
+    headers: &[(&str, String)],
+    body: Option<&serde_json::Value>,
+) -> Result<(u16, HashMap<String, String>, String), String> {
+    let agent = hotsheet_http::build(
+        hotsheet_http::config()
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(30))),
+    );
+    let mut builder = ureq::http::Request::builder().method(method).uri(url);
+    for (name, value) in headers {
+        builder = builder.header(*name, value);
     }
+    let result = match body {
+        Some(body) => builder
+            .header("Content-Type", "application/json")
+            .body(body.to_string().into_bytes())
+            .map(|request| agent.run(request)),
+        None => builder.body(()).map(|request| agent.run(request)),
+    };
+    let mut response = result
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    let status = response.status().as_u16();
+    let mut names = HashMap::new();
+    for name in response.headers().keys() {
+        if let Some(value) = hotsheet_http::header(&response, name.as_str()) {
+            names
+                .entry(name.as_str().to_ascii_lowercase())
+                .or_insert_with(|| value.to_string());
+        }
+    }
+    let text = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|error| error.to_string())?;
+    Ok((status, names, text))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+
+    /// HS2-YFF3T3: a loopback controller that needs a login: every request without the
+    /// Basic credentials is refused, and the stop answers with a redirect to the build.
+    /// Returns its root and each request's line and whether it carried credentials.
+    fn login_required_controller(
+        answers: usize,
+    ) -> (
+        String,
+        std::sync::mpsc::Receiver<(String, bool)>,
+        std::thread::JoinHandle<()>,
+    ) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let root = format!("http://{}", listener.local_addr().unwrap());
+        let (seen, requests) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || {
+            for stream in listener.incoming().take(answers) {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let (mut authorized, mut length) = (false, 0usize);
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    let header = header.trim_end().to_owned();
+                    if header.is_empty() {
+                        break;
+                    }
+                    let lower = header.to_ascii_lowercase();
+                    authorized |= lower.starts_with("authorization: basic ");
+                    if let Some(value) = lower.strip_prefix("content-length: ") {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; length];
+                std::io::Read::read_exact(&mut reader, &mut body).unwrap();
+                let request = line.trim_end().to_owned();
+                let reply = if !authorized {
+                    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                } else if request.starts_with("POST /job/widgets/81/stop ") {
+                    "HTTP/1.1 302 Found\r\nLocation: /job/widgets/81/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+                        .to_owned()
+                };
+                seen.send((request, authorized)).unwrap();
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+        });
+        (root, requests, server)
+    }
+
+    /// HS2-YFF3T3: the stop goes once, with its credentials, and its redirect is the
+    /// answer the Jenkins source counts as accepted. Before, the transport followed it as
+    /// a `GET` without the credentials and the controller's 403 read as a refused stop.
+    #[test]
+    fn hs2_yff3t3_a_write_is_sent_once_and_its_redirect_is_the_answer() {
+        let (root, requests, server) = login_required_controller(2);
+        let authorization = ("Authorization", "Basic Y2ktYm90OnQwa2Vu".to_owned());
+        let stop = ApiRequest {
+            method: ApiMethod::Post,
+            path: "job/widgets/81/stop".to_owned(),
+            if_none_match: None,
+            body: None,
+        };
+        let answer = deliver(&UreqGitHubTransport, &root, authorization.clone(), &stop).unwrap();
+        assert_eq!(answer.status, 302);
+        assert_eq!(
+            requests.recv().unwrap(),
+            ("POST /job/widgets/81/stop HTTP/1.1".to_owned(), true)
+        );
+        // A read still goes through the shared transport with its credentials.
+        let read = ApiRequest {
+            method: ApiMethod::Get,
+            path: "job/widgets/api/json".to_owned(),
+            if_none_match: None,
+            body: None,
+        };
+        let answer = deliver(&UreqGitHubTransport, &root, authorization, &read).unwrap();
+        assert_eq!(answer.status, 200);
+        assert_eq!(
+            requests.recv().unwrap(),
+            ("GET /job/widgets/api/json HTTP/1.1".to_owned(), true)
+        );
+        server.join().unwrap();
+        // Nothing followed the redirect.
+        assert!(requests.try_recv().is_err());
+    }
 
     #[test]
     fn hs2_17hvnp_a_token_is_only_ever_sent_over_https_or_to_this_machine() {

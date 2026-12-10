@@ -778,7 +778,7 @@ build-list-by-commit filter and exposes no repository ancestry.
   again during the watch. 429 and server errors are retried like a job read; 401, 403
   or an unreadable body leave the last step tree. A finished build's stages are read
   once.
-- **Cancel** is `POST <job>/<number>/stop` (a redirect counts as accepted), sent only
+- **Cancel** is `POST <job>/<number>/stop` (a redirect counts as accepted; the stop, like every CI REST write, is sent once without following it, so its credentials are never dropped on the way, HS2-YFF3T3), sent only
   for the commit's own unfinished build.
 - **Errors.** 404 for the job ends the watch without a verdict (`unknown`); 401, 403,
   429 and server errors are retried with backoff and keep the last observation.
