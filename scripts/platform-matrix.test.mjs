@@ -669,7 +669,7 @@ test('HS2-G172SG installs both Linux native dependency sets through the bounded 
 });
 
 test(
-  'HS2-G172SG re-runs apt-get update between bounded attempts and stops on a timeout',
+  'HS2-G172SG re-runs apt-get update between bounded attempts; HS2-QXX81G recovers from one timeout',
   { skip: process.platform === 'win32' || !['/usr/bin/timeout', '/bin/timeout'].some((path) => existsSync(path)) },
   (t) => {
     const script = fileURLToPath(new URL('../.github/scripts/apt-install-retry.sh', import.meta.url));
@@ -678,17 +678,28 @@ test(
     const fake = join(dir, 'apt-get');
     // The fake records each call and answers from a per-call list of exit codes,
     // reproducing the 404 (exit 100) a mid-publish mirror returns after a fresh update.
+    // `events` also records the reaper, lock checks and dpkg in order (HS2-QXX81G).
     writeFileSync(
       fake,
       [
         '#!/usr/bin/env bash',
-        'n=$(( $(wc -l < "$FAKE_DIR/calls" 2>/dev/null || echo 0) + 1 ))',
+        'n=$(( $(cat "$FAKE_DIR/n" 2>/dev/null || echo 0) + 1 ))',
+        'echo "$n" > "$FAKE_DIR/n"',
         `printf '%s\\n' "$*" >> "$FAKE_DIR/calls"`,
+        `printf 'apt %s\\n' "$*" >> "$FAKE_DIR/events"`,
         'code=$(sed -n "${n}p" "$FAKE_DIR/codes")',
         'if [[ "$code" == hang ]]; then sleep 30; fi',
         'exit "${code:-0}"',
         '',
       ].join('\n'),
+      { mode: 0o755 },
+    );
+    const dpkg = join(dir, 'dpkg');
+    writeFileSync(
+      dpkg,
+      ['#!/usr/bin/env bash', `printf 'dpkg %s\\n' "$*" >> "$FAKE_DIR/events"`, 'exit "${FAKE_DPKG_CODE:-0}"', ''].join(
+        '\n',
+      ),
       { mode: 0o755 },
     );
     // HS2-5ZM1TR: an apt directory whose Ubuntu archive file is not named ubuntu.sources,
@@ -703,71 +714,145 @@ test(
       join(aptDir, 'sources.list.d', 'microsoft-prod.list'),
       'deb https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n',
     );
-    const run = (codes, packages = ['libdav1d-dev', 'nasm'], apt = aptDir) => {
-      rmSync(join(dir, 'calls'), { force: true });
+    // HS2-QXX81G: every apt call retries a stalled connection itself; checked once, then stripped.
+    const acquire = '-o Acquire::Retries=3 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 ';
+    const normalize = (call) => {
+      const named = call.replace(
+        /^-o Dir::Etc::SourceList=(\S+)\/none\.list -o Dir::Etc::SourceParts=\1 /u,
+        '<ubuntu-parts> ',
+      );
+      assert.ok(named.includes(acquire), `apt call carries the acquire options: ${call}`);
+      return named.replace(acquire, '');
+    };
+    const verb = (call) => {
+      const args = call.replace(/^<ubuntu-parts> /u, '');
+      return args.includes('--download-only') ? 'download' : args.split(' ')[0];
+    };
+    const run = (codes, packages = ['libdav1d-dev', 'nasm'], apt = aptDir, env = {}) => {
+      for (const name of ['calls', 'events', 'n']) rmSync(join(dir, name), { force: true });
       writeFileSync(join(dir, 'codes'), `${codes.join('\n')}\n`);
       const result = spawnSync('bash', [script, ...packages], {
         env: {
           ...process.env,
           APT_RETRY_SUDO: '',
           APT_RETRY_APT_GET: fake,
+          APT_RETRY_DPKG: dpkg,
           APT_RETRY_BACKOFF_SECONDS: '0',
           APT_RETRY_ATTEMPT_SECONDS: '1',
           APT_RETRY_APT_DIR: apt,
+          APT_RETRY_REAP_CMD: 'echo reap >> "$FAKE_DIR/events"',
+          APT_RETRY_LOCK_CMD: 'echo locks >> "$FAKE_DIR/events"; exit 1',
+          APT_RETRY_LOCK_WAIT_SECONDS: '1',
+          APT_RETRY_LOCK_POLL_SECONDS: '1',
           FAKE_DIR: dir,
+          ...env,
         },
         encoding: 'utf8',
       });
-      const raw = existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n') : [];
+      const lines = (name) =>
+        existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8').trim().split('\n').filter(Boolean) : [];
       // The parts directory is a fresh temporary one; name it once so calls compare exactly.
-      const calls = raw.map((call) =>
-        call.replace(/^-o Dir::Etc::SourceList=(\S+)\/none\.list -o Dir::Etc::SourceParts=\1 /u, '<ubuntu-parts> '),
+      const calls = lines('calls').map(normalize);
+      const events = lines('events').map((event) =>
+        event.startsWith('apt ') ? verb(normalize(event.slice(4))) : event,
       );
-      const verbs = calls.map((call) => call.replace(/^<ubuntu-parts> /u, '').split(' ')[0]);
-      return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls, verbs };
+      return {
+        status: result.status,
+        stdout: result.stdout,
+        stderr: result.stderr,
+        calls,
+        verbs: calls.map(verb),
+        events,
+      };
     };
     const sources = '<ubuntu-parts>';
 
-    const first = run([0, 0]);
+    // HS2-QXX81G: download first (no dpkg runs), then install from the cache.
+    const first = run([0, 0, 0]);
     assert.equal(first.status, 0);
-    assert.deepEqual(first.calls, [`${sources} update`, `${sources} install -y libdav1d-dev nasm`]);
+    assert.deepEqual(first.calls, [
+      `${sources} update`,
+      `${sources} install -y --download-only libdav1d-dev nasm`,
+      `${sources} install -y libdav1d-dev nasm`,
+    ]);
 
-    const retried = run([0, 100, 0, 0]);
+    const retried = run([0, 100, 0, 0, 0]);
     assert.match(retried.stdout, /Ubuntu apt sources: \S+\/azure-ubuntu\.sources\n/u);
     assert.doesNotMatch(retried.stdout, /microsoft/u);
     assert.equal(retried.stderr.match(/::warning::/gu)?.length, 1);
     assert.deepEqual(
-      { status: retried.status, calls: retried.calls, verbs: retried.verbs },
-      {
-        status: 0,
-        calls: [
-          `${sources} update`,
-          `${sources} install -y libdav1d-dev nasm`,
-          `${sources} update`,
-          `${sources} install -y libdav1d-dev nasm`,
-        ],
-        verbs: ['update', 'install', 'update', 'install'],
-      },
+      { status: retried.status, verbs: retried.verbs },
+      { status: 0, verbs: ['update', 'download', 'update', 'download', 'install'] },
     );
-    assert.deepEqual(run([100, 0, 0]).verbs, ['update', 'update', 'install']);
+    assert.deepEqual(run([100, 0, 0, 0]).verbs, ['update', 'update', 'download', 'install']);
+    // A failed install from the cache retries the whole attempt too.
+    assert.deepEqual(run([0, 0, 100, 0, 0, 0]).verbs, [
+      'update',
+      'download',
+      'install',
+      'update',
+      'download',
+      'install',
+    ]);
 
     const exhausted = run([0, 100, 0, 100, 0, 100]);
     assert.equal(exhausted.status, 1);
-    assert.deepEqual(exhausted.verbs, ['update', 'install', 'update', 'install', 'update', 'install']);
+    assert.deepEqual(exhausted.verbs, ['update', 'download', 'update', 'download', 'update', 'download']);
     assert.match(exhausted.stderr, /::error::apt-get install failed after three bounded attempts: libdav1d-dev nasm/u);
     assert.equal(exhausted.stderr.match(/::warning::/gu)?.length, 3);
 
-    const hung = run([0, 'hang', 0, 0]);
-    assert.equal(hung.status, 124);
-    assert.deepEqual(hung.verbs, ['update', 'install']);
-    assert.match(hung.stderr, /::error::apt-get timed out after 1s on attempt 1/u);
+    // HS2-QXX81G: a download that outlasts the bound is reaped, the locks are awaited, and it retries once.
+    const slow = run([0, 'hang', 0, 0, 0]);
+    assert.equal(slow.status, 0, slow.stderr);
+    assert.deepEqual(slow.events, ['update', 'download', 'reap', 'locks', 'update', 'download', 'install']);
+    assert.match(
+      slow.stderr,
+      /::warning::apt-get download timed out after 1s on attempt 1; waiting for apt to release its locks/u,
+    );
+    assert.doesNotMatch(slow.stderr, /::error::/u);
+
+    // A second timeout ends the step instead of retrying again.
+    const twice = run([0, 'hang', 0, 'hang']);
+    assert.equal(twice.status, 124);
+    assert.deepEqual(twice.events, ['update', 'download', 'reap', 'locks', 'update', 'download']);
+    assert.match(
+      twice.stderr,
+      /::error::apt-get download timed out after 1s again on attempt 2; not retrying a second timeout/u,
+    );
+
+    // Locks that never clear end the step after the bounded wait, without a retry.
+    const held = run([0, 'hang', 0, 0, 0], undefined, undefined, {
+      APT_RETRY_LOCK_CMD: 'echo locks >> "$FAKE_DIR/events"; exit 0',
+    });
+    assert.equal(held.status, 124);
+    assert.deepEqual(held.events, ['update', 'download', 'reap', 'locks', 'locks']);
+    assert.match(held.stderr, /::error::apt and dpkg locks still held 1s after the timeout; not retrying/u);
+
+    // An install (dpkg) timeout repairs the interrupted dpkg run before the retry.
+    const dpkgTimeout = run([0, 0, 'hang', 0, 0, 0]);
+    assert.equal(dpkgTimeout.status, 0, dpkgTimeout.stderr);
+    assert.deepEqual(dpkgTimeout.events, [
+      'update',
+      'download',
+      'install',
+      'reap',
+      'locks',
+      'dpkg --configure -a',
+      'update',
+      'download',
+      'install',
+    ]);
+    const unrepaired = run([0, 0, 'hang', 0, 0, 0], undefined, undefined, { FAKE_DPKG_CODE: '1' });
+    assert.equal(unrepaired.status, 124);
+    assert.deepEqual(unrepaired.events, ['update', 'download', 'install', 'reap', 'locks', 'dpkg --configure -a']);
+    assert.match(unrepaired.stderr, /::error::dpkg --configure -a did not repair the interrupted install/u);
 
     // HS2-5ZM1TR: with no Ubuntu archive file, the system sources are used, with a warning.
     const bare = join(dir, 'bare-apt');
     mkdirSync(join(bare, 'sources.list.d'), { recursive: true });
-    const fallback = run([0, 0], ['nasm'], bare);
+    const fallback = run([0, 0, 0], ['nasm'], bare);
     assert.equal(fallback.status, 0);
-    assert.deepEqual(fallback.calls, ['update', 'install -y nasm']);
+    assert.deepEqual(fallback.calls, ['update', 'install -y --download-only nasm', 'install -y nasm']);
     assert.match(fallback.stderr, /::warning::No Ubuntu archive source found/u);
 
     const empty = run([], []);
@@ -775,6 +860,25 @@ test(
     assert.deepEqual(empty.calls, []);
   },
 );
+
+// HS2-QXX81G: the reaper never signals dpkg, and every lock the retry needs is awaited.
+test('HS2-QXX81G reaps only apt processes and waits on every apt and dpkg lock', () => {
+  const text = readFileSync(new URL('../.github/scripts/apt-install-retry.sh', import.meta.url), 'utf8');
+  const reaper = text.slice(text.indexOf('reap_apt() {'), text.indexOf('# Wait, bounded'));
+  assert.match(reaper, /pkill "-\$signal" -x apt-get/u);
+  assert.match(reaper, /pkill "-\$signal" -f '\^\/usr\/lib\/apt\/methods\/'/u);
+  assert.doesNotMatch(reaper, /pkill[^\n]*dpkg/u);
+  const locks = text.match(/^locks=\((.*)\)$/mu)?.[1].split(' ');
+  assert.deepEqual(locks, [
+    '/var/lib/dpkg/lock-frontend',
+    '/var/lib/dpkg/lock',
+    '/var/cache/apt/archives/lock',
+    '/var/lib/apt/lists/lock',
+  ]);
+  // Defaults: a 120 s lock wait and 480 s per command; the 30-minute step bound caps the worst case.
+  assert.match(text, /lock_wait_seconds=\$\{APT_RETRY_LOCK_WAIT_SECONDS:-120\}/u);
+  assert.match(text, /attempt_seconds=\$\{APT_RETRY_ATTEMPT_SECONDS:-480\}/u);
+});
 
 // HS2-RHH42B: the per-commit gate and the Platforms font step install through the same helper,
 // so a mid-publish mirror 404 is retried everywhere rather than failing a single-shot apt-get.

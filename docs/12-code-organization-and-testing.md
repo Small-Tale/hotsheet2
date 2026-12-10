@@ -1235,7 +1235,14 @@ fast for an idle client. Two rules follow:
   Secret Service packages, which the `check` job now installs with its native step,
   and `fonts-liberation`) runs through `.github/scripts/apt-install-retry.sh` under a
   30-minute step bound, so a mid-publish mirror 404 is retried with a fresh
-  `apt-get update` instead of failing the gate; `scripts/platform-matrix.test.mjs`
+  `apt-get update` instead of failing the gate. Each attempt downloads first
+  (`install --download-only`, no dpkg) and then installs from the cache, and apt
+  retries a stalled connection itself. A command that outlasts its 480 s bound is
+  recovered once: the helper reaps the leftover apt processes (never dpkg), waits
+  up to 120 s for the apt and dpkg locks to clear, runs `dpkg --configure -a`
+  after an install-phase timeout, and retries, resuming from the downloaded
+  packages. A second timeout or locks that stay held end the step (HS2-QXX81G,
+  Platforms run 48403717260's slow Azure mirror). `scripts/platform-matrix.test.mjs`
   rejects any direct `apt-get install` or `update` in ci.yml and platforms.yml
   (HS2-RHH42B, following HS2-G172SG). A separate **`coverage` job** collects Rust coverage once
   (`cargo llvm-cov nextest --no-report`), uploads an lcov artifact (a _separate_
