@@ -5,6 +5,12 @@ use hotsheet_plugin_protocol::v1;
 /// The primary provider connection a typed request is allowed to act on.
 pub trait ScopedTicketSourceRequest {
     fn provider_connection_id(&self) -> Option<&str>;
+
+    /// Secret values the request carries, redacted from the plugin's stderr, logs and
+    /// errors once sent (HS2-C5XDRN).
+    fn secret_values(&self) -> Vec<&str> {
+        Vec::new()
+    }
 }
 
 macro_rules! direct_scope {
@@ -44,8 +50,17 @@ direct_scope!(
     TicketSourceFindTransferRequest,
     TicketSourceWebhookRequest,
     TicketSourceBeginAuthRequest,
-    TicketSourceCompleteAuthRequest,
 );
+
+impl ScopedTicketSourceRequest for v1::TicketSourceCompleteAuthRequest {
+    fn provider_connection_id(&self) -> Option<&str> {
+        Some(&self.connection_id)
+    }
+
+    fn secret_values(&self) -> Vec<&str> {
+        self.input.values().map(String::as_str).collect()
+    }
+}
 
 nested_scope!(
     ticket:

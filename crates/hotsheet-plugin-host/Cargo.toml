@@ -41,3 +41,5 @@ hotsheet-process-journal.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# HS2-C5XDRN: captures the host's plugin log to check redaction.
+tracing-subscriber.workspace = true

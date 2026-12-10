@@ -535,6 +535,7 @@ impl PluginHost {
         match bindings.get(&configuration.connection_id) {
             Some(_) => {}
             None => {
+                connection.remember_secrets(configuration.credentials.values().map(String::as_str));
                 let method = ticket_source::method::CONFIGURE;
                 let deadline = self.config.default_deadline;
                 start_pinned_call(&connection, method.name(), &*configuration, deadline)

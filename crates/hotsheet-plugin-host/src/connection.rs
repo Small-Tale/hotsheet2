@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{BufReader, BufWriter, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,11 +17,10 @@ use hotsheet_plugin_protocol::handshake::{self, HandshakeError};
 use hotsheet_plugin_protocol::wire::{MessageReader, write_message};
 use hotsheet_plugin_protocol::{Message, Payload, PluginError, SHUTDOWN_METHOD, Transport, v1};
 
+use crate::stderr::{
+    STDERR_LINE_MAX, Secrets, StderrSink, line_text, read_bounded_line, tail_suffix,
+};
 use crate::tree::ProcessTree;
-
-/// Lines of plugin stderr kept for error reports.
-const STDERR_TAIL_LINES: usize = 20;
-const STDERR_LINE_MAX: usize = 500;
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -83,6 +82,8 @@ pub(crate) struct Connection {
     child: Mutex<Child>,
     tree: ProcessTree,
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
+    /// Secret values sent to this process, redacted from its logs and errors (HS2-C5XDRN).
+    secrets: Arc<Secrets>,
     last_activity: Mutex<Instant>,
 }
 
@@ -137,7 +138,12 @@ impl Connection {
         };
 
         let stderr_tail: Arc<Mutex<VecDeque<String>>> = Arc::default();
-        spawn_stderr_reader(spec.plugin_id.clone(), stderr, stderr_tail.clone());
+        let secrets: Arc<Secrets> = Arc::default();
+        spawn_stderr_reader(
+            spec.plugin_id.clone(),
+            stderr,
+            StderrSink::new(secrets.clone(), stderr_tail.clone(), Instant::now()),
+        );
 
         let mut writer = BufWriter::new(stdin);
         if let Err(e) = handshake::write_hello(&mut writer, &spec.hello) {
@@ -148,7 +154,7 @@ impl Connection {
                 // sees first is a race (HS2-2Y677N).
                 "plugin {} failed its handshake: it closed its input ({e}){}",
                 spec.plugin_id,
-                tail_suffix(&stderr_tail)
+                tail_suffix(&stderr_tail, &secrets)
             )));
         }
 
@@ -168,7 +174,7 @@ impl Connection {
             Err(PluginError::unavailable(format!(
                 "plugin {} failed its handshake: {why}{}",
                 spec.plugin_id,
-                tail_suffix(&stderr_tail)
+                tail_suffix(&stderr_tail, &secrets)
             )))
         };
         let (transport, ack) = match ack_rx.recv_timeout(spec.handshake_timeout) {
@@ -204,6 +210,7 @@ impl Connection {
             child: Mutex::new(child),
             tree,
             stderr_tail,
+            secrets,
             last_activity: Mutex::new(Instant::now()),
         });
         // The reader thread waits for this before routing any message.
@@ -235,6 +242,12 @@ impl Connection {
             return None;
         }
         Some(lock(&self.last_activity).elapsed())
+    }
+
+    /// Remembers secret values before they are sent, so the plugin echoing one back on
+    /// stderr or in a `$/log` message is redacted (HS2-C5XDRN).
+    pub(crate) fn remember_secrets<'a>(&self, values: impl IntoIterator<Item = &'a str>) {
+        self.secrets.remember(values);
     }
 
     fn touch(&self) {
@@ -309,7 +322,7 @@ impl Connection {
         PluginError::unavailable(format!(
             "plugin {} stopped: {reason}{}",
             self.plugin_id,
-            tail_suffix(&self.stderr_tail)
+            tail_suffix(&self.stderr_tail, &self.secrets)
         ))
     }
 
@@ -416,42 +429,17 @@ impl Connection {
     }
 }
 
-fn tail_suffix(tail: &Mutex<VecDeque<String>>) -> String {
-    let tail = lock(tail);
-    if tail.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "; last stderr: {}",
-            tail.iter().cloned().collect::<Vec<_>>().join(" | ")
-        )
-    }
-}
-
-fn spawn_stderr_reader(
-    plugin_id: String,
-    stderr: std::process::ChildStderr,
-    tail: Arc<Mutex<VecDeque<String>>>,
-) {
+fn spawn_stderr_reader(plugin_id: String, stderr: std::process::ChildStderr, mut sink: StderrSink) {
     // A failed thread spawn only loses stderr capture; the plugin still runs.
     let _ = std::thread::Builder::new()
         .name(format!("plugin-{plugin_id}-stderr"))
         .spawn(move || {
-            for line in BufReader::new(stderr).lines() {
-                let Ok(mut line) = line else { break };
-                if line.len() > STDERR_LINE_MAX {
-                    let mut end = STDERR_LINE_MAX;
-                    while !line.is_char_boundary(end) {
-                        end -= 1;
-                    }
-                    line.truncate(end);
+            let mut reader = BufReader::new(stderr);
+            let mut line = Vec::with_capacity(STDERR_LINE_MAX);
+            while let Ok(true) = read_bounded_line(&mut reader, &mut line, STDERR_LINE_MAX) {
+                if let Some(text) = sink.accept(&line_text(&line), Instant::now()) {
+                    tracing::debug!(plugin = %plugin_id, "{text}");
                 }
-                tracing::debug!(plugin = %plugin_id, "{line}");
-                let mut tail = lock(&tail);
-                if tail.len() == STDERR_TAIL_LINES {
-                    tail.pop_front();
-                }
-                tail.push_back(line);
             }
         });
 }
@@ -480,14 +468,14 @@ fn reader_thread(
         return;
     };
     for (level, message) in logs {
-        log(&conn.plugin_id, &level, &message);
+        log(&conn, &level, &message);
     }
     reader.set_transport(transport);
     let reason = loop {
         match reader.read() {
             Ok(Some(Message::Response { id, outcome })) => conn.route(id, Event::Done(outcome)),
             Ok(Some(Message::StreamItem { id, payload })) => conn.route(id, Event::Item(payload)),
-            Ok(Some(Message::Log { level, message })) => log(&conn.plugin_id, &level, &message),
+            Ok(Some(Message::Log { level, message })) => log(&conn, &level, &message),
             Ok(Some(Message::Request { id, method, .. })) => {
                 // v1 implements no host methods yet (docs/38 §38.5); answer instead of hanging.
                 let _ = conn.send(&Message::Response {
@@ -504,7 +492,9 @@ fn reader_thread(
     on_close(&conn);
 }
 
-fn log(plugin_id: &str, level: &str, message: &str) {
+fn log(conn: &Connection, level: &str, message: &str) {
+    let plugin_id = &conn.plugin_id;
+    let message = conn.secrets.redact(message);
     match level {
         "error" => tracing::error!(plugin = %plugin_id, "{message}"),
         "warn" => tracing::warn!(plugin = %plugin_id, "{message}"),

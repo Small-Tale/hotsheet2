@@ -56,6 +56,7 @@ impl TicketSourceSession {
             ));
         }
         self.check_scope(request)?;
+        self.connection.remember_secrets(request.secret_values());
         let deadline = deadline.unwrap_or(self.default_deadline);
         let (call_id, rx) = start_pinned_call(&self.connection, method.name(), request, deadline)?;
         wait_for_reply(
@@ -81,6 +82,7 @@ impl TicketSourceSession {
         Item: prost::Message + Default + DeserializeOwned,
     {
         self.check_scope(request)?;
+        self.connection.remember_secrets(request.secret_values());
         let (call_id, rx) = start_pinned_call(
             &self.connection,
             method.name(),

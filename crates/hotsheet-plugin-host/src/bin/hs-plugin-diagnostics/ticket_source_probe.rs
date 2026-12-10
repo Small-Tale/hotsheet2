@@ -57,6 +57,11 @@ impl Handler for TicketSourceProbe {
                 // Deliberate probe of the host's protection against a bad diagnostic.
                 return Err(PluginError::new(code::AUTHENTICATION, value));
             }
+            if let Some(value) = configuration.credentials.get("echo_test_value") {
+                // HS2-C5XDRN: a plugin that logs the credential it received.
+                eprintln!("configured with {value}");
+                eprintln!("Authorization: Bearer {value}");
+            }
             *self
                 .counts
                 .lock_or_recover()
@@ -66,6 +71,9 @@ impl Handler for TicketSourceProbe {
         }
         if name == method::DESCRIBE.name() {
             let request = method::DESCRIBE.decode_request(&payload)?;
+            if request.connection_id == "synthetic-echo-crash" {
+                std::process::exit(7); // HS2-C5XDRN: crash after logging a credential
+            }
             let count = self.count(&request.connection_id)?;
             let mut features = vec![count.to_string(), "update".into(), "attachments".into()];
             if request.connection_id == "synthetic-legacy-note-timing" {

@@ -1016,3 +1016,98 @@ fn hs2_2rzvff_stale_shared_session_cannot_replay_an_update_after_rotation() {
         .unwrap();
     assert_eq!(status.features.first().map(String::as_str), Some("1"));
 }
+
+/// Collects formatted `tracing` output for one test process.
+#[derive(Clone, Default)]
+struct CapturedLog(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for CapturedLog {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl CapturedLog {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(
+            &self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+        .into_owned()
+    }
+}
+
+/// HS2-C5XDRN: a plugin that echoes the credential it was configured with, alone and as
+/// a bearer token, then crashes. Neither the host's log nor the crash error carries it.
+#[test]
+fn hs2_c5xdrn_an_echoed_credential_is_redacted_in_logs_and_errors() {
+    use hotsheet_plugin_protocol::ticket_source::method as source;
+
+    let log = CapturedLog::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::set_global_default(subscriber).expect("the only subscriber");
+
+    let f = fixture();
+    let dir = write_plugin(
+        &f.plugins,
+        ID,
+        &["--ticket-source-probe"],
+        &["ticket_source"],
+    );
+    let host = PluginHost::new(config(&f));
+    host.register(&dir).expect("register");
+    host.trust_store().approve(ID, &dir).expect("approve");
+    let synthetic_private = "synthetic-echoed-credential-0001";
+    let session = host
+        .configure_ticket_source(
+            ID,
+            Arc::new(v1::TicketSourceConfigureRequest {
+                connection_id: "synthetic-echo-crash".into(),
+                credentials: [("echo_test_value".into(), synthetic_private.into())].into(),
+                ..Default::default()
+            }),
+        )
+        .expect("configured");
+    // Both echoed lines reach the log before the crash; wait on the log, not a delay.
+    let deadline = std::time::Instant::now() + WAIT;
+    while !log.text().contains("Bearer [redacted]") {
+        assert!(std::time::Instant::now() < deadline, "log: {}", log.text());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let crashed = session
+        .call(
+            &source::DESCRIBE,
+            &v1::TicketSourceDescribeRequest {
+                connection_id: session.connection_id().into(),
+            },
+            None,
+        )
+        .expect_err("the plugin crashes");
+    assert_eq!(crashed.code, code::UNAVAILABLE);
+    assert!(
+        crashed.message.contains("configured with [redacted]")
+            && crashed.message.contains("Authorization: Bearer [redacted]"),
+        "crash error: {}",
+        crashed.message
+    );
+    assert!(!crashed.message.contains(synthetic_private));
+    assert!(!format!("{crashed:?}").contains(synthetic_private));
+    let text = log.text();
+    assert!(text.contains("configured with [redacted]"), "log: {text}");
+    assert!(!text.contains(synthetic_private), "log: {text}");
+}

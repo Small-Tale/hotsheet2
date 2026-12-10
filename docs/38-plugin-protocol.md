@@ -113,7 +113,18 @@ Both transports run over the plugin's **stdin/stdout**. These rules apply to bot
 
 - stdout carries protocol data only.
 - stderr is the plugin's log. The host captures it, rate-limits it, redacts secrets
-  from it, and records it in `tracing` under the plugin id.
+  from it, and records it in `tracing` under the plugin id (HS2-C5XDRN):
+  - Each line keeps its first 500 bytes; the rest of the line is read and discarded,
+    never buffered.
+  - Logging allows a burst of 100 lines, then 20 lines per second per process. The next
+    logged line reports how many were dropped.
+  - Redaction removes the secret values the host sent that process (Configure
+    credentials and CompleteAuth input of 4 bytes or more) and credential shapes such as
+    `Bearer …`, `token=…` and `password: …`. It applies before a line is logged, kept,
+    or quoted. `$/log` messages are redacted the same way.
+  - The last 20 redacted lines are quoted in errors about the process, such as a failed
+    handshake or a crash. A secret the plugin obtains on its own is redacted only when
+    it matches a credential shape.
 
 ### JSON-RPC 2.0 (always supported)
 

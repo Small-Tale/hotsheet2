@@ -8,6 +8,7 @@ pub mod code_plugin;
 mod connection;
 mod host;
 pub mod manifest;
+mod stderr;
 pub mod ticket_source_mapping;
 mod ticket_source_provider;
 mod ticket_source_scope;
