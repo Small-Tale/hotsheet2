@@ -396,6 +396,13 @@ test('HS2-PV2F9H Automation follows rule and Group new tickets changes made by a
     await regionOne.getByRole('switch', { name: 'Group new tickets' }).click();
     await expect(regionTwo.getByRole('switch', { name: 'Group new tickets' })).not.toBeChecked();
 
+    // HS2-QRQ3JJ: the first client has the rule open in Edit when the CLI deletes it.
+    await regionOne.getByRole('button', { name: 'Triage incoming bugs Rule Actions' }).click();
+    await one.getByRole('menuitem', { name: 'Edit…' }).click();
+    const editing = one.locator('[data-dialog-component="automation-rule-dialog"]');
+    await expect(editing.getByRole('heading', { name: 'Edit Automation Rule' })).toBeVisible();
+    await editing.getByRole('textbox', { name: 'Name' }).fill('Triage bugs');
+
     // The CLI replaces the rules; both clients show the new list.
     execFileSync(
       server.cli,
@@ -418,6 +425,18 @@ test('HS2-PV2F9H Automation follows rule and Group new tickets changes made by a
       await expect(region.getByRole('switch', { name: 'Added from the CLI' })).toBeVisible();
       await expect(triage(region)).toHaveCount(0);
     }
+    // Saving the edit of the deleted rule refuses in the dialog and keeps the fields; nothing is
+    // written, so the rule does not come back under a new id (HS2-QRQ3JJ).
+    await editing.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(editing.getByRole('alert')).toContainText('This rule was deleted elsewhere');
+    await expect(editing.getByRole('textbox', { name: 'Name' })).toHaveValue('Triage bugs');
+    const listed = await server.request<{ rules: { name: string }[] }>(
+      `/checkouts/${server.checkoutId}/automation-rules`,
+    );
+    expect(listed.rules.map((rule) => rule.name)).toEqual(['Added from the CLI']);
+    await editing.getByRole('button', { name: 'Cancel' }).click();
+    await expect(editing).toHaveCount(0);
+    await expect(regionOne.getByRole('switch', { name: 'Triage bugs' })).toHaveCount(0);
   } finally {
     await server.stop(one);
     await Promise.all([first.close(), second.close()]);

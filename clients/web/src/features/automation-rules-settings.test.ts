@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AutomationRule } from '../api';
-import { createAutomationRulesSettings } from './automation-rules-settings';
+import { AUTOMATION_RULE_DELETED, createAutomationRulesSettings } from './automation-rules-settings';
 
 const rule = (id: string, extra: Partial<AutomationRule> = {}): AutomationRule => ({
   id,
@@ -155,6 +155,52 @@ describe('Automation rules settings controller (HS2-Q60S9A)', () => {
     await controller.submit(form({ 'automation-name': 'Renamed', 'automation-instructions': 'More.' }));
     expect(controller.dialog.value).toBeUndefined();
     expect(controller.view('p').rules?.[0]).toMatchObject({ id: 'a', name: 'Renamed', enabled: true });
+  });
+
+  it('HS2-QRQ3JJ refuses to save an edit of a rule deleted elsewhere instead of re-adding it', async () => {
+    let server = [rule('a'), rule('b', { enabled: false })];
+    const writes: AutomationRule[][] = [];
+    const project = { id: 'p' };
+    const controller = createAutomationRulesSettings({
+      project: () => project,
+      read: () => Promise.resolve(server),
+      write: (_project, rules) => {
+        writes.push([...rules]);
+        server = [...rules];
+        return Promise.resolve(server);
+      },
+      confirm: () => Promise.resolve(true),
+      random: () => 0,
+    });
+    await controller.refresh();
+    controller.edit('b');
+    // Another client (or the CLI) deletes the disabled rule; the announced reread drops it.
+    server = [rule('a')];
+    await controller.refresh();
+    await controller.submit(form({ 'automation-name': 'Renamed', 'automation-instructions': 'More.' }));
+    expect(writes).toEqual([]);
+    expect(controller.dialog.value).toMatchObject({
+      ruleId: 'b',
+      error: AUTOMATION_RULE_DELETED,
+      draft: { name: 'Renamed', instructions: 'More.' },
+    });
+    expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['a']);
+    // Cancel closes without writing; a new rule still saves.
+    controller.cancel();
+    expect(controller.dialog.value).toBeUndefined();
+    controller.openNew();
+    await controller.submit(form({ 'automation-name': 'Fresh', 'automation-instructions': 'Go.' }));
+    expect(writes).toHaveLength(1);
+    expect(server.map((entry) => entry.name)).toEqual(['a', 'Fresh']);
+  });
+
+  it('HS2-QRQ3JJ an edit replaces its rule in place and never appends it', async () => {
+    const { controller, writes } = setup();
+    await controller.refresh();
+    controller.edit('b');
+    await controller.submit(form({ 'automation-name': 'Renamed', 'automation-instructions': 'More.' }));
+    // The edit replaced `b` in place; it never appends.
+    expect(writes.at(-1)?.map((entry) => entry.id)).toEqual(['a', 'b']);
   });
 
   it('deletes from the dialog after confirmation, and Cancel closes without writing', async () => {

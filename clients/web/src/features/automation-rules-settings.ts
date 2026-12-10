@@ -59,6 +59,10 @@ const failureMessage = (reason: unknown) => (reason instanceof Error ? reason.me
  * Move Up/Down and Delete write at once, and the dialog writes only on Save Changes, never while
  * typing (HS2-RE1PS6). Each read keeps only the newest answer for a project.
  */
+/** HS2-QRQ3JJ: why Save Changes refuses an edit of a rule that was deleted elsewhere. */
+export const AUTOMATION_RULE_DELETED =
+  'This rule was deleted elsewhere, so the edit was not saved. Cancel to close, or create it again with New Rule.';
+
 export function createAutomationRulesSettings<P extends ControllerProject>(
   dependencies: AutomationRulesSettingsDependencies<P>,
 ) {
@@ -188,6 +192,13 @@ export function createAutomationRulesSettings<P extends ControllerProject>(
       return;
     }
     const existing = open.ruleId ? listed(current.id).find((rule) => rule.id === open.ruleId) : undefined;
+    // HS2-QRQ3JJ: the rule this dialog edits was deleted elsewhere (another client, the CLI or a
+    // pull) and a reread dropped it. Saving would add it back under a new id and enabled, so the
+    // dialog refuses and keeps the fields instead.
+    if (open.ruleId && !existing) {
+      dialog.value = { ...open, draft, error: AUTOMATION_RULE_DELETED };
+      return;
+    }
     const id =
       existing?.id ??
       automationRuleId(
@@ -197,7 +208,10 @@ export function createAutomationRulesSettings<P extends ControllerProject>(
       );
     const rule = automationRuleFromDraft(draft, id, existing?.enabled ?? true);
     dialog.value = { ...open, draft, busy: true, error: undefined };
-    const error = await save(current, (rules) => upsertAutomationRule(rules, rule));
+    // An edit only ever replaces its rule: one deleted while this write waited is not re-added.
+    const error = await save(current, (rules) =>
+      existing ? rules.map((entry) => (entry.id === rule.id ? rule : entry)) : upsertAutomationRule(rules, rule),
+    );
     if (!stillOpen(open.session)) return;
     if (error === undefined) {
       dialog.value = undefined;

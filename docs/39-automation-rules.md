@@ -177,7 +177,9 @@ The web client's project settings category **Automation** comes right after Mile
   HS2-V34WMB). The footer has **Delete Rule…** (existing rules
   only), **Cancel** and **Save Changes**. The dialog writes only on Save Changes, never while
   typing (HS2-RE1PS6). The client checks the server's limits first, and shows a server refusal in
-  the dialog with the fields kept.
+  the dialog with the fields kept. If the rule was deleted elsewhere while the dialog was open (another
+  client, the CLI or a pull), Save Changes writes nothing and says so in the dialog, keeping the
+  fields: it never adds the rule back under a new id (HS2-QRQ3JJ).
 - **Ids.** A new rule's id is its name in lowercase letters, digits and `-` plus a four-character
   random suffix, unique in the list and never `group-new-tickets`.
 - **Freshness (HS2-PV2F9H).** The list is read when the category opens and when the project is
