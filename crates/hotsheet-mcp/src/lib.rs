@@ -2626,11 +2626,26 @@ mod core_backend {
                 Some(Value::String(name)) => Some(Some(name.clone())),
                 Some(_) => return Err(bad_request("group must be a string or null")),
             };
-            // HS2-00K0M0: an id the registry does not name must already be in use here.
+            // HS2-00K0M0: an id the registry does not name must already be in use in the
+            // project; HS2-2X9JBN: in any Git store the checkout links, not only the one
+            // holding this ticket. A linked store that cannot be opened is an error.
             hotsheet_ticketing::groups::resolve_group_change(
                 self.group_registry().as_ref(),
                 change,
-                |id| Ok(hotsheet_ticketing::groups::GroupDirectory::scan(&self.store)?.uses(id)),
+                |id| {
+                    let directory = match &self.checkout {
+                        Some(checkout) => {
+                            let stores = checkout
+                                .stores
+                                .iter()
+                                .map(FsStore::open)
+                                .collect::<Result<Vec<_>, _>>()?;
+                            hotsheet_ticketing::groups::GroupDirectory::scan_all(&stores)?
+                        }
+                        None => hotsheet_ticketing::groups::GroupDirectory::scan(&self.store)?,
+                    };
+                    Ok(directory.uses(id))
+                },
             )
             .map_err(group_err)
         }

@@ -171,12 +171,25 @@ pub(crate) fn resolve_for_store(
     if !matches!(change, Some(Some(_))) {
         return Ok(change);
     }
-    // HS2-00K0M0: an id the registry does not name must already be in use in the store.
-    Ok(groups::resolve_group_change(
-        registry_for(store).as_ref(),
-        change,
-        |id| Ok(groups::GroupDirectory::scan(store)?.uses(id)),
-    )?)
+    // HS2-00K0M0: an id the registry does not name must already be in use in the project;
+    // HS2-2X9JBN: in any of its linked stores, as the HTTP routes check.
+    let mut failure = None;
+    let resolved =
+        groups::resolve_group_change(
+            registry_for(store).as_ref(),
+            change,
+            |id| match project_stores(store) {
+                Ok(stores) => Ok(GroupDirectory::scan_all(&stores)?.uses(id)),
+                Err(error) => {
+                    failure = Some(error);
+                    Err(groups::GroupError::UnregisteredId(id.to_owned()))
+                }
+            },
+        );
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    Ok(resolved?)
 }
 
 /// The registry ids a typed `--group` filter name resolves to (HS2-9KZSD4).

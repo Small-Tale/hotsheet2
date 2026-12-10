@@ -638,3 +638,29 @@ fn hs2_6b0h7p_a_linked_store_that_cannot_be_opened_refuses_before_any_change() {
     assert_eq!(t.group_of(&a, &a1).as_deref(), Some(sprint.as_str()));
     assert_eq!(t.p.registry_name(&sprint).as_deref(), Some("Sprint"));
 }
+
+#[test]
+fn hs2_2x9jbn_a_ticket_joins_a_placeholder_another_linked_store_uses() {
+    let t = TwoStores::new(&[]);
+    let (a, b) = (t.p.store.clone(), t.b.clone());
+    // B stores an id the registry never named (written where no project could check it).
+    cli_on(&b, &t.p.elsewhere)
+        .args(["new", "Placeholder", "--details", "x", "--group", ID])
+        .assert()
+        .success();
+    let a1 = t.new_ticket(&a, &["Joiner"]);
+    t.on(&a)
+        .args(["edit", &a1, "--group", ID])
+        .assert()
+        .success();
+    assert_eq!(t.group_of(&a, &a1).as_deref(), Some(ID));
+    // An id no linked store uses is still refused.
+    t.on(&a)
+        .args(["edit", &a1, "--group", "0000000001"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "not in this project's group registry",
+        ));
+    assert_eq!(t.group_of(&a, &a1).as_deref(), Some(ID));
+}

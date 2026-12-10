@@ -674,3 +674,71 @@ fn hs2_pdshnn_tool_list_describes_groups() {
     assert_eq!(query["has_group"]["type"], "boolean");
     assert!(query["group"].is_object());
 }
+
+/// HS2-2X9JBN: a serverless write inside a checkout may join an id another linked store
+/// already uses (an unknown-id placeholder), as the HTTP routes allow.
+#[test]
+fn hs2_2x9jbn_serverless_checkout_joins_a_placeholder_from_another_store() {
+    let root = tempfile::tempdir().unwrap();
+    let checkout_root = root.path().join("project");
+    std::fs::create_dir(&checkout_root).unwrap();
+    let store_roots: Vec<_> = ["AA", "BB"]
+        .into_iter()
+        .map(|prefix| {
+            let store_root = root.path().join(format!("{prefix}.hs2"));
+            FsStore::init_git(&store_root, &StoreMetadata::new(prefix)).unwrap();
+            store_root
+        })
+        .collect();
+    // The second store holds the placeholder id; the registry never named it.
+    hotsheet_ticketing::ops::create(
+        &FsStore::open(&store_roots[1]).unwrap(),
+        hotsheet_model::Ulid::new(),
+        "BB",
+        hotsheet_model::Timestamp::new("2026-11-01T00:00:00Z"),
+        hotsheet_ticketing::ops::NewTicket {
+            title: "placeholder".into(),
+            category: "task".into(),
+            group: Some(ID.into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let joiner = hotsheet_ticketing::ops::create(
+        &FsStore::open(&store_roots[0]).unwrap(),
+        hotsheet_model::Ulid::new(),
+        "AA",
+        hotsheet_model::Timestamp::new("2026-11-01T00:00:00Z"),
+        hotsheet_ticketing::ops::NewTicket {
+            title: "joiner".into(),
+            category: "task".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let registry = hotsheet_ticketing::checkouts::CheckoutRegistry::new(
+        root.path().join("home/checkouts.json"),
+    );
+    let checkout = registry
+        .register(&checkout_root, Some("project"), None, store_roots.clone())
+        .unwrap();
+    let backend =
+        CoreBackend::new(FsStore::open(&store_roots[0]).unwrap()).with_checkout_registry(registry);
+    let joined = call(
+        &backend,
+        "hotsheet_update",
+        json!({ "checkout": checkout.id, "id": joiner.slug, "group": ID }),
+    );
+    assert_eq!(joined["group"], ID, "{joined}");
+    let refused = call(
+        &backend,
+        "hotsheet_update",
+        json!({ "checkout": checkout.id, "id": joiner.slug, "group": OTHER_ID }),
+    );
+    assert!(
+        refused["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("not in this project's group registry")),
+        "{refused}"
+    );
+}
