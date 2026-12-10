@@ -679,7 +679,21 @@ impl Index {
     }
 
     /// Insert or update a ticket's index rows + FTS entry.
+    ///
+    /// HS2-GSF7AH: every statement runs in one transaction (a savepoint inside a caller's
+    /// reconcile or rebuild transaction), so a failure or a crash part-way leaves the
+    /// previous projection whole; and the content hash is written last, so no partial
+    /// projection can ever carry the hash that tells reconcile the row is current.
     pub fn upsert(
+        &self,
+        t: &Ticket,
+        file_path: &str,
+        content_hash: &str,
+    ) -> Result<(), IndexError> {
+        self.atomically(|| self.upsert_rows(t, file_path, content_hash))
+    }
+
+    fn upsert_rows(
         &self,
         t: &Ticket,
         file_path: &str,
@@ -718,7 +732,7 @@ impl Index {
              completed_at=excluded.completed_at,verified_at=excluded.verified_at,claimed_by=excluded.claimed_by,\
              claim_lease_expires_at=excluded.claim_lease_expires_at,worker_label=excluded.worker_label,\
              claim_count=excluded.claim_count,file_path=excluded.file_path,\
-             content_hash=excluded.content_hash,feedback_needed=excluded.feedback_needed,has_media_annotation=excluded.has_media_annotation,\
+             feedback_needed=excluded.feedback_needed,has_media_annotation=excluded.has_media_annotation,\
              legacy_number=excluded.legacy_number,claim_eta_at=excluded.claim_eta_at,claim_started_at=excluded.claim_started_at,\
              latest_confidence=excluded.latest_confidence,started_phase=excluded.started_phase,\
              started_phase_since=excluded.started_phase_since,created_by_json=excluded.created_by_json,\
@@ -733,7 +747,7 @@ impl Index {
                 ts(&t.closed_at), t.up_next as i64, tags_json, blocked_json, t.blocked_reason, attachment_names_json,
                 t.created_at.as_str(), t.updated_at.as_str(), ts(&t.completed_at), ts(&t.verified_at),
                 t.claimed_by, ts(&t.claim_lease_expires_at), t.worker_label, t.claim_count,
-                file_path, content_hash, feedback_needed,
+                file_path, "", feedback_needed,
                 t.attachments.iter().any(|attachment| !attachment.annotations.is_empty()) as i64,
                 t.legacy_number, ts(&t.claim_eta_at),
                 hotsheet_ticketing::ops::claim_started_at(t).map(|at| at.as_str().to_string()),
@@ -818,15 +832,71 @@ impl Index {
             .join(" ");
         self.conn
             .execute("DELETE FROM tickets_fts WHERE rowid=?1", params![rowid])?;
+        #[cfg(test)]
+        write_fault::check(write_fault::Point::AfterFtsDelete)?;
         self.conn.execute(
             "INSERT INTO tickets_fts(rowid,slug,title,tags,details,notes,attachments,legacy_number) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
             params![rowid, t.slug, t.title, t.tags.join(" "), t.details, notes, attachments, t.legacy_number.clone().unwrap_or_default()],
         )?;
+        // Last: the hash reconcile compares, once every other row is in place.
+        self.conn.execute(
+            "UPDATE tickets SET content_hash=?1 WHERE store_id=?2 AND id=?3",
+            params![content_hash, self.store_id, id],
+        )?;
         Ok(())
     }
 
-    /// Remove a ticket from the index (a hard-removed / moved-away file).
+    /// HS2-GSF7AH: run one ticket's index write as a single unit. Outside a transaction it
+    /// is its own `BEGIN IMMEDIATE` transaction (taking the write lock up front, so two
+    /// writers never deadlock upgrading); inside a caller's reconcile or rebuild it is a
+    /// savepoint, so that outer transaction still nests and decides. An error rolls the
+    /// whole write back.
+    fn atomically<T>(
+        &self,
+        write: impl FnOnce() -> Result<T, IndexError>,
+    ) -> Result<T, IndexError> {
+        const SAVEPOINT: &str = "hotsheet_ticket_write";
+        let outermost = self.conn.is_autocommit();
+        if outermost {
+            self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        } else {
+            self.conn.execute_batch(&format!("SAVEPOINT {SAVEPOINT}"))?;
+        }
+        let rollback = || {
+            // Best effort: the write's own error is what the caller must see.
+            let _ = if outermost {
+                self.conn.execute_batch("ROLLBACK")
+            } else {
+                self.conn
+                    .execute_batch(&format!("ROLLBACK TO {SAVEPOINT}; RELEASE {SAVEPOINT}"))
+            };
+        };
+        let value = match write() {
+            Ok(value) => value,
+            Err(error) => {
+                rollback();
+                return Err(error);
+            }
+        };
+        let finish = if outermost {
+            self.conn.execute_batch("COMMIT")
+        } else {
+            self.conn.execute_batch(&format!("RELEASE {SAVEPOINT}"))
+        };
+        if let Err(error) = finish {
+            rollback();
+            return Err(error.into());
+        }
+        Ok(value)
+    }
+
+    /// Remove a ticket from the index (a hard-removed / moved-away file), as one unit
+    /// (HS2-GSF7AH): a failure part-way leaves the row and every facet in place.
     pub fn delete(&self, id: &Ulid) -> Result<(), IndexError> {
+        self.atomically(|| self.delete_rows(id))
+    }
+
+    fn delete_rows(&self, id: &Ulid) -> Result<(), IndexError> {
         let id = id.to_string();
         if let Some(rowid) = self
             .conn
@@ -839,6 +909,8 @@ impl Index {
         {
             self.conn
                 .execute("DELETE FROM tickets_fts WHERE rowid=?1", params![rowid])?;
+            #[cfg(test)]
+            write_fault::check(write_fault::Point::AfterFtsDelete)?;
         }
         self.conn.execute(
             "DELETE FROM tickets WHERE store_id=?1 AND id=?2",
@@ -2069,3 +2141,34 @@ fn fts_query(text: Option<&str>) -> Option<String> {
 mod git_owner_tests;
 #[cfg(test)]
 mod tests;
+
+/// HS2-GSF7AH: a test-only fault between a ticket write's statements, standing in for a
+/// crash, a full disk or a lock timeout part-way through. One per thread, taken when hit.
+#[cfg(test)]
+pub(crate) mod write_fault {
+    use std::cell::Cell;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Point {
+        AfterFtsDelete,
+    }
+
+    thread_local! {
+        static ARMED: Cell<Option<Point>> = const { Cell::new(None) };
+    }
+
+    /// Fail the next write on this thread that reaches `point`.
+    pub(crate) fn arm(point: Point) {
+        ARMED.with(|armed| armed.set(Some(point)));
+    }
+
+    pub(crate) fn check(point: Point) -> Result<(), super::IndexError> {
+        if ARMED.with(|armed| armed.get()) == Some(point) {
+            ARMED.with(|armed| armed.set(None));
+            return Err(super::IndexError::Store(format!(
+                "injected index write fault at {point:?}"
+            )));
+        }
+        Ok(())
+    }
+}

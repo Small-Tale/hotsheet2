@@ -139,6 +139,14 @@ statements (row upsert, then delete and reinsert of its tags, assignees, and rev
 concurrent reconcilers must not interleave; the later one then finds current hashes and has
 nothing to do. Pruning an older generation also removes its open-lock sidecar (HS2-0ATCY8).
 
+Each single ticket write (`Index::upsert`, `Index::delete`) is itself one unit (HS2-GSF7AH):
+its own `BEGIN IMMEDIATE` transaction when called on its own, as the server's mutation
+and watcher paths do, or a savepoint inside a reconcile or rebuild transaction. A failure
+part-way rolls the whole write back, so a reader never sees a new row beside old tags or
+search text. The row's `content_hash` is written last, so even statements cut off by a
+crash never carry the hash that tells reconcile the row is current, and the next
+reconcile re-indexes that ticket.
+
 ## 3.3 Index schema (sketch)
 
 ```sql

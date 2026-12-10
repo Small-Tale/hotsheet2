@@ -3861,3 +3861,175 @@ fn hs2_aysfz1_open_ticket_ids_match_the_open_query_and_read_skips_missing_files(
         open
     );
 }
+
+/// HS2-GSF7AH: a store with one ticket and a file-backed index over it, so a test can
+/// drop the index and open it again as a restarted process would.
+fn file_backed() -> (tempfile::TempDir, FsStore, std::path::PathBuf, Ulid) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path().join("store"), &StoreMetadata::new("HS")).unwrap();
+    let id = ulid("01ARZ3NDEKTSV4RRFFQ69G5FB0");
+    ops::create(
+        &store,
+        id,
+        "HS",
+        Timestamp::new("2026-12-01T00:00:00Z"),
+        NewTicket {
+            title: "Alpha original".into(),
+            tags: vec!["old-tag".into()],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let db = dir.path().join("index.sqlite");
+    Index::open(&db, "s1")
+        .unwrap()
+        .rebuild_from_store(&store)
+        .unwrap();
+    (dir, store, db, id)
+}
+
+fn finds(index: &Index, query: TicketQuery) -> bool {
+    !index.query(&query).unwrap().is_empty()
+}
+
+fn by_text(text: &str) -> TicketQuery {
+    TicketQuery {
+        text: Some(text.into()),
+        ..Default::default()
+    }
+}
+
+fn by_tag(tag: &str) -> TicketQuery {
+    TicketQuery {
+        tags: vec![tag.into()],
+        ..Default::default()
+    }
+}
+
+/// HS2-GSF7AH: an upsert that fails after its full-text delete leaves the previous
+/// projection whole and the previous content hash, so the next reconcile (here after a
+/// restart) re-indexes the ticket: text search and tags then match the file.
+#[test]
+fn hs2_gsf7ah_a_failed_upsert_is_rolled_back_and_reindexed_by_reconcile() {
+    let (_dir, store, db, id) = file_backed();
+    let edited = ops::update(
+        &store,
+        &id,
+        Timestamp::new("2026-12-01T00:01:00Z"),
+        TicketPatch {
+            title: Some("Zebra quartz".into()),
+            tags: Some(vec!["fresh-tag".into()]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let path = store.ticket_path(&id);
+    let hash = hash_bytes(&std::fs::read(&path).unwrap());
+    {
+        let index = Index::open(&db, "s1").unwrap();
+        let before = index.content_hash(&id).unwrap();
+        assert_ne!(before.as_deref(), Some(hash.as_str()));
+        write_fault::arm(write_fault::Point::AfterFtsDelete);
+        let failed = index.upsert(&edited, &path.display().to_string(), &hash);
+        assert!(failed.is_err(), "the injected fault fails the write");
+        // Nothing of the failed write is visible: the old row, facets and FTS stand.
+        assert_eq!(index.content_hash(&id).unwrap(), before);
+        assert!(finds(&index, by_text("Alpha")));
+        assert!(finds(&index, by_tag("old-tag")));
+        assert!(!finds(&index, by_tag("fresh-tag")));
+        // The connection is usable again: no transaction was left open.
+        assert!(index.conn.is_autocommit());
+    }
+    // A restart: the stale hash makes reconcile re-index the ticket.
+    let index = Index::open(&db, "s1").unwrap();
+    let (changed, _) = index.reconcile(&store).unwrap();
+    assert_eq!(changed, 1, "the ticket is re-indexed");
+    assert_eq!(
+        index.content_hash(&id).unwrap().as_deref(),
+        Some(hash.as_str())
+    );
+    assert!(
+        finds(&index, by_text("quartz")),
+        "text search matches the file"
+    );
+    assert!(!finds(&index, by_text("Alpha")));
+    assert!(finds(&index, by_tag("fresh-tag")));
+    assert!(!finds(&index, by_tag("old-tag")));
+}
+
+/// HS2-GSF7AH: a delete that fails part-way leaves the row, its facets and its search
+/// entry; a delete that completes removes them all.
+#[test]
+fn hs2_gsf7ah_a_failed_delete_keeps_the_whole_projection() {
+    let (_dir, _store, db, id) = file_backed();
+    let index = Index::open(&db, "s1").unwrap();
+    write_fault::arm(write_fault::Point::AfterFtsDelete);
+    assert!(index.delete(&id).is_err());
+    assert!(index.content_hash(&id).unwrap().is_some());
+    assert!(finds(&index, by_text("Alpha")));
+    assert!(finds(&index, by_tag("old-tag")));
+    assert!(index.conn.is_autocommit());
+    index.delete(&id).unwrap();
+    assert!(index.content_hash(&id).unwrap().is_none());
+    assert!(!finds(&index, by_text("Alpha")));
+    assert!(!finds(&index, by_tag("old-tag")));
+}
+
+/// HS2-GSF7AH: inside a caller's transaction the write is a savepoint: a failed upsert
+/// rolls back only its own statements and the outer transaction still commits the rest.
+#[test]
+fn hs2_gsf7ah_a_failed_upsert_inside_an_outer_transaction_rolls_back_only_itself() {
+    let (_dir, store, db, id) = file_backed();
+    let index = Index::open(&db, "s1").unwrap();
+    let mut ticket = store.read_ticket(&id).unwrap();
+    let path = store.ticket_path(&id).display().to_string();
+    let outer = index.conn.unchecked_transaction().unwrap();
+    ticket.title = "Inside the outer transaction".into();
+    write_fault::arm(write_fault::Point::AfterFtsDelete);
+    assert!(index.upsert(&ticket, &path, "first").is_err());
+    assert!(
+        !index.conn.is_autocommit(),
+        "the outer transaction is still open"
+    );
+    index.upsert(&ticket, &path, "second").unwrap();
+    outer.commit().unwrap();
+    assert_eq!(index.content_hash(&id).unwrap().as_deref(), Some("second"));
+    assert!(finds(&index, by_text("outer")));
+}
+
+/// HS2-GSF7AH: even with no transaction around it (each statement committing on its own,
+/// the state a crash between statements leaves), a partial upsert never records the new
+/// content hash, because the hash is written last; reconcile then repairs the ticket.
+#[test]
+fn hs2_gsf7ah_a_partial_write_never_records_the_matching_hash() {
+    let (_dir, store, db, id) = file_backed();
+    let edited = ops::update(
+        &store,
+        &id,
+        Timestamp::new("2026-12-01T00:01:00Z"),
+        TicketPatch {
+            title: Some("Zebra quartz".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let path = store.ticket_path(&id);
+    let hash = hash_bytes(&std::fs::read(&path).unwrap());
+    let index = Index::open(&db, "s1").unwrap();
+    let before = index.content_hash(&id).unwrap();
+    write_fault::arm(write_fault::Point::AfterFtsDelete);
+    // The bare statements, as a crash after the full-text delete would leave them.
+    assert!(
+        index
+            .upsert_rows(&edited, &path.display().to_string(), &hash)
+            .is_err()
+    );
+    assert_eq!(
+        index.content_hash(&id).unwrap(),
+        before,
+        "no partial write carries the new hash"
+    );
+    let (changed, _) = index.reconcile(&store).unwrap();
+    assert_eq!(changed, 1);
+    assert!(finds(&index, by_text("quartz")));
+}
