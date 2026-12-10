@@ -3065,17 +3065,22 @@ pub(crate) fn handle_path_change(target: &WatchTarget, path: &FsPath) -> bool {
         return false;
     };
     let hash = hash_bytes(&bytes);
-    let local_echo = target.local_write_hashes.with_lock(|writes| {
-        writes.retain(|_, at| at.elapsed() <= Duration::from_secs(5));
-        writes.contains_key(&(target.store_id.clone(), id.to_string(), hash.clone()))
-    });
+    let already = index.with_lock(|index| index.content_hash(&id).ok().flatten());
+    // HS2-5WD1NP: an echo of the server's own write is bytes the server wrote *and*
+    // indexed. Within the echo window the file can also be reverted to those bytes
+    // after another write moved the row on (an undo, `git checkout --`); that is a
+    // change the index has not seen, so it is applied rather than dropped as an echo.
+    let local_echo = already.as_deref() == Some(hash.as_str())
+        && target.local_write_hashes.with_lock(|writes| {
+            writes.retain(|_, at| at.elapsed() <= Duration::from_secs(5));
+            writes.contains_key(&(target.store_id.clone(), id.to_string(), hash.clone()))
+        });
     if local_echo {
         return false;
     }
 
     // An unmarked event is external. Preserve its worklist invalidation even when its
     // bytes happen to match the current index row.
-    let already = index.with_lock(|index| index.content_hash(&id).ok().flatten());
     if already.as_deref() == Some(hash.as_str()) {
         // HS2-G3HJZH: the CLI and serverless MCP update the shared index right after their own
         // write, so their write often reaches this watcher already indexed. It is still a change
@@ -4991,6 +4996,74 @@ mod freshness_tests {
             assert!(super::handle_path_change(&target, &suffix));
             assert_eq!(indexed(&ticket.id), None);
         }
+    }
+
+    /// HS2-5WD1NP: within the five-second echo window, a ticket reverted to bytes the
+    /// server wrote, after another write moved the index on, is re-indexed rather than
+    /// skipped as the server's own echo; the echo itself (the row already holding those
+    /// bytes) stays silent.
+    #[test]
+    fn hs2_5wd1np_a_revert_to_the_servers_bytes_within_the_echo_window_is_indexed() {
+        let (_dir, store) = store();
+        let state = crate::AppState::new(store.clone(), "secret".into()).unwrap();
+        let target = super::default_watch_target(&state);
+        let ticket = create(&store, "server wrote this");
+        let path = store.ticket_path(&ticket.id);
+        let indexed = || {
+            target
+                .entry
+                .index
+                .lock()
+                .unwrap()
+                .content_hash(&ticket.id)
+                .unwrap()
+        };
+        // The server's own write: indexed, and its hash recorded as an echo.
+        let server_bytes = std::fs::read(&path).unwrap();
+        let server_hash = hotsheet_index::hash_bytes(&server_bytes);
+        target
+            .entry
+            .index
+            .lock()
+            .unwrap()
+            .upsert(&ticket, &path.display().to_string(), &server_hash)
+            .unwrap();
+        target.local_write_hashes.lock().unwrap().insert(
+            (
+                target.store_id.clone(),
+                ticket.id.to_string(),
+                server_hash.clone(),
+            ),
+            Instant::now(),
+        );
+        assert!(
+            !super::handle_path_change(&target, &path),
+            "the echo stays silent"
+        );
+        // An external write moves the index on.
+        hotsheet_ticketing::ops::update(
+            &store,
+            &ticket.id,
+            crate::now(),
+            hotsheet_ticketing::TicketPatch {
+                title: Some("edited elsewhere".into()),
+                ..hotsheet_ticketing::TicketPatch::default()
+            },
+        )
+        .unwrap();
+        assert!(super::handle_path_change(&target, &path));
+        assert_ne!(indexed().as_deref(), Some(server_hash.as_str()));
+        // Within the echo window, the file goes back to the server's bytes.
+        std::fs::write(&path, &server_bytes).unwrap();
+        assert!(
+            super::handle_path_change(&target, &path),
+            "the revert is applied"
+        );
+        assert_eq!(indexed().as_deref(), Some(server_hash.as_str()));
+        assert_eq!(
+            target.entry.resolve(&ticket.slug).unwrap().unwrap().title,
+            "server wrote this"
+        );
     }
 
     /// HS2-G3HJZH: the CLI updates the shared index right after its own write, so the write

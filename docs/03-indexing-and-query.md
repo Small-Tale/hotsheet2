@@ -221,7 +221,9 @@ A ticket write the server did not make is announced with its ticket id even when
 match the index: the CLI and the serverless MCP backend update the shared index right after their
 own write, so without this a CLI note or status change reached clients and ticket-level subscribers
 (notifications, Announcer Highlights) only by chance. The server's own writes are recognized as
-local echoes and stay silent. One write usually arrives as several file events, so each distinct content of a ticket is announced once within 5 s (HS2-G3HJZH).
+local echoes and stay silent: an echo is bytes the server both wrote and indexed, so the index row
+must still hold that hash. A file reverted to those bytes within the echo window after another
+write moved the row on is applied as a change (HS2-5WD1NP). One write usually arrives as several file events, so each distinct content of a ticket is announced once within 5 s (HS2-G3HJZH).
 
 **Which directory the native stream holds (HS2-VN96J5, HS2-C3REQ1).** On macOS and Linux the stream
 watches the store's `tickets/` directory. On Windows it watches the store root and admits only events under
@@ -611,7 +613,7 @@ in sync, an index miss is the answer and the walk is skipped
 (`hotsheet_index::IndexFreshness`, carried by each `StoreEntry`). In sync means the watcher
 is live (its stream is running and the resync covering writes made while it started has
 been applied), no watcher event is queued or mid-debounce, and no failed index write is
-waiting for repair. Any of those — and a store nobody watches, a watcher error or rescan
+waiting for repair (a failed upsert or a failed delete of a purged ticket alike, HS2-5WD1NP). Any of those — and a store nobody watches, a watcher error or rescan
 request (until the full re-check it triggers is applied; that re-check reads every ticket file
 whose bytes differ from the index and also removes each indexed ticket whose file is gone,
 since a dropped event may have been a deletion, HS2-2J5V5W), or a stopped watcher — sends a

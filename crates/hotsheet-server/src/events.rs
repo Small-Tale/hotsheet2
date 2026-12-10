@@ -250,21 +250,6 @@ impl AppState {
         self.event_log.with_lock(|l| l.seq)
     }
 
-    /// Run one server-side index write, surfacing a SQLite failure instead of swallowing
-    /// it (HS2-JD7TK0). A poisoned index lock is recovered (HS2-ZGQJZP).
-    fn index_write(
-        &self,
-        entry: &StoreEntry,
-        write: impl FnOnce(&Index) -> Result<(), IndexError>,
-    ) -> Result<(), String> {
-        self.index_repairs.write(entry, write)
-    }
-
-    /// Log a failed index write and queue that ticket for re-indexing from its file.
-    fn schedule_index_repair(&self, store_id: &str, id: Ulid, error: &str) {
-        self.index_repairs.schedule(store_id, id, error);
-    }
-
     /// Re-index every queued ticket of `entry` from its current file.
     fn repair_pending_index_rows(&self, entry: &StoreEntry, store_id: &str) {
         self.index_repairs.repair(entry, store_id);
@@ -345,15 +330,20 @@ impl AppState {
     pub(crate) fn removed_in(&self, entry: &StoreEntry, ticket: &Ticket) {
         let store_id = multistore::store_url_id(&entry.store);
         self.repair_pending_index_rows(entry, &store_id);
-        match self.index_write(entry, |index| index.delete(&ticket.id)) {
-            Ok(()) => {
-                let mut writes = self.local_write_hashes.lock_or_recover();
-                writes.insert(
-                    (store_id.clone(), ticket.id.to_string(), String::new()),
-                    std::time::Instant::now(),
-                );
-            }
-            Err(error) => self.schedule_index_repair(&store_id, ticket.id, &error),
+        // HS2-5WD1NP: a failed delete is queued for repair and marks repairs pending, as
+        // a failed upsert does, so the index does not report itself in sync while the
+        // purged ticket's row is still there.
+        if self
+            .index_repairs
+            .write_or_schedule(entry, &store_id, ticket.id, |index| {
+                index.delete(&ticket.id)
+            })
+        {
+            let mut writes = self.local_write_hashes.lock_or_recover();
+            writes.insert(
+                (store_id.clone(), ticket.id.to_string(), String::new()),
+                std::time::Instant::now(),
+            );
         }
         self.emit(ChangeEvent {
             live: None,
@@ -1176,6 +1166,31 @@ mod index_repair_tests {
             NewTicket::default(),
         )
         .unwrap()
+    }
+
+    /// HS2-5WD1NP: a purge whose index delete fails marks repairs pending, so the index
+    /// stops reporting itself in sync while the purged ticket's row lingers, and the repair
+    /// drops the row and clears the flag.
+    #[test]
+    fn hs2_5wd1np_a_failed_delete_marks_repairs_pending() {
+        let (_root, store, state, store_id, entry) = fixture();
+        let id = Ulid::from_string("01ARZ3NDEKTSV4RRFFQ69G5FAA").unwrap();
+        let ticket = create(&store, id);
+        state.changed_in(&entry, "created", &ticket);
+        entry.freshness.set_live(true);
+        assert!(entry.freshness.in_sync());
+        std::fs::remove_file(store.ticket_path(&id)).unwrap();
+        state.index_repairs.faults.store(1, Ordering::SeqCst);
+        state.removed_in(&entry, &ticket);
+        assert!(indexed_hash(&entry, &id).is_some(), "the delete failed");
+        assert!(state.index_repairs.contains(&store_id, id));
+        assert!(
+            !entry.freshness.in_sync(),
+            "a lingering row is not reported in sync"
+        );
+        assert!(!state.index_repairs.repair(&entry, &store_id));
+        assert_eq!(indexed_hash(&entry, &id), None);
+        assert!(entry.freshness.in_sync());
     }
 
     /// HS2-5BAEX9: a failed watcher-path upsert is queued like a server write and a
