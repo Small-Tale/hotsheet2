@@ -276,7 +276,9 @@ row but still emits a replayable `changed` invalidation; the client's resilient 
 then lets the diagnostic supersede that stale row immediately. An authenticated
 `POST /checkouts/{reference}/corrupt-tickets/repair` validates that the exact path is
 still corrupt and creates one idempotent, high-priority Up Next repair ticket in that
-same store; it never modifies the bad file itself. Newer-format diagnostics are excluded
+same store; it never modifies the bad file itself. The check for an existing repair
+ticket and the create run under the store's ticket lock, off the async request threads, so
+overlapping requests for one path return the same ticket (HS2-CTX7A5). Newer-format diagnostics are excluded
 from auto-repair because downgrading unknown fields could lose data. The strict
 `list_tickets` (fail on first bad file) remains for callers that want it. Prevention: the
 serializer never emits output the parser rejects — in particular a ticket with no notes

@@ -15250,6 +15250,99 @@ async fn checkout_corrupt_tickets_reports_each_linked_store_without_breaking_tic
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 }
 
+/// HS2-CTX7A5: overlapping repair requests for one corrupt file make one repair ticket.
+/// Every request after the first waits on the store's ticket lock and returns that ticket.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hs2_ctx7a5_concurrent_repair_requests_create_one_repair_ticket() {
+    let (primary, st) = state();
+    let checkout = tempfile::tempdir().unwrap();
+    let registry = tempfile::tempdir().unwrap();
+    let router = app(st.with_checkout_registry(registry.path().join("checkouts.json")));
+    let registration = serde_json::json!({
+        "root": checkout.path(),
+        "alias": "racing",
+        "stores": [primary.path()]
+    })
+    .to_string();
+    let registered = router
+        .clone()
+        .oneshot(authed("POST", "/checkouts", Some(&registration)))
+        .await
+        .unwrap();
+    assert_eq!(registered.status(), StatusCode::CREATED);
+    // Enough healthy tickets that each request's scan takes a while (synthetic titles).
+    for index in 0..40 {
+        let created = router
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/checkouts/racing/tickets",
+                Some(&format!(r#"{{"title":"Synthetic ticket {index}"}}"#)),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(created.status(), StatusCode::CREATED);
+    }
+    let bad_path = primary
+        .path()
+        .join("tickets")
+        .join("AV")
+        .join("01ARZ3NDEKTSV4RRFFQ69G5FAV.md");
+    std::fs::create_dir_all(bad_path.parent().unwrap()).unwrap();
+    std::fs::write(&bad_path, "not a ticket").unwrap();
+    let body = serde_json::json!({"path": bad_path}).to_string();
+
+    let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(8));
+    let requests = (0..8)
+        .map(|_| {
+            let router = router.clone();
+            let body = body.clone();
+            let barrier = barrier.clone();
+            tokio::spawn(async move {
+                barrier.wait().await;
+                let response = router
+                    .oneshot(authed(
+                        "POST",
+                        "/checkouts/racing/corrupt-tickets/repair",
+                        Some(&body),
+                    ))
+                    .await
+                    .unwrap();
+                let status = response.status();
+                (status, body_json(response).await["id"].clone())
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut answers = Vec::new();
+    for request in requests {
+        answers.push(request.await.unwrap());
+    }
+
+    let created = answers
+        .iter()
+        .filter(|(status, _)| *status == StatusCode::CREATED)
+        .count();
+    assert_eq!(created, 1, "{answers:?}");
+    assert!(
+        answers
+            .iter()
+            .all(
+                |(status, id)| (*status == StatusCode::CREATED || *status == StatusCode::OK)
+                    && *id == answers[0].1
+            ),
+        "{answers:?}"
+    );
+    let repairs = FsStore::open(primary.path())
+        .unwrap()
+        .list_tickets_resilient()
+        .unwrap()
+        .tickets
+        .into_iter()
+        .filter(|ticket| ticket.details.contains("hotsheet:corrupt-repair"))
+        .count();
+    assert_eq!(repairs, 1);
+}
+
 #[tokio::test]
 async fn repository_status_endpoint_reports_real_git_state() {
     let (_d, st) = state();

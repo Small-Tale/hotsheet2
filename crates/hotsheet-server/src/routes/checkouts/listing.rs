@@ -656,16 +656,53 @@ pub(crate) async fn create_corrupt_ticket_repair(
     Path(reference): Path<String>,
     Json(req): Json<CorruptTicketRepairReq>,
 ) -> Result<Response, ApiError> {
-    let (_, settings) = checkout_settings(&state, &reference)?;
+    // HS2-CTX7A5: the full store parse runs on the blocking pool, as the corrupt-ticket
+    // list does, never on an async request thread.
+    tokio::task::spawn_blocking(move || repair_corrupt_ticket(&state, &reference, &req))
+        .await
+        .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+}
+
+fn repair_corrupt_ticket(
+    state: &AppState,
+    reference: &str,
+    req: &CorruptTicketRepairReq,
+) -> Result<Response, ApiError> {
+    let (_, settings) = checkout_settings(state, reference)?;
+    for (_, entry) in checkout_entries(state, reference)? {
+        // HS2-CTX7A5: look for an existing repair ticket and create one in a single step
+        // under the store's ticket lock, so overlapping requests for one path make one
+        // ticket: a later request waits, then finds the first one's marker.
+        let repaired = entry
+            .store
+            .with_ticket_transaction(|| repair_in_store(state, &entry, &settings, req))?;
+        if let Some(response) = repaired {
+            return Ok(response);
+        }
+    }
+    Err(ApiError::new(
+        StatusCode::NOT_FOUND,
+        "The corrupt ticket is no longer present in this checkout.",
+    ))
+}
+
+/// The repair response when `req.path` is corrupt in `entry`'s store, or `None` when this
+/// store does not hold it. Runs inside the store's ticket transaction.
+fn repair_in_store(
+    state: &AppState,
+    entry: &StoreEntry,
+    settings: &hotsheet_ticketing::Settings,
+    req: &CorruptTicketRepairReq,
+) -> Result<Option<Response>, ApiError> {
     let requested = std::path::PathBuf::from(&req.path);
-    for (_, entry) in checkout_entries(&state, &reference)? {
+    {
         let listing = entry.store.list_tickets_resilient()?;
         let Some(corrupt) = listing
             .corrupt
             .into_iter()
             .find(|item| item.path == requested)
         else {
-            continue;
+            return Ok(None);
         };
         if corrupt.error_code == "upgrade_required" {
             return Err(ApiError::new(
@@ -683,11 +720,13 @@ pub(crate) async fn create_corrupt_ticket_repair(
             .iter()
             .find(|ticket| ticket.details.contains(&marker) && ops::is_open(ticket))
         {
-            return Ok((
-                StatusCode::OK,
-                Json(api_ticket_with_settings(&entry, existing, &settings)?),
-            )
-                .into_response());
+            return Ok(Some(
+                (
+                    StatusCode::OK,
+                    Json(api_ticket_with_settings(entry, existing, settings)?),
+                )
+                    .into_response(),
+            ));
         }
 
         let identity = corrupt
@@ -706,8 +745,8 @@ pub(crate) async fn create_corrupt_ticket_repair(
             req.path, corrupt.error, marker
         );
         let created = do_create(
-            &state,
-            &entry,
+            state,
+            entry,
             CreateReq {
                 title: format!("Repair corrupt ticket {identity}"),
                 category: Some("bug".into()),
@@ -727,16 +766,14 @@ pub(crate) async fn create_corrupt_ticket_repair(
                 on_behalf_of: None,
             },
         )?;
-        return Ok((
-            StatusCode::CREATED,
-            Json(contextualize_api_ticket(created, &settings)?),
-        )
-            .into_response());
+        Ok(Some(
+            (
+                StatusCode::CREATED,
+                Json(contextualize_api_ticket(created, settings)?),
+            )
+                .into_response(),
+        ))
     }
-    Err(ApiError::new(
-        StatusCode::NOT_FOUND,
-        "The corrupt ticket is no longer present in this checkout.",
-    ))
 }
 
 #[cfg(test)]
