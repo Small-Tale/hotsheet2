@@ -92,7 +92,9 @@ supervised thread per connection, and reports a typed `Health` per connection: `
 - **Bounded backoff.** A transient failure waits 500 ms, 1 s, 2 s, … up to 60 s before reconnecting;
   a stop wakes it at once.
 - **Terminal failures.** A refused credential, a bad configuration, a missing credential or a
-  plugin this build lacks stops the connection until it changes; it does not loop.
+  plugin this build lacks stops the connection until it changes; it does not loop. Storing or
+  replacing its credential (`connection secret`) counts as a change: the next `reload()` starts
+  it again (HS2-01JYGJ).
 - **Reload.** `reload()` re-reads the registry: an unchanged connection is left alone, one whose
   definition or channel set changed restarts, one nothing is bound to stops and reads `idle`, and a
   source that lost its bindings has its held hints forgotten.

@@ -284,8 +284,25 @@ impl Stop {
 
 struct Running {
     signature: (Connection, Vec<String>),
+    /// A digest of the credential when the thread started, so a reload can tell a stored or
+    /// replaced key (HS2-01JYGJ). Never the value itself.
+    credential: Option<[u8; 32]>,
     stop: Arc<Stop>,
     handle: JoinHandle<()>,
+}
+
+/// A digest of the credential a connection would use now, or `None` when none is stored or
+/// the store cannot be read (HS2-01JYGJ).
+fn credential_digest(secrets: &dyn SecretStore, connection: &Connection) -> Option<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    let account = connection
+        .credential
+        .clone()
+        .unwrap_or_else(|| Connection::default_credential(&connection.id));
+    match secrets.get(&account) {
+        Ok(Some(value)) if !value.is_empty() => Some(Sha256::digest(value.as_bytes()).into()),
+        _ => None,
+    }
 }
 
 struct State {
@@ -538,9 +555,23 @@ impl Hub {
     /// Re-read the registry and reconcile: start a thread for each bound connection, restart
     /// one whose definition or channel set changed, and stop one that is no longer bound.
     /// An unchanged connection keeps its connection, so a reload never drops a healthy one.
+    /// A connection that stopped for good (a missing or refused credential, a bad
+    /// configuration) restarts when its credential has since been stored or replaced
+    /// (HS2-01JYGJ), so `connection secret` is enough to bring it back.
     pub fn reload(&self) -> Result<(), super::registry::RegistryError> {
         let registry = Registry::load(&self.home)?;
         let desired = registry.subscriptions();
+        // Read outside the state lock: the OS credential store may be slow.
+        let credentials: BTreeMap<String, Option<[u8; 32]>> = desired
+            .keys()
+            .filter_map(|name| registry.connection(name))
+            .map(|c| {
+                (
+                    c.id.clone(),
+                    credential_digest(self.shared.secrets.as_ref(), c),
+                )
+            })
+            .collect();
         let mut stopped = Vec::new();
         let mut start = Vec::new();
         {
@@ -562,7 +593,12 @@ impl Hub {
             for name in names {
                 let keep = match (desired.get(&name), registry.connection(&name)) {
                     (Some(channels), Some(connection)) => {
-                        state.running[&name].signature == (connection.clone(), channels.clone())
+                        let running = &state.running[&name];
+                        let stopped_for_good = running.handle.is_finished();
+                        let credential_changed =
+                            credentials.get(&name).copied().flatten() != running.credential;
+                        running.signature == (connection.clone(), channels.clone())
+                            && !(stopped_for_good && credential_changed)
                     }
                     _ => false,
                 };
@@ -598,6 +634,7 @@ impl Hub {
             let stop = Arc::new(Stop::default());
             let shared = Arc::clone(&self.shared);
             let signature = (connection.clone(), channels.clone());
+            let credential = credentials.get(&connection.id).copied().flatten();
             let name = connection.id.clone();
             let thread_stop = Arc::clone(&stop);
             let handle =
@@ -606,6 +643,7 @@ impl Hub {
                 name,
                 Running {
                     signature,
+                    credential,
                     stop,
                     handle,
                 },

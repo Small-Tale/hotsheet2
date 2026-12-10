@@ -1024,6 +1024,62 @@ fn hs2_8x2s08_a_missing_credential_or_plugin_is_misconfiguration_not_a_loop() {
 }
 
 #[test]
+fn hs2_01jygj_storing_or_replacing_the_credential_restarts_a_stopped_connection() {
+    let r = rig();
+    r.wf()
+        .add_connection("c1", "fake", BTreeMap::new())
+        .unwrap();
+    r.wf()
+        .bind("checkout:code", "c1", "ch", repo("acme/app"), vec![])
+        .unwrap();
+    r.hub.reload().unwrap();
+    r.recorder.wait("misconfigured", |_| {
+        matches!(r.hub.health()["c1"], Health::Misconfigured { .. })
+    });
+    // Nothing changed: a reload does not retry a terminal failure.
+    r.hub.reload().unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(r.adapter.runs.load(Ordering::SeqCst), 0);
+    assert!(matches!(r.hub.health()["c1"], Health::Misconfigured { .. }));
+
+    // The step the error names: store the credential, then reload.
+    r.adapter.sessions.lock().unwrap().push_back(Session {
+        events: vec![],
+        end: End::Fail(AdapterError::Auth("401".into())),
+    });
+    r.wf().set_secret("c1", Some("synthetic-first")).unwrap();
+    r.hub.reload().unwrap();
+    r.recorder.wait("auth_failed", |_| {
+        matches!(r.hub.health()["c1"], Health::AuthFailed { .. })
+    });
+    assert_eq!(r.adapter.runs.load(Ordering::SeqCst), 1);
+
+    // The same refused key again: still no retry loop.
+    r.wf().set_secret("c1", Some("synthetic-first")).unwrap();
+    r.hub.reload().unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(r.adapter.runs.load(Ordering::SeqCst), 1);
+
+    // A replaced key is tried, and a healthy connection is then left alone.
+    r.wf().set_secret("c1", Some("synthetic-rotated")).unwrap();
+    r.hub.reload().unwrap();
+    r.recorder.wait("connected", |_| {
+        matches!(r.hub.health()["c1"], Health::Connected { .. })
+    });
+    assert_eq!(r.adapter.runs.load(Ordering::SeqCst), 2);
+    r.wf()
+        .set_secret("c1", Some("synthetic-rotated-again"))
+        .unwrap();
+    r.hub.reload().unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(
+        r.adapter.runs.load(Ordering::SeqCst),
+        2,
+        "a running connection is not restarted by a credential change"
+    );
+}
+
+#[test]
 fn hs2_8x2s08_reloading_restarts_only_what_changed_and_unbinding_stops_a_connection() {
     let r = rig();
     r.connect("c1", &[("checkout:code", "one", "acme/app")]);
