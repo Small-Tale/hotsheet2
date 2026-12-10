@@ -49,8 +49,12 @@ Git ancestry booleans; ticket titles, note prose, paths, credentials and custome
   earliest observed successful outcome by `updatedAt`, not earliest creation. `updatedAt` is a
   completion proxy (later metadata edits can shift it), not a precise job-finish timestamp.
 - **Verified shipped/completed:** code integration and first observed push, covering green,
-  structured Done, current ticket Completed, and a bounded completion timestamp at or after
-  green. Deduplicate by qualified ticket. Findings completions are separate; returned originals
+  structured Done, and a bounded completion timestamp at or after green. The completion is the
+  ticket's first Completed status change after its last reopen (HS2-G8P7CP), so a ticket that was
+  later Verified or archived still counts. A ticket archived or deleted without completing, or
+  reopened and not completed again, has none. Snapshots without status history fall back to the
+  phase-report completion while the ticket's status is Completed, Verified or archived. Deduplicate
+  by qualified ticket. Findings completions are separate; returned originals
   cannot inherit a corrected operation's completion. Pending code is separate from throughput.
 - **Roles:** a different worker's claim does not establish integrator activity. Historical role/
   generation-bound integration and gate transitions are not available from these contracts, so

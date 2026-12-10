@@ -14,6 +14,7 @@ import {
   requiredRun,
   runEvidence,
   summarize,
+  ticketCompletion,
   workerIdleGaps,
 } from './throughput-baseline.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
@@ -303,7 +304,11 @@ test('HS2-34PWSK frozen identifier-only inputs replay without a CLI, Git or netw
 test('HS2-34PWSK collector verifies a real cherry-pick independently of same-slug subjects', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hs2-34pwsk-git-'));
   const git = (...args) =>
-    execFileSync('git', ['-C', dir, ...args], { env: withoutGitRepositoryEnv(process.env), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    execFileSync('git', ['-C', dir, ...args], {
+      env: withoutGitRepositoryEnv(process.env),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
   try {
     git('init', '-b', 'main');
     git('config', 'commit.gpgsign', 'false');
@@ -334,4 +339,121 @@ test('HS2-34PWSK collector verifies a real cherry-pick independently of same-slu
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const hex = (text) => Buffer.from(text, 'utf8').toString('hex');
+const activity = (id, n, summary) =>
+  `<!-- hotsheet:note:begin ${id} kind: activity created_at: ${iso(n)} edited_at: ${iso(n)} summary_hex: ${hex(summary)} -->\nStatus changed\n<!-- hotsheet:note:end -->`;
+const withEvents = (status, events) => ({
+  ...ticket(),
+  status,
+  statusEvents: events.map(([s, n]) => ({ status: s, at: at(n) })),
+});
+
+test('HS2-G8P7CP parses status-change activity, ignores other activity, and keeps it in snapshots', () => {
+  const text = [
+    `---\nslug: HS2-SYN001\nstatus: archive\n---`,
+    activity('a1', 3, 'Started'),
+    activity('a2', 4, 'Integrating'),
+    activity('a3', 5, 'Verified source handed off for integration'),
+    activity('a4', 45, 'Completed'),
+    activity('a5', 55, 'Verified'),
+    activity('a6', 58, 'Archive'),
+  ].join('\n');
+  const parsed = parseTicket(text);
+  assert.deepEqual(parsed.statusEvents, [
+    { status: 'started', at: at(3) },
+    { status: 'completed', at: at(45) },
+    { status: 'verified', at: at(55) },
+    { status: 'archive', at: at(58) },
+  ]);
+  assert.deepEqual(evidenceTicket(parsed, []).statusEvents, parsed.statusEvents);
+  assert.equal(ticketCompletion(parsed, undefined), at(45));
+});
+
+test('HS2-G8P7CP a ticket completed after covering green and later archived counts as verified', () => {
+  for (const status of ['verified', 'archive']) {
+    const events = [
+      ['started', 2],
+      ['completed', 45],
+      ['verified', 52],
+    ];
+    if (status === 'archive') events.push(['archive', 58]);
+    // The phase-report completion is ignored when history exists; the completion event decides.
+    const t = assignmentTimeline(args({ ticket: withEvents(status, events), completedAt: undefined }));
+    assert.equal(t.completedAt, at(45), status);
+    assert.equal(t.verifiedAt, at(45), status);
+  }
+  // A completion before covering green is a completion, never verified throughput.
+  const early = assignmentTimeline(
+    args({
+      ticket: withEvents('archive', [
+        ['completed', 35],
+        ['archive', 58],
+      ]),
+      completedAt: undefined,
+    }),
+  );
+  assert.equal(early.completedAt, at(35));
+  assert.equal(early.verifiedAt, undefined);
+});
+
+test('HS2-G8P7CP an archived or deleted ticket that never completed has no completion', () => {
+  for (const [status, events] of [
+    [
+      'archive',
+      [
+        ['started', 2],
+        ['archive', 50],
+      ],
+    ],
+    [
+      'archive',
+      [
+        ['backlog', 2],
+        ['archive', 50],
+      ],
+    ],
+    [
+      'deleted',
+      [
+        ['completed', 45],
+        ['deleted', 50],
+      ],
+    ],
+  ]) {
+    const t = assignmentTimeline(args({ ticket: withEvents(status, events), completedAt: at(50) }));
+    assert.equal(t.completedAt, undefined, `${status} ${JSON.stringify(events)}`);
+    assert.equal(t.verifiedAt, undefined);
+  }
+});
+
+test('HS2-G8P7CP a reopened ticket loses its completion until it completes again', () => {
+  const reopened = withEvents('started', [
+    ['completed', 45],
+    ['started', 48],
+  ]);
+  assert.equal(assignmentTimeline(args({ ticket: reopened, completedAt: at(45) })).verifiedAt, undefined);
+  const archivedAfterReopen = withEvents('archive', [
+    ['completed', 42],
+    ['not_started', 44],
+    ['archive', 50],
+  ]);
+  assert.equal(ticketCompletion(archivedAfterReopen, at(42)), undefined);
+  const completedAgain = withEvents('archive', [
+    ['completed', 42],
+    ['started', 44],
+    ['completed', 52],
+    ['archive', 58],
+  ]);
+  const t = assignmentTimeline(args({ ticket: completedAgain, completedAt: at(42) }));
+  assert.equal(t.completedAt, at(52));
+  assert.equal(t.verifiedAt, at(52));
+});
+
+test('HS2-G8P7CP snapshots without status history use the phase-report completion for any closed status', () => {
+  for (const status of ['completed', 'verified', 'archive'])
+    assert.equal(assignmentTimeline(args({ ticket: { ...ticket(), status } })).verifiedAt, at(50), status);
+  for (const status of ['started', 'backlog', 'deleted'])
+    assert.equal(assignmentTimeline(args({ ticket: { ...ticket(), status } })).verifiedAt, undefined, status);
 });

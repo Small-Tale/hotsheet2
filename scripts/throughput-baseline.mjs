@@ -17,7 +17,24 @@ import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.m
 const NOTE = /<!-- hotsheet:note:begin (\S+) ([^>]*?)-->\n?([\s\S]*?)<!-- hotsheet:note:end -->/g;
 const HANDOFF = /^## (Integration|Findings) handoff\b/m;
 const ASSIGNMENT = /^## Worker (?:correction )?assignment\b/m;
+const finite = Number.isFinite;
 const REVIEW_RETURN = /^## Review return\b/m;
+/**
+ * HS2-G8P7CP: the status a ticket's status-change activity note records, by its summary. Other
+ * activity summaries (phases, progress lines) are not status changes.
+ */
+const STATUS_ACTIVITY = {
+  'Not Started': 'not_started',
+  Started: 'started',
+  Completed: 'completed',
+  'Completed without code commits': 'completed',
+  Verified: 'verified',
+  Archive: 'archive',
+  Backlog: 'backlog',
+  Deleted: 'deleted',
+};
+/** Statuses that keep an earlier completion: a later verification or archive is not a reopen. */
+const CLOSED = new Set(['completed', 'verified', 'archive']);
 
 function attribute(attributes, name) {
   return new RegExp(`(?:^|\\s)${name}: (\\S+)`).exec(attributes)?.[1];
@@ -35,9 +52,16 @@ export function parseTicket(markdown) {
       at = field('at');
     if (kind && worker && at) claims.push({ kind, worker, at: Date.parse(at) });
   }
-  const notes = [];
+  const notes = [],
+    statusEvents = [];
   for (const [, id, attributes, body] of markdown.matchAll(NOTE)) {
     const hex = attribute(attributes, 'actor_id_hex');
+    if (attribute(attributes, 'kind') === 'activity') {
+      const summary = attribute(attributes, 'summary_hex'),
+        status = summary ? STATUS_ACTIVITY[Buffer.from(summary, 'hex').toString('utf8')] : undefined,
+        at = Date.parse(attribute(attributes, 'created_at') ?? '');
+      if (status && finite(at)) statusEvents.push({ status, at });
+    }
     notes.push({
       id,
       createdAt: Date.parse(attribute(attributes, 'created_at') ?? ''),
@@ -51,10 +75,28 @@ export function parseTicket(markdown) {
     status: /^status: (\S+)/m.exec(frontmatter)?.[1],
     claims: claims.sort((a, b) => a.at - b.at),
     notes: notes.sort((a, b) => a.createdAt - b.createdAt),
+    statusEvents: statusEvents.sort((a, b) => a.at - b.at),
   };
 }
 
-const finite = Number.isFinite;
+/**
+ * HS2-G8P7CP: when the ticket's current completion happened. With status-change history, it is the
+ * first completion after the last reopen, so a ticket completed and then verified or archived keeps
+ * it, a ticket archived without completing has none, and a reopened ticket has none until it
+ * completes again. A snapshot without that history falls back to the phase-report completion while
+ * the current status is closed.
+ */
+export function ticketCompletion(ticket, completedAt) {
+  if (!CLOSED.has(ticket.status)) return undefined;
+  if (!ticket.statusEvents?.length) return completedAt;
+  let completion;
+  for (const event of ticket.statusEvents) {
+    if (event.status === 'completed') completion ??= event.at;
+    else if (!CLOSED.has(event.status)) completion = undefined;
+  }
+  return completion;
+}
+
 const token = (text, value) => text.includes(`\`${value}\``) || text.split(/\s+/).includes(value);
 const SHAS = /\b[a-f0-9]{40}\b/g;
 
@@ -64,6 +106,7 @@ export function evidenceTicket(ticket, operationIds) {
     slug: ticket.slug,
     status: ticket.status,
     claims: ticket.claims,
+    statusEvents: ticket.statusEvents ?? [],
     notes: ticket.notes
       .map((note) => ({
         id: note.id,
@@ -157,13 +200,15 @@ export function assignmentTimeline({
         : kind === 'code' && n.kind === 'code' && n.commits.includes(source)),
   );
   const recordedHandoffAt = transitionAt('handoff', acceptedAt ?? claim?.at ?? assignedAt);
-  const handoffAt = recordedHandoffAt === undefined ? undefined : within(recordedHandoffAt) ? recordedHandoffAt : undefined;
+  const handoffAt =
+    recordedHandoffAt === undefined ? undefined : within(recordedHandoffAt) ? recordedHandoffAt : undefined;
   const handoff = handoffAt !== undefined ? { at: handoffAt } : matches.length === 1 ? matches[0] : undefined;
   const returned = ticket.notes.find(
     (n) => within(n.at) && n.at >= handoff?.at && n.kind === 'return' && n.operations.includes(assignment.id),
   );
   const recordedReturnAt = transitionAt('review_return', handoff?.at);
-  const reviewReturnAt = recordedReturnAt === undefined ? returned?.at : within(recordedReturnAt) ? recordedReturnAt : undefined;
+  const reviewReturnAt =
+    recordedReturnAt === undefined ? returned?.at : within(recordedReturnAt) ? recordedReturnAt : undefined;
   const release = ticket.claims.find(
     (c) => within(c.at) && c.at >= handoff?.at && c.kind === 'release' && c.worker === assignment.worker,
   );
@@ -192,14 +237,10 @@ export function assignmentTimeline({
         Date.parse(r.updatedAt) >= Date.parse(r.createdAt),
     )
     .sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt))[0];
+  const completion = ticketCompletion(ticket, completedAt);
   const completed =
-    !finite(reviewReturnAt) &&
-    assignment.phase === 'done' &&
-    ticket.status === 'completed' &&
-    handoff &&
-    within(completedAt) &&
-    completedAt >= handoff.at
-      ? completedAt
+    !finite(reviewReturnAt) && assignment.phase === 'done' && handoff && within(completion) && completion >= handoff.at
+      ? completion
       : undefined;
   return {
     ...unknown,
