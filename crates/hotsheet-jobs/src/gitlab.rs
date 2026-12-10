@@ -16,7 +16,7 @@ use serde::Deserialize;
 
 use crate::github::{
     ApiMethod, ApiRequest, ApiResponse, CiProvider, CiTarget, GITLAB_CI_KIND, GithubApi, RunFloor,
-    UNKNOWN_COMMIT_LIMIT_MS, clean, query_value, transient,
+    UNKNOWN_COMMIT_LIMIT_MS, clean, parse_timestamp_ms, query_value, transient,
 };
 use crate::model::{Job, Outcome};
 use crate::monitor::{CancelReply, Observation, Observed, Poll, WatchError, WatchSource};
@@ -41,6 +41,11 @@ struct Pipeline {
     name: Option<String>,
     #[serde(default)]
     web_url: Option<String>,
+    /// HS2-E9M4CE: when the pipeline was created and last updated.
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    updated_at: Option<String>,
 }
 
 impl Pipeline {
@@ -473,6 +478,27 @@ fn safe_url(url: Option<&str>, max: usize) -> Option<String> {
     .map(str::to_owned)
 }
 
+/// HS2-E9M4CE: GitLab's UTC timestamp, `2026-11-01T10:00:00.085Z` (fractional
+/// seconds optional), as milliseconds since the Unix epoch.
+fn timestamp_ms(text: &str) -> Option<u64> {
+    let body = text.strip_suffix('Z')?;
+    let (seconds, fraction) = match body.split_once('.') {
+        Some((seconds, fraction)) => (seconds, Some(fraction)),
+        None => (body, None),
+    };
+    let whole = parse_timestamp_ms(&format!("{seconds}Z"))?;
+    let millis = match fraction {
+        None => 0,
+        Some(digits)
+            if (1..=9).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            format!("{digits:0<3}")[..3].parse::<u64>().ok()?
+        }
+        Some(_) => return None,
+    };
+    whole.checked_add(millis)
+}
+
 /// The outcome record of a finished GitLab watch, with the same refs as GitHub's.
 fn outcome(target: &CiTarget, gate: &str, pipeline: Option<&Pipeline>) -> Outcome {
     let mut refs = BTreeMap::from([
@@ -492,6 +518,18 @@ fn outcome(target: &CiTarget, gate: &str, pipeline: Option<&Pipeline>) -> Outcom
             }
             if let Some(url) = safe_url(pipeline.web_url.as_deref(), 500) {
                 refs.insert("run_url".to_owned(), url);
+            }
+            // HS2-E9M4CE: the same timing refs as GitHub's (HS2-CC7TCB).
+            if let Some(created) = pipeline.created_at.as_deref().and_then(timestamp_ms) {
+                refs.insert("run_created_ms".to_owned(), created.to_string());
+            }
+            if let Some(updated) = pipeline
+                .updated_at
+                .as_deref()
+                .filter(|_| pipeline.finished())
+                .and_then(timestamp_ms)
+            {
+                refs.insert("run_updated_ms".to_owned(), updated.to_string());
             }
             let verdict = match gate {
                 "green" => "passed",
@@ -568,6 +606,8 @@ mod tests {
             source: Some("push".into()),
             name: None,
             web_url: None,
+            created_at: None,
+            updated_at: None,
         }
     }
 
@@ -606,6 +646,45 @@ mod tests {
             judge(&[with(101, "fix", "success")]),
             Decision::Pending { pipeline: None }
         );
+    }
+
+    /// HS2-E9M4CE: a GitLab outcome carries the pipeline's creation time, and once it
+    /// finished its update time, as `run_created_ms` and `run_updated_ms`, as GitHub's
+    /// does; a running pipeline has no update time, and a malformed one is left out.
+    #[test]
+    fn hs2_e9m4ce_outcome_refs_carry_the_pipeline_timing() {
+        let target = CiTarget::new("acme/widgets", SHA, "CI", "main").unwrap();
+        let mut finished = pipeline(7, SHA);
+        finished.created_at = Some("2026-11-12T01:02:03.085Z".into());
+        finished.updated_at = Some("2026-11-12T01:12:03Z".into());
+        let refs = outcome(&target, "green", Some(&finished)).refs;
+        assert_eq!(refs["run_created_ms"], "1794445323085");
+        assert_eq!(refs["run_updated_ms"], "1794445923000");
+        let mut running = finished.clone();
+        running.status = Some("running".into());
+        let refs = outcome(&target, "cancelled", Some(&running)).refs;
+        assert_eq!(refs["run_created_ms"], "1794445323085");
+        assert!(!refs.contains_key("run_updated_ms"));
+        let mut malformed = finished;
+        malformed.created_at = Some("2026-11-12 01:02:03".into());
+        malformed.updated_at = Some("2026-11-12T01:12:03.x1Z".into());
+        let refs = outcome(&target, "red", Some(&malformed)).refs;
+        assert!(!refs.contains_key("run_created_ms"));
+        assert!(!refs.contains_key("run_updated_ms"));
+        assert!(
+            !outcome(&target, "superseded", None)
+                .refs
+                .contains_key("run_created_ms")
+        );
+        // Deserialized from GitLab's pipelines API shape.
+        let parsed: Pipeline = serde_json::from_value(serde_json::json!({
+            "id": 9, "sha": SHA, "ref": "main", "status": "failed", "source": "push",
+            "created_at": "2026-11-12T01:02:03.085Z", "updated_at": "2026-11-12T01:12:03.5Z",
+        }))
+        .unwrap();
+        let refs = outcome(&target, "red", Some(&parsed)).refs;
+        assert_eq!(refs["run_created_ms"], "1794445323085");
+        assert_eq!(refs["run_updated_ms"], "1794445923500");
     }
 
     /// HS2-2RHDGQ: six pipelines on another line, then one that covers the commit. A

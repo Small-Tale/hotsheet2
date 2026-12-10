@@ -608,7 +608,9 @@ Job kind and external system are `gitlab-ci`.
 - **Verdicts.** `success` is green; `failed` red; `canceled` cancelled; `skipped` and
   `manual` are no verdict; the rest wait or run. A retried pipeline keeps its id, so
   a rewatch ignores a judged pipeline by id. Outcome refs have the same keys as
-  GitHub's, with `run_attempt` 1; no artifact digest exists to record.
+  GitHub's, with `run_attempt` 1 and the pipeline's `created_at` and, once it
+  finished, `updated_at` as `run_created_ms` and `run_updated_ms` (HS2-E9M4CE); no
+  artifact digest exists to record.
 - **Credentials.** `GITLAB_TOKEN`, sent as `PRIVATE-TOKEN`, kept in memory only;
   without it, the signed-in `glab` CLI's token for the API root's host
   (`glab config get token --host <host>`, one journaled launch, a failure remembered
