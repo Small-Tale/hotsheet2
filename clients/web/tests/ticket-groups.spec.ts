@@ -2105,7 +2105,7 @@ test('HS2-S6DZTY moves focus to the nearest remaining group row after a delete o
 
     await test.step('delete a multi-selection: focus skips every removed row', async () => {
       await row('Zeta 1').click();
-      await row('Zeta 3').click({ modifiers: ['ControlOrMeta'] });
+      await row('Zeta 3').click({ modifiers: [await appCommandModifier(page)] });
       await keyboardMenu('Zeta 1', 'Delete Groups…');
       await expect(confirm).toContainText('Delete 2 groups?');
       await confirm.getByRole('button', { name: 'Delete groups' }).click();
@@ -2116,7 +2116,7 @@ test('HS2-S6DZTY moves focus to the nearest remaining group row after a delete o
 
     await test.step('merge a multi-selection: focus moves to the remaining destination', async () => {
       await row(SEARCH).click();
-      await row('Zeta 4').click({ modifiers: ['ControlOrMeta'] });
+      await row('Zeta 4').click({ modifiers: [await appCommandModifier(page)] });
       await keyboardMenu('Zeta 4', 'Merge Groups…');
       const mergeDialog = page.locator('[data-dialog-component="ticket-group-merge-dialog"]');
       await expect(mergeDialog.getByRole('combobox', { name: 'Merge Into' })).toContainText(SEARCH);
