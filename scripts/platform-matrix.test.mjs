@@ -252,6 +252,35 @@ test('HS2-D4HJZC runs every platform Rust test after the first failure', () => {
   assert.match(rust, /--no-fail-fast$/, 'nextest fail-fast would hide later native results');
 });
 
+test('HS2-CY9WM2 builds Linux Rust tests with line tables only and reports disk use on failure', () => {
+  const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
+  const steps = core.split('\n      - ');
+  const step = (name) => steps.find((text) => text.startsWith(`name: ${name}`)) ?? '';
+  const index = (name) => steps.findIndex((text) => text.startsWith(`name: ${name}`));
+  const reduce = step('Reduce Rust debug info and incremental output (Linux)');
+  assert.match(reduce, /if: matrix\.os == 'linux'/);
+  for (const line of [
+    'CARGO_PROFILE_DEV_DEBUG=line-tables-only',
+    'CARGO_PROFILE_TEST_DEBUG=line-tables-only',
+    'CARGO_INCREMENTAL=0',
+  ])
+    assert.ok(reduce.includes(`echo "${line}"`), line);
+  assert.match(reduce, />> "\$GITHUB_ENV"/);
+  // Before the first cargo build of the job, so every build shares one profile.
+  for (const later of ['Clippy', 'Rust tests']) assert.ok(index('Reduce Rust debug info') < index(later), later);
+  assert.ok(index('Reduce Rust debug info') > index('Free runner disk (Linux)'));
+
+  const diagnostic = step('Disk usage at failure (Linux)');
+  assert.match(diagnostic, /if: \$\{\{ failure\(\) && matrix\.os == 'linux' \}\}/);
+  assert.match(diagnostic, /timeout-minutes: \d+/);
+  assert.match(diagnostic, /\bdf -h\n/);
+  assert.match(diagnostic, /du -xsh target/);
+  assert.match(diagnostic, /tail -n \d+/, 'the diagnostic output stays bounded');
+  // It must run before the reclaim step deletes the evidence.
+  assert.ok(index('Rust tests') < index('Disk usage at failure'));
+  assert.ok(index('Disk usage at failure') < index('Reclaim Rust test build output (Linux)'));
+});
+
 test('HS2-31RGRK keeps the Windows CRT diagnostics after the native build', () => {
   const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
   const order = [

@@ -10,6 +10,7 @@
     ".githooks/pre-commit": ["git-hooks", "main-integration-window"],
     ".githooks/pre-push": ["git-hooks", "main-integration-window"],
     ".github/msvc/has-include-next-fallback.h": ["platform-matrix"],
+    ".github/scripts/apt-install-retry.sh": ["platform-matrix"],
     ".github/scripts/free-runner-disk.sh": ["platform-matrix"],
     ".github/scripts/free-rust-test-output.sh": ["platform-matrix"],
     ".github/scripts/prefer-ubuntu-archive.sh": ["platform-matrix"],

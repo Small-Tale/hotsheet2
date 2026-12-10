@@ -105,6 +105,20 @@ jobs:
         if: matrix.os == 'linux'
         run: bash .github/scripts/free-runner-disk.sh
 
+      # HS2-CY9WM2: linux-arm64's full-debug test build filled the one 145 GB root filesystem in
+      # run 48403717260: `target` reached 114 GB and `ld` failed with ENOSPC. Keep line-number
+      # backtraces but drop full debug info, as per-commit coverage does (HS2-3SF6DQ), and skip
+      # incremental caches the reclaim step deletes anyway. Set before any cargo build, so Clippy,
+      # the test build and the later server/CLI rebuild share one profile.
+      - name: Reduce Rust debug info and incremental output (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          {
+            echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only"
+            echo "CARGO_PROFILE_TEST_DEBUG=line-tables-only"
+            echo "CARGO_INCREMENTAL=0"
+          } >> "$GITHUB_ENV"
+
       - name: Configure a git identity (tests create + commit git stores)
         run: |
           git config --global user.name "Hot Sheet CI"
@@ -245,6 +259,16 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         # HS2-D4HJZC: one platform failure must not hide every later test's native result.
         run: ${{ matrix.test_wrapper }} cargo nextest run --all-features --no-fail-fast
+
+      # HS2-CY9WM2: when a step fails, show which filesystem filled and what in `target` filled it,
+      # before the reclaim step below deletes the evidence. Bounded output and time.
+      - name: Disk usage at failure (Linux)
+        if: ${{ failure() && matrix.os == 'linux' }}
+        timeout-minutes: 5
+        run: |
+          df -h
+          du -xsh target "${TMPDIR:-/tmp}" 2>/dev/null || true
+          du -xsh target/* target/debug/* 2>/dev/null | sort -h | tail -n 15 || true
 
       # nextest writes this JUnit report on every run (.config/nextest.toml, HS2-3PX1E4).
       - name: Slowest Rust tests
