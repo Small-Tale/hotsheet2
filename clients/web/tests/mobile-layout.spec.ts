@@ -1460,13 +1460,28 @@ test('Kerf drives the phone overlays: Escape closes, Tab stays inside, focus ret
   await expect(sidebar).toHaveAttribute('data-collapsed', 'false');
   await expect(scrim).toBeVisible();
   await expect(scrim).not.toHaveAttribute('data-action', /.+/);
-  // An open overlay takes focus; Tab cycles inside it rather than reaching the covered column. macOS
-  // WebKit moves among all controls with Option+Tab; its plain Tab still escapes Kerf's boundary-only
-  // trap (KF-ZYWBMY, HS2-VRBQB2).
+  // An open overlay takes focus; Tab cycles inside it rather than reaching the covered column. Kerf moves
+  // every Tab itself (KF-ZYWBMY), so macOS WebKit's plain Tab, which skips buttons without Full Keyboard
+  // Access, stays inside and wraps as well as its Option+Tab does (HS2-VRBQB2).
   await expect.poll(() => sidebar.evaluate((node) => node.contains(document.activeElement))).toBe(true);
-  for (let step = 0; step < 40; step += 1) {
-    await page.keyboard.press(focusTabKey(browserName));
-    expect(await sidebar.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  const keys = [...new Set(['Tab', 'Shift+Tab', focusTabKey(browserName), focusTabKey(browserName, { back: true })])];
+  for (const key of keys) {
+    const back = key.includes('Shift');
+    // Each press keeps focus inside, moves it, and within a bounded number of presses wraps past an end.
+    const positions: number[] = [];
+    let wrapped = false;
+    for (let step = 0; step < 200 && !wrapped; step += 1) {
+      await page.keyboard.press(key);
+      const position = await sidebar.evaluate((node) =>
+        node.contains(document.activeElement) ? [...node.querySelectorAll('*')].indexOf(document.activeElement!) : -1,
+      );
+      expect(position, `${key} press ${step + 1} leaves the overlay`).toBeGreaterThanOrEqual(0);
+      const previous = positions.at(-1);
+      expect(position, `${key} press ${step + 1} does not move focus`).not.toBe(previous);
+      if (previous !== undefined && (back ? position > previous : position < previous)) wrapped = true;
+      positions.push(position);
+    }
+    expect(wrapped, `${key} wraps inside the overlay`).toBe(true);
   }
   // Escape closes it and focus returns to the control that opened it.
   await page.keyboard.press('Escape');

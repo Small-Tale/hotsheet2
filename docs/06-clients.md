@@ -677,7 +677,8 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   inert collapsed content, and restore corner, and `wireWorkbench` drives and persists the
   rails' sizes. Each rail's Workbench `collapsed` signal is the one overlay state, and
   `wireWorkbench` drives it (HS2-Y1B1Y1): overlays are exclusive, an open overlay takes focus
-  and keeps Tab inside it, Escape or a press outside closes it, and focus returns to the control
+  and keeps Tab and Shift+Tab inside it, wrapping at either end, including macOS WebKit's plain
+  Tab, which skips buttons without Full Keyboard Access (`KF-ZYWBMY`, HS2-VRBQB2), Escape or a press outside closes it, and focus returns to the control
   that opened it. A menu or dialog the overlay launches (a context menu, a popup menu, a
   confirmation dialog) renders outside the panel, so each rail passes Kerf's `keepOpenOn` the
   `isSidePanelPortal` policy (`src/mobile-layout.ts`): a press inside such a surface does not count
