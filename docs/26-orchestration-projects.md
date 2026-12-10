@@ -3795,7 +3795,11 @@ person owns it (HS2-KR28FS).
 
 A hand-back at the hosting machine (`session hand-back <operation-id> --checkout`, or
 the drawer) is passed to the orchestrating checkout when this machine holds it, so the
-same permission applies. When the hand-back waits on its permission request, the
+same permission applies. An AI actor's hand-back there for a session this machine
+orchestrates is refused as takeover and pause are (HS2-3TE6T5): the orchestrator on the
+same machine hands back in-process after the person's gate, never through that route.
+A session orchestrated from another machine still takes its orchestrator's relayed
+hand-back on the route; authenticating that orchestrator is HS2-HDF2RF. When the hand-back waits on its permission request, the
 drawer finishes it by itself once the request is answered (HS2-BPTQ5X): it watches the
 app's pending orchestrator requests (the existing permission events, no polling) and,
 when the request leaves them, sends the hand-back again under the same operation id.

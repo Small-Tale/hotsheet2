@@ -1910,9 +1910,13 @@ impl OrchestrationRuntime {
 
     /// HS2-KR28FS: the hosting half of a hand-back.
     ///
-    /// - From the session's orchestrator (an identified AI actor, already gated where it
-    ///   orchestrates): the tool's turn decides. Mid-turn, unknown or gone is refused
-    ///   with its code; idle hands it back; one the orchestrator owns is answered as is.
+    /// - From the session's orchestrator on another machine (an identified AI actor,
+    ///   already gated where it orchestrates): the tool's turn decides. Mid-turn, unknown
+    ///   or gone is refused with its code; idle hands it back; one the orchestrator owns is
+    ///   answered as is. HS2-3TE6T5: when the orchestrating checkout is on this machine its
+    ///   relay never comes this way ([`Self::hosted_hand_back_by_orchestrator`] is called
+    ///   in-process after the gate), so a non-person hand-back here is refused as takeover
+    ///   and pause are: it can only be a local AI session acting on a person's takeover.
     /// - From a person at this machine (CLI `--checkout`, the drawer): passed to the
     ///   orchestrating checkout when this machine holds it, so the same permission
     ///   applies; one orchestrated elsewhere is refused with `session_owner_remote`.
@@ -1969,9 +1973,32 @@ impl OrchestrationRuntime {
                 refused: None,
             });
         }
-        let live = self.sessions.sessions(&checkout);
+        // HS2-3TE6T5: an orchestrator on this machine hands back in-process, never here.
+        if self.owner(&recorded.origin.owner_checkout_id).is_ok() {
+            return Err(OrchestrationError::Forbidden(
+                "only a person takes over, pauses or hands back an orchestrator-owned session",
+            ));
+        }
+        self.hosted_hand_back_by_orchestrator(&checkout, recorded, tx)
+    }
+
+    /// HS2-KR28FS, HS2-3TE6T5: hand a hosted session back for its orchestrator, which has
+    /// already gated the person's request: the tool's turn decides.
+    fn hosted_hand_back_by_orchestrator(
+        &self,
+        checkout: &Checkout,
+        recorded: HostedSession,
+        tx: &mut Transaction<'_>,
+    ) -> Result<HostedControlReply, OrchestrationError> {
+        let registry = self.hosted_sessions_registry();
+        let refused = |code: &str, session| HostedControlReply {
+            session,
+            refused: Some(code.into()),
+        };
+        let operation_id = recorded.operation_id.clone();
+        let live = self.sessions.sessions(checkout);
         let session = self.note_lost(recorded, live.as_deref(), tx.clock.now_ms())?;
-        let view = self.hosted_view(&checkout, session.clone(), live.as_deref(), true, tx);
+        let view = self.hosted_view(checkout, session.clone(), live.as_deref(), true, tx);
         let facts = view
             .safe_point
             .as_ref()
@@ -1984,11 +2011,11 @@ impl OrchestrationRuntime {
                 refused: None,
             }),
             Ok(true) => {
-                let handed = registry.hand_back(&checkout.id, &request.operation_id)?;
+                let handed = registry.hand_back(&checkout.id, &operation_id)?;
                 self.hosted_session_signal();
                 Ok(HostedControlReply {
                     session: handed.map(|session| {
-                        self.hosted_view(&checkout, session, live.as_deref(), false, tx)
+                        self.hosted_view(checkout, session, live.as_deref(), false, tx)
                     }),
                     refused: None,
                 })
@@ -3274,26 +3301,48 @@ impl OrchestrationRuntime {
         };
         let outcome = (|| {
             let destination = Self::destination(&authorized)?;
-            let body = serde_json::to_value(HostedSessionControl {
-                operation_id: session.operation_id.clone(),
-                pause: false,
-                hand_back: true,
-                hand_back_operation_id: None,
-                actor: Some(orchestrator.clone()),
-            })
-            .map_err(|_| OrchestrationError::Corrupt)?;
-            let reply: HostedControlReply = serde_json::from_value(
-                self.hosted_call_at(
-                    destination,
-                    "/target-sessions",
-                    "PATCH",
-                    "",
-                    Some(&body),
-                    tx,
-                )
-                .map_err(|_| OrchestrationError::Session(SessionError::HostUnavailable))?,
-            )
-            .map_err(|_| OrchestrationError::Observation(TargetFailure::InvalidResponse))?;
+            let reply: HostedControlReply = match destination {
+                // HS2-3TE6T5: the same machine hosts the target. Hand back in-process, so
+                // the host's route can refuse every non-person hand-back for sessions this
+                // machine orchestrates.
+                TargetDestination::Local { checkout_id, .. } => {
+                    let checkout = self.owner(checkout_id)?;
+                    match self
+                        .hosted_sessions_registry()
+                        .get(&checkout.id, &session.operation_id)?
+                    {
+                        Some(recorded) => {
+                            self.hosted_hand_back_by_orchestrator(&checkout, recorded, tx)?
+                        }
+                        None => HostedControlReply {
+                            session: None,
+                            refused: Some(SessionError::NotFound.code().into()),
+                        },
+                    }
+                }
+                TargetDestination::Remote { .. } => {
+                    let body = serde_json::to_value(HostedSessionControl {
+                        operation_id: session.operation_id.clone(),
+                        pause: false,
+                        hand_back: true,
+                        hand_back_operation_id: None,
+                        actor: Some(orchestrator.clone()),
+                    })
+                    .map_err(|_| OrchestrationError::Corrupt)?;
+                    serde_json::from_value(
+                        self.hosted_call_at(
+                            destination,
+                            "/target-sessions",
+                            "PATCH",
+                            "",
+                            Some(&body),
+                            tx,
+                        )
+                        .map_err(|_| OrchestrationError::Session(SessionError::HostUnavailable))?,
+                    )
+                    .map_err(|_| OrchestrationError::Observation(TargetFailure::InvalidResponse))?
+                }
+            };
             if let Some(code) = reply.refused.as_deref() {
                 return Err(OrchestrationError::Session(
                     SessionError::from_code(code).unwrap_or(SessionError::HostUnavailable),

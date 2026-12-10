@@ -3820,8 +3820,10 @@ fn hs2_kr28fs_a_person_hands_a_session_back_only_while_idle_and_permitted() {
 }
 
 /// HS2-KR28FS: the hosting half. A person at the host is passed to the orchestrating
-/// checkout on this machine; the orchestrator's own request is decided by the tool's
-/// turn; an unknown operation is refused with its reason.
+/// checkout on this machine; an unknown operation is refused with its reason.
+/// HS2-3TE6T5: an AI actor's hand-back at the host for a session this machine
+/// orchestrates is refused as takeover is, and changes nothing; the orchestrator's own
+/// hand-back comes in-process after the person's gate, where the tool's turn decides.
 #[test]
 fn hs2_kr28fs_the_hosting_machine_hands_a_session_back_through_its_owner() {
     let mut rng = Rng(100);
@@ -3852,11 +3854,43 @@ fn hs2_kr28fs_the_hosting_machine_hands_a_session_back_through_its_owner() {
     // Unknown operation.
     let unknown = control("op-none", true, human(), &mut tx).unwrap();
     assert_eq!(unknown.refused.as_deref(), Some("session_not_found"));
-    // The orchestrator's request mid-turn is refused with the reason and the view.
+    // HS2-3TE6T5: an AI actor at the host is refused as takeover is, idle or not, and
+    // changes nothing: the host keeps the person's takeover, and the orchestrating record
+    // is untouched.
+    let before = f.m.runtime.session(&owner, &sid).unwrap();
+    let takeover = control("op-1", false, worker(), &mut tx).unwrap_err();
+    let hand_back = control("op-1", true, worker(), &mut tx).unwrap_err();
+    assert!(
+        matches!(hand_back, OrchestrationError::Forbidden(_)),
+        "{hand_back:?}"
+    );
+    assert_eq!(hand_back.code(), takeover.code());
+    assert_eq!(f.m.runtime.session(&owner, &sid).unwrap(), before);
+    assert_eq!(
+        f.m.runtime
+            .hosted_sessions(&f.m.target.id, Some("op-1"), false, &mut tx)
+            .unwrap()
+            .sessions[0]
+            .session
+            .owner,
+        SessionOwner::Human
+    );
+    // A person's hand-back mid-turn reaches the host in-process and is refused there.
     f.host.set_busy(&host_id, true);
-    let busy = control("op-1", true, worker(), &mut tx).unwrap();
-    assert_eq!(busy.refused.as_deref(), Some("session_mid_turn"));
-    assert_eq!(busy.session.unwrap().session.owner, SessionOwner::Human);
+    let busy = control("op-1", true, human(), &mut tx);
+    assert!(
+        matches!(
+            busy,
+            Err(OrchestrationError::Session(SessionError::MidTurn))
+        ) || busy
+            .as_ref()
+            .is_ok_and(|reply| reply.refused.as_deref() == Some("session_mid_turn")),
+        "{busy:?}"
+    );
+    assert_eq!(
+        f.m.runtime.session(&owner, &sid).unwrap().owner,
+        SessionOwner::Human
+    );
     f.host.set_busy(&host_id, false);
     // A person at the host: passed to the owner here, so the record follows.
     let back = control("op-1", true, human(), &mut tx).unwrap();
