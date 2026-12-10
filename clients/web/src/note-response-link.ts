@@ -1,14 +1,14 @@
 import type { Capabilities, Note } from './api';
 import { isAiThumbsFeedback } from './feedback-needed';
+import { compareTimestamps } from './timestamp-order';
 
 type LinkNote = Pick<Note, 'id' | 'kind' | 'created_at' | 'text' | 'response_to'> &
   Partial<Pick<Note, 'feedback_for' | 'ai_feedback'>>;
 
-/** Order notes as the core does: creation time, then id (HS2-J4G9GB). */
+/** Order notes as the core does: creation instant, then id (HS2-J4G9GB, HS2-QYCATJ). */
 function chronological(a: LinkNote, b: LinkNote): number {
-  const at = Date.parse(a.created_at) - Date.parse(b.created_at);
+  const at = compareTimestamps(a.created_at, b.created_at);
   if (at) return at;
-  if (a.created_at !== b.created_at) return a.created_at < b.created_at ? -1 : 1;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 

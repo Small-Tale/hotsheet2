@@ -1,6 +1,7 @@
 import type { FullTicket, Note } from './api';
 import type { TicketTimelineEntry } from './components/ticket-timeline';
 import { ticketCreationTitle } from './ticket-creator';
+import { compareTimestamps } from './timestamp-order';
 
 export interface TimestampedTimelineEntry extends TicketTimelineEntry {
   timestamp: string;
@@ -36,7 +37,7 @@ function noteEntry(note: Note, confidence?: number): TimestampedTimelineEntry {
 }
 
 const chronological = (left: Note, right: Note) =>
-  left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id);
+  compareTimestamps(left.created_at, right.created_at) || left.id.localeCompare(right.id);
 
 /** Keep the gap more precise than the event's coarse relative timestamp. */
 export function timelineDuration(start: string, end: string): string | undefined {
@@ -130,7 +131,7 @@ export function ticketTimelineEntries(ticket: FullTicket): TimestampedTimelineEn
   addLifecycle(`${ticket.id}-verified`, verifiedAt, 'Verified', true);
   const sorted = entries.sort(
     (left, right) =>
-      left.timestamp.localeCompare(right.timestamp) ||
+      compareTimestamps(left.timestamp, right.timestamp) ||
       tiePriority(left) - tiePriority(right) ||
       (noteOrder.get(left.id) ?? -1) - (noteOrder.get(right.id) ?? -1) ||
       left.id.localeCompare(right.id),

@@ -20,6 +20,8 @@ import {
   announcerDigest,
   announcerItem,
   type AnnouncerReelItem,
+  isAfterCleared,
+  latestReelTimestamp,
   mergeAnnouncerReel,
   retainedAnnouncerReel,
 } from '../announcer-reel';
@@ -148,8 +150,7 @@ export function createAnnouncerController(projects: Signal<Project[]>): Announce
     browserVoices.value = announcerVoiceChoices(speechSynthesis.getVoices(), navigator.language, voice.peek());
   };
   /** Activity cleared from this device's reel stays out of it (HS2-PRCC6V). */
-  const uncleared = (reel: AnnouncerReelItem[]) =>
-    clearedAt ? reel.filter((item) => item.event.ts > clearedAt) : reel;
+  const uncleared = (reel: AnnouncerReelItem[]) => reel.filter((item) => isAfterCleared(item, clearedAt));
   const dockSize = signal(loadAnnouncerDockSize(localStorage));
   const unrouteDock = regionCommitRoutes.route(ANNOUNCER_DOCK_REGION_ID, (size) => {
     dockSize.value = saveAnnouncerDockSize(localStorage, size);
@@ -445,7 +446,7 @@ export function createAnnouncerController(projects: Signal<Project[]>): Announce
 
   function onActivity(project: Project, storeId: string, activity: ActivityEvent) {
     const item = announcerItem(project.id, project.name, storeId, activity);
-    if (clearedAt && item.event.ts <= clearedAt) return;
+    if (!isAfterCleared(item, clearedAt)) return;
     if (items.peek().some((entry) => entry.key === item.key)) return;
     receivedAt.set(item.key, Date.now());
     items.value = mergeAnnouncerReel(items.peek(), [item]);
@@ -552,8 +553,7 @@ export function createAnnouncerController(projects: Signal<Project[]>): Announce
       case 'clear-history': {
         cancelSpeech();
         clearDiff();
-        const latest = items.peek().reduce((max, item) => (item.event.ts > max ? item.event.ts : max), clearedAt);
-        clearedAt = latest;
+        clearedAt = latestReelTimestamp(items.peek(), clearedAt);
         items.value = [];
         entries.value = [];
         receivedAt.clear();

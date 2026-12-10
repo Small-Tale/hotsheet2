@@ -68,3 +68,14 @@ describe('HS2-J4G9GB note response links', () => {
     expect(responseLinkLabel({ text: `FEEDBACK NEEDED: ${'x'.repeat(100)}` }, 10)).toBe(`${'x'.repeat(9)}…`);
   });
 });
+
+describe('HS2-QYCATJ note response links order trimmed fractions by instant', () => {
+  it('does not offer a request written later in the same millisecond', () => {
+    // Both parse to 390 ms; '.3903Z' is later but sorts first as text.
+    const request = note('01A', 'feedback_needed', '2026-11-01T00:00:00.3903Z', 'FEEDBACK NEEDED: synthetic');
+    const reply = note('01B', 'regular', '2026-11-01T00:00:00.39Z');
+    expect(responseLinkTargets([request, reply], reply.id)).toEqual([]);
+    const laterReply = note('01C', 'regular', '2026-11-01T00:00:00.3904Z');
+    expect(responseLinkTargets([request, laterReply], laterReply.id)).toEqual([request]);
+  });
+});

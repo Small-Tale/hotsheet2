@@ -1,5 +1,6 @@
 import { formatConversationCost, formatConversationTokens } from './ai-conversation';
 import type { TicketUsage, TicketUsageEvent } from './api';
+import { compareTimestamps } from './timestamp-order';
 
 /**
  * Per-gap and total AI usage for the ticket timeline (HS2-ZA7W6E, HS2-J14225). Usage events
@@ -106,10 +107,10 @@ export function timelineUsageLabels(
   if (!usage || (!usage.events.length && !usage.settled_cost_usd)) return { perEntry, breakdown: [] };
   const buckets = entries.map(emptyBucket),
     total = emptyBucket();
-  const events = [...usage.events].sort((left, right) => left.ts.localeCompare(right.ts));
+  const events = [...usage.events].sort((left, right) => compareTimestamps(left.ts, right.ts));
   let index = 0;
   for (const event of events) {
-    while (index + 1 < entries.length && entries[index + 1].timestamp <= event.ts) index += 1;
+    while (index + 1 < entries.length && compareTimestamps(entries[index + 1].timestamp, event.ts) <= 0) index += 1;
     if (buckets.length) add(buckets[index], event);
     add(total, event);
   }

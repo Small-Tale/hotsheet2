@@ -155,3 +155,15 @@ describe('timelineUsageLabels (HS2-ZA7W6E, HS2-J14225)', () => {
     });
   });
 });
+
+describe('HS2-QYCATJ usage timeline orders trimmed fractions by instant', () => {
+  it('sorts events and walks gaps by instant, not text', () => {
+    // '.3Z' is earlier than '.39331Z' but sorts after it as text; the second entry ('.39Z')
+    // opens between them.
+    const labels = timelineUsageLabels(
+      [{ timestamp: '2026-10-01T10:00:00Z' }, { timestamp: '2026-10-01T10:00:00.39Z' }],
+      usage([event('2026-10-01T10:00:00.39331Z', 4_000, 'sonnet'), event('2026-10-01T10:00:00.3Z', 1_000, 'opus')]),
+    );
+    expect(labels.perEntry).toEqual(['1,000 tokens · opus', '4,000 tokens · sonnet']);
+  });
+});

@@ -1,4 +1,5 @@
 import type { Note } from './api';
+import { compareTimestamps } from './timestamp-order';
 
 type RelevantNote = Pick<Note, 'id' | 'kind' | 'created_at'> &
   Partial<Pick<Note, 'text' | 'feedback_for' | 'ai_feedback' | 'feedback_request' | 'response_to'>>;
@@ -76,8 +77,11 @@ export function isAiThumbsFeedback(note: Partial<Pick<Note, 'text' | 'feedback_f
   );
 }
 
-const after = (candidate: RelevantNote, note: RelevantNote) =>
-  candidate.created_at > note.created_at || (candidate.created_at === note.created_at && candidate.id > note.id);
+/** Whether `candidate` was written after `note`: by instant, then id (HS2-QYCATJ). */
+const after = (candidate: RelevantNote, note: RelevantNote) => {
+  const order = compareTimestamps(candidate.created_at, note.created_at);
+  return order > 0 || (order === 0 && candidate.id > note.id);
+};
 
 /** Keep new requests open independently while reading unmarked legacy notes sequentially. */
 export function isFeedbackNeeded(notes: readonly RelevantNote[]) {
@@ -99,12 +103,7 @@ export function isFeedbackNeeded(notes: readonly RelevantNote[]) {
       note.response_to
     )
       continue;
-    if (
-      !latest ||
-      note.created_at > latest.created_at ||
-      (note.created_at === latest.created_at && note.id > latest.id)
-    )
-      latest = note;
+    if (!latest || after(note, latest)) latest = note;
   }
   return latest?.kind === 'feedback_needed' && !notes.some((reply) => reply.response_to === latest.id);
 }

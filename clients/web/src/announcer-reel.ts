@@ -1,5 +1,6 @@
 import { announcerSpokenText } from './announcer-speech';
 import type { ActivityEvent, CheckoutActivityEvent } from './api';
+import { compareTimestamps, laterTimestamp } from './timestamp-order';
 
 export interface AnnouncerReelItem {
   key: string;
@@ -56,8 +57,19 @@ export function mergeAnnouncerReel(
   const byKey = new Map<string, AnnouncerReelItem>();
   for (const item of [...current, ...incoming]) if (!byKey.has(item.key)) byKey.set(item.key, item);
   return [...byKey.values()]
-    .sort((left, right) => left.event.ts.localeCompare(right.event.ts) || left.key.localeCompare(right.key))
+    .sort((left, right) => compareTimestamps(left.event.ts, right.event.ts) || left.key.localeCompare(right.key))
     .slice(-Math.max(0, limit));
+}
+
+/** Whether an item was recorded after this device's cleared-history mark (HS2-PRCC6V); an empty
+ * mark clears nothing. Compares instants, not text (HS2-QYCATJ). */
+export function isAfterCleared(item: AnnouncerReelItem, clearedAt: string): boolean {
+  return !clearedAt || compareTimestamps(item.event.ts, clearedAt) > 0;
+}
+
+/** The newest event instant in a reel, or `clearedAt` when no event is newer (HS2-QYCATJ). */
+export function latestReelTimestamp(reel: readonly AnnouncerReelItem[], clearedAt: string): string {
+  return reel.reduce((latest, item) => laterTimestamp(latest, item.event.ts), clearedAt);
 }
 
 export function retainedAnnouncerReel(

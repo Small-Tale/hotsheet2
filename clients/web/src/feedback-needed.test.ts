@@ -255,3 +255,18 @@ describe('isStaleFeedbackDismissal (HS2-VBFSZJ)', () => {
     );
   });
 });
+
+describe('HS2-QYCATJ feedback order uses instants, not text', () => {
+  const request = note('A', 'feedback_needed', '2026-11-01T00:00:00.39331Z');
+  const earlierReply = note('B', 'regular', '2026-11-01T00:00:00.39Z');
+
+  it('keeps a legacy request open when the regular note was written earlier in that second', () => {
+    expect(isFeedbackNeeded([earlierReply, request])).toBe(true);
+    expect(isFeedbackNeeded([request, note('C', 'regular', '2026-11-01T00:00:00.4Z')])).toBe(false);
+  });
+
+  it('presents the request as feedback until a later regular note answers it', () => {
+    expect(presentedNoteKind(request, [request, earlierReply])).toBe('feedback_needed');
+    expect(presentedNoteKind(request, [request, note('C', 'regular', '2026-11-01T00:00:00.4Z')])).toBe('regular');
+  });
+});

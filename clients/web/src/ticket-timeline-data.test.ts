@@ -291,3 +291,31 @@ describe('timelineShareLabel (HS2-TE86WX)', () => {
     );
   });
 });
+
+describe('HS2-QYCATJ timeline orders trimmed fractions by instant', () => {
+  it('places a note written at .39Z before one written at .39331Z in the same second', () => {
+    const entries = ticketTimelineEntries(
+      ticket({
+        completed_at: undefined,
+        notes: [
+          note('second', 'activity', '2026-09-02T01:00:14.39331Z', 'Second step'),
+          note('first', 'activity', '2026-09-02T01:00:14.39Z', 'First step'),
+        ],
+      }),
+    );
+    expect(entries.map((entry) => entry.id)).toEqual(['01TEST-created', 'first', 'second']);
+  });
+
+  it('reads confidence in instant order within one second', () => {
+    const scored = (id: string, created_at: string, confidence: number): Note => ({
+      ...note(id, 'regular', created_at, '## Confidence'),
+      confidence,
+    });
+    const scores = completionConfidenceByNote([
+      scored('newer', '2026-09-02T01:00:14.39331Z', 90),
+      scored('older', '2026-09-02T01:00:14.39Z', 40),
+      note('done', 'activity', '2026-09-02T01:00:15Z', 'Status changed from Started to Completed'),
+    ]);
+    expect(scores.get('done')).toBe(90);
+  });
+});
