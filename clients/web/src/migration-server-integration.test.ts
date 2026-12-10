@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
@@ -52,9 +52,39 @@ async function processesUsing(workspace: string): Promise<string[]> {
     .filter((line) => line.includes(workspace) && !line.includes('ps -eo'));
 }
 
+/** The run that owns a workspace: written right after the workspace is made. */
+const OWNER_FILE = 'owner.json';
+/** A workspace without an owner file is older than the marker, or still being made by its run. */
+const UNMARKED_STALE_MS = 60 * 60_000;
+
+/**
+ * HS2-27FZV7: remove the workspaces of earlier runs that were killed before their cleanup. Their
+ * servers stopped with them (HS2-PDB7MZ), but the workspace (about 115 MB) stayed. A workspace is
+ * reclaimed only when no process names it and its owner run is gone; one with no owner file only
+ * once it is an hour old. A concurrent run's workspace is therefore never touched.
+ */
+async function reclaimStaleWorkspaces(parent: string): Promise<string[]> {
+  const reclaimed: string[] = [];
+  for (const name of await readdir(parent).catch(() => [] as string[])) {
+    if (!name.startsWith('hs-migration-live-')) continue;
+    const workspace = resolve(parent, name);
+    const owner = await readFile(resolve(workspace, OWNER_FILE), 'utf8')
+      .then((text) => (JSON.parse(text) as { pid?: number }).pid)
+      .catch(() => undefined);
+    const modified = (await stat(workspace).catch(() => undefined))?.mtimeMs;
+    const stale =
+      owner === undefined ? modified !== undefined && Date.now() - modified > UNMARKED_STALE_MS : !running(owner);
+    if (!stale || (await processesUsing(workspace)).length > 0) continue;
+    await rm(workspace, { recursive: true, force: true });
+    reclaimed.push(workspace);
+  }
+  return reclaimed;
+}
+
 /** Real exporter, Rust importer, project server, source registration, job routes, and bare Git remote. */
 describe.skipIf(process.env.HOTSHEET_LIVE_SERVER !== '1')('background migration through the real local servers', () => {
   it('keeps ownership across disconnect/rejoin and registers the source before verified backup', async () => {
+    await reclaimStaleWorkspaces(liveTemp());
     const workspace = await realpath(await mkdtemp(resolve(liveTemp(), 'hs-migration-live-'))),
       root = resolve(workspace, 'project'),
       store = resolve(workspace, 'custom.hs2'),
@@ -70,6 +100,7 @@ describe.skipIf(process.env.HOTSHEET_LIVE_SERVER !== '1')('background migration 
     process.env.HOTSHEET_HOME = home;
     process.env.HOTSHEET_LEGACY_HOME = legacyHome;
     process.env.HOTSHEET_MIGRATION_JOBS = resolve(workspace, 'jobs');
+    await writeFile(resolve(workspace, OWNER_FILE), JSON.stringify({ pid: process.pid }));
     await mkdir(root);
     try {
       await execFileAsync(
