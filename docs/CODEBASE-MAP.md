@@ -1247,7 +1247,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
   .github/msvc/has-include-next-fallback.h # Forced-include C fallback for MSVC 14.52's C7780 on the vendored libdav1d-sys dav1d in x64 Windows Platforms jobs (HS2-ZW0PVE; tests: platform-matrix.test.mjs)
   .github/vcpkg-ports/dav1d/ # Overlay of vcpkg's fixed dav1d port (MSVC 14.52 compat-header patch vendored) for every Windows Platforms job's AVIF decoder install (HS2-GY4938; tests: platform-matrix.test.mjs)
   .github/workflows/platforms.yml # `Platforms`: daily/manual/workflow_call full suite per target (Linux x86_64/arm64, Windows x86_64/arm64, macOS arm64) + `tauri-<target>` desktop shell fmt, `cargo lint-desktop` clippy (HS2-H37V5P), tests and unsigned build; never per commit, never a ci-gate run (HS2-31RGRK)
-  scripts/platform-matrix.mjs # Platform target ids, runners and target selection for platforms.yml's plan job (HS2-31RGRK; tests: platform-matrix.test.mjs)
+  scripts/platform-matrix.mjs # Platform target ids, runners, target selection and per-target browser shards (HS2-6CVSWX) for platforms.yml's plan job (HS2-31RGRK; tests: platform-matrix.test.mjs)
   scripts/install-windows-arm64-gas-preprocessor.ps1 # Pinned upstream Perl assembler helper for dav1d in both native Windows arm64 jobs (HS2-BCCF8J; tests: platform-matrix.test.mjs)
   scripts/configure-windows-arm64-aws-lc.ps1 # Probe ARM clang-cl assembly and set AWS_LC_SYS_CC and CC for AWS-LC and rav1e in both native Windows arm64 jobs (HS2-XW91TJ, HS2-HK3RMC; tests: platform-matrix.test.mjs)
   .github/workflows/live.yml # creds-gated nightly live tier (#[ignore] codex/claude turns, GitHub/GitLab/Jira providers)

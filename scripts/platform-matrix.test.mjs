@@ -6,7 +6,14 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { CORE_TARGETS, planOutputs, selectTargets, TAURI_TARGETS } from './platform-matrix.mjs';
+import {
+  BROWSER_SHARDS,
+  browserShards,
+  CORE_TARGETS,
+  planOutputs,
+  selectTargets,
+  TAURI_TARGETS,
+} from './platform-matrix.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/platforms.yml', import.meta.url), 'utf8');
 const gasPreprocessor = readFileSync(new URL('./install-windows-arm64-gas-preprocessor.ps1', import.meta.url), 'utf8');
@@ -57,6 +64,95 @@ test('HS2-31RGRK never emits an empty matrix', () => {
   assert.ok(lines.includes(`tauri=${JSON.stringify({ include: [] })}`));
   assert.match(workflow, /if: needs\.plan\.outputs\.has_core == 'true'/);
   assert.match(workflow, /if: needs\.plan\.outputs\.has_tauri == 'true'/);
+});
+
+test('HS2-6CVSWX plans duration-balanced browser shards for every selected core target', () => {
+  assert.ok(BROWSER_SHARDS >= 4, 'two workers ran past 180 minutes; each shard needs a fraction of the suite');
+  const core = selectTargets('core').core;
+  const shards = browserShards(core);
+  assert.equal(shards.length, core.length * BROWSER_SHARDS);
+  for (const entry of core) {
+    const own = shards.filter((shard) => shard.target === entry.target);
+    assert.deepEqual(
+      own.map((shard) => shard.shard),
+      Array.from({ length: BROWSER_SHARDS }, (_, index) => index + 1),
+    );
+    for (const shard of own) {
+      assert.equal(shard.total, BROWSER_SHARDS);
+      assert.equal(shard.runner, entry.runner, 'a shard runs on its own platform');
+      assert.equal(shard.os, entry.os);
+      assert.equal(shard.test_wrapper, entry.test_wrapper);
+    }
+  }
+  const lines = planOutputs('macos-arm64');
+  assert.ok(
+    lines.includes(`browsers=${JSON.stringify({ include: browserShards(selectTargets('macos-arm64').core) })}`),
+  );
+  assert.ok(lines.includes(`browser_shards=${BROWSER_SHARDS}`));
+  assert.ok(planOutputs('tauri').includes(`browsers=${JSON.stringify({ include: [] })}`));
+});
+
+test('HS2-6CVSWX runs the platform browser suite in shards and merges one report per target', () => {
+  const section = (from, to) => workflow.slice(workflow.indexOf(`\n  ${from}:`), workflow.indexOf(`\n  ${to}:`));
+  const core = section('core', 'browsers'),
+    browsers = section('browsers', 'browser-report'),
+    report = section('browser-report', 'tauri');
+  assert.match(workflow, /browsers: \$\{\{ steps\.plan\.outputs\.browsers \}\}/);
+  assert.match(workflow, /browser_shards: \$\{\{ steps\.plan\.outputs\.browser_shards \}\}/);
+
+  // Core builds the fixture binaries once and hands all five over with their executable bits.
+  assert.match(
+    core,
+    /for name in hotsheet-cli hotsheet-migrate hotsheet-server hotsheet-terminal-broker hs-fake-agent; do/,
+  );
+  assert.match(core, /if \[ "\$\{#files\[@\]\}" -ne 5 \]/);
+  assert.match(core, /tar -cf "\$RUNNER_TEMP\/browser-fixtures\.tar"/);
+  assert.match(core, /if: \$\{\{ !cancelled\(\) && steps\.fixtures\.outcome == 'success' \}\}/);
+
+  // Each shard: its own platform runner, the core job's binaries, the duration plan and a blob report.
+  assert.match(browsers, /needs: \[plan, core\]/);
+  assert.match(browsers, /matrix: \$\{\{ fromJSON\(needs\.plan\.outputs\.browsers\) \}\}/);
+  assert.match(browsers, /runs-on: \$\{\{ matrix\.runner \}\}/);
+  assert.match(browsers, /fail-fast: false/);
+  assert.match(browsers, /name: platform-browser-fixtures-\$\{\{ matrix\.target \}\}/);
+  assert.match(browsers, /tar -xf "\$RUNNER_TEMP\/browser-fixtures\/browser-fixtures\.tar"/);
+  assert.match(browsers, /--total \$\{\{ matrix\.total \}\} --shard \$\{\{ matrix\.shard \}\}/);
+  assert.match(browsers, /PLAYWRIGHT_BLOB_OUTPUT_NAME: report-\$\{\{ matrix\.shard \}\}\.zip/);
+  assert.match(browsers, /HOTSHEET_PLAYWRIGHT_RETRIES: '2'/);
+  assert.match(browsers, /name: platform-blob-\$\{\{ matrix\.target \}\}-\$\{\{ matrix\.shard \}\}/);
+  const run = browsers.split('\n').find((line) => line.includes('npx playwright test "'));
+  assert.ok(run?.includes('${{ matrix.test_wrapper }}'), 'Linux shards keep the Secret Service wrapper');
+  assert.match(run, /--reporter=dot,blob$/);
+  const step = browsers.slice(browsers.indexOf('- name: Run shard'));
+  const minutes = Number(/timeout-minutes: (\d+)/.exec(step)?.[1]);
+  const job = Number(/\n    timeout-minutes: (\d+)/.exec(browsers)?.[1]);
+  assert.ok(minutes >= 90 && minutes < job, `a shard step bound (${minutes}) sits inside its job bound (${job})`);
+
+  // One merged report per target: every shard required, then the retry and engine reports.
+  assert.match(report, /needs: \[plan, browsers\]/);
+  assert.match(report, /matrix: \$\{\{ fromJSON\(needs\.plan\.outputs\.core\) \}\}/);
+  assert.match(report, /pattern: platform-blob-\$\{\{ matrix\.target \}\}-\*/);
+  assert.match(report, /mv "\$dir" "playwright-blob-\$\{dir##\*-\}"/);
+  assert.match(
+    report,
+    /verify-playwright-shards\.mjs clients\/web\/all-blob-reports clients\/web\/verified-blob-reports \$\{\{ needs\.plan\.outputs\.browser_shards \}\}/,
+  );
+  assert.match(report, /PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report\.json/);
+  assert.match(report, /npx playwright merge-reports --reporter=json,junit,list \.\/verified-blob-reports/);
+  const order = [
+    'verify-playwright-shards.mjs',
+    'merge-reports',
+    'playwright-retries.mjs playwright-report.json',
+    'browser-engines.mjs --report playwright-report.json',
+  ].map((needle) => report.indexOf(needle));
+  assert.ok(
+    order.every((index) => index > 0),
+    'every report step is present',
+  );
+  assert.deepEqual(
+    order,
+    order.toSorted((a, b) => a - b),
+  );
 });
 
 test('HS2-TNV95E selects the focused Intel GPU job only by its explicit id', () => {
@@ -219,8 +315,9 @@ test('HS2-HK3RMC sends rav1e ARM assembly to the same verified clang-cl in both 
 });
 
 test('HS2-31RGRK reports every target separately without masking failures', () => {
-  assert.equal(workflow.match(/fail-fast: false/g)?.length, 2);
-  assert.equal(workflow.match(/name: \$\{\{ matrix\.target \}\}/g)?.length, 3, 'stable job names for HS2-C6P32J');
+  // Core, browser shards, merged browser reports and Tauri (HS2-6CVSWX added the two browser jobs).
+  assert.equal(workflow.match(/fail-fast: false/g)?.length, 4);
+  assert.equal(workflow.match(/name: \$\{\{ matrix\.target \}\}/g)?.length, 5, 'stable job names for HS2-C6P32J');
   assert.doesNotMatch(workflow, /^\s*continue-on-error:/m, 'a known-failing target reports red');
   assert.match(workflow, /node scripts\/platform-matrix\.mjs --targets "\$TARGETS"/);
 });
@@ -237,10 +334,17 @@ test('HS2-31RGRK runs the full suite on every core target', () => {
     'npm run build',
     'npm run test:coverage',
     'npm run test:fixtures',
-    'npx playwright test --fully-parallel',
+    'name: platform-browser-fixtures-${{ matrix.target }}',
     'name: platform-reports-${{ matrix.target }}',
   ])
     assert.ok(core.includes(step), `core target is missing ${step}`);
+  // HS2-6CVSWX: the full browser suite runs in the sharded browsers job, not in core.
+  assert.doesNotMatch(
+    workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  browsers:')),
+    /npx playwright test/,
+  );
+  const browsers = workflow.slice(workflow.indexOf('\n  browsers:'), workflow.indexOf('\n  browser-report:'));
+  assert.ok(browsers.includes('npx playwright test "${{ steps.plan.outputs.selection }}" --fully-parallel'));
   assert.match(core, /arch: \$\{\{ matrix\.msvc_arch \}\}/);
   assert.match(core, /dav1d:\$env:TRIPLET/);
 });
@@ -613,7 +717,12 @@ test('HS2-P9S2VT frees Linux runner disk before the build and reclaims Rust test
   assert.ok(at('- name: Slowest Rust tests') < reclaim);
   assert.ok(reclaim < at('- name: Web client lint, typecheck, unit tests, and production build'));
   assert.ok(reclaim < at('- name: Build isolated browser fixtures'));
-  assert.ok(at('- name: Report free disk before the browser suite (Linux)') < at('- name: Full Playwright suite'));
+  // HS2-6CVSWX: the browser shards run on their own runners, which free their disk first.
+  const browsers = workflow.slice(workflow.indexOf('\n  browsers:'), workflow.indexOf('\n  browser-report:'));
+  assert.ok(
+    browsers.indexOf("- name: Free runner disk (Linux)\n        if: matrix.os == 'linux'") <
+      browsers.indexOf('- name: Install Playwright Chromium'),
+  );
 
   const script = readFileSync(new URL('../.github/scripts/free-rust-test-output.sh', import.meta.url), 'utf8');
   assert.equal(script.match(/^df -h \/$/gm)?.length, 2, 'free space is logged before and after');
@@ -689,7 +798,7 @@ test('HS2-G172SG installs both Linux native dependency sets through the bounded 
   const steps = workflow
     .split(/\n(?= {6}- name: )/u)
     .filter((step) => step.includes('apt-install-retry.sh libdav1d-dev'));
-  assert.equal(steps.length, 2, 'the core and Tauri Linux legs both use the helper');
+  assert.equal(steps.length, 3, 'the core, browser shard (HS2-6CVSWX) and Tauri Linux legs all use the helper');
   for (const step of steps) {
     assert.match(step, /if: matrix\.os == 'linux'/u);
     assert.match(step, /timeout-minutes: 30\n/u);
@@ -913,7 +1022,8 @@ test('HS2-QXX81G reaps only apt processes and waits on every apt and dpkg lock',
 // so a mid-publish mirror 404 is retried everywhere rather than failing a single-shot apt-get.
 test('HS2-RHH42B leaves no single-shot apt-get install in ci.yml or platforms.yml', () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
-  const expected = { 'ci.yml': 6, 'platforms.yml': 3 };
+  // platforms.yml: core native deps, core fonts, browser shard runtime and fonts (HS2-6CVSWX), Tauri.
+  const expected = { 'ci.yml': 6, 'platforms.yml': 5 };
   for (const [name, text] of [
     ['ci.yml', ci],
     ['platforms.yml', workflow],

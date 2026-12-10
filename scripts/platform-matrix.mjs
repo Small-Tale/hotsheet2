@@ -51,6 +51,28 @@ export const TAURI_TARGETS = Object.freeze(
   })),
 );
 
+/**
+ * HS2-6CVSWX: the full Playwright suite (1,869 tests) ran past its 180-minute step on both
+ * macos-arm64 and linux-arm64 at two workers in run 48403717260. Each core target now runs it in
+ * this many duration-balanced shard jobs (the HS2-ZZ17V8 planner), after the core job builds the
+ * fixture binaries once and hands them over as an artifact.
+ */
+export const BROWSER_SHARDS = 4;
+
+/** One browser-suite shard job per selected core target and shard. */
+export function browserShards(core) {
+  return core.flatMap((entry) =>
+    Array.from({ length: BROWSER_SHARDS }, (_, index) => ({
+      target: entry.target,
+      os: entry.os,
+      runner: entry.runner,
+      test_wrapper: entry.test_wrapper,
+      shard: index + 1,
+      total: BROWSER_SHARDS,
+    })),
+  );
+}
+
 // HS2-TNV95E: a focused test on an Intel VM, outside the scheduled and release groups.
 const INTEL_GPU_TARGET = Object.freeze({ target: 'macos-intel-gpu', runner: 'macos-26-intel' });
 const DEFAULT_IDS = [...CORE_TARGETS, ...TAURI_TARGETS].map((entry) => entry.target);
@@ -87,6 +109,8 @@ export function planOutputs(selection) {
   return [
     `core=${JSON.stringify({ include: core })}`,
     `has_core=${core.length > 0}`,
+    `browsers=${JSON.stringify({ include: browserShards(core) })}`,
+    `browser_shards=${BROWSER_SHARDS}`,
     `tauri=${JSON.stringify({ include: tauri })}`,
     `has_tauri=${tauri.length > 0}`,
     `intel_gpu=${JSON.stringify({ include: intelGpu })}`,

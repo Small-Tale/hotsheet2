@@ -42,6 +42,8 @@ jobs:
     outputs:
       core: ${{ steps.plan.outputs.core }}
       has_core: ${{ steps.plan.outputs.has_core }}
+      browsers: ${{ steps.plan.outputs.browsers }}
+      browser_shards: ${{ steps.plan.outputs.browser_shards }}
       tauri: ${{ steps.plan.outputs.tauri }}
       has_tauri: ${{ steps.plan.outputs.has_tauri }}
       intel_gpu: ${{ steps.plan.outputs.intel_gpu }}
@@ -378,38 +380,34 @@ jobs:
         working-directory: clients/web
         run: npm run test:fixtures
 
-      - name: Report free disk before the browser suite (Linux)
-        if: ${{ !cancelled() && matrix.os == 'linux' }}
-        run: df -h /
-
-      - name: Full Playwright suite
-        id: playwright
+      # HS2-6CVSWX: the full browser suite runs in the sharded `browsers` jobs below. They reuse
+      # these binaries instead of rebuilding them (and the Windows native toolchain) per shard.
+      # tar keeps the executable bits that an artifact upload alone would drop.
+      - name: Package the browser fixture binaries
+        id: fixture-package
         if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
-        working-directory: clients/web
-        timeout-minutes: 180
-        env:
-          HOTSHEET_MEDIA_TEST_VIDEO: tests/fixtures/video-scrub.mp4
-          # Bounded retries, listed below for follow-up tickets (HS2-8YHY6V, docs/test-quarantine.md).
-          HOTSHEET_PLAYWRIGHT_RETRIES: '2'
-          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
-          PLAYWRIGHT_JUNIT_OUTPUT_NAME: playwright-junit.xml
-        run: ${{ matrix.test_wrapper }} npx playwright test --fully-parallel --workers=2 --reporter=dot,json,junit
+        run: |
+          files=()
+          for name in hotsheet-cli hotsheet-migrate hotsheet-server hotsheet-terminal-broker hs-fake-agent; do
+            for candidate in "target/debug/$name" "target/debug/$name.exe"; do
+              if [ -f "$candidate" ]; then files+=("$candidate"); fi
+            done
+          done
+          if [ "${#files[@]}" -ne 5 ]; then
+            echo "::error::Expected five fixture binaries, found ${#files[@]}: ${files[*]}"
+            exit 1
+          fi
+          tar -cf "$RUNNER_TEMP/browser-fixtures.tar" "${files[@]}"
+          ls -l "$RUNNER_TEMP/browser-fixtures.tar"
 
-      - name: Browser tests that needed a retry
-        if: ${{ !cancelled() && steps.playwright.outcome != 'skipped' }}
-        working-directory: clients/web
-        run: node ../../scripts/playwright-retries.mjs playwright-report.json --summary "$GITHUB_STEP_SUMMARY"
-
-      # HS2-HW6VED: record the engines this run actually used, not the ones a handoff assumes.
-      - name: Browser engines in this run
-        if: ${{ !cancelled() && steps.playwright.outcome != 'skipped' }}
-        working-directory: clients/web
-        run: node ../../scripts/browser-engines.mjs --report playwright-report.json --summary "$GITHUB_STEP_SUMMARY"
-
-      - name: Slowest browser tests
-        if: ${{ !cancelled() && steps.playwright.outcome != 'skipped' }}
-        working-directory: clients/web
-        run: node ../../scripts/test-profile.mjs --top 20 --playwright playwright-report.json || true
+      - name: Upload the browser fixture binaries
+        if: ${{ !cancelled() && steps.fixture-package.outcome == 'success' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: platform-browser-fixtures-${{ matrix.target }}
+          path: ${{ runner.temp }}/browser-fixtures.tar
+          retention-days: 3
+          if-no-files-found: error
 
       - name: Upload test reports and failure logs
         if: always()
@@ -419,12 +417,224 @@ jobs:
           path: |
             target/nextest/default/junit.xml
             clients/web/target/vitest-report.json
+            migrator/coverage/lcov.info
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # HS2-6CVSWX: the full Playwright suite (1,869 tests) ran past its 180-minute step at two
+  # workers on macos-arm64 and linux-arm64 (run 48403717260). Each core target now runs it in
+  # duration-balanced shards (scripts/platform-matrix.mjs BROWSER_SHARDS, the HS2-ZZ17V8 planner),
+  # using the fixture binaries its core job built. A target whose core job built no binaries
+  # fails its shards at the download step.
+  browsers:
+    name: ${{ matrix.target }} browsers (shard ${{ matrix.shard }}/${{ matrix.total }})
+    needs: [plan, core]
+    if: ${{ !cancelled() && needs.plan.outputs.has_core == 'true' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.browsers) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Free runner disk (Linux)
+        if: matrix.os == 'linux'
+        run: bash .github/scripts/free-runner-disk.sh
+
+      - name: Configure a git identity (tests create + commit git stores)
+        run: |
+          git config --global user.name "Hot Sheet CI"
+          git config --global user.email "ci@smalltale.invalid"
+
+      # The fixture binaries link the AVIF decoder dynamically on Linux and macOS; Linux also
+      # needs the Secret Service that the test wrapper starts.
+      - name: Install fixture runtime and Secret Service dependencies (Linux)
+        if: matrix.os == 'linux'
+        timeout-minutes: 30
+        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev libsecret-tools gnome-keyring dbus-user-session
+
+      - name: Install fixture runtime dependencies (macOS)
+        if: matrix.os == 'macos'
+        run: brew install dav1d
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            clients/web/package-lock.json
+
+      - name: Install Node dependencies
+        run: |
+          npm ci
+          npm ci --prefix clients/web
+
+      - name: Prefer the Ubuntu archive for Playwright dependencies
+        if: matrix.os == 'linux'
+        run: bash .github/scripts/prefer-ubuntu-archive.sh
+
+      - name: Install Playwright Chromium, WebKit, and their dependencies
+        working-directory: clients/web
+        timeout-minutes: 30
+        run: |
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps chromium webkit; then
+              exit 0
+            fi
+            echo "::warning::Playwright install attempt $attempt failed"
+            sleep $((attempt * 15))
+          done
+          echo "::error::Playwright install failed after three bounded attempts"
+          exit 1
+
+      # The layout specs are calibrated against metric-compatible UI fonts (HS2-6H4M85).
+      - name: Pin the browsers' UI font to Liberation Sans (Linux)
+        if: matrix.os == 'linux'
+        timeout-minutes: 30
+        run: |
+          bash .github/scripts/apt-install-retry.sh fonts-liberation
+          mkdir -p ~/.config/fontconfig
+          cp .github/fontconfig/fonts.conf ~/.config/fontconfig/fonts.conf
+          fc-match system-ui | grep -q 'Liberation Sans'
+
+      - name: Download the browser fixture binaries
+        uses: actions/download-artifact@v7
+        with:
+          name: platform-browser-fixtures-${{ matrix.target }}
+          path: ${{ runner.temp }}/browser-fixtures
+
+      - name: Unpack the browser fixture binaries
+        run: tar -xf "$RUNNER_TEMP/browser-fixtures/browser-fixtures.tar"
+
+      # HS2-ZZ17V8: assign tests to shards by measured duration; the last shard inverts every
+      # other list, so an undescribable or new test still runs exactly once.
+      - name: Plan shard ${{ matrix.shard }} by measured test duration
+        id: plan
+        working-directory: clients/web
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/playwright-list.json
+        run: |
+          npx playwright test --list --reporter=json > /dev/null
+          node ../../scripts/playwright-shard-plan.mjs plan --list "$PLAYWRIGHT_JSON_OUTPUT_FILE" \
+            --timings ../../.github/playwright-shard-timings.json --total ${{ matrix.total }} --shard ${{ matrix.shard }} \
+            --out "$RUNNER_TEMP/playwright-shard-${{ matrix.shard }}.txt" \
+            --summary "$GITHUB_STEP_SUMMARY" --github-output "$GITHUB_OUTPUT"
+
+      - name: Run shard ${{ matrix.shard }} of the full suite
+        working-directory: clients/web
+        timeout-minutes: 120
+        env:
+          HOTSHEET_MEDIA_TEST_VIDEO: tests/fixtures/video-scrub.mp4
+          # Bounded retries, listed by the report job for follow-up tickets (HS2-8YHY6V, docs/test-quarantine.md).
+          HOTSHEET_PLAYWRIGHT_RETRIES: '2'
+          # verify-playwright-shards.mjs requires this per-shard name (HS2-ZZ17V8).
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.shard }}.zip
+        # Quoted, so a Windows `--test-list=D:\...` path keeps its backslashes.
+        run: ${{ matrix.test_wrapper }} npx playwright test "${{ steps.plan.outputs.selection }}" --fully-parallel --workers=2 --reporter=dot,blob
+
+      - name: Upload the shard's blob report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: platform-blob-${{ matrix.target }}-${{ matrix.shard }}
+          path: clients/web/blob-report
+          retention-days: 7
+          if-no-files-found: ignore
+
+      # Each failed attempt's page snapshot: platform-only failures are triaged from it (HS2-975G1J).
+      - name: Upload the shard's failure logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: platform-browser-failures-${{ matrix.target }}-${{ matrix.shard }}
+          path: |
+            clients/web/test-results/
+            clients/web/target/playwright-test-results/**/error-context.md
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # HS2-6CVSWX: one merged report per target. The retry and engine reports read it, so they see
+  # the whole suite; a missing shard report fails this job instead of shrinking the evidence.
+  browser-report:
+    name: ${{ matrix.target }} browsers (merged report)
+    needs: [plan, browsers]
+    if: ${{ !cancelled() && needs.plan.outputs.has_core == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.core) }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: clients/web/package-lock.json
+
+      - name: Install web client dependencies
+        working-directory: clients/web
+        run: npm ci
+
+      - name: Download the shard blob reports
+        uses: actions/download-artifact@v7
+        with:
+          pattern: platform-blob-${{ matrix.target }}-*
+          path: clients/web/all-blob-reports
+
+      # Artifact names are unique per run, so each target's shards carry its id; the shard check
+      # expects the per-commit CI names (`playwright-blob-<n>`).
+      - name: Name the shard reports as the shard check expects
+        working-directory: clients/web/all-blob-reports
+        run: |
+          shopt -s nullglob
+          for dir in platform-blob-${{ matrix.target }}-*; do
+            mv "$dir" "playwright-blob-${dir##*-}"
+          done
+
+      - name: Require every browser shard report
+        run: node scripts/verify-playwright-shards.mjs clients/web/all-blob-reports clients/web/verified-blob-reports ${{ needs.plan.outputs.browser_shards }}
+
+      - name: Merge the shard reports
+        id: merge
+        working-directory: clients/web
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
+          PLAYWRIGHT_JUNIT_OUTPUT_NAME: playwright-junit.xml
+        run: npx playwright merge-reports --reporter=json,junit,list ./verified-blob-reports
+
+      - name: Browser tests that needed a retry
+        if: ${{ !cancelled() && steps.merge.outcome == 'success' }}
+        working-directory: clients/web
+        run: node ../../scripts/playwright-retries.mjs playwright-report.json --summary "$GITHUB_STEP_SUMMARY"
+
+      # HS2-HW6VED: record the engines this run actually used, not the ones a handoff assumes.
+      - name: Browser engines in this run
+        if: ${{ !cancelled() && steps.merge.outcome == 'success' }}
+        working-directory: clients/web
+        run: node ../../scripts/browser-engines.mjs --report playwright-report.json --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Slowest browser tests
+        if: ${{ !cancelled() && steps.merge.outcome == 'success' }}
+        working-directory: clients/web
+        run: node ../../scripts/test-profile.mjs --top 20 --playwright playwright-report.json || true
+
+      - name: Upload the merged browser report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: platform-browser-report-${{ matrix.target }}
+          path: |
             clients/web/playwright-report.json
             clients/web/playwright-junit.xml
-            clients/web/test-results/
-            # Each failed attempt's page snapshot: platform-only failures are triaged from it (HS2-975G1J).
-            clients/web/target/playwright-test-results/**/error-context.md
-            migrator/coverage/lcov.info
           retention-days: 14
           if-no-files-found: ignore
 

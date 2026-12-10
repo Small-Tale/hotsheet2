@@ -1289,11 +1289,18 @@ fast for an idle client. Two rules follow:
   `linux-x86_64` (`ubuntu-latest`), `linux-arm64` (`ubuntu-24.04-arm`), `windows-x86_64`
   (`windows-latest`), `windows-arm64` (`windows-11-arm`) and `macos-arm64` (`macos-latest`).
   Each target runs fmt, `cargo lint`, `cargo nextest run --all-features --no-fail-fast`, web
-  lint/typecheck/unit/build, migrator lint and coverage, and the whole Playwright suite after
-  the isolated fixture build. That suite runs in Chromium; WebKit runs only in the specs that
+  lint/typecheck/unit/build, migrator lint and coverage, and the isolated fixture build.
+  The whole Playwright suite then runs in `<target> browsers (shard n/N)` jobs on the same
+  runner type (HS2-6CVSWX): at two workers it outgrew a 180-minute step on macos-arm64 and
+  linux-arm64. The core job hands its five fixture binaries over as a tar artifact
+  (`platform-browser-fixtures-<target>`). Each shard runs its share of the HS2-ZZ17V8
+  duration plan (`BROWSER_SHARDS` in `scripts/platform-matrix.mjs`) and uploads a blob report.
+  A `<target> browsers (merged report)` job requires every shard's report, merges them, and runs the
+  retry, engine and slowest-test reports on the merged JSON (`platform-browser-report-<target>`).
+  That suite runs in Chromium; WebKit runs only in the specs that
   launch it (see the browser engine matrix, HS2-HW6VED). Every suite runs even when an
-  earlier one fails, the Rust suite runs every test after its first failure (HS2-D4HJZC), and each target uploads its JUnit and JSON reports and Playwright
-  failure output as `platform-reports-<target>`. The Linux targets free unused preinstalled toolchains before the cache restore (`.github/scripts/free-runner-disk.sh`) and, after the Rust suite and its profile, reclaim clippy output, incremental caches and test executables with `.github/scripts/free-rust-test-output.sh`, logging `df -h /` before and after and again before the browser suite, because one runner disk holds every suite (HS2-P9S2VT). The Linux core and Tauri jobs install their native apt dependencies, and the core job its `fonts-liberation` UI font (HS2-RHH42B), with `.github/scripts/apt-install-retry.sh`: up to three attempts, each running `apt-get update` again before `install`, because a mid-publish Ubuntu mirror can answer 404 for packages its fresh index lists (Platforms run `48130136854`). Each apt command is bounded at 8 minutes and the step at 30; a timeout ends the step instead of retrying, as for the Playwright installs, and the last failed attempt reports a `::error::` (HS2-G172SG). Windows targets install dav1d from vcpkg
+  earlier one fails, the Rust suite runs every test after its first failure (HS2-D4HJZC), and each target uploads its JUnit and JSON reports
+  as `platform-reports-<target>`; each failed shard uploads its Playwright failure output. The Linux targets free unused preinstalled toolchains before the cache restore (`.github/scripts/free-runner-disk.sh`) and, after the Rust suite and its profile, reclaim clippy output, incremental caches and test executables with `.github/scripts/free-rust-test-output.sh`, logging `df -h /` before and after, because one runner disk holds every Rust and web suite (HS2-P9S2VT). The Linux core and Tauri jobs install their native apt dependencies, and the core job its `fonts-liberation` UI font (HS2-RHH42B), with `.github/scripts/apt-install-retry.sh`: up to three attempts, each running `apt-get update` again before `install`, because a mid-publish Ubuntu mirror can answer 404 for packages its fresh index lists (Platforms run `48130136854`). Each apt command is bounded at 8 minutes and the step at 30; a timeout ends the step instead of retrying, as for the Playwright installs, and the last failed attempt reports a `::error::` (HS2-G172SG). Windows targets install dav1d from vcpkg
   with the `x64-windows-static-md` or `arm64-windows-static-md` triplet. The Windows
   arm64 core and Tauri jobs install a commit-pinned, SHA-256-verified
   `gas-preprocessor.pl` for dav1d's MSVC ARM assembly (HS2-BCCF8J). Windows targets
@@ -1497,7 +1504,7 @@ Environment opt-in profilers (`firefox-pty-profile`, `real-pty-profile`,
 | `ci.yml`        | `webkit-popup` | webkit         | drawer-tab-reveal, in-page-drags, keyboard-context-menus, milestone-lane-focus, native-prompt-replacements, note-click-reflow, project-live-section, providers, settings-row-menu-keyboard, terminal-drawer, ticket-groups, ticket-row-keyboard-menu; grep @ci-webkit | none                                                                           |
 | `ci.yml`        | `check`        | chromium       | providers; grep @ci-smoke                                                                                                                                                                                                                                             | none                                                                           |
 | `ci.yml`        | `browser-full` | chromium       | all specs                                                                                                                                                                                                                                                             | webkit: browser-draft-files, browser-ids-lan, terminal-replay, terminal-safari |
-| `platforms.yml` | `core`         | chromium       | all specs                                                                                                                                                                                                                                                             | webkit: browser-draft-files, browser-ids-lan, terminal-replay, terminal-safari |
+| `platforms.yml` | `browsers`     | chromium       | all specs                                                                                                                                                                                                                                                             | webkit: browser-draft-files, browser-ids-lan, terminal-replay, terminal-safari |
 
 <!-- browser-engine-matrix:end -->
 

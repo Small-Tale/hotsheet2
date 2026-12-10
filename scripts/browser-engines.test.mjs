@@ -197,7 +197,8 @@ test('HS2-HW6VED the documented browser engine matrix equals the one derived fro
 test('HS2-HW6VED every full-suite job records its actual engines in the job summary', () => {
   for (const [workflow, job] of [
     ['.github/workflows/ci.yml', 'browser-full-report'],
-    ['.github/workflows/platforms.yml', 'core'],
+    // HS2-6CVSWX: Platforms merges each target's shard reports in its own job.
+    ['.github/workflows/platforms.yml', 'browser-report'],
   ]) {
     const runs = workflowRuns(read(workflow)).filter((entry) => entry.job === job);
     assert.ok(
