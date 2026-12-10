@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { JobView } from './api';
-import { groupJobsByRun, jobGroupTitle } from './job-groups';
+import { followSelectedRow, groupJobsByRun, jobGroupTitle, jobRowOf } from './job-groups';
 import { demoJob } from './ux-demo/jobs-fixtures';
 
 const ci = (id: string, sha: string, run: string | undefined, overrides: Partial<JobView> = {}) =>
@@ -67,5 +67,53 @@ describe('HS2-0NYXW7 CI-watch Jobs that share a run', () => {
       'CI on main for 8c88cd7 +1',
     ]);
     expect(groupJobsByRun([])).toEqual([]);
+  });
+});
+
+describe('HS2-DNG7BQ a selected merged row follows its members', () => {
+  const third = '01M6FXNGCHPJB35XDTCDS5VSN3';
+  const merged = () => [ci(older, '857dc0c', '4776'), ci(newer, '8c88cd7', '4776'), ci(third, 'a1b2c3d', '4776')];
+
+  it('names a row by its merge key and its members', () => {
+    const row = jobRowOf(merged(), older);
+    expect(row?.members).toEqual([third, newer, older]);
+    expect(row?.key).toBe(groupJobsByRun(merged())[0].key);
+    expect(jobRowOf(merged(), 'missing')).toBeUndefined();
+  });
+
+  it('keeps the row selected when its lead splits out, and moves to the new lead', () => {
+    const row = jobRowOf(merged(), third)!;
+    // A newer run covers the lead alone: it splits out; the row keeps the other two.
+    const jobs = [ci(older, '857dc0c', '4776'), ci(newer, '8c88cd7', '4776'), ci(third, 'a1b2c3d', '4790')];
+    const followed = followSelectedRow(jobs, row);
+    expect(followed?.selected).toBe(newer);
+    expect(followed?.row.members).toEqual([newer, older]);
+    expect(followed?.row.key).toBe(row.key);
+  });
+
+  it('keeps the row when another member splits out or a newer commit joins it', () => {
+    const row = jobRowOf(merged(), third)!;
+    const stopped = { status: 'cancelled', liveness: 'finished' } as const;
+    const jobs = [ci(older, '857dc0c', '4776', stopped), ci(newer, '8c88cd7', '4776'), ci(third, 'a1b2c3d', '4776')];
+    expect(followSelectedRow(jobs, row)).toEqual({ selected: third, row: { key: row.key, members: [third, newer] } });
+    const fourth = '01M6FXNGCHPJB35XDTCDS5VSN4';
+    const joined = followSelectedRow([...jobs, ci(fourth, 'dddddd1', '4776')], row);
+    expect(joined?.selected).toBe(fourth);
+  });
+
+  it('follows the most remaining members when the whole row changes status together', () => {
+    const row = jobRowOf(merged(), third)!;
+    const done = { status: 'succeeded', liveness: 'finished' } as const;
+    const jobs = [ci(older, '857dc0c', '4776', done), ci(newer, '8c88cd7', '4776', done), ci(third, 'a1b2c3d', '4790')];
+    const followed = followSelectedRow(jobs, row);
+    expect(followed?.selected).toBe(newer);
+    expect(followed?.row.members).toEqual([newer, older]);
+  });
+
+  it('selects nothing once no member is listed, and a single Job follows itself', () => {
+    const row = jobRowOf(merged(), third)!;
+    expect(followSelectedRow([], row)).toBeUndefined();
+    const single = jobRowOf([ci(older, '857dc0c', undefined)], older)!;
+    expect(followSelectedRow([ci(older, '857dc0c', undefined)], single)?.selected).toBe(older);
   });
 });

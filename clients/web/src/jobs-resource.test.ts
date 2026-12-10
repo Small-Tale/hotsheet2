@@ -120,6 +120,33 @@ describe('HS2-JR20NM Jobs resource', () => {
     resource.select(job.id);
     expect(resource.state.value).toBe(selected);
   });
+  it('HS2-DNG7BQ keeps a selected merged row selected when its lead splits out', async () => {
+    const ci = (id: string, run: string) =>
+      demoJob({
+        id,
+        title: `CI on main for ${id.slice(-3)}`,
+        kind: { family: 'watch', name: 'github-actions' },
+        job_key: 'github:synthetic/repo:main:ci.yml',
+        created_ms: 1_800_000_000_000 + Number(id.slice(-1)) * 1000,
+        latest: { run_id: run, run_attempt: '1' },
+      });
+    const older = '01M6FXNGCHPJB35XDTCDS5VSN1',
+      newer = '01M6FXNGCHPJB35XDTCDS5VSN2';
+    const { transport, resource } = setup();
+    transport.jobs.mockResolvedValueOnce(snapshot([ci(older, '4776'), ci(newer, '4776')]));
+    await resource.refresh();
+    // A row click selects the lead of the merged row.
+    resource.select(newer);
+    expect(resource.state.value.selectedRow?.members).toEqual([newer, older]);
+    // A newer run covers the lead alone: it splits out, and the merged row stays selected.
+    transport.jobs.mockResolvedValueOnce(snapshot([ci(older, '4776'), ci(newer, '4790')]));
+    await resource.refresh();
+    expect(resource.state.value.selected).toBe(older);
+    expect(resource.state.value.selectedRow?.members).toEqual([older]);
+    // Deselecting clears the row too.
+    resource.select(undefined);
+    expect(resource.state.value.selectedRow).toBeUndefined();
+  });
   it('drops a pre-epoch feed reply and rereads the selected Job', async () => {
     const { transport, resource } = setup();
     await resource.refresh();

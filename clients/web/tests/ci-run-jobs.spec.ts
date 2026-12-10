@@ -176,3 +176,80 @@ test('HS2-0NYXW7 shows CI watches on one run as one Started Job and splits them 
     await server.stop(page);
   }
 });
+
+// HS2-DNG7BQ (docs/33 §33.5): a selected merged CI row stays selected while its members change, and
+// the inspector shows the row's current lead. Selecting the merged row and splitting its lead out
+// keeps the remaining row selected instead of following the lead to its new single row.
+test('HS2-DNG7BQ keeps a selected merged CI row selected when its lead splits out', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const server = await realTicketServer({
+    seed: (fixture) => seedLocalGitTickets(fixture, [{ status: 'started', count: 1 }]).then(() => undefined),
+  });
+  const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+  try {
+    const report = (body: object) =>
+      server.request<Reported>(`/checkouts/${server.checkoutId}/jobs/report`, 'POST', body);
+    const older = await report({ action: 'start', title: 'CI on main for 857dc0c', job_key: 'synthetic-ci' });
+    const newer = await report({ action: 'start', title: 'CI on main for 8c88cd7', job_key: 'synthetic-ci' });
+    const runs = new Map([
+      [older.id, '47766293766'],
+      [newer.id, '47766293766'],
+    ]);
+    await page.route(`**${apiPath}/**`, async (route) => {
+      const incoming = new URL(route.request().url());
+      const endpoint = incoming.pathname.slice(apiPath.length);
+      const response = await proxyFetch(route, {
+        url: `${server.url}${endpoint}${incoming.search}`,
+        headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        timeout: 60_000,
+      });
+      if (endpoint !== `/checkouts/${server.checkoutId}/jobs`) return route.fulfill({ response });
+      const jobs = (await response.json()) as JobsPage;
+      for (const item of jobs.jobs) {
+        item.kind = { family: 'watch', name: 'github-actions' };
+        item.latest = { run_id: runs.get(item.id) ?? '', run_attempt: '1' };
+      }
+      return route.fulfill({ response, json: jobs });
+    });
+    await routeProjectChangeSocket(page, server, server.checkoutId);
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+      route.fulfill({
+        status: 201,
+        json: { id: server.checkoutId, root: server.root, name: 'Synthetic CI runs', stores: [server.store], apiPath },
+      }),
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByRole('button', { name: 'Columns View', exact: true }).click();
+    const started = page.locator('[data-column-id="started"]');
+    const rows = started.locator('[data-component="job-summary"]');
+    await expect(rows).toHaveCount(1);
+    const option = (id: string) => started.locator(`[data-job-id="${id}"]`).getByRole('option');
+
+    // Select the merged row: its lead is the newer commit.
+    await option(newer.id).click();
+    await expect(option(newer.id)).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator(`[data-job-inspector="${newer.id}"]`)).toBeVisible();
+
+    // A newer run covers only the later commit: the lead splits out on the next snapshot.
+    runs.set(newer.id, '47766299999');
+    await report({
+      action: 'step',
+      id: newer.id,
+      producer_token: newer.producer_token,
+      step: { id: 'build', label: 'Build', status: 'active', weight: 1, done: 1, total: 16, unit: 'steps' },
+    });
+    await expect(rows).toHaveCount(2);
+    // The merged row the person selected stays selected, and the inspector follows its lead.
+    await expect(option(older.id)).toHaveAttribute('aria-selected', 'true');
+    await expect(option(newer.id)).not.toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator(`[data-job-inspector="${older.id}"]`)).toBeVisible();
+    await expect(page.locator(`[data-job-inspector="${newer.id}"]`)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await server.stop(page);
+  }
+});

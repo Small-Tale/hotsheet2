@@ -26,7 +26,7 @@ describe('HS2-XNTFMT findSelectedJob', () => {
   it('returns the project, the row group and the selected Job details', () => {
     expect(findSelectedJob({ a: state([one, two], two.id) })).toEqual({
       projectId: 'a',
-      group: { lead: two, members: [two] },
+      group: { lead: two, members: [two], key: `job:${two.id}` },
       details: { outputOpen: true },
     });
   });

@@ -1,6 +1,7 @@
 import { signal } from 'kerfjs';
 
 import type { Api, ChangeEvent, JobFeedPage, JobsPage, JobView } from './api';
+import { followSelectedRow, jobRowOf, type SelectedJobRow } from './job-groups';
 import { responseDateMs, type ServerClocks, serverClocks } from './server-clock';
 
 export interface JobDetailsState {
@@ -23,6 +24,11 @@ export interface JobsResourceState {
    * it clears it, as a ticket that leaves the view leaves the selection.
    */
   selected?: string;
+  /**
+   * HS2-DNG7BQ: the row the selection names. A refresh keeps the row selected while its members change
+   * (`followSelectedRow`), and `selected` moves to that row's current lead.
+   */
+  selectedRow?: SelectedJobRow;
 }
 type Transport = Pick<Api, 'jobs' | 'jobFeed' | 'cancelJob' | 'stopWatchingJob' | 'dismissJob'>;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -118,8 +124,12 @@ export function createJobsResource(
               return [job.id, changedEpoch ? { expanded: old?.expanded, outputOpen: old?.outputOpen } : (old ?? {})];
             }),
           );
-          const selected = page.jobs.some((job) => job.id === previous.selected) ? previous.selected : undefined;
-          state.value = { page, details, loading: false, selected };
+          const followed = previous.selectedRow ? followSelectedRow(page.jobs, previous.selectedRow) : undefined;
+          const selected =
+            followed?.selected ??
+            (page.jobs.some((job) => job.id === previous.selected) ? previous.selected : undefined);
+          const selectedRow = followed?.row ?? (selected === undefined ? undefined : jobRowOf(page.jobs, selected));
+          state.value = { page, details, loading: false, selected, selectedRow };
           const next = state.peek();
           await Promise.all(page.jobs.filter((job) => readsOutput(next, job.id)).map((job) => feed(job.id)));
         } catch (error) {
@@ -152,7 +162,8 @@ export function createJobsResource(
       const current = state.peek();
       if (!active() || current.selected === id) return;
       if (id !== undefined && !current.details[id]) return;
-      state.value = { ...current, selected: id };
+      const selectedRow = id === undefined || !current.page ? undefined : jobRowOf(current.page.jobs, id);
+      state.value = { ...current, selected: id, selectedRow };
       if (id !== undefined) void feed(id);
     },
     /** HS2-4VK4BN: expand or collapse a ticket's linked Job row. */
